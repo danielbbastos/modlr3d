@@ -24,6 +24,15 @@ protocol ViewportCameraControl: AnyObject {
     func fitScene()
     /// Animate to look head-on at a sketch plane.
     func moveCameraHeadOn(to plane: SketchPlane)
+    /// Animate to a standard view (Views popover, spec §7.3).
+    func animateToStandardView(_ view: StandardView)
+    /// Switch between perspective and orthographic projection.
+    func setProjection(orthographic: Bool)
+    /// Animate to frame a world-space AABB (Items Manager "Zoom to").
+    func fitTo(bounds: (min: SIMD3<Float>, max: SIMD3<Float>))
+    /// World units per screen point at the camera target depth — converts
+    /// screen-space pick tolerances into sketch-plane distances.
+    var worldUnitsPerPoint: Double { get }
 }
 
 @MainActor
@@ -50,14 +59,83 @@ final class EditorViewModel {
     /// Set by the viewport coordinator: renders the current scene offscreen.
     var thumbnailProvider: (() -> Data?)?
 
-    /// STL of the whole document, or nil when empty.
-    func exportSTL() -> Data? {
+    /// Set by the viewport coordinator: offscreen render with screenshot
+    /// options (width, height, transparent background, show grid).
+    var screenshotProvider: ((Int, Int, Bool, Bool) -> Data?)?
+
+    /// All solid bodies, or nil (with a user-facing error) when empty.
+    private func exportableBodies() -> [Body]? {
         let bodies = session.document.bodies
         guard !bodies.isEmpty else {
             errorMessage = "Nothing to export — the design has no solid bodies."
             return nil
         }
-        return STLExporter.binarySTL(bodies: bodies)
+        return bodies
+    }
+
+    /// STL of the whole document, or nil when empty.
+    func exportSTL() -> Data? {
+        exportableBodies().map { STLExporter.binarySTL(bodies: $0) }
+    }
+
+    /// OBJ of the whole document, or nil when empty.
+    func exportOBJ() -> Data? {
+        exportableBodies().map { Data(OBJExporter.obj(bodies: $0).utf8) }
+    }
+
+    /// 3MF of the whole document, or nil when empty.
+    func exportThreeMF() -> Data? {
+        exportableBodies().map { ThreeMFExporter.threeMF(bodies: $0) }
+    }
+
+    /// Screenshot PNG at the requested size, or nil (with a user-facing
+    /// error) when the viewport is not ready.
+    func captureScreenshot(
+        width: Int, height: Int, transparentBackground: Bool, showGrid: Bool
+    ) -> Data? {
+        guard let data = screenshotProvider?(width, height, transparentBackground, showGrid) else {
+            errorMessage = "Couldn't capture a screenshot — please try again."
+            return nil
+        }
+        return data
+    }
+
+    /// STL import (spec §12.1): parsed mesh becomes a body named after the
+    /// file, with its pivot at the mesh AABB center.
+    func importSTL(data: Data, fileName: String) {
+        let mesh: RenderMesh
+        do {
+            mesh = try STLImporter.importSTL(data)
+        } catch {
+            errorMessage = "Couldn't import “\(fileName)” — not a valid STL file."
+            return
+        }
+        // Recenter local coordinates so the gizmo pivot sits at the AABB
+        // center instead of wherever the file's origin happened to be.
+        var recentered = mesh
+        let aabb = mesh.localAABB
+        let center = (aabb.min + aabb.max) * 0.5
+        for i in recentered.positions.indices {
+            recentered.positions[i] -= center
+        }
+        var transform = Transform3D.identity
+        transform.translation = SIMD3<Double>(center)
+
+        let stem = (fileName as NSString).deletingPathExtension
+        let base = stem.isEmpty ? "Imported" : stem
+        var document = session.document
+        let body = Body(
+            id: BodyID(),
+            name: document.uniqueBodyName(base: base),
+            transform: transform,
+            primitive: nil,
+            render: recentered,
+            revision: document.nextRevision()
+        )
+        session.perform(AddBodyCommand(body: body, title: "Import \(body.name)"))
+        selection = [body.id]
+        mode = .idle
+        cameraControl?.fitScene()
     }
 
     func saveThumbnail() {
@@ -69,7 +147,7 @@ final class EditorViewModel {
     var scene: ViewportScene {
         _ = session.changeCount // establish observation dependency
         var drawables: [BodyDrawable] = []
-        for body in session.document.bodies {
+        for body in session.document.bodies where !body.isHidden {
             var selectionState = SelectionStateNone.rawValue
             if selection.contains(body.id) {
                 selectionState = SelectionStateSelected.rawValue
@@ -86,8 +164,8 @@ final class EditorViewModel {
         }
         var scene = ViewportScene(bodies: drawables)
 
-        // Extrude preview (profile or face push/pull): translucent accent body.
-        if let preview = extrudeContext?.preview {
+        // Tool preview (extrude/revolve): translucent accent body.
+        if let preview = toolContext?.preview {
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
                 renderMesh: preview.render,
@@ -102,7 +180,7 @@ final class EditorViewModel {
 
         // Selected-face highlight (the reference app: tap selects a face).
         if case .faceSelected(let bodyID) = mode,
-           let context = extrudeContext,
+           let context = toolContext,
            let body = session.document.body(with: bodyID) {
             let matrix = body.transform.matrixFloat
             var triangles: [SIMD3<Float>] = []
@@ -122,45 +200,171 @@ final class EditorViewModel {
         }
 
         // Pull arrow — "these arrows are the interface for creating an
-        // extrude" (the reference app tutorial). Sits at the moving cap of the pull.
-        if let context = extrudeContext {
+        // extrude" (the reference app tutorial). Sits at the moving cap of the pull;
+        // for revolve it lies along the plane tangent at the centroid.
+        if let context = toolContext {
             let centroid = context.plane.toWorld(context.profile.centroid)
-            let n = context.plane.normal
-            let tip = centroid + n * context.distance
-            scene.pullArrow = PullArrowState(
-                origin: SIMD3(Float(tip.x), Float(tip.y), Float(tip.z)),
-                direction: SIMD3(Float(n.x), Float(n.y), Float(n.z))
-            )
+            switch context.kind {
+            case .extrude(let distance):
+                let n = context.plane.normal
+                let tip = centroid + n * distance
+                scene.pullArrow = PullArrowState(
+                    origin: SIMD3(Float(tip.x), Float(tip.y), Float(tip.z)),
+                    direction: SIMD3(Float(n.x), Float(n.y), Float(n.z)),
+                    isValid: context.isPendingValid
+                )
+            case .revolve:
+                let t = context.plane.xAxis
+                scene.pullArrow = PullArrowState(
+                    origin: SIMD3(Float(centroid.x), Float(centroid.y), Float(centroid.z)),
+                    direction: SIMD3(Float(t.x), Float(t.y), Float(t.z))
+                )
+            case .offsetPlane(let distance):
+                let n = context.plane.normal
+                let tip = centroid + n * distance
+                scene.pullArrow = PullArrowState(
+                    origin: SIMD3(Float(tip.x), Float(tip.y), Float(tip.z)),
+                    direction: SIMD3(Float(n.x), Float(n.y), Float(n.z))
+                )
+            }
         }
 
         if let origin = gizmoOrigin {
             scene.gizmo = GizmoState(origin: origin, scale: 1, highlighted: gizmoHighlight)
         }
 
-        // Sketch overlay: committed entities dark, in-progress accent blue.
+        // Sketch overlay: committed entities dark, in-progress accent blue,
+        // selected entities accent orange.
         let committedColor = SIMD4<Float>(0.15, 0.17, 0.20, 1)
         let pendingColor = SIMD4<Float>(0.20, 0.48, 0.95, 1)
-        for sketch in session.document.sketches {
+        let selectedColor = SIMD4<Float>(0.98, 0.55, 0.12, 1)
+        // Hidden sketches are skipped — except the one being edited.
+        let activeSketchID: SketchID? = {
+            if case .sketching(let id, _) = mode { return id }
+            return nil
+        }()
+        for sketch in session.document.sketches
+        where !sketch.isHidden || sketch.id == activeSketchID {
+            let unselected = sketch.entities.filter { !selectedSketchEntityIDs.contains($0.id) }
             let batch = SketchLineBatch(
-                segments: SketchTessellator.segments(for: sketch.entities, on: sketch.plane),
+                segments: SketchTessellator.segments(for: unselected, on: sketch.plane),
                 color: committedColor
             )
             if !batch.segments.isEmpty {
                 scene.sketchLines.append(batch)
+            }
+            let selected = sketch.entities.filter { selectedSketchEntityIDs.contains($0.id) }
+            if !selected.isEmpty {
+                scene.sketchLines.append(SketchLineBatch(
+                    segments: SketchTessellator.segments(for: selected, on: sketch.plane),
+                    color: selectedColor
+                ))
             }
             // Closed regions get a fill — the the reference app affordance that a
             // profile can be pulled into 3D.
             scene.profileFills.append(contentsOf: fillBatches(for: sketch))
         }
         if case .sketching(let activeID, _) = mode,
-           let sketch = session.document.sketches.first(where: { $0.id == activeID }),
-           let pending = pendingEntity {
+           let sketch = session.document.sketches.first(where: { $0.id == activeID }) {
+            let pendings = [pendingEntity, pendingArcEntity].compactMap { $0 }
+            if !pendings.isEmpty {
+                scene.sketchLines.append(SketchLineBatch(
+                    segments: SketchTessellator.segments(for: pendings, on: sketch.plane),
+                    color: pendingColor
+                ))
+            }
+        }
+
+        // Construction planes: translucent bordered quads (spec §6.1).
+        for plane in session.document.planes where !plane.isHidden {
+            appendPlaneQuad(
+                plane.plane, size: plane.size,
+                fill: SIMD4(0.45, 0.58, 0.80, 0.16),
+                border: SIMD4(0.45, 0.58, 0.80, 0.85),
+                into: &scene
+            )
+        }
+        // Pending offset plane: accent quad tracking the pull.
+        if let context = toolContext, case .offsetPlane(let distance) = context.kind {
+            let pending = offsetPlanePreview(context, distance: distance)
+            appendPlaneQuad(
+                pending.plane, size: pending.size,
+                fill: SIMD4(0.98, 0.55, 0.12, 0.20),
+                border: SIMD4(0.98, 0.55, 0.12, 0.9),
+                into: &scene
+            )
+        }
+
+        // Plane pickers while a sketch tool waits for its plane.
+        if case .pickingSketchPlane = mode {
+            scene.planePickers = PlanePicking.worldTiles + constructionPlaneTiles
+        }
+
+        // Measure picks: cross markers at each picked point + the span line.
+        if case .measuring = mode, !measurePoints.isEmpty {
+            var segments: [SIMD3<Float>] = []
+            let r = Float(max(0.12, 8 * worldPerPoint))
+            for p in measurePoints {
+                let c = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
+                segments += [
+                    c - SIMD3(r, 0, 0), c + SIMD3(r, 0, 0),
+                    c - SIMD3(0, r, 0), c + SIMD3(0, r, 0),
+                    c - SIMD3(0, 0, r), c + SIMD3(0, 0, r),
+                ]
+            }
+            if measurePoints.count == 2 {
+                let a = measurePoints[0]
+                let b = measurePoints[1]
+                segments += [
+                    SIMD3(Float(a.x), Float(a.y), Float(a.z)),
+                    SIMD3(Float(b.x), Float(b.y), Float(b.z)),
+                ]
+            }
             scene.sketchLines.append(SketchLineBatch(
-                segments: SketchTessellator.segments(for: [pending], on: sketch.plane),
-                color: pendingColor
+                segments: segments,
+                color: SIMD4(0.98, 0.55, 0.12, 1)
             ))
         }
         return scene
+    }
+
+    /// Translucent bordered quad for a plane (construction planes and the
+    /// pending offset plane), drawn via the fill/line batches.
+    private func appendPlaneQuad(
+        _ plane: SketchPlane, size: Double,
+        fill: SIMD4<Float>, border: SIMD4<Float>,
+        into scene: inout ViewportScene
+    ) {
+        let h = size / 2
+        let corners = [
+            SIMD2(-h, -h), SIMD2(h, -h), SIMD2(h, h), SIMD2(-h, h),
+        ].map { (corner: SIMD2<Double>) -> SIMD3<Float> in
+            let world = plane.toWorld(corner)
+            return SIMD3(Float(world.x), Float(world.y), Float(world.z))
+        }
+        scene.profileFills.append(SketchFillBatch(
+            triangles: [corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]],
+            color: fill
+        ))
+        scene.sketchLines.append(SketchLineBatch(
+            segments: [corners[0], corners[1], corners[1], corners[2],
+                       corners[2], corners[3], corners[3], corners[0]],
+            color: border
+        ))
+    }
+
+    /// Tappable quads for the document's visible construction planes.
+    private var constructionPlaneTiles: [PlanePickerTile] {
+        session.document.planes.filter { !$0.isHidden }.map { plane in
+            let h = plane.size / 2
+            return PlanePickerTile(
+                planeID: plane.id,
+                plane: plane.plane,
+                localMin: SIMD2(-h, -h),
+                localMax: SIMD2(h, h),
+                color: SIMD4(0.45, 0.58, 0.80, 0.30)
+            )
+        }
     }
 
     /// Gizmo attach point: the selected body's pivot. Whole-body selections
@@ -183,8 +387,18 @@ final class EditorViewModel {
 
     private var moveBefore: [BodyID: Transform3D]?
 
+    /// Copy badge (spec §5.1): when on, the next gizmo drag duplicates the
+    /// selection and moves the copy. Resets after each drag.
+    var copyOnDrag = false
+
     func beginMove() {
         guard !selection.isEmpty else { return }
+        axisEntryPart = nil
+        scaleEntryActive = false
+        if copyOnDrag {
+            copyOnDrag = false
+            duplicateSelectionForDrag()
+        }
         var before = [BodyID: Transform3D]()
         for id in selection {
             if let body = session.document.body(with: id) {
@@ -192,6 +406,33 @@ final class EditorViewModel {
             }
         }
         moveBefore = before
+    }
+
+    /// Copy badge: clone each selected body in place (AddBodyCommand, new id,
+    /// shared CoW buffers) and switch the selection so the drag moves the copy.
+    private func duplicateSelectionForDrag() {
+        var copies: Set<BodyID> = []
+        for id in selection {
+            guard let body = session.document.body(with: id) else { continue }
+            var clone = Body(
+                id: BodyID(),
+                name: session.document.uniqueBodyName(base: body.name),
+                transform: body.transform,
+                primitive: body.primitive,
+                render: body.render,
+                revision: body.meshRevision
+            )
+            clone.euclid = body.euclid
+            session.perform(AddBodyCommand(body: clone, title: "Copy \(body.name)"))
+            copies.insert(clone.id)
+        }
+        guard !copies.isEmpty else { return }
+        selection = copies
+        if copies.count == 1, let id = copies.first {
+            mode = session.document.body(with: id)?.primitive != nil
+                ? .editingPrimitive(id)
+                : .selected(id)
+        }
     }
 
     func updateMove(delta: SIMD3<Float>) {
@@ -202,6 +443,28 @@ final class EditorViewModel {
                 if let index = document.bodyIndex(of: id) {
                     var transform = original
                     transform.translation += worldDelta
+                    document.bodies[index].transform = transform
+                }
+            }
+        }
+    }
+
+    /// Ring drag: rotate about the ring axis through each body's own pivot
+    /// (quaternion delta pre-multiplied; translation unchanged). Snaps in
+    /// 5° increments while dragging (spec §5.3).
+    func updateRotation(part: GizmoPart, deltaRadians: Float) {
+        guard let moveBefore, part.isRing else { return }
+        let degrees = (Double(deltaRadians) * 180 / .pi / 5).rounded() * 5
+        let axis = part.axisDirection
+        let q = simd_quatd(
+            angle: degrees * .pi / 180,
+            axis: SIMD3(Double(axis.x), Double(axis.y), Double(axis.z))
+        )
+        session.preview { document in
+            for (id, original) in moveBefore {
+                if let index = document.bodyIndex(of: id) {
+                    var transform = original
+                    transform.rotation = simd_normalize(q * original.rotation)
                     document.bodies[index].transform = transform
                 }
             }
@@ -221,6 +484,128 @@ final class EditorViewModel {
         }
         guard changed else { return }
         session.perform(TransformBodiesCommand(before: before, after: after))
+    }
+
+    // MARK: - Gizmo numeric entry (tap an arrow → exact axis distance)
+
+    /// Arrow awaiting a typed distance (set by tapping, not dragging, a
+    /// gizmo arrow; shows the distance field in NumericInputBar).
+    var axisEntryPart: GizmoPart?
+
+    func beginAxisDistanceEntry(_ part: GizmoPart) {
+        guard part.isArrow, gizmoOrigin != nil else { return }
+        scaleEntryActive = false
+        axisEntryPart = part
+    }
+
+    func cancelAxisDistanceEntry() {
+        axisEntryPart = nil
+    }
+
+    /// Move the selection by exactly `distance` along the tapped arrow's axis.
+    func commitAxisMove(distance: Double) {
+        guard let part = axisEntryPart else { return }
+        axisEntryPart = nil
+        guard abs(distance) > 1e-9 else { return }
+        let a = part.axisDirection
+        let axis = SIMD3(Double(a.x), Double(a.y), Double(a.z))
+        var before = [BodyID: Transform3D]()
+        var after = [BodyID: Transform3D]()
+        for id in selection {
+            guard let body = session.document.body(with: id) else { continue }
+            before[id] = body.transform
+            var transform = body.transform
+            transform.translation += axis * distance
+            after[id] = transform
+        }
+        guard !after.isEmpty else { return }
+        session.perform(TransformBodiesCommand(before: before, after: after))
+        session.save()
+    }
+
+    // MARK: - Scale (uniform, about the body pivot — spec §5.4 v1)
+
+    /// True while the palette's Scale tool shows its factor field.
+    var scaleEntryActive = false
+
+    func beginScaleEntry() {
+        guard !selection.isEmpty else { return }
+        axisEntryPart = nil
+        scaleEntryActive = true
+    }
+
+    func cancelScaleEntry() {
+        scaleEntryActive = false
+    }
+
+    /// Multiply each selected body's uniform scale by `factor`. Transform3D
+    /// scales about the translation point, so this is scale-about-pivot.
+    func commitScale(factor: Double) {
+        scaleEntryActive = false
+        guard factor > 0.001 else {
+            errorMessage = "Scale factor must be greater than 0.001."
+            return
+        }
+        guard abs(factor - 1) > 1e-9 else { return }
+        var before = [BodyID: Transform3D]()
+        var after = [BodyID: Transform3D]()
+        for id in selection {
+            guard let body = session.document.body(with: id) else { continue }
+            before[id] = body.transform
+            var transform = body.transform
+            transform.scale *= factor
+            after[id] = transform
+        }
+        guard !after.isEmpty else { return }
+        session.perform(TransformBodiesCommand(before: before, after: after))
+        session.save()
+    }
+
+    // MARK: - Mirror (spec §5.6, Keep Original always on for v1)
+
+    /// Mirror planes offered by the palette: world planes plus any
+    /// construction planes in the document.
+    var mirrorPlaneOptions: [(label: String, plane: SketchPlane)] {
+        var options: [(label: String, plane: SketchPlane)] = [
+            ("XY Plane", .worldXY),
+            ("YZ Plane", .worldYZ),
+            ("Ground (ZX)", .ground),
+        ]
+        for (index, plane) in session.document.planes.enumerated() {
+            options.append(("Plane \(index + 1)", plane.plane))
+        }
+        return options
+    }
+
+    /// Mirror the selected body across `plane` into a new body.
+    func mirrorSelection(across plane: SketchPlane) {
+        guard selection.count == 1, let id = selection.first,
+              let body = session.document.body(with: id)
+        else { return }
+        let world = body.euclidMesh().transformed(by: body.transform.euclid)
+        let mirrored = KernelOps.mirror(mesh: world, across: plane)
+        guard !mirrored.polygons.isEmpty else {
+            errorMessage = "Mirror produced no geometry."
+            return
+        }
+        // Pivot of the copy: the original pivot reflected across the plane.
+        let n = simd_normalize(plane.normal)
+        let t = body.transform.translation
+        let pivot = t - 2 * simd_dot(t - plane.origin, n) * n
+        var transform = Transform3D.identity
+        transform.translation = pivot
+        let localMesh = mirrored.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
+        let copy = Body(
+            name: session.document.uniqueBodyName(base: body.name),
+            transform: transform,
+            primitive: nil,
+            euclidMesh: localMesh,
+            revision: body.meshRevision
+        )
+        session.perform(AddBodyCommand(body: copy, title: "Mirror"))
+        selection = [copy.id]
+        mode = .selected(copy.id)
+        session.save()
     }
 
     // MARK: - Profile fills (cached per sketch content)
@@ -250,6 +635,12 @@ final class EditorViewModel {
     // MARK: - Toolbar actions
 
     func deleteSelection() {
+        if case .sketching = mode {
+            guard !selectedSketchEntityIDs.isEmpty, let sketch = activeSketch else { return }
+            session.perform(RemoveSketchEntitiesCommand(ids: selectedSketchEntityIDs, sketch: sketch))
+            selectedSketchEntityIDs.removeAll()
+            return
+        }
         guard !selection.isEmpty else { return }
         session.perform(DeleteBodiesCommand(ids: selection, document: session.document))
         selection.removeAll()
@@ -267,14 +658,26 @@ final class EditorViewModel {
     }
 
     private func sanitizeAfterHistoryChange() {
-        // Face/extrude contexts reference geometry that may have changed.
-        cancelExtrude()
+        // Face/tool contexts reference geometry that may have changed.
+        cancelTool()
+        axisEntryPart = nil
+        scaleEntryActive = false
+        // Pending sketch state may reference entities that no longer exist.
+        pendingArc = nil
+        adjustingArcBulge = false
+        clearChain()
+        sketchEntityDrag = nil
+        let liveEntityIDs = Set(session.document.sketches.flatMap { $0.entities.map(\.id) })
+        selectedSketchEntityIDs = selectedSketchEntityIDs.intersection(liveEntityIDs)
         // Selection/mode may reference bodies that no longer exist.
         let liveIDs = Set(session.document.bodies.map(\.id))
         selection = selection.intersection(liveIDs)
         switch mode {
         case .editingPrimitive(let id) where !liveIDs.contains(id),
              .selected(let id) where !liveIDs.contains(id):
+            mode = .idle
+        case .sketching(let id, _)
+            where !session.document.sketches.contains(where: { $0.id == id }):
             mode = .idle
         default:
             break
@@ -296,24 +699,59 @@ final class EditorViewModel {
         cameraControl?.fitScene()
     }
 
+    // MARK: - Views popover (standard views + projection, spec §7.3)
+
+    /// Orthographic projection toggle state (mirrored to the camera).
+    var orthographicEnabled = false
+
+    /// True while sketching with the camera >10° off head-on; maintained by
+    /// the viewport as the camera moves (shows the Look at Sketch button).
+    var lookAtSketchAvailable = false
+
+    func applyStandardView(_ view: StandardView) {
+        cameraControl?.animateToStandardView(view)
+    }
+
+    func setOrthographic(_ enabled: Bool) {
+        orthographicEnabled = enabled
+        cameraControl?.setProjection(orthographic: enabled)
+    }
+
+    /// Re-aim the camera head-on at the active sketch plane.
+    func lookAtSketch() {
+        guard let plane = activeSketch?.plane else { return }
+        cameraControl?.moveCameraHeadOn(to: plane)
+    }
+
     private func handleTap(ray: Ray) {
+        // Any viewport tap dismisses pending gizmo/scale numeric entry.
+        axisEntryPart = nil
+        scaleEntryActive = false
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
             selectFaceOrBody(ray: ray)
         case .extruding:
-            // "Select an empty area of the grid to complete the tool."
-            commitExtrude()
+            // Tapping another fill adds its profile to the tool; anywhere
+            // else — "select an empty area of the grid to complete the tool."
+            if addProfileToExtrude(ray: ray) { return }
+            commitTool()
+        case .pickingRevolveAxis:
+            pickRevolveAxis(ray: ray)
         case .pickingBooleanTool(let kind, let targetID):
             handleBooleanToolTap(kind: kind, targetID: targetID, ray: ray)
-        default:
-            break
+        case .pickingSketchPlane(let tool):
+            handlePlanePick(ray: ray, tool: tool)
+        case .sketching(_, let tool):
+            handleSketchTap(ray: ray, tool: tool)
+        case .measuring:
+            handleMeasureTap(ray: ray)
         }
     }
 
     /// the reference app: double-tap selects the whole body; on empty space, fit view.
     private func handleDoubleTap(ray: Ray) {
         if let hit = HitTester.pickBody(ray: ray, in: scene) {
-            cancelExtrude()
+            cancelTool()
             selection = [hit.bodyID]
             if let body = session.document.body(with: hit.bodyID), body.primitive != nil {
                 mode = .editingPrimitive(hit.bodyID)
@@ -327,8 +765,26 @@ final class EditorViewModel {
 
     /// the reference app: a single tap on a body selects the planar face under it.
     private func selectFaceOrBody(ray: Ray) {
-        if let hit = HitTester.pickBody(ray: ray, in: scene) {
-            cancelExtrude()
+        let bodyHit = HitTester.pickBody(ray: ray, in: scene)
+
+        if bodyHit == nil, case .faceSelected = mode, let context = toolContext,
+           let distance = context.distance, abs(distance) > 1e-4 {
+            // Spec §4.1/§18: tapping empty grid commits a nonzero face pull
+            // (same rule as profile extrudes); a zero pull cancels below.
+            commitTool()
+            return
+        }
+
+        // Fills win over coincident (or farther) body faces, so a profile
+        // sketched ON a face stays tappable for extrude.
+        if let fill = profileHit(ray: ray),
+           bodyHit == nil || fill.distance <= bodyHit!.distance * 1.001 + 1e-2 {
+            startExtrude(with: fill)
+            return
+        }
+
+        if let hit = bodyHit {
+            cancelTool()
             selection = [hit.bodyID]
             let face = session.document.body(with: hit.bodyID).flatMap {
                 FaceTopology.planarFace(in: $0.render, seedTriangle: hit.triangleIndex)
@@ -354,23 +810,30 @@ final class EditorViewModel {
             let holes = face.holes.map {
                 Profile(loop: $0.map { $0 * scale }, kind: .polygonal, sourceEntityIDs: [])
             }
-            extrudeContext = ExtrudeContext(
+            toolContext = ToolContext(
                 profile: profile,
                 holes: holes,
                 plane: plane,
                 sketchID: nil,
                 sourceBody: body.id,
                 faceTriangles: face.triangles,
-                distance: 0
+                kind: .extrude(distance: 0)
             )
             mode = .faceSelected(body.id)
-        } else if tryStartExtrude(ray: ray) {
-            // Tapped inside a closed sketch profile → extrude it.
-        } else {
-            cancelExtrude()
-            selection.removeAll()
-            mode = .idle
+            return
         }
+
+        // Tapping a construction plane starts (or continues) a sketch on it.
+        if let hit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles) {
+            cancelTool()
+            selection.removeAll()
+            beginSketch(on: hit.tile.plane, tool: .line)
+            return
+        }
+
+        cancelTool()
+        selection.removeAll()
+        mode = .idle
     }
 
     // MARK: - Primitive dimension editing
@@ -406,7 +869,7 @@ final class EditorViewModel {
 
     func armBoolean(_ kind: BooleanKind) {
         guard selection.count == 1, let target = selection.first else { return }
-        cancelExtrude()
+        cancelTool()
         mode = .pickingBooleanTool(kind, target: target)
     }
 
@@ -477,9 +940,17 @@ final class EditorViewModel {
         booleanCancelToken?.isCancelled = true
     }
 
-    // MARK: - Extrude
+    // MARK: - Profile tools (Extrude / Revolve)
 
-    struct ExtrudeContext {
+    struct ToolContext {
+        enum Kind {
+            case extrude(distance: Double)
+            /// Axis is a line in sketch-plane coordinates; angle in degrees.
+            case revolve(axis: RevolveAxis, angle: Double)
+            /// Offset construction plane pulled off a face along its normal.
+            case offsetPlane(distance: Double)
+        }
+
         var profile: Profile
         var holes: [Profile]
         var plane: SketchPlane
@@ -489,22 +960,47 @@ final class EditorViewModel {
         var sourceBody: BodyID?
         /// Face triangles for the selection highlight (face extrudes).
         var faceTriangles: [Int] = []
-        var distance: Double
+        var kind: Kind
+        /// Extra fills added while extruding (multi-profile: union of prisms).
+        var extraProfiles: [(profile: Profile, holes: [Profile])] = []
+        /// Boolean badge: manual result override (auto = sample-point rules).
+        var booleanOverride: BooleanOverride = .auto
+        /// Symmetric sides: solid centered on the plane, total depth 2×.
+        var symmetric = false
+        /// False when committing now would fail (arrow renders red).
+        var isPendingValid = true
         var previewRevision: UInt64 = 1
         var preview: Body?
+
+        var distance: Double? {
+            switch kind {
+            case .extrude(let distance), .offsetPlane(let distance):
+                return distance
+            case .revolve:
+                return nil
+            }
+        }
+
+        var angle: Double? {
+            if case .revolve(_, let angle) = kind { return angle }
+            return nil
+        }
     }
 
-    var extrudeContext: ExtrudeContext?
+    var toolContext: ToolContext?
     private var extrudeDragAnchor: Float?
-    private var extrudeDragStartDistance: Double = 0
+    /// Distance (extrude) or angle (revolve) when the drag began.
+    private var toolDragStartValue: Double = 0
     /// Stable identity for the preview drawable so GPU buffers cache by revision.
-    private let extrudePreviewID = BodyID()
+    private let toolPreviewID = BodyID()
 
-    /// The profile (with holes) under the ray, across all sketches.
+    /// The profile (with holes) under the ray, across all sketches, with the
+    /// world-space hit distance (rays are unit-direction).
     private func profileHit(
         ray: Ray
-    ) -> (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID)? {
-        for sketch in session.document.sketches {
+    ) -> (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)? {
+        var best: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)?
+        for sketch in session.document.sketches where !sketch.isHidden {
             let plane = sketch.plane
             let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
             let n = plane.normal
@@ -516,53 +1012,56 @@ final class EditorViewModel {
             let local = plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
             let candidates = ProfileDetector.profiles(at: local, in: sketch)
             guard let innermost = candidates.first else { continue }
-            let all = ProfileDetector.detectProfiles(in: sketch)
-            let holes = ProfileDetector.holes(of: innermost, among: all)
-            return (innermost, holes, plane, sketch.id)
+            if best == nil || t < best!.distance {
+                let all = ProfileDetector.detectProfiles(in: sketch)
+                let holes = ProfileDetector.holes(of: innermost, among: all)
+                best = (innermost, holes, plane, sketch.id, t)
+            }
         }
-        return nil
+        return best
     }
 
     /// Tap on a filled profile "jumps right into the Extrude command"
     /// (the reference app): opens the numeric extrude with a default pull.
-    private func tryStartExtrude(ray: Ray) -> Bool {
-        guard let hit = profileHit(ray: ray) else { return false }
+    private func startExtrude(
+        with hit: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)
+    ) {
         selection.removeAll()
-        var context = ExtrudeContext(
+        var context = ToolContext(
             profile: hit.profile,
             holes: hit.holes,
             plane: hit.plane,
             sketchID: hit.sketchID,
-            distance: 2
+            kind: .extrude(distance: 2)
         )
-        rebuildExtrudePreview(&context)
-        extrudeContext = context
+        rebuildToolPreview(&context)
+        toolContext = context
         mode = .extruding
-        return true
     }
 
     /// Drag starting on a filled profile pulls it into 3D directly
     /// (push/pull). Committing happens on release.
     func beginFillPull(ray: Ray) -> Bool {
+        if case .measuring = mode { return false } // measure taps/drags never extrude
         guard HitTester.pickBody(ray: ray, in: scene) == nil,
               let hit = profileHit(ray: ray)
         else { return false }
 
         selection.removeAll()
-        var context = ExtrudeContext(
+        var context = ToolContext(
             profile: hit.profile,
             holes: hit.holes,
             plane: hit.plane,
             sketchID: hit.sketchID,
-            distance: 0
+            kind: .extrude(distance: 0)
         )
-        rebuildExtrudePreview(&context)
-        extrudeContext = context
+        rebuildToolPreview(&context)
+        toolContext = context
         mode = .extruding
 
         // Anchor the drag on the pull axis (profile centroid, plane normal).
         // Near head-on views (looking straight down the axis) have no stable
-        // axis anchor — the screen-space fallback in updateExtrudeDrag covers
+        // axis anchor — the screen-space fallback in updateToolDrag covers
         // that, so a nil anchor is fine.
         let centroid = hit.profile.centroid
         let world = hit.plane.toWorld(centroid)
@@ -576,36 +1075,68 @@ final class EditorViewModel {
         } else {
             extrudeDragAnchor = nil
         }
-        extrudeDragStartDistance = 0
+        toolDragStartValue = 0
         return true
     }
 
     /// Drag starting on the selected face pulls it (push/pull on bodies).
     func beginFacePull(ray: Ray) -> Bool {
         guard case .faceSelected(let bodyID) = mode,
-              let context = extrudeContext,
+              let context = toolContext,
               let hit = HitTester.pickBody(ray: ray, in: scene),
               hit.bodyID == bodyID,
               context.faceTriangles.contains(hit.triangleIndex)
         else { return false }
-        return beginExtrudeDrag(ray: ray)
+        return beginToolDrag(ray: ray)
     }
 
-    private func rebuildExtrudePreview(_ context: inout ExtrudeContext) {
-        let mesh = KernelOps.extrude(
-            profile: context.profile,
-            holes: context.holes,
-            in: context.plane,
-            distance: context.distance
-        )
+    private func rebuildToolPreview(_ context: inout ToolContext) {
+        if case .offsetPlane = context.kind {
+            // The pending plane renders as a quad, not a preview body.
+            context.preview = nil
+            context.isPendingValid = true
+            return
+        }
+        let mesh: Euclid.Mesh
+        switch context.kind {
+        case .offsetPlane:
+            return // handled above
+        case .extrude(let distance):
+            var solid = KernelOps.extrude(
+                profile: context.profile,
+                holes: context.holes,
+                in: context.plane,
+                distance: distance,
+                symmetric: context.symmetric
+            )
+            for extra in context.extraProfiles {
+                solid = solid.union(KernelOps.extrude(
+                    profile: extra.profile,
+                    holes: extra.holes,
+                    in: context.plane,
+                    distance: distance,
+                    symmetric: context.symmetric
+                ))
+            }
+            mesh = solid
+        case .revolve(let axis, let angle):
+            mesh = KernelOps.revolve(
+                profile: context.profile,
+                holes: context.holes,
+                in: context.plane,
+                axis: axis,
+                angle: angle
+            )
+        }
+        updatePendingValidity(&context, toolMesh: mesh)
         guard !mesh.polygons.isEmpty else {
             context.preview = nil
             return
         }
         context.previewRevision += 1
         context.preview = Body(
-            id: extrudePreviewID,
-            name: "Extrude Preview",
+            id: toolPreviewID,
+            name: "Tool Preview",
             transform: .identity,
             primitive: nil,
             euclidMesh: mesh,
@@ -613,83 +1144,380 @@ final class EditorViewModel {
         )
     }
 
-    func setExtrudeDistance(_ distance: Double) {
-        guard var context = extrudeContext else { return }
-        context.distance = distance
-        rebuildExtrudePreview(&context)
-        extrudeContext = context
+    /// Operation-validity feedback (spec §18), throttled to preview rebuilds.
+    /// Cheap: bounds prefilters; real CSG runs only when a wipeout cut or an
+    /// empty intersection is plausible.
+    private func updatePendingValidity(_ context: inout ToolContext, toolMesh: Euclid.Mesh) {
+        context.isPendingValid = true
+        guard case .extrude(let distance) = context.kind,
+              abs(distance) > 1e-4,
+              context.booleanOverride != .newBody,
+              !toolMesh.polygons.isEmpty
+        else { return }
+
+        let toolBounds = toolMesh.bounds
+        let n = context.plane.normal
+        let sign: Double = distance >= 0 ? 1 : -1
+        let sampleWorld = context.plane.toWorld(context.profile.centroid) + n * sign * 0.01
+        let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
+
+        var intersectHasOverlap = false
+        for target in booleanCandidates(for: context) {
+            let bounds = Self.worldBounds(of: target)
+            guard toolBounds.intersects(bounds) else { continue }
+            switch context.booleanOverride {
+            case .intersect:
+                if !intersectHasOverlap {
+                    let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
+                    intersectHasOverlap = !worldTarget.intersection(toolMesh).polygons.isEmpty
+                }
+            case .subtract, .auto:
+                // Cut wipeout only possible when the tool encloses the body.
+                let mayCut = context.booleanOverride == .subtract || bounds.intersects(sample)
+                if mayCut, toolBounds.contains(bounds) {
+                    let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
+                    if worldTarget.subtracting(toolMesh).polygons.isEmpty {
+                        context.isPendingValid = false
+                        return
+                    }
+                }
+            case .union, .newBody:
+                break
+            }
+        }
+        if context.booleanOverride == .intersect {
+            context.isPendingValid = intersectHasOverlap
+        }
     }
 
-    func commitExtrude() {
-        guard let context = extrudeContext,
-              abs(context.distance) > 1e-4,
-              let preview = context.preview
-        else {
-            cancelExtrude()
+    /// Bodies a tool commit could combine with: the pull's source body, or
+    /// every body for sketch-profile tools.
+    private func booleanCandidates(for context: ToolContext) -> [Body] {
+        if let source = context.sourceBody {
+            return session.document.body(with: source).map { [$0] } ?? []
+        }
+        return session.document.bodies
+    }
+
+    /// World-space AABB from the render mesh's local AABB (cheap — no Euclid
+    /// mesh rebuild).
+    private static func worldBounds(of body: Body) -> Euclid.Bounds {
+        let aabb = body.render.localAABB
+        var lo = SIMD3<Double>(.infinity, .infinity, .infinity)
+        var hi = -lo
+        for i in 0..<8 {
+            let corner = SIMD3<Double>(
+                Double((i & 1) == 0 ? aabb.min.x : aabb.max.x),
+                Double((i & 2) == 0 ? aabb.min.y : aabb.max.y),
+                Double((i & 4) == 0 ? aabb.min.z : aabb.max.z)
+            )
+            let world = body.transform.applying(to: corner)
+            lo = simd_min(lo, world)
+            hi = simd_max(hi, world)
+        }
+        return Euclid.Bounds(
+            min: Vector(lo.x, lo.y, lo.z),
+            max: Vector(hi.x, hi.y, hi.z)
+        )
+    }
+
+    /// While extruding a sketch profile, tapping another fill in the same
+    /// sketch adds it to the tool (multi-profile extrude).
+    private func addProfileToExtrude(ray: Ray) -> Bool {
+        guard var context = toolContext, case .extrude = context.kind,
+              let sketchID = context.sketchID,
+              let hit = profileHit(ray: ray),
+              hit.sketchID == sketchID,
+              !hit.profile.sourceEntityIDs.isEmpty
+        else { return false }
+        // Tapping an already-included fill falls through to commit.
+        let ids = hit.profile.sourceEntityIDs
+        guard context.profile.sourceEntityIDs != ids,
+              !context.extraProfiles.contains(where: { $0.profile.sourceEntityIDs == ids })
+        else { return false }
+        context.extraProfiles.append((hit.profile, hit.holes))
+        rebuildToolPreview(&context)
+        toolContext = context
+        return true
+    }
+
+    func setExtrudeDistance(_ distance: Double) {
+        guard var context = toolContext, case .extrude = context.kind else { return }
+        context.kind = .extrude(distance: distance)
+        rebuildToolPreview(&context)
+        toolContext = context
+    }
+
+    func setExtrudeSymmetric(_ symmetric: Bool) {
+        guard var context = toolContext, case .extrude = context.kind,
+              context.symmetric != symmetric
+        else { return }
+        context.symmetric = symmetric
+        rebuildToolPreview(&context)
+        toolContext = context
+    }
+
+    func setBooleanOverride(_ result: BooleanOverride) {
+        guard var context = toolContext, context.booleanOverride != result else { return }
+        context.booleanOverride = result
+        // Validity depends on the pending result kind.
+        rebuildToolPreview(&context)
+        toolContext = context
+    }
+
+    func setRevolveAngle(_ angle: Double) {
+        guard var context = toolContext, case .revolve(let axis, _) = context.kind else { return }
+        context.kind = .revolve(axis: axis, angle: min(max(angle, 1), 360))
+        rebuildToolPreview(&context)
+        toolContext = context
+    }
+
+    /// Commits whichever profile tool is active (extrude or revolve).
+    func commitTool() {
+        guard let context = toolContext else {
+            cancelTool()
+            return
+        }
+        switch context.kind {
+        case .extrude(let distance):
+            commitExtrude(context, distance: distance)
+        case .revolve(_, let angle):
+            commitRevolve(context, angle: angle)
+        case .offsetPlane(let distance):
+            commitOffsetPlane(context, distance: distance)
+        }
+    }
+
+    // MARK: - Offset construction plane (spec §6.1, Offset)
+
+    /// "Offset Plane" on a selected face: switch the pull to dragging a copy
+    /// of the face plane along its normal.
+    func beginOffsetPlane() {
+        guard case .faceSelected = mode, var context = toolContext else { return }
+        context.kind = .offsetPlane(distance: 2)
+        context.preview = nil
+        toolContext = context
+    }
+
+    func setOffsetPlaneDistance(_ distance: Double) {
+        guard var context = toolContext, case .offsetPlane = context.kind else { return }
+        context.kind = .offsetPlane(distance: distance)
+        toolContext = context
+    }
+
+    /// The dragged plane: the face plane shifted along its normal, sized to
+    /// cover the face outline with a margin.
+    private func offsetPlanePreview(
+        _ context: ToolContext, distance: Double
+    ) -> (plane: SketchPlane, size: Double) {
+        let n = simd_normalize(context.plane.normal)
+        let centroid = context.profile.centroid
+        let origin = context.plane.toWorld(centroid) + n * distance
+        var radius = 1.0
+        for p in context.profile.loop {
+            radius = max(radius, simd_length(p - centroid))
+        }
+        return (
+            SketchPlane(origin: origin, xAxis: context.plane.xAxis, yAxis: context.plane.yAxis),
+            radius * 2.5
+        )
+    }
+
+    private func commitOffsetPlane(_ context: ToolContext, distance: Double) {
+        guard abs(distance) > 1e-4 else {
+            cancelTool()
+            return
+        }
+        let pending = offsetPlanePreview(context, distance: distance)
+        session.perform(AddConstructionPlaneCommand(
+            plane: ConstructionPlane(plane: pending.plane, size: pending.size)
+        ))
+        toolContext = nil
+        selection.removeAll()
+        mode = .idle
+        session.save()
+    }
+
+    private func commitExtrude(_ context: ToolContext, distance: Double) {
+        guard abs(distance) > 1e-4, let preview = context.preview else {
+            cancelTool()
             return
         }
 
         // Automatic boolean (the reference app Extrude): pulled away from a body →
         // union; pushed into a body → subtract; touching nothing → new body.
         let n = context.plane.normal
-        let sign: Double = context.distance >= 0 ? 1 : -1
+        let sign: Double = distance >= 0 ? 1 : -1
         let sampleWorld = context.plane.toWorld(context.profile.centroid) + n * sign * 0.01
         let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
 
-        // Slightly overlapped tool so coplanar seams merge cleanly.
-        let overlapTool = KernelOps.extrude(
-            profile: context.profile,
-            holes: context.holes,
-            in: context.plane,
-            distance: context.distance + sign * 0.002
-        ).translated(by: Vector(-n.x * sign * 0.001, -n.y * sign * 0.001, -n.z * sign * 0.001))
+        commitToolResult(
+            preview: preview,
+            mergeTool: overlapExtrudeTool(context, distance: distance),
+            sample: sample,
+            title: "Extrude",
+            context: context
+        )
+    }
 
-        let candidates: [Body]
-        if let source = context.sourceBody {
-            candidates = session.document.body(with: source).map { [$0] } ?? []
-        } else {
-            candidates = session.document.bodies
+    /// Slightly overlapped tool (union of all profile prisms) so coplanar
+    /// seams merge cleanly.
+    private func overlapExtrudeTool(_ context: ToolContext, distance: Double) -> Euclid.Mesh {
+        let n = context.plane.normal
+        let sign: Double = distance >= 0 ? 1 : -1
+        func tool(_ profile: Profile, _ holes: [Profile]) -> Euclid.Mesh {
+            if context.symmetric {
+                // Symmetric solids straddle the plane: pad both sides.
+                return KernelOps.extrude(
+                    profile: profile,
+                    holes: holes,
+                    in: context.plane,
+                    distance: distance + sign * 0.001,
+                    symmetric: true
+                )
+            }
+            return KernelOps.extrude(
+                profile: profile,
+                holes: holes,
+                in: context.plane,
+                distance: distance + sign * 0.002
+            ).translated(by: Vector(-n.x * sign * 0.001, -n.y * sign * 0.001, -n.z * sign * 0.001))
+        }
+        var solid = tool(context.profile, context.holes)
+        for extra in context.extraProfiles {
+            solid = solid.union(tool(extra.profile, extra.holes))
+        }
+        return solid
+    }
+
+    private func commitRevolve(_ context: ToolContext, angle: Double) {
+        guard angle >= 1, let preview = context.preview else {
+            cancelTool()
+            return
+        }
+        // The revolved solid has no push/pull direction: no subtract sample;
+        // overlapping bodies merge by union, otherwise it's a new body.
+        commitToolResult(
+            preview: preview,
+            mergeTool: preview.euclidMesh(),
+            sample: nil,
+            title: "Revolve",
+            context: context
+        )
+    }
+
+    /// Shared commit tail: honor the Boolean badge override, or scan candidate
+    /// bodies for an automatic boolean (inside `sample` → subtract,
+    /// overlapping → union), else add a new stand-alone body from the preview.
+    private func commitToolResult(
+        preview: Body,
+        mergeTool: Euclid.Mesh,
+        sample: Vector?,
+        title: String,
+        context: ToolContext
+    ) {
+        if context.booleanOverride == .newBody {
+            addStandaloneToolBody(preview: preview, title: title, context: context)
+            return
         }
 
-        for target in candidates {
+        // Scan: which bodies does the tool touch, and does it push into any?
+        var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
+        for target in booleanCandidates(for: context) {
             let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
-            let pushesIn = worldTarget.intersects(sample)
+            let pushesIn = sample.map { worldTarget.intersects($0) } ?? false
             let touches = pushesIn
                 || context.sourceBody == target.id
-                || !worldTarget.intersection(overlapTool).polygons.isEmpty
-            guard touches else { continue }
+                || !worldTarget.intersection(mergeTool).polygons.isEmpty
+            if touches {
+                touched.append((target, worldTarget, pushesIn))
+            }
+        }
 
-            let merged = pushesIn
-                ? worldTarget.subtracting(overlapTool).makeWatertight()
-                : worldTarget.union(overlapTool).makeWatertight()
+        let kind: BooleanKind
+        switch context.booleanOverride {
+        case .auto:
+            guard !touched.isEmpty else {
+                addStandaloneToolBody(preview: preview, title: title, context: context)
+                return
+            }
+            kind = touched.contains { $0.pushesIn } ? .subtract : .union
+        case .union:
+            guard !touched.isEmpty else {
+                // Spec §4.1: a Union touching no body stays a separate body.
+                addStandaloneToolBody(preview: preview, title: title, context: context)
+                return
+            }
+            kind = .union
+        case .subtract, .intersect:
+            guard !touched.isEmpty else {
+                // Keep the tool active so the user can adjust and retry.
+                errorMessage = "The \(context.booleanOverride.rawValue.lowercased()) result is empty — the tool doesn't touch any body."
+                return
+            }
+            kind = context.booleanOverride == .subtract ? .subtract : .intersect
+        case .newBody:
+            return // handled above
+        }
+
+        // Cut scope (spec §4.1): a subtract applies to EVERY intersected
+        // body; union/intersect keep the first touched target.
+        let targets = kind == .subtract ? touched : [touched[0]]
+        var commands: [DocumentCommand] = []
+        for entry in targets {
+            let merged: Euclid.Mesh
+            switch kind {
+            case .union:
+                merged = entry.worldTarget.union(mergeTool).makeWatertight()
+            case .subtract:
+                merged = entry.worldTarget.subtracting(mergeTool).makeWatertight()
+            case .intersect:
+                merged = entry.worldTarget.intersection(mergeTool).makeWatertight()
+            }
             guard !merged.polygons.isEmpty else {
-                errorMessage = "The cut removed the entire body."
-                cancelExtrude()
+                errorMessage = kind == .intersect
+                    ? "The intersection is empty — the bodies don't overlap."
+                    : "The cut removed the entire body."
+                cancelTool()
                 return
             }
 
             // Preserve the pivot; rotation/scale bake into the mesh.
-            let pivot = target.transform.translation
+            let pivot = entry.target.transform.translation
             var transform = Transform3D.identity
             transform.translation = pivot
             let localMesh = merged.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
             let after = Body(
-                id: target.id,
-                name: target.name,
+                id: entry.target.id,
+                name: entry.target.name,
                 transform: transform,
                 primitive: nil,
                 euclidMesh: localMesh,
                 revision: 0 // assigned by the command
             )
-            session.perform(ReplaceBodyCommand(title: "Extrude", before: target, after: after))
-            extrudeContext = nil
-            mode = .selected(target.id)
-            selection = [target.id]
-            session.save()
-            return
+            commands.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
         }
 
-        // New stand-alone body, pivot at the profile centroid.
+        // Spec §11: sketches auto-hide once a tool consumes them, in the
+        // same undo step.
+        if let hide = consumedSketchHideCommand(context) {
+            commands.append(hide)
+        }
+        if commands.count == 1 {
+            session.perform(commands[0])
+        } else {
+            // Multi-body cut is one undo step.
+            session.perform(CompositeCommand(title: title, commands: commands))
+        }
+        let selected = targets[0].target.id
+        toolContext = nil
+        mode = .selected(selected)
+        selection = [selected]
+        session.save()
+    }
+
+    /// New stand-alone body from the preview, pivot at the profile centroid.
+    private func addStandaloneToolBody(preview: Body, title: String, context: ToolContext) {
         let centroidWorld = context.plane.toWorld(context.profile.centroid)
         var transform = Transform3D.identity
         transform.translation = centroidWorld
@@ -697,7 +1525,7 @@ final class EditorViewModel {
             by: Vector(-centroidWorld.x, -centroidWorld.y, -centroidWorld.z)
         )
 
-        let name = session.document.uniqueBodyName(base: "Extrude")
+        let name = session.document.uniqueBodyName(base: title)
         let body = Body(
             name: name,
             transform: transform,
@@ -705,72 +1533,183 @@ final class EditorViewModel {
             euclidMesh: localMesh,
             revision: preview.meshRevision
         )
-        session.perform(AddBodyCommand(body: body, title: "Extrude"))
-        extrudeContext = nil
+        if let hide = consumedSketchHideCommand(context) {
+            session.perform(CompositeCommand(
+                title: title,
+                commands: [AddBodyCommand(body: body, title: title), hide]
+            ))
+        } else {
+            session.perform(AddBodyCommand(body: body, title: title))
+        }
+        toolContext = nil
         mode = .selected(body.id)
         selection = [body.id]
         session.save()
     }
 
-    func cancelExtrude() {
-        extrudeContext = nil
+    /// Hide-the-consumed-sketch command for a committing tool, or nil when the
+    /// tool has no sketch (face pulls) or it is already hidden.
+    private func consumedSketchHideCommand(_ context: ToolContext) -> DocumentCommand? {
+        guard let sketchID = context.sketchID,
+              let sketch = session.document.sketches.first(where: { $0.id == sketchID }),
+              !sketch.isHidden
+        else { return nil }
+        return SetItemVisibilityCommand(item: .sketch(sketchID), isHidden: true)
+    }
+
+    func cancelTool() {
+        toolContext = nil
         extrudeDragAnchor = nil
         switch mode {
-        case .extruding, .faceSelected:
+        case .extruding, .faceSelected, .pickingRevolveAxis:
             mode = .idle
         default:
             break
         }
     }
 
-    // MARK: - Extrude drag (pull along the plane normal)
+    // MARK: - Revolve axis picking
 
-    func beginExtrudeDrag(ray: Ray) -> Bool {
-        guard let context = extrudeContext else { return false }
-        let centroid = context.profile.centroid
-        let world = context.plane.toWorld(centroid)
-        let n = context.plane.normal
-        let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
-        let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-        if abs(simd_dot(ray.direction, axisDirection)) < 0.95 {
-            extrudeDragAnchor = LineMath.closestParamOnLine(
-                origin: axisOrigin, direction: axisDirection, to: ray
-            )
-        } else {
-            extrudeDragAnchor = nil // head-on: screen-space fallback
-        }
-        extrudeDragStartDistance = context.distance
-        return true
+    /// "Revolve" in the extrude bar: the next tap must land on a sketch line,
+    /// which becomes the axis of revolution.
+    func beginRevolveAxisPick() {
+        guard case .extruding = mode, let context = toolContext,
+              context.sketchID != nil
+        else { return }
+        mode = .pickingRevolveAxis
     }
 
-    /// `screenDeltaWorld`: cumulative drag distance since `.began` converted
-    /// to world units by the viewport (positive = screen-up). Used when the
-    /// camera looks straight down the pull axis.
-    func updateExtrudeDrag(ray: Ray, screenDeltaWorld: Double) {
-        guard let context = extrudeContext else { return }
-        let raw: Double
-        if let anchor = extrudeDragAnchor {
+    func cancelRevolveAxisPick() {
+        if case .pickingRevolveAxis = mode {
+            mode = .extruding
+        }
+    }
+
+    private func pickRevolveAxis(ray: Ray) {
+        guard let context = toolContext,
+              let sketchID = context.sketchID,
+              let sketch = session.document.sketches.first(where: { $0.id == sketchID })
+        else {
+            cancelTool()
+            return
+        }
+        let plane = context.plane
+        let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
+        let n = plane.normal
+        let planeNormal = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
+        guard let t = ray.intersect(planePoint: planePoint, planeNormal: planeNormal) else { return }
+        let world = ray.point(at: t)
+        let local = plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
+
+        // Nearest line entity within a forgiving tap tolerance; taps that miss
+        // every line keep the picking mode armed.
+        let tolerance = SnapEngine.pointTolerance * 2
+        var best: (a: SIMD2<Double>, b: SIMD2<Double>, distance: Double)?
+        for entity in sketch.entities {
+            guard case .line(_, let a, let b) = entity else { continue }
+            let d = Self.distanceToSegment(local, a: a, b: b)
+            if d <= tolerance, best == nil || d < best!.distance {
+                best = (a, b, d)
+            }
+        }
+        guard let line = best else { return }
+
+        var candidate = context
+        candidate.kind = .revolve(
+            axis: RevolveAxis(point: line.a, direction: line.b - line.a),
+            angle: 360
+        )
+        rebuildToolPreview(&candidate)
+        guard candidate.preview != nil else {
+            // Profile crosses (or collapses onto) the axis — the reference app errors too.
+            errorMessage = "The profile crosses the axis line. Pick a line beside the profile."
+            mode = .extruding
+            return
+        }
+        toolContext = candidate
+        mode = .extruding
+    }
+
+    static func distanceToSegment(
+        _ p: SIMD2<Double>, a: SIMD2<Double>, b: SIMD2<Double>
+    ) -> Double {
+        let ab = b - a
+        let lengthSquared = simd_length_squared(ab)
+        guard lengthSquared > 1e-18 else { return simd_length(p - a) }
+        let t = min(max(simd_dot(p - a, ab) / lengthSquared, 0), 1)
+        return simd_length(p - (a + ab * t))
+    }
+
+    // MARK: - Tool drag (extrude: pull along the plane normal; revolve: angle)
+
+    /// Degrees of revolve sweep per world unit of screen-space drag.
+    private static let revolveDegreesPerWorldUnit: Double = 30
+
+    func beginToolDrag(ray: Ray) -> Bool {
+        guard let context = toolContext else { return false }
+        switch context.kind {
+        case .extrude(let distance), .offsetPlane(let distance):
             let centroid = context.profile.centroid
             let world = context.plane.toWorld(centroid)
             let n = context.plane.normal
             let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
             let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-            guard let param = LineMath.closestParamOnLine(
-                origin: axisOrigin, direction: axisDirection, to: ray
-            ) else { return }
-            raw = extrudeDragStartDistance + Double(param - anchor)
-        } else {
-            raw = extrudeDragStartDistance + screenDeltaWorld
+            if abs(simd_dot(ray.direction, axisDirection)) < 0.95 {
+                extrudeDragAnchor = LineMath.closestParamOnLine(
+                    origin: axisOrigin, direction: axisDirection, to: ray
+                )
+            } else {
+                extrudeDragAnchor = nil // head-on: screen-space fallback
+            }
+            toolDragStartValue = distance
+        case .revolve(_, let angle):
+            extrudeDragAnchor = nil // angle drags are always screen-space
+            toolDragStartValue = angle
         }
-        // Snap to 0.5 steps, like the sketch grid.
-        let snapped = (raw / 0.5).rounded() * 0.5
-        setExtrudeDistance(abs(raw - snapped) < 0.15 ? snapped : raw)
+        return true
     }
 
-    func endExtrudeDrag() {
+    /// `screenDeltaWorld`: cumulative drag distance since `.began` converted
+    /// to world units by the viewport (positive = screen-up). Used when the
+    /// camera looks straight down the pull axis, and to scrub revolve angles.
+    func updateToolDrag(ray: Ray, screenDeltaWorld: Double) {
+        guard let context = toolContext else { return }
+        switch context.kind {
+        case .extrude, .offsetPlane:
+            let raw: Double
+            if let anchor = extrudeDragAnchor {
+                let centroid = context.profile.centroid
+                let world = context.plane.toWorld(centroid)
+                let n = context.plane.normal
+                let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
+                let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
+                guard let param = LineMath.closestParamOnLine(
+                    origin: axisOrigin, direction: axisDirection, to: ray
+                ) else { return }
+                raw = toolDragStartValue + Double(param - anchor)
+            } else {
+                raw = toolDragStartValue + screenDeltaWorld
+            }
+            // Snap to 0.5 steps, like the sketch grid.
+            let snapped = (raw / 0.5).rounded() * 0.5
+            let value = abs(raw - snapped) < 0.15 ? snapped : raw
+            if case .offsetPlane = context.kind {
+                setOffsetPlaneDistance(value)
+            } else {
+                setExtrudeDistance(value)
+            }
+        case .revolve:
+            let raw = toolDragStartValue + screenDeltaWorld * Self.revolveDegreesPerWorldUnit
+            // Snap to 15° stops (90, 180, …) with a small capture window.
+            let snapped = (raw / 15).rounded() * 15
+            setRevolveAngle(abs(raw - snapped) < 4 ? snapped : raw)
+        }
+    }
+
+    func endToolDrag() {
         // the reference app: releasing the drag keeps the dynamic preview so you can
-        // refine the value; commit by tapping empty space or the Extrude
-        // button ("select an empty area of the grid to complete the tool").
+        // refine the value; commit by tapping empty space or the tool button
+        // ("select an empty area of the grid to complete the tool").
         extrudeDragAnchor = nil
     }
 
@@ -780,6 +1719,173 @@ final class EditorViewModel {
     var pendingEntity: SketchEntity?
     private var sketchStrokeStart: SIMD2<Double>?
 
+    // MARK: - Sketch element selection + drag-editing
+
+    /// Selected entities of the active sketch (accent highlight; palette
+    /// Delete removes them).
+    var selectedSketchEntityIDs: Set<UUID> = []
+
+    /// A drag editing one entity: a control point (endpoint/center/handle)
+    /// or the whole body (nil control = translate). The command is pushed on
+    /// the first change and amend-coalesced for the rest of the drag.
+    private struct SketchEntityDrag {
+        var sketchID: SketchID
+        var control: SketchHitTester.ControlKind?
+        var before: SketchEntity
+        /// Raw plane point where the drag grabbed the entity (translations).
+        var grabPoint: SIMD2<Double>
+        var pushed = false
+    }
+    private var sketchEntityDrag: SketchEntityDrag?
+
+    /// Screen-space pick tolerances projected onto the sketch plane. Floors
+    /// keep grabs forgiving when the head-on camera is zoomed far in/out.
+    private var worldPerPoint: Double { cameraControl?.worldUnitsPerPoint ?? 0.01 }
+    private var controlPointTolerance: Double {
+        max(SnapEngine.pointTolerance * 1.2, 24 * worldPerPoint)
+    }
+    private var entityPickTolerance: Double {
+        max(0.4, 16 * worldPerPoint)
+    }
+
+    /// Tap while sketching: Trim cuts the span under the tap; other tools
+    /// toggle entity selection, or finalize/clear pending state on empty space.
+    private func handleSketchTap(ray: Ray, tool: SketchTool) {
+        if tool == .trim {
+            performTrim(ray: ray)
+            return
+        }
+        clearChain() // a tap ends line chaining
+        if pendingArc != nil {
+            // Tap elsewhere finalizes the bulge-adjustable pending arc.
+            commitPendingArc()
+            return
+        }
+        guard let sketch = activeSketch, let raw = rawSketchPoint(from: ray) else { return }
+        if let hit = SketchHitTester.nearestEntity(
+            to: raw, in: sketch.entities, tolerance: entityPickTolerance
+        ) {
+            if selectedSketchEntityIDs.contains(hit.entity.id) {
+                selectedSketchEntityIDs.remove(hit.entity.id)
+            } else {
+                selectedSketchEntityIDs.insert(hit.entity.id)
+            }
+        } else {
+            selectedSketchEntityIDs.removeAll()
+        }
+    }
+
+    /// Trim (spec §1.14): delete the tapped span between the entity's nearest
+    /// intersections with the other entities.
+    private func performTrim(ray: Ray) {
+        guard case .sketching(let sketchID, _) = mode,
+              let sketch = activeSketch,
+              let raw = rawSketchPoint(from: ray),
+              let hit = SketchHitTester.nearestEntity(
+                  to: raw, in: sketch.entities, tolerance: entityPickTolerance
+              ),
+              let fragments = SketchTrimmer.trim(entity: hit.entity, at: raw, in: sketch),
+              let index = sketch.entities.firstIndex(where: { $0.id == hit.entity.id })
+        else { return }
+        selectedSketchEntityIDs.remove(hit.entity.id)
+        session.perform(TrimCommand(
+            sketchID: sketchID, index: index, removed: hit.entity, fragments: fragments
+        ))
+    }
+
+    /// A drag landing on an entity edits it instead of drawing: control
+    /// points (endpoints/centers/handles) win, then the entity body
+    /// (translate). Selects the grabbed entity.
+    private func beginSketchEntityDrag(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        let control = SketchHitTester.nearestControlPoint(
+            to: raw, in: sketch.entities, tolerance: controlPointTolerance
+        )
+        let body = control == nil ? SketchHitTester.nearestEntity(
+            to: raw, in: sketch.entities, tolerance: entityPickTolerance
+        ) : nil
+        guard let entity = control?.entity ?? body?.entity else { return false }
+        if !selectedSketchEntityIDs.contains(entity.id) {
+            selectedSketchEntityIDs = [entity.id]
+        }
+        sketchEntityDrag = SketchEntityDrag(
+            sketchID: sketch.id,
+            control: control?.kind,
+            before: entity,
+            grabPoint: raw
+        )
+        sketchStrokeStart = nil
+        pendingEntity = nil
+        return true
+    }
+
+    private func updateSketchEntityDrag(raw: SIMD2<Double>) {
+        guard var drag = sketchEntityDrag, let sketch = activeSketch else { return }
+        let after: SketchEntity
+        if let control = drag.control {
+            // Snap against the rest of the sketch (not the dragged entity —
+            // its own points would pin the handle in place).
+            let others = Sketch(
+                plane: sketch.plane,
+                entities: sketch.entities.filter { $0.id != drag.before.id }
+            )
+            let point = SnapEngine.snap(raw, in: others).point
+            after = SketchHitTester.applying(control, at: point, to: drag.before)
+        } else {
+            // Body translate: grid-capture each axis, like the extrude drag.
+            var delta = raw - drag.grabPoint
+            let snapped = SIMD2(
+                (delta.x / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing,
+                (delta.y / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing
+            )
+            if abs(delta.x - snapped.x) < 0.15 { delta.x = snapped.x }
+            if abs(delta.y - snapped.y) < 0.15 { delta.y = snapped.y }
+            after = SketchHitTester.translated(drag.before, by: delta)
+        }
+        let current = sketch.entities.first { $0.id == drag.before.id }
+        guard after != current else { return }
+        let command = UpdateSketchEntityCommand(
+            sketchID: drag.sketchID, before: drag.before, after: after
+        )
+        if drag.pushed {
+            session.amend(command)
+        } else {
+            session.perform(command)
+            drag.pushed = true
+            sketchEntityDrag = drag
+        }
+    }
+
+    /// Polygon tool: number of sides for the next placement (NumericInputBar).
+    var polygonSides: Int = 6
+
+    /// Arc awaiting bulge adjustment: the chord drag placed the endpoints, a
+    /// follow-up drag on the arc's midpoint adjusts the sagitta. Committed on
+    /// the next tool action / tap elsewhere.
+    struct PendingArc {
+        let id = UUID()
+        var a: SIMD2<Double>
+        var b: SIMD2<Double>
+        var sagitta: Double
+    }
+    var pendingArc: PendingArc?
+    private var adjustingArcBulge = false
+
+    var pendingArcEntity: SketchEntity? {
+        guard let arc = pendingArc else { return nil }
+        return Self.arcEntity(id: arc.id, a: arc.a, b: arc.b, sagitta: arc.sagitta)
+    }
+
+    /// Line chaining: the endpoint of the last committed line; the next line
+    /// stroke starting within snap tolerance pre-anchors exactly there.
+    private var chainAnchor: SIMD2<Double>?
+    /// First point of the chain — a stroke closing onto it ends the chain.
+    private var chainStart: SIMD2<Double>?
+
+    private func clearChain() {
+        chainAnchor = nil
+        chainStart = nil
+    }
+
     /// The active sketch while in sketching mode.
     var activeSketch: Sketch? {
         guard case .sketching(let id, _) = mode else { return nil }
@@ -787,18 +1893,88 @@ final class EditorViewModel {
     }
 
     func startSketch(tool: SketchTool) {
-        selection.removeAll()
         if case .sketching(let id, _) = mode {
+            commitPendingArc()
+            clearChain()
             mode = .sketching(id, tool: tool) // just switch tools
             return
         }
-        // One working sketch on the ground plane per session for v1; reuse if
-        // the document already has one there.
+        // Sketch-on-face: a selected planar face IS the sketch plane
+        // (spec §2.3); read it before cancelTool clears the context.
+        if case .faceSelected = mode, let plane = toolContext?.plane {
+            cancelTool()
+            selection.removeAll()
+            beginSketch(on: plane, tool: tool)
+            return
+        }
+        cancelTool()
+        selection.removeAll()
+        // No plane yet: show the origin plane tiles. Tapping one — or a
+        // planar face, a construction plane, or the bare ground — starts
+        // the sketch there.
+        mode = .pickingSketchPlane(tool: tool)
+    }
+
+    func cancelPlanePicking() {
+        if case .pickingSketchPlane = mode {
+            mode = .idle
+        }
+    }
+
+    /// Tap routing while the plane tiles are up.
+    private func handlePlanePick(ray: Ray, tool: SketchTool) {
+        let tiles = PlanePicking.worldTiles + constructionPlaneTiles
+        let tileHit = PlanePicking.pick(ray: ray, tiles: tiles)
+        let bodyHit = HitTester.pickBody(ray: ray, in: scene)
+
+        if let tileHit, bodyHit == nil || tileHit.distance <= bodyHit!.distance + 1e-3 {
+            beginSketch(on: tileHit.tile.plane, tool: tool)
+            return
+        }
+        if let bodyHit, let plane = worldFacePlane(bodyID: bodyHit.bodyID, triangleIndex: bodyHit.triangleIndex) {
+            beginSketch(on: plane, tool: tool)
+            return
+        }
+        // Ground fallback: tapping the bare grid sketches on the ground plane.
+        if ray.intersect(planePoint: .zero, planeNormal: SIMD3(0, 1, 0)) != nil {
+            beginSketch(on: .ground, tool: tool)
+            return
+        }
+        mode = .idle
+    }
+
+    /// A body's tapped planar face as a world-space sketch plane.
+    private func worldFacePlane(bodyID: BodyID, triangleIndex: Int) -> SketchPlane? {
+        guard let body = session.document.body(with: bodyID),
+              let face = FaceTopology.planarFace(in: body.render, seedTriangle: triangleIndex)
+        else { return nil }
+        let transform = body.transform
+        return SketchPlane(
+            origin: transform.applying(to: face.origin),
+            xAxis: transform.rotation.act(face.basisX),
+            yAxis: transform.rotation.act(face.basisY)
+        )
+    }
+
+    /// Find-or-create the sketch for a plane (same geometric plane → same
+    /// sketch item, the reference app's rule) and enter sketching head-on.
+    private func beginSketch(on plane: SketchPlane, tool: SketchTool) {
         let sketch: Sketch
-        if let existing = session.document.sketches.first(where: { $0.plane == .ground }) {
+        if let existing = session.document.sketches.first(where: {
+            $0.plane.isCoincident(with: plane)
+        }) {
             sketch = existing
+            // Re-opening a sketch that an extrude auto-hid makes it visible
+            // again, so its profiles stay tappable after Exit Sketching.
+            if existing.isHidden {
+                session.preview { doc in
+                    if let i = doc.sketches.firstIndex(where: { $0.id == existing.id }) {
+                        doc.sketches[i].isHidden = false
+                    }
+                }
+            }
         } else {
-            let created = Sketch(plane: .ground)
+            let created = Sketch(name: session.document.uniqueSketchName(), plane: plane)
             session.preview { $0.sketches.append(created) }
             sketch = created
         }
@@ -807,16 +1983,21 @@ final class EditorViewModel {
     }
 
     func finishSketch() {
+        commitPendingArc()
+        clearChain()
         pendingEntity = nil
         sketchStrokeStart = nil
+        adjustingArcBulge = false
+        sketchEntityDrag = nil
+        selectedSketchEntityIDs.removeAll()
         if case .sketching = mode {
             mode = .idle
         }
         session.save()
     }
 
-    /// Ray → snapped plane-local point, while sketching.
-    private func sketchPoint(from ray: Ray) -> SIMD2<Double>? {
+    /// Ray → unsnapped plane-local point, while sketching.
+    private func rawSketchPoint(from ray: Ray) -> SIMD2<Double>? {
         guard let sketch = activeSketch else { return nil }
         let plane = sketch.plane
         let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
@@ -826,20 +2007,73 @@ final class EditorViewModel {
             return nil
         }
         let world = ray.point(at: t)
-        let local = plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
-        return SnapEngine.snap(local, in: sketch).point
+        return plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
+    }
+
+    /// Ray → snapped plane-local point, while sketching.
+    private func sketchPoint(from ray: Ray) -> SIMD2<Double>? {
+        guard let raw = rawSketchPoint(from: ray) else { return nil }
+        return SnapEngine.snap(raw, in: activeSketch).point
     }
 
     func beginSketchStroke(ray: Ray) -> Bool {
-        guard case .sketching = mode, let point = sketchPoint(from: ray) else { return false }
+        guard case .sketching(_, let tool) = mode,
+              let raw = rawSketchPoint(from: ray)
+        else { return false }
+        sketchEntityDrag = nil
+        if tool == .trim {
+            return false // Trim works by taps; unclaimed drags orbit.
+        }
+
+        // A drag starting on the pending arc's midpoint adjusts its bulge.
+        if tool == .arc, let arc = pendingArc,
+           simd_length(raw - Self.arcBulgePoint(of: arc)) <= SnapEngine.pointTolerance {
+            adjustingArcBulge = true
+            sketchStrokeStart = nil
+            pendingEntity = nil
+            return true
+        }
+        commitPendingArc()
+
+        // Chain continuation stays a drawing gesture even though it starts
+        // on the previous line's endpoint.
+        let chainContinues = tool == .line && chainAnchor != nil
+            && simd_length(raw - chainAnchor!) <= SnapEngine.pointTolerance
+
+        // A drag starting on an entity edits it (select + move); only
+        // strokes that start on empty space draw new geometry.
+        if !chainContinues, let sketch = activeSketch,
+           beginSketchEntityDrag(at: raw, in: sketch) {
+            return true
+        }
+
+        var point = SnapEngine.snap(raw, in: activeSketch).point
+        if tool == .line, let anchor = chainAnchor {
+            if simd_length(raw - anchor) <= SnapEngine.pointTolerance {
+                point = anchor // continue the chain exactly at the last endpoint
+            } else {
+                clearChain()
+            }
+        }
         sketchStrokeStart = point
         pendingEntity = nil
         return true
     }
 
     func updateSketchStroke(ray: Ray) {
-        guard case .sketching(_, let tool) = mode,
-              let start = sketchStrokeStart,
+        guard case .sketching(_, let tool) = mode else { return }
+        if adjustingArcBulge {
+            guard var arc = pendingArc, let raw = rawSketchPoint(from: ray) else { return }
+            arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
+            pendingArc = arc
+            return
+        }
+        if sketchEntityDrag != nil {
+            guard let raw = rawSketchPoint(from: ray) else { return }
+            updateSketchEntityDrag(raw: raw)
+            return
+        }
+        guard let start = sketchStrokeStart,
               let current = sketchPoint(from: ray)
         else { return }
         pendingEntity = makeEntity(tool: tool, from: start, to: current)
@@ -850,12 +2084,85 @@ final class EditorViewModel {
             pendingEntity = nil
             sketchStrokeStart = nil
         }
+        if adjustingArcBulge {
+            adjustingArcBulge = false
+            return
+        }
+        if sketchEntityDrag != nil {
+            sketchEntityDrag = nil // command already pushed/amended live
+            return
+        }
         guard case .sketching(let sketchID, let tool) = mode,
               let start = sketchStrokeStart
         else { return }
         let end = sketchPoint(from: ray) ?? start
         guard let entity = makeEntity(tool: tool, from: start, to: end) else { return }
+        if tool == .arc {
+            // Held as pending so a follow-up drag can adjust the bulge.
+            pendingArc = PendingArc(a: start, b: end, sagitta: Self.defaultSagitta(a: start, b: end))
+            return
+        }
         session.perform(AddSketchEntityCommand(sketchID: sketchID, entity: entity))
+        if tool == .line {
+            let first = chainStart ?? start
+            if simd_length(end - first) <= 1e-9 {
+                clearChain() // stroke closed onto the chain start
+            } else {
+                chainStart = first
+                chainAnchor = end
+            }
+        }
+    }
+
+    /// Commits the pending arc (next tool action / tap elsewhere / exit).
+    func commitPendingArc() {
+        guard let arc = pendingArc else { return }
+        pendingArc = nil
+        adjustingArcBulge = false
+        guard case .sketching(let sketchID, _) = mode,
+              let entity = Self.arcEntity(id: arc.id, a: arc.a, b: arc.b, sagitta: arc.sagitta)
+        else { return }
+        session.perform(AddSketchEntityCommand(sketchID: sketchID, entity: entity))
+    }
+
+    // MARK: - Arc math (chord + sagitta → SketchEntity.arc)
+
+    static func defaultSagitta(a: SIMD2<Double>, b: SIMD2<Double>) -> Double {
+        simd_length(b - a) / 4
+    }
+
+    /// The point that drags the bulge: the arc midpoint (chord mid + sagitta
+    /// along the chord's left normal).
+    static func arcBulgePoint(of arc: PendingArc) -> SIMD2<Double> {
+        let chord = arc.b - arc.a
+        guard simd_length(chord) > 1e-9 else { return arc.a }
+        let n = simd_normalize(SIMD2(-chord.y, chord.x))
+        return (arc.a + arc.b) / 2 + n * arc.sagitta
+    }
+
+    /// Signed distance of `p` from the chord line (positive = left of a→b).
+    static func signedSagitta(of p: SIMD2<Double>, arc: PendingArc) -> Double {
+        let chord = arc.b - arc.a
+        guard simd_length(chord) > 1e-9 else { return arc.sagitta }
+        let n = simd_normalize(SIMD2(-chord.y, chord.x))
+        return simd_dot(p - (arc.a + arc.b) / 2, n)
+    }
+
+    /// Keeps the sagitta away from zero so the arc never degenerates flat.
+    static func clampedSagitta(_ s: Double, arc: PendingArc) -> Double {
+        let minimum = max(simd_length(arc.b - arc.a) * 0.02, 1e-3)
+        if abs(s) < minimum {
+            return s < 0 ? -minimum : minimum
+        }
+        return s
+    }
+
+    /// Circular arc from endpoints + sagitta (perpendicular height of the arc
+    /// midpoint over the chord midpoint; positive bulges left of a→b).
+    static func arcEntity(
+        id: UUID, a: SIMD2<Double>, b: SIMD2<Double>, sagitta: Double
+    ) -> SketchEntity? {
+        SketchHitTester.arcFromChord(id: id, a: a, b: b, sagitta: sagitta)
     }
 
     private func makeEntity(
@@ -877,7 +2184,264 @@ final class EditorViewModel {
             let radius = simd_length(b - a)
             guard radius > minimum else { return nil }
             return .circle(id: UUID(), center: a, radius: radius)
+        case .arc:
+            return Self.arcEntity(
+                id: UUID(), a: a, b: b, sagitta: Self.defaultSagitta(a: a, b: b)
+            )
+        case .ellipse:
+            let radiusX = abs(b.x - a.x)
+            let radiusY = abs(b.y - a.y)
+            guard radiusX > minimum, radiusY > minimum else { return nil }
+            return .ellipse(id: UUID(), center: a, radiusX: radiusX, radiusY: radiusY, rotation: 0)
+        case .polygon:
+            let delta = b - a
+            let radius = simd_length(delta)
+            guard radius > minimum else { return nil }
+            return .polygon(
+                id: UUID(), center: a, radius: radius,
+                sides: max(3, polygonSides), rotation: atan2(delta.y, delta.x)
+            )
+        case .trim:
+            return nil // Trim never draws.
         }
+    }
+
+    // MARK: - Measure tool (spec §16.3 v1: point-to-point)
+
+    /// Notable points picked so far (0–2, world space). A third tap restarts.
+    var measurePoints: [SIMD3<Double>] = []
+
+    var measureResult: (distance: Double, deltas: SIMD3<Double>)? {
+        guard measurePoints.count == 2 else { return nil }
+        return MeasureKit.distance(a: measurePoints[0], b: measurePoints[1])
+    }
+
+    func toggleMeasure() {
+        if case .measuring = mode {
+            exitMeasure()
+            return
+        }
+        if case .sketching = mode { finishSketch() }
+        cancelTool()
+        selection.removeAll()
+        measurePoints.removeAll()
+        mode = .measuring
+    }
+
+    func exitMeasure() {
+        measurePoints.removeAll()
+        if case .measuring = mode {
+            mode = .idle
+        }
+    }
+
+    private func handleMeasureTap(ray: Ray) {
+        guard let point = nearestNotablePoint(to: ray) else { return }
+        if measurePoints.count >= 2 {
+            measurePoints.removeAll() // next tap restarts the measurement
+        }
+        measurePoints.append(point)
+    }
+
+    /// Nearest notable point to the pick ray within a screen-ish tolerance:
+    /// sketch snap points (SnapEngine) plus body vertices (render positions).
+    private func nearestNotablePoint(to ray: Ray) -> SIMD3<Double>? {
+        let tolerance = max(0.5, 30 * worldPerPoint)
+        var best: (point: SIMD3<Double>, distance: Double)?
+        func consider(_ p: SIMD3<Double>) {
+            let pf = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
+            let t = simd_dot(pf - ray.origin, ray.direction)
+            guard t > 0 else { return } // behind the camera
+            let d = Double(simd_length(pf - ray.point(at: t)))
+            if d <= tolerance, best == nil || d < best!.distance {
+                best = (p, d)
+            }
+        }
+        for sketch in session.document.sketches where !sketch.isHidden {
+            for local in SnapEngine.snapPoints(of: sketch) {
+                consider(sketch.plane.toWorld(local))
+            }
+        }
+        for body in session.document.bodies where !body.isHidden {
+            for position in body.render.positions {
+                consider(body.transform.applying(to: SIMD3<Double>(position)))
+            }
+        }
+        return best?.point
+    }
+
+    // MARK: - Selection info bar (spec §16.3: selection info at screen bottom)
+
+    struct MeasurementRow: Identifiable {
+        let label: String
+        let value: String
+        var id: String { label }
+    }
+
+    /// Measurements for the current selection, shown in the bottom info strip.
+    var selectionMeasurements: [MeasurementRow] {
+        _ = session.changeCount
+        switch mode {
+        case .faceSelected(let id):
+            guard let body = session.document.body(with: id),
+                  let context = toolContext
+            else { return [] }
+            let area = MeasureKit.faceArea(
+                body.render, triangles: context.faceTriangles, scale: body.transform.scale
+            )
+            // Profile loop is already in world scale (built with scale applied).
+            let perimeter = MeasureKit.perimeter(of: context.profile.loop)
+            return [
+                MeasurementRow(label: "Area", value: Self.formatted(area, unit: "mm²")),
+                MeasurementRow(label: "Perimeter", value: Self.formatted(perimeter, unit: "mm")),
+            ]
+        case .selected(let id), .editingPrimitive(let id):
+            guard let body = session.document.body(with: id),
+                  let box = MeasureKit.boundingBox(bodies: [body])
+            else { return [] }
+            let volume = MeasureKit.bodyVolume(body.render, scale: body.transform.scale)
+            let size = box.max - box.min
+            return [
+                MeasurementRow(label: "Volume", value: Self.formatted(volume, unit: "mm³")),
+                MeasurementRow(
+                    label: "Bounds",
+                    value: String(format: "%.2f × %.2f × %.2f mm", size.x, size.y, size.z)
+                ),
+            ]
+        case .sketching:
+            let entities = activeSketch?.entities.filter {
+                selectedSketchEntityIDs.contains($0.id)
+            } ?? []
+            guard !entities.isEmpty else { return [] }
+            let total = entities.reduce(0.0) { $0 + MeasureKit.length(of: $1) }
+            var rows = [MeasurementRow(
+                label: entities.count == 1 ? "Length" : "Total Length",
+                value: Self.formatted(total, unit: "mm")
+            )]
+            if entities.count == 1, let radius = MeasureKit.radius(of: entities[0]) {
+                rows.append(MeasurementRow(
+                    label: "Radius", value: Self.formatted(radius, unit: "mm")
+                ))
+            }
+            return rows
+        default:
+            return []
+        }
+    }
+
+    static func formatted(_ value: Double, unit: String) -> String {
+        String(format: "%.2f %@", value, unit)
+    }
+
+    // MARK: - Items Manager (spec §11)
+
+    /// Body row tap: select the body (primitive rows open dimension editing).
+    func selectItemBody(_ id: BodyID) {
+        guard let body = session.document.body(with: id) else { return }
+        if case .sketching = mode { finishSketch() }
+        cancelTool()
+        selection = [id]
+        mode = body.primitive != nil ? .editingPrimitive(id) : .selected(id)
+    }
+
+    /// Sketch row tap: enter sketch mode on it (hidden sketches render while
+    /// active).
+    func openItemSketch(_ id: SketchID) {
+        guard let sketch = session.document.sketches.first(where: { $0.id == id }) else { return }
+        if case .sketching(let current, _) = mode, current == id { return }
+        if case .sketching = mode { finishSketch() }
+        cancelTool()
+        selection.removeAll()
+        mode = .sketching(id, tool: .line)
+        cameraControl?.moveCameraHeadOn(to: sketch.plane)
+    }
+
+    func setItemHidden(_ item: DocumentItemRef, hidden: Bool) {
+        session.perform(SetItemVisibilityCommand(item: item, isHidden: hidden))
+    }
+
+    func renameItem(_ item: DocumentItemRef, to newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let current: String?
+        switch item {
+        case .body(let id):
+            current = session.document.body(with: id)?.name
+        case .sketch(let id):
+            current = session.document.sketches.first { $0.id == id }?.name
+        case .plane:
+            current = nil // planes are unnamed in v1
+        }
+        guard let current, !trimmed.isEmpty, trimmed != current else { return }
+        session.perform(RenameItemCommand(item: item, before: current, after: trimmed))
+    }
+
+    func deleteItem(_ item: DocumentItemRef) {
+        switch item {
+        case .body(let id):
+            if toolContext?.sourceBody == id { cancelTool() }
+            session.perform(DeleteBodiesCommand(ids: [id], document: session.document))
+            selection.remove(id)
+            switch mode {
+            case .editingPrimitive(let selected) where selected == id,
+                 .selected(let selected) where selected == id,
+                 .faceSelected(let selected) where selected == id:
+                mode = .idle
+            case .pickingBooleanTool(_, let target) where target == id:
+                mode = .idle
+            default:
+                break
+            }
+        case .sketch(let id):
+            if toolContext?.sketchID == id { cancelTool() }
+            if case .sketching(let active, _) = mode, active == id { finishSketch() }
+            guard let command = DeleteSketchCommand(id: id, document: session.document) else { return }
+            session.perform(command)
+        case .plane(let id):
+            guard let command = DeletePlaneCommand(id: id, document: session.document) else { return }
+            session.perform(command)
+        }
+        session.save()
+    }
+
+    /// "Zoom to": fit the camera to the item's world AABB.
+    func zoomToItem(_ item: DocumentItemRef) {
+        guard let bounds = itemBounds(item) else { return }
+        cameraControl?.fitTo(bounds: bounds)
+    }
+
+    private func itemBounds(_ item: DocumentItemRef) -> (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        var points: [SIMD3<Float>] = []
+        switch item {
+        case .body(let id):
+            guard let body = session.document.body(with: id) else { return nil }
+            let bounds = Self.worldBounds(of: body)
+            return (
+                SIMD3(Float(bounds.min.x), Float(bounds.min.y), Float(bounds.min.z)),
+                SIMD3(Float(bounds.max.x), Float(bounds.max.y), Float(bounds.max.z))
+            )
+        case .sketch(let id):
+            guard let sketch = session.document.sketches.first(where: { $0.id == id }) else {
+                return nil
+            }
+            points = SketchTessellator.segments(for: sketch.entities, on: sketch.plane)
+        case .plane(let id):
+            guard let plane = session.document.planes.first(where: { $0.id == id }) else {
+                return nil
+            }
+            let h = plane.size / 2
+            points = [SIMD2(-h, -h), SIMD2(h, -h), SIMD2(h, h), SIMD2(-h, h)].map {
+                (corner: SIMD2<Double>) -> SIMD3<Float> in
+                let world = plane.plane.toWorld(corner)
+                return SIMD3(Float(world.x), Float(world.y), Float(world.z))
+            }
+        }
+        guard var lo = points.first else { return nil }
+        var hi = lo
+        for p in points {
+            lo = simd_min(lo, p)
+            hi = simd_max(hi, p)
+        }
+        return (lo, hi)
     }
 
     /// Debug hook (OS3D_DEBUG_SEED): seed and select a box so automated
