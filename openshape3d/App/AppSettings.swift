@@ -1,0 +1,146 @@
+//
+//  AppSettings.swift
+//  openshape3d
+//
+//  App-wide preferences (Phase F, spec §17): display units, theme, interface
+//  side, anti-aliasing. The DOCUMENT always stores millimetres — `DisplayUnit`
+//  converts at the view layer only, so switching units never touches geometry.
+//
+
+import Foundation
+import SwiftUI
+
+// MARK: - Display units
+
+/// User preference for showing/typing lengths. Conversion is view-layer only.
+nonisolated enum DisplayUnit: String, CaseIterable, Codable, Sendable {
+    case millimeters = "mm"
+    case centimeters = "cm"
+    case meters = "m"
+    case inches = "in"
+    case feet = "ft"
+
+    var symbol: String { rawValue }
+
+    /// Multiply a millimetre value by this to get the display value.
+    var factorFromMM: Double {
+        switch self {
+        case .millimeters: return 1
+        case .centimeters: return 0.1
+        case .meters: return 0.001
+        case .inches: return 1 / 25.4
+        case .feet: return 1 / 304.8
+        }
+    }
+
+    /// Sensible decimals for a length readout in this unit.
+    var lengthDecimals: Int {
+        switch self {
+        case .millimeters, .centimeters: return 2
+        case .meters, .inches, .feet: return 3
+        }
+    }
+
+    func display(fromMM value: Double) -> Double { value * factorFromMM }
+    func mm(fromDisplay value: Double) -> Double { value / factorFromMM }
+
+    /// "12.70 mm", "0.500 in" — a length readout.
+    func lengthString(fromMM value: Double) -> String {
+        String(format: "%.\(lengthDecimals)f %@", display(fromMM: value), symbol)
+    }
+
+    /// Compact length for labels/pills: trims trailing zeros ("12.7 mm").
+    func compactLengthString(fromMM value: Double) -> String {
+        let v = display(fromMM: value)
+        let rounded = (v * 1000).rounded() / 1000
+        return String(format: "%g %@", rounded, symbol)
+    }
+
+    /// "161.29 cm²" — an area readout (factor squared).
+    func areaString(fromMM2 value: Double) -> String {
+        let f = factorFromMM
+        return String(format: "%.\(lengthDecimals)f %@²", value * f * f, symbol)
+    }
+
+    /// "16.387 cm³" — a volume readout (factor cubed).
+    func volumeString(fromMM3 value: Double) -> String {
+        let f = factorFromMM
+        return String(format: "%.\(lengthDecimals)f %@³", value * f * f * f, symbol)
+    }
+
+    /// A view-layer binding that shows and edits a millimetre value in this
+    /// unit (get converts out, set converts back).
+    func binding(_ mm: Binding<Double>) -> Binding<Double> {
+        Binding(
+            get: { self.display(fromMM: mm.wrappedValue) },
+            set: { mm.wrappedValue = self.mm(fromDisplay: $0) }
+        )
+    }
+}
+
+// MARK: - Theme
+
+nonisolated enum AppTheme: String, CaseIterable, Codable, Sendable {
+    case system, light, dark
+
+    var title: String { rawValue.capitalized }
+
+    /// nil = follow the system.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+// MARK: - Settings store
+
+/// Singleton preference store, UserDefaults-backed. Views read it through
+/// `@Observable` tracking so a change re-renders everything that shows units,
+/// flips the palette, or re-themes the window.
+@Observable
+final class AppSettings {
+    static let shared = AppSettings()
+
+    private enum Key {
+        static let unit = "os3d.displayUnit"
+        static let theme = "os3d.theme"
+        static let paletteOnRight = "os3d.paletteOnRight"
+        static let antiAliasing = "os3d.antiAliasing"
+    }
+
+    var unit: DisplayUnit {
+        didSet { defaults.set(unit.rawValue, forKey: Key.unit) }
+    }
+    var theme: AppTheme {
+        didSet { defaults.set(theme.rawValue, forKey: Key.theme) }
+    }
+    /// the reference app's "interface side": tool palette on the right for left-handed
+    /// use (panels stay put; only the palette flips).
+    var paletteOnRight: Bool {
+        didSet { defaults.set(paletteOnRight, forKey: Key.paletteOnRight) }
+    }
+    /// MSAA sample count (1 = off, 2, 4). Pipelines bake the sample count at
+    /// startup, so this takes effect on the next launch (the sheet says so).
+    var antiAliasing: Int {
+        didSet { defaults.set(antiAliasing, forKey: Key.antiAliasing) }
+    }
+
+    /// The sample count pipelines were actually built with this launch.
+    static func launchSampleCount(defaults: UserDefaults = .standard) -> Int {
+        let stored = defaults.integer(forKey: Key.antiAliasing)
+        return [1, 2, 4].contains(stored) ? stored : 4
+    }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        unit = defaults.string(forKey: Key.unit).flatMap(DisplayUnit.init) ?? .millimeters
+        theme = defaults.string(forKey: Key.theme).flatMap(AppTheme.init) ?? .system
+        paletteOnRight = defaults.bool(forKey: Key.paletteOnRight)
+        antiAliasing = Self.launchSampleCount(defaults: defaults)
+    }
+}
