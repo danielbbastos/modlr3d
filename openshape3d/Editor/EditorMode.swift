@@ -52,8 +52,11 @@ enum EditorMode: Equatable {
     /// tiles are shown; tapping one (or a face/construction plane/the ground)
     /// starts the sketch there.
     case pickingSketchPlane(tool: SketchTool)
-    /// Sketching on a plane with the given tool.
-    case sketching(SketchID, tool: SketchTool)
+    /// Sketching on a plane. `tool: nil` = no drawing tool armed (the active
+    /// tool was tapped off): taps select, drags on geometry edit, and
+    /// empty-space drags orbit the camera — so the plane can be viewed from
+    /// any angle mid-sketch (the reference app).
+    case sketching(SketchID, tool: SketchTool?)
     /// Pulling a profile into a solid (extrude or revolve tool active).
     case extruding
     /// Revolve armed: waiting for a tap on a sketch line to use as the axis.

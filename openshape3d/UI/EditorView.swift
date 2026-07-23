@@ -259,6 +259,7 @@ struct EditorView: View {
             switch tool {
             case .text: return "Tap to place text"
             case .project: return "Tap a body to project its edges"
+            case nil: return "Drag to orbit — pick a tool to draw"
             default: break
             }
         }
@@ -677,6 +678,16 @@ struct EditorView: View {
                 // Per-point DOF markers: blue hollow = free, green =
                 // constrained, blue square = locked. Non-interactive (plan §C4).
                 SketchPointStateOverlay(viewModel: viewModel)
+            }
+            .overlay {
+                // Live width/height/Ø readout for the stroke in flight (§1.1).
+                // Above the persisted-dimension layer but non-interactive, so
+                // it never steals a tap from a real dimension label.
+                SketchLiveDimensionOverlay(viewModel: viewModel)
+            }
+            .overlay {
+                // Standard-view names on the orientation cube (§7.2).
+                OrientationCubeLabels(viewModel: viewModel)
             }
             .overlay {
                 // the reference app on-arrow value pill for extrude / diameter (§4.1).
