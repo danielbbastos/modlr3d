@@ -5,7 +5,7 @@ helix sweep — see the mission log just below). This is the living
 handoff document: what is DONE, how the newest subsystems work, the dev
 workflow, and the prioritized next missions.
 Companions: `IMPLEMENTATION_PLAN.md` (original phase plan),
-`REFERENCE_PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
+`PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
@@ -426,7 +426,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   `scripts/rebuild_freecad_angle.py`), TraceParts catalogue parts (a
   RÄDER-VOGEL cast-iron wheel matched its datasheet weight to 0.7%; a
   hex nut and bolt-circle flange to exact volumes — `rebuild_traceparts.py`),
-  and the the reference app models. A published comparison artifact shows five of them
+  and the reference app models. A published comparison artifact shows five of them
   reference-vs-render. Fillet/chamfer stress tests on curved revolved
   geometry are robust (valid or graceful typed failure, never crash/hang).
 - **`/v1/exec` scripting surface COMPLETE.** Now exposes every FeatureKind
@@ -478,7 +478,7 @@ plane sections, exact face areas, holed-sweep naming, CSG-free render meshes):
   the cover's two 10° drafts are on their recipes now (and exposed gotcha
   29 on the way). Left, and NOT app errors: the cover's engraving spline
   and the frame's face-offset / align / shell operands need values only
-  the `.reference` recipes hold (not on this machine); the BEG 55 volume
+  the imported recipes hold (not on this machine); the BEG 55 volume
   deviations (cover −9.5 %, plate +6.3 %) are modelling depth against a
   tessellated capture with no drawing behind it. The Tufts CAD-modeling
   tutorial's glass bottle (`scripts/rebuild_glass_bottle.py`: the
@@ -666,7 +666,7 @@ recommended first slice S1a, a synchronous facade over a detached evaluate,
 because `performRebuild` has 9 session callers and 17 external call sites
 that all read results immediately.
 
-Also landed recently (all on `main`): context-sensitive the reference app-style tool
+Also landed recently (all on `main`): context-sensitive direct-touch tool
 palette with flyout groups; extrude gizmo = SF Symbol `arrow.up.and.down` +
 value pill; drag-reorder of History rows; bug-hunt regression tests.
 
@@ -710,7 +710,7 @@ iPad sim, then read the official 343-page manual (pages 77–259 = sketching +
 modeling) tool-by-tool. Full write-up in `MODELING_PARITY_GOALS.md` §2 and
 goals G7–G9. Headlines:
 
-- `REFERENCE_PARITY_SPEC.md` is accurate — every manual tool maps to a spec
+- `PARITY_SPEC.md` is accurate — every manual tool maps to a spec
   section, and the statuses spot-checked against code were all correct.
 - **The gap is depth, not breadth**: nearly every tool exists, but only as its
   default path. That became G9 (tool variants/options) and G8 (History exposes
@@ -768,7 +768,7 @@ The rotate half of the same parity pass — `RotationOrbitOverlay`, the twin of
   off-screen, and the software keyboard owns the bottom half. That radius is
   also why the whole control only reads properly when the body is NOT filling
   the viewport — zoomed right in, the rim and the swept arc leave the screen
-  and the clamped pill is all that survives. the reference app has the same property.
+  and the clamped pill is all that survives. The reference app has the same property.
 - A mid-drag capture of the finished control (orbit + swept arc + live pill +
   highlighted handle) was taken on the iPad sim; it lives at
   `marketing/screenshots/feature-rotate-orbit-mid-drag.png`, which is in the
@@ -2201,12 +2201,12 @@ hop is in `AgentBridge`, per gotcha 1.
    touch**, so revision-diffing cannot tell you a feature failed either. The
    reliable signal is `lastEvalErrors[node.id]`.
 
-**the reference app `.reference` is readable** — see the `reference-file-format` memory. ZIP →
+**the reference app's native archive is readable** — see the file-format memory. ZIP →
 SQLite. Bodies are Parasolid XT (OCCT cannot read it, and no open converter
 exists), but `SketchCurves.Data` is plain JSON and `HistoryTreeNodes` type 2 is
 the feature graph, with type-3 literals decoding as `<uint32 tag><payload>`
 where tag 3 + 8 bytes is a double in METRES. An extractor lives in the session
-scratchpad (`reference_extract.py`), not in the repo.
+scratchpad (the extractor script), not in the repo.
 
 Of the 8 tutorial models, only 4 carry sketches + history (Frame, Block casting,
 Motorcycle cover, 4 motorcycle wheel); Rod clamp / Piston / Piston rod are
@@ -2246,14 +2246,14 @@ on the iPad sim and comparing on screen:
 - **Selection accent orange → the reference app blue** (with the user's sign-off), kept
   distinct from the under-defined blue.
 
-Remaining reference-vs-ours gaps noted but NOT yet done: the sketch grid is drawn
+Remaining parity gaps noted but NOT yet done: the sketch grid is drawn
 on the world ground plane only (the reference app re-orients it to the active sketch
 plane); mid-draw numeric entry into the live dimension; rectangle dimensions
 pinning to the drag-facing sides.
 
 ### Spec §1–§12 gap sweep (2026-07-22) — suite 658 green
 
-Every ❌ in `REFERENCE_PARITY_SPEC.md` through §12 was re-audited and closed
+Every ❌ in `PARITY_SPEC.md` through §12 was re-audited and closed
 except §7.5 (SpaceMouse/Wacom — needs a vendor SDK and physical hardware, so
 it cannot be built or tested here). Each landed as a tested backend with the
 UI wiring called out as missing in its spec entry:

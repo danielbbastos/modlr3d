@@ -1,6 +1,6 @@
 # Implementation Plan — Maximizing the reference app Parity
 
-Companion to `REFERENCE_PARITY_SPEC.md`. Phases are ordered by (1) what the
+Companion to `PARITY_SPEC.md`. Phases are ordered by (1) what the
 current Euclid mesh kernel can honestly deliver, (2) prominence in the reference app's
 own tutorials/manual (what users hit in the first hour), and (3) dependency
 order — the constraint solver and history engine each unlock a whole tier of
@@ -228,7 +228,7 @@ The #2 modeling tool in every tutorial (bottles, shafts, caps).
   renders the scene; add resolution options + transparent background +
   grid/edge toggles.
 
-**Phase A exit criteria:** the the reference app "Solid Modeling basics" tutorial
+**Phase A exit criteria:** the reference app "Solid Modeling basics" tutorial
 (sketch on plane → revolve → subtract → offset-edge wall → through-hole cut)
 is reproducible except for constraints/dimensions and Offset Edge, and the
 water-bottle "3D modeling fundamentals" flow works minus loft rails.
@@ -333,7 +333,7 @@ water-bottle "3D modeling fundamentals" flow works minus loft rails.
 
 ## Phase C — Constraint solver tier
 
-**Dependency:** a 2D variational solver. the reference app uses Siemens **D-Cubed 2D
+**Dependency:** a 2D variational solver. The reference app uses Siemens **D-Cubed 2D
 DCM** — commercial, not an option. Open-source fallback (see "Out of reach"
 table): **planegcs** (FreeCAD's solver, LGPL, C++ — clean to wrap in a Swift
 package the way Euclid is wrapped today) or a purpose-built
@@ -480,7 +480,7 @@ Unlocked features (rough order):
 2. **Sync** — CloudKit-backed project sync (offline-first, per-project
    Local/Synced/Cloud-only states, Download Now / Remove Download);
    project Versions as periodic snapshots with Restore-as-Latest.
-3. **Sharing** — .reference-equivalent archive of our document (already have a
+3. **Sharing** — a native-archive equivalent of our document (already have a
    compact "OS3D" mesh blob format — wrap document + sketches + thumbnail);
    share links require a service: self-hosted web viewer (three.js/model-viewer
    with GLB) for Published-Versions-style review, with optional link
@@ -505,7 +505,7 @@ Unlocked features (rough order):
 | **Parasolid kernel** (exact B-rep modeling, robust booleans, fillets/shell/offset quality) | Siemens license, per-seat royalty; no OSS distribution possible | **OpenCASCADE (LGPL)** behind `KernelOps`. Gap: boolean robustness on dirty geometry, advanced blends (G2/variable-radius, Y-blends, overflow control), performance. Euclid mesh CSG remains the fallback-of-the-fallback for preview speed. |
 | **D-Cubed 2D DCM** (constraint solver) | Siemens license | **planegcs** (FreeCAD, LGPL) wrapped as a Swift package; or SolveSpace's solver (GPLv3 — license-incompatible with our MIT app unless isolated/relicensed; prefer planegcs). Gap: solve speed on large sketches, diagnosis quality (which constraint conflicts), drag stability. |
 | **X_T / X_B (Parasolid format) import/export** | Proprietary format tied to Parasolid | None viable. Fallback: STEP AP242 as the exact-geometry interchange; document "use STEP" where the reference app docs say X_T. |
-| **SLDPRT/SLDASM, CATIA, NX, Creo, Solid Edge, JT import** | Requires HOOPS Exchange / Datakit / vendor SDK licenses | No practical OSS readers with usable coverage. Fallback: instruct users to export STEP/IGES from the source CAD (the the reference app docs themselves recommend Parasolid/STEP export for SolidWorks assemblies). JT: the ISO spec exists but OSS tooling is effectively absent. |
+| **SLDPRT/SLDASM, CATIA, NX, Creo, Solid Edge, JT import** | Requires HOOPS Exchange / Datakit / vendor SDK licenses | No practical OSS readers with usable coverage. Fallback: instruct users to export STEP/IGES from the source CAD (the reference app docs themselves recommend Parasolid/STEP export for SolidWorks assemblies). JT: the ISO spec exists but OSS tooling is effectively absent. |
 | **HOOPS + Parasolid Bodyshop healing** (import repair options) | Commercial | OCCT ShapeHealing (fix small edges, sewing, tolerance repair). Gap: success rate on pathological files. |
 | **DWG** read/write | Format controlled by Autodesk; robust libs (ODA) are commercial; libredwg is GPLv3 | Support **DXF** both ways (fully documented, MIT-friendly parsers); mark DWG unsupported. |
 | **the reference app Cloud** (Sync service, Spaces, Published Versions viewer, comments, link permissions) | First-party service | CloudKit for personal sync (free with Apple account, no server to run); optional self-hosted GLB web viewer for share links. Gap: teams, permissions, comments, cross-platform accounts. |

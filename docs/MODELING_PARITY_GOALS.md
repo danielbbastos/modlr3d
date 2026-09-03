@@ -8,7 +8,7 @@ we're building next and when we can call it done" doc.
 
 | Doc | Role |
 |---|---|
-| `REFERENCE_PARITY_SPEC.md` | The **feature-by-feature audit**: every the reference app behaviour, its status, and its feasibility marker. The source of truth for *what a feature must do*. |
+| `PARITY_SPEC.md` | The **feature-by-feature audit**: every the reference app behaviour, its status, and its feasibility marker. The source of truth for *what a feature must do*. |
 | `IMPLEMENTATION_PLAN.md` | Phase sequencing for the whole app (incl. platform/services). |
 | `OCCT_BREP_PORT_DESIGN.md` | How the B-rep kernel is being introduced. |
 | **This doc** | Ordered **goals with acceptance criteria** for the modeling core only. |
@@ -64,13 +64,11 @@ This is why G1–G3 come first.
 
 ### Reality check — driven against the reference app's own tutorials and manual (2026-08-26)
 
-The "Introducing the reference app basics" motorcycle-cover series (parts 2–4:
-[Creating complex shapes](https://support.modlr.com/hc/en-us/articles/13079104356380),
-[Create basic 3D geometry](https://support.modlr.com/hc/en-us/articles/13079130132508),
-[Modify features with Design History](https://support.modlr.com/hc/en-us/articles/13079145254172))
-was driven step-by-step against the app on the iPad simulator. It is a good
-parity yardstick because it is the *first* thing a new the reference app user does, so
-anything missing there is a wall, not a nicety.
+The reference app's introductory motorcycle-cover tutorial series (parts 2–4:
+"Creating complex shapes", "Create basic 3D geometry", "Modify features with
+Design History") was driven step-by-step against our app on the iPad simulator.
+It is a good parity yardstick because it is the *first* thing a new user of
+that app does, so anything missing there is a wall, not a nicety.
 
 **Held up:** dimension-on-select with typed values driving the solver
 (with one hole until 2026-09-03: a Rect-tool rectangle offered no
@@ -85,13 +83,12 @@ a drag handle; sketch Text with font + height; named/isometric views; and the
 History panel's rename / suppress / delete / roll-back / inline parameter edit.
 
 A second pass (same day) covered the two earlier hands-on entries —
-[Grid and sketch settings](https://support.modlr.com/hc/en-us/articles/13079113458332)
-and [Introduction to 2D sketch tools and settings](https://support.modlr.com/hc/en-us/articles/13079114694684).
+"Grid and sketch settings" and "Introduction to 2D sketch tools and settings".
 More held up there: a fresh sketch **auto-arms Line** exactly as the video
 shows; marquee **window vs crossing by drag direction** is implemented; the
 Shift+letter constraint hotkeys were already wired; auto-constrain has
 per-inference toggles and an angle tolerance. (The two remaining series
-entries — "Introducing the reference app Basics" and "Get started: A the reference app Overview" —
+entries — its "Basics" and "Get started" overview articles —
 are narration only, with no steps to reproduce.)
 
 **Walls hit** — these became G7:
@@ -244,7 +241,7 @@ re-exported to the same single cylindrical surface (Simulator, not a device).
 
 ### G7 — Close the starter-tutorial walls *(spec §1.9, §4.1, §8.4, §10.1, §17)*
 
-The gaps that stop a new user completing the the reference app getting-started series
+The gaps that stop a new user completing the reference app getting-started series
 (see the walkthrough in §2). All of them are **UI/feature work, not kernel
 work**, so this goal is independent of G1–G4 and can run in parallel.
 
@@ -307,7 +304,7 @@ work**, so this goal is independent of G1–G4 and can run in parallel.
    - **fractional inches** and **degree format** (fractional / decimal).
    - orthographic↔perspective as a **slider**, where we have a binary toggle.
 5. **Grid does not re-orient to the active sketch plane** — it stays on the
-   world ground plane. the reference app moves the grid onto the sketch plane on entry
+   world ground plane. The reference app moves the grid onto the sketch plane on entry
    and back on exit. Already noted in `STATUS_AND_NEXT_STEPS.md`; recorded here
    because the tutorial makes it a first-five-minutes observation.
 
@@ -325,7 +322,7 @@ is gallery-only, where the reference app renames from the editor's upper-left ti
 manual PDF (pages 77–259 are sketching + modeling) was read tool-by-tool
 against this repo. Two things worth recording:
 
-1. **`REFERENCE_PARITY_SPEC.md` is accurate and complete in its coverage.** Every
+1. **`PARITY_SPEC.md` is accurate and complete in its coverage.** Every
    tool in the manual's Sketch / Constraints / Insert / Construct / Transform /
    Tools menus maps onto an existing spec section — there are no unaudited
    features — and the statuses spot-checked (§1.4 spline, §1.9 offset edge,
