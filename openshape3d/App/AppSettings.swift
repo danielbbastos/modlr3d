@@ -108,6 +108,80 @@ nonisolated enum DisplayUnit: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// Settings ▸ Navigation Presets: what a mouse drag with a non-primary
+/// button (or a modifier) does, matching the CAD tool the user's hands know.
+/// A primary-button drag on empty space orbits in every preset.
+nonisolated enum NavigationPreset: String, CaseIterable, Codable, Sendable {
+    case modlr, solidworks, fusion, onshape
+
+    enum Button: Sendable { case secondary, middle }
+    enum Action: String, Sendable { case orbit, pan }
+
+    var title: String {
+        switch self {
+        case .modlr: return "OpenShape3D"
+        case .solidworks: return "SOLIDWORKS"
+        case .fusion: return "Fusion"
+        case .onshape: return "Onshape"
+        }
+    }
+
+    /// One line for the settings footer.
+    var summary: String {
+        switch self {
+        case .modlr: return "Right or middle drag pans."
+        case .solidworks: return "Middle drag orbits; Control + middle drag pans."
+        case .fusion: return "Middle drag pans; Shift + middle drag orbits."
+        case .onshape: return "Right drag orbits; middle drag or Control + right drag pans."
+        }
+    }
+
+    func action(for button: Button, shift: Bool, control: Bool) -> Action {
+        switch (self, button) {
+        case (.modlr, _): return .pan
+        case (.solidworks, .middle): return control ? .pan : .orbit
+        case (.solidworks, .secondary): return .pan
+        case (.fusion, .middle): return shift ? .orbit : .pan
+        case (.fusion, .secondary): return .pan
+        case (.onshape, .secondary): return control ? .pan : .orbit
+        case (.onshape, .middle): return .pan
+        }
+    }
+}
+
+/// Settings ▸ Tessellation Quality: how finely curved B-rep faces are
+/// meshed for display. Read once at launch (face matching tolerances derive
+/// from it), so a change applies the next time the app launches.
+nonisolated enum TessellationQuality: String, CaseIterable, Codable, Sendable {
+    case low, medium, high, veryHigh
+
+    var title: String {
+        switch self {
+        case .low: return "Low"
+        case .medium: return "Medium"
+        case .high: return "High (Default)"
+        case .veryHigh: return "Very High"
+        }
+    }
+
+    /// (angular radians, linear mm) for OCCT's incremental mesher.
+    var deflection: (angular: Double, linear: Double) {
+        switch self {
+        case .low: return (0.2, 0.25)
+        case .medium: return (0.12, 0.15)
+        case .high: return (0.08, 0.1)
+        case .veryHigh: return (0.04, 0.05)
+        }
+    }
+
+    static let defaultsKey = "os3d.tessellationQuality"
+
+    /// The value this launch uses: read once, straight from UserDefaults so
+    /// the kernel (nonisolated) can take it without touching AppSettings.
+    static let launch: TessellationQuality =
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(TessellationQuality.init) ?? .high
+}
+
 /// View ▸ Foot & Inch Format (feet/inch units only).
 nonisolated enum FootInchFormat: String, CaseIterable, Codable, Sendable {
     case decimal, architectural
@@ -235,6 +309,10 @@ final class AppSettings {
         static let hasSeenWelcome = "os3d.hasSeenWelcome"
         static let footInchFormat = "os3d.footInchFormat"
         static let degreeFormat = "os3d.degreeFormat"
+        static let reverseZoom = "os3d.reverseZoom"
+        static let navigationPreset = "os3d.navigationPreset"
+        static let showTouches = "os3d.tutorialShowTouches"
+        static let showKeyPresses = "os3d.tutorialShowKeyPresses"
     }
 
     /// The welcome screen has been dismissed once. Stored as soon as it is
@@ -256,6 +334,25 @@ final class AppSettings {
     /// View ▸ Degree Format.
     var degreeFormat: DegreeFormat {
         didSet { defaults.set(degreeFormat.rawValue, forKey: Key.degreeFormat) }
+    }
+    /// Settings ▸ Zoom: Reverse scroll direction (mouse wheel).
+    var reverseZoom: Bool {
+        didSet { defaults.set(reverseZoom, forKey: Key.reverseZoom) }
+    }
+    /// Settings ▸ View Navigation: Navigation Presets.
+    var navigationPreset: NavigationPreset {
+        didSet { defaults.set(navigationPreset.rawValue, forKey: Key.navigationPreset) }
+    }
+    /// Settings ▸ Tessellation Quality; applies at the next launch.
+    var tessellationQuality: TessellationQuality {
+        didSet { defaults.set(tessellationQuality.rawValue, forKey: TessellationQuality.defaultsKey) }
+    }
+    /// Settings ▸ Tutorial Mode: show touches / clicks, and key presses.
+    var showTouches: Bool {
+        didSet { defaults.set(showTouches, forKey: Key.showTouches) }
+    }
+    var showKeyPresses: Bool {
+        didSet { defaults.set(showKeyPresses, forKey: Key.showKeyPresses) }
     }
     var theme: AppTheme {
         didSet { defaults.set(theme.rawValue, forKey: Key.theme) }
@@ -347,6 +444,12 @@ final class AppSettings {
         unit = defaults.string(forKey: Key.unit).flatMap(DisplayUnit.init) ?? .millimeters
         footInchFormat = defaults.string(forKey: Key.footInchFormat).flatMap(FootInchFormat.init) ?? .decimal
         degreeFormat = defaults.string(forKey: Key.degreeFormat).flatMap(DegreeFormat.init) ?? .decimal
+        reverseZoom = Self.storedBool(defaults, Key.reverseZoom) ?? false
+        navigationPreset = defaults.string(forKey: Key.navigationPreset).flatMap(NavigationPreset.init) ?? .modlr
+        tessellationQuality = defaults.string(forKey: TessellationQuality.defaultsKey)
+            .flatMap(TessellationQuality.init) ?? .high
+        showTouches = Self.storedBool(defaults, Key.showTouches) ?? false
+        showKeyPresses = Self.storedBool(defaults, Key.showKeyPresses) ?? false
         theme = defaults.string(forKey: Key.theme).flatMap(AppTheme.init) ?? .system
         paletteOnRight = defaults.bool(forKey: Key.paletteOnRight)
         antiAliasing = Self.launchSampleCount(defaults: defaults)
