@@ -1,0 +1,160 @@
+{
+ "occt": "7.8.1",
+ "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1-ext/exports/EXT_TCMT1107_4.step",
+ "readOK": true,
+ "roots": 1,
+ "metrics": {
+  "mesh": false,
+  "solids": 1,
+  "volume": 21.9684209838534,
+  "centroid": [
+   -0.00345435175869162,
+   0.00507468019296442,
+   1.1449279194062
+  ],
+  "bounds": {
+   "min": [
+    -1.40044771782505,
+    -3.494925319807,
+    0
+   ],
+   "max": [
+    1.399552282175,
+    3.505074680193,
+    2.10000000000006
+   ]
+  },
+  "faces": {
+   "total": 70,
+   "planar": 54,
+   "cylindrical": 16,
+   "conical": 0,
+   "spherical": 0,
+   "toroidal": 0,
+   "bspline": 0,
+   "other": 0
+  },
+  "valid": true,
+  "tolerance": {
+   "min": 1e-07,
+   "avg": 1e-07,
+   "max": 1e-07
+  },
+  "perSolid": [
+   {
+    "volume": 21.9684209838534,
+    "centroid": [
+     -0.00345435175869162,
+     0.00507468019296442,
+     1.1449279194062
+    ],
+    "bounds": {
+     "min": [
+      -1.40044771782505,
+      -3.494925319807,
+      0
+     ],
+     "max": [
+      1.399552282175,
+      3.505074680193,
+      2.10000000000006
+     ]
+    },
+    "faces": 70,
+    "planar": 54,
+    "cylindrical": 16
+   }
+  ]
+ },
+ "reference": {
+  "readOK": true,
+  "file": "/Users/jclaan/projects/reference/FreeCAD/src/Mod/Idf/Idflibs/TCMT1107_4.stp",
+  "metrics": {
+   "mesh": false,
+   "solids": 1,
+   "volume": 21.9684209838534,
+   "centroid": [
+    -0.00345435175869162,
+    0.00507468019296442,
+    1.1449279194062
+   ],
+   "bounds": {
+    "min": [
+     -1.40044771782505,
+     -3.494925319807,
+     0
+    ],
+    "max": [
+     1.399552282175,
+     3.505074680193,
+     2.10000000000006
+    ]
+   },
+   "faces": {
+    "total": 70,
+    "planar": 54,
+    "cylindrical": 16,
+    "conical": 0,
+    "spherical": 0,
+    "toroidal": 0,
+    "bspline": 0,
+    "other": 0
+   },
+   "valid": true,
+   "tolerance": {
+    "min": 1e-07,
+    "avg": 1e-07,
+    "max": 1e-07
+   },
+   "perSolid": [
+    {
+     "volume": 21.9684209838534,
+     "centroid": [
+      -0.00345435175869162,
+      0.00507468019296442,
+      1.1449279194062
+     ],
+     "bounds": {
+      "min": [
+       -1.40044771782505,
+       -3.494925319807,
+       0
+      ],
+      "max": [
+       1.399552282175,
+       3.505074680193,
+       2.10000000000006
+      ]
+     },
+     "faces": 70,
+     "planar": 54,
+     "cylindrical": 16
+    }
+   ]
+  }
+ },
+ "deviation": {
+  "volumeError": 0,
+  "centroidError": [
+   0,
+   0,
+   0
+  ],
+  "boundsMaxError": 0,
+  "booleanOK": true,
+  "refMinusActual": 0,
+  "actualMinusRef": 0,
+  "symmetricRatio": 0,
+  "surfaceDistance": {
+   "actualToRef": 2.22044604925031e-16,
+   "refToActual": 2.22044604925031e-16,
+   "max": 2.22044604925031e-16,
+   "samples": [
+    936,
+    936
+   ],
+   "deflection": 0.02,
+   "estimate": true
+  }
+ }
+}

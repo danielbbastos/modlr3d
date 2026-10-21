@@ -1,0 +1,8814 @@
+{
+ "run_id": "qa1",
+ "source_commit": "8eec625a",
+ "units": "mm",
+ "gates": {
+  "volume": "max(0.001, 1e-5\u00b7V) mm3",
+  "bounds_mm": 0.01,
+  "centroid_mm": 0.01,
+  "mesh_volume": 0.001,
+  "mesh_bounds_mm": 0.05,
+  "symmetric_ratio": 1e-05,
+  "surface_distance_mm": 0.01
+ },
+ "cases": [
+  {
+   "run_id": "qa1",
+   "case_id": "M01_block",
+   "file": "M01_block.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M01_block.step",
+   "format": "step",
+   "sha256": "a7f2b238a1677047b27ff5e78dc5e02454e9d85107b3642eb947978a35062311",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 12000.000000, got 12000.000000, |err| 1.81899e-12, gate 0.12",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/0/0, reference 6/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M01_block.step', 'bytes': 15416, 'format': 'step', 'up': 'y', ",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.12",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [24, 24] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 11999.999999999998,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     40,
+     30,
+     10
+    ],
+    "names": [
+     "M01_block"
+    ],
+    "volume_error_mm3": 1.8189894035458565e-12,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 11999.999999999998
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 12000,
+     "centroid_mm": [
+      20,
+      15,
+      5
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       30,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 12000,
+     "centroid_mm": [
+      20,
+      15,
+      5
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       30,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 296.9,
+    "rss_mb_after": 309.4
+   },
+   "expected": {
+    "file": "M01_block.step",
+    "bytes": 15416,
+    "sha256": "a7f2b238a1677047b27ff5e78dc5e02454e9d85107b3642eb947978a35062311",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 12000.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     40.0,
+     30.0,
+     10.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 12000.0,
+     "planar_faces": 6,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.047,
+    "check": 0.01,
+    "export": 0.005,
+    "inspect": 0.032,
+    "undo": 0.008,
+    "total": 0.127
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M01_block.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        40,
+        30,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "D8A6AD1A-04DF-46FE-B1B5-768E58D22DB0",
+      "name": "M01_block",
+      "volumeMM3": 11999.999999999998
+     }
+    ],
+    "bodyIDs": [
+     "D8A6AD1A-04DF-46FE-B1B5-768E58D22DB0"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M01_block"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "D8A6AD1A-04DF-46FE-B1B5-768E58D22DB0"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 12,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M01_block",
+   "file": "M01_block.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M01_block.stl",
+   "format": "stl",
+   "sha256": "641cfd1aee2c0b6e749187deeff27128076310b17b26741064080bfc9f8c3177",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "mesh body (no brep expected)",
+     "ok": true,
+     "detail": "",
+     "advisory": true
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 12000.000000, got 12000.000000, |err| 0, gate 12",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.05",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 0,
+    "volume_mm3": 12000.0,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     40,
+     30,
+     10
+    ],
+    "names": [
+     "M01_block"
+    ],
+    "volume_error_mm3": 0.0,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {}
+    ],
+    "reference_centroid_mm": [
+     20,
+     15,
+     5
+    ],
+    "rss_mb_before": 309.4,
+    "rss_mb_after": 309.7
+   },
+   "expected": {
+    "file": "M01_block.stl",
+    "bytes": 684,
+    "sha256": "641cfd1aee2c0b6e749187deeff27128076310b17b26741064080bfc9f8c3177",
+    "valid_reference": true,
+    "units": "mm (intended, not encoded in STL)",
+    "expected_aggregate_volume_mm3": 12000.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     40.0,
+     30.0,
+     10.0
+    ]
+   },
+   "timing_s": {
+    "import": 0.003,
+    "check": 0.001,
+    "undo": 0.006,
+    "total": 0.035
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M01_block.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        40,
+        30,
+        10
+       ]
+      ],
+      "brep": false,
+      "hidden": false,
+      "id": "0590A4C1-2B97-4CD2-B174-C346B51A08CE",
+      "name": "M01_block",
+      "volumeMM3": 12000
+     }
+    ],
+    "bodyIDs": [
+     "0590A4C1-2B97-4CD2-B174-C346B51A08CE"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "stl",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M01_block"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "0590A4C1-2B97-4CD2-B174-C346B51A08CE"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 12,
+    "undoSteps": 1,
+    "undoTitle": "Import M01_block"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M02_four_hole_plate",
+   "file": "M02_four_hole_plate.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.step",
+   "format": "step",
+   "sha256": "53104faa3ec7621df813b7982e2090b8845c34dcf78782d679b31a1c10c474c3",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 31095.221316, got 31095.221316, |err| 1.09139e-11, gate 0.310952",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/4/0, reference 6/4/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M02_four_hole_plate.step', 'bytes': 29850, 'format': 'step', '",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.310952",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 7.10543e-15 mm over [704, 704] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 31095.22131576611,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     80,
+     50,
+     8
+    ],
+    "names": [
+     "M02_four_hole_plate"
+    ],
+    "volume_error_mm3": 1.0913936421275139e-11,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 24,
+       "faces": 10,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 16,
+       "wires": 18
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 31095.22131576611
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 4,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 31095.2213157661,
+     "centroid_mm": [
+      40,
+      25,
+      4
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       80,
+       50,
+       8
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 10,
+      "planar": 6,
+      "cylindrical": 4,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 31095.2213157661,
+     "centroid_mm": [
+      40,
+      25,
+      4
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       80,
+       50,
+       8
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 10,
+      "planar": 6,
+      "cylindrical": 4,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 7.105427357601e-15,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 309.7,
+    "rss_mb_after": 325.5
+   },
+   "expected": {
+    "file": "M02_four_hole_plate.step",
+    "bytes": 29850,
+    "sha256": "53104faa3ec7621df813b7982e2090b8845c34dcf78782d679b31a1c10c474c3",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 31095.2213157661,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     80.0,
+     50.0,
+     8.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 31095.2213157661,
+     "planar_faces": 6,
+     "cylindrical_faces": 4,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.049,
+    "check": 0.013,
+    "export": 0.004,
+    "inspect": 0.148,
+    "undo": 0.007,
+    "total": 0.24
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        80,
+        50,
+        8
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "11DE9960-5E8A-4EB1-9A34-BB280A4D4183",
+      "name": "M02_four_hole_plate",
+      "volumeMM3": 31095.22131576611
+     }
+    ],
+    "bodyIDs": [
+     "11DE9960-5E8A-4EB1-9A34-BB280A4D4183"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M02_four_hole_plate"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "11DE9960-5E8A-4EB1-9A34-BB280A4D4183"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 2556,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M02_four_hole_plate",
+   "file": "M02_four_hole_plate.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.stl",
+   "format": "stl",
+   "sha256": "3480408dbb058245186e84b8d855f9667df825cd959d3d0a2db2d37567ba5e44",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "mesh body (no brep expected)",
+     "ok": true,
+     "detail": "",
+     "advisory": true
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 31095.221316, got 31096.064920, |err| 0.843604, gate 31.0952",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.05",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 0,
+    "volume_mm3": 31096.064919508848,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     80,
+     50,
+     8
+    ],
+    "names": [
+     "M02_four_hole_plate"
+    ],
+    "volume_error_mm3": 0.8436037427491101,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {}
+    ],
+    "reference_centroid_mm": [
+     40.0000001243594,
+     24.9999999826716,
+     4
+    ],
+    "rss_mb_before": 325.5,
+    "rss_mb_after": 326.0
+   },
+   "expected": {
+    "file": "M02_four_hole_plate.stl",
+    "bytes": 68684,
+    "sha256": "3480408dbb058245186e84b8d855f9667df825cd959d3d0a2db2d37567ba5e44",
+    "valid_reference": true,
+    "units": "mm (intended, not encoded in STL)",
+    "expected_aggregate_volume_mm3": 31095.2213157661,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     80.0,
+     50.0,
+     8.0
+    ]
+   },
+   "timing_s": {
+    "import": 0.013,
+    "check": 0.004,
+    "undo": 0.006,
+    "total": 0.049
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        80,
+        50,
+        8
+       ]
+      ],
+      "brep": false,
+      "hidden": false,
+      "id": "6E2D7270-AFA6-4102-8F4F-1AEDD8A3AAA3",
+      "name": "M02_four_hole_plate",
+      "volumeMM3": 31096.064919508848
+     }
+    ],
+    "bodyIDs": [
+     "6E2D7270-AFA6-4102-8F4F-1AEDD8A3AAA3"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "stl",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M02_four_hole_plate"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "6E2D7270-AFA6-4102-8F4F-1AEDD8A3AAA3"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 1372,
+    "undoSteps": 1,
+    "undoTitle": "Import M02_four_hole_plate"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M02_plate_sketch",
+   "file": "M02_plate_sketch.dxf",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M02_plate_sketch.dxf",
+   "format": "dxf",
+   "sha256": "23424dd2353b97848c9ad1c53f1bba64deda5bf6a51257363c67c3358e4cb7cc",
+   "source_commit": "8eec625a",
+   "status": "FAIL",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "DXF added entities",
+     "ok": true,
+     "detail": "8 added: {'line': 4, 'circle': 4}",
+     "advisory": false
+    },
+    {
+     "check": "DXF lines imported",
+     "ok": false,
+     "detail": "expected 4",
+     "advisory": false
+    },
+    {
+     "check": "DXF circles imported",
+     "ok": false,
+     "detail": "expected 4",
+     "advisory": false
+    },
+    {
+     "check": "DXF outline_mm imported",
+     "ok": false,
+     "detail": "expected [80, 50]",
+     "advisory": false
+    },
+    {
+     "check": "DXF circle_radius_mm imported",
+     "ok": false,
+     "detail": "expected 3",
+     "advisory": false
+    },
+    {
+     "check": "DXF centers_mm imported",
+     "ok": false,
+     "detail": "expected [[10, 10], [10, 40], [70, 10], [70, 40]]",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "sketches_grown": [
+     {
+      "entitiesAdded": 8,
+      "name": "Sketch 1",
+      "sketchID": "B3E41942-2D90-45C4-8108-F4E5FB19885E"
+     }
+    ],
+    "entities_added": 8,
+    "entity_kinds": {
+     "line": 4,
+     "circle": 4
+    },
+    "rss_mb_before": 326.0,
+    "rss_mb_after": 326.4
+   },
+   "expected": {
+    "file": "M02_plate_sketch.dxf",
+    "bytes": 413,
+    "sha256": "23424dd2353b97848c9ad1c53f1bba64deda5bf6a51257363c67c3358e4cb7cc",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_entities": {
+     "lines": 4,
+     "circles": 4,
+     "outline_mm": [
+      80,
+      50
+     ],
+     "circle_radius_mm": 3,
+     "centers_mm": [
+      [
+       10,
+       10
+      ],
+      [
+       10,
+       40
+      ],
+      [
+       70,
+       10
+      ],
+      [
+       70,
+       40
+      ]
+     ]
+    }
+   },
+   "timing_s": {
+    "import": 0.006,
+    "undo": 0.009,
+    "total": 0.033
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M02_plate_sketch.dxf"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [],
+    "bodyIDs": [],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "dxf",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [],
+    "sketchCount": 1,
+    "sketches": [
+     {
+      "entitiesAdded": 8,
+      "name": "Sketch 1",
+      "sketchID": "B3E41942-2D90-45C4-8108-F4E5FB19885E"
+     }
+    ],
+    "textured": 0,
+    "triangles": 0,
+    "undoSteps": 1,
+    "undoTitle": "Import DXF"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M03_open_tray",
+   "file": "M03_open_tray.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M03_open_tray.step",
+   "format": "step",
+   "sha256": "d4c80f46ddd5b6fe3d4a32b49797326774b2d468d152cf898b8512fdf39c284f",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 13632.000000, got 13632.000000, |err| 1.09139e-11, gate 0.13632",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 11/0/0, reference 11/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M03_open_tray.step', 'bytes': 29064, 'format': 'step', 'up': '",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.13632",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [48, 48] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 13632.000000000011,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     60,
+     40,
+     25
+    ],
+    "names": [
+     "M03_open_tray"
+    ],
+    "volume_error_mm3": 1.0913936421275139e-11,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 24,
+       "faces": 11,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 16,
+       "wires": 12
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 13632.000000000011
+     }
+    ],
+    "faces": {
+     "planar": 11,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 13632,
+     "centroid_mm": [
+      30,
+      20,
+      9.09859154929577
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       60,
+       40,
+       25
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 11,
+      "planar": 11,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 13632,
+     "centroid_mm": [
+      30,
+      20,
+      9.09859154929577
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       60,
+       40,
+       25
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 11,
+      "planar": 11,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 326.4,
+    "rss_mb_after": 327.5
+   },
+   "expected": {
+    "file": "M03_open_tray.step",
+    "bytes": 29632,
+    "sha256": "d4c80f46ddd5b6fe3d4a32b49797326774b2d468d152cf898b8512fdf39c284f",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 13632.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     60.0,
+     40.0,
+     25.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 13632.0,
+     "planar_faces": 11,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.01,
+    "check": 0.008,
+    "export": 0.004,
+    "inspect": 0.036,
+    "undo": 0.006,
+    "total": 0.079
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M03_open_tray.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        60,
+        40,
+        25
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "8E04B2E8-FC21-46A4-BFEE-35D2134C12C6",
+      "name": "M03_open_tray",
+      "volumeMM3": 13632.000000000011
+     }
+    ],
+    "bodyIDs": [
+     "8E04B2E8-FC21-46A4-BFEE-35D2134C12C6"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M03_open_tray"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "8E04B2E8-FC21-46A4-BFEE-35D2134C12C6"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 28,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M03_open_tray",
+   "file": "M03_open_tray.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M03_open_tray.stl",
+   "format": "stl",
+   "sha256": "7ea2b7192751feef55225e80a4c6ab1f1b95d3d6c1beb13a484e794756d327ad",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "mesh body (no brep expected)",
+     "ok": true,
+     "detail": "",
+     "advisory": true
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 13632.000000, got 13632.000000, |err| 0, gate 13.632",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.05",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 0,
+    "volume_mm3": 13632.0,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     60,
+     40,
+     25
+    ],
+    "names": [
+     "M03_open_tray"
+    ],
+    "volume_error_mm3": 0.0,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {}
+    ],
+    "reference_centroid_mm": [
+     30,
+     20,
+     9.09859154929577
+    ],
+    "rss_mb_before": 327.5,
+    "rss_mb_after": 327.5
+   },
+   "expected": {
+    "file": "M03_open_tray.stl",
+    "bytes": 1484,
+    "sha256": "7ea2b7192751feef55225e80a4c6ab1f1b95d3d6c1beb13a484e794756d327ad",
+    "valid_reference": true,
+    "units": "mm (intended, not encoded in STL)",
+    "expected_aggregate_volume_mm3": 13632.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     60.0,
+     40.0,
+     25.0
+    ]
+   },
+   "timing_s": {
+    "import": 0.002,
+    "check": 0.001,
+    "undo": 0.006,
+    "total": 0.036
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M03_open_tray.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        60,
+        40,
+        25
+       ]
+      ],
+      "brep": false,
+      "hidden": false,
+      "id": "AE9F83CE-813A-472D-A3DE-2626A7494A1D",
+      "name": "M03_open_tray",
+      "volumeMM3": 13632
+     }
+    ],
+    "bodyIDs": [
+     "AE9F83CE-813A-472D-A3DE-2626A7494A1D"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "stl",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M03_open_tray"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "AE9F83CE-813A-472D-A3DE-2626A7494A1D"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 28,
+    "undoSteps": 1,
+    "undoTitle": "Import M03_open_tray"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M04_revolved_washer",
+   "file": "M04_revolved_washer.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.step",
+   "format": "step",
+   "sha256": "2b0b102005deb43360d2787492e9ec3907a2905ea8180d3bc492e5c4def98fc4",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 4046.371338, got 4046.371338, |err| 8.13998e-11, gate 0.0404637",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0.00296497 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 2/2/0, reference 2/2/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M04_revolved_washer.step', 'bytes': 9305, 'format': 'step', 'u",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.0404637",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 1.27168e-14 mm over [604, 604] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 4046.371337823731,
+    "bounds_min_mm": [
+     -15,
+     -14.997035026550293,
+     0
+    ],
+    "bounds_max_mm": [
+     15,
+     14.997035026550293,
+     8
+    ],
+    "names": [
+     "M04_revolved_washer"
+    ],
+    "volume_error_mm3": 8.139977580867708e-11,
+    "bounds_error_mm": 0.0029649734497070312,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 6,
+       "faces": 4,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 4,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 4046.371337823731
+     }
+    ],
+    "faces": {
+     "planar": 2,
+     "cylindrical": 2,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 4046.37133782365,
+     "centroid_mm": [
+      -5.11347148787951e-15,
+      -1.04663981531148e-15,
+      4
+     ],
+     "bounds": {
+      "min": [
+       -15,
+       -15,
+       0
+      ],
+      "max": [
+       15,
+       15,
+       8
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 4,
+      "planar": 2,
+      "cylindrical": 2,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 4046.37133782365,
+     "centroid_mm": [
+      -5.11347148787951e-15,
+      -1.04663981531148e-15,
+      4
+     ],
+     "bounds": {
+      "min": [
+       -15,
+       -15,
+       0
+      ],
+      "max": [
+       15,
+       15,
+       8
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 4,
+      "planar": 2,
+      "cylindrical": 2,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 1.271677968553e-14,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 327.5,
+    "rss_mb_after": 329.7
+   },
+   "expected": {
+    "file": "M04_revolved_washer.step",
+    "bytes": 9305,
+    "sha256": "2b0b102005deb43360d2787492e9ec3907a2905ea8180d3bc492e5c4def98fc4",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 4046.37133782365,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     -15.0,
+     -15.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     15.0,
+     15.0,
+     8.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 4046.37133782374,
+     "planar_faces": 2,
+     "cylindrical_faces": 2,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.025,
+    "check": 0.006,
+    "export": 0.003,
+    "inspect": 0.074,
+    "undo": 0.006,
+    "total": 0.13
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        -15,
+        -14.997035026550293,
+        0
+       ],
+       [
+        15,
+        14.997035026550293,
+        8
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "0F9941C2-0B53-4428-84E9-AFC091E308B1",
+      "name": "M04_revolved_washer",
+      "volumeMM3": 4046.371337823731
+     }
+    ],
+    "bodyIDs": [
+     "0F9941C2-0B53-4428-84E9-AFC091E308B1"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M04_revolved_washer"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "0F9941C2-0B53-4428-84E9-AFC091E308B1"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 1264,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M04_revolved_washer",
+   "file": "M04_revolved_washer.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.stl",
+   "format": "stl",
+   "sha256": "ba0ece6aeee5233b6ca13157292d2c12ec7f9b8528840897a5ea7c4fb3f5aef1",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "mesh body (no brep expected)",
+     "ok": true,
+     "detail": "",
+     "advisory": true
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 4046.371338, got 4042.956358, |err| 3.41498, gate 4.04637",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0.00977898 mm, gate 0.05",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 0,
+    "volume_mm3": 4042.9563581124785,
+    "bounds_min_mm": [
+     -14.99022102355957,
+     -14.997554779052734,
+     0
+    ],
+    "bounds_max_mm": [
+     15,
+     14.997554779052734,
+     8
+    ],
+    "names": [
+     "M04_revolved_washer"
+    ],
+    "volume_error_mm3": 3.414979711171327,
+    "bounds_error_mm": 0.009778976440429688,
+    "health": [
+     {}
+    ],
+    "reference_centroid_mm": [
+     -9.85477222998175e-08,
+     -4.29100476139992e-16,
+     4.00000000000001
+    ],
+    "rss_mb_before": 329.7,
+    "rss_mb_after": 329.7
+   },
+   "expected": {
+    "file": "M04_revolved_washer.stl",
+    "bytes": 34284,
+    "sha256": "ba0ece6aeee5233b6ca13157292d2c12ec7f9b8528840897a5ea7c4fb3f5aef1",
+    "valid_reference": true,
+    "units": "mm (intended, not encoded in STL)",
+    "expected_aggregate_volume_mm3": 4046.37133782365,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     -15.0,
+     -15.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     15.0,
+     15.0,
+     8.0
+    ]
+   },
+   "timing_s": {
+    "import": 0.008,
+    "check": 0.001,
+    "undo": 0.006,
+    "total": 0.039
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        -14.99022102355957,
+        -14.997554779052734,
+        0
+       ],
+       [
+        15,
+        14.997554779052734,
+        8
+       ]
+      ],
+      "brep": false,
+      "hidden": false,
+      "id": "00461452-899E-486B-A05C-B284FB4A72CA",
+      "name": "M04_revolved_washer",
+      "volumeMM3": 4042.9563581124785
+     }
+    ],
+    "bodyIDs": [
+     "00461452-899E-486B-A05C-B284FB4A72CA"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "stl",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M04_revolved_washer"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "00461452-899E-486B-A05C-B284FB4A72CA"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 684,
+    "undoSteps": 1,
+    "undoTitle": "Import M04_revolved_washer"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M05_L_bracket",
+   "file": "M05_L_bracket.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M05_L_bracket.step",
+   "format": "step",
+   "sha256": "5484d70776a6cca7e26a64207feded91b3fa7ad1ee342a2b431fa190e90718c0",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 22560.000000, got 22560.000000, |err| 0, gate 0.2256",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 11/0/0, reference 11/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M05_L_bracket.step', 'bytes': 27861, 'format': 'step', 'up': '",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.2256",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [46, 46] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 22560.0,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     60,
+     40,
+     40
+    ],
+    "names": [
+     "M05_L_bracket"
+    ],
+    "volume_error_mm3": 0.0,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 23,
+       "faces": 11,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 14,
+       "wires": 11
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 22560
+     }
+    ],
+    "faces": {
+     "planar": 11,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 22560,
+     "centroid_mm": [
+      20.2340425531915,
+      20,
+      10.2340425531915
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       60,
+       40,
+       40
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 11,
+      "planar": 11,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 22560,
+     "centroid_mm": [
+      20.2340425531915,
+      20,
+      10.2340425531915
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       60,
+       40,
+       40
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 11,
+      "planar": 11,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 329.6,
+    "rss_mb_after": 330.3
+   },
+   "expected": {
+    "file": "M05_L_bracket.step",
+    "bytes": 27861,
+    "sha256": "5484d70776a6cca7e26a64207feded91b3fa7ad1ee342a2b431fa190e90718c0",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 22560.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     60.0,
+     40.0,
+     40.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 22560.0,
+     "planar_faces": 11,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.008,
+    "check": 0.008,
+    "export": 0.003,
+    "inspect": 0.035,
+    "undo": 0.006,
+    "total": 0.075
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M05_L_bracket.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        60,
+        40,
+        40
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "9C159D4A-8D31-4223-A5AE-A27326D744E6",
+      "name": "M05_L_bracket",
+      "volumeMM3": 22560
+     }
+    ],
+    "bodyIDs": [
+     "9C159D4A-8D31-4223-A5AE-A27326D744E6"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M05_L_bracket"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "9C159D4A-8D31-4223-A5AE-A27326D744E6"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 24,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M05_L_bracket",
+   "file": "M05_L_bracket.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M05_L_bracket.stl",
+   "format": "stl",
+   "sha256": "b1dcb11b0a69dab93bd464b110a74f4c60964b04b22ab936f9c60f4796007dd0",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "mesh body (no brep expected)",
+     "ok": true,
+     "detail": "",
+     "advisory": true
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 22560.000000, got 22560.000000, |err| 0, gate 22.56",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.05",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 0,
+    "volume_mm3": 22560.0,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     60,
+     40,
+     40
+    ],
+    "names": [
+     "M05_L_bracket"
+    ],
+    "volume_error_mm3": 0.0,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {}
+    ],
+    "reference_centroid_mm": [
+     20.2340425531915,
+     20,
+     10.2340425531915
+    ],
+    "rss_mb_before": 330.3,
+    "rss_mb_after": 330.3
+   },
+   "expected": {
+    "file": "M05_L_bracket.stl",
+    "bytes": 1284,
+    "sha256": "b1dcb11b0a69dab93bd464b110a74f4c60964b04b22ab936f9c60f4796007dd0",
+    "valid_reference": true,
+    "units": "mm (intended, not encoded in STL)",
+    "expected_aggregate_volume_mm3": 22560.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     60.0,
+     40.0,
+     40.0
+    ]
+   },
+   "timing_s": {
+    "import": 0.003,
+    "check": 0.001,
+    "undo": 0.006,
+    "total": 0.034
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M05_L_bracket.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        60,
+        40,
+        40
+       ]
+      ],
+      "brep": false,
+      "hidden": false,
+      "id": "A608F455-5854-45CF-B36C-7D1155E0954F",
+      "name": "M05_L_bracket",
+      "volumeMM3": 22560
+     }
+    ],
+    "bodyIDs": [
+     "A608F455-5854-45CF-B36C-7D1155E0954F"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "stl",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M05_L_bracket"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "A608F455-5854-45CF-B36C-7D1155E0954F"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 24,
+    "undoSteps": 1,
+    "undoTitle": "Import M05_L_bracket"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M06_boolean_inputs",
+   "file": "M06_boolean_inputs.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step",
+   "format": "step",
+   "sha256": "dfc2994ad0a40836065b8a60e5bdde75b7dd6ec5db30be3244cf1968f83f1aad",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 2, got 2",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "2 of 2 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 16000.000000, got 16000.000000, |err| 3.63798e-12, gate 0.16",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 12/0/0, reference 12/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M06_boolean_inputs.step', 'bytes': 30415, 'format': 'step', 'u",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 2, reference 2",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.16",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [48, 48] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 2,
+    "analytic_bodies": 2,
+    "volume_mm3": 15999.999999999996,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     30,
+     20,
+     20
+    ],
+    "names": [
+     "M06_boolean_inputs",
+     "M06_boolean_inputs 2"
+    ],
+    "volume_error_mm3": 3.637978807091713e-12,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 7999.999999999998
+     },
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 7999.999999999998
+     }
+    ],
+    "faces": {
+     "planar": 12,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 2,
+     "volume_mm3": 16000,
+     "centroid_mm": [
+      15,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       30,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 12,
+      "planar": 12,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 2,
+     "volume_mm3": 16000,
+     "centroid_mm": [
+      15,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       30,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 12,
+      "planar": 12,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 330.2,
+    "rss_mb_after": 331.0
+   },
+   "expected": {
+    "file": "M06_boolean_inputs.step",
+    "bytes": 30415,
+    "sha256": "dfc2994ad0a40836065b8a60e5bdde75b7dd6ec5db30be3244cf1968f83f1aad",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 16000.0,
+    "solid_count": 2,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     30.0,
+     20.0,
+     20.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 16000.0,
+     "planar_faces": 12,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.008,
+    "check": 0.012,
+    "export": 0.005,
+    "inspect": 0.035,
+    "undo": 0.006,
+    "total": 0.081
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 2,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        20,
+        20,
+        20
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "2980EE5E-CDAC-434B-A27D-A8E41499E90B",
+      "name": "M06_boolean_inputs",
+      "volumeMM3": 7999.999999999998
+     },
+     {
+      "bounds": [
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        30,
+        20,
+        20
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "8CD66DAF-572E-4E7D-A9AB-137FDA480B4C",
+      "name": "M06_boolean_inputs 2",
+      "volumeMM3": 7999.999999999998
+     }
+    ],
+    "bodyIDs": [
+     "2980EE5E-CDAC-434B-A27D-A8E41499E90B",
+     "8CD66DAF-572E-4E7D-A9AB-137FDA480B4C"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M06_boolean_inputs",
+     "M06_boolean_inputs 2"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "2980EE5E-CDAC-434B-A27D-A8E41499E90B",
+     "8CD66DAF-572E-4E7D-A9AB-137FDA480B4C"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 24,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M06_intersect",
+   "file": "M06_intersect.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_intersect.step",
+   "format": "step",
+   "sha256": "3ebecab10eacd6b797b2e911b314d6684c7a0ba20bad1a90bdb82a86e5fef5b6",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 4000.000000, got 4000.000000, |err| 9.09495e-13, gate 0.04",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/0/0, reference 6/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M06_intersect.step', 'bytes': 15429, 'format': 'step', 'up': '",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.04",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [24, 24] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 3999.999999999999,
+    "bounds_min_mm": [
+     10,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     20,
+     20,
+     20
+    ],
+    "names": [
+     "M06_intersect"
+    ],
+    "volume_error_mm3": 9.094947017729282e-13,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 3999.999999999999
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 4000,
+     "centroid_mm": [
+      15,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       10,
+       0,
+       0
+      ],
+      "max": [
+       20,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 4000,
+     "centroid_mm": [
+      15,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       10,
+       0,
+       0
+      ],
+      "max": [
+       20,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 330.9,
+    "rss_mb_after": 331.5
+   },
+   "expected": {
+    "file": "M06_intersect.step",
+    "bytes": 15431,
+    "sha256": "3ebecab10eacd6b797b2e911b314d6684c7a0ba20bad1a90bdb82a86e5fef5b6",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 4000.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     10.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     20.0,
+     20.0,
+     20.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 4000.0,
+     "planar_faces": 6,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.006,
+    "check": 0.009,
+    "export": 0.003,
+    "inspect": 0.024,
+    "undo": 0.006,
+    "total": 0.064
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_intersect.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        10,
+        0,
+        0
+       ],
+       [
+        20,
+        20,
+        20
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "4E3728C5-3721-494D-92BB-ED38D5FD6A11",
+      "name": "M06_intersect",
+      "volumeMM3": 3999.999999999999
+     }
+    ],
+    "bodyIDs": [
+     "4E3728C5-3721-494D-92BB-ED38D5FD6A11"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M06_intersect"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "4E3728C5-3721-494D-92BB-ED38D5FD6A11"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 12,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M06_subtract",
+   "file": "M06_subtract.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_subtract.step",
+   "format": "step",
+   "sha256": "5ea607b8f41531b09e9297f3e88518081c6c3ffef1892b0fae60bff1461b992e",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 4000.000000, got 4000.000000, |err| 9.09495e-13, gate 0.04",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/0/0, reference 6/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M06_subtract.step', 'bytes': 15416, 'format': 'step', 'up': 'y",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.04",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [24, 24] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 3999.999999999999,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     10,
+     20,
+     20
+    ],
+    "names": [
+     "M06_subtract"
+    ],
+    "volume_error_mm3": 9.094947017729282e-13,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 3999.999999999999
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 4000,
+     "centroid_mm": [
+      5,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       10,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 4000,
+     "centroid_mm": [
+      5,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       10,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 331.4,
+    "rss_mb_after": 331.6
+   },
+   "expected": {
+    "file": "M06_subtract.step",
+    "bytes": 15416,
+    "sha256": "5ea607b8f41531b09e9297f3e88518081c6c3ffef1892b0fae60bff1461b992e",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 4000.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     10.0,
+     20.0,
+     20.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 4000.0,
+     "planar_faces": 6,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.006,
+    "check": 0.005,
+    "export": 0.003,
+    "inspect": 0.025,
+    "undo": 0.006,
+    "total": 0.061
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_subtract.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        20,
+        20
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "48358BC6-DBA8-439B-A27B-6B70B05ACA0C",
+      "name": "M06_subtract",
+      "volumeMM3": 3999.999999999999
+     }
+    ],
+    "bodyIDs": [
+     "48358BC6-DBA8-439B-A27B-6B70B05ACA0C"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M06_subtract"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "48358BC6-DBA8-439B-A27B-6B70B05ACA0C"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 12,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M06_union",
+   "file": "M06_union.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_union.step",
+   "format": "step",
+   "sha256": "42ea3bd84b78f59ea8c30175bf052e41183f52b709fa7bc675233d0286556476",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 12000.000000, got 12000.000000, |err| 5.45697e-12, gate 0.12",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 14/0/0, reference 14/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M06_union.step', 'bytes': 33723, 'format': 'step', 'up': 'y', ",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.12",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [56, 56] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 11999.999999999995,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     30,
+     20,
+     20
+    ],
+    "names": [
+     "M06_union"
+    ],
+    "volume_error_mm3": 5.4569682106375694e-12,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 28,
+       "faces": 14,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 16,
+       "wires": 14
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 11999.999999999995
+     }
+    ],
+    "faces": {
+     "planar": 14,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 12000,
+     "centroid_mm": [
+      15,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       30,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 14,
+      "planar": 14,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 12000,
+     "centroid_mm": [
+      15,
+      10,
+      10
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       30,
+       20,
+       20
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 14,
+      "planar": 14,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 331.6,
+    "rss_mb_after": 332.1
+   },
+   "expected": {
+    "file": "M06_union.step",
+    "bytes": 33721,
+    "sha256": "42ea3bd84b78f59ea8c30175bf052e41183f52b709fa7bc675233d0286556476",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 12000.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     30.0,
+     20.0,
+     20.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 12000.0,
+     "planar_faces": 14,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.009,
+    "check": 0.012,
+    "export": 0.004,
+    "inspect": 0.039,
+    "undo": 0.007,
+    "total": 0.086
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M06_union.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        30,
+        20,
+        20
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "58DA9231-F6CE-42AF-95A9-6A7F923D72F2",
+      "name": "M06_union",
+      "volumeMM3": 11999.999999999995
+     }
+    ],
+    "bodyIDs": [
+     "58DA9231-F6CE-42AF-95A9-6A7F923D72F2"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M06_union"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "58DA9231-F6CE-42AF-95A9-6A7F923D72F2"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 28,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M07_single_edge_chamfer",
+   "file": "M07_single_edge_chamfer.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M07_single_edge_chamfer.step",
+   "format": "step",
+   "sha256": "2a18d874fff98703e23f79440937a8916ac8fc246ac6e53323c533b32ee79a2c",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 980.000000, got 980.000000, |err| 1.13687e-13, gate 0.0098",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 7.16808e-17 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 7/0/0, reference 7/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M07_single_edge_chamfer.step', 'bytes': 19117, 'format': 'step",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.0098",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [30, 30] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 979.9999999999999,
+    "bounds_min_mm": [
+     -2.220446049250313e-16,
+     -2.220446049250313e-16,
+     -5.262086686131546e-34
+    ],
+    "bounds_max_mm": [
+     10,
+     10,
+     10
+    ],
+    "names": [
+     "M07_single_edge_chamfer"
+    ],
+    "volume_error_mm3": 1.1368683772161603e-13,
+    "bounds_error_mm": 7.168081409658467e-17,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 15,
+       "faces": 7,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 10,
+       "wires": 7
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 979.9999999999999
+     }
+    ],
+    "faces": {
+     "planar": 7,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 980,
+     "centroid_mm": [
+      5.08843537414966,
+      5.08843537414966,
+      5
+     ],
+     "bounds": {
+      "min": [
+       -2.93725419021616e-16,
+       -2.93725419021616e-16,
+       -5.262086905766e-34
+      ],
+      "max": [
+       10,
+       10,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 7,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 980,
+     "centroid_mm": [
+      5.08843537414966,
+      5.08843537414966,
+      5
+     ],
+     "bounds": {
+      "min": [
+       -2.93725419021616e-16,
+       -2.93725419021616e-16,
+       -5.262086905766e-34
+      ],
+      "max": [
+       10,
+       10,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 7,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 332.0,
+    "rss_mb_after": 332.4
+   },
+   "expected": {
+    "file": "M07_single_edge_chamfer.step",
+    "bytes": 19105,
+    "sha256": "2a18d874fff98703e23f79440937a8916ac8fc246ac6e53323c533b32ee79a2c",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 980.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     -2.93725419021616e-16,
+     -2.93725419021616e-16,
+     -5.262086905766e-34
+    ],
+    "bounds_max_mm": [
+     10.0,
+     10.0,
+     10.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 980.0,
+     "planar_faces": 7,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.006,
+    "check": 0.009,
+    "export": 0.003,
+    "inspect": 0.026,
+    "undo": 0.006,
+    "total": 0.064
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M07_single_edge_chamfer.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        -2.220446049250313e-16,
+        -2.220446049250313e-16,
+        -5.262086686131546e-34
+       ],
+       [
+        10,
+        10,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "A843D015-A999-46CC-8ACF-41C6547E813B",
+      "name": "M07_single_edge_chamfer",
+      "volumeMM3": 979.9999999999999
+     }
+    ],
+    "bodyIDs": [
+     "A843D015-A999-46CC-8ACF-41C6547E813B"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M07_single_edge_chamfer"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "A843D015-A999-46CC-8ACF-41C6547E813B"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 16,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M07_single_edge_fillet",
+   "file": "M07_single_edge_fillet.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.step",
+   "format": "step",
+   "sha256": "35f12eb686dfdbaf42a945377dda44e234af75162422152bc1f6658d99308d96",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 991.415927, got 991.415927, |err| 1.17097e-11, gate 0.00991416",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 3.73723e-29 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/1/0, reference 6/1/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M07_single_edge_fillet.step', 'bytes': 19026, 'format': 'step'",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.00991416",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [70, 70] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 991.4159265359098,
+    "bounds_min_mm": [
+     -4.440892098500626e-16,
+     -4.440892098500626e-16,
+     0
+    ],
+    "bounds_max_mm": [
+     10,
+     10,
+     10
+    ],
+    "names": [
+     "M07_single_edge_fillet"
+    ],
+    "volume_error_mm3": 1.1709744285326451e-11,
+    "bounds_error_mm": 3.7372285384845434e-29,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 15,
+       "faces": 7,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 10,
+       "wires": 7
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 991.4159265359098
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 1,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 991.415926535899,
+     "centroid_mm": [
+      5.03942397200067,
+      5.03942397200067,
+      5
+     ],
+     "bounds": {
+      "min": [
+       -4.440892098501e-16,
+       -4.440892098501e-16,
+       0
+      ],
+      "max": [
+       10,
+       10,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 6,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 991.415926535899,
+     "centroid_mm": [
+      5.03942397200067,
+      5.03942397200067,
+      5
+     ],
+     "bounds": {
+      "min": [
+       -4.440892098501e-16,
+       -4.440892098501e-16,
+       0
+      ],
+      "max": [
+       10,
+       10,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 6,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 332.3,
+    "rss_mb_after": 334.2
+   },
+   "expected": {
+    "file": "M07_single_edge_fillet.step",
+    "bytes": 19026,
+    "sha256": "35f12eb686dfdbaf42a945377dda44e234af75162422152bc1f6658d99308d96",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 991.415926535898,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     -4.440892098501e-16,
+     -4.440892098501e-16,
+     0.0
+    ],
+    "bounds_max_mm": [
+     10.0,
+     10.0,
+     10.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 991.415926535901,
+     "planar_faces": 6,
+     "cylindrical_faces": 1,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.009,
+    "check": 0.007,
+    "export": 0.005,
+    "inspect": 0.035,
+    "undo": 0.006,
+    "total": 0.079
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        -4.440892098500626e-16,
+        -4.440892098500626e-16,
+        0
+       ],
+       [
+        10,
+        10,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "9F2FBD77-1AAA-4668-B0E1-8CB6E1F92EFA",
+      "name": "M07_single_edge_fillet",
+      "volumeMM3": 991.4159265359098
+     }
+    ],
+    "bodyIDs": [
+     "9F2FBD77-1AAA-4668-B0E1-8CB6E1F92EFA"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M07_single_edge_fillet"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "9F2FBD77-1AAA-4668-B0E1-8CB6E1F92EFA"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 172,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M07_single_edge_fillet",
+   "file": "M07_single_edge_fillet.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.stl",
+   "format": "stl",
+   "sha256": "12762087f2fa758d16720088e180f1d839b4d2efa5f49239c2f8bdaf4c507b25",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "mesh body (no brep expected)",
+     "ok": true,
+     "detail": "",
+     "advisory": true
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 991.415927, got 991.386640, |err| 0.0292863, gate 0.991416",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 4.44089e-16 mm, gate 0.05",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 0,
+    "volume_mm3": 991.386640237225,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     10,
+     10,
+     10
+    ],
+    "names": [
+     "M07_single_edge_fillet"
+    ],
+    "volume_error_mm3": 0.029286298673014244,
+    "bounds_error_mm": 4.440892098501e-16,
+    "health": [
+     {}
+    ],
+    "reference_centroid_mm": [
+     5.03955136839864,
+     5.03955136839864,
+     5
+    ],
+    "rss_mb_before": 334.1,
+    "rss_mb_after": 334.6
+   },
+   "expected": {
+    "file": "M07_single_edge_fillet.stl",
+    "bytes": 4884,
+    "sha256": "12762087f2fa758d16720088e180f1d839b4d2efa5f49239c2f8bdaf4c507b25",
+    "valid_reference": true,
+    "units": "mm (intended, not encoded in STL)",
+    "expected_aggregate_volume_mm3": 991.415926535898,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     -4.440892098501e-16,
+     -4.440892098501e-16,
+     0.0
+    ],
+    "bounds_max_mm": [
+     10.0,
+     10.0,
+     10.0
+    ]
+   },
+   "timing_s": {
+    "import": 0.002,
+    "check": 0.001,
+    "undo": 0.006,
+    "total": 0.034
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        10,
+        10
+       ]
+      ],
+      "brep": false,
+      "hidden": false,
+      "id": "696F0446-906B-4CD7-B41D-DDF404E4665F",
+      "name": "M07_single_edge_fillet",
+      "volumeMM3": 991.386640237225
+     }
+    ],
+    "bodyIDs": [
+     "696F0446-906B-4CD7-B41D-DDF404E4665F"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "stl",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M07_single_edge_fillet"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "696F0446-906B-4CD7-B41D-DDF404E4665F"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 96,
+    "undoSteps": 1,
+    "undoTitle": "Import M07_single_edge_fillet"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M08_straight_sweep",
+   "file": "M08_straight_sweep.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M08_straight_sweep.step",
+   "format": "step",
+   "sha256": "c6b908af22b4bc3dd3f976766973a3ad5ba4b618a2e96f0a9dafd0ed2cb9a259",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 1413.716694, got 1413.716694, |err| 6.82121e-12, gate 0.0141372",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0.000592947 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 2/1/0, reference 2/1/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M08_straight_sweep.step', 'bytes': 5658, 'format': 'step', 'up",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.0141372",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 2.78221e-15 mm over [170, 170] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 1413.7166941154032,
+    "bounds_min_mm": [
+     -3,
+     -2.9994070529937744,
+     0
+    ],
+    "bounds_max_mm": [
+     3,
+     2.9994070529937744,
+     50
+    ],
+    "names": [
+     "M08_straight_sweep"
+    ],
+    "volume_error_mm3": 6.821210263296962e-12,
+    "bounds_error_mm": 0.0005929470062255859,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 1413.7166941154032
+     }
+    ],
+    "faces": {
+     "planar": 2,
+     "cylindrical": 1,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 1413.71669411541,
+     "centroid_mm": [
+      -1.04542083752203e-15,
+      -1.85847901132104e-16,
+      25
+     ],
+     "bounds": {
+      "min": [
+       -3,
+       -3,
+       0
+      ],
+      "max": [
+       3,
+       3,
+       50
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 3,
+      "planar": 2,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 1413.71669411541,
+     "centroid_mm": [
+      -1.04542083752203e-15,
+      -1.85847901132104e-16,
+      25
+     ],
+     "bounds": {
+      "min": [
+       -3,
+       -3,
+       0
+      ],
+      "max": [
+       3,
+       3,
+       50
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 3,
+      "planar": 2,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 2.78221092523216e-15,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 334.5,
+    "rss_mb_after": 336.1
+   },
+   "expected": {
+    "file": "M08_straight_sweep.step",
+    "bytes": 5658,
+    "sha256": "c6b908af22b4bc3dd3f976766973a3ad5ba4b618a2e96f0a9dafd0ed2cb9a259",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 1413.71669411541,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     -3.0,
+     -3.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     3.0,
+     3.0,
+     50.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 1413.71669411541,
+     "planar_faces": 2,
+     "cylindrical_faces": 1,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.014,
+    "check": 0.005,
+    "export": 0.002,
+    "inspect": 0.032,
+    "undo": 0.006,
+    "total": 0.076
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M08_straight_sweep.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        -3,
+        -2.9994070529937744,
+        0
+       ],
+       [
+        3,
+        2.9994070529937744,
+        50
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "3484DC37-3B77-4EA8-8B5D-14AB52ABA5C9",
+      "name": "M08_straight_sweep",
+      "volumeMM3": 1413.7166941154032
+     }
+    ],
+    "bodyIDs": [
+     "3484DC37-3B77-4EA8-8B5D-14AB52ABA5C9"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M08_straight_sweep"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "3484DC37-3B77-4EA8-8B5D-14AB52ABA5C9"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 628,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M09_conical_loft",
+   "file": "M09_conical_loft.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M09_conical_loft.step",
+   "format": "step",
+   "sha256": "221d371274472078c27b2ae5f250c9b56f8823948b2d48ad7edad9303fdc3816",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 17132.151938, got 17132.151938, |err| 1.49848e-08, gate 0.171322",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0.00296497 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 2/0/1, reference 2/0/1",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M09_conical_loft.step', 'bytes': 5762, 'format': 'step', 'up':",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.171322",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 1.56128e-14 mm over [922, 922] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 17132.151937591283,
+    "bounds_min_mm": [
+     -15,
+     -14.997035026550293,
+     0
+    ],
+    "bounds_max_mm": [
+     15,
+     14.997035026550293,
+     40
+    ],
+    "names": [
+     "M09_conical_loft"
+    ],
+    "volume_error_mm3": 1.4984834706410766e-08,
+    "bounds_error_mm": 0.0029649734497070312,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 17132.151937591283
+     }
+    ],
+    "faces": {
+     "planar": 2,
+     "cylindrical": 0,
+     "other": 1
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 17132.1519375913,
+     "centroid_mm": [
+      -8.50666230039189e-13,
+      1.51383478307601e-15,
+      16.0635696821569
+     ],
+     "bounds": {
+      "min": [
+       -15,
+       -15,
+       0
+      ],
+      "max": [
+       15,
+       15,
+       40.0000000000021
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 3,
+      "planar": 2,
+      "cylindrical": 0,
+      "conical": 1,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 17132.1519375913,
+     "centroid_mm": [
+      -8.50666230039189e-13,
+      1.51383478307601e-15,
+      16.0635696821569
+     ],
+     "bounds": {
+      "min": [
+       -15,
+       -15,
+       0
+      ],
+      "max": [
+       15,
+       15,
+       40.0000000000021
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 3,
+      "planar": 2,
+      "cylindrical": 0,
+      "conical": 1,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 1.56127518302602e-14,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 336.0,
+    "rss_mb_after": 345.7
+   },
+   "expected": {
+    "file": "M09_conical_loft.step",
+    "bytes": 5730,
+    "sha256": "221d371274472078c27b2ae5f250c9b56f8823948b2d48ad7edad9303fdc3816",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 17132.1519375763,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     -15.0,
+     -15.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     15.0,
+     15.0,
+     40.0000000000021
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 17132.1519375913,
+     "planar_faces": 2,
+     "cylindrical_faces": 0,
+     "other_faces": 1
+    }
+   },
+   "timing_s": {
+    "import": 0.051,
+    "check": 0.005,
+    "export": 0.003,
+    "inspect": 0.087,
+    "undo": 0.009,
+    "total": 0.172
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M09_conical_loft.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        -15,
+        -14.997035026550293,
+        0
+       ],
+       [
+        15,
+        14.997035026550293,
+        40
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "04BA54CC-3EDC-4751-A9FA-4C8043157518",
+      "name": "M09_conical_loft",
+      "volumeMM3": 17132.151937591283
+     }
+    ],
+    "bodyIDs": [
+     "04BA54CC-3EDC-4751-A9FA-4C8043157518"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M09_conical_loft"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "04BA54CC-3EDC-4751-A9FA-4C8043157518"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 2366,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M10_split_halves",
+   "file": "M10_split_halves.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M10_split_halves.step",
+   "format": "step",
+   "sha256": "b12c8581ce387f357b32f994de231cd259c858f44881787d53b67ebfd4ef2f96",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 2, got 2",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "2 of 2 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 12000.000000, got 12000.000000, |err| 1.81899e-12, gate 0.12",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 12/0/0, reference 12/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M10_split_halves.step', 'bytes': 30419, 'format': 'step', 'up'",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 2, reference 2",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.12",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [48, 48] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 2,
+    "analytic_bodies": 2,
+    "volume_mm3": 11999.999999999998,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     40,
+     30,
+     10
+    ],
+    "names": [
+     "M10_split_halves",
+     "M10_split_halves 2"
+    ],
+    "volume_error_mm3": 1.8189894035458565e-12,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 5999.999999999999
+     },
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 5999.999999999999
+     }
+    ],
+    "faces": {
+     "planar": 12,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 2,
+     "volume_mm3": 12000,
+     "centroid_mm": [
+      20,
+      15,
+      5
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       30,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 12,
+      "planar": 12,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 2,
+     "volume_mm3": 12000,
+     "centroid_mm": [
+      20,
+      15,
+      5
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       30,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 12,
+      "planar": 12,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 345.7,
+    "rss_mb_after": 346.4
+   },
+   "expected": {
+    "file": "M10_split_halves.step",
+    "bytes": 30419,
+    "sha256": "b12c8581ce387f357b32f994de231cd259c858f44881787d53b67ebfd4ef2f96",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 12000.0,
+    "solid_count": 2,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     40.0,
+     30.0,
+     10.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 12000.0,
+     "planar_faces": 12,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.009,
+    "check": 0.009,
+    "export": 0.003,
+    "inspect": 0.032,
+    "undo": 0.009,
+    "total": 0.08
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M10_split_halves.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 2,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        20,
+        30,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "68D23EF1-55D7-4C11-B505-E3F1F5147DFF",
+      "name": "M10_split_halves",
+      "volumeMM3": 5999.999999999999
+     },
+     {
+      "bounds": [
+       [
+        20,
+        0,
+        0
+       ],
+       [
+        40,
+        30,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "80C48A49-0DBE-4429-8149-73F43B53FCB3",
+      "name": "M10_split_halves 2",
+      "volumeMM3": 5999.999999999999
+     }
+    ],
+    "bodyIDs": [
+     "68D23EF1-55D7-4C11-B505-E3F1F5147DFF",
+     "80C48A49-0DBE-4429-8149-73F43B53FCB3"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M10_split_halves",
+     "M10_split_halves 2"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "68D23EF1-55D7-4C11-B505-E3F1F5147DFF",
+     "80C48A49-0DBE-4429-8149-73F43B53FCB3"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 24,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M11_six_pin_pattern",
+   "file": "M11_six_pin_pattern.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M11_six_pin_pattern.step",
+   "format": "step",
+   "sha256": "16adbbf3a6d1085539596d1df748a02518405e388d53b5a5d842557ade0a8238",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 6, got 6",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "6 of 6 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 753.982237, got 753.982237, |err| 1.47793e-12, gate 0.00753982",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0.000395847 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 12/6/0, reference 12/6/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M11_six_pin_pattern.step', 'bytes': 32083, 'format': 'step', '",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 6, reference 6",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.00753982",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 1.77636e-15 mm over [1020, 1020] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 6,
+    "analytic_bodies": 6,
+    "volume_mm3": 753.9822368615485,
+    "bounds_min_mm": [
+     -22,
+     -19.320112228393555,
+     0
+    ],
+    "bounds_max_mm": [
+     22,
+     19.320112228393555,
+     10
+    ],
+    "names": [
+     "M11_six_pin_pattern",
+     "M11_six_pin_pattern 2",
+     "M11_six_pin_pattern 3",
+     "M11_six_pin_pattern 4",
+     "M11_six_pin_pattern 5",
+     "M11_six_pin_pattern 6"
+    ],
+    "volume_error_mm3": 1.4779288903810084e-12,
+    "bounds_error_mm": 0.00039584729544372976,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 125.66370614359138
+     },
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 125.66370614359141
+     },
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 125.66370614359141
+     },
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 125.66370614359138
+     },
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 125.66370614359141
+     },
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 3,
+       "faces": 3,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 2,
+       "wires": 3
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 125.66370614359141
+     }
+    ],
+    "faces": {
+     "planar": 12,
+     "cylindrical": 6,
+     "other": 0
+    },
+    "export": {
+     "solids": 6,
+     "volume_mm3": 753.982236861551,
+     "centroid_mm": [
+      -5.57892850793008e-15,
+      2.99211506246931e-12,
+      5
+     ],
+     "bounds": {
+      "min": [
+       -22,
+       -19.32050807568,
+       0
+      ],
+      "max": [
+       22,
+       19.320508075689,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 18,
+      "planar": 12,
+      "cylindrical": 6,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 6,
+     "volume_mm3": 753.982236861551,
+     "centroid_mm": [
+      -5.57892850793008e-15,
+      2.99211506246931e-12,
+      5
+     ],
+     "bounds": {
+      "min": [
+       -22,
+       -19.32050807568,
+       0
+      ],
+      "max": [
+       22,
+       19.320508075689,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 18,
+      "planar": 12,
+      "cylindrical": 6,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 1.77635683940025e-15,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 346.4,
+    "rss_mb_after": 352.8
+   },
+   "expected": {
+    "file": "M11_six_pin_pattern.step",
+    "bytes": 32083,
+    "sha256": "16adbbf3a6d1085539596d1df748a02518405e388d53b5a5d842557ade0a8238",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 753.98223686155,
+    "solid_count": 6,
+    "bounds_min_mm": [
+     -22.0,
+     -19.32050807568,
+     0.0
+    ],
+    "bounds_max_mm": [
+     22.0,
+     19.320508075689,
+     10.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 753.982236861551,
+     "planar_faces": 12,
+     "cylindrical_faces": 6,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.068,
+    "check": 0.011,
+    "export": 0.004,
+    "inspect": 0.116,
+    "undo": 0.006,
+    "total": 0.233
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M11_six_pin_pattern.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 6,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        18,
+        -1.9996047019958496,
+        0
+       ],
+       [
+        22,
+        1.9996047019958496,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "08D3E3BC-6F17-4C71-92CB-F52D016FE36F",
+      "name": "M11_six_pin_pattern",
+      "volumeMM3": 125.66370614359138
+     },
+     {
+      "bounds": [
+       [
+        8,
+        15.320903778076172,
+        0
+       ],
+       [
+        12,
+        19.320112228393555,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "CC376949-08E4-4369-91DE-DEDE8384DF34",
+      "name": "M11_six_pin_pattern 2",
+      "volumeMM3": 125.66370614359141
+     },
+     {
+      "bounds": [
+       [
+        -12,
+        15.320903778076172,
+        0
+       ],
+       [
+        -8,
+        19.320112228393555,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "09EA4AE2-194E-46F2-AE8B-BEA2CD48D9A8",
+      "name": "M11_six_pin_pattern 3",
+      "volumeMM3": 125.66370614359141
+     },
+     {
+      "bounds": [
+       [
+        -22,
+        -1.9996047019958496,
+        0
+       ],
+       [
+        -18,
+        1.9996047019958496,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "7F3458D4-516E-4E19-AFD9-E04E8C2432B9",
+      "name": "M11_six_pin_pattern 4",
+      "volumeMM3": 125.66370614359138
+     },
+     {
+      "bounds": [
+       [
+        -12,
+        -19.320112228393555,
+        0
+       ],
+       [
+        -8,
+        -15.320903778076172,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "DCA7DC9C-C5E1-45F7-B4BD-77B4F1EDF152",
+      "name": "M11_six_pin_pattern 5",
+      "volumeMM3": 125.66370614359141
+     },
+     {
+      "bounds": [
+       [
+        8,
+        -19.320112228393555,
+        0
+       ],
+       [
+        12,
+        -15.320903778076172,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "1A4F6989-11B9-4F2C-A477-D22032937040",
+      "name": "M11_six_pin_pattern 6",
+      "volumeMM3": 125.66370614359141
+     }
+    ],
+    "bodyIDs": [
+     "08D3E3BC-6F17-4C71-92CB-F52D016FE36F",
+     "CC376949-08E4-4369-91DE-DEDE8384DF34",
+     "09EA4AE2-194E-46F2-AE8B-BEA2CD48D9A8",
+     "7F3458D4-516E-4E19-AFD9-E04E8C2432B9",
+     "DCA7DC9C-C5E1-45F7-B4BD-77B4F1EDF152",
+     "1A4F6989-11B9-4F2C-A477-D22032937040"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M11_six_pin_pattern",
+     "M11_six_pin_pattern 2",
+     "M11_six_pin_pattern 3",
+     "M11_six_pin_pattern 4",
+     "M11_six_pin_pattern 5",
+     "M11_six_pin_pattern 6"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "DCA7DC9C-C5E1-45F7-B4BD-77B4F1EDF152",
+     "CC376949-08E4-4369-91DE-DEDE8384DF34",
+     "1A4F6989-11B9-4F2C-A477-D22032937040",
+     "7F3458D4-516E-4E19-AFD9-E04E8C2432B9",
+     "08D3E3BC-6F17-4C71-92CB-F52D016FE36F",
+     "09EA4AE2-194E-46F2-AE8B-BEA2CD48D9A8"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 3768,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M12_replace_face_result",
+   "file": "M12_replace_face_result.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M12_replace_face_result.step",
+   "format": "step",
+   "sha256": "04927c15bc387d8cd720fdd1bda1ab9dcddca3ee50441a23c14b591ec688cfce",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 8000.000000, got 8000.000000, |err| 1.81899e-12, gate 0.08",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/0/0, reference 6/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M12_replace_face_result.step', 'bytes': 15418, 'format': 'step",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.08",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [24, 24] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 7999.999999999998,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     40,
+     20,
+     10
+    ],
+    "names": [
+     "M12_replace_face_result"
+    ],
+    "volume_error_mm3": 1.8189894035458565e-12,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 12,
+       "faces": 6,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 8,
+       "wires": 6
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 7999.999999999998
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 8000,
+     "centroid_mm": [
+      20,
+      10,
+      5
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       20,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 8000,
+     "centroid_mm": [
+      20,
+      10,
+      5
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       20,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 6,
+      "planar": 6,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 352.5,
+    "rss_mb_after": 352.9
+   },
+   "expected": {
+    "file": "M12_replace_face_result.step",
+    "bytes": 15418,
+    "sha256": "04927c15bc387d8cd720fdd1bda1ab9dcddca3ee50441a23c14b591ec688cfce",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 8000.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     40.0,
+     20.0,
+     10.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 8000.0,
+     "planar_faces": 6,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.006,
+    "check": 0.009,
+    "export": 0.003,
+    "inspect": 0.025,
+    "undo": 0.006,
+    "total": 0.062
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M12_replace_face_result.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        40,
+        20,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "9F4C0303-D75A-47F3-8B77-33B7381F2D87",
+      "name": "M12_replace_face_result",
+      "volumeMM3": 7999.999999999998
+     }
+    ],
+    "bodyIDs": [
+     "9F4C0303-D75A-47F3-8B77-33B7381F2D87"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M12_replace_face_result"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "9F4C0303-D75A-47F3-8B77-33B7381F2D87"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 12,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M12_replace_face_start",
+   "file": "M12_replace_face_start.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M12_replace_face_start.step",
+   "format": "step",
+   "sha256": "81e128705427ce8c75b7fa49194f124ac3c3e9cb86a4de8534d209e4106a5aa1",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 6000.000000, got 6000.000000, |err| 9.09495e-13, gate 0.06",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 11/0/0, reference 11/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M12_replace_face_start.step', 'bytes': 27889, 'format': 'step'",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.06",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [46, 46] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 5999.999999999999,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     40,
+     20,
+     10
+    ],
+    "names": [
+     "M12_replace_face_start"
+    ],
+    "volume_error_mm3": 9.094947017729282e-13,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 23,
+       "faces": 11,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 14,
+       "wires": 11
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 5999.999999999999
+     }
+    ],
+    "faces": {
+     "planar": 11,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 6000,
+     "centroid_mm": [
+      23.3333333333333,
+      10,
+      4.16666666666667
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       20,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 11,
+      "planar": 11,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 6000,
+     "centroid_mm": [
+      23.3333333333333,
+      10,
+      4.16666666666667
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       20,
+       10
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 11,
+      "planar": 11,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 352.8,
+    "rss_mb_after": 353.0
+   },
+   "expected": {
+    "file": "M12_replace_face_start.step",
+    "bytes": 27889,
+    "sha256": "81e128705427ce8c75b7fa49194f124ac3c3e9cb86a4de8534d209e4106a5aa1",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 6000.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     40.0,
+     20.0,
+     10.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 6000.0,
+     "planar_faces": 11,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.007,
+    "check": 0.011,
+    "export": 0.003,
+    "inspect": 0.034,
+    "undo": 0.006,
+    "total": 0.075
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M12_replace_face_start.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        40,
+        20,
+        10
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "F566FF7C-0194-4E9E-BE01-9E8B7688C60A",
+      "name": "M12_replace_face_start",
+      "volumeMM3": 5999.999999999999
+     }
+    ],
+    "bodyIDs": [
+     "F566FF7C-0194-4E9E-BE01-9E8B7688C60A"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M12_replace_face_start"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "F566FF7C-0194-4E9E-BE01-9E8B7688C60A"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 24,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M13_thin_frame",
+   "file": "M13_thin_frame.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M13_thin_frame.step",
+   "format": "step",
+   "sha256": "47016c5e28e6afa489b1f9783223ae272bccb3c524833d5f60f769ac2972e5cd",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 152.000000, got 152.000000, |err| 2.84217e-14, gate 0.00152",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 10/0/0, reference 10/0/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M13_thin_frame.step', 'bytes': 28858, 'format': 'step', 'up': ",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.00152",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 0 mm over [48, 48] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 152.00000000000003,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     20,
+     20,
+     2
+    ],
+    "names": [
+     "M13_thin_frame"
+    ],
+    "volume_error_mm3": 2.842170943040401e-14,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 24,
+       "faces": 10,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 16,
+       "wires": 12
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 152.00000000000003
+     }
+    ],
+    "faces": {
+     "planar": 10,
+     "cylindrical": 0,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 152,
+     "centroid_mm": [
+      10,
+      10,
+      1
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       20,
+       20,
+       2
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 10,
+      "planar": 10,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 152,
+     "centroid_mm": [
+      10,
+      10,
+      1
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       20,
+       20,
+       2
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 10,
+      "planar": 10,
+      "cylindrical": 0,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 0,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 353.0,
+    "rss_mb_after": 353.2
+   },
+   "expected": {
+    "file": "M13_thin_frame.step",
+    "bytes": 30002,
+    "sha256": "47016c5e28e6afa489b1f9783223ae272bccb3c524833d5f60f769ac2972e5cd",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 152.0,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     20.0,
+     20.0,
+     2.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 152.0,
+     "planar_faces": 10,
+     "cylindrical_faces": 0,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.008,
+    "check": 0.012,
+    "export": 0.003,
+    "inspect": 0.035,
+    "undo": 0.006,
+    "total": 0.079
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M13_thin_frame.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        20,
+        20,
+        2
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "2AA18C89-F2C6-4A19-9D67-F33BA6068353",
+      "name": "M13_thin_frame",
+      "volumeMM3": 152.00000000000003
+     }
+    ],
+    "bodyIDs": [
+     "2AA18C89-F2C6-4A19-9D67-F33BA6068353"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M13_thin_frame"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "2AA18C89-F2C6-4A19-9D67-F33BA6068353"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 32,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M14_asymmetric_tag",
+   "file": "M14_asymmetric_tag.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M14_asymmetric_tag.step",
+   "format": "step",
+   "sha256": "002b5785bef0486898a3c763eb59c0feb8149428e684ec7d98cd5c8271663c1e",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 3149.734518, got 3149.734518, |err| 1.27329e-11, gate 0.0314973",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/1/0, reference 6/1/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M14_asymmetric_tag.step', 'bytes': 19000, 'format': 'step', 'u",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.0314973",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 1.77636e-15 mm over [194, 194] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 3149.7345175425726,
+    "bounds_min_mm": [
+     0,
+     0,
+     0
+    ],
+    "bounds_max_mm": [
+     40,
+     20,
+     4
+    ],
+    "names": [
+     "M14_asymmetric_tag"
+    ],
+    "volume_error_mm3": 1.2732925824820995e-11,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 15,
+       "faces": 7,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 10,
+       "wires": 9
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 3149.7345175425726
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 1,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 3149.73451754256,
+     "centroid_mm": [
+      20.2074623331926,
+      10.0638345640593,
+      2
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       20,
+       4
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 6,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 3149.73451754256,
+     "centroid_mm": [
+      20.2074623331926,
+      10.0638345640593,
+      2
+     ],
+     "bounds": {
+      "min": [
+       0,
+       0,
+       0
+      ],
+      "max": [
+       40,
+       20,
+       4
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 6,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 1.77635683940025e-15,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 353.2,
+    "rss_mb_after": 353.8
+   },
+   "expected": {
+    "file": "M14_asymmetric_tag.step",
+    "bytes": 19000,
+    "sha256": "002b5785bef0486898a3c763eb59c0feb8149428e684ec7d98cd5c8271663c1e",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 3149.73451754256,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "bounds_max_mm": [
+     40.0,
+     20.0,
+     4.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 3149.73451754257,
+     "planar_faces": 6,
+     "cylindrical_faces": 1,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.016,
+    "check": 0.007,
+    "export": 0.003,
+    "inspect": 0.045,
+    "undo": 0.007,
+    "total": 0.097
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M14_asymmetric_tag.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        40,
+        20,
+        4
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "610358E0-6C61-4EE5-815C-83743467B671",
+      "name": "M14_asymmetric_tag",
+      "volumeMM3": 3149.7345175425726
+     }
+    ],
+    "bodyIDs": [
+     "610358E0-6C61-4EE5-815C-83743467B671"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M14_asymmetric_tag"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "610358E0-6C61-4EE5-815C-83743467B671"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 648,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M14_placed_tag",
+   "file": "M14_placed_tag.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M14_placed_tag.step",
+   "format": "step",
+   "sha256": "612a48e5edd7d33b0eec20a7faea628c62feb697bfc9a3fdf62ca4fb7e158dc0",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "solid count",
+     "ok": true,
+     "detail": "expected 1, got 1",
+     "advisory": false
+    },
+    {
+     "check": "every body analytic (brep)",
+     "ok": true,
+     "detail": "1 of 1 carry a B-rep",
+     "advisory": false
+    },
+    {
+     "check": "volume",
+     "ok": true,
+     "detail": "expected 3149.734518, got 3149.734518, |err| 1.27329e-11, gate 0.0314973",
+     "advisory": false
+    },
+    {
+     "check": "bounds",
+     "ok": true,
+     "detail": "max coordinate error 0 mm, gate 0.01",
+     "advisory": false
+    },
+    {
+     "check": "valid B-rep (BRepCheck)",
+     "ok": true,
+     "detail": "all valid",
+     "advisory": false
+    },
+    {
+     "check": "no self-intersections (BOP)",
+     "ok": true,
+     "detail": "[]",
+     "advisory": true
+    },
+    {
+     "check": "no open free wires",
+     "ok": true,
+     "detail": "0",
+     "advisory": false
+    },
+    {
+     "check": "face classes match reference (diagnostic)",
+     "ok": true,
+     "detail": "app planar/cyl/other 6/1/0, reference 6/1/0",
+     "advisory": true
+    },
+    {
+     "check": "STEP export",
+     "ok": true,
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1/exports/M14_placed_tag.step', 'bytes': 19453, 'format': 'step', 'up': ",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP readable by OCCT",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "round-trip solid count",
+     "ok": true,
+     "detail": "export 1, reference 1",
+     "advisory": false
+    },
+    {
+     "check": "round-trip volume",
+     "ok": true,
+     "detail": "error 0 mm3, gate 0.0314973",
+     "advisory": false
+    },
+    {
+     "check": "round-trip centroid",
+     "ok": true,
+     "detail": "max coordinate error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "round-trip bounds",
+     "ok": true,
+     "detail": "max error 0 mm",
+     "advisory": false
+    },
+    {
+     "check": "exported STEP valid (BRepCheck)",
+     "ok": true,
+     "detail": "",
+     "advisory": false
+    },
+    {
+     "check": "symmetric-difference volume",
+     "ok": true,
+     "detail": "ref\u2212act 0 + act\u2212ref 0 mm3, ratio 0",
+     "advisory": false
+    },
+    {
+     "check": "surface distance (sampled estimate)",
+     "ok": true,
+     "detail": "max 7.10543e-15 mm over [194, 194] samples at 0.02 deflection",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "solid_count": 1,
+    "analytic_bodies": 1,
+    "volume_mm3": 3149.7345175425726,
+    "bounds_min_mm": [
+     80,
+     -50,
+     25
+    ],
+    "bounds_max_mm": [
+     100,
+     -10,
+     29
+    ],
+    "names": [
+     "M14_placed_tag"
+    ],
+    "volume_error_mm3": 1.2732925824820995e-11,
+    "bounds_error_mm": 0.0,
+    "health": [
+     {
+      "bopCheckRan": true,
+      "bopFindings": [],
+      "closedFreeWires": 0,
+      "counts": {
+       "edges": 15,
+       "faces": 7,
+       "shells": 1,
+       "solids": 1,
+       "vertices": 10,
+       "wires": 9
+      },
+      "findings": [],
+      "openFreeWires": 0,
+      "tolerance": {
+       "avg": 1e-07,
+       "max": 1e-07,
+       "min": 1e-07
+      },
+      "valid": true,
+      "volumeMM3": 3149.7345175425726
+     }
+    ],
+    "faces": {
+     "planar": 6,
+     "cylindrical": 1,
+     "other": 0
+    },
+    "export": {
+     "solids": 1,
+     "volume_mm3": 3149.73451754256,
+     "centroid_mm": [
+      89.9361654359407,
+      -29.7925376668074,
+      27
+     ],
+     "bounds": {
+      "min": [
+       80,
+       -50,
+       25
+      ],
+      "max": [
+       100,
+       -10,
+       29
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 6,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     },
+     "tolerance": {
+      "min": 1e-07,
+      "avg": 1e-07,
+      "max": 1e-07
+     }
+    },
+    "reference": {
+     "solids": 1,
+     "volume_mm3": 3149.73451754256,
+     "centroid_mm": [
+      89.9361654359407,
+      -29.7925376668074,
+      27
+     ],
+     "bounds": {
+      "min": [
+       80,
+       -50,
+       25
+      ],
+      "max": [
+       100,
+       -10,
+       29
+      ]
+     },
+     "valid": true,
+     "faces": {
+      "total": 7,
+      "planar": 6,
+      "cylindrical": 1,
+      "conical": 0,
+      "spherical": 0,
+      "toroidal": 0,
+      "bspline": 0,
+      "other": 0
+     }
+    },
+    "centroid_error_mm": 0,
+    "residual_volume_mm3": 0,
+    "symmetric_ratio": 0,
+    "surface_distance_mm": 7.105427357601e-15,
+    "surface_distance_is_estimate": true,
+    "rss_mb_before": 353.8,
+    "rss_mb_after": 354.2
+   },
+   "expected": {
+    "file": "M14_placed_tag.step",
+    "bytes": 19452,
+    "sha256": "612a48e5edd7d33b0eec20a7faea628c62feb697bfc9a3fdf62ca4fb7e158dc0",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_aggregate_volume_mm3": 3149.73451754256,
+    "solid_count": 1,
+    "bounds_min_mm": [
+     80.0,
+     -50.0,
+     25.0
+    ],
+    "bounds_max_mm": [
+     100.0,
+     -10.0,
+     29.0
+    ],
+    "occt_roundtrip": {
+     "valid": true,
+     "measured_volume_mm3": 3149.73451754257,
+     "planar_faces": 6,
+     "cylindrical_faces": 1,
+     "other_faces": 0
+    }
+   },
+   "timing_s": {
+    "import": 0.016,
+    "check": 0.006,
+    "export": 0.003,
+    "inspect": 0.047,
+    "undo": 0.006,
+    "total": 0.097
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M14_placed_tag.step"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 1,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        80,
+        -50,
+        25
+       ],
+       [
+        100,
+        -10,
+        29
+       ]
+      ],
+      "brep": true,
+      "hidden": false,
+      "id": "A92D6D47-FA8E-4346-9BD7-FF3746056FFC",
+      "name": "M14_placed_tag",
+      "volumeMM3": 3149.7345175425726
+     }
+    ],
+    "bodyIDs": [
+     "A92D6D47-FA8E-4346-9BD7-FF3746056FFC"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "step",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "M14_placed_tag"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "A92D6D47-FA8E-4346-9BD7-FF3746056FFC"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 648,
+    "undoSteps": 1,
+    "undoTitle": "Import STEP"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "M15_curve_coupon",
+   "file": "M15_curve_coupon.dxf",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M15_curve_coupon.dxf",
+   "format": "dxf",
+   "sha256": "90164285bd4c6cdb4e0be57b39b3691e8d295e7af21c7fe58cea1f73ea4c9416",
+   "source_commit": "8eec625a",
+   "status": "FAIL",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "DXF added entities",
+     "ok": true,
+     "detail": "3 added: {'arc': 1, 'circle': 1, 'line': 1}",
+     "advisory": false
+    },
+    {
+     "check": "DXF ellipse imported",
+     "ok": false,
+     "detail": "expected {\"center\": [0, 0], \"semiaxes\": [10, 5]}",
+     "advisory": false
+    },
+    {
+     "check": "DXF arc imported",
+     "ok": true,
+     "detail": "expected {\"center\": [20, 0], \"radius\": 5, \"start_deg\": 0, \"end_deg\": 90}",
+     "advisory": false
+    },
+    {
+     "check": "DXF arc centre",
+     "ok": true,
+     "detail": "[20, 0] vs [20, 0]",
+     "advisory": false
+    },
+    {
+     "check": "DXF arc radius",
+     "ok": true,
+     "detail": "5 vs 5",
+     "advisory": false
+    },
+    {
+     "check": "DXF circle imported",
+     "ok": true,
+     "detail": "expected {\"center\": [30, 0], \"radius\": 3}",
+     "advisory": false
+    },
+    {
+     "check": "DXF circle centre",
+     "ok": true,
+     "detail": "[30, 0] vs [30, 0]",
+     "advisory": false
+    },
+    {
+     "check": "DXF circle radius",
+     "ok": true,
+     "detail": "3 vs 3",
+     "advisory": false
+    },
+    {
+     "check": "DXF line imported",
+     "ok": true,
+     "detail": "expected {\"start\": [20, -10], \"end\": [30, -10]}",
+     "advisory": false
+    },
+    {
+     "check": "DXF line endpoints",
+     "ok": true,
+     "detail": "[(20.0, -10.0), (30.0, -10.0)] vs [(20, -10), (30, -10)]",
+     "advisory": false
+    },
+    {
+     "check": "undo returns to an empty design",
+     "ok": true,
+     "detail": "undo steps 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "sketches_grown": [
+     {
+      "entitiesAdded": 3,
+      "name": "Sketch 1",
+      "sketchID": "B963B507-0B9B-4BC9-88D5-DB7E7FA19F65"
+     }
+    ],
+    "entities_added": 3,
+    "entity_kinds": {
+     "arc": 1,
+     "circle": 1,
+     "line": 1
+    },
+    "rss_mb_before": 354.1,
+    "rss_mb_after": 354.1
+   },
+   "expected": {
+    "file": "M15_curve_coupon.dxf",
+    "bytes": 302,
+    "sha256": "90164285bd4c6cdb4e0be57b39b3691e8d295e7af21c7fe58cea1f73ea4c9416",
+    "valid_reference": true,
+    "units": "mm",
+    "expected_entities": {
+     "ellipse": {
+      "center": [
+       0,
+       0
+      ],
+      "semiaxes": [
+       10,
+       5
+      ]
+     },
+     "arc": {
+      "center": [
+       20,
+       0
+      ],
+      "radius": 5,
+      "start_deg": 0,
+      "end_deg": 90
+     },
+     "circle": {
+      "center": [
+       30,
+       0
+      ],
+      "radius": 3
+     },
+     "line": {
+      "start": [
+       20,
+       -10
+      ],
+      "end": [
+       30,
+       -10
+      ]
+     }
+    }
+   },
+   "timing_s": {
+    "import": 0.002,
+    "undo": 0.008,
+    "total": 0.022
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M15_curve_coupon.dxf"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [],
+    "bodyIDs": [],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "dxf",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [],
+    "sketchCount": 1,
+    "sketches": [
+     {
+      "entitiesAdded": 3,
+      "name": "Sketch 1",
+      "sketchID": "B963B507-0B9B-4BC9-88D5-DB7E7FA19F65"
+     }
+    ],
+    "textured": 0,
+    "triangles": 0,
+    "undoSteps": 1,
+    "undoTitle": "Import DXF"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "NEGATIVE_not_step",
+   "file": "NEGATIVE_not_step.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_not_step.step",
+   "format": "step",
+   "sha256": "c2bfbeb4d6900e3590673836955b4243a0bd0071150adbb8b68eb88cee8c528e",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "refused (no silent success)",
+     "ok": true,
+     "detail": "reply: {\"error\": \"import_failed\", \"message\": \"Couldn't import \\u201cNEGATIVE_not_step.step\\u201d \\u2014 no solids found in the STEP file.\", \"ok\": false}",
+     "advisory": false
+    },
+    {
+     "check": "design untouched",
+     "ok": true,
+     "detail": "bodies now 0",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "rss_mb_after": 354.2
+   },
+   "expected": {
+    "file": "NEGATIVE_not_step.step",
+    "bytes": 49,
+    "sha256": "c2bfbeb4d6900e3590673836955b4243a0bd0071150adbb8b68eb88cee8c528e",
+    "valid_reference": false,
+    "expected": "Recoverable import failure or explicit partial-recovery notice; preserve existing project; no silent success"
+   },
+   "timing_s": {
+    "import": 0.002,
+    "total": 0.012
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_not_step.step"
+     }
+    }
+   },
+   "import_reply": {
+    "error": "import_failed",
+    "message": "Couldn't import \u201cNEGATIVE_not_step.step\u201d \u2014 no solids found in the STEP file.",
+    "ok": false
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "NEGATIVE_open_triangle",
+   "file": "NEGATIVE_open_triangle.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_open_triangle.stl",
+   "format": "stl",
+   "sha256": "677b138c6012b6090dd30b77db33ceb6cb605f6b146a9731d414503e8f38fbd8",
+   "source_commit": "8eec625a",
+   "status": "FAIL",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "refused (no silent success)",
+     "ok": false,
+     "detail": "reply: {\"analytic\": 0, \"bodies\": [{\"bounds\": [[0, 0, 0], [10, 10, 0]], \"brep\": false, \"hidden\": false, \"id\": \"0D1FD6C5-5028-4BF1-BEC1-E6823F31842C\", \"name\": \"NEGATIVE_open_triangle\", \"volumeMM3\": 0}], \"bodyIDs\": [\"0D1FD6C5-5028-4BF1-BEC1-E6823F31842C\"], \"canRedo\": false, \"canUndo\": true, \"commandSearchActi",
+     "advisory": false
+    },
+    {
+     "check": "design untouched",
+     "ok": false,
+     "detail": "bodies now 1",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "rss_mb_after": 360.3
+   },
+   "expected": {
+    "file": "NEGATIVE_open_triangle.stl",
+    "bytes": 113,
+    "sha256": "677b138c6012b6090dd30b77db33ceb6cb605f6b146a9731d414503e8f38fbd8",
+    "valid_reference": false,
+    "expected": "Reject or explicitly classify as open/reference mesh; do not report a closed solid"
+   },
+   "timing_s": {
+    "import": 0.049,
+    "total": 0.071
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_open_triangle.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "analytic": 0,
+    "bodies": [
+     {
+      "bounds": [
+       [
+        0,
+        0,
+        0
+       ],
+       [
+        10,
+        10,
+        0
+       ]
+      ],
+      "brep": false,
+      "hidden": false,
+      "id": "0D1FD6C5-5028-4BF1-BEC1-E6823F31842C",
+      "name": "NEGATIVE_open_triangle",
+      "volumeMM3": 0
+     }
+    ],
+    "bodyIDs": [
+     "0D1FD6C5-5028-4BF1-BEC1-E6823F31842C"
+    ],
+    "canRedo": false,
+    "canUndo": true,
+    "commandSearchActive": false,
+    "document": "Untitled 10",
+    "featureCount": 0,
+    "format": "stl",
+    "itemFolders": [],
+    "measurements": [],
+    "mode": "idle",
+    "names": [
+     "NEGATIVE_open_triangle"
+    ],
+    "ok": true,
+    "platform": "simulator",
+    "selectedSketchEntities": 0,
+    "selection": [
+     "0D1FD6C5-5028-4BF1-BEC1-E6823F31842C"
+    ],
+    "sketchCount": 0,
+    "textured": 0,
+    "triangles": 1,
+    "undoSteps": 1,
+    "undoTitle": "Import NEGATIVE_open_triangle"
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "NEGATIVE_truncated",
+   "file": "NEGATIVE_truncated.step",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated.step",
+   "format": "step",
+   "sha256": "7f03104e194523d71a0195709314eefea1a11ada43809f8615983c0eef43520b",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "refused (no silent success)",
+     "ok": true,
+     "detail": "reply: {\"error\": \"import_failed\", \"message\": \"Couldn't import \\u201cNEGATIVE_truncated.step\\u201d \\u2014 no solids found in the STEP file.\", \"ok\": false}",
+     "advisory": false
+    },
+    {
+     "check": "design untouched",
+     "ok": true,
+     "detail": "bodies now 0",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "rss_mb_after": 360.3
+   },
+   "expected": {
+    "file": "NEGATIVE_truncated.step",
+    "bytes": 7708,
+    "sha256": "7f03104e194523d71a0195709314eefea1a11ada43809f8615983c0eef43520b",
+    "valid_reference": false,
+    "expected": "Recoverable import failure or explicit partial-recovery notice; preserve existing project; no silent success"
+   },
+   "timing_s": {
+    "import": 0.002,
+    "total": 0.013
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated.step"
+     }
+    }
+   },
+   "import_reply": {
+    "error": "import_failed",
+    "message": "Couldn't import \u201cNEGATIVE_truncated.step\u201d \u2014 no solids found in the STEP file.",
+    "ok": false
+   }
+  },
+  {
+   "run_id": "qa1",
+   "case_id": "NEGATIVE_truncated_binary",
+   "file": "NEGATIVE_truncated_binary.stl",
+   "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated_binary.stl",
+   "format": "stl",
+   "sha256": "ae04e7c3c2ab4c811fe1eabbd8378aa5b758de93dd49002359461abea077810c",
+   "source_commit": "8eec625a",
+   "status": "PASS",
+   "checks": [
+    {
+     "check": "app alive after import",
+     "ok": true,
+     "detail": "health: ok",
+     "advisory": false
+    },
+    {
+     "check": "refused (no silent success)",
+     "ok": true,
+     "detail": "reply: {\"error\": \"import_failed\", \"message\": \"Couldn't import \\u201cNEGATIVE_truncated_binary.stl\\u201d \\u2014 not a valid STL file.\", \"ok\": false}",
+     "advisory": false
+    },
+    {
+     "check": "design untouched",
+     "ok": true,
+     "detail": "bodies now 0",
+     "advisory": false
+    }
+   ],
+   "metrics": {
+    "rss_mb_after": 360.3
+   },
+   "expected": {
+    "file": "NEGATIVE_truncated_binary.stl",
+    "bytes": 84,
+    "sha256": "ae04e7c3c2ab4c811fe1eabbd8378aa5b758de93dd49002359461abea077810c",
+    "valid_reference": false,
+    "expected": "Recoverable import failure or explicit partial-recovery notice; preserve existing project; no silent success"
+   },
+   "timing_s": {
+    "import": 0.004,
+    "total": 0.014
+   },
+   "repro": {
+    "tool": "os3d_exec",
+    "arguments": {
+     "op": "document.import",
+     "args": {
+      "path": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated_binary.stl",
+      "units": "mm"
+     }
+    }
+   },
+   "import_reply": {
+    "error": "import_failed",
+    "message": "Couldn't import \u201cNEGATIVE_truncated_binary.stl\u201d \u2014 not a valid STL file.",
+    "ok": false
+   }
+  }
+ ]
+}

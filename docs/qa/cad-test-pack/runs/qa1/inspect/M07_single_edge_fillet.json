@@ -1,0 +1,45 @@
+{
+ "occt": "7.8.1",
+ "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.stl",
+ "readOK": true,
+ "roots": 1,
+ "metrics": {
+  "mesh": true,
+  "solids": 0,
+  "volume": 991.386639286867,
+  "centroid": [
+   5.03955136839864,
+   5.03955136839864,
+   5
+  ],
+  "bounds": {
+   "min": [
+    -1.00000000444089e-07,
+    -1.00000000444089e-07,
+    -1e-07
+   ],
+   "max": [
+    10.0000001,
+    10.0000001,
+    10.0000001
+   ]
+  },
+  "faces": {
+   "total": 1,
+   "planar": 0,
+   "cylindrical": 0,
+   "conical": 0,
+   "spherical": 0,
+   "toroidal": 0,
+   "bspline": 0,
+   "other": 1
+  },
+  "valid": false,
+  "tolerance": {
+   "min": 1e-07,
+   "avg": 1e-07,
+   "max": 1e-07
+  },
+  "perSolid": []
+ }
+}

@@ -1,0 +1,97 @@
+{
+ "occt": "7.8.1",
+ "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa1-ext/exports/EXT_SOT23.step",
+ "readOK": true,
+ "roots": 1,
+ "metrics": {
+  "mesh": true,
+  "solids": 0,
+  "volume": 0,
+  "centroid": [
+   0,
+   0,
+   0
+  ],
+  "bounds": {
+   "min": [
+    -1.46001428086041,
+    -1.22605785235,
+    -0.000426236499262
+   ],
+   "max": [
+    1.46001428086057,
+    1.250000100122,
+    1.02000009998254
+   ]
+  },
+  "faces": {
+   "total": 73,
+   "planar": 0,
+   "cylindrical": 0,
+   "conical": 0,
+   "spherical": 0,
+   "toroidal": 0,
+   "bspline": 37,
+   "other": 36
+  },
+  "valid": true,
+  "tolerance": {
+   "min": 1e-07,
+   "avg": 1e-07,
+   "max": 1e-07
+  },
+  "perSolid": []
+ },
+ "reference": {
+  "readOK": true,
+  "file": "/Users/jclaan/projects/reference/FreeCAD/src/Mod/Idf/Idflibs/SOT23.stp",
+  "metrics": {
+   "mesh": true,
+   "solids": 0,
+   "volume": 0,
+   "centroid": [
+    0,
+    0,
+    0
+   ],
+   "bounds": {
+    "min": [
+     -1.46001428086041,
+     -1.22605785235,
+     -0.000426236499262
+    ],
+    "max": [
+     1.46001428086057,
+     1.250000100122,
+     1.02000009998254
+    ]
+   },
+   "faces": {
+    "total": 73,
+    "planar": 0,
+    "cylindrical": 0,
+    "conical": 0,
+    "spherical": 0,
+    "toroidal": 0,
+    "bspline": 37,
+    "other": 36
+   },
+   "valid": true,
+   "tolerance": {
+    "min": 1e-07,
+    "avg": 1.9203342090165e-05,
+    "max": 0.00037675427476503
+   },
+   "perSolid": []
+  }
+ },
+ "deviation": {
+  "volumeError": 0,
+  "centroidError": [
+   0,
+   0,
+   0
+  ],
+  "boundsMaxError": 5.32907051820075e-15
+ }
+}
