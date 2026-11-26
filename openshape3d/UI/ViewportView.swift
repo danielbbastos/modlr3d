@@ -809,7 +809,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// Apple Pencil double-tap → undo the last action (a the reference app-style shortcut).
     func gesturePencilDoubleTapped() {
         viewModel.sawApplePencil = true
-        if viewModel.session.undoStack.canUndo || viewModel.hasPendingRectangle {
+        if viewModel.session.undoStack.canUndo || viewModel.hasPendingRectangle || viewModel.hasPendingShapeTap {
             viewModel.undo()
             sceneDidChange()
         }
