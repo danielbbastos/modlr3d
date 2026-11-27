@@ -125,9 +125,10 @@ nonisolated enum GizmoGeometry {
     /// Plane handles span [planeMin, planeMax]² on their plane — clustered
     /// close to the centre (the reference app style), but chunky enough to hit: a tile
     /// seen at an angle projects to a narrow parallelogram, and a near-miss on
-    /// a skinny tile used to fall through to something else entirely.
-    static let planeMin: Float = 0.13
-    static let planeMax: Float = 0.38
+    /// a skinny tile used to fall through to something else entirely. They
+    /// start 0.20 out (was 0.13) so they stand clear of the centre dot.
+    static let planeMin: Float = 0.20
+    static let planeMax: Float = 0.45
     /// Rotation arcs sit at this radius from the origin (gizmo units), outside
     /// the plane handles and clear of the arrow shafts. The hit test uses the
     /// full circle here (forgiving for touch) while a prominent quarter-arc
