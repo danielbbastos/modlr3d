@@ -20,6 +20,46 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-11-30, face tap and push/pull on a detailed body
+
+Report: on a block with fillets, chamfers and two holes, picking a face and
+extruding it was slow. Sampled in the simulator (Debug) on a 60×40×20 block,
+R6 vertical fillets, 2 mm top chamfer, R2 bottom fillet, two Ø10 holes:
+
+- **Face tap 233 → 66 ms** (first tap on a fresh mesh; later taps skip the
+  ~30 ms edge-table build). One tap rebuilt the whole-mesh edge→triangle map
+  six times (edge test, blend lookup, cylinder fit, planar face, smooth
+  region) plus the selectable-edge table. Both are memoised now on
+  `RenderMesh.derivedMemo` (`DerivedMemo`, one slot per value type), replaced
+  whenever positions, indices, face regions or kernel edges are set.
+- **Pull drag 6.5 s → 0.14 s of main-thread work** for the same 1.5 s drag.
+  Every frame extruded the face profile minus its holes with Euclid CSG, then
+  unioned it with the whole body. `FacePullPreview.pulled` builds the result
+  directly (body without the face + face moved out + walls along the outline
+  and holes), and returns nil — back to the boolean — when any polygon of the
+  body could lie inside the prism (bounding-box test, conservative).
+- **Push drag ~4 s → ~0.65 s.** `SplitKit.split` built both halves with two
+  half-space booleans each frame. `FacePullPreview.pushed` clips once
+  (`Mesh.clipped(to:)`, no fill) and caps the section with
+  `PolygonTriangulator`; Euclid's own capped clip rebuilt a BSP of the whole
+  body per frame and its even-odd fill took ~2 s with two holes.
+- **Commit 5.6 s → 0.41 s.** `commitFaceOperation` built the mesh-boolean
+  result first and then kept the OCCT push/pull whenever it built; the OCCT
+  path now runs first and the mesh booleans only as its fallback (the same
+  order Move / Scale / Rotate Face already use).
+- **Not changed, found on the way:** pushing the chamfered top face IN
+  previews the whole top cut down (old and new preview), but the OCCT commit
+  cuts a pocket of the face's shape and leaves the chamfered rim at full
+  height (43 709 → 31 715 mm³ at −6.5 mm, bounds still 20 mm). Preview and
+  commit disagree; which one is right is a product decision.
+- Tests: `FacePullPreviewTests` (pull on a face picked by `planarFace`
+  matches the boolean's volume; refused under an overhanging slab, allowed
+  short of it; push caps the section with its hole and is watertight;
+  memoised edges follow a position change). The pull preview is not
+  `isWatertight` (T-junctions along the rim, as the old unfinalised preview);
+  a polygon counts as inside a hole only when every corner is, so boolean
+  slivers along a hole's rim move with the face.
+
 ## Mission log — 2026-11-26, finger / Pencil / view cube parity with the reference app
 
 From a screen recording of the reference app on an iPad.
