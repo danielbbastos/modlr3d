@@ -604,6 +604,12 @@ nonisolated enum FaceTopology {
     /// each and `faceTable` took ~65 SECONDS. A revolved circle was therefore
     /// a minute-long hang on a completely ordinary operation.
     private static func edgeAdjacency(in mesh: RenderMesh) -> [EdgeKey: [Int]] {
+        // Memoised on the mesh: a face tap asks for it five or six times
+        // (edge test, blend lookup, cylinder fit, planar face, smooth region).
+        mesh.derivedMemo.value { buildEdgeAdjacency(in: mesh) }
+    }
+
+    private static func buildEdgeAdjacency(in mesh: RenderMesh) -> [EdgeKey: [Int]] {
         var edgeTriangles = [EdgeKey: [Int]]()
         edgeTriangles.reserveCapacity(mesh.triangleCount * 3)
         for t in 0..<mesh.triangleCount {

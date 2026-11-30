@@ -10095,9 +10095,22 @@ final class EditorViewModel {
             let cutPlane = SketchPlane(
                 origin: cutOrigin, xAxis: context.plane.xAxis, yAxis: context.plane.yAxis
             )
+            // The drag preview: one clip, capped, instead of SplitKit's two
+            // half-space booleans (one of them thrown away) every frame.
+            if !finalize, let direct = FacePullPreview.pushed(
+                worldBody, planeOrigin: cutOrigin, outward: n) {
+                return direct
+            }
             let truncated = SplitKit.split(mesh: worldBody, byPlane: cutPlane).other
             return truncated.polygons.isEmpty ? nil : truncated
         } else {
+            // Most pulls add a prism nothing of the body stands in: build that
+            // directly instead of two mesh booleans per drag frame.
+            if !finalize, let direct = FacePullPreview.pulled(
+                worldBody, profile: context.profile, holes: context.holes,
+                in: context.plane, distance: distance) {
+                return direct
+            }
             let prism = KernelOps.extrude(
                 profile: context.profile,
                 holes: context.holes,
@@ -10171,35 +10184,44 @@ final class EditorViewModel {
     /// extended mesh, preserving the pivot (rotation/scale bake in).
     private func commitFaceOperation(_ context: ToolContext, distance: Double) {
         guard let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID),
-              let modified = faceModifiedMesh(context, distance: distance),
-              !modified.polygons.isEmpty
+              let source = session.document.body(with: sourceID)
         else {
-            // A push through the whole body is the input's doing; a pull
-            // that yields nothing is the app's.
-            if distance < 0 {
-                errorMessage = "The push removed the entire body."
-            } else {
-                reportFailure("The pull produced no geometry.")
-            }
             cancelTool()
             return
         }
-        let after = analyticFaceOperation(context, source: source, distance: distance)
-            ?? {
-                let pivot = source.transform.translation
-                var transform = Transform3D.identity
-                transform.translation = pivot
-                let localMesh = modified.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
-                return Body(
-                    id: source.id,
-                    name: source.name,
-                    transform: transform,
-                    primitive: nil,
-                    euclidMesh: localMesh,
-                    revision: 0
-                )
-            }()
+        // The exact kernel push/pull first: it is what is kept whenever it
+        // builds, and the mesh booleans below took seconds on a body with
+        // fillets and holes, only to be thrown away.
+        let after: Body
+        if let analytic = analyticFaceOperation(context, source: source, distance: distance) {
+            after = analytic
+        } else {
+            guard let modified = faceModifiedMesh(context, distance: distance),
+                  !modified.polygons.isEmpty
+            else {
+                // A push through the whole body is the input's doing; a pull
+                // that yields nothing is the app's.
+                if distance < 0 {
+                    errorMessage = "The push removed the entire body."
+                } else {
+                    reportFailure("The pull produced no geometry.")
+                }
+                cancelTool()
+                return
+            }
+            let pivot = source.transform.translation
+            var transform = Transform3D.identity
+            transform.translation = pivot
+            let localMesh = modified.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
+            after = Body(
+                id: source.id,
+                name: source.name,
+                transform: transform,
+                primitive: nil,
+                euclidMesh: localMesh,
+                revision: 0
+            )
+        }
         let replace = ReplaceBodyCommand(title: "Push/Pull", before: source, after: after)
 
         // Phase D (Task C2): record a `.pushPull(.planarAxial)` feature node when

@@ -15,10 +15,10 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     var positions: [SIMD3<Float>] {
         // A new box for the new positions; copies keep theirs. Kernel edges
         // were read off the old positions, so they go too (back to creases).
-        didSet { aabbMemo = AABBMemo(); kernelEdgeSegments = nil }
+        didSet { aabbMemo = AABBMemo(); kernelEdgeSegments = nil; derivedMemo = DerivedMemo() }
     }
     var normals: [SIMD3<Float>]
-    var indices: [UInt32]
+    var indices: [UInt32] { didSet { derivedMemo = DerivedMemo() } }
     /// Per-vertex texture coordinates (Metal convention: (0,0) is the image's
     /// top-left), present only on meshes that arrived with a texture — an
     /// imported OBJ/glTF/USDZ. Modelled bodies have none; every geometry op
@@ -30,14 +30,14 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     /// Face picking stops at a change of id, so an imprinted region is its own
     /// face even though it is coplanar with its neighbour. Every op that
     /// rebuilds the mesh drops it, as it does `texcoords`.
-    var faceRegions: [UInt32]? = nil
+    var faceRegions: [UInt32]? = nil { didSet { derivedMemo = DerivedMemo() } }
     /// The B-rep's own edges as a line list `[a0, b0, a1, b1, …]` of mesh
     /// vertex positions, present only on a body tessellated from OCCT. When
     /// present it decides which mesh edges are drawn and pickable, instead
     /// of the dihedral-angle test: a fillet's tangent edge (no crease) is an
     /// edge, and a bend between two triangles of one curved face is not.
     /// Derived from the B-rep, so it is not part of `==` and not persisted.
-    var kernelEdgeSegments: [SIMD3<Float>]? = nil
+    var kernelEdgeSegments: [SIMD3<Float>]? = nil { didSet { derivedMemo = DerivedMemo() } }
 
     var triangleCount: Int { indices.count / 3 }
 
@@ -61,6 +61,12 @@ nonisolated struct RenderMesh: Sendable, Equatable {
 
     /// `localAABB`'s cache. Not part of the mesh's value (`==` ignores it).
     var aabbMemo = AABBMemo()
+
+    /// Tables derived from the triangles (face adjacency, selectable edges),
+    /// worked out once per mesh instead of on every tap: one face tap used
+    /// to rebuild the adjacency map six times. Replaced whenever positions,
+    /// indices, face regions or kernel edges are set; `==` ignores it.
+    var derivedMemo = DerivedMemo()
 
     static func == (lhs: RenderMesh, rhs: RenderMesh) -> Bool {
         lhs.indices == rhs.indices && lhs.positions == rhs.positions && lhs.normals == rhs.normals
@@ -290,6 +296,25 @@ nonisolated extension Double {
 
 /// A bounding box computed at most once, shared by the copies of one
 /// `RenderMesh` value. Meshes cross threads, so the fill is locked.
+/// A per-mesh cache of derived tables, one slot per value type. Copies of a
+/// mesh share it until one of them changes its triangles.
+nonisolated final class DerivedMemo: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [ObjectIdentifier: Any] = [:]
+
+    func value<T>(_ compute: () -> T) -> T {
+        let key = ObjectIdentifier(T.self)
+        lock.lock()
+        if let hit = values[key] as? T { lock.unlock(); return hit }
+        lock.unlock()
+        let computed = compute()
+        lock.lock()
+        values[key] = computed
+        lock.unlock()
+        return computed
+    }
+}
+
 nonisolated final class AABBMemo: @unchecked Sendable {
     private let lock = NSLock()
     private var cached: (min: SIMD3<Float>, max: SIMD3<Float>)?

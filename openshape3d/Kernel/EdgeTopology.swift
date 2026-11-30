@@ -85,6 +85,21 @@ nonisolated enum EdgeTopology {
         from mesh: RenderMesh,
         angleThresholdDegrees: Float = 20
     ) -> [SelectableEdge] {
+        // The default table is asked for on every body tap and edge pick:
+        // worked out once per mesh.
+        guard angleThresholdDegrees == 20 else {
+            return buildSelectableEdges(from: mesh, angleThresholdDegrees: angleThresholdDegrees)
+        }
+        return mesh.derivedMemo.value { DefaultEdges(edges: buildSelectableEdges(from: mesh, angleThresholdDegrees: 20)) }.edges
+    }
+
+    /// `selectableEdges`' memo slot (its own type, so it never meets another table).
+    private struct DefaultEdges { var edges: [SelectableEdge] }
+
+    private static func buildSelectableEdges(
+        from mesh: RenderMesh,
+        angleThresholdDegrees: Float
+    ) -> [SelectableEdge] {
         guard mesh.triangleCount > 0 else { return [] }
 
         // 1. Weld positions into topological vertex ids.
