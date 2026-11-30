@@ -223,7 +223,7 @@ final class EditorViewModel {
     /// The selection is a curved face, so the planar-only tools (push/pull, and
     /// the Move/Scale/Rotate face transforms) can't act on it.
     var selectionIsCurvedFace: Bool {
-        if case .faceSelected = mode { return toolContext?.curvedRegion == true }
+        if case .faceSelected = mode { return toolOutline?.curvedRegion == true }
         return false
     }
 
@@ -238,7 +238,7 @@ final class EditorViewModel {
     private func exportableBodies() -> [Body]? {
         let bodies = session.document.bodies
         guard !bodies.isEmpty else {
-            errorMessage = "Nothing to export — the design has no solid bodies."
+            errorMessage = L("Nothing to export — the design has no solid bodies.")
             return nil
         }
         return bodies
@@ -249,9 +249,23 @@ final class EditorViewModel {
         exportableBodies().map { STLExporter.binarySTL(bodies: $0) }
     }
 
-    /// OBJ of the whole document, or nil when empty.
+    /// OBJ of the whole document, or nil when empty. Geometry only: the
+    /// Export menu goes through `exportOBJFiles`, which adds the materials.
     func exportOBJ() -> Data? {
         exportableBodies().map { Data(OBJExporter.obj(bodies: $0).utf8) }
+    }
+
+    /// Does any body, or any painted face, have a material? An OBJ export
+    /// then comes with an MTL.
+    var designHasMaterials: Bool {
+        session.document.bodies.contains { $0.material != nil || !$0.faceMaterials.isEmpty }
+    }
+
+    /// The files an OBJ export writes (#133): the OBJ, or one per body, and
+    /// an MTL beside them when a body or a face has a material. Nil (with a
+    /// user-facing error) when the design is empty.
+    func exportOBJFiles(designName: String, perBody: Bool) -> [(fileName: String, data: Data)]? {
+        exportableBodies().map { OBJExporter.files(bodies: $0, designName: designName, perBody: perBody) }
     }
 
     /// File ▸ Export to Slicer: the VISIBLE bodies as a Z-up 3MF standing
@@ -260,8 +274,8 @@ final class EditorViewModel {
         let bodies = session.document.bodies.filter { !$0.isHidden }
         guard !bodies.isEmpty else {
             errorMessage = session.document.bodies.isEmpty
-                ? "Nothing to export — the design has no solid bodies."
-                : "Nothing to print — every body is hidden."
+                ? L("Nothing to export — the design has no solid bodies.")
+                : L("Nothing to print — every body is hidden.")
             return nil
         }
         return SlicerExport.threeMF(bodies: bodies)
@@ -358,31 +372,31 @@ final class EditorViewModel {
     /// What the preview's tool does, under the tool picker.
     var drawingToolHint: String {
         switch drawingTool {
-        case .move: "Drag views, dimensions and notes. Tap one to select it."
+        case .move: L("Drag views, dimensions and notes. Tap one to select it.")
         case .dimension:
             if drawingPendingEdge != nil {
-                "Tap another edge for the angle between them, or a corner for the distance to it."
+                L("Tap another edge for the angle between them, or a corner for the distance to it.")
             } else if drawingPendingPoint != nil {
-                "Tap the second point, or an edge, on the same view."
+                L("Tap the second point, or an edge, on the same view.")
             } else {
-                "Tap two corners or two edges of a view — or a circle's outline for its diameter."
+                L("Tap two corners or two edges of a view — or a circle's outline for its diameter.")
             }
-        case .note: "Tap a line to point at it, or anywhere on the sheet for a free note."
+        case .note: L("Tap a line to point at it, or anywhere on the sheet for a free note.")
         case .centerline:
             if drawingPendingEdge != nil {
-                "Tap the edge parallel to it."
+                L("Tap the edge parallel to it.")
             } else if drawingPendingPoint != nil {
-                "Tap the second point or circle on the same view."
+                L("Tap the second point or circle on the same view.")
             } else {
-                "Tap two parallel edges for the centreline between them, or two points or circles for the line through them."
+                L("Tap two parallel edges for the centreline between them, or two points or circles for the line through them.")
             }
         case .boltCircle:
             if drawingPendingSecondPoint != nil {
-                "Tap the third hole or point."
+                L("Tap the third hole or point.")
             } else if drawingPendingPoint != nil {
-                "Tap the second hole or point on the same view."
+                L("Tap the second hole or point on the same view.")
             } else {
-                "Tap three holes or points of a view for the circle through their centres."
+                L("Tap three holes or points of a view for the circle through their centres.")
             }
         }
     }
@@ -485,7 +499,7 @@ final class EditorViewModel {
                 guard point.x >= 0, point.y >= 0, point.x <= layout.size.x, point.y <= layout.size.y else { return }
                 note = DrawingAnnotation(kind: .note, view: "", a: point, b: point)
             }
-            note.text = "Note"
+            note.text = L("Note")
             shownDrawing?.annotations.append(note)
             drawingSelectedAnnotation = note.id
             drawingTool = .move
@@ -623,15 +637,15 @@ final class EditorViewModel {
 
     /// The view an annotation sits on, by name ("Front", "Section A-A", …).
     func drawingViewName(_ key: String) -> String {
-        if key.isEmpty { return "Sheet" }
+        if key.isEmpty { return L("Sheet") }
         if let direction = DrawingViewDirection(rawValue: key) { return direction.title }
         if let section = drawingSections.first(where: { DrawingSheet.viewKey(section: $0.id) == key }) {
-            return "Section \(section.label)-\(section.label)"
+            return L("Section \(section.label)-\(section.label)")
         }
         if let detail = drawingDetails.first(where: { DrawingSheet.viewKey(detail: $0.id) == key }) {
-            return "Detail \(detail.label)"
+            return L("Detail \(detail.label)")
         }
-        return "Removed View"
+        return L("Removed View")
     }
 
     /// Add a section view cutting the front view through its middle.
@@ -791,7 +805,7 @@ final class EditorViewModel {
     func exportDrawing(_ format: DrawingFileFormat) -> Data? {
         let layout = drawingLayout()
         guard !layout.isEmpty else {
-            errorMessage = "Nothing to draw — the design has no visible bodies."
+            errorMessage = L("Nothing to draw — the design has no visible bodies.")
             return nil
         }
         switch format {
@@ -822,7 +836,7 @@ final class EditorViewModel {
     func exportUSDZ() -> Data? {
         guard let bodies = exportableBodies() else { return nil }
         guard let data = USDZExporter.usdz(bodies: bodies) else {
-            reportFailure("Couldn't export USDZ on this device.")
+            reportFailure(L("Couldn't export USDZ on this device."))
             return nil
         }
         return data
@@ -865,7 +879,7 @@ final class EditorViewModel {
                   + "nothing to write to \(name). Mesh bodies can be exported as STL, OBJ, GLB or 3MF."
             return nil
         case .failed:
-            reportFailure("Couldn't write the \(name) file — please try again.")
+            reportFailure(L("Couldn't write the \(name) file — please try again."))
             return nil
         }
     }
@@ -880,13 +894,13 @@ final class EditorViewModel {
             return data
         case let .nothingAnalytic(skipped):
             errorMessage = skipped.count == 1
-                ? "“\(skipped[0])” has no analytic B-rep, so there is nothing to write "
-                  + "to a FreeCAD file. Bodies imported as meshes can be exported as STL, OBJ, GLB or 3MF."
-                : "None of these \(skipped.count) bodies has an analytic B-rep, so there is "
-                  + "nothing to write to a FreeCAD file. Mesh bodies can be exported as STL, OBJ, GLB or 3MF."
+                ? L("“\(skipped[0])” has no analytic B-rep, so there is nothing to write "
+                  + "to a FreeCAD file. Bodies imported as meshes can be exported as STL, OBJ, GLB or 3MF.")
+                : L("None of these \(skipped.count) bodies has an analytic B-rep, so there is "
+                  + "nothing to write to a FreeCAD file. Mesh bodies can be exported as STL, OBJ, GLB or 3MF.")
             return nil
         case .failed:
-            reportFailure("Couldn't write the FreeCAD file — please try again.")
+            reportFailure(L("Couldn't write the FreeCAD file — please try again."))
             return nil
         }
     }
@@ -895,9 +909,10 @@ final class EditorViewModel {
     /// matter, because a partial export otherwise looks like a complete one.
     private func skippedNotice(_ skipped: [String], format: String = "STEP") -> String {
         let names = skipped.prefix(3).joined(separator: ", ")
-        let more = skipped.count > 3 ? ", +\(skipped.count - 3) more" : ""
-        let noun = skipped.count == 1 ? "body" : "bodies"
-        return "\(format) skipped \(skipped.count) mesh-only \(noun) (\(names)\(more))."
+        let more = skipped.count > 3 ? L(", +\(skipped.count - 3) more") : ""
+        return LCount(skipped.count,
+                      one: "\(format) skipped \(skipped.count) mesh-only body (\(names)\(more)).",
+                      other: "\(format) skipped \(skipped.count) mesh-only bodies (\(names)\(more)).")
     }
 
     /// DXF of the active sketch while sketching, else of the ground-plane
@@ -907,7 +922,7 @@ final class EditorViewModel {
         let sketch = activeSketch
             ?? session.document.sketches.first { $0.plane.isCoincident(with: .ground) }
         guard let sketch, !sketch.entities.isEmpty else {
-            errorMessage = "Nothing to export — draw a sketch on the ground plane first."
+            errorMessage = L("Nothing to export — draw a sketch on the ground plane first.")
             return nil
         }
         return Data(DXFKit.exportSketch(entities: sketch.entities, plane: sketch.plane).utf8)
@@ -919,7 +934,7 @@ final class EditorViewModel {
         let sketch = activeSketch
             ?? session.document.sketches.first { $0.plane.isCoincident(with: .ground) }
         guard let sketch, !sketch.entities.isEmpty else {
-            errorMessage = "Nothing to export — open a sketch, or draw one on the ground plane first."
+            errorMessage = L("Nothing to export — open a sketch, or draw one on the ground plane first.")
             return nil
         }
         return Data(SVGKit.exportSketch(entities: sketch.entities).utf8)
@@ -932,7 +947,7 @@ final class EditorViewModel {
     func importDXF(data: Data, fileName: String) {
         let entities = DXFKit.importDXF(data)
         guard !entities.isEmpty else {
-            errorMessage = "Couldn't import “\(fileName)” — no supported DXF entities found."
+            errorMessage = L("Couldn't import “\(fileName)” — no supported DXF entities found.")
             return
         }
         cancelTransientPicks()
@@ -953,9 +968,9 @@ final class EditorViewModel {
             commands.append(AddSketchCommand(sketch: sketch))
         }
         commands.append(AddSketchEntitiesCommand(
-            sketchID: sketch.id, entities: entities, title: "Import DXF"
+            sketchID: sketch.id, entities: entities, title: L("Import DXF")
         ))
-        session.perform(CompositeCommand(title: "Import DXF", commands: commands))
+        session.perform(CompositeCommand(title: L("Import DXF"), commands: commands))
         mode = .idle
         cameraControl?.moveCameraHeadOn(to: sketch.plane)
     }
@@ -966,7 +981,7 @@ final class EditorViewModel {
         width: Int, height: Int, transparentBackground: Bool, showGrid: Bool
     ) -> Data? {
         guard let data = screenshotProvider?(width, height, transparentBackground, showGrid) else {
-            errorMessage = "Couldn't capture a screenshot — please try again."
+            errorMessage = L("Couldn't capture a screenshot — please try again.")
             return nil
         }
         return data
@@ -979,7 +994,7 @@ final class EditorViewModel {
         do {
             mesh = try STLImporter.importSTL(data)
         } catch {
-            errorMessage = "Couldn't import “\(fileName)” — not a valid STL file."
+            errorMessage = L("Couldn't import “\(fileName)” — not a valid STL file.")
             return
         }
         // Recenter local coordinates so the gizmo pivot sits at the AABB
@@ -994,7 +1009,7 @@ final class EditorViewModel {
         transform.translation = SIMD3<Double>(center)
 
         let stem = (fileName as NSString).deletingPathExtension
-        let base = stem.isEmpty ? "Imported" : stem
+        let base = stem.isEmpty ? L("Imported") : stem
         var document = session.document
         let body = Body(
             id: BodyID(),
@@ -1005,7 +1020,7 @@ final class EditorViewModel {
             revision: document.nextRevision()
         )
         cancelTransientPicks()
-        session.perform(AddBodyCommand(body: body, title: "Import \(body.name)"))
+        session.perform(AddBodyCommand(body: body, title: L("Import \(body.name)")))
         selection = [body.id]
         mode = .idle
         cameraControl?.fitScene()
@@ -1021,39 +1036,43 @@ final class EditorViewModel {
         let solids = read.solids
         guard !solids.isEmpty else {
             errorMessage = read.summary.dropped > 0
-                ? "Couldn't import “\(fileName)” — its \(read.summary.dropped) shape\(read.summary.dropped == 1 ? "" : "s") could not be healed into valid geometry."
-                : "Couldn't import “\(fileName)” — no solids found in the \(format.title) file."
+                ? LCount(read.summary.dropped, one: "Couldn't import “\(fileName)” — its \(read.summary.dropped) shape could not be healed into valid geometry.", other: "Couldn't import “\(fileName)” — its \(read.summary.dropped) shapes could not be healed into valid geometry.")
+                : L("Couldn't import “\(fileName)” — no solids found in the \(format.title) file.")
             return
         }
         let stem = (fileName as NSString).deletingPathExtension
-        let base = stem.isEmpty ? "Imported" : stem
+        let base = stem.isEmpty ? L("Imported") : stem
         // A local COPY of the document, grown as we go: `uniqueBodyName` reads
         // the bodies it can see, and a multi-solid file has to number its own
         // parts before any of them reach the real document.
         var document = session.document
         var bodies: [Body] = []
-        for handle in solids {
-            let name = document.uniqueBodyName(base: base)
-            guard let body = STEPKit.body(
+        for (index, handle) in solids.enumerated() {
+            // The file's own name and colours for this solid, when it has
+            // them (#133); otherwise the file name, as before.
+            let part = index < read.parts.count ? read.parts[index] : STEPPart()
+            let name = document.uniqueBodyName(base: part.usableName ?? base)
+            guard var body = STEPKit.body(
                 from: handle, name: name, revision: document.nextRevision()) else { continue }
+            STEPKit.apply(part, to: &body)
             document.bodies.append(body)
             bodies.append(body)
         }
         guard !bodies.isEmpty else {
-            reportFailure("Couldn't import “\(fileName)” — its solids could not be meshed.")
+            reportFailure(L("Couldn't import “\(fileName)” — its solids could not be meshed."))
             return
         }
         cancelTransientPicks()
         session.perform(CompositeCommand(
-            title: "Import \(format.title)",
-            commands: bodies.map { AddBodyCommand(body: $0, title: "Import \($0.name)") }))
+            title: L("Import \(format.title)"),
+            commands: bodies.map { AddBodyCommand(body: $0, title: L("Import \($0.name)")) }))
         selection = Set(bodies.map(\.id))
         mode = .idle
         fitImported(bodies)
         var notes: [String] = []
         if bodies.count < solids.count {
-            notes.append("Imported \(bodies.count) of \(solids.count) shapes — "
-                         + "the rest could not be meshed.")
+            notes.append(L("Imported \(bodies.count) of \(solids.count) shapes — "
+                         + "the rest could not be meshed."))
         }
         // Stitched shells, open sheets, dropped shapes: say so, or a file
         // that lost its package body reads as a clean success.
@@ -1082,10 +1101,10 @@ final class EditorViewModel {
         do {
             contents = try FreeCADKit.parts(from: data)
         } catch FreeCADKit.ReadError.tooLarge {
-            errorMessage = "Couldn't import “\(fileName)” — it has more than \(FreeCADKit.maxObjects) objects."
+            errorMessage = L("Couldn't import “\(fileName)” — it has more than \(FreeCADKit.maxObjects) objects.")
             return
         } catch {
-            errorMessage = "Couldn't import “\(fileName)” — it isn't a FreeCAD document."
+            errorMessage = L("Couldn't import “\(fileName)” — it isn't a FreeCAD document.")
             return
         }
         var document = session.document
@@ -1107,20 +1126,20 @@ final class EditorViewModel {
             bodies.append(body)
         }
         guard !bodies.isEmpty else {
-            errorMessage = "Couldn't import “\(fileName)” — no visible solids or surfaces found in the FreeCAD document."
+            errorMessage = L("Couldn't import “\(fileName)” — no visible solids or surfaces found in the FreeCAD document.")
             return
         }
         cancelTransientPicks()
         session.perform(CompositeCommand(
-            title: "Import FreeCAD",
-            commands: bodies.map { AddBodyCommand(body: $0, title: "Import \($0.name)") }))
+            title: L("Import FreeCAD"),
+            commands: bodies.map { AddBodyCommand(body: $0, title: L("Import \($0.name)")) }))
         selection = Set(bodies.map(\.id))
         mode = .idle
         fitImported(bodies)
         let left = unreadable + contents.skipped
         if left > 0 {
-            showNotice("Imported \(bodies.count) of \(bodies.count + left) objects — "
-                       + "the rest had no shape this app can read.")
+            showNotice(L("Imported \(bodies.count) of \(bodies.count + left) objects — "
+                       + "the rest had no shape this app can read."))
         }
     }
 
@@ -1134,13 +1153,13 @@ final class EditorViewModel {
         do {
             return try MeshImportKit.probe(data: data, fileName: fileName, siblings: siblings)
         } catch MeshImportError.unsupportedFormat(let what) {
-            errorMessage = "Couldn't import “\(fileName)” — \(what.isEmpty ? "unknown" : what) files aren't supported."
+            errorMessage = L("Couldn't import “\(fileName)” — \(what.isEmpty ? "unknown" : what) files aren't supported.")
         } catch MeshImportError.empty {
-            errorMessage = "Couldn't import “\(fileName)” — no triangle meshes found."
+            errorMessage = L("Couldn't import “\(fileName)” — no triangle meshes found.")
         } catch MeshImportError.malformed(let what) {
-            errorMessage = "Couldn't import “\(fileName)” — \(what)."
+            errorMessage = L("Couldn't import “\(fileName)” — \(what).")
         } catch {
-            reportFailure("Couldn't import “\(fileName)” — \(error).")
+            reportFailure(L("Couldn't import “\(fileName)” — \(error)."))
         }
         return nil
     }
@@ -1158,7 +1177,7 @@ final class EditorViewModel {
     /// Parts (already in millimetres) become mesh bodies, one undo step.
     func importParts(_ parts: [ImportedPart], fileName: String) {
         let stem = (fileName as NSString).deletingPathExtension
-        let fallback = stem.isEmpty ? "Imported" : stem
+        let fallback = stem.isEmpty ? L("Imported") : stem
         var document = session.document
         var bodies: [Body] = []
         for part in parts where part.mesh.indices.count >= 3 {
@@ -1187,13 +1206,13 @@ final class EditorViewModel {
             bodies.append(body)
         }
         guard !bodies.isEmpty else {
-            errorMessage = "Couldn't import “\(fileName)” — no triangle meshes found."
+            errorMessage = L("Couldn't import “\(fileName)” — no triangle meshes found.")
             return
         }
         cancelTransientPicks()
         session.perform(CompositeCommand(
-            title: "Import \(fallback)",
-            commands: bodies.map { AddBodyCommand(body: $0, title: "Import \($0.name)") }))
+            title: L("Import \(fallback)"),
+            commands: bodies.map { AddBodyCommand(body: $0, title: L("Import \($0.name)")) }))
         selection = Set(bodies.map(\.id))
         mode = .idle
         cameraControl?.fitScene()
@@ -1205,17 +1224,19 @@ final class EditorViewModel {
         // CAD test pack's open-triangle case, 2026-10-21).
         let open = bodies.compactMap { body -> String? in
             let edges = MeshIntegrity.openEdgeCount(body.render)
-            return edges > 0 ? "\(body.name) (\(edges) open edge\(edges == 1 ? "" : "s"))" : nil
+            return edges > 0 ? LCount(edges, one: "\(body.name) (\(edges) open edge)", other: "\(body.name) (\(edges) open edges)") : nil
         }
         var notice = ""
         if bodies.count > 1 || textured > 0 {
-            notice = "Imported \(bodies.count) part\(bodies.count == 1 ? "" : "s")"
-                     + (textured > 0 ? ", \(textured) textured" : "") + "."
+            notice = textured > 0
+                ? LCount(bodies.count, one: "Imported \(bodies.count) part, \(textured) textured.",
+                         other: "Imported \(bodies.count) parts, \(textured) textured.")
+                : LCount(bodies.count, one: "Imported \(bodies.count) part.", other: "Imported \(bodies.count) parts.")
         }
         if !open.isEmpty {
             notice += (notice.isEmpty ? "" : " ")
-                + "Open mesh, not a solid: \(open.joined(separator: ", ")) — "
-                + "no enclosed volume; booleans and STEP export need a closed mesh."
+                + L("Open mesh, not a solid: \(open.joined(separator: ", ")) — "
+                + "no enclosed volume; booleans and STEP export need a closed mesh.")
         }
         if !notice.isEmpty { showNotice(notice) }
     }
@@ -2664,11 +2685,11 @@ final class EditorViewModel {
             return
         }
 
-        let replace = ReplaceBodyCommand(title: "Move Face", before: before, after: after)
+        let replace = ReplaceBodyCommand(title: L("Move Face"), before: before, after: after)
 
         if let node = moveFaceFeatureNode(session: s, worldDelta: worldDelta) {
             session.perform(CompositeCommand(
-                title: "Move Face", commands: [replace, AppendFeatureCommand(node: node)]))
+                title: L("Move Face"), commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
@@ -2714,7 +2735,7 @@ final class EditorViewModel {
             simd_dot(world, n) / scale
         )
         return FeatureNode(
-            name: "Move Face",
+            name: L("Move Face"),
             kind: .moveFace(face: faceRef, delta: PointWrapper(components)),
             outputBodyIDs: [s.bodyID])
     }
@@ -2863,11 +2884,11 @@ final class EditorViewModel {
             return
         }
 
-        let replace = ReplaceBodyCommand(title: "Scale Face", before: before, after: after)
+        let replace = ReplaceBodyCommand(title: L("Scale Face"), before: before, after: after)
 
         if let node = scaleFaceFeatureNode(session: s, factor: factor) {
             session.perform(CompositeCommand(
-                title: "Scale Face", commands: [replace, AppendFeatureCommand(node: node)]))
+                title: L("Scale Face"), commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
@@ -2897,7 +2918,7 @@ final class EditorViewModel {
                   context: s.context, source: s.source, creator: owner.id)
         else { return nil }
         return FeatureNode(
-            name: "Scale Face",
+            name: L("Scale Face"),
             kind: .scaleFace(face: faceRef, factor: Expr(value: factor)),
             outputBodyIDs: [s.bodyID])
     }
@@ -3014,11 +3035,11 @@ final class EditorViewModel {
             return
         }
 
-        let replace = ReplaceBodyCommand(title: "Rotate Face", before: before, after: after)
+        let replace = ReplaceBodyCommand(title: L("Rotate Face"), before: before, after: after)
 
         if let node = rotateFaceFeatureNode(session: s, angle: angle, axis: axis) {
             session.perform(CompositeCommand(
-                title: "Rotate Face", commands: [replace, AppendFeatureCommand(node: node)]))
+                title: L("Rotate Face"), commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
@@ -3058,7 +3079,7 @@ final class EditorViewModel {
             simd_dot(a, s.context.plane.yAxis),
             simd_dot(a, n))
         return FeatureNode(
-            name: "Rotate Face",
+            name: L("Rotate Face"),
             kind: .rotateFace(face: faceRef, angle: Expr(value: angle),
                               axis: PointWrapper(components)),
             outputBodyIDs: [s.bodyID])
@@ -3133,7 +3154,7 @@ final class EditorViewModel {
             // degrade to its tessellation (review C4). Handles are shared
             // read-only; downstream ops derive new handles, never mutate.
             clone.brep = body.brep
-            session.perform(AddBodyCommand(body: clone, title: "Copy \(body.name)"))
+            session.perform(AddBodyCommand(body: clone, title: L("Copy \(body.name)")))
             copies.insert(clone.id)
         }
         guard !copies.isEmpty else { return }
@@ -3200,7 +3221,7 @@ final class EditorViewModel {
         if let move = modelSketchMove {
             let worldDelta = SIMD3<Double>(Double(delta.x), Double(delta.y), Double(delta.z))
             previewModelSketchMotion(
-                ModelSketchMotion(translation: worldDelta, pivot: move.pivot), title: "Move")
+                ModelSketchMotion(translation: worldDelta, pivot: move.pivot), title: L("Move"))
             return
         }
         guard let moveBefore else { return }
@@ -3236,7 +3257,7 @@ final class EditorViewModel {
             let q = simd_quatd(angle: degrees * .pi / 180,
                                axis: SIMD3(Double(axis.x), Double(axis.y), Double(axis.z)))
             previewModelSketchMotion(
-                ModelSketchMotion(rotation: q, pivot: move.pivot), title: "Rotate")
+                ModelSketchMotion(rotation: q, pivot: move.pivot), title: L("Rotate"))
             return
         }
         guard let moveBefore else { return }
@@ -3337,7 +3358,7 @@ final class EditorViewModel {
             }
         }
         guard changed else { return }
-        commitTransforms(title: "Move", before: before, after: after)
+        commitTransforms(title: L("Move"), before: before, after: after)
     }
 
     // MARK: - Rotation orbit + exact angle (spec §5.3)
@@ -3554,7 +3575,7 @@ final class EditorViewModel {
             after.plane.origin = plane.origin
                 + plane.xAxis * simd_dot(delta, plane.xAxis)
                 + plane.yAxis * simd_dot(delta, plane.yAxis)
-            commitImageEdit(after, title: "Move Image")
+            commitImageEdit(after, title: L("Move Image"))
             return
         }
         // Selected face: move the face by exactly `distance` along the axis,
@@ -3577,7 +3598,7 @@ final class EditorViewModel {
             switch transformedModelSketches(
                 ModelSketchMotion(translation: axis * distance, pivot: pivot), baselines: targets) {
             case let .sketches(updated, added):
-                commitModelSketchTransform(updated: updated, added: added, baselines: targets, title: "Move")
+                commitModelSketchTransform(updated: updated, added: added, baselines: targets, title: L("Move"))
             case .refused(let reason):
                 modelSketchSplitIdentities.removeAll()
                 showNotice(reason)
@@ -3601,7 +3622,7 @@ final class EditorViewModel {
             after[id] = transform
         }
         guard !after.isEmpty else { return }
-        commitTransforms(title: "Move", before: before, after: after)
+        commitTransforms(title: L("Move"), before: before, after: after)
         session.save()
     }
 
@@ -3736,7 +3757,7 @@ final class EditorViewModel {
                 ? SketchTransform.rotate(entities: originals, about: localPivot, angle: angle)
                 : originals
             guard targets.count == originals.count else {
-                return .refused("Rotate a rectangle inside its sketch")
+                return .refused(L("Rotate a rectangle inside its sketch"))
             }
             targets = SketchTransform.translate(entities: targets, by: localShift)
             var moved = sketch
@@ -3746,7 +3767,7 @@ final class EditorViewModel {
             if solvable {
                 guard let solved = SketchSolverBridge.solvePointTransform(sketch, targets: targets),
                       solved != sketch.entities || targets == originals else {
-                    return .refused("Locked or constrained sketch parts can't be moved.")
+                    return .refused(L("Locked or constrained sketch parts can't be moved."))
                 }
                 moved.entities = solved
             } else {
@@ -3814,7 +3835,7 @@ final class EditorViewModel {
         var baselines: [(sketch: Sketch, ids: Set<UUID>)]
         var pivot: SIMD3<Double>
         var result: (updated: [SketchID: Sketch], added: [Sketch])?
-        var title = "Move"
+        var title = L("Move")
         var noticeShown = false
     }
     private var modelSketchMove: ModelSketchMove?
@@ -3928,7 +3949,7 @@ final class EditorViewModel {
         let copy = scaleCopyOnCommit
         scaleCopyOnCommit = false
         guard factor > 0.001 else {
-            errorMessage = "Scale factor must be greater than 0.001."
+            errorMessage = L("Scale factor must be greater than 0.001.")
             return
         }
         if copy {
@@ -3946,7 +3967,7 @@ final class EditorViewModel {
             after[id] = transform
         }
         guard !after.isEmpty else { return }
-        commitTransforms(title: "Scale", before: before, after: after)
+        commitTransforms(title: L("Scale"), before: before, after: after)
         session.save()
     }
 
@@ -3970,13 +3991,13 @@ final class EditorViewModel {
             )
             clone.euclid = body.euclid
             document.bodies.append(clone) // keeps the next name unique
-            commands.append(AddBodyCommand(body: clone, title: "Scale Copy"))
+            commands.append(AddBodyCommand(body: clone, title: L("Scale Copy")))
             ids.insert(clone.id)
         }
         guard !commands.isEmpty else { return }
         session.perform(commands.count == 1
             ? commands[0]
-            : CompositeCommand(title: "Scale Copy", commands: commands))
+            : CompositeCommand(title: L("Scale Copy"), commands: commands))
         selection = ids
         if ids.count == 1, let id = ids.first {
             mode = .selected(id)
@@ -4098,7 +4119,7 @@ final class EditorViewModel {
             )
         }
         rotateAxisState = nil
-        commitTransforms(title: "Rotate", before: state.before, after: after)
+        commitTransforms(title: L("Rotate"), before: state.before, after: after)
         mode = .idle
         session.save()
     }
@@ -4183,7 +4204,7 @@ final class EditorViewModel {
         // falling through to the whole-BODY translate, which is a different edit
         // than the one the user asked for.
         if selectionIsCurvedFace {
-            showNotice("Move needs a flat face — this one is curved")
+            showNotice(L("Move needs a flat face — this one is curved"))
             return
         }
         if case .faceSelected = mode {
@@ -4217,7 +4238,7 @@ final class EditorViewModel {
     /// selection it falls back to the numeric scale-factor entry.
     func beginScaleTool() {
         if selectionIsCurvedFace {
-            showNotice("Scale needs a flat face — this one is curved")
+            showNotice(L("Scale needs a flat face — this one is curved"))
             return
         }
         if case .faceSelected = mode {
@@ -4247,7 +4268,7 @@ final class EditorViewModel {
     /// on any other selection it falls back to the axis-pick body rotate.
     func beginRotateTool() {
         if selectionIsCurvedFace {
-            showNotice("Rotate needs a flat face — this one is curved")
+            showNotice(L("Rotate needs a flat face — this one is curved"))
             return
         }
         if case .faceSelected = mode {
@@ -4357,7 +4378,7 @@ final class EditorViewModel {
             mode = .idle
             return
         }
-        commitTransforms(title: "Translate", before: before, after: after)
+        commitTransforms(title: L("Translate"), before: before, after: after)
         if selection.count == 1, let id = selection.first {
             mode = .selected(id)
         } else {
@@ -4408,7 +4429,7 @@ final class EditorViewModel {
         }
         var transform = body.transform
         transform.translation += delta
-        commitTransforms(title: "Align", before: [source: body.transform], after: [source: transform])
+        commitTransforms(title: L("Align"), before: [source: body.transform], after: [source: transform])
         selection = [source]
         mode = .selected(source)
         session.save()
@@ -4443,12 +4464,12 @@ final class EditorViewModel {
     /// construction planes in the document.
     var mirrorPlaneOptions: [(label: String, plane: SketchPlane)] {
         var options: [(label: String, plane: SketchPlane)] = [
-            ("XY Plane", .worldXY),
-            ("YZ Plane", .worldYZ),
-            ("Ground (ZX)", .ground),
+            (L("XY Plane"), .worldXY),
+            (L("YZ Plane"), .worldYZ),
+            (L("Ground (ZX)"), .ground),
         ]
         for (index, plane) in session.document.planes.enumerated() {
-            options.append(("Plane \(index + 1)", plane.plane))
+            options.append((L("Plane \(index + 1)"), plane.plane))
         }
         return options
     }
@@ -4641,7 +4662,7 @@ final class EditorViewModel {
                 copy.brep = OCCTKernel.transformed(reflected, by: toLocal)
             }
             document.bodies.append(copy) // keeps the next name unique
-            commands.append(AddBodyCommand(body: copy, title: "Mirror"))
+            commands.append(AddBodyCommand(body: copy, title: L("Mirror")))
             // Phase D: record a `.mirror` history node for a feature-owned source
             // so the reflected copy rebuilds associatively. Bundled into the same
             // command list (one CompositeCommand) so a single undo drops the copy
@@ -4649,7 +4670,7 @@ final class EditorViewModel {
             // replayed, so they're mirrored geometry-only.
             if let owner = featureNode(owning: id) {
                 let mirrorNode = FeatureNode(
-                    name: "Mirror",
+                    name: L("Mirror"),
                     kind: .mirror(
                         body: BodyRef(producer: owner.id, bodyID: id),
                         plane: PlaneRef(source: .explicit(plane)),
@@ -4662,7 +4683,7 @@ final class EditorViewModel {
             ids.insert(copy.id)
         }
         guard !commands.isEmpty else {
-            reportFailure("Mirror produced no geometry.")
+            reportFailure(L("Mirror produced no geometry."))
             return
         }
         if !keepOriginals {
@@ -4673,7 +4694,7 @@ final class EditorViewModel {
         }
         session.perform(commands.count == 1
             ? commands[0]
-            : CompositeCommand(title: "Mirror", commands: commands))
+            : CompositeCommand(title: L("Mirror"), commands: commands))
         selection = ids
         updateModeForSelection()
         session.save()
@@ -4842,7 +4863,7 @@ final class EditorViewModel {
             return false
         }
         guard let source = session.inputBody(for: id, bodyID: bodyRef.bodyID) else {
-            reportFailure("Couldn't rebuild the shape this blend started from.")
+            reportFailure(L("Couldn't rebuild the shape this blend started from."))
             return false
         }
 
@@ -4876,12 +4897,12 @@ final class EditorViewModel {
     /// rows). The label is the context-menu item.
     func referenceEditLabel(_ id: FeatureID) -> String? {
         switch session.document.features.node(id)?.kind {
-        case .fillet, .chamfer: return "Edit Edges"
-        case .shell, .deleteFace: return "Edit Faces"
-        case .boolean: return "Edit Tool"
-        case .mirror, .pattern, .transform: return "Edit Body"
-        case .pushPull, .moveFace, .scaleFace, .rotateFace: return "Edit Face"
-        case .extrude, .draftExtrude, .revolve, .sweep: return "Edit Profile"
+        case .fillet, .chamfer: return L("Edit Edges")
+        case .shell, .deleteFace: return L("Edit Faces")
+        case .boolean: return L("Edit Tool")
+        case .mirror, .pattern, .transform: return L("Edit Body")
+        case .pushPull, .moveFace, .scaleFace, .rotateFace: return L("Edit Face")
+        case .extrude, .draftExtrude, .revolve, .sweep: return L("Edit Profile")
         default: return nil
         }
     }
@@ -4994,8 +5015,8 @@ final class EditorViewModel {
         guard !mesh.polygons.isEmpty else {
             // The mesh blend refuses (empty) rather than ship a broken solid:
             // a size past the rim's curvature, or a result with holes in it.
-            blendPreviewFailure = "This \(kind.title.lowercased()) can't be built on "
-                + "these edges at this size — try a smaller value."
+            blendPreviewFailure = L("This \(Localization.midSentence(kind.title)) can't be built on "
+                + "these edges at this size — try a smaller value.")
             return nil
         }
         blendPreviewFailure = nil
@@ -5408,7 +5429,7 @@ final class EditorViewModel {
         } else if let computed = blendedBody(kind, source: source, revision: 0) {
             after = computed
         } else {
-            reportFailure("The \(kind.title.lowercased()) produced no geometry.")
+            reportFailure(L("The \(Localization.midSentence(kind.title)) produced no geometry."))
             cancelBlend()
             return
         }
@@ -5503,7 +5524,7 @@ final class EditorViewModel {
               case let .shell(bodyRef, openFaces, thickness) = node.kind
         else { return false }
         guard let source = session.inputBody(for: id, bodyID: bodyRef.bodyID) else {
-            reportFailure("Couldn't rebuild the shape this shell started from.")
+            reportFailure(L("Couldn't rebuild the shape this shell started from."))
             return false
         }
         cancelTransientPicks()
@@ -5591,7 +5612,7 @@ final class EditorViewModel {
         guard let originalHit = HitTester.pickBody(ray: ray, in: originalScene),
               let face = FaceTopology.planarFace(
                   in: body.render, seedTriangle: originalHit.triangleIndex) else {
-            errorMessage = "Only flat faces can be opened — tap a planar face."
+            errorMessage = L("Only flat faces can be opened — tap a planar face.")
             return
         }
         // Toggle: same triangle set already picked → close it again.
@@ -5714,11 +5735,11 @@ final class EditorViewModel {
         } else if let computed = shelledBody(source: source, revision: 0) {
             after = computed
         } else {
-            reportFailure("The shell produced no geometry — try a thinner wall.")
+            reportFailure(L("The shell produced no geometry — try a thinner wall."))
             cancelShell()
             return
         }
-        let replace = ReplaceBodyCommand(title: "Shell", before: source, after: after)
+        let replace = ReplaceBodyCommand(title: L("Shell"), before: source, after: after)
 
         // Parametric node only for a feature-owned body (same rule as blends).
         if let owner = featureNode(owning: bodyID) {
@@ -5730,13 +5751,13 @@ final class EditorViewModel {
                                       triangle: $0.triangles.first))
             }
             let node = FeatureNode(
-                name: "Shell",
+                name: L("Shell"),
                 kind: .shell(
                     body: bodyRef, openFaces: faceRefs,
                     thickness: Expr(value: shellThickness)),
                 outputBodyIDs: [bodyID])
             session.perform(CompositeCommand(
-                title: "Shell", commands: [replace, AppendFeatureCommand(node: node)]))
+                title: L("Shell"), commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
@@ -5789,7 +5810,7 @@ final class EditorViewModel {
               case let .deleteFace(bodyRef, faces) = node.kind
         else { return false }
         guard let source = session.inputBody(for: id, bodyID: bodyRef.bodyID) else {
-            reportFailure("Couldn't rebuild the shape this delete started from.")
+            reportFailure(L("Couldn't rebuild the shape this delete started from."))
             return false
         }
         cancelTransientPicks()
@@ -5853,7 +5874,7 @@ final class EditorViewModel {
         }
         guard body.brep != nil else {
             // Say why, once, instead of letting every tap do nothing.
-            showNotice("Delete Face needs an analytic body — this one is mesh-only.")
+            showNotice(L("Delete Face needs an analytic body — this one is mesh-only."))
             return
         }
         // The live preview stands in for the body in `scene`, so the hit's
@@ -5873,7 +5894,7 @@ final class EditorViewModel {
         guard let originalHit = HitTester.pickBody(ray: ray, in: originalScene),
               let target = DeleteFaceKit.target(
                   in: body.render, seedTriangle: originalHit.triangleIndex) else {
-            showNotice("That surface isn't a face this tool can remove.")
+            showNotice(L("That surface isn't a face this tool can remove."))
             return
         }
         if let idx = deleteFaceTargets.firstIndex(of: target) {
@@ -5959,11 +5980,11 @@ final class EditorViewModel {
         } else if let computed = healedBody(source: source, revision: 0) {
             after = computed
         } else {
-            reportFailure("The surrounding faces could not heal — "
-                + "try deleting fewer faces, or a different one.")
+            reportFailure(L("The surrounding faces could not heal — "
+                + "try deleting fewer faces, or a different one."))
             return
         }
-        let replace = ReplaceBodyCommand(title: "Delete Face", before: source, after: after)
+        let replace = ReplaceBodyCommand(title: L("Delete Face"), before: source, after: after)
 
         // Parametric node only for a feature-owned body (same rule as blends
         // and shell).
@@ -5977,11 +5998,11 @@ final class EditorViewModel {
                             triangle: $0.triangles.first))
             }
             let node = FeatureNode(
-                name: "Delete Face",
+                name: L("Delete Face"),
                 kind: .deleteFace(body: bodyRef, faces: faceRefs),
                 outputBodyIDs: [bodyID])
             session.perform(CompositeCommand(
-                title: "Delete Face",
+                title: L("Delete Face"),
                 commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
@@ -6100,7 +6121,7 @@ final class EditorViewModel {
         // face has no single plane to be parallel to.
         guard let source = replaceSourceFace, let sourceID = replaceFaceBodyID else {
             guard let face = planarFaceUnderTap(ray: ray, body: body) else {
-                showNotice("Replace Face needs a flat face — tap a planar one.")
+                showNotice(L("Replace Face needs a flat face — tap a planar one."))
                 return
             }
             replaceFaceBodyID = body.id
@@ -6117,7 +6138,7 @@ final class EditorViewModel {
             return
         }
         guard let target = planarFaceUnderTap(ray: ray, body: body) else {
-            showNotice("The target has to be a flat face too.")
+            showNotice(L("The target has to be a flat face too."))
             return
         }
         let targetNormal = SIMD3<Double>(
@@ -6151,13 +6172,13 @@ final class EditorViewModel {
                 id: source.id, name: source.name, transform: source.transform,
                 primitive: nil, render: source.render, revision: revision)
             guard result.adoptBRep(replaced) else {
-                return (nil, "the replaced solid could not be built")
+                return (nil, L("the replaced solid could not be built"))
             }
             return (result, nil)
         }
         guard let mesh = ReplaceFaceKit.apply(
             to: source.euclidMesh(), face: face, plan: plan), !mesh.polygons.isEmpty else {
-            return (nil, "the replaced solid came out empty")
+            return (nil, L("the replaced solid came out empty"))
         }
         return (Body(id: source.id, name: source.name, transform: source.transform,
                      primitive: nil, euclidMesh: mesh, revision: revision), nil)
@@ -6202,13 +6223,13 @@ final class EditorViewModel {
         } else {
             let outcome = replacedBody(source: source, revision: 0)
             guard let computed = outcome.body else {
-                reportFailure("Couldn't replace that face — "
-                    + (outcome.refusal ?? "the operation failed") + ".")
+                let reason = outcome.refusal ?? L("the operation failed")
+                reportFailure(L("Couldn't replace that face — \(reason)."))
                 return
             }
             after = computed
         }
-        let replace = ReplaceBodyCommand(title: "Replace Face", before: source, after: after)
+        let replace = ReplaceBodyCommand(title: L("Replace Face"), before: source, after: after)
 
         if let owner = featureNode(owning: bodyID) {
             let bodyRef = BodyRef(producer: owner.id, bodyID: bodyID)
@@ -6218,7 +6239,7 @@ final class EditorViewModel {
                 elementName: mintElementName(body: source,
                                              triangle: face.triangles.first))
             let node = FeatureNode(
-                name: "Replace Face",
+                name: L("Replace Face"),
                 kind: .replaceFace(
                     face: faceRef,
                     targetOrigin: PointWrapper(target.origin),
@@ -6226,7 +6247,7 @@ final class EditorViewModel {
                     flip: replaceFaceFlip),
                 outputBodyIDs: [bodyID])
             session.perform(CompositeCommand(
-                title: "Replace Face",
+                title: L("Replace Face"),
                 commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
@@ -6334,7 +6355,7 @@ final class EditorViewModel {
         guard selection.count == 1, let target = selection.first,
               session.document.body(with: target) != nil
         else {
-            errorMessage = "Select one body, then choose Imprint Edge and tap the sketch to imprint."
+            errorMessage = L("Select one body, then choose Imprint Edge and tap the sketch to imprint.")
             return
         }
         cancelTransientPicks()
@@ -6381,11 +6402,11 @@ final class EditorViewModel {
             return false
         }
         var commands: [DocumentCommand] = [
-            ReplaceBodyCommand(title: "Imprint Edge", before: source, after: after),
+            ReplaceBodyCommand(title: L("Imprint Edge"), before: source, after: after),
         ]
         if let owner = featureNode(owning: bodyID) {
             commands.append(AppendFeatureCommand(node: FeatureNode(
-                name: "Imprint Edge",
+                name: L("Imprint Edge"),
                 kind: .imprint(body: BodyRef(producer: owner.id, bodyID: bodyID), sketches: [sketchID]),
                 outputBodyIDs: [bodyID])))
         }
@@ -6394,7 +6415,7 @@ final class EditorViewModel {
         if !sketch.isHidden {
             commands.append(SetItemVisibilityCommand(item: .sketch(sketchID), isHidden: true))
         }
-        session.perform(CompositeCommand(title: "Imprint Edge", commands: commands))
+        session.perform(CompositeCommand(title: L("Imprint Edge"), commands: commands))
         mode = .selected(bodyID)
         selection = [bodyID]
         session.save()
@@ -6407,7 +6428,7 @@ final class EditorViewModel {
     /// Manager shows where they came from.
     private func performSplit(of body: Body, halves: (Euclid.Mesh, Euclid.Mesh)) {
         guard !halves.0.polygons.isEmpty, !halves.1.polygons.isEmpty else {
-            errorMessage = "The cutter doesn't pass through the body — nothing to split."
+            errorMessage = L("The cutter doesn't pass through the body — nothing to split.")
             return
         }
         var document = session.document // local: unique name + revision
@@ -6439,9 +6460,9 @@ final class EditorViewModel {
             euclidMesh: halves.1.translated(by: Vector(-pivotB.x, -pivotB.y, -pivotB.z)),
             revision: document.nextRevision()
         )
-        session.perform(CompositeCommand(title: "Split", commands: [
-            ReplaceBodyCommand(title: "Split", before: body, after: first),
-            AddBodyCommand(body: second, title: "Split"),
+        session.perform(CompositeCommand(title: L("Split"), commands: [
+            ReplaceBodyCommand(title: L("Split"), before: body, after: first),
+            AddBodyCommand(body: second, title: L("Split")),
         ]))
         selection = [body.id, second.id]
         mode = .idle
@@ -6535,8 +6556,9 @@ final class EditorViewModel {
     /// sketch profile armed in the extrude tool.
     var canBeginPattern: Bool {
         if selection.count == 1 { return true }
-        if case .extruding = mode, let context = toolContext,
-           case .extrude = context.kind, context.sketchID != nil {
+        // The outline, not `toolContext`: the palette reads this, and must
+        // not be rebuilt on every step of an arrow drag (#139).
+        if case .extruding = mode, let outline = toolOutline, outline.kind == .extrude, outline.hasSketch {
             return true
         }
         return false
@@ -6652,7 +6674,7 @@ final class EditorViewModel {
     func commitPattern() {
         guard case .patterning = mode, let state = patternState else { return }
         guard state.count >= 2 else {
-            errorMessage = "Pattern needs a quantity of at least 2."
+            errorMessage = L("Pattern needs a quantity of at least 2.")
             return
         }
         if state.isSketchPattern {
@@ -6694,7 +6716,7 @@ final class EditorViewModel {
             // paths must agree, or a rebuild would change the model.
             copy.brep = body.brep
             document.bodies.append(copy) // keeps the next name unique
-            commands.append(AddBodyCommand(body: copy, title: "Pattern"))
+            commands.append(AddBodyCommand(body: copy, title: L("Pattern")))
             ids.insert(copy.id)
             copyIDs.append(copy.id)
         }
@@ -6706,7 +6728,7 @@ final class EditorViewModel {
         // copied body can't be replayed, so it stays geometry-only.
         if let owner = featureNode(owning: bodyID) {
             let patternNode = FeatureNode(
-                name: "Pattern",
+                name: L("Pattern"),
                 kind: .pattern(
                     body: BodyRef(producer: owner.id, bodyID: bodyID),
                     spec: patternSpec(from: state)
@@ -6715,7 +6737,7 @@ final class EditorViewModel {
             )
             commands.append(AppendFeatureCommand(node: patternNode))
         }
-        session.perform(CompositeCommand(title: "Pattern", commands: commands))
+        session.perform(CompositeCommand(title: L("Pattern"), commands: commands))
         patternState = nil
         selection = ids
         mode = .idle
@@ -6743,7 +6765,7 @@ final class EditorViewModel {
             }
         }
         guard !commands.isEmpty else { return }
-        session.perform(CompositeCommand(title: "Pattern", commands: commands))
+        session.perform(CompositeCommand(title: L("Pattern"), commands: commands))
         patternState = nil
         mode = .idle
         session.save()
@@ -6828,7 +6850,7 @@ final class EditorViewModel {
             session.performWithSketchRebuild(
                 commands.count == 1
                     ? commands[0]
-                    : CompositeCommand(title: "Delete", commands: commands),
+                    : CompositeCommand(title: L("Delete"), commands: commands),
                 sketchIDs: Set(touchedSketchIDs))
             selectedSketchEntityIDs.removeAll()
             selection.removeAll()
@@ -7251,9 +7273,9 @@ final class EditorViewModel {
         case xy, yz, zx
         var title: String {
             switch self {
-            case .xy: return "XY Plane"
-            case .yz: return "YZ Plane"
-            case .zx: return "ZX Plane"
+            case .xy: return L("XY Plane")
+            case .yz: return L("YZ Plane")
+            case .zx: return L("ZX Plane")
             }
         }
         var plane: SketchPlane {
@@ -7334,7 +7356,7 @@ final class EditorViewModel {
     /// The menu label: "Lock Grid Size (5 mm)".
     var lockGridSizeTitle: String {
         let spacing = lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
-        return "Lock Grid Size (\(AppSettings.shared.unit.compactLengthString(fromMM: spacing)))"
+        return L("Lock Grid Size (\(AppSettings.shared.unit.compactLengthString(fromMM: spacing)))")
     }
 
     // MARK: - Flat sketch view (Settings ▸ Sketch View)
@@ -7727,8 +7749,9 @@ final class EditorViewModel {
     /// "1 face selected", "3 bodies selected".
     var visualizeSelectionSummary: String {
         let n = visualizePicksFaces ? visualizeFaces.count : selection.count
-        let noun = visualizePicksFaces ? (n == 1 ? "face" : "faces") : (n == 1 ? "body" : "bodies")
-        return "\(n) \(noun) selected"
+        return visualizePicksFaces
+            ? LCount(n, one: "\(n) face selected", other: "\(n) faces selected")
+            : LCount(n, one: "\(n) body selected", other: "\(n) bodies selected")
     }
 
     /// A tap while picking faces: the face under it (Shift/⌘ adds or
@@ -8754,7 +8777,7 @@ final class EditorViewModel {
             } else { continue }
             let id = "face-\(body.id.raw)-\(representative)"
             guard seenFaces.insert(id).inserted else { continue }
-            candidates.append(SelectThroughCandidate(id: id, name: "Face — \(body.name)",
+            candidates.append(SelectThroughCandidate(id: id, name: L("Face — \(body.name)"),
                                                       target: .face(hit)))
         }
         candidates += HitTester.pickAllBodies(ray: ray, in: scene).compactMap { hit in
@@ -8771,7 +8794,7 @@ final class EditorViewModel {
             let local = plane.toLocal(SIMD3<Double>(ray.point(at: distance)))
             guard !ProfileDetector.profiles(at: local, in: sketch).isEmpty else { continue }
             candidates.append(SelectThroughCandidate(id: "profile-\(sketch.id.raw)",
-                name: "Profile — \(sketch.name)", target: .profile(sketch.id, local)))
+                name: L("Profile — \(sketch.name)"), target: .profile(sketch.id, local)))
         }
         guard !candidates.isEmpty else { return }
         selectThroughCandidates = candidates
@@ -8912,7 +8935,7 @@ final class EditorViewModel {
               case let .boolean(kind, target, _) = node.kind
         else { return false }
         guard session.document.body(with: target.bodyID) != nil else {
-            errorMessage = "The target body of this \(kind.rawValue) is gone — re-pick is not possible."
+            errorMessage = L("The target body of this \(LKey(kind.rawValue)) is gone — re-pick is not possible.")
             return false
         }
         cancelTransientPicks()
@@ -8981,11 +9004,11 @@ final class EditorViewModel {
         guard let node = session.document.features.node(id),
               let face = Self.faceOperand(of: node.kind) else { return false }
         if case .pushPull(_, _, .cylinderRadial) = node.kind {
-            errorMessage = "A radial push/pull follows a cylindrical face — re-pick is planar-only for now."
+            errorMessage = L("A radial push/pull follows a cylindrical face — re-pick is planar-only for now.")
             return false
         }
         guard let source = session.inputBody(for: id, bodyID: face.body.bodyID) else {
-            reportFailure("Couldn't rebuild the shape this \(node.name.lowercased()) started from.")
+            reportFailure(L("Couldn't rebuild the shape this \(Localization.midSentence(node.name)) started from."))
             return false
         }
         cancelTransientPicks()
@@ -9028,7 +9051,7 @@ final class EditorViewModel {
     var featureProfilePickPrompt: String? {
         guard case let .pickingFeatureProfile(id) = mode,
               let node = session.document.features.node(id) else { return nil }
-        return "Tap the profile for \(node.name)"
+        return L("Tap the profile for \(node.name)")
     }
 
     /// The same sketch region: same sketch, same loop entities, same holes —
@@ -9082,7 +9105,7 @@ final class EditorViewModel {
     var featureFacePickPrompt: String? {
         guard case let .pickingFeatureFace(id) = mode,
               let node = session.document.features.node(id) else { return nil }
-        return "Tap the face for \(node.name)"
+        return L("Tap the face for \(node.name)")
     }
 
     /// A planar `FaceRef` on `source` from a seed triangle — the signature
@@ -9123,7 +9146,7 @@ final class EditorViewModel {
         guard let originalHit = HitTester.pickBody(ray: ray, in: originalScene),
               let ref = planarFaceRef(on: source, seedTriangle: originalHit.triangleIndex, bodyRef: current.body)
         else {
-            errorMessage = "Tap a flat face — only planar faces can be re-picked here."
+            errorMessage = L("Tap a flat face — only planar faces can be re-picked here.")
             return
         }
         let after: FeatureKind
@@ -9149,7 +9172,7 @@ final class EditorViewModel {
     var featureBodyPickPrompt: String? {
         guard case let .pickingFeatureBody(id) = mode,
               let node = session.document.features.node(id) else { return nil }
-        return "Tap the body for \(node.name)"
+        return L("Tap the body for \(node.name)")
     }
 
     private func handleFeatureBodyTap(featureID: FeatureID, ray: Ray) {
@@ -9158,13 +9181,13 @@ final class EditorViewModel {
         // Same rules as a boolean's tool: feature-produced, and produced
         // BEFORE this node so the replay can find it.
         guard let owner = featureNode(owning: hit.bodyID) else {
-            errorMessage = "Only a body created by a feature can be re-picked here — this one is an import or copy."
+            errorMessage = L("Only a body created by a feature can be re-picked here — this one is an import or copy.")
             return
         }
         if let ownerIndex = session.document.features.index(of: owner.id),
            let selfIndex = session.document.features.index(of: featureID),
            ownerIndex >= selfIndex {
-            errorMessage = "Pick a body created before this \(node.name.lowercased()) in the history."
+            errorMessage = L("Pick a body created before this \(Localization.midSentence(node.name)) in the history.")
             return
         }
         let ref = BodyRef(producer: owner.id, bodyID: hit.bodyID)
@@ -9200,8 +9223,8 @@ final class EditorViewModel {
         // now, so the "second one" the user taps is the body being edited
         // (bug report a1ee4e4a, 2026-09-05). Say so.
         guard hit.bodyID != targetID else {
-            showNotice("That's the body already selected — tap a different body to \(kind.rawValue). "
-                       + "After a Union the parts are one body; undo the union to \(kind.rawValue) them.")
+            showNotice(L("That's the body already selected — tap a different body to \(LKey(kind.rawValue)). "
+                       + "After a Union the parts are one body; undo the union to \(LKey(kind.rawValue)) them."))
             return
         }
         if let featureID = booleanEditingFeature {
@@ -9212,13 +9235,13 @@ final class EditorViewModel {
                   case let .boolean(nodeKind, target, _) = node.kind
             else { cancelBooleanPicking(); return }
             guard let owner = featureNode(owning: hit.bodyID) else {
-                errorMessage = "Only a body created by a feature can be the tool — this one is an import or copy."
+                errorMessage = L("Only a body created by a feature can be the tool — this one is an import or copy.")
                 return
             }
             if let ownerIndex = session.document.features.index(of: owner.id),
                let selfIndex = session.document.features.index(of: featureID),
                ownerIndex >= selfIndex {
-                errorMessage = "Pick a body created before this \(nodeKind.rawValue) in the history."
+                errorMessage = L("Pick a body created before this \(LKey(nodeKind.rawValue)) in the history.")
                 return
             }
             let tools = [BodyRef(producer: owner.id, bodyID: hit.bodyID)]
@@ -9244,7 +9267,7 @@ final class EditorViewModel {
         // commit would look like nothing happened — say why instead.
         if kind != .union,
            !Self.worldBounds(of: target).intersects(Self.worldBounds(of: tool)) {
-            showNotice("“\(tool.name)” doesn't touch “\(target.name)” — move them so they overlap, then \(kind.rawValue).")
+            showNotice(L("“\(tool.name)” doesn't touch “\(target.name)” — move them so they overlap, then \(LKey(kind.rawValue))."))
             return
         }
 
@@ -9280,13 +9303,13 @@ final class EditorViewModel {
             guard let result, !token.isCancelled else {
                 if !token.isCancelled {
                     self.errorMessage =
-                        "The \(kind.rawValue) operation produced no geometry — the bodies may not overlap."
+                        L("The \(LKey(kind.rawValue)) operation produced no geometry — the bodies may not overlap.")
                 }
                 return
             }
             guard self.session.changeCount == dispatchedChangeCount else {
                 self.showNotice(
-                    "The \(kind.rawValue) was discarded — the model changed while it was computing."
+                    L("The \(LKey(kind.rawValue)) was discarded — the model changed while it was computing.")
                 )
                 return
             }
@@ -9304,7 +9327,7 @@ final class EditorViewModel {
             case let .success(outcome):
                 composed.adoptBRep(outcome.handle)
             case let .failure(error):
-                self.reportFailure("The \(kind.rawValue) failed: \(error.message)")
+                self.reportFailure(L("The \(LKey(kind.rawValue)) failed: \(error.message)"))
                 return
             case nil:
                 // An operand is mesh-only: the mesh result stands, unless it
@@ -9328,7 +9351,7 @@ final class EditorViewModel {
             // (import/copy), skip — the node couldn't be faithfully replayed.
             if let node = self.booleanFeatureNode(kind: kind, target: target, tool: tool) {
                 self.session.perform(CompositeCommand(
-                    title: kind.rawValue.capitalized,
+                    title: LKey(kind.rawValue.capitalized),
                     commands: [boolean, AppendFeatureCommand(node: node)]))
             } else {
                 self.session.perform(boolean)
@@ -9416,7 +9439,63 @@ final class EditorViewModel {
         }
     }
 
-    var toolContext: ToolContext?
+    var toolContext: ToolContext? {
+        didSet {
+            // Kept in step, and written only when it differs: a drag on the
+            // arrow sets `toolContext` on every step and leaves this alone.
+            let outline = toolContext.map(ToolOutline.init)
+            if outline != toolOutline { toolOutline = outline }
+        }
+    }
+
+    /// What is armed and on what, without the numbers a drag changes.
+    ///
+    /// `toolContext` is written on every step of an arrow drag (the distance,
+    /// the preview), and SwiftUI evaluates again every view whose body read
+    /// it: the tool palette and the whole bottom bar were rebuilt sixty times
+    /// a second while the arrow moved (#139). A view that only needs to know
+    /// *that* Extrude is armed, or whether it is symmetric, reads this, which
+    /// changes when one of those facts does and at no other time. The
+    /// numbers themselves (`toolContext.distance`, the angle) belong in the
+    /// small views that show them.
+    struct ToolOutline: Equatable {
+        enum Kind: Equatable { case extrude, revolve, offsetPlane, sweep, loft }
+        var kind: Kind
+        /// The profile came from a sketch (not a face of a body).
+        var hasSketch: Bool
+        /// A face of a body is being pushed or pulled.
+        var hasSourceBody: Bool
+        /// The radius of the cylinder whose side is being pulled, if that is
+        /// what the tool is on.
+        var cylinderRadius: Double?
+        var curvedRegion: Bool
+        var symmetric: Bool
+        var booleanOverride: BooleanOverride
+        var sweepPathCount: Int
+        var loftProfileCount: Int
+
+        init(_ context: ToolContext) {
+            switch context.kind {
+            case .extrude: kind = .extrude
+            case .revolve: kind = .revolve
+            case .offsetPlane: kind = .offsetPlane
+            case .sweep: kind = .sweep
+            case .loft: kind = .loft
+            }
+            hasSketch = context.sketchID != nil
+            hasSourceBody = context.sourceBody != nil
+            cylinderRadius = context.cylinderFace?.radius
+            curvedRegion = context.curvedRegion
+            symmetric = context.symmetric
+            booleanOverride = context.booleanOverride
+            sweepPathCount = context.sweepPathEntityIDs.count
+            loftProfileCount = context.loftProfiles.count
+        }
+    }
+
+    /// `toolContext` in outline; nil when no tool is armed.
+    private(set) var toolOutline: ToolOutline?
+
     /// A 3D-create operation armed from the body-mode "Modify" palette group,
     /// waiting for the user to tap a sketch region to apply it (the reference app: pick
     /// the tool, then the profile). Consumed by the next viewport tap.
@@ -9864,7 +9943,7 @@ final class EditorViewModel {
         guard let mm = ExtrudeEndKit.resolve(end, plane: context.plane, seed: context.profile.centroid,
                                              direction: direction, symmetric: context.symmetric,
                                              bodies: session.document.bodies) else {
-            errorMessage = "\(end.title): nothing ahead of the sketch along the extrude direction."
+            errorMessage = L("\(end.title): nothing ahead of the sketch along the extrude direction.")
             return nil
         }
         // With Symmetric on the field is per side; Through All resolved the
@@ -9999,7 +10078,7 @@ final class EditorViewModel {
             preview: preview,
             mergeTool: overlapExtrudeTool(context, distance: distance),
             sample: sample,
-            title: "Extrude",
+            title: L("Extrude"),
             context: context
         )
     }
@@ -10202,9 +10281,9 @@ final class EditorViewModel {
                 // A push through the whole body is the input's doing; a pull
                 // that yields nothing is the app's.
                 if distance < 0 {
-                    errorMessage = "The push removed the entire body."
+                    errorMessage = L("The push removed the entire body.")
                 } else {
-                    reportFailure("The pull produced no geometry.")
+                    reportFailure(L("The pull produced no geometry."))
                 }
                 cancelTool()
                 return
@@ -10222,7 +10301,7 @@ final class EditorViewModel {
                 revision: 0
             )
         }
-        let replace = ReplaceBodyCommand(title: "Push/Pull", before: source, after: after)
+        let replace = ReplaceBodyCommand(title: L("Push/Pull"), before: source, after: after)
 
         // Phase D (Task C2): record a `.pushPull(.planarAxial)` feature node when
         // this is a PLANAR face op on a feature-produced body. The FaceRef pins
@@ -10233,12 +10312,12 @@ final class EditorViewModel {
            let owner = featureNode(owning: sourceID),
            let faceRef = pushPullFaceRef(context: context, source: source, creator: owner.id) {
             let node = FeatureNode(
-                name: "Push/Pull",
+                name: L("Push/Pull"),
                 kind: .pushPull(
                     face: faceRef, distance: Expr(value: distance), mode: .planarAxial),
                 outputBodyIDs: [sourceID])
             session.perform(CompositeCommand(
-                title: "Push/Pull", commands: [replace, AppendFeatureCommand(node: node)]))
+                title: L("Push/Pull"), commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
@@ -10259,7 +10338,7 @@ final class EditorViewModel {
             preview: preview,
             mergeTool: preview.euclidMesh(),
             sample: nil,
-            title: "Revolve",
+            title: L("Revolve"),
             context: context
         )
     }
@@ -10341,7 +10420,7 @@ final class EditorViewModel {
         case .subtract, .intersect:
             guard !touched.isEmpty else {
                 // Keep the tool active so the user can adjust and retry.
-                errorMessage = "The \(context.booleanOverride.rawValue.lowercased()) result is empty — the tool doesn't touch any body."
+                errorMessage = L("The \(Localization.midSentence(LKey(context.booleanOverride.rawValue))) result is empty — the tool doesn't touch any body.")
                 return
             }
             kind = context.booleanOverride == .subtract ? .subtract : .intersect
@@ -10417,8 +10496,8 @@ final class EditorViewModel {
             }
             guard !merged.polygons.isEmpty else {
                 errorMessage = kind == .intersect
-                    ? "The intersection is empty — the bodies don't overlap."
-                    : "The cut removed the entire body."
+                    ? L("The intersection is empty — the bodies don't overlap.")
+                    : L("The cut removed the entire body.")
                 cancelTool()
                 return
             }
@@ -10692,7 +10771,7 @@ final class EditorViewModel {
         rebuildToolPreview(&candidate)
         guard candidate.preview != nil else {
             // Profile crosses (or collapses onto) the axis — the reference app errors too.
-            errorMessage = "The profile crosses the axis line. Pick a line beside the profile."
+            errorMessage = L("The profile crosses the axis line. Pick a line beside the profile.")
             mode = .extruding
             return
         }
@@ -10802,7 +10881,7 @@ final class EditorViewModel {
         let spine: [SIMD3<Double>]
         if case .sweep(let existing) = context.kind, existing.count >= 2 {
             guard let joined = Self.chainedSpine(existing, adding: segment) else {
-                errorMessage = "That segment doesn't connect to the end of the path."
+                errorMessage = L("That segment doesn't connect to the end of the path.")
                 return
             }
             spine = joined
@@ -10885,7 +10964,7 @@ final class EditorViewModel {
             preview: preview,
             mergeTool: preview.euclidMesh(),
             sample: nil,
-            title: "Sweep",
+            title: L("Sweep"),
             context: context
         )
     }
@@ -10947,11 +11026,11 @@ final class EditorViewModel {
         guard context.loftProfiles.contains(where: {
             !$0.plane.isCoincident(with: firstPlane)
         }) else {
-            errorMessage = "Loft sections must lie on different planes — add a profile on another plane or face."
+            errorMessage = L("Loft sections must lie on different planes — add a profile on another plane or face.")
             return
         }
         guard let preview = context.preview else {
-            reportFailure("The loft produced no geometry.")
+            reportFailure(L("The loft produced no geometry."))
             cancelTool()
             return
         }
@@ -10959,7 +11038,7 @@ final class EditorViewModel {
             preview: preview,
             mergeTool: preview.euclidMesh(),
             sample: nil,
-            title: "Loft",
+            title: L("Loft"),
             context: context
         )
     }
@@ -10972,7 +11051,7 @@ final class EditorViewModel {
     func commitHelixSweep(radius: Double, pitch: Double, turns: Double) {
         guard var context = toolContext, case .extrude = context.kind else { return }
         guard radius > 1e-6, turns > 1e-3, abs(pitch) > 1e-9 else {
-            errorMessage = "Helix needs a positive radius, pitch, and turns."
+            errorMessage = L("Helix needs a positive radius, pitch, and turns.")
             return
         }
         // Center the coil so the spine STARTS at the profile centroid — the
@@ -10983,14 +11062,14 @@ final class EditorViewModel {
             center: center, in: context.plane
         )
         guard spine.count >= 2 else {
-            errorMessage = "The helix parameters produced no path."
+            errorMessage = L("The helix parameters produced no path.")
             return
         }
         context.kind = .sweep(spine: spine)
         context.sweepPathEntityIDs = []
         rebuildToolPreview(&context)
         guard context.preview != nil else {
-            reportFailure("The helix sweep produced no geometry.")
+            reportFailure(L("The helix sweep produced no geometry."))
             return
         }
         toolContext = context
@@ -11097,9 +11176,9 @@ final class EditorViewModel {
 
     var splineInstruction: String {
         switch splinePlacedPoints.count {
-        case 0: return "Tap to place the first point"
-        case 1, 2: return "Tap to add points"
-        default: return "Tap to add points, or the first point to close"
+        case 0: return L("Tap to place the first point")
+        case 1, 2: return L("Tap to add points")
+        default: return L("Tap to add points, or the first point to close")
         }
     }
 
@@ -11198,9 +11277,9 @@ final class EditorViewModel {
     var hasPendingRectangle: Bool { rectangleAnchor != nil || rectangleBaseline != nil }
     var rectangleInstruction: String {
         if rectangleType == .threePoint {
-            return rectangleBaseline == nil ? "Draw the baseline" : "Draw the perpendicular height"
+            return rectangleBaseline == nil ? L("Draw the baseline") : L("Draw the perpendicular height")
         }
-        return rectangleType == .center ? "Draw from center to corner" : "Draw between opposite corners"
+        return rectangleType == .center ? L("Draw from center to corner") : L("Draw between opposite corners")
     }
 
     func setRectangleType(_ type: RectangleType) {
@@ -11310,7 +11389,7 @@ final class EditorViewModel {
         if let dimension = rectangleBaselineDimension {
             after.dimensions.append(dimension)
         }
-        session.perform(ReplaceSketchGeometryCommand(title: "Draw Rectangle", before: before, after: after))
+        session.perform(ReplaceSketchGeometryCommand(title: L("Draw Rectangle"), before: before, after: after))
         clearRectanglePlacement()
         // Keep the whole completed rectangle selected, exposing its two
         // adjacent lengths without automatically opening a keypad.
@@ -11808,7 +11887,7 @@ final class EditorViewModel {
 
     enum SketchTransformControl: String, CaseIterable {
         case x, y, rotation
-        var title: String { self == .rotation ? "Angle" : (self == .x ? "X" : "Y") }
+        var title: String { self == .rotation ? L("Angle") : (self == .x ? "X" : "Y") }
     }
 
     /// The overlay supplies signed plane-axis distance or degrees, independent
@@ -11829,7 +11908,7 @@ final class EditorViewModel {
     func updateSketchTransformControl(_ control: SketchTransformControl, value: Double) {
         guard value.isFinite, sketchTransformActive, let center = sketchSelectionCentroid else { return }
         if control == .rotation, rotationWouldDiscardRectangleReferences {
-            showNotice("Rotation of dimensioned or constrained rectangles isn't supported yet.")
+            showNotice(L("Rotation of dimensioned or constrained rectangles isn't supported yet."))
             return
         }
         if sketchGizmoDrag == nil {
@@ -11884,16 +11963,16 @@ final class EditorViewModel {
     @discardableResult
     func commitSketchTransformControl(_ control: SketchTransformControl, text: String) -> Bool {
         if control == .rotation, rotationWouldDiscardRectangleReferences {
-            showNotice("Rotation of dimensioned or constrained rectangles isn't supported yet.")
+            showNotice(L("Rotation of dimensioned or constrained rectangles isn't supported yet."))
             return false
         }
         guard let parsed = ExpressionEvaluator.evaluate(text, variables: session.variableValues()), parsed.isFinite else {
-            showNotice("Enter a valid distance or angle.")
+            showNotice(L("Enter a valid distance or angle."))
             return false
         }
         let suffix = NumericKeypad.trailingUnit(in: text)
         guard control == .rotation ? (suffix == nil || suffix == "deg") : suffix != "deg" else {
-            showNotice("Use an angle for rotation or a length for movement.")
+            showNotice(L("Use an angle for rotation or a length for movement."))
             return false
         }
         let value = control == .rotation ? parsed :
@@ -11999,13 +12078,13 @@ final class EditorViewModel {
         }
         guard let solved = outcome else {
             if !drag.showedBlockedNotice {
-                showNotice("Locked or constrained sketch parts can't be moved.")
+                showNotice(L("Locked or constrained sketch parts can't be moved."))
                 drag.showedBlockedNotice = true; rectangleEdgeDrag = drag
             }
             return
         }
         if solved == drag.sketch.entities, abs(delta) > 1e-6, !drag.showedBlockedNotice {
-            showNotice("Locked or constrained sketch parts can't be moved.")
+            showNotice(L("Locked or constrained sketch parts can't be moved."))
             drag.showedBlockedNotice = true
         }
         if solved != drag.sketch.entities || drag.pushed {
@@ -12054,7 +12133,7 @@ final class EditorViewModel {
         guard let entities = SketchRadialDrag.solve(drag.sketch, entityID: drag.entityID,
                   radius: max(1e-3 + 1e-8, drag.radius + delta)) else {
             if !drag.showedBlockedNotice, abs(delta) > 1e-6 {
-                showNotice("Locked or constrained sketch parts can't be moved.")
+                showNotice(L("Locked or constrained sketch parts can't be moved."))
                 drag.showedBlockedNotice = true
                 sketchRadialDrag = drag
             }
@@ -12229,7 +12308,7 @@ final class EditorViewModel {
         // Consume the gesture without changing history until rotation can
         // migrate those references, rather than silently losing saved intent.
         if kind == .rotate, rotationWouldDiscardRectangleReferences {
-            showNotice("Rotation of dimensioned or constrained rectangles isn't supported yet.")
+            showNotice(L("Rotation of dimensioned or constrained rectangles isn't supported yet."))
             return true
         }
 
@@ -12321,7 +12400,7 @@ final class EditorViewModel {
         }
         session.perform(commands.count == 1
             ? commands[0]
-            : CompositeCommand(title: "Copy", commands: commands))
+            : CompositeCommand(title: L("Copy"), commands: commands))
         selectedSketchEntityIDs = Set(copies.map(\.id))
         return copies
     }
@@ -12354,7 +12433,7 @@ final class EditorViewModel {
             result.append(contentsOf: lines)
         }
         guard !commands.isEmpty else { return entities }
-        session.perform(CompositeCommand(title: "Rotate", commands: commands))
+        session.perform(CompositeCommand(title: L("Rotate"), commands: commands))
         selectedSketchEntityIDs = Set(result.map(\.id))
         return result
     }
@@ -12392,12 +12471,12 @@ final class EditorViewModel {
         }) {
             guard let solved = SketchSolverBridge.solvePointTransform(drag.baselineSketch, targets: after)
             else {
-                showNotice("Locked or constrained sketch parts can't be moved.")
+                showNotice(L("Locked or constrained sketch parts can't be moved."))
                 return
             }
             if solved == drag.baselineSketch.entities, after != drag.originals,
                !drag.showedBlockedNotice {
-                showNotice("Locked or constrained sketch parts can't be moved.")
+                showNotice(L("Locked or constrained sketch parts can't be moved."))
                 drag.showedBlockedNotice = true
                 sketchGizmoDrag = drag
             }
@@ -12415,7 +12494,7 @@ final class EditorViewModel {
             if let before = drag.replacementBefore {
                 var migrated = drag.baselineSketch
                 migrated.entities = solved
-                command = ReplaceSketchGeometryCommand(title: "Rotate", before: before, after: migrated)
+                command = ReplaceSketchGeometryCommand(title: L("Rotate"), before: before, after: migrated)
             } else {
                 command = UpdateSketchEntitiesCommand(sketchID: drag.sketchID,
                     before: drag.undoEntities ?? drag.baselineSketch.entities, after: solved)
@@ -12436,7 +12515,7 @@ final class EditorViewModel {
         let command: DocumentCommand = updates.count == 1
             ? updates[0]
             : CompositeCommand(
-                title: drag.kind == .move ? "Move" : "Rotate", commands: updates
+                title: drag.kind == .move ? L("Move") : L("Rotate"), commands: updates
             )
         if drag.pushed {
             session.amend(command)
@@ -12657,8 +12736,8 @@ final class EditorViewModel {
         let droppedCount = command.droppedConstraints.count + command.droppedDimensions.count
         if droppedCount > 0 {
             showNotice(droppedCount == 1
-                ? "1 constraint on the trimmed span was removed"
-                : "\(droppedCount) constraints on the trimmed span were removed")
+                ? L("1 constraint on the trimmed span was removed")
+                : L("\(droppedCount) constraints on the trimmed span were removed"))
         }
     }
 
@@ -12707,29 +12786,29 @@ final class EditorViewModel {
             if axisPicks.count >= needed { return axisConstruction.title }
             let what: String
             switch axisConstruction {
-            case .twoPoints: what = "Tap a point"
-            case .twoPlanes: what = "Tap a flat face or plane"
-            case .cylinder: what = "Tap a round face"
-            case .alongEdge: what = "Tap a straight edge"
-            case .perpendicularToFaceAtPoint: what = "Tap a flat face where the axis goes"
+            case .twoPoints: what = L("Tap a point")
+            case .twoPlanes: what = L("Tap a flat face or plane")
+            case .cylinder: what = L("Tap a round face")
+            case .alongEdge: what = L("Tap a straight edge")
+            case .perpendicularToFaceAtPoint: what = L("Tap a flat face where the axis goes")
             case .automatic: what = ""
             }
-            return needed > 1 ? "\(what) (\(axisPicks.count + 1) of \(needed))" : what
+            return needed > 1 ? L("\(what) (\(axisPicks.count + 1) of \(needed))") : what
         }
         switch axisPicks.count {
-        case 0: return "Tap an edge or face"
+        case 0: return L("Tap an edge or face")
         case 1:
             switch axisPicks[0] {
-            case .edge: return "Along Edge"
-            case .cylindrical: return "Axis of Cylinder/Cone"
-            case .planarFace: return "Perpendicular to Face"
-            case .point: return "Tap a second point"
+            case .edge: return L("Along Edge")
+            case .cylindrical: return L("Axis of Cylinder/Cone")
+            case .planarFace: return L("Perpendicular to Face")
+            case .point: return L("Tap a second point")
             }
         default:
             if case .planarFace = axisPicks[0], case .planarFace = axisPicks[1] {
-                return "Through 2 Planes"
+                return L("Through 2 Planes")
             }
-            return "Tap an edge or face"
+            return L("Tap an edge or face")
         }
     }
 
@@ -12815,7 +12894,7 @@ final class EditorViewModel {
             ))
             return
         }
-        errorMessage = "Tap a flat face, a round face, or an edge to define an axis."
+        errorMessage = L("Tap a flat face, a round face, or an edge to define an axis.")
     }
 
     /// A tap under an explicit Construct ▸ Axis entry: read the tap as the one
@@ -12829,19 +12908,19 @@ final class EditorViewModel {
             appendAxisPick(.point(p))
         case .twoPlanes:
             guard case let .face(origin, normal)? = constructionPick(.face, ray: ray) else {
-                showNotice("Tap a flat face or a construction plane")
+                showNotice(L("Tap a flat face or a construction plane"))
                 return
             }
             appendAxisPick(.planarFace(origin: origin, normal: normal))
         case .alongEdge:
             guard case let .edge(start, end, _)? = constructionPick(.edge, ray: ray) else {
-                showNotice("Tap a straight edge")
+                showNotice(L("Tap a straight edge"))
                 return
             }
             appendAxisPick(.edge(start: start, end: end))
         case .perpendicularToFaceAtPoint:
             guard case let .face(origin, normal)? = constructionPick(.face, ray: ray) else {
-                showNotice("Tap a flat face or a construction plane")
+                showNotice(L("Tap a flat face or a construction plane"))
                 return
             }
             // A notable point under the finger (a corner, a sketch point)
@@ -12858,7 +12937,7 @@ final class EditorViewModel {
                   let cylinder = FaceTopology.cylindricalFace(
                       in: body.render, seedTriangle: hit.triangleIndex)
             else {
-                showNotice("Tap a round face — a cylinder or cone")
+                showNotice(L("Tap a round face — a cylinder or cone"))
                 return
             }
             let matrix = body.transform.matrixFloat
@@ -12976,10 +13055,10 @@ final class EditorViewModel {
 
     func commitAxis() {
         guard case .pickingAxisReferences = mode, var axis = pendingAxisPreview else { return }
-        axis.name = "Axis \(session.document.axes.count + 1)"
+        axis.name = L("Axis \(session.document.axes.count + 1)")
         session.perform(AddConstructionAxisCommand(
             axis: axis,
-            title: axisConstruction == .automatic ? "Add Axis" : axisConstruction.title))
+            title: axisConstruction == .automatic ? L("Add Axis") : axisConstruction.title))
         resetAxisState()
         mode = .idle
     }
@@ -13046,11 +13125,11 @@ final class EditorViewModel {
         let slots = planeConstruction.slots
         if let next = planeNextSlot {
             return slots.count > 1
-                ? "\(next.prompt) (\(planePicks.count + 1) of \(slots.count))"
+                ? L("\(next.prompt) (\(planePicks.count + 1) of \(slots.count))")
                 : next.prompt
         }
         return pendingPlanePreview == nil
-            ? "These references don't define a plane"
+            ? L("These references don't define a plane")
             : planeConstruction.title
     }
 
@@ -13101,10 +13180,10 @@ final class EditorViewModel {
         guard let pick = constructionPick(kind, ray: ray) else {
             switch kind {
             // A hint, not an alert: a near miss is part of picking.
-            case .point: showNotice("Tap a corner, a sketch point, or a surface")
-            case .face: showNotice("Tap a flat face or a construction plane")
-            case .edge: showNotice("Tap a straight edge")
-            case .curve: showNotice("Tap an edge or a curve on a body")
+            case .point: showNotice(L("Tap a corner, a sketch point, or a surface"))
+            case .face: showNotice(L("Tap a flat face or a construction plane"))
+            case .edge: showNotice(L("Tap a straight edge"))
+            case .curve: showNotice(L("Tap an edge or a curve on a body"))
             }
             return
         }
@@ -13310,7 +13389,7 @@ final class EditorViewModel {
         session.performWithSketchRebuild(AddSketchEntitiesCommand(
             sketchID: sketchID,
             entities: sketchOffsetPreview,
-            title: "Offset Edge"
+            title: L("Offset Edge")
         ), sketchID: sketchID)
         resetSketchOffsetState()
     }
@@ -13433,7 +13512,7 @@ final class EditorViewModel {
                 baseline, id: id, delta: target - center)
             if (solved == nil || solved == drag.baseline),
                simd_distance(target, center) > 2 * worldPerPoint, !drag.showedBlockedNotice {
-                showNotice("Locked or constrained sketch parts can't be moved.")
+                showNotice(L("Locked or constrained sketch parts can't be moved."))
                 drag.showedBlockedNotice = true
                 sketchEntityDrag = drag
             }
@@ -14714,7 +14793,7 @@ final class EditorViewModel {
             session.perform(addEntity)
         } else {
             session.perform(CompositeCommand(
-                title: "Draw", commands: [addEntity] + constraintCommands
+                title: L("Draw"), commands: [addEntity] + constraintCommands
             ))
         }
         // Keep the completed segment's measured length visible without
@@ -15125,13 +15204,13 @@ final class EditorViewModel {
             text: content, fontName: fontName, height: height, at: origin
         )
         guard !entities.isEmpty else {
-            errorMessage = "No outlines for that text — try different content or a larger height."
+            errorMessage = L("No outlines for that text — try different content or a larger height.")
             return
         }
         session.perform(CompositeCommand(
-            title: "Text",
+            title: L("Text"),
             commands: [AddSketchEntitiesCommand(
-                sketchID: sketchID, entities: entities, title: "Text"
+                sketchID: sketchID, entities: entities, title: L("Text")
             )]
         ))
     }
@@ -15149,13 +15228,13 @@ final class EditorViewModel {
         else { return }
         let entities = ProjectionKit.project(body: body, onto: sketch.plane)
         guard !entities.isEmpty else {
-            errorMessage = "Nothing to project — the body has no edges to flatten onto this plane."
+            errorMessage = L("Nothing to project — the body has no edges to flatten onto this plane.")
             return
         }
         session.perform(CompositeCommand(
-            title: "Project",
+            title: L("Project"),
             commands: [AddSketchEntitiesCommand(
-                sketchID: sketchID, entities: entities, title: "Project"
+                sketchID: sketchID, entities: entities, title: L("Project")
             )]
         ))
     }
@@ -15216,7 +15295,7 @@ final class EditorViewModel {
         session.perform(AddSketchEntitiesCommand(
             sketchID: sketchID,
             entities: SymbolKit.instantiate(symbol, at: point),
-            title: "Insert Symbol"
+            title: L("Insert Symbol")
         ))
     }
 
@@ -15547,7 +15626,7 @@ final class EditorViewModel {
             }
         }
         guard !commands.isEmpty else { return }
-        session.perform(CompositeCommand(title: "Unlock", commands: commands))
+        session.perform(CompositeCommand(title: L("Unlock"), commands: commands))
         session.save()
     }
 
@@ -15917,12 +15996,12 @@ final class EditorViewModel {
     /// the items panel row and the stage-3 refusal message share it.
     nonisolated static func dimensionTitle(_ d: SketchDimension) -> String {
         switch d.kind {
-        case .distance: "Distance " + String(format: "%.2f mm", d.value)
-        case .radius: "Radius " + String(format: "%.2f mm", d.value)
-        case .diameter: "Diameter " + String(format: "%.2f mm", d.value)
-        case .angle: "Angle " + String(format: "%.1f°", d.value * 180 / .pi)
-        case .horizontal: "Width " + String(format: "%.2f mm", d.value)
-        case .vertical: "Height " + String(format: "%.2f mm", d.value)
+        case .distance: L("Distance ") + String(format: "%.2f mm", d.value)
+        case .radius: L("Radius ") + String(format: "%.2f mm", d.value)
+        case .diameter: L("Diameter ") + String(format: "%.2f mm", d.value)
+        case .angle: L("Angle ") + String(format: "%.1f°", d.value * 180 / .pi)
+        case .horizontal: L("Width ") + String(format: "%.2f mm", d.value)
+        case .vertical: L("Height ") + String(format: "%.2f mm", d.value)
         }
     }
 
@@ -15943,26 +16022,26 @@ final class EditorViewModel {
             names.append(dimensionTitle(d))
         }
         guard !names.isEmpty else {
-            return "\(title) conflicts with the existing constraints — not added."
+            return L("\(title) conflicts with the existing constraints — not added.")
         }
-        return "\(title) conflicts with \(names.joined(separator: ", ")) — not added."
+        return L("\(title) conflicts with \(names.joined(separator: ", ")) — not added.")
     }
 
     nonisolated static func constraintTitle(_ kind: SketchConstraintKind) -> String {
         switch kind {
-        case .coincident: "Coincident"
-        case .horizontal: "Horizontal"
-        case .vertical: "Vertical"
-        case .parallel: "Parallel"
-        case .perpendicular: "Perpendicular"
-        case .equalLength: "Equal Length"
-        case .equalRadius: "Equal Radius"
-        case .concentric: "Concentric"
-        case .midpoint: "Midpoint"
-        case .symmetric: "Symmetric"
-        case .tangent: "Tangent"
-        case .colinear: "Colinear"
-        case .fixed: "Lock"
+        case .coincident: L("Coincident")
+        case .horizontal: L("Horizontal")
+        case .vertical: L("Vertical")
+        case .parallel: L("Parallel")
+        case .perpendicular: L("Perpendicular")
+        case .equalLength: L("Equal Length")
+        case .equalRadius: L("Equal Radius")
+        case .concentric: L("Concentric")
+        case .midpoint: L("Midpoint")
+        case .symmetric: L("Symmetric")
+        case .tangent: L("Tangent")
+        case .colinear: L("Colinear")
+        case .fixed: L("Lock")
         }
     }
 
@@ -16568,7 +16647,7 @@ final class EditorViewModel {
         commitDimensionEdit(text)
         if editingDimension?.validationMessage != nil {
             cancelDimensionEdit()
-            showNotice("Invalid expression.")
+            showNotice(L("Invalid expression."))
         }
     }
 
@@ -17351,7 +17430,7 @@ final class EditorViewModel {
             var count = SketchDimensionLabel(
                 id: "polygon-count-\(id)", sketchID: sketch.id, dimensionID: nil,
                 kind: .radius, refs: [ConstraintRef(entityID: id, role: .whole)],
-                displayValue: Double(sides), text: "\(sides) sides",
+                displayValue: Double(sides), text: L("\(sides) sides"),
                 worldAnchor: sketch.plane.toWorld(opposite),
                 worldStart: sketch.plane.toWorld(center), worldEnd: sketch.plane.toWorld(opposite))
             count.isPolygonSideCount = true
@@ -17539,12 +17618,12 @@ final class EditorViewModel {
         // suffixes, so reject this before dismissal or any geometry/history edit.
         if !edit.isPolygonSideCount, edit.kind != .angle,
            NumericKeypad.trailingUnit(in: rawText) == "deg" {
-            editingDimension?.validationMessage = "Cannot use angle in a length type parameter."
+            editingDimension?.validationMessage = L("Cannot use angle in a length type parameter.")
             return
         }
         if edit.kind == .angle,
            Self.lengthUnit(forSuffix: NumericKeypad.trailingUnit(in: rawText)) != nil {
-            editingDimension?.validationMessage = "Cannot use length in an angle type parameter."
+            editingDimension?.validationMessage = L("Cannot use length in an angle type parameter.")
             return
         }
         // Keep malformed expressions editable; valid out-of-range values dismiss.
@@ -17554,7 +17633,7 @@ final class EditorViewModel {
             // Truncate positive fractional counts, matching the sampled native
             // 3.5 -> 3 edit. Bound before Int conversion/allocation.
             guard parsed.isFinite, parsed >= 3, parsed < 10_001 else {
-                showNotice("Polygon side count must be between 3 and 10000.")
+                showNotice(L("Polygon side count must be between 3 and 10000."))
                 return
             }
             guard let id = edit.refs.first?.entityID,
@@ -17566,7 +17645,7 @@ final class EditorViewModel {
                                             sides: count, rotation: rotation)
             // Existing solver references address the center/radius, neither of
             // which changes. Keep dependent profile rebuild in the same undo.
-            session.performWithSketchRebuild(CompositeCommand(title: "Polygon Sides", commands: [
+            session.performWithSketchRebuild(CompositeCommand(title: L("Polygon Sides"), commands: [
                 UpdateSketchEntityCommand(sketchID: sketchID, before: before, after: after)
             ]), sketchID: sketchID)
             session.save()
@@ -17591,12 +17670,12 @@ final class EditorViewModel {
         case .angle:
             let upperBound = isArcSweep ? 360.0 : 180.0
             guard parsed > 0, parsed < upperBound || completesCircle else {
-                showNotice("Angle must be between 0° and \(Int(upperBound))°.")
+                showNotice(L("Angle must be between 0° and \(Int(upperBound))°."))
                 return
             }
         default:
             guard parsed > 0 else {
-                showNotice("Dimension must be greater than zero.")
+                showNotice(L("Dimension must be greater than zero."))
                 return
             }
         }
@@ -17698,7 +17777,7 @@ final class EditorViewModel {
         if SketchSolverBridge.residualNorm(proposed) > Self.overConstraintTolerance {
             // A rejected size is an expected sketch interaction, not a modal
             // application error. Native dismisses the editor and shows a notice.
-            showNotice("This constraint would conflict with existing ones.")
+            showNotice(L("This constraint would conflict with existing ones."))
             return
         }
 
@@ -17782,7 +17861,7 @@ final class EditorViewModel {
         // feature rebuild lands in the SAME undo step (S6).
         session.performWithSketchRebuild(commands.count == 1
             ? commands[0]
-            : CompositeCommand(title: "Dimension", commands: commands), sketchID: sketchID)
+            : CompositeCommand(title: L("Dimension"), commands: commands), sketchID: sketchID)
         if let id = freshLinePoint?.entityID { refreshChainAnchors(lastEntityID: id) }
         if mode.sketchTool == .circle, edit.kind == .radius,
            edit.refs.count == 1, let id = edit.refs.first?.entityID,
@@ -17843,9 +17922,9 @@ final class EditorViewModel {
         case object, pointToPoint, threePointAngle
         var title: String {
             switch self {
-            case .object: return "Object Measurements"
-            case .pointToPoint: return "Point-to-Point"
-            case .threePointAngle: return "3-Point Angle"
+            case .object: return L("Object Measurements")
+            case .pointToPoint: return L("Point-to-Point")
+            case .threePointAngle: return L("3-Point Angle")
             }
         }
         var icon: String {
@@ -18595,7 +18674,7 @@ final class EditorViewModel {
         _ = session.changeCount
         // An Items-selected construction plane reads "1 plane" (the reference app).
         if selectedPlane != nil {
-            return [MeasurementRow(label: "Selected", value: "1 plane")]
+            return [MeasurementRow(label: L("Selected"), value: L("1 plane"))]
         }
         switch mode {
         case .idle where selection.isEmpty && selectedImage == nil:
@@ -18613,8 +18692,8 @@ final class EditorViewModel {
                 }
             }
             return [
-                MeasurementRow(label: "Edges", value: "\(edges)"),
-                MeasurementRow(label: entities.count == 1 ? "Length" : "Total Length",
+                MeasurementRow(label: L("Edges"), value: "\(edges)"),
+                MeasurementRow(label: entities.count == 1 ? L("Length") : L("Total Length"),
                     value: Self.formattedLength(entities.reduce(0.0) { $0 + MeasureKit.length(of: $1) })),
             ]
         case .faceSelected(let id):
@@ -18631,8 +18710,8 @@ final class EditorViewModel {
                 [self.selectedFaceMeasureItem(body: body, triangles: context.faceTriangles)]
             }
             return [
-                MeasurementRow(label: "Area", value: Self.formattedArea(area)),
-                MeasurementRow(label: "Perimeter", value: Self.formattedLength(perimeter)),
+                MeasurementRow(label: L("Area"), value: Self.formattedArea(area)),
+                MeasurementRow(label: L("Perimeter"), value: Self.formattedLength(perimeter)),
             ] + round + quickFaceRows
         case .selected(let id), .editingPrimitive(let id):
             if selection.count > 1 {
@@ -18647,9 +18726,9 @@ final class EditorViewModel {
                                only: [.minDistance, .centralDistance]) { bodies.map { MeasureItem.body($0) } }
                     : []
                 return [
-                    MeasurementRow(label: "Selected", value: "\(bodies.count) bodies"),
+                    MeasurementRow(label: L("Selected"), value: L("\(bodies.count) bodies")),
                     MeasurementRow(
-                        label: "Bounds",
+                        label: L("Bounds"),
                         value: {
                             let u = AppSettings.shared.unit
                             return String(
@@ -18667,9 +18746,9 @@ final class EditorViewModel {
             let volume = MeasureKit.volume(of: body)   // B-rep-exact when analytic
             let size = box.max - box.min
             return [
-                MeasurementRow(label: "Volume", value: Self.formattedVolume(volume)),
+                MeasurementRow(label: L("Volume"), value: Self.formattedVolume(volume)),
                 MeasurementRow(
-                    label: "Bounds",
+                    label: L("Bounds"),
                     value: {
                             let u = AppSettings.shared.unit
                             return String(
@@ -18687,7 +18766,7 @@ final class EditorViewModel {
             guard !entities.isEmpty else { return [] }
             let total = entities.reduce(0.0) { $0 + MeasureKit.length(of: $1) }
             var rows = [MeasurementRow(
-                label: entities.count == 1 ? "Length" : "Total Length",
+                label: entities.count == 1 ? L("Length") : L("Total Length"),
                 value: Self.formattedLength(total)
             )]
             if let sketch = activeSketch {
@@ -18703,7 +18782,7 @@ final class EditorViewModel {
             // Two parallel lines: the reference app adds the distance between them
             // (observed 2026-09-13: "2 edges  279,925.293 mm  22,558.0444 mm").
             if let distance = Self.parallelLineDistance(entities) {
-                rows.append(MeasurementRow(label: "Distance", value: Self.formattedLength(distance)))
+                rows.append(MeasurementRow(label: L("Distance"), value: Self.formattedLength(distance)))
             }
             return rows
         case .pickingBlendEdges:
@@ -18713,9 +18792,9 @@ final class EditorViewModel {
                 .flatMap { session.document.body(with: $0)?.transform.scale } ?? 1
             let total = blendSelectedEdges.reduce(0.0) { $0 + Double($1.length) } * scale
             return [
-                MeasurementRow(label: "Edges", value: "\(blendSelectedEdges.count)"),
+                MeasurementRow(label: L("Edges"), value: "\(blendSelectedEdges.count)"),
                 MeasurementRow(
-                    label: blendSelectedEdges.count == 1 ? "Length" : "Total Length",
+                    label: blendSelectedEdges.count == 1 ? L("Length") : L("Total Length"),
                     value: Self.formattedLength(total)
                 ),
             ]
@@ -18723,19 +18802,19 @@ final class EditorViewModel {
             // Shell pick (Phase E): open-face count while faces are toggled.
             guard !shellSelectedFaces.isEmpty else { return [] }
             return [
-                MeasurementRow(label: "Open Faces", value: "\(shellSelectedFaces.count)"),
+                MeasurementRow(label: L("Open Faces"), value: "\(shellSelectedFaces.count)"),
             ]
         case .pickingDeleteFaces:
             guard !deleteFaceTargets.isEmpty else { return [] }
             return [
-                MeasurementRow(label: "Faces", value: "\(deleteFaceTargets.count)"),
+                MeasurementRow(label: L("Faces"), value: "\(deleteFaceTargets.count)"),
             ]
         case .pickingReplaceFace:
             guard let face = replaceSourceFace else { return [] }
             var area = abs(Profile.signedArea(face.outline))
             for hole in face.holes { area -= abs(Profile.signedArea(hole)) }
             return [
-                MeasurementRow(label: "Face Area",
+                MeasurementRow(label: L("Face Area"),
                                value: Self.formatted(max(area, 0), unit: "mm²")),
             ]
         default:
@@ -18902,7 +18981,7 @@ final class EditorViewModel {
     func insertImage(data: Data, on plane: SketchPlane) {
         guard let pixels = Self.imagePixelSize(of: data) else {
             mode = .idle
-            errorMessage = "Couldn't read the selected image."
+            errorMessage = L("Couldn't read the selected image.")
             return
         }
         let size = Self.insertedImageSize(pixelWidth: pixels.width, pixelHeight: pixels.height)
@@ -19012,7 +19091,7 @@ final class EditorViewModel {
         let dv = simd_dot(worldDelta, plane.yAxis)
         var after = baseline
         after.plane.origin = plane.origin + plane.xAxis * du + plane.yAxis * dv
-        commitImageEdit(after, title: "Move Image")
+        commitImageEdit(after, title: L("Move Image"))
     }
 
     /// Copy badge on an image (spec §5.1 convention): the drag moves a clone.
@@ -19034,7 +19113,7 @@ final class EditorViewModel {
     func setImageOpacity(_ value: Double) {
         guard var after = imageInteractionBaseline ?? selectedImage else { return }
         after.opacity = min(max(value, 0), 1)
-        commitImageEdit(after, title: "Image Opacity")
+        commitImageEdit(after, title: L("Image Opacity"))
     }
 
     /// Size field: rescale so the larger side is `value` mm, keeping aspect.
@@ -19046,7 +19125,7 @@ final class EditorViewModel {
         var after = current
         after.width = size.width
         after.height = size.height
-        commitImageEdit(after, title: "Resize Image")
+        commitImageEdit(after, title: L("Resize Image"))
     }
 
     /// Row tap in the Items panel: select the image (idle-mode gizmo + bar).
@@ -19103,7 +19182,7 @@ final class EditorViewModel {
             .map { DocumentItemKey.body($0.id) }
         let folder = ItemFolder(name: name ?? tree.uniqueName(), parentID: parent, members: members)
         session.perform(SetItemFoldersCommand(
-            title: "New Folder", before: tree.folders, after: tree.adding(folder)))
+            title: L("New Folder"), before: tree.folders, after: tree.adding(folder)))
         return folder.id
     }
 
@@ -19112,7 +19191,7 @@ final class EditorViewModel {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let current = tree.folder(id)?.name, !trimmed.isEmpty, trimmed != current else { return }
         session.perform(SetItemFoldersCommand(
-            title: "Rename Folder", before: tree.folders, after: tree.renaming(id, to: trimmed)))
+            title: L("Rename Folder"), before: tree.folders, after: tree.renaming(id, to: trimmed)))
     }
 
     /// Move items into a folder (`nil` = out of every folder).
@@ -19121,7 +19200,7 @@ final class EditorViewModel {
         let after = tree.moving(keys, to: destination)
         guard after != tree.folders else { return }
         let title = destination.flatMap { tree.folder($0)?.name }
-            .map { "Move to \($0)" } ?? "Move out of Folder"
+            .map { L("Move to \($0)") } ?? L("Move out of Folder")
         session.perform(SetItemFoldersCommand(title: title, before: tree.folders, after: after))
     }
 
@@ -19129,7 +19208,7 @@ final class EditorViewModel {
         let tree = itemFolderTree
         guard tree.canMove(folder: id, into: parent), tree.parent(of: id) != parent else { return }
         session.perform(SetItemFoldersCommand(
-            title: "Move Folder", before: tree.folders, after: tree.reparenting(id, to: parent)))
+            title: L("Move Folder"), before: tree.folders, after: tree.reparenting(id, to: parent)))
     }
 
     /// Remove the folder only; what it held moves up a level.
@@ -19137,7 +19216,7 @@ final class EditorViewModel {
         let tree = itemFolderTree
         guard tree.folder(id) != nil else { return }
         session.perform(SetItemFoldersCommand(
-            title: "Remove Folder", before: tree.folders, after: tree.removingKeepingContents(id)))
+            title: L("Remove Folder"), before: tree.folders, after: tree.removingKeepingContents(id)))
     }
 
     /// Delete the folder, its subfolders and every item inside — one undo
@@ -19183,7 +19262,7 @@ final class EditorViewModel {
         }
         let document = session.document
         var commands: [DocumentCommand] = [SetItemFoldersCommand(
-            title: "Delete Folder", before: tree.folders, after: tree.removingSubtree(id))]
+            title: L("Delete Folder"), before: tree.folders, after: tree.removingSubtree(id))]
         for key in keys {
             switch key {
             case .body:
@@ -19210,7 +19289,7 @@ final class EditorViewModel {
         if !liveBodies.isEmpty {
             commands.append(DeleteBodiesCommand(ids: liveBodies, document: document))
         }
-        session.perform(CompositeCommand(title: "Delete Folder", commands: commands))
+        session.perform(CompositeCommand(title: L("Delete Folder"), commands: commands))
         session.save()
     }
 
@@ -19253,7 +19332,7 @@ final class EditorViewModel {
         }
         guard !commands.isEmpty else { return }
         session.perform(CompositeCommand(
-            title: hidden ? "Hide Folder" : "Show Folder", commands: commands))
+            title: hidden ? L("Hide Folder") : L("Show Folder"), commands: commands))
     }
 
     // MARK: - Items Manager (spec §11)
@@ -19723,7 +19802,7 @@ final class EditorViewModel {
             profileRef(profile: $0.profile, holes: $0.holes, sketchID: sketchID)
         }
         return FeatureNode(
-            name: "Extrude",
+            name: L("Extrude"),
             kind: .extrude(
                 profile: outer,
                 plane: PlaneRef(source: .sketch(sketchID)),
@@ -19774,7 +19853,7 @@ final class EditorViewModel {
         else { return nil }
         let outer = profileRef(profile: context.profile, holes: context.holes, sketchID: sketchID)
         return FeatureNode(
-            name: "Revolve",
+            name: L("Revolve"),
             kind: .revolve(
                 profile: outer,
                 plane: PlaneRef(source: .sketch(sketchID)),
@@ -19797,7 +19876,7 @@ final class EditorViewModel {
         else { return nil }
         let outer = profileRef(profile: context.profile, holes: context.holes, sketchID: sketchID)
         return FeatureNode(
-            name: "Sweep",
+            name: L("Sweep"),
             kind: .sweep(
                 profile: outer,
                 plane: PlaneRef(source: .sketch(sketchID)),
@@ -19820,7 +19899,7 @@ final class EditorViewModel {
             profileRef(profile: $0.profile, holes: $0.holes, sketchID: $0.sketchID)
         }
         return FeatureNode(
-            name: "Loft",
+            name: L("Loft"),
             kind: .loft(sections: sections, boolean: boolean),
             outputBodyIDs: outputBodyIDs
         )
@@ -20026,19 +20105,19 @@ final class EditorViewModel {
     }
 
     private static let booleanKindChoices: [(kind: BooleanKind, label: String)] = [
-        (.union, "Union"), (.subtract, "Subtract"), (.intersect, "Intersect"),
+        (.union, L("Union")), (.subtract, L("Subtract")), (.intersect, L("Intersect")),
     ]
 
     /// The editable options of a feature kind, in display order.
     static func options(of kind: FeatureKind) -> [FeatureOption] {
         switch kind {
         case let .extrude(_, _, _, symmetric, _, _), let .draftExtrude(_, _, _, _, symmetric, _):
-            return [FeatureOption(key: .symmetric, label: "Symmetric", value: .toggle(symmetric))]
+            return [FeatureOption(key: .symmetric, label: L("Symmetric"), value: .toggle(symmetric))]
         case let .mirror(_, _, keepOriginal):
-            return [FeatureOption(key: .keepOriginal, label: "Keep original", value: .toggle(keepOriginal))]
+            return [FeatureOption(key: .keepOriginal, label: L("Keep original"), value: .toggle(keepOriginal))]
         case let .boolean(booleanKind, _, _):
-            let selected = booleanKindChoices.first { $0.kind == booleanKind }?.label ?? "Union"
-            return [FeatureOption(key: .booleanKind, label: "Type",
+            let selected = booleanKindChoices.first { $0.kind == booleanKind }?.label ?? L("Union")
+            return [FeatureOption(key: .booleanKind, label: L("Type"),
                                   value: .choice(selected: selected, choices: booleanKindChoices.map(\.label)))]
         default:
             return []
@@ -20049,26 +20128,26 @@ final class EditorViewModel {
     static func scalars(of kind: FeatureKind) -> [FeatureScalar] {
         switch kind {
         case let .extrude(_, _, distance, _, _, _):
-            return [FeatureScalar(key: .primary, label: "Distance", unit: "mm", value: distance.value)]
+            return [FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value)]
         case let .pushPull(_, distance, _):
-            return [FeatureScalar(key: .primary, label: "Distance", unit: "mm", value: distance.value)]
+            return [FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value)]
         case let .draftExtrude(_, _, distance, taperAngle, _, _):
             return [
-                FeatureScalar(key: .primary, label: "Distance", unit: "mm", value: distance.value),
-                FeatureScalar(key: .taperAngle, label: "Draft", unit: "°", value: taperAngle.value),
+                FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value),
+                FeatureScalar(key: .taperAngle, label: L("Draft"), unit: "°", value: taperAngle.value),
             ]
         case let .revolve(_, _, _, angle, _):
-            return [FeatureScalar(key: .primary, label: "Angle", unit: "°", value: angle.value)]
+            return [FeatureScalar(key: .primary, label: L("Angle"), unit: "°", value: angle.value)]
         case let .chamfer(_, _, setback):
-            return [FeatureScalar(key: .primary, label: "Setback", unit: "mm", value: setback.value)]
+            return [FeatureScalar(key: .primary, label: L("Setback"), unit: "mm", value: setback.value)]
         case let .fillet(_, _, radius):
-            return [FeatureScalar(key: .primary, label: "Radius", unit: "mm", value: radius.value)]
+            return [FeatureScalar(key: .primary, label: L("Radius"), unit: "mm", value: radius.value)]
         case let .shell(_, _, thickness):
-            return [FeatureScalar(key: .primary, label: "Thickness", unit: "mm", value: thickness.value)]
+            return [FeatureScalar(key: .primary, label: L("Thickness"), unit: "mm", value: thickness.value)]
         case let .scaleFace(_, factor):
-            return [FeatureScalar(key: .primary, label: "Factor", unit: "×", value: factor.value)]
+            return [FeatureScalar(key: .primary, label: L("Factor"), unit: "×", value: factor.value)]
         case let .rotateFace(_, angle, _):
-            return [FeatureScalar(key: .rotateAngle, label: "Angle", unit: "°",
+            return [FeatureScalar(key: .rotateAngle, label: L("Angle"), unit: "°",
                                   value: angle.value * 180 / Double.pi)]
         default:
             return []
@@ -20162,7 +20241,7 @@ final class EditorViewModel {
         guard let before = session.document.variables.first(where: { $0.id == id }) else { return }
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
         guard VariableTable.isValidName(trimmedName) else {
-            errorMessage = "\"\(name)\" isn't a valid variable name."
+            errorMessage = L("\"\(name)\" isn't a valid variable name.")
             return
         }
         // Uniqueness was unchecked: renaming `b` onto an existing `a` was
@@ -20172,7 +20251,7 @@ final class EditorViewModel {
         guard !session.document.variables.contains(where: {
             $0.id != id && $0.name.caseInsensitiveCompare(trimmedName) == .orderedSame
         }) else {
-            errorMessage = "A variable named \"\(trimmedName)\" already exists."
+            errorMessage = L("A variable named \"\(trimmedName)\" already exists.")
             return
         }
         guard before.name != trimmedName || before.expression != expression else { return }
@@ -20278,9 +20357,9 @@ final class EditorViewModel {
         case variables, isolatedItems, relatedToSelection
         var title: String {
             switch self {
-            case .variables: return "Variables"
-            case .isolatedItems: return "Isolated Items"
-            case .relatedToSelection: return "Related to Selection"
+            case .variables: return L("Variables")
+            case .isolatedItems: return L("Isolated Items")
+            case .relatedToSelection: return L("Related to Selection")
             }
         }
     }
@@ -20321,7 +20400,7 @@ final class EditorViewModel {
     func showHiddenBodies() {
         let hidden = session.document.bodies.filter(\.isHidden)
         guard !hidden.isEmpty else { return }
-        session.perform(CompositeCommand(title: "Show Hidden Bodies", commands: hidden.map {
+        session.perform(CompositeCommand(title: L("Show Hidden Bodies"), commands: hidden.map {
             SetItemVisibilityCommand(item: .body($0.id), isHidden: false)
         }))
         session.save()
@@ -20344,7 +20423,7 @@ final class EditorViewModel {
             }()
             if let editedBody, hiding.contains(editedBody) { mode = .idle }
         }
-        session.perform(CompositeCommand(title: "Invert Body Visibility", commands: bodies.map {
+        session.perform(CompositeCommand(title: L("Invert Body Visibility"), commands: bodies.map {
             SetItemVisibilityCommand(item: .body($0.id), isHidden: !$0.isHidden)
         }))
         session.save()
@@ -20425,7 +20504,7 @@ final class EditorViewModel {
         }
         session.perform(commands.count == 1
             ? commands[0]
-            : CompositeCommand(title: "Rename", commands: commands))
+            : CompositeCommand(title: L("Rename"), commands: commands))
         session.save()
     }
 
@@ -20604,7 +20683,7 @@ final class EditorViewModel {
     func editFeatureExpr(_ id: FeatureID, text: String) {
         guard let node = session.document.features.node(id) else { return }
         guard let value = ExpressionEvaluator.evaluate(text, variables: session.variableValues()) else {
-            errorMessage = "Couldn't read \"\(text)\" as a number."
+            errorMessage = L("Couldn't read \"\(text)\" as a number.")
             return
         }
         let formula = ExpressionEvaluator.identifiers(in: text).isEmpty ? nil : text
@@ -20669,47 +20748,47 @@ final class EditorViewModel {
         case let .extrude(_, _, distance, _, boolean, _):
             let verb: String
             switch boolean.op {
-            case .subtract: verb = "Cut"
-            case .union: verb = "Extrude +"
-            case .intersect: verb = "Extrude ∩"
-            case .newBody: verb = "Extrude"
+            case .subtract: verb = L("Cut", context: "extrude that removes material")
+            case .union: verb = L("Extrude +")
+            case .intersect: verb = L("Extrude ∩")
+            case .newBody: verb = L("Extrude")
             }
             return "\(verb) \(fmt(distance.value)) mm"
         case let .draftExtrude(_, _, distance, taperAngle, _, _):
-            return "Draft \(fmt(distance.value)) mm @ \(fmt(taperAngle.value))°"
+            return L("Draft \(fmt(distance.value)) mm @ \(fmt(taperAngle.value))°")
         case let .boolean(op, _, _):
             return op.rawValue.capitalized
         case let .pushPull(_, distance, _):
-            return "Push/Pull \(fmt(distance.value)) mm"
+            return L("Push/Pull \(fmt(distance.value)) mm")
         case let .moveFace(_, delta):
-            return "Move Face \(fmt(simd_length(delta.point))) mm"
+            return L("Move Face \(fmt(simd_length(delta.point))) mm")
         case let .scaleFace(_, factor):
-            return "Scale Face ×\(fmt(factor.value))"
+            return L("Scale Face ×\(fmt(factor.value))")
         case let .rotateFace(_, angle, _):
-            return "Rotate Face \(fmt(angle.value * 180 / .pi))°"
+            return L("Rotate Face \(fmt(angle.value * 180 / .pi))°")
         case let .draftFace(_, _, _, angle):
-            return "Draft Face \(fmt(angle.value))°"
+            return L("Draft Face \(fmt(angle.value))°")
         case let .revolve(_, _, _, angle, _):
-            return "Revolve \(fmt(angle.value))°"
-        case .sweep: return "Sweep"
-        case .loft: return "Loft"
-        case .transform: return "Move"
-        case .mirror: return "Mirror"
-        case let .pattern(_, spec): return "Pattern ×\(spec.count)"
+            return L("Revolve \(fmt(angle.value))°")
+        case .sweep: return L("Sweep")
+        case .loft: return L("Loft")
+        case .transform: return L("Move")
+        case .mirror: return L("Mirror")
+        case let .pattern(_, spec): return L("Pattern ×\(spec.count)")
         case let .chamfer(_, edges, setback):
-            return "Chamfer \(fmt(setback.value)) mm (\(edges.count) edge\(edges.count == 1 ? "" : "s"))"
+            return LCount(edges.count, one: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edge)", other: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edges)")
         case let .fillet(_, edges, radius):
-            return "Fillet \(fmt(radius.value)) mm (\(edges.count) edge\(edges.count == 1 ? "" : "s"))"
+            return LCount(edges.count, one: "Fillet \(fmt(radius.value)) mm (\(edges.count) edge)", other: "Fillet \(fmt(radius.value)) mm (\(edges.count) edges)")
         case let .shell(_, openFaces, thickness):
             return openFaces.isEmpty
-                ? "Shell \(fmt(thickness.value)) mm (hollow)"
-                : "Shell \(fmt(thickness.value)) mm (\(openFaces.count) face\(openFaces.count == 1 ? "" : "s") open)"
+                ? L("Shell \(fmt(thickness.value)) mm (hollow)")
+                : LCount(openFaces.count, one: "Shell \(fmt(thickness.value)) mm (\(openFaces.count) face open)", other: "Shell \(fmt(thickness.value)) mm (\(openFaces.count) faces open)")
         case let .deleteFace(_, faces):
-            return "Delete Face (\(faces.count) face\(faces.count == 1 ? "" : "s"))"
+            return LCount(faces.count, one: "Delete Face (\(faces.count) face)", other: "Delete Face (\(faces.count) faces)")
         case let .replaceFace(_, _, _, flip):
-            return flip ? "Replace Face (flipped)" : "Replace Face"
+            return flip ? L("Replace Face (flipped)") : L("Replace Face")
         case let .imprint(_, sketches):
-            return sketches.count == 1 ? "Imprint Edge" : "Imprint Edge (\(sketches.count) sketches)"
+            return sketches.count == 1 ? L("Imprint Edge") : L("Imprint Edge (\(sketches.count) sketches)")
         }
     }
 
@@ -20719,8 +20798,8 @@ final class EditorViewModel {
 
     private static func errorText(_ error: FeatureError) -> String {
         switch error {
-        case let .brokenRef(message): return "Broken reference: \(message)"
-        case .emptyGeometry: return "Empty geometry"
+        case let .brokenRef(message): return L("Broken reference: \(message)")
+        case .emptyGeometry: return L("Empty geometry")
         case let .kernelFailure(message): return message
         }
     }

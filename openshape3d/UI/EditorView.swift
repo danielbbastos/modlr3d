@@ -81,6 +81,9 @@ struct ExportFileItem: Transferable {
 struct MeshExportOptionsSheet: View {
     /// User-facing format name ("OBJ" / "GLB") for the title.
     let formatName: String
+    /// A line under the switch, when there is something to say about what
+    /// will be written.
+    var note: String? = nil
     /// Called with the per-body choice when Export is confirmed.
     let onExport: (Bool) -> Void
 
@@ -90,8 +93,14 @@ struct MeshExportOptionsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Toggle("Separate File per Body", isOn: $perBodyFiles)
-                    .accessibilityIdentifier("ExportPerBodyToggle")
+                Section {
+                    Toggle("Separate File per Body", isOn: $perBodyFiles)
+                        .accessibilityIdentifier("ExportPerBodyToggle")
+                } footer: {
+                    if let note {
+                        Text(note).accessibilityIdentifier("MeshExportNote")
+                    }
+                }
             }
             .navigationTitle("\(formatName) Export")
             .onDisappear { MacWindowTitle.restore() }
@@ -181,10 +190,10 @@ struct ScreenshotOptionsSheet: View {
 extension DisplayMode {
     var displayLabel: String {
         switch self {
-        case .shaded: return "Shaded"
-        case .shadedNoEdges: return "Shaded (No Edges)"
-        case .wireframe: return "Wireframe"
-        case .xray: return "X-Ray"
+        case .shaded: return L("Shaded")
+        case .shadedNoEdges: return L("Shaded (No Edges)")
+        case .wireframe: return L("Wireframe")
+        case .xray: return L("X-Ray")
         }
     }
 }
@@ -388,9 +397,9 @@ struct EditorView: View {
     private func saveNamedVersion(_ viewModel: EditorViewModel) {
         let name = ProjectVersionStore.cleaned(versionNameDraft)
         if let version = recordVersion(viewModel, force: true, name: name) {
-            versionSavedNotice = "Saved as “\(version.name ?? "Version \(version.number)")”"
+            versionSavedNotice = L("Saved as “\(version.name ?? "Version \(version.number)")”")
         } else {
-            viewModel.errorMessage = "Couldn't save the version."
+            viewModel.errorMessage = L("Couldn't save the version.")
         }
         versionNameDraft = ""
     }
@@ -425,25 +434,25 @@ struct EditorView: View {
     }
 
     private func sketchStatusText(_ viewModel: EditorViewModel) -> String {
-        if viewModel.isPickingSymmetryAxis { return "Select a line for the axis of symmetry" }
-        if viewModel.isPickingSketchMirrorAxis { return "Tap a line to mirror across" }
-        guard let sketch = viewModel.activeSketch else { return "Sketching" }
+        if viewModel.isPickingSymmetryAxis { return L("Select a line for the axis of symmetry") }
+        if viewModel.isPickingSketchMirrorAxis { return L("Tap a line to mirror across") }
+        guard let sketch = viewModel.activeSketch else { return L("Sketching") }
         if case .sketching(_, let tool) = viewModel.mode {
             switch tool {
-            case .text: return "Tap to place text"
-            case .project: return "Tap a body to project its edges"
+            case .text: return L("Tap to place text")
+            case .project: return L("Tap a body to project its edges")
             case nil:
                 if viewModel.sketchTransformActive {
                     return viewModel.selectedSketchEntityIDs.isEmpty
-                        ? "Select sketch geometry to move or rotate" : "Drag an arrow or tap for an exact value"
+                        ? L("Select sketch geometry to move or rotate") : L("Drag an arrow or tap for an exact value")
                 }
-                return "Drag to orbit — pick a tool to draw"
+                return L("Drag to orbit — pick a tool to draw")
             default: break
             }
         }
         return sketch.plane.isCoincident(with: .ground)
-            ? "Sketching on ground plane"
-            : "Sketching on plane"
+            ? L("Sketching on ground plane")
+            : L("Sketching on plane")
     }
 
     private func statusPill(
@@ -483,8 +492,10 @@ struct EditorView: View {
                     .accessibilityIdentifier("BlendFailureHint")
             } else {
                 Text(viewModel.blendSelectedEdges.isEmpty
-                     ? "Tap edges to \(kind.title.lowercased())"
-                     : "\(viewModel.blendSelectedEdges.count) edge\(viewModel.blendSelectedEdges.count == 1 ? "" : "s") selected")
+                     ? L("Tap edges to \(Localization.midSentence(kind.title))")
+                     : LCount(viewModel.blendSelectedEdges.count,
+                              one: "\(viewModel.blendSelectedEdges.count) edge selected",
+                              other: "\(viewModel.blendSelectedEdges.count) edges selected"))
                     .font(.subheadline)
                     .fixedSize()
             }
@@ -557,9 +568,9 @@ struct EditorView: View {
         if let refusal = viewModel.replaceFaceRefusal {
             return refusal.prefix(1).uppercased() + refusal.dropFirst()
         }
-        if viewModel.replaceSourceFace == nil { return "Tap the face to replace" }
-        if viewModel.replaceTargetPlane == nil { return "Now tap the face to move it to" }
-        return "Ready — Apply to replace"
+        if viewModel.replaceSourceFace == nil { return L("Tap the face to replace") }
+        if viewModel.replaceTargetPlane == nil { return L("Now tap the face to move it to") }
+        return L("Ready — Apply to replace")
     }
 
     /// Delete Face bar (spec §4.16). No parameter to set — the whole control
@@ -588,13 +599,13 @@ struct EditorView: View {
     /// close the gap — say that, rather than leaving a disabled Apply with no
     /// explanation (§4.16: some deletions legitimately leave a sheet body).
     private func deleteFaceHint(_ viewModel: EditorViewModel) -> String {
-        if viewModel.deleteFaceBodyID == nil { return "Tap a body to edit" }
+        if viewModel.deleteFaceBodyID == nil { return L("Tap a body to edit") }
         let count = viewModel.deleteFaceTargets.count
-        if count == 0 { return "Tap the faces to delete" }
+        if count == 0 { return L("Tap the faces to delete") }
         if viewModel.deleteFacePreview == nil {
-            return "The surrounding faces can't heal that"
+            return L("The surrounding faces can't heal that")
         }
-        return "\(count) face\(count == 1 ? "" : "s") to delete"
+        return LCount(count, one: "\(count) face to delete", other: "\(count) faces to delete")
     }
 
     private func shellBar(_ viewModel: EditorViewModel) -> some View {
@@ -604,10 +615,12 @@ struct EditorView: View {
         return AdaptiveBar(style: .capsule, spacing: 12) {
             Image(systemName: "cube.transparent")
             Text(viewModel.shellBodyID == nil
-                 ? "Tap a body to shell"
+                 ? L("Tap a body to shell")
                  : viewModel.shellSelectedFaces.isEmpty
-                    ? "Tap faces to open (or Apply for a closed hollow)"
-                    : "\(viewModel.shellSelectedFaces.count) face\(viewModel.shellSelectedFaces.count == 1 ? "" : "s") open")
+                    ? L("Tap faces to open (or Apply for a closed hollow)")
+                    : LCount(viewModel.shellSelectedFaces.count,
+                             one: "\(viewModel.shellSelectedFaces.count) face open",
+                             other: "\(viewModel.shellSelectedFaces.count) faces open"))
                 .font(.subheadline)
                 .fixedSize()
             Divider().frame(height: 20)
@@ -848,7 +861,7 @@ struct EditorView: View {
     private func selectModePill(_ viewModel: EditorViewModel) -> some View {
         statusPill(
             icon: "cursorarrow.and.square.on.square.dashed",
-            text: "Drag to select"
+            text: L("Drag to select")
         ) {
             Button("Bodies") {
                 viewModel.toggleAreaSelectBodies()
@@ -897,7 +910,28 @@ struct EditorView: View {
                 return ExportFileItem(url: url)
             }
         } catch {
-            viewModel.errorMessage = "Export failed — please try again."
+            viewModel.errorMessage = L("Export failed — please try again.")
+            return nil
+        }
+    }
+
+    /// Writes `files` into a fresh temp folder under their own names and
+    /// returns exporter items for them; nil (with a user-facing error) on
+    /// failure.
+    private func namedExportItems(
+        _ files: [(fileName: String, data: Data)], viewModel: EditorViewModel
+    ) -> [ExportFileItem]? {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("os3d-export-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return try files.map { file in
+                let url = directory.appendingPathComponent(file.fileName)
+                try file.data.write(to: url)
+                return ExportFileItem(url: url)
+            }
+        } catch {
+            viewModel.errorMessage = L("Export failed — please try again.")
             return nil
         }
     }
@@ -908,16 +942,17 @@ struct EditorView: View {
         _ format: MeshExportFormat, perBody: Bool, viewModel: EditorViewModel
     ) {
         switch (format, perBody) {
-        case (.obj, false):
-            if let data = viewModel.exportOBJ() {
+        case (.obj, _):
+            // An OBJ cannot hold materials: they go in an MTL beside it, so
+            // a coloured design is two files (or more), saved into a folder.
+            guard let files = viewModel.exportOBJFiles(designName: project.name, perBody: perBody) else { break }
+            if files.count == 1, !perBody {
                 pendingExport = ExportDocument(
-                    data: data, contentType: ExportDocument.objType, fileExtension: "obj"
+                    data: files[0].data, contentType: ExportDocument.objType, fileExtension: "obj"
                 )
+            } else {
+                pendingExportItems = namedExportItems(files, viewModel: viewModel)
             }
-        case (.obj, true):
-            pendingExportItems = perBodyExportItems(
-                viewModel.exportOBJPerBody(), fileExtension: "obj", viewModel: viewModel
-            )
         case (.glb, false):
             if let data = viewModel.exportGLB() {
                 pendingExport = ExportDocument(
@@ -941,7 +976,7 @@ struct EditorView: View {
             try data.write(to: url)
             arPreviewURL = url
         } catch {
-            viewModel.errorMessage = "Couldn't prepare the AR preview — please try again."
+            viewModel.errorMessage = L("Couldn't prepare the AR preview — please try again.")
         }
     }
 
@@ -1000,7 +1035,7 @@ struct EditorView: View {
             }
             .accessibilityIdentifier("InsertImageFiles")
         } label: {
-            ToolbarLabel("Import", systemImage: "square.and.arrow.down")
+            ToolbarLabel(L("Import"), systemImage: "square.and.arrow.down")
         }
         .accessibilityIdentifier("ImportMenu")
     }
@@ -1014,7 +1049,7 @@ struct EditorView: View {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
         } catch {
-            viewModel.errorMessage = "Couldn't write the file for the slicer: \(error.localizedDescription)"
+            viewModel.errorMessage = L("Couldn't write the file for the slicer: \(error.localizedDescription)")
             return
         }
         #if targetEnvironment(macCatalyst)
@@ -1188,7 +1223,7 @@ struct EditorView: View {
                 .accessibilityIdentifier("ARPreviewButton")
             }
         } label: {
-            ToolbarLabel("Export", systemImage: "square.and.arrow.up")
+            ToolbarLabel(L("Export"), systemImage: "square.and.arrow.up")
         }
         .accessibilityIdentifier("ExportMenu")
     }
@@ -1597,7 +1632,7 @@ struct EditorView: View {
                     // Modify group armed (pick the operation, then the region).
                     statusPill(
                         icon: "cube",
-                        text: "Tap a sketch region to \(tool.rawValue.capitalized)"
+                        text: L("Tap a sketch region to \(LKey(tool.rawValue.capitalized))")
                     ) {
                         Button("Cancel") { viewModel.cancelCreate() }
                             .buttonStyle(.borderedProminent)
@@ -1612,7 +1647,7 @@ struct EditorView: View {
                     // instance; Done (or Esc) exits placement.
                     statusPill(
                         icon: "rectangle.stack",
-                        text: "Tap to place \"\(symbol.name)\""
+                        text: L("Tap to place \"\(symbol.name)\"")
                     ) {
                         Button("Done") {
                             viewModel.cancelInsertSymbol()
@@ -1655,11 +1690,11 @@ struct EditorView: View {
                             HStack(spacing: 12) {
                                 Menu {
                                     ForEach(RectangleType.allCases, id: \.self) { type in
-                                        Button(type.title + " Rectangle") { viewModel.setRectangleType(type) }
+                                        Button(L("\(type.title) Rectangle")) { viewModel.setRectangleType(type) }
                                             .accessibilityIdentifier("RectangleType-" + type.rawValue)
                                     }
                                 } label: {
-                                    Label(viewModel.rectangleType.title + " Rectangle", systemImage: "chevron.down")
+                                    Label(L("\(viewModel.rectangleType.title) Rectangle"), systemImage: "chevron.down")
                                 }
                                 .accessibilityIdentifier("RectangleTypeMenu")
                                 Text(viewModel.rectangleInstruction).font(.caption)
@@ -1695,7 +1730,7 @@ struct EditorView: View {
                 } else if case .pickingSketchPlane = viewModel.mode {
                     statusPill(
                         icon: "square.3.layers.3d",
-                        text: "Choose a sketch plane"
+                        text: L("Choose a sketch plane")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelPlanePicking()
@@ -1715,7 +1750,7 @@ struct EditorView: View {
                 } else if case .pickingImagePlane = viewModel.mode {
                     statusPill(
                         icon: "photo",
-                        text: "Tap a plane for the image"
+                        text: L("Tap a plane for the image")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelImagePlanePick()
@@ -1726,7 +1761,7 @@ struct EditorView: View {
                 } else if case .pickingBooleanTool(let kind, _) = viewModel.mode {
                     statusPill(
                         icon: "square.on.square",
-                        text: "Tap the second body to \(kind.rawValue)"
+                        text: L("Tap the second body to \(LKey(kind.rawValue))")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelBooleanPicking()
@@ -1737,7 +1772,7 @@ struct EditorView: View {
                 } else if case .pickingFeatureBody = viewModel.mode {
                     statusPill(
                         icon: "cube",
-                        text: viewModel.featureBodyPickPrompt ?? "Tap the body"
+                        text: viewModel.featureBodyPickPrompt ?? L("Tap the body")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelFeatureBodyPick()
@@ -1748,7 +1783,7 @@ struct EditorView: View {
                 } else if case .pickingFeatureFace = viewModel.mode {
                     statusPill(
                         icon: "square.on.square.dashed",
-                        text: viewModel.featureFacePickPrompt ?? "Tap the face"
+                        text: viewModel.featureFacePickPrompt ?? L("Tap the face")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelFeatureFacePick()
@@ -1759,7 +1794,7 @@ struct EditorView: View {
                 } else if case .pickingFeatureProfile = viewModel.mode {
                     statusPill(
                         icon: "pencil.and.outline",
-                        text: viewModel.featureProfilePickPrompt ?? "Tap the profile"
+                        text: viewModel.featureProfilePickPrompt ?? L("Tap the profile")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelFeatureProfilePick()
@@ -1770,7 +1805,7 @@ struct EditorView: View {
                 } else if case .pickingRevolveAxis = viewModel.mode {
                     statusPill(
                         icon: "arrow.triangle.2.circlepath",
-                        text: "Tap a sketch line to set the revolve axis"
+                        text: L("Tap a sketch line to set the revolve axis")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelRevolveAxisPick()
@@ -1780,12 +1815,12 @@ struct EditorView: View {
                     }
                 } else if case .pickingSweepPath = viewModel.mode {
                     // Pill mirrors the sweep bar's segment count (plan §B1).
-                    let count = viewModel.toolContext?.sweepPathEntityIDs.count ?? 0
+                    let count = viewModel.toolOutline?.sweepPathCount ?? 0
                     statusPill(
                         icon: "point.topleft.down.to.point.bottomright.curvepath",
                         text: count == 0
-                            ? "Tap sketch lines to build the sweep path"
-                            : "Sweep path: \(count) segment\(count == 1 ? "" : "s") chained"
+                            ? L("Tap sketch lines to build the sweep path")
+                            : LCount(count, one: "Sweep path: \(count) segment chained", other: "Sweep path: \(count) segments chained")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelSweepPathPick()
@@ -1795,12 +1830,12 @@ struct EditorView: View {
                     }
                 } else if case .pickingLoftProfiles = viewModel.mode {
                     // Pill mirrors the loft bar's section count (plan §B2).
-                    let count = viewModel.toolContext?.loftProfiles.count ?? 0
+                    let count = viewModel.toolOutline?.loftProfileCount ?? 0
                     statusPill(
                         icon: "square.stack.3d.up",
                         text: count < 2
-                            ? "Tap profile fills to add loft sections"
-                            : "Loft: \(count) sections in tap order"
+                            ? L("Tap profile fills to add loft sections")
+                            : L("Loft: \(count) sections in tap order")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelLoftProfilePick()
@@ -1811,7 +1846,7 @@ struct EditorView: View {
                 } else if case .pickingImprintSketch = viewModel.mode {
                     statusPill(
                         icon: "square.dashed.inset.filled",
-                        text: "Tap a sketch on the body to imprint its edges"
+                        text: L("Tap a sketch on the body to imprint its edges")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelImprint()
@@ -1822,7 +1857,7 @@ struct EditorView: View {
                 } else if case .pickingSplitCutter = viewModel.mode {
                     statusPill(
                         icon: "square.split.1x2",
-                        text: "Tap a plane or profile to split"
+                        text: L("Tap a plane or profile to split")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelSplitCutterPick()
@@ -1833,7 +1868,7 @@ struct EditorView: View {
                 } else if case .patterning = viewModel.mode {
                     statusPill(
                         icon: "square.grid.3x3",
-                        text: "Set pattern options below, then Apply"
+                        text: L("Set pattern options below, then Apply")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelPattern()
@@ -1845,8 +1880,8 @@ struct EditorView: View {
                     statusPill(
                         icon: "arrow.clockwise",
                         text: viewModel.rotateAxisState?.hasAxis == true
-                            ? "Drag to rotate, or type an angle"
-                            : "Tap a sketch line, or pick a world axis"
+                            ? L("Drag to rotate, or type an angle")
+                            : L("Tap a sketch line, or pick a world axis")
                     ) {
                         if viewModel.rotateAxisState?.hasAxis != true {
                             Button("X") { viewModel.setRotateWorldAxis(.x) }
@@ -1869,8 +1904,8 @@ struct EditorView: View {
                     statusPill(
                         icon: "arrow.right.to.line",
                         text: viewModel.transformPickPoints.isEmpty
-                            ? "Tap the source point"
-                            : "Tap the destination point"
+                            ? L("Tap the source point")
+                            : L("Tap the destination point")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelTranslate()
@@ -1882,8 +1917,8 @@ struct EditorView: View {
                     statusPill(
                         icon: "point.3.connected.trianglepath.dotted",
                         text: viewModel.transformPickPoints.isEmpty
-                            ? "Tap a point on the body to move"
-                            : "Tap the destination point"
+                            ? L("Tap a point on the body to move")
+                            : L("Tap the destination point")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelAlign()
@@ -1899,14 +1934,14 @@ struct EditorView: View {
                         // A refusal (e.g. Move on a curved face) takes over the
                         // pill so the reason lands where the user is looking.
                         text: viewModel.notice ?? (viewModel.faceMoveActive
-                            ? "Move face — drag to shear the solid"
+                            ? L("Move face — drag to shear the solid")
                             : viewModel.faceScaleActive
-                                ? "Scale face — drag to taper the solid"
+                                ? L("Scale face — drag to taper the solid")
                                 : viewModel.faceRotateActive
-                                    ? "Rotate face — drag a ring to tilt the solid"
-                                    : viewModel.toolContext?.curvedRegion == true
-                                        ? "Curved face — no push/pull or transform"
-                                        : "Face selected — drag it to push or pull")
+                                    ? L("Rotate face — drag a ring to tilt the solid")
+                                    : viewModel.toolOutline?.curvedRegion == true
+                                        ? L("Curved face — no push/pull or transform")
+                                        : L("Face selected — drag it to push or pull"))
                     ) {
                         Button("Done") {
                             viewModel.commitTool()
@@ -1998,7 +2033,7 @@ struct EditorView: View {
                     Button {
                         viewModel.fitView()
                     } label: {
-                        ToolbarLabel("Fit View", systemImage: "arrow.up.left.and.arrow.down.right")
+                        ToolbarLabel(L("Fit View"), systemImage: "arrow.up.left.and.arrow.down.right")
                     }
 
                     // Views popover (spec §7.3): standard views + projection,
@@ -2152,28 +2187,28 @@ struct EditorView: View {
                             }
                         }
                     } label: {
-                        ToolbarLabel("Views", systemImage: "square.stack.3d.up")
+                        ToolbarLabel(L("Views"), systemImage: "square.stack.3d.up")
                     }
                     .accessibilityIdentifier("ViewsMenu")
 
                     Button {
                         viewModel.showHistoryPanel.toggle()
                     } label: {
-                        ToolbarLabel("History", systemImage: "clock.arrow.circlepath")
+                        ToolbarLabel(L("History"), systemImage: "clock.arrow.circlepath")
                     }
                     .accessibilityIdentifier("HistoryButton")
 
                     Button {
                         viewModel.showVariablesPanel.toggle()
                     } label: {
-                        ToolbarLabel("Variables", systemImage: "function")
+                        ToolbarLabel(L("Variables"), systemImage: "function")
                     }
                     .accessibilityIdentifier("VariablesButton")
 
                     Button {
                         showItemsPanel.toggle()
                     } label: {
-                        ToolbarLabel("Items", systemImage: "sidebar.trailing")
+                        ToolbarLabel(L("Items"), systemImage: "sidebar.trailing")
                     }
                     .accessibilityIdentifier("ItemsButton")
 
@@ -2181,7 +2216,7 @@ struct EditorView: View {
                     Button {
                         showAssistantPanel.toggle()
                     } label: {
-                        ToolbarLabel("Assistant", systemImage: "sparkles")
+                        ToolbarLabel(L("Assistant"), systemImage: "sparkles")
                     }
                     .accessibilityIdentifier("AssistantButton")
 
@@ -2189,7 +2224,7 @@ struct EditorView: View {
                     Button {
                         if viewModel.visualizeActive { viewModel.exitVisualize() } else { viewModel.enterVisualize() }
                     } label: {
-                        ToolbarLabel("Visualize", systemImage: viewModel.visualizeActive ? "paintpalette.fill" : "paintpalette")
+                        ToolbarLabel(L("Visualize"), systemImage: viewModel.visualizeActive ? "paintpalette.fill" : "paintpalette")
                     }
                     .accessibilityIdentifier("VisualizeButton")
 
@@ -2203,7 +2238,7 @@ struct EditorView: View {
                     Button {
                         viewModel.openCommandSearch()
                     } label: {
-                        ToolbarLabel("Command Search", systemImage: "magnifyingglass")
+                        ToolbarLabel(L("Command Search"), systemImage: "magnifyingglass")
                     }
                     .accessibilityIdentifier("CommandSearchButton")
 
@@ -2213,7 +2248,7 @@ struct EditorView: View {
                         bugReportDraft = nil
                         showBugReport = true
                     } label: {
-                        ToolbarLabel("Report a Bug", systemImage: "ladybug")
+                        ToolbarLabel(L("Report a Bug"), systemImage: "ladybug")
                     }
                     .accessibilityIdentifier("BugReportButton")
 
@@ -2247,16 +2282,16 @@ struct EditorView: View {
                     .accessibilityIdentifier("SettingsButton")
                 }
             }
-            .sheet(isPresented: $showSettings) {
+            .dismissibleSheet(isPresented: $showSettings) {
                 SettingsView(settings: AppSettings.shared)
             }
-            .sheet(isPresented: $showWebHandoff) {
+            .dismissibleSheet(isPresented: $showWebHandoff) {
                 WebHandoffSheet(designName: project.name) {
                     viewModel.session.save()   // rows must reflect live edits
                     return ProjectArchive.archive(from: viewModel.session.project).encoded()
                 }
             }
-            .sheet(isPresented: $showBugReport) {
+            .dismissibleSheet(isPresented: $showBugReport) {
                 BugReportSheet(
                     context: .current(
                         documentName: project.name,
@@ -2280,7 +2315,7 @@ struct EditorView: View {
         _ result: Result<URL, Error>, viewModel: EditorViewModel
     ) {
         guard case .success(let url) = result else {
-            viewModel.errorMessage = "Import failed — please try again."
+            viewModel.errorMessage = L("Import failed — please try again.")
             return
         }
         let accessing = url.startAccessingSecurityScopedResource()
@@ -2289,8 +2324,8 @@ struct EditorView: View {
             // Keep the image wording the image importer had before these were
             // merged — "file" would be a small step backwards for that entry.
             viewModel.errorMessage = importRequest == .image || importRequest == .decal
-                ? "Couldn't read the selected image."
-                : "Couldn't read the selected file."
+                ? L("Couldn't read the selected image.")
+                : L("Couldn't read the selected file.")
             return
         }
         let name = url.lastPathComponent
@@ -2313,10 +2348,10 @@ struct EditorView: View {
     /// A picked picture as a decal waiting for its tap (spec §14).
     private func beginDecal(_ data: Data, name: String, viewModel: EditorViewModel) {
         guard let prepared = DecalImage.prepare(data) else {
-            viewModel.errorMessage = "Couldn't read the selected image."
+            viewModel.errorMessage = L("Couldn't read the selected image.")
             return
         }
-        viewModel.beginDecal(name: name.isEmpty ? "Decal" : name, image: prepared.image, aspect: prepared.aspect)
+        viewModel.beginDecal(name: name.isEmpty ? L("Decal") : name, image: prepared.image, aspect: prepared.aspect)
     }
 
     private func editorContent(_ viewModel: EditorViewModel) -> some View {
@@ -2329,7 +2364,7 @@ struct EditorView: View {
             ) { result in
                 handleImport(result, viewModel: viewModel)
             }
-            .sheet(item: $pendingMeshImport) { probe in
+            .dismissibleSheet(item: $pendingMeshImport) { probe in
                 MeshUnitPromptSheet(probe: probe) { unit in
                     viewModel.importParts(
                         MeshImportKit.scaled(probe.parts, by: unit.millimetresPerUnit),
@@ -2369,16 +2404,16 @@ struct EditorView: View {
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self) {
                         if forDecal {
-                            beginDecal(data, name: "Photo", viewModel: viewModel)
+                            beginDecal(data, name: L("Photo"), viewModel: viewModel)
                         } else {
                             viewModel.beginInsertImage(data: data)
                         }
                     } else {
-                        viewModel.errorMessage = "Couldn't read the selected image."
+                        viewModel.errorMessage = L("Couldn't read the selected image.")
                     }
                 }
             }
-            .sheet(
+            .dismissibleSheet(
                 isPresented: $showScreenshotOptions,
                 onDismiss: {
                     if let data = pendingScreenshot {
@@ -2402,7 +2437,7 @@ struct EditorView: View {
                     )
                 }
             }
-            .sheet(
+            .dismissibleSheet(
                 item: $meshExportFormat,
                 onDismiss: {
                     // Promote whichever payload the sheet staged; the
@@ -2416,7 +2451,12 @@ struct EditorView: View {
                     }
                 }
             ) { format in
-                MeshExportOptionsSheet(formatName: format.rawValue) { perBody in
+                MeshExportOptionsSheet(
+                    formatName: format.rawValue,
+                    note: format == .obj && viewModel.designHasMaterials
+                        ? L("Colours and materials are saved in a .mtl file beside the .obj. Keep the two together.")
+                        : nil
+                ) { perBody in
                     stageMeshExport(format, perBody: perBody, viewModel: viewModel)
                 }
             }
@@ -2429,7 +2469,7 @@ struct EditorView: View {
             ) { result in
                 exportItems = nil
                 if case .failure = result {
-                    viewModel.errorMessage = "Export failed — please try again."
+                    viewModel.errorMessage = L("Export failed — please try again.")
                 }
             }
         return contentDialogStage(contentSheetStage(base, viewModel), viewModel)
@@ -2438,7 +2478,7 @@ struct EditorView: View {
     /// Document sheets and exporters.
     private func contentSheetStage(_ content: some View, _ viewModel: EditorViewModel) -> some View {
         content
-            .sheet(isPresented: Binding(
+            .dismissibleSheet(isPresented: Binding(
                 get: { arPreviewURL != nil },
                 set: { if !$0 { arPreviewURL = nil } }
             )) {
@@ -2447,7 +2487,7 @@ struct EditorView: View {
                         .ignoresSafeArea()
                 }
             }
-            .sheet(isPresented: Binding(
+            .dismissibleSheet(isPresented: Binding(
                 get: { viewModel.textPlacement != nil },
                 set: { if !$0 { viewModel.textPlacement = nil } }
             )) {
@@ -2457,7 +2497,7 @@ struct EditorView: View {
             }
             // Kept out on the editor's own modifier chain: a sheet hung off
             // a toolbar item is dropped whenever the toolbar redraws.
-            .sheet(item: $slicerShare) { share in
+            .dismissibleSheet(item: $slicerShare) { share in
                 ActivityShareSheet(items: [share.url])
                     .accessibilityIdentifier("SlicerShareSheet")
             }
@@ -2466,7 +2506,7 @@ struct EditorView: View {
                                                   set: { if !$0 { viewModel.closeDrawing() } })) {
                 DrawingSheetView(viewModel: viewModel)
             }
-            .sheet(isPresented: Binding(
+            .dismissibleSheet(isPresented: Binding(
                 get: { viewModel.showMaterialSheet },
                 set: { viewModel.showMaterialSheet = $0 }
             )) {
@@ -2476,21 +2516,21 @@ struct EditorView: View {
                     viewModel.applyMaterial(spec)
                 }
             }
-            .sheet(isPresented: Binding(
+            .dismissibleSheet(isPresented: Binding(
                 get: { viewModel.showFieldOfViewSheet },
                 set: { viewModel.showFieldOfViewSheet = $0 }
             )) {
                 FieldOfViewSheet(viewModel: viewModel)
                     .presentationDetents([.height(220)])
             }
-            .sheet(isPresented: Binding(
+            .dismissibleSheet(isPresented: Binding(
                 get: { viewModel.showAccuracyReportSheet },
                 set: { viewModel.showAccuracyReportSheet = $0 }
             )) {
                 AccuracyReportSheet(viewModel: viewModel)
                     .modifier(PageSheetSizing())
             }
-            .sheet(isPresented: Binding(
+            .dismissibleSheet(isPresented: Binding(
                 get: { viewModel.showConstraintSettings },
                 set: { viewModel.showConstraintSettings = $0 }
             )) {
@@ -2508,7 +2548,7 @@ struct EditorView: View {
             ) { result in
                 exportDocument = nil
                 if case .failure = result {
-                    viewModel.errorMessage = "Export failed — please try again."
+                    viewModel.errorMessage = L("Export failed — please try again.")
                 }
             }
     }
@@ -2609,7 +2649,7 @@ struct EditorView: View {
                 // disk — the one storage problem worth an alert mid-session.
                 if let saveError {
                     viewModel.reportFailure(
-                        "Saving failed — recent changes may not be stored. (\(saveError))")
+                        L("Saving failed — recent changes may not be stored. (\(saveError))"))
                 }
             }
     }

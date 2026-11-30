@@ -79,6 +79,8 @@ nonisolated enum AgentExportFormat: String, Sendable, CaseIterable {
     case stl, obj, threeMF = "3mf", step
     /// glTF binary: the format that carries names and full PBR materials.
     case glb
+    /// The material library an OBJ names with `mtllib`: text, no geometry.
+    case mtl
 
     var contentType: String {
         switch self {
@@ -87,6 +89,7 @@ nonisolated enum AgentExportFormat: String, Sendable, CaseIterable {
         case .threeMF: return "model/3mf"
         case .step: return "model/step"
         case .glb: return "model/gltf-binary"
+        case .mtl: return "model/mtl"
         }
     }
 }
@@ -125,7 +128,7 @@ nonisolated enum AgentRoute: Sendable, Equatable {
     /// Export menu writes, as bytes. The route an agent finishes a
     /// "make me a printable X" request with.
     /// `zUp` stands the Y-up model on its base for a slicer (Z-up world).
-    case export(format: AgentExportFormat, bodyIDs: [String], zUp: Bool)
+    case export(format: AgentExportFormat, bodyIDs: [String], zUp: Bool, materialLibrary: String? = nil)
     /// World points → viewport points (pt, the coordinate space a touch
     /// lands in), so a driver can aim a tap at a known edge midpoint or face
     /// centre instead of measuring screenshots.
@@ -150,6 +153,8 @@ nonisolated enum AgentRoute: Sendable, Equatable {
     /// items — bodies, kernel faces / edges (the indices `/v1/faces` and
     /// `/v1/edges` list), points, sketch entities.
     case measure(items: [AgentMeasureItem], deltas: Bool)
+    /// The input-latency recorder: switch it (`record`), clear it, read it.
+    case latency(record: Bool? = nil, reset: Bool = false)
     /// Already-decided replies.
     case reply(status: Int, error: String, message: String)
 
@@ -158,7 +163,7 @@ nonisolated enum AgentRoute: Sendable, Equatable {
         switch self {
         case .state, .runCommand, .exec, .screenshot, .check, .capture,
              .edges, .faces, .sketches, .project, .section, .archive, .export, .spaceMouse,
-             .accuracy, .accuracyImage, .measure:
+             .accuracy, .accuracyImage, .measure, .latency:
             return true
         case .health, .commands, .reply: return false
         }
@@ -347,7 +352,16 @@ nonisolated enum AgentRouter {
                               message: "/v1/export?format= takes one of "
                                      + AgentExportFormat.allCases.map(\.rawValue).joined(separator: ", ")
                                      + " (default stl); optional body=<uuid>[,<uuid>…] from /v1/state, "
-                                     + "up=z to stand the Y-up model upright for a slicer.")
+                                     + "up=z to stand the Y-up model upright for a slicer, "
+                                     + "mtllib=<name>.mtl for an obj that names its materials.")
+            }
+            // An OBJ's materials live in a file beside it, which the OBJ
+            // names. The name ends at the first space, and is a file name.
+            let library = request.query["mtllib"].flatMap { $0.isEmpty ? nil : $0 }
+            if let library, library.contains(where: { $0.isWhitespace || $0 == "/" || $0 == "\\" }) || library.hasPrefix(".") {
+                return .reply(status: 400, error: "bad_mtllib",
+                              message: "mtllib= is the file name of the .mtl saved beside the .obj, "
+                                     + "with no spaces or folders in it: mtllib=part.mtl.")
             }
             let up = (request.query["up"] ?? "y").lowercased()
             guard up == "y" || up == "z" else {
@@ -356,7 +370,7 @@ nonisolated enum AgentRouter {
             }
             let ids = (request.query["body"] ?? "").split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            return .export(format: format, bodyIDs: ids, zUp: up == "z")
+            return .export(format: format, bodyIDs: ids, zUp: up == "z", materialLibrary: format == .obj ? library : nil)
 
         case "/v1/sketches":
             if let bad = get(request) { return bad }
@@ -420,6 +434,19 @@ nonisolated enum AgentRouter {
                               message: "POST to /v1/capture (optional JSON body {\"note\":\"…\"}).")
             }
             return .capture(note: request.jsonBody?["note"] as? String ?? "")
+
+        case "/v1/latency":
+            guard developerRoutes else { return developerOnly(request.path) }
+            switch request.method {
+            case "GET":
+                return .latency()
+            case "POST":
+                let body = request.jsonBody ?? [:]
+                return .latency(record: body["record"] as? Bool, reset: body["reset"] as? Bool ?? false)
+            default:
+                return .reply(status: 405, error: "method_not_allowed",
+                              message: #"GET /v1/latency reads the recorder; POST {"record":true|false,"reset":true} switches or clears it."#)
+            }
 
         case "/v1/spacemouse":
             guard developerRoutes else { return developerOnly(request.path) }
@@ -609,7 +636,10 @@ nonisolated enum AgentRouter {
     /// Exactly what Command Search is allowed to offer — commands that actually
     /// reach the editor. An agent handed the full catalog would waste turns on
     /// ids that cannot run.
-    static func commandsResponse() -> AgentResponse {
+    /// The command catalog. With `blocker` (a design is open) every entry
+    /// also says whether it can run right now, and if not, why.
+    static func commandsResponse(blocker: ((String) -> CommandBlocker?)? = nil) -> AgentResponse {
+        var available = 0
         let commands = CommandRegistry.launchableCommands.map { command -> [String: Any] in
             var entry: [String: Any] = [
                 "id": command.id,
@@ -617,9 +647,21 @@ nonisolated enum AgentRouter {
                 "category": command.category.rawValue,
             ]
             if let chord = command.chord { entry["chord"] = chord.label }
+            if let blocker {
+                if let stopped = blocker(command.id) {
+                    entry["available"] = false
+                    entry["blocker"] = stopped.code
+                    entry["why"] = stopped.message
+                } else {
+                    entry["available"] = true
+                    available += 1
+                }
+            }
             return entry
         }
-        return .ok(["count": commands.count, "commands": commands])
+        var payload: [String: Any] = ["count": commands.count, "commands": commands]
+        if blocker != nil { payload["available"] = available }
+        return .ok(payload)
     }
 
     static func response(for reply: AgentRoute) -> AgentResponse? {
