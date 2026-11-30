@@ -16,7 +16,10 @@ Two equivalent clients; use whichever you have:
 Everything goes through the one `os3d` tool on purpose: the person approves
 it once and is never asked again. The commands you need are
 `view.isometric`, `view.front`, `view.top`, `view.right`, `view.fit`,
-`edit.undo`, `edit.redo` (op `commands` / `GET /v1/commands` for all).
+`edit.undo`, `edit.redo` (op `commands` / `GET /v1/commands` for all, each
+marked `available` or not with a `why`). A command that cannot run answers
+`"ran": false` with a `message` saying what is missing: read it before
+trying again.
 
 Start with health (op `health` / `GET /v1/health`): `hasDocument:false`
 means the project gallery is showing — ask the person to open or create a
@@ -96,7 +99,7 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 | `view.accuracyReport` | `reference`, `model` (body ids), optional `tolerance` mm — opens Views ▸ Accuracy Report… in the app on those two bodies and runs the comparison, so the person sees the report on screen; `off: true` closes it. The numbers themselves come from the `accuracy` read op below |
 | `view.deviationPreview` | `reference`, `model` (body ids), optional `tolerance` mm (1), `maxMM` (full colour; five tolerances), `panel: false` (no legend); or `off: true`. Colours the reference in the viewport by its distance to the model — blue where the model is missing material, orange where it has too much, grey within tolerance — with the model ghosted behind it, and replies with the per-vertex numbers (`meanMM`, `p95MM`, `maxMM`, `withinTolerance`, `missing`, `excess`, 0…1). Take a `screenshot` while it is on to SEE where a model is wrong, then turn it off |
 | `command.run` | `id` — a view, `edit.undo`, `edit.redo` (MCP; over curl it is `POST /v1/command`) |
-| `document.export` | `format` (`stl` / `3mf` / `obj` / `step` / `glb`; 3MF and GLB carry body names and materials), `up` (`"z"` for slicers), `body` `[ids]`, `name` (MCP; over curl it is `GET /v1/export`) |
+| `document.export` | `format` (`stl` / `3mf` / `obj` / `step` / `glb`; 3MF and GLB carry body names and materials, STEP names and colours, painted faces included), `up` (`"z"` for slicers), `body` `[ids]`, `name` (MCP; over curl it is `GET /v1/export`). An OBJ keeps its materials in a second file: export `format: "obj"` with `mtllib: "<name>.mtl"`, then `format: "mtl"` with the same `name` |
 | `health`, `guide`, `state`, `sketches`, `commands` | no args — reads (MCP; over curl `GET /v1/…`) |
 | `faces`, `edges` | `body` — the index lists below |
 | `check` | optional `body`, `bop: true` (the slow self-intersection pass) |

@@ -134,6 +134,20 @@ ids that cannot run.
 {"ok":true,"count":37,"commands":[{"id":"sketch.arc","title":"Arc","category":"sketch","chord":"A"}]}
 ```
 
+With a design open, each entry also says whether it can run right now, and
+the reply counts those that can (`"available": 40`):
+
+```json
+{"id":"view.fit","title":"Zoom to Fit","category":"view","available":true}
+{"id":"model.extrude","title":"Extrude","category":"model","available":false,
+ "blocker":"profiles_hidden",
+ "why":"The one sketch with a closed profile is hidden. Show a sketch first: a hidden sketch is not offered as a profile."}
+```
+
+`available` restates the guard the palette button uses
+(`Editor/CommandAvailability.swift`); `POST /v1/command` is still what
+decides. With the gallery on screen the list is the plain catalog.
+
 ### `GET /v1/state`
 
 ```json
@@ -319,6 +333,28 @@ path; pull it with `scripts/fetch_captures.sh`, replay it with
 `openshape3dTests/Fixtures/Captures/` as a regression fixture. 409
 `nothing_to_capture` when no body carries a brep.
 
+### `GET` / `POST /v1/latency` (development builds only)
+
+How long the app takes to answer a touch or a click, measured inside it
+(`Diagnostics/`). Off until asked for. `POST {"record":true}` starts it,
+`{"record":false}` stops it, `{"reset":true}` clears it (they combine);
+`GET` reads it. A Debug build launched with `OS3D_LATENCY=1` records from
+the start.
+
+```json
+{"ok":true,"recording":true,"inputs":412,
+ "inputToIdle":{"count":188,"medianMS":13.1,"p95MS":96.4,"maxMS":212.0},
+ "inputToScreen":{"count":180,"medianMS":31.8,"p95MS":118.2,"maxMS":240.5},
+ "hitches":{"count":9,"medianMS":71.0,"p95MS":212.0,"maxMS":212.0,"totalMS":803.5,"thresholdMS":50}}
+```
+
+`inputToIdle` is from an input's event time until the main thread is about
+to wait again; several inputs in one pass are one wait, from the first.
+`inputToScreen` is until the next frame is on the display, and is empty on
+the simulator, which reports no presented time. `hitches` are main-thread
+passes of 50 ms or more, input or not. Touches, clicks and drags are seen;
+the scroll wheel, a hovering pointer and the keyboard are not.
+
 ### `POST /v1/spacemouse` (development builds only)
 
 Body `{"axes":[tx,ty,tz,rx,ry,rz],"seconds":0.5,"buttons":0}` — raw device
@@ -339,7 +375,7 @@ design and writes the reply to `openshape3d/Demos/<id>.os3d` (plus a
 512 px `/v1/screenshot` for the welcome screen). 409 `no_document` when the
 gallery is on screen.
 
-### `GET /v1/export?format=stl|obj|3mf|step|glb[&body=<uuid>,…][&up=y|z]`
+### `GET /v1/export?format=stl|obj|3mf|step|glb|mtl[&body=<uuid>,…][&up=y|z][&mtllib=<name>.mtl]`
 
 The Export menu's bytes (`model/stl`, …) — how an agent finishes "make me a
 printable X". No `body` = every body, hidden ones included, as in the menu;
@@ -348,6 +384,15 @@ turn about X, (x, y, z) → (x, −z, y), so a part standing on the ground plane
 stands on a slicer's bed. Millimetres. Typed refusals: 400 `unknown_format` /
 `bad_up_axis` / `bad_uuid`, 404 `unknown_body`, 409 `nothing_to_export`, and
 409 `mesh_only_body` when STEP is asked of bodies with no B-rep.
+
+Names and materials: `glb` and `3mf` carry both in the one file, and `step`
+carries body names and colours. An `obj` cannot hold materials; they go in a
+library beside it. `format=obj&mtllib=part.mtl` writes the OBJ with a
+`mtllib part.mtl` line and a `usemtl` before each run of faces, and
+`format=mtl` (same `body=`) is that library: save it under the name the OBJ
+was given. Without `mtllib` the OBJ is geometry only, as before. 400
+`bad_mtllib` for a name with a space or a folder in it, 409 `no_materials`
+when `format=mtl` is asked of a design nobody coloured.
 
 ### `POST /v1/command`
 
@@ -360,7 +405,7 @@ key presses another one; an agent told only "false" retries forever. So:
 | Status | `error` / field | Meaning |
 |---|---|---|
 | 200 | `"ran": true` | Ran |
-| 200 | `"ran": false`, `"reason":"not_applicable"` | Real id, wrong editor state. `message` names the mode and selection count |
+| 200 | `"ran": false`, `"reason":"not_applicable"` | Real id, wrong editor state. `blocker` is a code for what is missing (`no_sketch`, `no_closed_profile`, `profiles_hidden`, `needs_open_sketch`, `needs_sketch_selection`, `needs_selection`, `needs_one_body_selected`, `no_bodies`, `needs_two_bodies`, `no_section`, `nothing_to_undo`, `nothing_to_redo`, `nothing_to_paste`, `needs_pointer`, `already_sketching`) and `message` says it in a sentence. Where no rule covers the refusal there is no `blocker` and `message` names the mode and selection count |
 | 400 | `unknown_command` | No such id |
 | 400 | `unrouted_command` | In the catalog, no editor entry point in this build |
 | 400 | `missing_id` | Body was absent or carried no `id` |
@@ -404,7 +449,7 @@ graph, and shows up in History like any other feature.
 | `view.section` | `normal` `[x,y,z]` (the side that stays visible) and optional `origin` (default `[0,0,0]`), `sectionOnly`, `twoD`; or `off: true`. Section View as a display state — no undo step; the reply's `interferingBodyIDs` lists bodies whose cuts overlap |
 | `view.accuracyReport` | `reference`, `model` (body ids), optional `tolerance` mm; or `off: true`. Opens Views ▸ Accuracy Report… on those bodies and runs the comparison on screen (the sheet, not the numbers — those are `GET /v1/accuracy`). A display state, no undo step; how a recording of an assistant at work shows the app's own report |
 | `view.deviationPreview` | `reference`, `model` (body ids), optional `tolerance` mm (1), `maxMM` (full colour, default five tolerances), `panel` (false keeps the legend off screen); or `off: true`. `DeviationPreview`: every vertex of the reference measured to the model's surface (`SurfaceGrid`, spread over the cores) and drawn through the textured pipeline on a 256 × 1 colour ramp — blue beyond +tolerance (the model lacks material), orange beyond −tolerance (it has too much), grey within — with the model ghosted at 28 %. The reply carries `vertices`, `meanMM`, `p95MM`, `maxMM`, `meanSignedMM`, `withinTolerance`, `missing`, `excess`; while it is on or measuring, `GET /v1/state` carries the same under `deviationPreview` (`active`, `computing`, …). Also Views ▸ Deviation Preview and the Accuracy Report sheet's "Show Deviation in Viewport" row. A display state, no undo step |
-| `document.import` | `path` (a file the app can read; `developer_only` outside DEBUG); optional `fileName`, `unitScale` (meshes only). Routed by the FILE's extension exactly as the Import menu: `.step`/`.stp` and `.iges`/`.igs` keep the B-rep, `.fcstd` imports the FreeCAD document's bodies, `.dxf` lands in the ground sketch, everything else (`stl`, `obj`, `gltf`/`glb`, `3mf`, `usdz`, `blend`…) is a mesh (a `3mf` keeps its object names and `<basematerials>` / colour-group colours, one body per object and colour). One undo step. Reply: `format`, `bodyIDs`, `names`, `analytic` (bodies with a B-rep), `textured`, `triangles`, `sketches[]` (`{sketchID, name, entitiesAdded}` for DXF), `notice` (what the UI would show — a partial import, an open mesh, stitched or dropped shapes), and for STEP or IGES a `step` ledger `{solids, sewnSolids, openShells, freeFaces, dropped}`. Since 2026-10-21 a STEP or IGES file's faces outside any solid are sewn (1e-3 mm): each closed shell becomes a solid (`sewnSolids`), each open one a sheet body (`openShells`, volume 0), and a shape that will not heal is counted in `dropped` rather than lost silently; a DXF is scaled by `$INSUNITS` and ELLIPSE entities import. Until then everything went to the mesh importer, which refused STEP and DXF. |
+| `document.import` | `path` (a file the app can read; `developer_only` outside DEBUG); optional `fileName`, `unitScale` (meshes only). Routed by the FILE's extension exactly as the Import menu: `.step`/`.stp` and `.iges`/`.igs` keep the B-rep (a STEP file's product names and its colours on solids and faces come with it: body names, body materials and face materials), `.fcstd` imports the FreeCAD document's bodies, `.dxf` lands in the ground sketch, everything else (`stl`, `obj`, `gltf`/`glb`, `3mf`, `usdz`, `blend`…) is a mesh (a `3mf` keeps its object names and `<basematerials>` / colour-group colours, one body per object and colour). One undo step. Reply: `format`, `bodyIDs`, `names`, `analytic` (bodies with a B-rep), `textured`, `triangles`, `sketches[]` (`{sketchID, name, entitiesAdded}` for DXF), `notice` (what the UI would show — a partial import, an open mesh, stitched or dropped shapes), and for STEP or IGES a `step` ledger `{solids, sewnSolids, openShells, freeFaces, dropped}`. Since 2026-10-21 a STEP or IGES file's faces outside any solid are sewn (1e-3 mm): each closed shell becomes a solid (`sewnSolids`), each open one a sheet body (`openShells`, volume 0), and a shape that will not heal is counted in `dropped` rather than lost silently; a DXF is scaled by `$INSUNITS` and ELLIPSE entities import. Until then everything went to the mesh importer, which refused STEP and DXF. |
 
 Entity kinds: `line` (`a`,`b`), `circle` (`center`,`radius`), `arc`
 (`center`,`radius`,`startAngle`,`endAngle`), `spline` (`points[]`,`closed`),

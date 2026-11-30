@@ -47,7 +47,7 @@ nonisolated enum OCCTOpError: Error, Equatable {
     case kernelRefused(String)
 
     init(_ status: OCCTOpStatus) {
-        let detail = status.detail ?? "no diagnostic"
+        let detail = status.detail ?? L("no diagnostic")
         switch status.code {
         case .noTargetMatched: self = .noTargetMatched(detail)
         case .partialResult:
@@ -65,10 +65,10 @@ nonisolated enum OCCTOpError: Error, Equatable {
             return detail
         case let .partialResult(failed, requested):
             return requested > 1
-                ? "\(failed) of \(requested) edges can't take this size — "
-                  + "try a smaller value or fewer edges"
-                : "this size is too large for the local geometry — "
-                  + "try a smaller value"
+                ? L("\(failed) of \(requested) edges can't take this size — "
+                  + "try a smaller value or fewer edges")
+                : L("this size is too large for the local geometry — "
+                  + "try a smaller value")
         case let .invalidResult(detail):
             return detail
         case let .kernelRefused(detail):
@@ -554,7 +554,7 @@ nonisolated enum OCCTKernel {
         _ handle: BRepHandle, at points: [SIMD3<Double>], tolerance: Double
     ) -> Result<BRepHandle, OCCTOpError> {
         guard !points.isEmpty else {
-            return .failure(.noTargetMatched("no face was picked"))
+            return .failure(.noTargetMatched(L("no face was picked")))
         }
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.defeaturedShape(
@@ -684,7 +684,7 @@ nonisolated enum OCCTKernel {
                              radius: Double, tolerance: Double)
         -> Result<BRepHandle, OCCTOpError> {
         guard !points.isEmpty, radius > 0 else {
-            return .failure(.kernelRefused("nothing to fillet"))
+            return .failure(.kernelRefused(L("nothing to fillet")))
         }
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.filletedShape(
@@ -713,7 +713,7 @@ nonisolated enum OCCTKernel {
                               distance: Double, tolerance: Double)
         -> Result<BRepHandle, OCCTOpError> {
         guard !points.isEmpty, distance > 0 else {
-            return .failure(.kernelRefused("nothing to chamfer"))
+            return .failure(.kernelRefused(L("nothing to chamfer")))
         }
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.chamferedShape(
@@ -850,7 +850,7 @@ nonisolated enum OCCTKernel {
     static func filletResult(_ handle: BRepHandle, edgeIndices: [Int],
                              radius: Double) -> Result<BRepHandle, OCCTOpError> {
         guard !edgeIndices.isEmpty, radius > 0 else {
-            return .failure(.kernelRefused("nothing to fillet"))
+            return .failure(.kernelRefused(L("nothing to fillet")))
         }
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.filletedShape(
@@ -869,7 +869,7 @@ nonisolated enum OCCTKernel {
     static func chamferResult(_ handle: BRepHandle, edgeIndices: [Int],
                               distance: Double) -> Result<BRepHandle, OCCTOpError> {
         guard !edgeIndices.isEmpty, distance > 0 else {
-            return .failure(.kernelRefused("nothing to chamfer"))
+            return .failure(.kernelRefused(L("nothing to chamfer")))
         }
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.chamferedShape(
@@ -903,7 +903,7 @@ nonisolated enum OCCTKernel {
                             thickness: Double, tolerance: Double)
         -> Result<BRepHandle, OCCTOpError> {
         guard abs(thickness) > 0 else {
-            return .failure(.kernelRefused("thickness must be non-zero"))
+            return .failure(.kernelRefused(L("thickness must be non-zero")))
         }
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.shelledShape(
@@ -930,7 +930,7 @@ nonisolated enum OCCTKernel {
                             neutralNormal: SIMD3<Double>, tolerance: Double)
         -> Result<BRepHandle, OCCTOpError> {
         guard !points.isEmpty, abs(degrees) > 1e-9, simd_length(neutralNormal) > 1e-9 else {
-            return .failure(.kernelRefused("nothing to draft"))
+            return .failure(.kernelRefused(L("nothing to draft")))
         }
         let n = simd_normalize(neutralNormal)
         let status = OCCTOpStatus()
@@ -970,7 +970,7 @@ nonisolated enum OCCTKernel {
         -> Result<BRepHandle, OCCTOpError> {
         guard abs(distance) > 1e-9,
               let point = interiorPoint(of: face.triangles, in: render) else {
-            return .failure(.kernelRefused("nothing to push or pull"))
+            return .failure(.kernelRefused(L("nothing to push or pull")))
         }
         let n = simd_normalize(SIMD3<Double>(
             Double(face.normal.x), Double(face.normal.y), Double(face.normal.z)))
@@ -1094,7 +1094,7 @@ nonisolated enum OCCTKernel {
                                           plane: SketchPlane)
         -> Result<(handle: BRepHandle, ancestry: ShapeAncestry), OCCTOpError> {
         let packed = packSegments(segments)
-        guard !packed.isEmpty else { return .failure(.kernelRefused("nothing to imprint")) }
+        guard !packed.isEmpty else { return .failure(.kernelRefused(L("nothing to imprint"))) }
         let tolerance = matchTolerance(for: handle)
         let status = OCCTOpStatus()
         let history = OCCTShapeHistory()
@@ -1266,6 +1266,40 @@ nonisolated enum OCCTKernel {
         return OCCTBridge.writeSTEP(handles.map(\.shape), toPath: url.path)
     }
 
+    /// `writeSTEP(_:to:)` with each solid as a named, coloured product
+    /// (#133). `names` and `colors` run alongside `handles`; an empty name or
+    /// a nil colour leaves that one out.
+    @discardableResult
+    static func writeSTEP(_ handles: [BRepHandle], names: [String], colors: [SIMD4<Double>?], to url: URL) -> Bool {
+        guard !handles.isEmpty else { return false }
+        let rows: [[NSNumber]] = handles.indices.map { index in
+            guard index < colors.count, let color = colors[index] else { return [] }
+            return [color.x, color.y, color.z, color.w].map { NSNumber(value: $0) }
+        }
+        return OCCTBridge.writeSTEP(handles.map(\.shape), names: names, colors: rows, toPath: url.path)
+    }
+
+    /// The same with faces in their own colours: `faceColors[i]` lists the
+    /// painted faces of solid i by their kernel face number (the numbering
+    /// of `renderMeshFaceChannel`).
+    @discardableResult
+    static func writeSTEP(_ handles: [BRepHandle], names: [String], colors: [SIMD4<Double>?],
+                          faceColors: [[(face: Int, color: SIMD4<Double>)]], to url: URL) -> Bool {
+        guard !handles.isEmpty else { return false }
+        let rows: [[NSNumber]] = handles.indices.map { index in
+            guard index < colors.count, let color = colors[index] else { return [] }
+            return [color.x, color.y, color.z, color.w].map { NSNumber(value: $0) }
+        }
+        let faceRows: [[NSNumber]] = handles.indices.map { index in
+            guard index < faceColors.count else { return [] }
+            return faceColors[index].flatMap { entry in
+                [NSNumber(value: entry.face)] + [entry.color.x, entry.color.y, entry.color.z, entry.color.w].map { NSNumber(value: $0) }
+            }
+        }
+        return OCCTBridge.writeSTEP(handles.map(\.shape), names: names, colors: rows, faceColors: faceRows,
+                                    toPath: url.path)
+    }
+
     /// Read every solid from a STEP file; empty when the file is unreadable or
     /// holds no solids, so the caller surfaces a recoverable import error.
     static func readSTEP(from url: URL) -> [BRepHandle] {
@@ -1283,6 +1317,38 @@ nonisolated enum OCCTKernel {
         return (handles, STEPReadSummary(
             solids: count("solids"), sewnSolids: count("sewnSolids"), openShells: count("openShells"),
             freeFaces: count("freeFaces"), dropped: count("dropped")))
+    }
+
+    /// `readSTEPWithSummary` plus what the file says each shape is called
+    /// and how it is coloured (#133), one entry per handle.
+    static func readSTEPWithParts(from url: URL) -> (handles: [BRepHandle], summary: STEPReadSummary, parts: [STEPPart]) {
+        let stats = NSMutableDictionary()
+        let found = NSMutableArray()
+        let handles = OCCTBridge.readSTEP(fromPath: url.path, stats: stats, parts: found).map(BRepHandle.init)
+        func count(_ key: String) -> Int { (stats[key] as? NSNumber)?.intValue ?? 0 }
+        var parts: [STEPPart] = []
+        for case let entry as OCCTImportedPart in found {
+            var part = STEPPart(name: entry.name)
+            let c = entry.color.map(\.doubleValue)
+            if c.count >= 4 { part.color = SIMD4(c[0], c[1], c[2], c[3]) }
+            let rows: [Double] = entry.faces.withUnsafeBytes { raw in
+                (0..<raw.count / 8).map { raw.loadUnaligned(fromByteOffset: $0 * 8, as: Double.self) }
+            }
+            var i = 0
+            while i + 10 < rows.count {
+                part.faces.append(STEPPart.Face(
+                    point: SIMD3(rows[i], rows[i + 1], rows[i + 2]),
+                    normal: SIMD3(rows[i + 3], rows[i + 4], rows[i + 5]),
+                    color: SIMD4(rows[i + 6], rows[i + 7], rows[i + 8], rows[i + 9]),
+                    area: rows[i + 10]))
+                i += 11
+            }
+            parts.append(part)
+        }
+        if parts.count != handles.count { parts = handles.map { _ in STEPPart() } }
+        return (handles, STEPReadSummary(
+            solids: count("solids"), sewnSolids: count("sewnSolids"), openShells: count("openShells"),
+            freeFaces: count("freeFaces"), dropped: count("dropped")), parts)
     }
 
     /// Solids in a handle: 0 for a sheet body, whose volume is not a number

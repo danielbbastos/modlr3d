@@ -76,6 +76,16 @@ final class AgentBridge {
         NSLog("[agent] editor detached")
     }
 
+    // MARK: The command list
+
+    /// `GET /v1/commands`: the catalog, and with a design open, which of
+    /// them can run right now and what stops the rest.
+    func commandsResponse() -> AgentResponse {
+        guard let viewModel else { return AgentRouter.commandsResponse() }
+        let context = viewModel.commandContext
+        return AgentRouter.commandsResponse { CommandAvailability.blocker(for: $0, in: context) }
+    }
+
     // MARK: Serving the editor routes
 
     func handle(_ route: AgentRoute) -> AgentResponse {
@@ -97,15 +107,27 @@ final class AgentBridge {
             // The router already separated "unknown id" and "no entry point",
             // so a false here means exactly one thing: the editor is in a state
             // where this command does not apply. Say which state.
+            // What is missing is read BEFORE running: afterwards the state has moved.
+            let blocker = viewModel.commandBlocker(id)
             let ran = viewModel.runCommand(id)
             var payload = snapshot(of: viewModel)
             payload["id"] = id
             payload["ran"] = ran
             if !ran {
                 payload["reason"] = "not_applicable"
-                payload["message"] = "'\(id)' does not apply in mode '\(Self.modeName(viewModel.mode))' "
-                    + "with \(viewModel.selection.count) selected. The same guard would have disabled its palette button."
+                if let blocker {
+                    payload["blocker"] = blocker.code
+                    payload["message"] = "'\(id)' cannot run now. \(blocker.message)"
+                } else {
+                    payload["message"] = "'\(id)' does not apply in mode '\(Self.modeName(viewModel.mode))' "
+                        + "with \(viewModel.selection.count) selected. The same guard would have disabled its palette button."
+                }
             }
+            #if DEBUG
+            // The rules in CommandAvailability restate runCommand's guards; a
+            // disagreement means one of the two has moved on its own.
+            if ran, let blocker { NSLog("[agent] '\(id)' ran although the rules said: \(blocker.code)") }
+            #endif
             return .ok(payload)
 
         case .exec(let op):
@@ -126,8 +148,8 @@ final class AgentBridge {
         case .sketches:
             return listSketches(on: viewModel)
 
-        case let .export(format, bodyIDs, zUp):
-            return export(format, bodyIDs: bodyIDs, zUp: zUp, from: viewModel)
+        case let .export(format, bodyIDs, zUp, materialLibrary):
+            return export(format, bodyIDs: bodyIDs, zUp: zUp, materialLibrary: materialLibrary, from: viewModel)
 
         case let .project(points):
             // Screen points in the viewport's coordinate space (pt, full-bleed
@@ -903,7 +925,7 @@ final class AgentBridge {
     /// included, as in the menu). `zUp` turns the app's Y-up world a quarter
     /// turn about X, (x, y, z) → (x, −z, y), so a part modelled standing on
     /// the ground plane also stands on a slicer's bed.
-    private func export(_ format: AgentExportFormat, bodyIDs: [String], zUp: Bool,
+    private func export(_ format: AgentExportFormat, bodyIDs: [String], zUp: Bool, materialLibrary: String?,
                         from viewModel: EditorViewModel) -> AgentResponse {
         var bodies = viewModel.session.document.bodies
         if !bodyIDs.isEmpty {
@@ -937,7 +959,14 @@ final class AgentBridge {
         let data: Data
         switch format {
         case .stl: data = STLExporter.binarySTL(bodies: bodies)
-        case .obj: data = Data(OBJExporter.obj(bodies: bodies).utf8)
+        case .obj: data = Data(OBJExporter.obj(bodies: bodies, materialLibrary: materialLibrary).utf8)
+        case .mtl:
+            guard let library = OBJExporter.mtl(bodies: bodies) else {
+                return .failure(409, "Conflict", error: "no_materials",
+                                message: "Nothing here has a material, so there is no .mtl to write. "
+                                       + "The .obj is complete on its own.")
+            }
+            data = Data(library.utf8)
         case .threeMF: data = ThreeMFExporter.threeMF(bodies: bodies, yUp: !zUp)
         case .glb: data = GLBExporter.glb(bodies: bodies)
         case .step:

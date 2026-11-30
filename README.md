@@ -73,6 +73,14 @@ CAD experience, no terminal. Switch it on in Settings ▸ AI Assistant and click
 **[docs/CLAUDE_DESKTOP_TUTORIAL.md](docs/CLAUDE_DESKTOP_TUTORIAL.md)**
 (developers and other assistants: [docs/AI_MODELING_SETUP.md](docs/AI_MODELING_SETUP.md)).
 
+## Languages
+
+English, German, Spanish, French, Japanese, Korean and Simplified Chinese.
+The app follows the system language (or the per-app language in Settings).
+The translations were made by machine and have not yet been reviewed by
+native speakers; corrections are welcome. How text is written so it can be
+translated: [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
+
 ## Getting started
 
 First launch opens a welcome screen; **Add Sample Designs** puts four
@@ -211,10 +219,14 @@ rebuild the framework from OCCT source instead, see `scripts/build_occt_ios.sh`.
   deltas over sketch and body snap points.
 - **Import/Export** — import STL (binary + ASCII, welded into a solid mesh
   body that booleans like any other), DXF (entities land in a ground-plane
-  sketch), 3MF (object names and colours kept), and images; export STL, OBJ,
-  3MF, **GLB**, **USDZ** (on every platform, with an **AR Preview** via Quick
-  Look), and sketch **DXF** — GLB, 3MF and USDZ carry body names and
-  materials; OBJ/GLB offer a separate-file-per-body option; **PNG
+  sketch), 3MF (object names and colours kept), Blender `.blend` (2.6x to
+  5.x, compressed or not, with Principled BSDF materials), and images;
+  export STL, OBJ, 3MF, **GLB**, **USDZ** (on every platform, with an **AR
+  Preview** via Quick Look), and sketch **DXF** — GLB, 3MF and USDZ carry
+  body names and materials, OBJ writes them to an `.mtl` beside it, and STEP
+  carries body names and colours, faces painted on their own included, and
+  reads them back on import; OBJ/GLB offer a separate-file-per-body
+  option; **PNG
   screenshot** with resolution, transparent-background, and grid options.
 - **Undo/redo** — command-based history for every operation.
 - **Projects** — a gallery of designs persisted with SwiftData, including
@@ -369,19 +381,24 @@ round-trip, transform baking); XCUITests drive the real flows
 
 Shipped since the first roadmap: the parametric history, the OCCT B-rep port
 (fillet, chamfer, shell, revolve, sweep, loft), STEP/IGES/FCStd exchange, 2D
-drawings, the Visualize workspace, keyboard shortcuts and Command Search, and
-the Mac app. Next:
+drawings, the Visualize workspace, keyboard shortcuts and Command Search, the
+Mac app, and the built-in assistant (app and web). Next:
 
 - Cloud sync and backup; shared links and collaboration
 - Assemblies (joints and mates)
 - Ray-traced / image-based rendering and HDR environments
 - Variable-radius and G2 fillets; spline trim, offset and tangent handles
-- The built-in assistant on the web
 
 See `docs/MODELING_PARITY_GOALS.md` for the ordered sketch + solid modeling
 roadmap (fillet, shell, splines, STEP — with acceptance criteria),
 `docs/PARITY_SPEC.md` for the feature-by-feature status audit, and
 `docs/IMPLEMENTATION_PLAN.md` for phase sequencing.
+
+## Contributing
+
+Bug reports and feature requests are welcome as issues. Pull requests are not
+merged: everything that ships is written inside the project. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
