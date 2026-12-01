@@ -817,7 +817,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         }
         guard let delta = session.translationDelta(for: ray) else { return }
         gizmoDebug("move \(session.part) delta \(delta)")
-        viewModel.updateMove(delta: viewModel.gridSnappedMoveDelta(delta))
+        // Arrows step by the grid size; the plane squares slide freely in
+        // their plane (smooth placement, as in the reference app).
+        viewModel.updateMove(delta: session.part.isPlane ? delta : viewModel.gridSnappedMoveDelta(delta))
         sceneDidChange()
     }
 

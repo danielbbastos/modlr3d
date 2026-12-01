@@ -1768,9 +1768,11 @@ final class EditorViewModel {
                 guard let pick = selectedAxisRectangleEdge,
                       let edge = RectangleConstruction.axisEdge(entity, index: pick.index) else { continue }
                 appendRectangleEdges(entity)
+                // A picked edge is an explicit selection: orange even with the
+                // Rectangle tool armed (the whole new rectangle stays blue).
                 scene.sketchLines.append(SketchLineBatch(
                     segments: SketchTessellator.segments(for: [.line(id: entity.id, a: edge.a, b: edge.b)], on: sketch.plane),
-                    color: selectedColor))
+                    color: SIMD4<Float>(1.0, 0.60, 0.0, 1)))
             }
             let regularSelected = selected.filter { !construction.contains($0.id) && !edgeSelected.contains($0) }
             if !regularSelected.isEmpty {
@@ -11415,6 +11417,7 @@ final class EditorViewModel {
             if let raw = rawSketchPoint(from: ray), selectSketchGeometryTap(at: raw, in: sketch) { return }
             selectedSketchEntityIDs.removeAll()
             selectedSketchPoints.removeAll()
+            selectedRectangleCorner = nil
             return
         }
         if let base = rectangleBaseline {
@@ -11998,6 +12001,51 @@ final class EditorViewModel {
     }
 
     var selectedAxisRectangleEdge: (id: UUID, index: Int)?
+    /// A tapped corner of an axis-aligned rectangle (`.rect`): corners are
+    /// not solver points of their own, so they get their own selection.
+    /// Meaningful only while nothing else is selected.
+    var selectedRectangleCorner: (id: UUID, index: Int)?
+
+    /// The selected `.rect` corner, in sketch coordinates.
+    private func selectedRectangleCornerPoint(in sketch: Sketch) -> SIMD2<Double>? {
+        guard let pick = selectedRectangleCorner,
+              selectedSketchEntityIDs.isEmpty, selectedSketchPoints.isEmpty,
+              case let .rect(_, lo, hi)? = sketchEntity(pick.id, in: sketch) else { return nil }
+        return [lo, SIMD2(hi.x, lo.y), hi, SIMD2(lo.x, hi.y)][pick.index]
+    }
+
+    /// Orange marker for the selected `.rect` corner.
+    var selectedRectangleCornerMarker: SketchPointMarker? {
+        guard let sketch = activeSketch, let local = selectedRectangleCornerPoint(in: sketch)
+        else { return nil }
+        return SketchPointMarker(id: "selectedRectCorner",
+            world: SIMD3<Float>(sketch.plane.toWorld(local)), state: .free,
+            isRectangleCorner: true, isSelected: true)
+    }
+
+    /// A Pen drag with the Diagonal / Center Rectangle armed that starts on
+    /// what is explicitly selected — a picked edge, corner or centre — edits
+    /// it instead of drawing a new rectangle.
+    private func strokeStartsOnPickedRectanglePart(_ raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        if let corner = selectedRectangleCornerPoint(in: sketch) {
+            return simd_distance(corner, raw) <= controlPointTolerance
+        }
+        if let pick = selectedAxisRectangleEdge, selectedSketchEntityIDs == [pick.id],
+           let entity = sketchEntity(pick.id, in: sketch),
+           let edge = RectangleConstruction.axisEdge(entity, index: pick.index) {
+            return SketchHitTester.nearestEntity(
+                to: raw, in: [.line(id: pick.id, a: edge.a, b: edge.b)], tolerance: entityPickTolerance) != nil
+        }
+        if let point = selectedSketchPoints.first, selectedSketchPoints.count == 1,
+           point.role == .center, let center = localPoint(.init(entityID: point.entityID, role: .center), in: sketch) {
+            return simd_distance(center, raw) <= controlPointTolerance
+        }
+        return false
+    }
+
+    /// A Pen drag on the selected rectangle edge: resizes that side along its
+    /// normal, the same as dragging the edge's arrow.
+    private var rectangleEdgeStroke: (grab: SIMD2<Double>, normal: SIMD2<Double>)?
 
     /// No tool, or the Diagonal / Center Rectangle: with those armed a tap
     /// selects existing geometry, so its resize handles show as well.
@@ -12653,6 +12701,7 @@ final class EditorViewModel {
             // Empty tap: clear the current sketch selection.
             selectedSketchEntityIDs.removeAll()
             selectedSketchPoints.removeAll()
+            selectedRectangleCorner = nil
         }
     }
 
@@ -12670,6 +12719,19 @@ final class EditorViewModel {
         // Tapping geometry clears any constraint/dimension glyph selection.
         selectedConstraintID = nil
         selectedDimensionID = nil
+        let previousCorner = selectedRectangleCorner
+        selectedRectangleCorner = nil
+        // A `.rect` corner: select THAT corner (orange), so it can be dragged.
+        if let control = SketchHitTester.nearestControlPoint(
+            to: raw, in: sketch.entities, tolerance: controlPointTolerance),
+           case .rect = control.entity, case let .rectCorner(index) = control.kind {
+            let same = previousCorner.map { $0.id == control.entity.id && $0.index == index } ?? false
+            selectedSketchEntityIDs.removeAll()
+            selectedSketchPoints.removeAll()
+            selectedAxisRectangleEdge = nil
+            selectedRectangleCorner = same ? nil : (control.entity.id, index)
+            return true
+        }
         if let (id, _) = migratedRectangleCenter(at: raw, in: sketch) {
             let point = SketchPointSelection(entityID: id, role: .center)
             let wasSelected = selectedSketchPoints == [point]
@@ -14596,6 +14658,30 @@ final class EditorViewModel {
                return simd_distance(raw, center) <= controlPointTolerance
            }), beginSketchEntityDrag(at: raw, in: sketch) { return true }
 
+        // Diagonal / Center Rectangle armed: a stroke that starts on the edge,
+        // corner or centre the user picked edits it (resize / move); any
+        // other stroke draws a new rectangle.
+        if tool == .rect, rectangleType != .threePoint, let sketch = activeSketch,
+           strokeStartsOnPickedRectanglePart(raw, in: sketch) {
+            if let pick = selectedAxisRectangleEdge, selectedSketchEntityIDs == [pick.id],
+               let geometry = rectangleHandleGeometry {
+                rectangleEdgeStroke = (raw, geometry.normal)
+                sketchStrokeStart = nil
+                pendingEntity = nil
+                return true
+            }
+            let corner = selectedRectangleCorner
+            if beginSketchEntityDrag(at: raw, in: sketch) {
+                // Keep the corner showing as selected while it is dragged.
+                if let corner {
+                    selectedSketchEntityIDs.removeAll()
+                    selectedAxisRectangleEdge = nil
+                    selectedRectangleCorner = corner
+                }
+                return true
+            }
+        }
+
         // An armed drawing tool owns the stroke, even on existing geometry.
         // Toggle it off to drag points, entities, or the selection gizmo.
         if tool == nil {
@@ -14631,6 +14717,7 @@ final class EditorViewModel {
             selectedSketchPoints.removeAll()
             selectedConstraintID = nil
             selectedDimensionID = nil
+            selectedRectangleCorner = nil
         }
         sketchStrokeStart = point
         sketchStrokeStartRaw = strokeStartRaw
@@ -14684,6 +14771,11 @@ final class EditorViewModel {
         if sketchEntityDrag != nil {
             guard let raw = rawSketchPoint(from: ray) else { return }
             updateSketchEntityDrag(raw: raw)
+            return
+        }
+        if let edge = rectangleEdgeStroke {
+            guard let raw = rawSketchPoint(from: ray) else { return }
+            updateRectangleEdgeDrag(delta: simd_dot(raw - edge.grab, edge.normal))
             return
         }
         guard let tool, let start = sketchStrokeStart,
@@ -14746,6 +14838,11 @@ final class EditorViewModel {
                 session.rebuildForSketchChange(drag.sketchID)
                 session.save()
             }
+            return
+        }
+        if rectangleEdgeStroke != nil {
+            rectangleEdgeStroke = nil
+            endRectangleEdgeDrag()
             return
         }
         if let drag = sketchEntityDrag {
