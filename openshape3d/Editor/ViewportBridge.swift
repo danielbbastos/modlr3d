@@ -230,6 +230,8 @@ struct ViewportScene {
     /// View ▸ Lock Grid Size: the minor spacing frozen at lock time; nil
     /// follows the zoom.
     var lockedGridSpacing: Double?
+    /// Count the zoom-following grid in inches (an imperial display unit).
+    var gridImperial = false
     /// Display Modes ▸ Surface Analysis.
     var surfaceAnalysis: SurfaceAnalysis = .none
     /// Move gizmo, when a body is selected. `scale` is finalized by the

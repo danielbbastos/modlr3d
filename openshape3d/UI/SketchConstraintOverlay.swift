@@ -14,6 +14,10 @@ import SwiftUI
 
 struct SketchConstraintOverlay: View {
     @Bindable var viewModel: EditorViewModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Black on the light canvas, white on the dark one.
+    private var ink: Color { colorScheme == .dark ? .white : .black }
 
     var body: some View {
         // Reproject whenever the camera moves.
@@ -34,7 +38,7 @@ struct SketchConstraintOverlay: View {
                         } label: {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 12, weight: .regular))
-                                .foregroundStyle(Color.black)
+                                .foregroundStyle(ink)
                                 .frame(width: EditorViewModel.rectangleCenterLockHitSize, height: EditorViewModel.rectangleCenterLockHitSize)
                                 .contentShape(Rectangle())
                         }
@@ -77,7 +81,7 @@ struct SketchConstraintOverlay: View {
                 if glyph.isCircleCenterConnection {
                     Image(systemName: "link")
                         .font(.system(size: 12))
-                        .foregroundStyle(conflicting ? Color.red : Color.black)
+                        .foregroundStyle(conflicting ? Color.red : ink)
                         .frame(width: 22, height: 22)
                         .background(selected ? Color.blue.opacity(0.2) : Color.clear)
                         .contentShape(Rectangle())

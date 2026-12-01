@@ -1450,6 +1450,15 @@ struct EditorView: View {
                     .padding(.bottom, bottomBarInset)
                 }
             }
+            .overlay(alignment: settings.paletteOnRight ? .bottomLeading : .bottomTrailing) {
+                // The grid size (tool drags snap to it), opposite the palette
+                // and above the corner badges that share the bottom edge.
+                if !viewModel.visualizeActive {
+                    GridSizeButton(viewModel: viewModel)
+                        .padding(settings.paletteOnRight ? .leading : .trailing, 16)
+                        .padding(.bottom, bottomBarInset + 52)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 // Variables panel (Phase D, Task B3). Anchored bottom-leading so
                 // it clears the History panel (.topLeading) and Items

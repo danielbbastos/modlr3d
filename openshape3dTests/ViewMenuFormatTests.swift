@@ -30,14 +30,51 @@ final class ViewMenuFormatTests: XCTestCase {
         XCTAssertEqual(DisplayUnit.inches.architecturalString(fromMM: 25.4 / 4), "0 1/4\"")
     }
 
-    func testGridSpacingStepsByDecades() {
+    func testGridSpacingFollowsZoomInRoundSteps() {
         var camera = TurntableCamera()
         camera.distance = 12
-        let near = camera.gridMinorSpacing
+        let near = camera.gridMinorSpacing()
         camera.distance = 1200
-        let far = camera.gridMinorSpacing
-        XCTAssertEqual(far / near, 100, accuracy: 1e-9, "100× farther → two decades coarser")
-        XCTAssertEqual(log10(near).rounded(), log10(near), accuracy: 1e-9, "always a power of ten")
+        let far = camera.gridMinorSpacing()
+        XCTAssertEqual(far / near, 100, accuracy: 1e-9, "100× farther → 100× coarser")
+        for spacing in [near, far] {
+            let mantissa = spacing / pow(10, floor(log10(spacing)))
+            XCTAssertTrue(abs(mantissa - 1) < 1e-9 || abs(mantissa - 5) < 1e-9,
+                          "\(spacing) is 1 or 5 × a power of ten")
+        }
+    }
+
+    func testGridScaleUsesTheOneFiveSeries() {
+        // ~10 cells per view height, rounded DOWN to 1 or 5 × 10ⁿ — never 7.
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 100), 10, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 70), 5, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 49), 1, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 6), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1), 0.1, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e-6), 0.01, accuracy: 1e-12, "floor")
+        // Imperial counts in inches: 1" = 25.4 mm.
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 254, imperial: true), 25.4, accuracy: 1e-9)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 127, imperial: true), 12.7, accuracy: 1e-9)
+    }
+
+    func testGridScaleSnapsToWholeSteps() {
+        XCTAssertEqual(GridScale.snap(7.4, step: 1), 7)
+        XCTAssertEqual(GridScale.snap(7.6, step: 5), 10)
+        XCTAssertEqual(GridScale.snap(0.27, step: 0.1), 0.3, "cleaned, not 0.30000000000000004")
+        XCTAssertEqual(GridScale.snap(-3.2, step: 0.5), -3)
+        XCTAssertEqual(GridScale.snap(2.5, step: 0), 2.5, "a zero step leaves the value")
+    }
+
+    func testGridSizeMenuOffersRoundSizesAroundTheCurrentOne() {
+        func close(_ a: [Double], _ b: [Double]) -> Bool {
+            a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 1e-9 * max(1, $1) }
+        }
+        XCTAssertTrue(close(GridSizeButton.nearbySizes(1, imperial: false), [0.1, 0.5, 1, 5, 10]))
+        XCTAssertTrue(close(GridSizeButton.nearbySizes(0.01, imperial: false), [0.01, 0.05, 0.1]))
+        XCTAssertTrue(close(GridSizeButton.nearbySizes(25.4, imperial: true),
+                            [0.1, 0.5, 1, 5, 10].map { $0 * 25.4 }))
+        XCTAssertEqual(GridSizeButton.label(5, unit: .millimeters), "5 mm")
+        XCTAssertEqual(GridSizeButton.label(25.4, unit: .feet), "1\"")
     }
 
     func testGridPositionPlanes() {

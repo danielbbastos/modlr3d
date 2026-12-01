@@ -1420,6 +1420,7 @@ final class EditorViewModel {
         scene.gridPlane = activeSketch?.plane ?? hoveredSketchTile ?? workPlane
             ?? (gridPosition == .zx ? nil : gridPosition.plane)
         scene.lockedGridSpacing = lockedGridSpacing
+        scene.gridImperial = AppSettings.shared.unit.isImperial
         scene.surfaceAnalysis = surfaceAnalysis
 
         // Tool preview (extrude/revolve): translucent accent body — except a
@@ -5172,7 +5173,7 @@ final class EditorViewModel {
         guard let start = blendDragStartValue else { return }
         if blendKindOpen {
             let (chosen, size) = Self.blendSignedSize(blendDragSignedStart + delta)
-            var next = size
+            var next = gridSnappedLength(size)
             if let chosen {
                 if blendDragCaps[chosen] == nil { blendDragCaps[chosen] = .some(blendDragCap(chosen)) }
                 if let cap = blendDragCaps[chosen] ?? nil { next = min(next, cap) }
@@ -5185,7 +5186,7 @@ final class EditorViewModel {
             blendValue = next
             return
         }
-        var next = max(0, start + delta)
+        var next = max(0, gridSnappedLength(start + delta))
         // Clamp to what the kernel can actually build, so the drag never
         // enters the range Apply would refuse.
         if let cap = blendDragMax { next = min(next, cap) }
@@ -7353,6 +7354,41 @@ final class EditorViewModel {
         lockedGridSpacing = lockedGridSpacing == nil ? cameraControl?.currentGridSpacing : nil
     }
 
+    /// The grid size now on screen, mm: the locked size, or the round size
+    /// the zoom gives (`GridScale`). Re-read on `cameraEpoch`.
+    var gridSpacingMM: Double {
+        lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
+    }
+
+    /// A dragged length, in whole steps of the grid size (the reference app: an
+    /// extrude, fillet or chamfer arrow moves by the grid size). Settings ▸
+    /// Snapping ▸ Grid off leaves the drag continuous.
+    func gridSnappedLength(_ raw: Double) -> Double {
+        guard AppSettings.shared.snapToGrid else { return raw }
+        return GridScale.snap(raw, step: gridSpacingMM)
+    }
+
+    /// A gizmo move, in whole grid steps along each gizmo axis.
+    func gridSnappedMoveDelta(_ delta: SIMD3<Float>) -> SIMD3<Float> {
+        guard AppSettings.shared.snapToGrid else { return delta }
+        let step = gridSpacingMM
+        let local = SIMD3<Double>(gizmoBasis.local(delta))
+        let snapped = SIMD3<Float>(Float(GridScale.snap(local.x, step: step)),
+                                   Float(GridScale.snap(local.y, step: step)),
+                                   Float(GridScale.snap(local.z, step: step)))
+        return gizmoBasis.world(snapped)
+    }
+
+    /// Lock the grid at a given size (the grid-size button's menu), mm.
+    func lockGridSize(_ spacingMM: Double) {
+        lockedGridSpacing = spacingMM
+    }
+
+    /// Let the grid follow the zoom again.
+    func unlockGridSize() {
+        lockedGridSpacing = nil
+    }
+
     /// The menu label: "Lock Grid Size (5 mm)".
     var lockGridSizeTitle: String {
         let spacing = lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
@@ -8134,9 +8170,8 @@ final class EditorViewModel {
         } else {
             raw = sectionDragStartOffset + screenDeltaWorld
         }
-        // Snap to 0.5 steps, like the extrude pull.
-        let snapped = (raw / 0.5).rounded() * 0.5
-        section.offset = abs(raw - snapped) < 0.15 ? snapped : raw
+        // Whole steps of the grid size, like the extrude pull.
+        section.offset = gridSnappedLength(raw)
         sectionState = section
     }
 
@@ -9594,59 +9629,6 @@ final class EditorViewModel {
         case .loft:    beginLoftProfilePick()
         case .helix:   showHelixOptions = true
         }
-    }
-
-    /// Drag starting on a filled profile pulls it into 3D directly
-    /// (push/pull). Committing happens on release.
-    func beginFillPull(ray: Ray) -> Bool {
-        pendingCreateTool = nil // a drag resumes normal fill-pull behaviour
-        if case .measuring = mode { return false } // measure taps/drags never extrude
-        // Split/pattern/transform picks never start an extrude; unclaimed
-        // drags orbit (rotate-axis angle drags are claimed upstream).
-        if case .pickingSplitCutter = mode { return false }
-        if case .pickingImprintSketch = mode { return false }
-        if case .patterning = mode { return false }
-        if case .rotatingAroundAxis = mode { return false }
-        if case .translating = mode { return false }
-        if case .aligning = mode { return false }
-        if case .pickingSectionPlane = mode { return false }
-        if case .pickingMirrorPlane = mode { return false }
-        if case .pickingMirrorSource = mode { return false }
-        if case .pickingImagePlane = mode { return false }
-        guard HitTester.pickBody(ray: ray, in: scene) == nil,
-              let hit = profileHit(ray: ray)
-        else { return false }
-
-        selection.removeAll()
-        var context = ToolContext(
-            profile: hit.profile,
-            holes: hit.holes,
-            plane: hit.plane,
-            sketchID: hit.sketchID,
-            kind: .extrude(distance: 0)
-        )
-        rebuildToolPreview(&context)
-        toolContext = context
-        mode = .extruding
-
-        // Anchor the drag on the pull axis (profile centroid, plane normal).
-        // Near head-on views (looking straight down the axis) have no stable
-        // axis anchor — the screen-space fallback in updateToolDrag covers
-        // that, so a nil anchor is fine.
-        let centroid = hit.profile.centroid
-        let world = hit.plane.toWorld(centroid)
-        let n = hit.plane.normal
-        let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
-        let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-        if abs(simd_dot(ray.direction, axisDirection)) < 0.95 {
-            extrudeDragAnchor = LineMath.closestParamOnLine(
-                origin: axisOrigin, direction: axisDirection, to: ray
-            )
-        } else {
-            extrudeDragAnchor = nil
-        }
-        toolDragStartValue = 0
-        return true
     }
 
     /// Drag starting on the selected face pulls it (push/pull on bodies).
@@ -11131,9 +11113,8 @@ final class EditorViewModel {
             } else {
                 raw = toolDragStartValue + screenDeltaWorld
             }
-            // Snap to 0.5 steps, like the sketch grid.
-            let snapped = (raw / 0.5).rounded() * 0.5
-            let value = abs(raw - snapped) < 0.15 ? snapped : raw
+            // Whole steps of the grid size (the reference app).
+            let value = gridSnappedLength(raw)
             if case .offsetPlane = context.kind {
                 setOffsetPlaneDistance(value)
             } else {

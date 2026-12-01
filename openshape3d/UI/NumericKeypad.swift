@@ -263,14 +263,72 @@ extension View {
         onSwitchToSystemKeyboard: (() -> Void)? = nil
     ) -> some View {
         popover(isPresented: isPresented) {
-            NumericKeypad(
+            SeededNumericKeypad(
                 text: text,
-                isLocked: nil,
                 onCommit: onCommit,
                 onSwitchToSystemKeyboard: onSwitchToSystemKeyboard
             )
             .padding(4)
             .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// The popover pad, opened with the field's current value selected: the first
+/// digit replaces it, as a tap into a native number field would. The state
+/// lives in the popover's content, so every presentation starts selected.
+private struct SeededNumericKeypad: View {
+    @Binding var text: String
+    var onCommit: () -> Void
+    var onSwitchToSystemKeyboard: (() -> Void)?
+    @State private var initialValueSelected = true
+
+    var body: some View {
+        NumericKeypad(
+            text: $text,
+            isLocked: nil,
+            initialValueSelected: $initialValueSelected,
+            onCommit: onCommit,
+            onSwitchToSystemKeyboard: onSwitchToSystemKeyboard
+        )
+    }
+}
+
+/// Selects a number field's whole value when the system keyboard comes up on
+/// it, so typing replaces the value instead of appending to it. One observer
+/// for the app, keyed on the numeric keyboard types, so every number field —
+/// including the `TextField(value:format:)` ones in the tool bars — gets it
+/// without a modifier per site. Text fields (names, search) are untouched.
+@MainActor
+enum NumericFieldAutoSelect {
+    /// Set by an editor that manages its own selection (the sketch dimension
+    /// field, whose hardware-keyboard entry is seeded with the first typed
+    /// digit and must NOT select it).
+    static var suppressed = false
+    private static var observer: NSObjectProtocol?
+
+    private static let numericKeyboards: Set<UIKeyboardType> = [
+        .decimalPad, .numberPad, .numbersAndPunctuation,
+    ]
+
+    static func install() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(
+            forName: UITextField.textDidBeginEditingNotification,
+            object: nil, queue: .main
+        ) { note in
+            MainActor.assumeIsolated {
+                guard !suppressed,
+                      let field = note.object as? UITextField,
+                      numericKeyboards.contains(field.keyboardType),
+                      field.text?.isEmpty == false else { return }
+                // SwiftUI places the caret after this notification; select
+                // on the next turn so its caret does not undo the selection.
+                DispatchQueue.main.async {
+                    guard field.isFirstResponder, !suppressed else { return }
+                    field.selectAll(nil)
+                }
+            }
         }
     }
 }

@@ -23,6 +23,40 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-01, number fields, dark-mode dimensions, grid-step snapping
+
+- **Tapping a number field selects its value**, so typing replaces it. The
+  system keyboard is handled by one app-wide observer,
+  `NumericFieldAutoSelect` (in `NumericKeypad.swift`, installed in
+  `openshape3dApp.init`), keyed on the numeric keyboard types. The sketch
+  dimension field opts out while it is up (`suppressed`), because it selects
+  its own seed and must not select a digit typed on a hardware keyboard. The
+  popover pad (`numericKeypad`) and the extrude arrow pill now open with
+  `initialValueSelected`, so the first key replaces the value.
+- **Sketch dimensions follow the canvas in dark mode**: leaders, arrowheads,
+  values and the lock/link glyphs draw white (`ink`) in
+  `SketchDimensionOverlay`, `SketchLiveDimensionOverlay` and
+  `SketchConstraintOverlay`. Values on a white badge stay black. (The old
+  comment saying the canvas stays light was wrong: `Renderer.viewportBackground`
+  follows the appearance.)
+- **Drag-to-extrude on a sketch region is gone**: it hijacked orbit drags.
+  `beginFillPull` is removed, so a drag there orbits. Extrude is a tap and then
+  the arrow. `ExtrudeFlowUITests.testDragOnProfileOrbitsInsteadOfExtruding`
+  replaces the push/pull test.
+- **Tool drags snap in whole grid steps** (the reference app): extrude, offset plane,
+  face push/pull, fillet/chamfer, section and gizmo move go through
+  `EditorViewModel.gridSnappedLength` / `gridSnappedMoveDelta`. They respect
+  Settings ▸ Snapping ▸ Grid. The grid size is now a round 1/5 × 10ⁿ series
+  (`GridScale`, about 10 cells per view height; imperial units count in
+  inches), not decades only. Sketch drawing still snaps to
+  `SnapEngine.gridSpacing` (0.5 mm fixed): not yet zoom-aware.
+- **Grid size button** (`GridSizeButton`, bottom corner opposite the
+  palette): shows the current size, and its menu picks the unit, locks the
+  grid, or locks it at a nearby round size.
+- **Gotcha:** only an iOS 26.0 simulator runtime is installed, while the UI-test
+  target deploys to 26.2. Run UI tests with
+  `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line.
+
 ## Mission log — 2026-11-30, face tap and push/pull on a detailed body
 
 Report: on a block with fillets, chamfers and two holes, picking a face and

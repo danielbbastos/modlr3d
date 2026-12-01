@@ -693,9 +693,10 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             }
         }
 
-        // the reference app push/pull: a drag starting on a filled profile extrudes it.
-        pullActive = viewModel.beginFillPull(ray: ray)
-        return pullActive
+        // A drag on a sketch region orbits. (It used to push/pull the region
+        // into an extrude, which hijacked orbit drags that started over a
+        // profile; extrude from a tap and the arrow instead.)
+        return false
     }
 
     func gestureDragChanged(at point: CGPoint) {
@@ -798,7 +799,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         }
         guard let delta = session.translationDelta(for: ray) else { return }
         gizmoDebug("move \(session.part) delta \(delta)")
-        viewModel.updateMove(delta: delta)
+        viewModel.updateMove(delta: viewModel.gridSnappedMoveDelta(delta))
         sceneDidChange()
     }
 
@@ -1072,7 +1073,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         cameraDidMove()
     }
 
-    var currentGridSpacing: Double { renderer?.camera.gridMinorSpacing ?? 1 }
+    var currentGridSpacing: Double {
+        renderer?.camera.gridMinorSpacing(imperial: AppSettings.shared.unit.isImperial) ?? 1
+    }
 
     func setProjection(orthographic: Bool) {
         guard let renderer else { return }

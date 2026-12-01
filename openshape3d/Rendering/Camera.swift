@@ -18,13 +18,13 @@ nonisolated enum CameraProjection: Sendable, Equatable {
 }
 
 nonisolated struct TurntableCamera: Sendable, Equatable {
-    /// The grid's minor spacing for this view (bug report abb6ea37): the
-    /// pitch steps by decades so the view always holds on the order of ten to
-    /// a hundred minor lines. View ▸ Lock Grid Size freezes it.
-    var gridMinorSpacing: Double {
+    /// The grid's minor spacing for this view (bug report abb6ea37), mm: a
+    /// round size (1 or 5 × a power of ten, `GridScale`) that follows the
+    /// zoom, counted in inches for an imperial unit. Tool drags snap to it;
+    /// View ▸ Lock Grid Size freezes it.
+    func gridMinorSpacing(imperial: Bool = false) -> Double {
         let viewHeightMM = 2 * Double(distance) * tan(Double(fovY) * 0.5)
-        let decade = floor(log10(max(viewHeightMM / 8, 1e-6)))
-        return min(max(pow(10, decade), 1e-3), 1e6)
+        return GridScale.spacing(viewHeightMM: viewHeightMM, imperial: imperial)
     }
 
     var target: SIMD3<Float> = .zero
