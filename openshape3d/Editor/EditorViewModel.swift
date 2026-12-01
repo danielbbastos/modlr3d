@@ -1707,7 +1707,7 @@ final class EditorViewModel {
         // Paired native line/arc selections are orange; under-defined geometry
         // stays blue. Do not conflate selected edges with construction previews
         // or the separate manipulation control.
-        let selectedColor = mode.sketchTool == nil
+        let selectedColor = mode.sketchTool == nil || sketchSelectionPicked
             ? SIMD4<Float>(1.0, 0.60, 0.0, 1) : pendingColor
         let manipulationColor = SIMD4<Float>(0.0, 0.60, 1.0, 1)
         let definedColor = Self.definedSketchColor
@@ -11195,6 +11195,7 @@ final class EditorViewModel {
 
     /// Return / double-tap / Finish: commit the open spline placed so far.
     func finishSplineInput() {
+        sketchSelectionPicked = false
         guard mode.sketchTool == .spline, editingDimension == nil else { return }
         finishSpline(closed: false)
     }
@@ -12037,8 +12038,12 @@ final class EditorViewModel {
                 to: raw, in: [.line(id: pick.id, a: edge.a, b: edge.b)], tolerance: entityPickTolerance) != nil
         }
         if let point = selectedSketchPoints.first, selectedSketchPoints.count == 1,
-           point.role == .center, let center = localPoint(.init(entityID: point.entityID, role: .center), in: sketch) {
-            return simd_distance(center, raw) <= controlPointTolerance
+           let local = localPoint(.init(entityID: point.entityID, role: point.role), in: sketch) {
+            return simd_distance(local, raw) <= controlPointTolerance
+        }
+        if !selectedSketchEntityIDs.isEmpty,
+           let hit = SketchHitTester.nearestEntity(to: raw, in: sketch.entities, tolerance: entityPickTolerance) {
+            return selectedSketchEntityIDs.contains(hit.entity.id)
         }
         return false
     }
@@ -12047,10 +12052,42 @@ final class EditorViewModel {
     /// normal, the same as dragging the edge's arrow.
     private var rectangleEdgeStroke: (grab: SIMD2<Double>, normal: SIMD2<Double>)?
 
-    /// No tool, or the Diagonal / Center Rectangle: with those armed a tap
-    /// selects existing geometry, so its resize handles show as well.
+    /// The shape-drawing tools. With one armed, a tap on existing geometry
+    /// selects it (the user's pick wins over placing a point).
+    nonisolated static func isShapeDrawingTool(_ tool: SketchTool?) -> Bool {
+        switch tool {
+        case .line?, .spline?, .rect?, .circle?, .arc?, .ellipse?, .polygon?: true
+        default: false
+        }
+    }
+
+    /// The current sketch selection was picked by a tap (or a drag on a
+    /// pick), not left behind by drawing a shape. Picked geometry is
+    /// orange and shows its handles even with a drawing tool armed; a
+    /// freshly drawn shape stays blue.
+    private(set) var sketchSelectionPicked = false
+
+    /// No tool armed, or a drawing tool with a picked selection: the
+    /// selection's resize handles show.
     var sketchToolKeepsSelectionHandles: Bool {
-        mode.sketchTool == nil || (mode.sketchTool == .rect && rectangleType != .threePoint)
+        mode.sketchTool == nil || (Self.isShapeDrawingTool(mode.sketchTool) && sketchSelectionPicked)
+    }
+
+    /// A drawing tool is part-way through placing a shape by taps (a line
+    /// chain, an arc, a spline, a three-point rectangle, a centre waiting for
+    /// its second tap): the next tap belongs to that shape.
+    private var sketchTapPlacementPending: Bool {
+        tapChainActive || chainAnchor != nil || arcTapStart != nil || pendingArc != nil
+            || hasPendingSpline || hasPendingRectangle || shapeTapAnchor != nil
+    }
+
+    /// Is there sketch geometry (a point, centre, corner or curve) under `raw`?
+    private func sketchGeometryHit(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        migratedRectangleCenter(at: raw, in: sketch) != nil
+            || SketchHitTester.nearestControlPoint(to: raw, in: sketch.entities,
+                                                   tolerance: controlPointTolerance) != nil
+            || SketchHitTester.nearestEntity(to: raw, in: sketch.entities,
+                                             tolerance: entityPickTolerance) != nil
     }
 
     var rectangleHandleGeometry: (a: SIMD2<Double>, b: SIMD2<Double>, normal: SIMD2<Double>)? {
@@ -12615,6 +12652,15 @@ final class EditorViewModel {
             finishDimensionEditOnClickAway()
             return
         }
+        // A drawing tool armed and nothing part-placed: a tap on existing
+        // geometry SELECTS it (shape, edge, corner or centre) — the user's
+        // pick has priority over starting a new shape there.
+        if Self.isShapeDrawingTool(tool), !sketchTapPlacementPending,
+           let sketch = activeSketch, let raw = rawSketchPoint(from: ray),
+           sketchGeometryHit(at: raw, in: sketch) {
+            selectSketchGeometryTap(at: raw, in: sketch)
+            return
+        }
         if tool == .rect {
             handleRectangleTap(ray: ray)
             return
@@ -12719,6 +12765,7 @@ final class EditorViewModel {
         // Tapping geometry clears any constraint/dimension glyph selection.
         selectedConstraintID = nil
         selectedDimensionID = nil
+        sketchSelectionPicked = true
         let previousCorner = selectedRectangleCorner
         selectedRectangleCorner = nil
         // A `.rect` corner: select THAT corner (orange), so it can be dragged.
@@ -14661,8 +14708,8 @@ final class EditorViewModel {
         // Diagonal / Center Rectangle armed: a stroke that starts on the edge,
         // corner or centre the user picked edits it (resize / move); any
         // other stroke draws a new rectangle.
-        if tool == .rect, rectangleType != .threePoint, let sketch = activeSketch,
-           strokeStartsOnPickedRectanglePart(raw, in: sketch) {
+        if Self.isShapeDrawingTool(tool), sketchSelectionPicked, !sketchTapPlacementPending,
+           let sketch = activeSketch, strokeStartsOnPickedRectanglePart(raw, in: sketch) {
             if let pick = selectedAxisRectangleEdge, selectedSketchEntityIDs == [pick.id],
                let geometry = rectangleHandleGeometry {
                 rectangleEdgeStroke = (raw, geometry.normal)
@@ -14718,6 +14765,7 @@ final class EditorViewModel {
             selectedConstraintID = nil
             selectedDimensionID = nil
             selectedRectangleCorner = nil
+            sketchSelectionPicked = false
         }
         sketchStrokeStart = point
         sketchStrokeStartRaw = strokeStartRaw
@@ -14920,6 +14968,8 @@ final class EditorViewModel {
         _ entity: SketchEntity, sketchID: SketchID, in sketch: Sketch,
         rectangleEnd: SIMD2<Double>? = nil
     ) {
+        // A freshly drawn shape is not a pick: it stays blue, no handles.
+        sketchSelectionPicked = false
         var sizingAnchor: RectangleSizingAnchor?
         if case let .rect(_, lo, _) = entity,
            let first = rectangleAnchor ?? sketchStrokeStart {
@@ -14963,6 +15013,7 @@ final class EditorViewModel {
     /// geometry SELECTS it (so a just-drawn line can be tapped to dimension it),
     /// and a tap on empty space STARTS a new chain.
     private func placeLineChainPoint(ray: Ray) {
+        sketchSelectionPicked = false
         guard case .sketching(let sketchID, _) = mode,
               let sketch = activeSketch,
               let raw = rawSketchPoint(from: ray)
@@ -15084,6 +15135,7 @@ final class EditorViewModel {
             }
         }
         guard let arc = pendingArc else { return }
+        sketchSelectionPicked = false
         pendingArc = nil
         pendingEntity = nil
         arcEndpointHoverPreviewActive = false
