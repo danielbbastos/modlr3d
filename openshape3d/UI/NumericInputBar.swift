@@ -939,6 +939,12 @@ final class ExtrudeDistanceEntry {
         pendingMirror = nil
         text = current
     }
+
+    // An isolated deinit on a @MainActor @Observable class double-frees in
+    // the Swift 6.2 runtime shipped with Xcode 26.0 (STATUS gotcha 8, as
+    // `AppSettings` and `SpaceMouse`). A pending mirror holds only a weak
+    // reference and ends on its own, so there is nothing to tear down.
+    nonisolated deinit {}
 }
 
 /// The extrude bar's Distance field.

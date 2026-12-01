@@ -129,11 +129,12 @@ nonisolated enum GizmoGeometry {
     /// start 0.20 out (was 0.13) so they stand clear of the centre dot.
     static let planeMin: Float = 0.20
     static let planeMax: Float = 0.45
-    /// Rotation arcs sit at this radius from the origin (gizmo units), outside
-    /// the plane handles and clear of the arrow shafts. The hit test uses the
-    /// full circle here (forgiving for touch) while a prominent quarter-arc
-    /// curved arrow is drawn as the grab affordance.
-    static let ringRadius: Float = 0.62
+    /// Rotation arcs sit at this radius from the origin (gizmo units): where
+    /// the overlay draws them (`GizmoScreenLayout.ringLocal`), outside the
+    /// move arrows. It was a separate 0.62, left behind when the arcs moved
+    /// out, and the plane squares (0.20–0.45) came to cover its 45° point.
+    /// The hit test uses the full circle here (forgiving for touch).
+    static var ringRadius: Float { GizmoScreenLayout.ringLocal }
     /// Radial hit tolerance around a ring (inflated for touch — a fat band so
     /// the rotation handle is easy to grab, which was the whole complaint).
     static let ringHitWidth: Float = 0.22
