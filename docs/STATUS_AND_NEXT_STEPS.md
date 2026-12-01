@@ -57,6 +57,17 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 - **Grid size button** (`GridSizeButton`, bottom corner opposite the
   palette): shows the current size, and its menu picks the unit, locks the
   grid, or locks it at a nearby round size.
+- **Double-tap on an existing sketch opens it** (region or lines,
+  `sketchUnder(ray:)` → `openItemSketch`). Before, a double tap always began a
+  new sketch on that plane, and the old one drew near-black on the dark
+  canvas. Sketches not being edited now draw blue on the dark canvas
+  (`EditorViewModel.darkCanvas`, set by the viewport's appearance).
+- **Finger drags navigate once a Pencil has been used**, Pencil taps
+  included: no pull/blend/gizmo/section arrows or measure points by finger;
+  the Select marquee still works. Mouse/trackpad drags keep tool access
+  (`gestureDragBegan(isFinger:)`, `.direct` touches only). Not covered: the
+  SwiftUI sketch handles (rectangle edge, radius, sketch transform) still
+  take finger drags.
 - **Gotcha:** only an iOS 26.0 simulator runtime is installed, while the UI-test
   target deploys to 26.2. Run UI tests with
   `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line.

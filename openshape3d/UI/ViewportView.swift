@@ -61,6 +61,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// Dark mode on or off for the viewport background. Also follows the
     /// view's own trait changes (a system switch while the app is open).
     func setDarkAppearance(_ dark: Bool) {
+        if viewModel.darkCanvas != dark { viewModel.darkCanvas = dark }
         guard let renderer, renderer.darkAppearance != dark else { return }
         renderer.darkAppearance = dark
         view?.clearColor = dark
@@ -206,6 +207,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     func gestureTapped(at point: CGPoint, shift: Bool, input: TapInputKind) {
         viewModel.tapShiftHeld = shift
         viewModel.tapInput = input
+        // A Pencil tap counts as "the Pencil is in use" as much as a stroke:
+        // from here on finger drags navigate instead of grabbing tool arrows.
+        if input == .pencil { viewModel.sawApplePencil = true }
         defer {
             viewModel.tapShiftHeld = false
             viewModel.tapInput = .pointer
@@ -453,7 +457,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// A Measure point is being dragged to another notable point.
     private var measurePointDragActive = false
 
-    func gestureDragBegan(at point: CGPoint, isPencil: Bool) -> Bool {
+    func gestureDragBegan(at point: CGPoint, isPencil: Bool, isFinger: Bool) -> Bool {
         dragStartPoint = point
         pullActive = false
         if isPencil { viewModel.sawApplePencil = true }
@@ -477,6 +481,19 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         }
 
         guard let ray = ray(at: point) else { return false }
+
+        // Once a Pencil has been used, the Pencil uses tools and the finger
+        // only navigates (the reference app): a finger drag never grabs a pull arrow,
+        // blend arrow, gizmo handle, section arrow or measure point — it
+        // orbits. Select mode's marquee is selection, not a tool, so a
+        // finger may still draw it. Finger-only users keep every handle.
+        if isFinger && viewModel.sawApplePencil {
+            if viewModel.beginMarquee(at: SIMD2(Double(point.x), Double(point.y))) {
+                marqueeActive = true
+                return true
+            }
+            return false
+        }
 
         // Armed pivot ("move the gizmo" mode): ANY one-finger drag moves the
         // gizmo, not the model or the camera. Starting on the crosshair
@@ -512,14 +529,10 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return true
         }
 
-        // Sketch mode: the Pencil draws, the finger navigates (the reference app). Once a
-        // Pencil has been used this session, a FINGER drag orbits instead of
-        // drawing — so you can reframe the sketch mid-stroke without switching
-        // tools. Finger-only users (no Pencil seen) keep drawing with a finger.
+        // Sketch mode: the Pencil draws, the finger navigates (the reference app). A
+        // finger drag after a Pencil was seen already returned above, so a
+        // finger reaching here is a finger-only user, who draws with it.
         if viewModel.mode.isSketching {
-            if !isPencil && viewModel.sawApplePencil {
-                return false // let the finger orbit the camera
-            }
             return viewModel.beginSketchStroke(ray: ray)
         }
 

@@ -126,6 +126,9 @@ final class EditorViewModel {
     /// overlays that reproject world points (dimension labels, plan §C2) read
     /// it to re-run their layout as the camera orbits/animates.
     var cameraEpoch = 0
+    /// The viewport is drawing its dark background (the app's appearance):
+    /// sketch ink that is near-black on the light canvas turns light.
+    var darkCanvas = false
 
     init(project: Project, modelContext: ModelContext) {
         self.session = DocumentSession(project: project, modelContext: modelContext)
@@ -1692,7 +1695,10 @@ final class EditorViewModel {
         // selected entities accent orange. The sketch BEING EDITED renders its
         // committed entities by definition state (plan §C4): GREEN when fully
         // defined, BLUE when under-defined.
-        let committedColor = SIMD4<Float>(0.15, 0.17, 0.20, 1)
+        // Near-black vanishes on the dark canvas: there the sketches not being
+        // edited draw blue, as the reference app does.
+        let committedColor = darkCanvas
+            ? SIMD4<Float>(0.30, 0.48, 1.0, 1) : SIMD4<Float>(0.15, 0.17, 0.20, 1)
         let pendingColor = SIMD4<Float>(0.20, 0.48, 0.95, 1)
         // Paired native line/arc selections are orange; under-defined geometry
         // stays blue. Do not conflate selected edges with construction previews
@@ -8372,6 +8378,9 @@ final class EditorViewModel {
             handlePlanePick(ray: ray, tool: tool)
             return
         }
+        // Double-tap an existing sketch (its region or its lines): edit THAT
+        // sketch (the reference app). Only empty plane makes a new one.
+        if reopenSketchFromDoubleTap(ray: ray) { return }
         if startSketchFromFingerDoubleTap(ray: ray) { return }
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)
         // Double-tap a construction plane (in front of any body): look
@@ -14232,6 +14241,48 @@ final class EditorViewModel {
         case .refused: break // keep the picker armed, as Section View does
         case .nothing: mode = .idle
         }
+    }
+
+    /// The visible sketch under `ray`, nearest first: a closed region it
+    /// bounds, or one of its lines/curves within the finger tolerance. A body
+    /// in front of it wins (nil), so a double-tap on a face still sketches
+    /// on the face.
+    func sketchUnder(ray: Ray) -> SketchID? {
+        var best: (id: SketchID, t: Float)?
+        if let region = profileHit(ray: ray) { best = (region.sketchID, region.distance) }
+        for sketch in session.document.sketches where !sketch.isHidden && !sketch.entities.isEmpty {
+            let plane = sketch.plane
+            let origin = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
+            let normal = SIMD3<Float>(Float(plane.normal.x), Float(plane.normal.y), Float(plane.normal.z))
+            guard let t = ray.intersect(planePoint: origin, planeNormal: normal),
+                  best == nil || t < best!.t else { continue }
+            let world = ray.point(at: t)
+            let local = plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
+            if SketchHitTester.nearestEntity(to: local, in: sketch.entities,
+                                             tolerance: entityPickTolerance) != nil {
+                best = (sketch.id, t)
+            }
+        }
+        guard let best else { return nil }
+        if let body = HitTester.pickBody(ray: ray, in: scene), body.distance < best.t - 1e-3 {
+            return nil
+        }
+        return best.id
+    }
+
+    /// Double-tap on an existing sketch opens it for editing instead of
+    /// starting a new sketch on the same plane. False = not handled.
+    private func reopenSketchFromDoubleTap(ray: Ray) -> Bool {
+        guard !selectionAdditive else { return false }
+        switch mode {
+        case .idle, .selected, .faceSelected, .editingPrimitive, .extruding: break
+        default: return false
+        }
+        guard let id = sketchUnder(ray: ray) else { return false }
+        // The first tap of the pair may have armed Extrude on the region.
+        if case .extruding = mode { cancelTool() }
+        openItemSketch(id)
+        return true
     }
 
     /// "Using a finger, double-tap on the grid, a planar surface or
