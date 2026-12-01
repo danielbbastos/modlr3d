@@ -148,4 +148,23 @@ final class SnapKindTests: XCTestCase {
                           "\(kind) is named, so it must count as a point snap")
         }
     }
+
+    /// Drawing snaps to the grid size on screen, not a fixed 0.5 mm.
+    func testGridSnapFollowsTheGridSize() {
+        var coarse = SnapOptions(sketchGuidepoints: false, faceGuidepoints: false, distantEdges: false)
+        coarse.gridSpacing = 10
+        let far = SnapEngine.snap(SIMD2(37.3, 12.8), in: nil, options: coarse)
+        XCTAssertEqual(far.kind, .grid)
+        XCTAssertEqual(far.point, SIMD2(40, 10), "10 mm grid → whole 10 mm steps")
+
+        var fine = coarse
+        fine.gridSpacing = 0.05
+        let near = SnapEngine.snap(SIMD2(1.234, 0.871), in: nil, options: fine)
+        XCTAssertEqual(near.point.x, 1.25, accuracy: 1e-12)
+        XCTAssertEqual(near.point.y, 0.85, accuracy: 1e-12)
+
+        // Sliding along an edge steps from the nearer corner in grid steps.
+        let onEdge = SnapEngine.gridAlongEdge(SIMD2(23, 0), SIMD2(0, 0), SIMD2(100, 0), step: 10)
+        XCTAssertEqual(onEdge.x, 20, accuracy: 1e-12)
+    }
 }

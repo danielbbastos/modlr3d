@@ -49,6 +49,10 @@ nonisolated struct SnapCandidate {
 /// Acquisition preferences, independent of whether inferred constraints are stored.
 nonisolated struct SnapOptions: Equatable, Sendable {
     var grid = true
+    /// The grid step points snap to, mm. The editor passes the grid size on
+    /// screen (`EditorViewModel.gridSpacingMM`, which follows the zoom or the
+    /// lock); the 0.5 mm default serves callers with no view.
+    var gridSpacing: Double = SnapEngine.gridSpacing
     var sketchGuidepoints = true
     var faceGuidepoints = true
     /// Snap to the edges of bodies away from the sketch plane, projected
@@ -195,6 +199,7 @@ nonisolated struct DistantSnapGeometry: Equatable, Sendable {
 }
 
 nonisolated enum SnapEngine {
+    /// Default grid step, mm, when no view supplies one (`SnapOptions.gridSpacing`).
     static let gridSpacing: Double = 0.5
     static let pointTolerance: Double = 0.35
 
@@ -251,12 +256,12 @@ nonisolated enum SnapEngine {
             for candidate in snapCandidates(of: sketch) { consider(candidate) }
         }
         if options.faceGuidepoints {
-            for candidate in faceSnapCandidates(loops: faceLoops, near: p, grid: options.grid) {
+            for candidate in faceSnapCandidates(loops: faceLoops, near: p, grid: options.grid, step: options.gridSpacing) {
                 consider(candidate)
             }
         }
         if options.distantEdges {
-            for candidate in distantSnapCandidates(distant, near: p, grid: options.grid) {
+            for candidate in distantSnapCandidates(distant, near: p, grid: options.grid, step: options.gridSpacing) {
                 consider(candidate)
             }
         }
@@ -267,10 +272,8 @@ nonisolated enum SnapEngine {
         guard options.grid else { return SnapResult(point: p, kind: .free) }
 
         // 2. Grid.
-        let snapped = SIMD2(
-            (p.x / gridSpacing).rounded() * gridSpacing,
-            (p.y / gridSpacing).rounded() * gridSpacing
-        )
+        let step = options.gridSpacing
+        let snapped = SIMD2(GridScale.snap(p.x, step: step), GridScale.snap(p.y, step: step))
         return SnapResult(point: snapped, kind: .grid)
     }
 
@@ -278,7 +281,8 @@ nonisolated enum SnapEngine {
     /// midpoint, the centre of each loop, plus the closest point ON each edge
     /// (so you can slide along a boundary and stay exactly on it).
     static func faceSnapCandidates(
-        loops: [[SIMD2<Double>]], near p: SIMD2<Double>, grid: Bool = true
+        loops: [[SIMD2<Double>]], near p: SIMD2<Double>, grid: Bool = true,
+        step: Double = gridSpacing
     ) -> [SnapCandidate] {
         var out: [SnapCandidate] = []
         for loop in loops where loop.count >= 2 {
@@ -295,7 +299,7 @@ nonisolated enum SnapEngine {
                 let a = loop[i], b = loop[(i + 1) % loop.count]
                 out.append(SnapCandidate(point: (a + b) / 2, kind: .midpoint))
                 if let onEdge = closestPointOnSegment(p, a, b) {
-                    out.append(SnapCandidate(point: grid ? gridAlongEdge(onEdge, a, b) : onEdge, kind: .edge))
+                    out.append(SnapCandidate(point: grid ? gridAlongEdge(onEdge, a, b, step: step) : onEdge, kind: .edge))
                 }
             }
         }
@@ -304,14 +308,15 @@ nonisolated enum SnapEngine {
 
     /// Snappable points from projected distant edges.
     static func distantSnapCandidates(
-        _ geometry: DistantSnapGeometry, near p: SIMD2<Double>, grid: Bool = true
+        _ geometry: DistantSnapGeometry, near p: SIMD2<Double>, grid: Bool = true,
+        step: Double = gridSpacing
     ) -> [SnapCandidate] {
         var out = geometry.corners.map { SnapCandidate(point: $0, kind: .endpoint) }
         out += geometry.midpoints.map { SnapCandidate(point: $0, kind: .midpoint) }
         out += geometry.centers.map { SnapCandidate(point: $0, kind: .center) }
         for (a, b) in geometry.runs {
             if let onEdge = closestPointOnSegment(p, a, b) {
-                out.append(SnapCandidate(point: grid ? gridAlongEdge(onEdge, a, b) : onEdge, kind: .edge))
+                out.append(SnapCandidate(point: grid ? gridAlongEdge(onEdge, a, b, step: step) : onEdge, kind: .edge))
             }
         }
         return out
@@ -324,7 +329,8 @@ nonisolated enum SnapEngine {
     /// face whose corners are themselves off-grid this still gives whole
     /// steps from the corner, which is the dimension the user is after.
     static func gridAlongEdge(
-        _ onEdge: SIMD2<Double>, _ a: SIMD2<Double>, _ b: SIMD2<Double>
+        _ onEdge: SIMD2<Double>, _ a: SIMD2<Double>, _ b: SIMD2<Double>,
+        step gridSpacing: Double = gridSpacing
     ) -> SIMD2<Double> {
         let ab = b - a
         let length = simd_length(ab)

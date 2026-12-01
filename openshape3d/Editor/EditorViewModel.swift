@@ -4396,12 +4396,9 @@ final class EditorViewModel {
             return nil
         }
         let world = ray.point(at: t)
-        let g = SnapEngine.gridSpacing
-        return SIMD3(
-            (Double(world.x) / g).rounded() * g,
-            0,
-            (Double(world.z) / g).rounded() * g
-        )
+        let g = gridSpacingMM
+        return SIMD3(GridScale.snap(Double(world.x), step: g), 0,
+                     GridScale.snap(Double(world.z), step: g))
     }
 
     /// Align: tap a snap point on the body that moves, then the destination
@@ -7367,6 +7364,18 @@ final class EditorViewModel {
         guard AppSettings.shared.snapToGrid else { return raw }
         return GridScale.snap(raw, step: gridSpacingMM)
     }
+
+    /// Snap preferences for sketch drawing and editing, stepping on the grid
+    /// size on screen rather than a fixed 0.5 mm.
+    var sketchSnapOptions: SnapOptions {
+        var options = AppSettings.shared.snapOptions
+        options.gridSpacing = gridSpacingMM
+        return options
+    }
+
+    /// How close a sketch drag must come to a grid step to settle on it:
+    /// 30 % of the step (0.15 mm on the old fixed 0.5 mm grid).
+    var gridCaptureWindow: Double { gridSpacingMM * 0.3 }
 
     /// A gizmo move, in whole grid steps along each gizmo axis.
     func gridSnappedMoveDelta(_ delta: SIMD3<Float>) -> SIMD3<Float> {
@@ -11203,7 +11212,7 @@ final class EditorViewModel {
     private func handleSplineTap(ray: Ray) {
         guard let sketch = activeSketch, let raw = rawSketchPoint(from: ray) else { return }
         let point = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(),
-                                    options: AppSettings.shared.snapOptions,
+                                    options: sketchSnapOptions,
                                     tolerance: sketchSnapTolerance).point
         if splinePlacedPoints.count >= 3,
            simd_length(point - splinePlacedPoints[0]) <= Self.lineCloseTolerance {
@@ -12427,11 +12436,11 @@ final class EditorViewModel {
             // Grid-capture each axis, like single-entity translates.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                (delta.x / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing,
-                (delta.y / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing
+                GridScale.snap(delta.x, step: gridSpacingMM),
+                GridScale.snap(delta.y, step: gridSpacingMM)
             )
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < 0.15 { delta.x = snapped.x }
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < 0.15 { delta.y = snapped.y }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
             after = SketchTransform.translate(entities: drag.originals, by: delta)
         case .rotate:
             // 5° steps while dragging (matches the body rings).
@@ -12582,7 +12591,7 @@ final class EditorViewModel {
         if tool == .arc, pendingArc == nil {
             guard let raw = rawSketchPoint(from: ray) else { return }
             let point = SnapEngine.snap(raw, in: activeSketch,
-                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions,
+                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions,
                 tolerance: sketchSnapTolerance).point
             clearChain()
             if let start = arcTapStart {
@@ -13488,7 +13497,7 @@ final class EditorViewModel {
                 entities: drag.baseline.filter { $0.id != id })
             let center = (lo + hi) / 2
             let target = SnapEngine.snap(center + raw - drag.grabPoint, in: others,
-                options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+                options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
             let solved = SketchSolverBridge.solveAxisRectangleTranslation(
                 baseline, id: id, delta: target - center)
             if (solved == nil || solved == drag.baseline),
@@ -13526,17 +13535,17 @@ final class EditorViewModel {
                 plane: sketch.plane,
                 entities: sketch.entities.filter { $0.id != drag.before.id }
             )
-            let point = SnapEngine.snap(raw, in: others, options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+            let point = SnapEngine.snap(raw, in: others, options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
             after = SketchHitTester.applying(control, at: point, to: drag.before)
         } else {
             // Body translate: grid-capture each axis, like the extrude drag.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                (delta.x / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing,
-                (delta.y / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing
+                GridScale.snap(delta.x, step: gridSpacingMM),
+                GridScale.snap(delta.y, step: gridSpacingMM)
             )
-            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < 0.15 { delta.x = snapped.x }
-            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < 0.15 { delta.y = snapped.y }
+            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
+            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
             after = SketchHitTester.translated(drag.before, by: delta)
         }
         let current = sketch.entities.first { $0.id == drag.before.id }
@@ -13567,7 +13576,7 @@ final class EditorViewModel {
             plane: sketch.plane,
             entities: drag.baseline.filter { $0.id != drag.before.id }
         )
-        let target = SnapEngine.snap(raw, in: others, options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+        let target = SnapEngine.snap(raw, in: others, options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
 
         // Always solve from the fixed pre-drag baseline so the target is
         // absolute and the result is deterministic across frames.
@@ -13834,7 +13843,7 @@ final class EditorViewModel {
                 return previous != nil
             }
             let snap = SnapEngine.snap(raw, in: sketch,
-                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions,
+                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions,
                 tolerance: sketchSnapTolerance)
             guard simd_length(snap.point - start) > 1e-6 else {
                 pendingEntity = nil
@@ -13857,7 +13866,7 @@ final class EditorViewModel {
             let previous = pendingEntity
             if let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray) {
                 let snap = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(),
-                                           options: AppSettings.shared.snapOptions,
+                                           options: sketchSnapOptions,
                                            tolerance: sketchSnapTolerance)
                 splineHoverPoint = snap.point
                 activeSnap = snap.snappedToPoint ? (snap.kind, snap.point) : nil
@@ -13873,7 +13882,7 @@ final class EditorViewModel {
             let previous = activeSnap
             if let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray) {
                 let snap = SnapEngine.snap(raw, in: sketch,
-                    faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance)
+                    faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance)
                 activeSnap = snap.snappedToPoint ? (snap.kind, snap.point) : nil
             } else {
                 activeSnap = nil
@@ -13916,7 +13925,7 @@ final class EditorViewModel {
               let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray)
         else { return clearLinePreviewIfNeeded() }
 
-        let snap = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance)
+        let snap = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance)
         var end = snap.point
         var willClose = false
         if let start = chainStart,
@@ -14405,7 +14414,7 @@ final class EditorViewModel {
     /// Ray → snapped plane-local point, while sketching.
     private func sketchPoint(from ray: Ray) -> SIMD2<Double>? {
         guard let raw = rawSketchPoint(from: ray) else { return nil }
-        let result = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance)
+        let result = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance)
         activeSnap = (result.kind, result.point)
         return result.point
     }
@@ -14534,7 +14543,7 @@ final class EditorViewModel {
         // No drawing tool armed: empty-space drags orbit the camera so the
         // sketch can be viewed from an angle (the reference app).
         guard tool != nil else { return false }
-        var point = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+        var point = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
         if tool == .line, let anchor = chainAnchor {
             if simd_length(raw - anchor) <= (AppSettings.shared.snapToSketchGuidepoints
                 ? sketchSnapTolerance : 1e-9) {
@@ -14800,7 +14809,7 @@ final class EditorViewModel {
         else { return }
         _ = clearLinePreviewIfNeeded() // the tap supersedes any hover preview
 
-        let target = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+        let target = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
 
         guard tapChainActive, let anchor = chainAnchor, let start = chainStart else {
             // Not chaining: an endpoint resumes from that exact point, matching

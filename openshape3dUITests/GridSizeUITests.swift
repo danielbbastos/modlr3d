@@ -53,9 +53,19 @@ final class GridSizeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
+        let sketchGrid = try XCTUnwrap(millimetres((grid.value as? String) ?? ""))
         p(0.32, 0.32).press(forDuration: 0.15, thenDragTo: p(0.68, 0.62))
         sleep(1)
         shot("01-dark-sketch-dimensions")
+        // The drawn sides are whole steps of the grid on screen.
+        let sides = app.buttons.matching(identifier: "DimensionLabel").allElementsBoundByIndex
+            .compactMap { millimetres($0.label) }
+        XCTAssertFalse(sides.isEmpty, "the rectangle shows its dimensions")
+        for side in sides {
+            let steps = side / sketchGrid
+            XCTAssertEqual(steps, steps.rounded(), accuracy: 1e-6,
+                           "\(side) mm is a whole number of \(sketchGrid) mm grid steps")
+        }
         app.buttons["Exit Sketching"].tap(); sleep(1)
         p(0.45, 0.45).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
