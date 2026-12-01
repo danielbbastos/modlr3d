@@ -31,6 +31,7 @@ extension ViewportCameraControl {
     func moveCameraHeadOn(to plane: SketchPlane, fromFront: Bool) { moveCameraHeadOn(to: plane) }
     var cameraEyePosition: SIMD3<Double>? { nil }
     func spinView(degrees: Double) {}
+    func orbit(deltaPixels: CGSize) {}
 }
 
 protocol ViewportCameraControl: AnyObject {
@@ -78,6 +79,9 @@ protocol ViewportCameraControl: AnyObject {
     var cameraEyePosition: SIMD3<Double>? { get }
     /// Turn the picture about the line of sight (the cube's spin arrows).
     func spinView(degrees: Double)
+    /// Orbit by a screen drag, as a one-finger drag on empty canvas does
+    /// (a finger on a sketch handle once the Pencil is in use).
+    func orbit(deltaPixels: CGSize)
 }
 
 @MainActor
@@ -11401,20 +11405,22 @@ final class EditorViewModel {
         guard case .sketching(let sketchID, _) = mode,
               let point = sketchPoint(from: ray), let sketch = activeSketch else { return }
         editingDimension = nil
-        if rectangleType == .threePoint, let base = rectangleBaseline {
+        guard rectangleType == .threePoint else {
+            // Diagonal / Center rectangles are DRAWN (a drag), never placed by
+            // two taps: a tap with the tool armed selects the corner, edge or
+            // centre under it so it can be resized right away, with the tool
+            // still armed for the next rectangle (the reference app). An empty tap
+            // clears the selection.
+            clearRectanglePlacement()
+            if let raw = rawSketchPoint(from: ray), selectSketchGeometryTap(at: raw, in: sketch) { return }
+            selectedSketchEntityIDs.removeAll()
+            selectedSketchPoints.removeAll()
+            return
+        }
+        if let base = rectangleBaseline {
             placeThreePointRectangle(from: base.a, to: point, sketchID: sketchID)
         } else if let anchor = rectangleAnchor {
-            if rectangleType == .threePoint {
-                placeThreePointRectangle(from: anchor, to: point, sketchID: sketchID)
-            } else if let entity = RectangleConstruction.axisAligned(
-                from: anchor, to: point, centered: rectangleType == .center) {
-                pendingInferredConstraints = []
-                commitDrawnEntity(entity, sketchID: sketchID, in: sketch, rectangleEnd: point)
-                clearRectanglePlacement()
-                selectedSketchEntityIDs = [entity.id]
-                selectedSketchPoints = rectangleType == .center
-                    ? [.init(entityID: entity.id, role: .center)] : []
-            }
+            placeThreePointRectangle(from: anchor, to: point, sketchID: sketchID)
         } else {
             selectedSketchEntityIDs.removeAll()
             selectedSketchPoints.removeAll()
@@ -11982,7 +11988,7 @@ final class EditorViewModel {
     }
 
     var selectedSingleRadialEntity: SketchEntity? {
-        guard mode.isSketching, mode.sketchTool == nil,
+        guard mode.isSketching, sketchToolKeepsSelectionHandles,
               selectedSketchEntityIDs.count == 1,
               let entity = activeSketch?.entities.first(where: { selectedSketchEntityIDs.contains($0.id) }) else { return nil }
         switch entity {
@@ -11993,8 +11999,14 @@ final class EditorViewModel {
 
     var selectedAxisRectangleEdge: (id: UUID, index: Int)?
 
+    /// No tool, or the Diagonal / Center Rectangle: with those armed a tap
+    /// selects existing geometry, so its resize handles show as well.
+    var sketchToolKeepsSelectionHandles: Bool {
+        mode.sketchTool == nil || (mode.sketchTool == .rect && rectangleType != .threePoint)
+    }
+
     var rectangleHandleGeometry: (a: SIMD2<Double>, b: SIMD2<Double>, normal: SIMD2<Double>)? {
-        guard mode.isSketching, mode.sketchTool == nil, selectedSketchPoints.isEmpty,
+        guard mode.isSketching, sketchToolKeepsSelectionHandles, selectedSketchPoints.isEmpty,
               let sketch = activeSketch else { return nil }
         if let pick = selectedAxisRectangleEdge, selectedSketchEntityIDs == [pick.id],
            let entity = sketch.entities.first(where: { $0.id == pick.id }) {
@@ -12009,7 +12021,7 @@ final class EditorViewModel {
     }
 
     var selectedRectangleEdge: SketchEntity? {
-        guard mode.isSketching, mode.sketchTool == nil,
+        guard mode.isSketching, sketchToolKeepsSelectionHandles,
               selectedSketchEntityIDs.count == 1, let sketch = activeSketch,
               let entity = sketch.entities.first(where: { selectedSketchEntityIDs.contains($0.id) }),
               case .line = entity,

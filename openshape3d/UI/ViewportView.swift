@@ -28,6 +28,7 @@ struct ViewportView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MTKView, context: Context) {
+        TouchKindTracker.install(on: view.window)
         context.coordinator.setDarkAppearance(context.environment.colorScheme == .dark)
         context.coordinator.sceneDidChange()
         context.coordinator.setPalette(frame: paletteFrame, onRight: paletteOnRight)
@@ -56,6 +57,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         self.viewModel = viewModel
         super.init()
         viewModel.cameraControl = self
+        // A Pencil touch anywhere (a sketch handle included) marks the Pencil
+        // as in use, so fingers go back to navigating.
+        TouchKindTracker.onPencil = { [weak viewModel] in viewModel?.sawApplePencil = true }
     }
 
     /// Dark mode on or off for the viewport background. Also follows the
@@ -458,6 +462,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var measurePointDragActive = false
 
     func gestureDragBegan(at point: CGPoint, isPencil: Bool, isFinger: Bool) -> Bool {
+        TouchKindTracker.install(on: view?.window)
         dragStartPoint = point
         pullActive = false
         if isPencil { viewModel.sawApplePencil = true }
@@ -1039,6 +1044,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
 
     /// The spin arrows under the cube: turn the picture about the line of
     /// sight; positive is counter-clockwise.
+    func orbit(deltaPixels: CGSize) {
+        guard let renderer, let view else { return }
+        renderer.camera.orbit(deltaPixels: deltaPixels, viewportSize: view.bounds.size)
+        cameraDidMove()
+        view.setNeedsDisplay()
+    }
+
     func spinView(degrees: Double) {
         guard let renderer else { return }
         var target = renderer.camera

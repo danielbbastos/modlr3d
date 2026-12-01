@@ -65,9 +65,16 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 - **Finger drags navigate once a Pencil has been used**, Pencil taps
   included: no pull/blend/gizmo/section arrows or measure points by finger;
   the Select marquee still works. Mouse/trackpad drags keep tool access
-  (`gestureDragBegan(isFinger:)`, `.direct` touches only). Not covered: the
-  SwiftUI sketch handles (rectangle edge, radius, sketch transform) still
-  take finger drags.
+  (`gestureDragBegan(isFinger:)`, `.direct` touches only). The SwiftUI
+  sketch handles (rectangle edge, radius, sketch Move/Rotate) do the same
+  through `TouchKindTracker`, a window recognizer that records each touch's
+  kind and fails at once, plus `FingerOrbitDrag`: a finger drag on a handle
+  orbits, while a finger tap still opens a Move/Rotate value.
+- **Diagonal / Center Rectangle no longer place by two taps** (cross, then
+  the opposite corner or a corner). They are drawn by dragging. A tap with
+  the tool armed selects the corner, edge or centre under it, and its resize
+  handles show with the tool still armed (`sketchToolKeepsSelectionHandles`).
+  Three-point keeps its taps.
 - **Gotcha:** only an iOS 26.0 simulator runtime is installed, while the UI-test
   target deploys to 26.2. Run UI tests with
   `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line.
