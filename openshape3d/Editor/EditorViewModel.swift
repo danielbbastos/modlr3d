@@ -7324,13 +7324,13 @@ final class EditorViewModel {
             beginSketch(on: plane, tool: tool)
             return
         }
-        beginPlaneView(plane, cut: false)
+        beginPlaneView(plane, standard: true, cut: false)
     }
 
     /// A double-clicked face or construction plane becomes the sketch plane.
     private func enterPlane(_ plane: SketchPlane) {
         workPlane = plane
-        beginPlaneView(plane, cut: true)
+        beginPlaneView(plane, standard: false, cut: AppSettings.shared.sketchHidesFront)
         cameraControl?.moveCameraHeadOn(to: plane)
     }
 
@@ -7484,7 +7484,11 @@ final class EditorViewModel {
     /// the plane. Orbiting away ends it and restores the projection.
     struct PlaneView {
         var plane: SketchPlane
-        /// The side kept by the cut; nil = no cut (a cube face).
+        /// A cube face or named view (spinnable), not a double-clicked face
+        /// or construction plane.
+        var isStandard: Bool
+        /// The side kept by the cut; nil = no cut (a cube face, or a face
+        /// with Hide Model in Front of Sketch off).
         var keep: SIMD3<Double>?
         /// The projection to restore.
         var orthographicBefore: Bool
@@ -7496,24 +7500,26 @@ final class EditorViewModel {
 
     private(set) var planeView: PlaneView?
 
-    /// Enter a plane view. `cut` false for the cube's standard views, which
-    /// name a direction, not a place.
-    func beginPlaneView(_ plane: SketchPlane, cut: Bool) {
+    /// Enter a plane view. `standard` for the cube's standard views, which
+    /// name a direction, not a place (never cut). A face view always faces
+    /// the camera's side of the plane, cut or not.
+    func beginPlaneView(_ plane: SketchPlane, standard: Bool, cut: Bool) {
         if planeView != nil { endPlaneView() }
         guard !mode.isSketching else { return }   // a sketch has its own flat view
         let before = orthographicEnabled
         if !orthographicEnabled { setOrthographic(true) }
-        let keep = cut ? Self.keptSide(of: plane, eye: cameraControl?.cameraEyePosition) : nil
+        let side = standard ? nil : Self.keptSide(of: plane, eye: cameraControl?.cameraEyePosition)
         planeView = PlaneView(
             plane: plane,
-            keep: keep,
+            isStandard: standard,
+            keep: cut ? side : nil,
             orthographicBefore: before,
-            facing: keep.map { -$0 } ?? simd_normalize(plane.normal))
+            facing: side.map { -$0 } ?? simd_normalize(plane.normal))
     }
 
     /// A cube face or named view shows arrows under the cube that spin the
     /// plane in 90° steps (spec §7.2).
-    var canSpinPlaneView: Bool { planeView != nil && planeView?.keep == nil }
+    var canSpinPlaneView: Bool { planeView?.isStandard == true }
 
     func spinPlaneView(clockwise: Bool) {
         guard canSpinPlaneView else { return }

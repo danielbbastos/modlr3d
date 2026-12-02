@@ -579,6 +579,9 @@ final class AppSettings {
     }
     /// Sketching cuts away the model on the camera's side of the sketch
     /// plane (like a section view), so nothing in front hides the drawing.
+    /// Off by default: the reference keeps the whole model drawn when a
+    /// double-tap opens a sketch on a face (screen recording, 2026-12-02).
+    /// Also governs the cut of a double-clicked face's plane view.
     var sketchHidesFront: Bool {
         didSet { defaults.set(sketchHidesFront, forKey: Key.sketchHidesFront) }
     }
@@ -625,7 +628,7 @@ final class AppSettings {
         snapToDistantEdges = Self.storedBool(defaults, Key.snapToDistantEdges) ?? true
         showSnapHints = Self.storedBool(defaults, Key.showSnapHints) ?? true
         flatSketchView = Self.storedBool(defaults, Key.flatSketchView) ?? true
-        sketchHidesFront = Self.storedBool(defaults, Key.sketchHidesFront) ?? true
+        sketchHidesFront = Self.storedBool(defaults, Key.sketchHidesFront) ?? false
         measureDeltas = Self.storedBool(defaults, Key.measureDeltas) ?? false
         hasSeenWelcome = Self.storedBool(defaults, Key.hasSeenWelcome) ?? false
         unit = defaults.string(forKey: Key.unit).flatMap(DisplayUnit.init) ?? .millimeters
