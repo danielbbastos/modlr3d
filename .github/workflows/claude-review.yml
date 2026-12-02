@@ -52,6 +52,8 @@ jobs:
           # not have to be installed on the repository (comments then come
           # from github-actions rather than claude[bot]).
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Temporary: surface Claude's own error message in the log.
+          show_full_output: true
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
