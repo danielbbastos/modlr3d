@@ -1,8 +1,9 @@
 # Claude reviews each pull request and leaves comments on it.
 #
-# Needs the repository secret ANTHROPIC_API_KEY (Settings ▸ Secrets and
-# variables ▸ Actions). Without it the job skips itself instead of failing.
-# Reviews run on the key's account and are billed per review.
+# Needs the repository secret CLAUDE_CODE_OAUTH_TOKEN (Settings ▸ Secrets
+# and variables ▸ Actions): a long-lived token from `claude setup-token`, so
+# reviews run on a Claude Pro/Max subscription and count against its usage
+# limits instead of API billing. Without it the job skips itself.
 
 name: Claude review
 
@@ -28,12 +29,12 @@ jobs:
       issues: write
       id-token: write
     env:
-      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      HAS_KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
       GIT_LFS_SKIP_SMUDGE: "1"
     steps:
-      - name: No API key configured
+      - name: No Claude token configured
         if: env.HAS_KEY != 'true'
-        run: echo "::notice::ANTHROPIC_API_KEY is not set; skipping the Claude review."
+        run: echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; skipping the Claude review."
 
       - name: Check out
         if: env.HAS_KEY == 'true'
@@ -46,7 +47,7 @@ jobs:
         if: env.HAS_KEY == 'true'
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}

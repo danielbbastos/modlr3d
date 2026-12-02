@@ -33,8 +33,10 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   on the runner and pins `IPHONEOS_DEPLOYMENT_TARGET` to it. On failure it
   uploads the `.xcresult` and log.
 - **`.github/workflows/claude-review.yml`** runs `anthropics/claude-code-action`
-  on non-draft, same-repo PRs. It needs the repo secret `ANTHROPIC_API_KEY`
-  and skips itself (with a notice) until that exists.
+  on non-draft, same-repo PRs. It authenticates with the repo secret
+  `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, so it runs on the
+  owner's Claude subscription, not API billing) and skips itself (with a
+  notice) until that exists.
 
 ## Mission log — 2026-12-01, number fields, dark-mode dimensions, grid-step snapping
 
