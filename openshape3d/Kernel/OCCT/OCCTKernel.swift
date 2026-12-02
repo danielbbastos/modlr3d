@@ -1016,6 +1016,8 @@ nonisolated enum OCCTKernel {
         // Round the moved edges again, one call per radius.
         var groups: [(radius: Double, points: [SIMD3<Double>])] = []
         for (i, r) in radii.enumerated() {
+            // The far face is square to this one (the bridge's rule), so
+            // the sharp edge moves with the face.
             let corner = SIMD3(flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]) + n * distance
             if let g = groups.firstIndex(where: { abs($0.radius - r) < 1e-7 }) {
                 groups[g].points.append(corner)

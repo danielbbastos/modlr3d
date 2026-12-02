@@ -11265,6 +11265,9 @@ final class EditorViewModel {
         // from the current source (not a body memoised during a prior commit).
         cachedPullWorldBody = nil
         isDraggingFace = context.isFaceOperation
+        // Only this drag's skipped frames count: a face tool cancelled while
+        // its preview lagged must not make the next drag rebuild on release.
+        facePreviewIsStale = false
         switch context.kind {
         case .extrude(let distance), .offsetPlane(let distance):
             let centroid = context.profile.centroid

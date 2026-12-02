@@ -175,6 +175,40 @@ final class FacePushPullLocalityTests: XCTestCase {
         }
     }
 
+    /// A block whose right wall leans in (the far face is not square to the
+    /// top), rounded 1 mm along the top-right edge.
+    private func leaningBlock(height: Double) throws -> BRepHandle {
+        let top = 10 - 2 * height / 5          // the wall loses 2 mm per 5 mm up
+        let block = try XCTUnwrap(OCCTKernel.extrudeShape(
+            outerLoop: [SIMD2(0, 0), SIMD2(10, 0), SIMD2(top, height), SIMD2(0, height)],
+            holes: [], zMin: 0, zMax: 10, origin: .zero,
+            xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0), normal: SIMD3(0, 0, 1)))
+        switch OCCTKernel.filletResult(
+            block, at: [SIMD3(top, height, 5)], radius: 1,
+            tolerance: OCCTKernel.matchTolerance(for: block)) {
+        case let .success(h): return h
+        case let .failure(e): XCTFail("fillet h=\(height): \(e)"); throw e
+        }
+    }
+
+    /// The far face leans: the round is not carried (a push would leave part
+    /// of the leaning wall standing past the moved face, with no single edge
+    /// to round again). The plain push/pull applies — the top's own prism,
+    /// the round left where it was.
+    func testARoundOnALeaningWallIsNotCarried() throws {
+        let rounded = try leaningBlock(height: 5)
+        let body = try XCTUnwrap(STEPKit.body(from: rounded, name: "block", revision: 1))
+        let topFace = try XCTUnwrap(planarFaces(of: body)
+            .filter { $0.normal.y > 0.9999 && abs(KernelOps.faceCentroidPoint($0).y - 5) < 0.01 }
+            .max { $0.triangles.count < $1.triangles.count })
+        let area = MeasureKit.faceArea(body.render, triangles: topFace.triangles)
+        let pulled = try OCCTKernel.pushPullResult(
+            rounded, face: topFace, render: body.render, distance: 2).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: pulled).isValid)
+        XCTAssertEqual(OCCTKernel.volume(pulled) - OCCTKernel.volume(rounded), 2 * area,
+                       accuracy: 0.02 * area)
+    }
+
     // MARK: Mesh path (mesh-only bodies, the drag preview, history replay)
 
     private func rect(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> Profile {

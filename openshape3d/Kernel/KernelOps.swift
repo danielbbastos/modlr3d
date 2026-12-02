@@ -950,8 +950,11 @@ nonisolated extension KernelOps {
                                holes: holes, depth: depth) {
             return halfSpace
         }
+        // No prism to subtract: leave the body as it is. Falling back to the
+        // half-space cut would slice off everything past the plane — the bug
+        // this replaces — and record it as a success.
         return subtractFacePrism(mesh, profile: profile, holes: holes,
-                                 in: plane, distance: distance) ?? halfSpace
+                                 in: plane, distance: distance) ?? mesh
     }
 
     /// `mesh` less the face's prism `|distance|` deep (`distance < 0`), the

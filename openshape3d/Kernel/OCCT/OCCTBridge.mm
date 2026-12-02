@@ -3638,6 +3638,13 @@ static Standard_Integer OS3DPlanarFaceFacing(const TopTools_IndexedMapOfShape &f
                 const double c = toFace.Dot(toOther);
                 const gp_Vec offset = (toFace + toOther) * (r / (1.0 + c));
                 const gp_Pnt corner = centre.Translated(offset);
+                // Only a far face square to this one: the push/pull moves the
+                // face along its normal and extrudes its own prism, so that
+                // is when the sharp edge simply moves with it (n · d). A
+                // leaning far face would leave part of itself past the moved
+                // face — there is no one edge to round again — so its round
+                // is left to the plain push/pull.
+                if (fabs(toOther.Dot(gp_Vec(faceNormal))) > 1e-3) continue;
                 seen.Add(neighbour);
                 rounds.Append(neighbour);
                 cornerValues.insert(cornerValues.end(), {corner.X(), corner.Y(), corner.Z()});

@@ -457,9 +457,11 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// TANGENT to the planar face under `point` removed (`BRepAlgoAPI_Defeaturing`),
 /// so the face runs out to the sharp edge the round replaced — for a
 /// push/pull that should carry the rounded edge along with the face, as
-/// Offset Face does elsewhere. For each round removed, `corners` gets the
-/// sharp edge's midpoint (3 doubles) and `radii` its radius (1 double), for
-/// the caller to round the moved edge again. Nil (status `noTargetMatched`)
+/// Offset Face does elsewhere. Only rounds whose far face is square to the
+/// face qualify (then the sharp edge moves with the face; a leaning far face
+/// leaves no single edge to round again). For each round removed, `corners`
+/// gets the sharp edge's midpoint (3 doubles) and `radii` its radius (1
+/// double), for the caller to round the moved edge again. Nil (status `noTargetMatched`)
 /// when no round is tangent to the face — the plain push/pull applies.
 + (nullable OCCTShape *)removingRoundsTangentToFaceOfShape:(OCCTShape *)shape
                                                     pointX:(double)px pointY:(double)py pointZ:(double)pz
