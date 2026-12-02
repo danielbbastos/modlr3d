@@ -10356,14 +10356,33 @@ final class EditorViewModel {
     private func exactFacePreview(_ context: ToolContext, source: Body,
                                   distance: Double, revision: UInt64) -> Body? {
         guard let brep = source.brep, let seed = context.faceTriangles.first,
-              let face = FaceTopology.planarFace(in: source.render, seedTriangle: seed),
+              let face = previewFace(of: source, seed: seed),
               case let .success(handle) = OCCTKernel.pushPullResult(
                   brep, face: face, render: source.render,
                   distance: distance / max(source.transform.scale, 1e-6))
         else { return nil }
         var body = Body(id: toolPreviewID, name: "Tool Preview", transform: source.transform,
                         primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
-        return body.adoptBRep(handle) ? body : nil
+        // The preview only draws `render`; the Euclid copy is left to build
+        // on demand (it was most of the frame).
+        return body.adoptBRep(handle, buildingEuclid: false) ? body : nil
+    }
+
+    /// The picked planar face, found once per source mesh and seed: it
+    /// does not change while the drag runs, and re-finding it was ≈11 ms a
+    /// frame on the armrest plate.
+    private var cachedPreviewFace: (body: BodyID, revision: UInt64, seed: Int,
+                                    face: FaceTopology.PlanarFace)?
+
+    private func previewFace(of source: Body, seed: Int) -> FaceTopology.PlanarFace? {
+        if let cached = cachedPreviewFace, cached.body == source.id,
+           cached.revision == source.meshRevision, cached.seed == seed {
+            return cached.face
+        }
+        guard let face = FaceTopology.planarFace(in: source.render, seedTriangle: seed)
+        else { return nil }
+        cachedPreviewFace = (source.id, source.meshRevision, seed, face)
+        return face
     }
 
     /// Face push/pull drag throttle — the blend preview's rule

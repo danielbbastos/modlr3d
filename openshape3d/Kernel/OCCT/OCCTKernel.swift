@@ -990,17 +990,35 @@ nonisolated enum OCCTKernel {
     /// put — a push left a sliver of it standing, a pull a notch under the
     /// extension. Nil when the face has no such round, or any step fails;
     /// the plain push/pull then applies.
-    private static func pushPullCarryingRounds(
-        _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
-        distance: Double, tolerance: Double
-    ) -> BRepHandle? {
+    /// The body with the face's rounds removed, and where they were. It
+    /// depends only on the body and the face, never on the distance, so a
+    /// drag reuses it: removing the rounds was half of every preview frame
+    /// (≈27 ms of ≈55 on the armrest plate, debug build). One entry, keyed
+    /// by the source handle's identity (held, so it cannot be reused) and
+    /// the pick. MainActor only, like every OCCT call (see `BRepHandle`).
+    private struct RoundStrip {
+        let source: BRepHandle
+        let point: SIMD3<Double>
+        let normal: SIMD3<Double>
+        /// Nil: the face has no round to carry.
+        let stripped: BRepHandle?
+        let corners: [Double]
+        let radii: [Double]
+    }
+    nonisolated(unsafe) private static var lastRoundStrip: RoundStrip?
+
+    private static func roundStrip(_ handle: BRepHandle, point: SIMD3<Double>,
+                                   normal n: SIMD3<Double>, tolerance: Double) -> RoundStrip? {
+        if let last = lastRoundStrip, last.source === handle,
+           simd_length(last.point - point) < 1e-9, simd_length(last.normal - n) < 1e-9 {
+            return last
+        }
         let cornerData = NSMutableData(), radiusData = NSMutableData()
-        guard let stripped = OCCTBridge.removingRoundsTangentToFace(
+        let stripped = OCCTBridge.removingRoundsTangentToFace(
             of: handle.shape, pointX: point.x, pointY: point.y, pointZ: point.z,
             normalX: n.x, normalY: n.y, normalZ: n.z, tolerance: tolerance,
             corners: cornerData, radii: radiusData, status: OCCTOpStatus())
-        else { return nil }
-        let flat = [Double](unsafeUninitializedCapacity: cornerData.length / 8) { buf, count in
+        let corners = [Double](unsafeUninitializedCapacity: cornerData.length / 8) { buf, count in
             cornerData.getBytes(buf.baseAddress!, length: cornerData.length)
             count = cornerData.length / 8
         }
@@ -1008,9 +1026,24 @@ nonisolated enum OCCTKernel {
             radiusData.getBytes(buf.baseAddress!, length: radiusData.length)
             count = radiusData.length / 8
         }
+        let strip = RoundStrip(source: handle, point: point, normal: n,
+                               stripped: stripped.map(BRepHandle.init),
+                               corners: corners, radii: radii)
+        lastRoundStrip = strip
+        return strip
+    }
+
+    private static func pushPullCarryingRounds(
+        _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
+        distance: Double, tolerance: Double
+    ) -> BRepHandle? {
+        guard let strip = roundStrip(handle, point: point, normal: n, tolerance: tolerance),
+              let stripped = strip.stripped
+        else { return nil }
+        let flat = strip.corners, radii = strip.radii
         guard flat.count == radii.count * 3, !radii.isEmpty,
               case let .success(moved) = plainPushPull(
-                  BRepHandle(stripped), point: point, normal: n,
+                  stripped, point: point, normal: n,
                   distance: distance, tolerance: tolerance)
         else { return nil }
         // Round the moved edges again, one call per radius.
@@ -1602,7 +1635,12 @@ nonisolated extension Body {
     /// kernel face each triangle belongs to, so picking honours faces the
     /// solid's geometry alone cannot show — coplanar pieces of a split face.
     @discardableResult
-    mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false) -> Bool {
+    /// `buildingEuclid: false` leaves the Euclid mesh to `euclidMesh()`, which
+    /// rebuilds it on demand: a drag preview only draws `render`, and the
+    /// conversion was most of a preview frame (≈100 ms of ≈170 ms on the
+    /// armrest plate, debug build).
+    mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false,
+                            buildingEuclid: Bool = true) -> Bool {
         let m = OCCTKernel.renderMesh(from: handle, coarse: coarse)
         guard !m.positions.isEmpty, !m.indices.isEmpty else { return false }
         var mesh = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
@@ -1615,7 +1653,7 @@ nonisolated extension Body {
         brep = handle
         render = mesh
         edges = FeatureEdgeExtractor.edges(from: mesh)
-        euclid = EuclidBridge.euclidMesh(from: mesh)
+        euclid = buildingEuclid ? EuclidBridge.euclidMesh(from: mesh) : nil
         return true
     }
 }
