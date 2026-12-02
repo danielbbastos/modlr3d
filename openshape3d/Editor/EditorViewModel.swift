@@ -11334,13 +11334,11 @@ final class EditorViewModel {
         rectangleType = type
     }
 
-    // MARK: Circle / Ellipse / Polygon by two taps (#142)
+    // MARK: Circle / Ellipse / Polygon taps
 
-    /// The centre a first tap set for Circle, Ellipse or Polygon, waiting for
-    /// the tap that sets the radius / corner / vertex — the Rectangle's
-    /// two-tap flow, for a mouse or trackpad where clicking twice is the
-    /// natural gesture. Dragging still draws; a drag begun at this point
-    /// draws from it.
+    /// Formerly the centre a first tap set (#142's two-tap drawing, since
+    /// removed: these shapes are drawn by dragging). Never set now; kept so
+    /// the stroke and Undo paths that clear it stay valid.
     private var shapeTapAnchor: (point: SIMD2<Double>, raw: SIMD2<Double>)?
     var hasPendingShapeTap: Bool { shapeTapAnchor != nil }
 
@@ -11360,27 +11358,18 @@ final class EditorViewModel {
         pendingInferredConstraints = []
     }
 
-    /// First tap: the centre. Second tap: commit through the same path a drag
-    /// release takes (`endSketchStroke`), so snapping, inferred constraints
-    /// and the selection left behind are the drag's.
+    /// Circle, Ellipse and Polygon are DRAWN (a drag from the centre), never
+    /// placed by two taps. A tap on geometry selects it before reaching
+    /// here; a tap on empty space clears the selection and draws nothing.
     private func handleCenterShapeTap(ray: Ray) {
-        guard case .sketching = mode, let raw = rawSketchPoint(from: ray) else { return }
+        guard case .sketching = mode else { return }
         clearChain()
-        guard let anchor = shapeTapAnchor else {
-            guard let point = sketchPoint(from: ray) else { return }
-            selectedSketchEntityIDs.removeAll()
-            selectedSketchPoints.removeAll()
-            selectedConstraintID = nil
-            selectedDimensionID = nil
-            shapeTapAnchor = (point, raw)
-            return
-        }
-        let before = activeSketch?.entities.count ?? 0
-        sketchStrokeStart = anchor.point
-        sketchStrokeStartRaw = anchor.raw
-        endSketchStroke(ray: ray)
-        // A second tap on the centre itself makes nothing: keep waiting.
-        if (activeSketch?.entities.count ?? 0) > before { shapeTapAnchor = nil }
+        clearShapeTapPlacement()
+        selectedSketchEntityIDs.removeAll()
+        selectedSketchPoints.removeAll()
+        selectedRectangleCorner = nil
+        selectedConstraintID = nil
+        selectedDimensionID = nil
     }
 
     func clearRectanglePlacement() {
