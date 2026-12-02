@@ -3455,6 +3455,38 @@ static double OS3DVolume(const TopoDS_Shape &shape) {
 }
 
 
+/// The PLANAR face facing `dir` (outward, to tessellation noise) nearest
+/// `point` within `tolerance`; 0 when none. A push/pull pick must not go to
+/// whichever face is merely nearest: a point by the edge where a round meets
+/// the face is as close to the round, and the round could win the tie
+/// (going back to a face after editing another one, its largest render
+/// triangle sat on that edge).
+static Standard_Integer OS3DPlanarFaceFacing(const TopTools_IndexedMapOfShape &faceMap,
+                                            const double point[3], const gp_Dir &dir,
+                                            double tolerance) {
+    const TopoDS_Shape vertex = BRepBuilderAPI_MakeVertex(
+        gp_Pnt(point[0], point[1], point[2])).Shape();
+    Standard_Integer best = 0;
+    double bestDistance = std::numeric_limits<double>::max();
+    for (Standard_Integer i = 1; i <= faceMap.Extent(); ++i) {
+        try {
+            const TopoDS_Face face = TopoDS::Face(faceMap(i));
+            BRepAdaptor_Surface surface(face, Standard_False);
+            if (surface.GetType() != GeomAbs_Plane) continue;
+            gp_Dir outward = surface.Plane().Axis().Direction();
+            if (face.Orientation() == TopAbs_REVERSED) outward.Reverse();
+            if (outward.Dot(dir) < 0.999) continue;
+            BRepExtrema_DistShapeShape dist(vertex, face);
+            if (!dist.IsDone() || dist.NbSolution() == 0) continue;
+            const double d = dist.Value();
+            if (d <= tolerance && d < bestDistance) { bestDistance = d; best = i; }
+        } catch (...) {
+            continue;
+        }
+    }
+    return best;
+}
+
 + (nullable OCCTShape *)pushPullToolForShape:(OCCTShape *)shape
                                       pointX:(double)px pointY:(double)py pointZ:(double)pz
                                      normalX:(double)nx normalY:(double)ny normalZ:(double)nz
@@ -3474,31 +3506,29 @@ static double OS3DVolume(const TopoDS_Shape &shape) {
         TopTools_IndexedMapOfShape faceMap;
         TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
         const double point[3] = {px, py, pz};
-        const std::set<Standard_Integer> chosen =
-            OS3DNearestFaces(faceMap, point, 1, tolerance);
-        if (chosen.empty()) {
-            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
-                          @"push/pull: no face within tolerance of the pick");
-            return nil;
-        }
-        const TopoDS_Face face = TopoDS::Face(faceMap(*chosen.begin()));
-        BRepAdaptor_Surface surface(face, Standard_False);
-        if (surface.GetType() != GeomAbs_Plane) {
-            OS3DSetStatus(status, OCCTOpCodeKernelRefused,
-                          @"push/pull: the picked face is not planar");
-            return nil;
-        }
-        gp_Dir outward = surface.Plane().Axis().Direction();
-        if (face.Orientation() == TopAbs_REVERSED) outward.Reverse();
         const gp_Dir asked(nx / normalLength, ny / normalLength, nz / normalLength);
         // The pick's normal comes from the render mesh, so it agrees with the
-        // kernel face to tessellation noise. Anything less means the point
-        // landed on a different face than the one the user dragged.
-        if (outward.Dot(asked) < 0.999) {
-            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
-                          @"push/pull: the face under the pick faces another way");
+        // kernel face to tessellation noise.
+        const Standard_Integer index = OS3DPlanarFaceFacing(faceMap, point, asked, tolerance);
+        if (index == 0) {
+            const std::set<Standard_Integer> near =
+                OS3DNearestFaces(faceMap, point, 1, tolerance);
+            if (near.empty()) {
+                OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                              @"push/pull: no face within tolerance of the pick");
+            } else if (BRepAdaptor_Surface(TopoDS::Face(faceMap(*near.begin())),
+                                           Standard_False).GetType() != GeomAbs_Plane) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"push/pull: the picked face is not planar");
+            } else {
+                OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                              @"push/pull: the face under the pick faces another way");
+            }
             return nil;
         }
+        const TopoDS_Face face = TopoDS::Face(faceMap(index));
+        gp_Dir outward = BRepAdaptor_Surface(face, Standard_False).Plane().Axis().Direction();
+        if (face.Orientation() == TopAbs_REVERSED) outward.Reverse();
 
         // The face's own prism, out along the normal to add or in to remove.
         // Inward it used to be a half-space cut at the moved plane, which also
@@ -3540,18 +3570,14 @@ static double OS3DVolume(const TopoDS_Shape &shape) {
         TopTools_IndexedMapOfShape faceMap;
         TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
         const double point[3] = {px, py, pz};
-        const std::set<Standard_Integer> chosen =
-            OS3DNearestFaces(faceMap, point, 1, tolerance);
-        if (chosen.empty()) {
-            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face under the pick");
+        const gp_Dir asked(nx / normalLength, ny / normalLength, nz / normalLength);
+        const Standard_Integer index = OS3DPlanarFaceFacing(faceMap, point, asked, tolerance);
+        if (index == 0) {
+            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no planar face under the pick");
             return nil;
         }
-        const TopoDS_Face face = TopoDS::Face(faceMap(*chosen.begin()));
+        const TopoDS_Face face = TopoDS::Face(faceMap(index));
         BRepAdaptor_Surface surface(face, Standard_False);
-        if (surface.GetType() != GeomAbs_Plane) {
-            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"the picked face is not planar");
-            return nil;
-        }
 
         TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
         TopExp::MapShapesAndAncestors(shape->_shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);

@@ -140,6 +140,41 @@ final class FacePushPullLocalityTests: XCTestCase {
                        accuracy: 1e-3 * section)
     }
 
+    /// Push and pull the same end cap back and forth, switch to the other
+    /// end's cap, then come back: every step carries the round, so the strip
+    /// changes by its full section (plus the wall round) each time. Coming
+    /// back used to fail — the pick point sat on the edge where the round
+    /// meets the cap, the round won the nearest-face tie, the kernel refused
+    /// ("not planar") and the mesh path left the round behind.
+    func testRepeatedPushPullKeepsCarryingTheRound() throws {
+        var body = try plateBody()
+        let perMM = try stripSection(XCTUnwrap(body.brep)) + wallRound
+        var capZ = [17.0, 42.0]          // the two strip end caps
+        let normals: [Float] = [-1, 1]   // their outward normal z
+        let steps: [(cap: Int, d: Double)] = [
+            (0, -3), (0, 3), (0, -2), (0, 2), (0, -3), (1, -2), (1, 2), (0, 3), (0, -1)]
+        for (i, step) in steps.enumerated() {
+            let brep = try XCTUnwrap(body.brep)
+            let cap = try XCTUnwrap(planarFaces(of: body).first { face in
+                face.normal.z * normals[step.cap] > 0.99
+                    && abs(KernelOps.faceCentroidPoint(face).z - capZ[step.cap]) < 0.01
+                    && KernelOps.faceCentroidPoint(face).x < 4.5
+            }, "step \(i): cap \(step.cap) at z \(capZ[step.cap])")
+            let before = OCCTKernel.volume(brep)
+            let moved = try OCCTKernel.pushPullResult(
+                brep, face: cap, render: body.render, distance: step.d).get()
+            XCTAssertEqual((OCCTKernel.volume(moved) - before) / step.d, perMM,
+                           accuracy: 1e-3 * perMM, "step \(i)")
+            XCTAssertEqual(OCCTKernel.faceTypeCounts(moved).cylindrical,
+                           OCCTKernel.faceTypeCounts(brep).cylindrical, "step \(i)")
+            var next = Body(id: body.id, name: "plate", transform: .identity, primitive: nil,
+                            euclidMesh: Euclid.Mesh([]), revision: UInt64(i + 2))
+            XCTAssertTrue(next.adoptBRep(moved))
+            body = next
+            capZ[step.cap] += step.d * Double(normals[step.cap])
+        }
+    }
+
     // MARK: Mesh path (mesh-only bodies, the drag preview, history replay)
 
     private func rect(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> Profile {
