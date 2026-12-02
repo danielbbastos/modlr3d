@@ -117,6 +117,11 @@ nonisolated enum KernelCaptureReplay {
             return outcome(op, OCCTKernel.shellResult(
                 try input("shape"), openingAt: points(),
                 thickness: try number("thickness"), tolerance: try number("tolerance")))
+        case "offsetFaces":
+            return outcome(op, OCCTKernel.offsetFacesResult(
+                try input("shape"), at: points(), distance: try number("distance"),
+                tolerance: try number("tolerance"),
+                includeTangent: params["includeTangent"] as? Bool ?? true))
         case "removeFaces":
             return outcome(op, OCCTKernel.removingFacesResult(
                 try input("shape"), at: points(), tolerance: try number("tolerance")))

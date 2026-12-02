@@ -329,6 +329,10 @@ nonisolated enum ProjectMergeKit {
             case let .deleteFace(body, faces):
                 return .deleteFace(body: remap(body),
                                    faces: faces.map { remap($0, translation: t) })
+            case let .offsetFace(body, faces, distance):
+                return .offsetFace(body: remap(body),
+                                   faces: faces.map { remap($0, translation: t) },
+                                   distance: distance)
             case let .replaceFace(face, targetOrigin, targetNormal, flip):
                 // The target ORIGIN is a point and moves with the merge; the
                 // NORMAL is a direction and must not.

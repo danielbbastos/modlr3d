@@ -70,6 +70,8 @@
 #include <BRepTools_History.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
+#include <BRepOffset_MakeOffset.hxx>
+#include <BRepAdaptor_Curve2d.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAlgoAPI_Section.hxx>
@@ -4431,6 +4433,313 @@ static void OS3DCollectMakerHistoryThrough(BRepBuilderAPI_MakeShape &builder,
             OS3DFillHistory(history, histEdges, {input},
                             Handle(BRepTools_History)(), valid,
                             /*truncatedByHeal*/ !valid.IsSame(result));
+        }
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = valid;
+        return out;
+    } catch (Standard_Failure &e) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
+// MARK: - Offset Face (spec §4.2)
+
+// True when faces `a` and `b` meet tangentially (G1) along `edge`: their
+// outward normals agree at interior samples of the edge. Geometric, not the
+// edge's stored continuity flag, which only some builders (the fillet
+// maker) set. A sample where either normal vanishes (a cone's apex) is
+// skipped rather than counted.
+static bool OS3DTangentAlong(const TopoDS_Edge &edge, const TopoDS_Face &a,
+                             const TopoDS_Face &b) {
+    if (BRep_Tool::Degenerated(edge)) return false;
+    try {
+        BRepAdaptor_Curve2d ca(edge, a), cb(edge, b);
+        BRepGProp_Face ga(a), gb(b);
+        const double t0 = ca.FirstParameter(), t1 = ca.LastParameter();
+        if (!std::isfinite(t0) || !std::isfinite(t1) || t1 - t0 <= 0) return false;
+        const double cosLimit = std::cos(2.0 * M_PI / 180.0);
+        int measured = 0;
+        for (int k = 1; k <= 3; ++k) {
+            const double t = t0 + (t1 - t0) * k / 4.0;
+            const gp_Pnt2d uva = ca.Value(t), uvb = cb.Value(t);
+            gp_Pnt pa, pb;
+            gp_Vec na, nb;
+            ga.Normal(uva.X(), uva.Y(), pa, na);
+            gb.Normal(uvb.X(), uvb.Y(), pb, nb);
+            if (na.Magnitude() < 1e-12 || nb.Magnitude() < 1e-12) continue;
+            if (na.Normalized().Dot(nb.Normalized()) < cosLimit) return false;
+            measured += 1;
+        }
+        return measured > 0;
+    } catch (...) {
+        return false;
+    }
+}
+
+// The picked faces plus every face reached from them across tangent edges
+// (the reference app: "tangent faces are included automatically"). 1-based indices
+// into `faceMap`.
+static std::set<Standard_Integer> OS3DTangentChain(const TopoDS_Shape &solid,
+                                                   const TopTools_IndexedMapOfShape &faceMap,
+                                                   const std::set<Standard_Integer> &seeds) {
+    TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+    TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+    std::set<Standard_Integer> chosen = seeds;
+    std::vector<Standard_Integer> queue(seeds.begin(), seeds.end());
+    while (!queue.empty()) {
+        const Standard_Integer fi = queue.back();
+        queue.pop_back();
+        const TopoDS_Face face = TopoDS::Face(faceMap(fi));
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+            if (!edgeFaces.Contains(edge)) continue;
+            const TopTools_ListOfShape &faces = edgeFaces.FindFromKey(edge);
+            for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) {
+                if (it.Value().IsSame(face)) continue;
+                const Standard_Integer oi = faceMap.FindIndex(it.Value());
+                if (oi == 0 || chosen.count(oi) != 0) continue;
+                if (!OS3DTangentAlong(edge, face, TopoDS::Face(faceMap(oi)))) continue;
+                chosen.insert(oi);
+                queue.push_back(oi);
+            }
+        }
+    }
+    return chosen;
+}
+
+// `BRepOffsetAPI_MakeOffsetShape` with a per-face offset: the API class only
+// offsets every face alike, but its `BRepOffset_MakeOffset` takes a zero
+// global offset plus `SetOffsetOnFace`, which is exactly "move these faces,
+// let the rest extend or trim". Subclassing keeps the API's
+// Modified/Generated history for `OS3DCollectMakerHistory`.
+class OS3DFaceOffsetMaker : public BRepOffsetAPI_MakeOffsetShape {
+public:
+    void PerformOnFaces(const TopoDS_Shape &shape, const TopTools_ListOfShape &faces,
+                        double offset, double tolerance, GeomAbs_JoinType join,
+                        const Message_ProgressRange &range) {
+        NotDone();
+        myLastUsedAlgo = OffsetAlgo_JOIN;
+        myOffsetShape.Initialize(shape, 0.0, tolerance, BRepOffset_Skin,
+                                 Standard_False, Standard_False, join,
+                                 Standard_False, Standard_False);
+        for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) {
+            myOffsetShape.SetOffsetOnFace(TopoDS::Face(it.Value()), offset);
+        }
+        myOffsetShape.MakeOffsetShape(range);
+        if (!myOffsetShape.IsDone()) return;
+        myShape = myOffsetShape.Shape();
+        Done();
+    }
+    int ErrorCode() const { return (int)myOffsetShape.Error(); }
+};
+
+static const char *OS3DOffsetErrorName(int code) {
+    static const char *const names[] = {
+        "NoError", "UnknownError", "BadNormalsOnGeometry", "C0Geometry",
+        "NullOffset", "NotConnectedShell", "CannotTrimEdges",
+        "CannotFuseVertices", "CannotExtentEdge", "UserBreak", "MixedConnectivity"};
+    return (code >= 0 && code < 11) ? names[code] : "?";
+}
+
++ (NSData *)offsetFaceIndicesOfShape:(OCCTShape *)shape
+                       atWorldPoints:(NSData *)worldPoints
+                           tolerance:(double)tolerance
+                      includeTangent:(BOOL)includeTangent {
+    NSMutableData *out = [NSMutableData data];
+    if (shape == nil || shape->_shape.IsNull()) return out;
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    if (count == 0) return out;
+    try {
+        int solids = 0;
+        TopoDS_Shape input = OS3DExtractSingleSolid(shape->_shape, solids);
+        if (input.IsNull()) input = shape->_shape;
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+        std::set<Standard_Integer> picked = OS3DNearestFaces(
+            faceMap, (const double *)worldPoints.bytes, count, tolerance);
+        if (includeTangent && !picked.empty()) {
+            picked = OS3DTangentChain(input, faceMap, picked);
+        }
+        for (Standard_Integer i : picked) {
+            const int32_t v = (int32_t)i;
+            [out appendBytes:&v length:sizeof(v)];
+        }
+    } catch (...) {
+        [out setLength:0];
+    }
+    return out;
+}
+
++ (nullable OCCTShape *)offsetFacesOfShape:(OCCTShape *)shape
+                             atWorldPoints:(NSData *)worldPoints
+                                  distance:(double)distance
+                                 tolerance:(double)tolerance
+                            includeTangent:(BOOL)includeTangent
+                           deadlineSeconds:(double)deadlineSeconds
+                                    status:(nullable OCCTOpStatus *)status
+                                   history:(nullable OCCTShapeHistory *)history {
+    OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    const double endTime = CFAbsoluteTimeGetCurrent()
+        + (deadlineSeconds > 0 ? deadlineSeconds : kOS3DOpDeadlineSeconds);
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    if (!std::isfinite(distance) || fabs(distance) < 1e-7) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the offset distance is zero");
+        return nil;
+    }
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    if (count == 0) {
+        OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face was picked");
+        return nil;
+    }
+    const double *pts = (const double *)worldPoints.bytes;
+
+    try {
+        if (!OS3DFiniteBounds(shape->_shape)) {
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the body has empty or non-finite geometry");
+            return nil;
+        }
+        int inputSolids = 0;
+        TopoDS_Shape input = OS3DExtractSingleSolid(shape->_shape, inputSolids);
+        if (input.IsNull()) input = shape->_shape;
+
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+        std::set<Standard_Integer> picked = OS3DNearestFaces(faceMap, pts, count, tolerance);
+        if (picked.empty()) {
+            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                          @"no face within tolerance of the pick");
+            return nil;
+        }
+        if (includeTangent) picked = OS3DTangentChain(input, faceMap, picked);
+        TopTools_ListOfShape faces;
+        for (Standard_Integer i : picked) faces.Append(faceMap(i));
+
+        // Intersection joins extend and trim the neighbours (a 45° wall
+        // grows to meet a pulled top); Arc joins are the fallback OCCT is
+        // most robust with on curved walls. A fillet's B-spline faces carry
+        // C0 knots that BRepOffset refuses outright: split them (no point
+        // moves) and retry, as Shell does.
+        OS3DFaceOffsetMaker byInter, byArc, bySplit;
+        OS3DFaceOffsetMaker *made = nullptr;
+        int code = -1;
+        // Either join refusing with C0Geometry is what the split cures; the
+        // last code alone is the Arc attempt's, which can be another error.
+        bool sawC0 = false;
+        Handle(BRepTools_History) splitHistory;
+        // One deadline for the whole op: once it passes, no further attempt
+        // starts (code -3).
+        auto attempt = [&](OS3DFaceOffsetMaker &maker, const TopoDS_Shape &solid,
+                           const TopTools_ListOfShape &which, GeomAbs_JoinType join) -> bool {
+            const double remaining = endTime - CFAbsoluteTimeGetCurrent();
+            if (code == -3 || remaining <= 0) {
+                code = -3;
+                return false;
+            }
+            OS3DDeadlineProgress *deadline = new OS3DDeadlineProgress(remaining);
+            Handle(Message_ProgressIndicator) progress(deadline);
+            try {
+                maker.PerformOnFaces(solid, which, distance, 1.0e-3, join, progress->Start());
+            } catch (...) {
+                code = deadline->Fired() ? -3 : -2;
+                return false;
+            }
+            if (deadline->Fired()) {
+                code = -3;
+                return false;
+            }
+            if (maker.IsDone() && !maker.Shape().IsNull()) return true;
+            code = maker.ErrorCode();
+            if (code == (int)BRepOffset_C0Geometry) sawC0 = true;
+            return false;
+        };
+        if (attempt(byInter, input, faces, GeomAbs_Intersection)) {
+            made = &byInter;
+        } else if (attempt(byArc, input, faces, GeomAbs_Arc)) {
+            made = &byArc;
+        } else if (sawC0 && code != -3) {
+            const TopoDS_Shape split = OS3DSplitAtC0(input, splitHistory);
+            if (!split.IsNull()) {
+                TopTools_ListOfShape splitFaces;
+                for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) {
+                    for (const TopoDS_Shape &piece : OS3DImagesThrough(splitHistory, it.Value())) {
+                        splitFaces.Append(piece);
+                    }
+                }
+                if (attempt(bySplit, split, splitFaces, GeomAbs_Intersection)) {
+                    made = &bySplit;
+                    OS3DSetSameRangeOnNewEdges(bySplit.Shape(), input);
+                }
+            }
+        }
+        if (made == nullptr) {
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused, code == -3
+                ? @"it took too long (the offset exceeded the kernel deadline) — try a smaller distance or fewer faces"
+                : code == -2
+                ? @"the faces could not be offset this far (OCCT offset threw)"
+                : [NSString stringWithFormat:
+                   @"the faces could not be offset this far (OCCT offset: %s)",
+                   OS3DOffsetErrorName(code)]);
+            return nil;
+        }
+
+        TopoDS_Shape built = made->Shape();
+        int solidCount = 0;
+        TopoDS_Shape result = OS3DExtractSingleSolid(built, solidCount);
+        if (result.IsNull()) {
+            // Skin mode can hand back the closed shell rather than its solid.
+            TopExp_Explorer shells(built, TopAbs_SHELL);
+            if (shells.More()) {
+                BRepBuilderAPI_MakeSolid mkSolid(TopoDS::Shell(shells.Current()));
+                if (mkSolid.IsDone()) result = mkSolid.Solid();
+            }
+        }
+        if (result.IsNull()) {
+            OS3DSetStatus(status, OCCTOpCodeInvalidResult,
+                          @"the offset did not close into one solid");
+            return nil;
+        }
+        const TopoDS_Shape valid = OS3DHealAndValidate(result);
+        if (valid.IsNull()) {
+            OS3DSetStatus(status, OCCTOpCodeInvalidResult,
+                          @"the offset solid failed validity checking");
+            return nil;
+        }
+        // Along the outward normal a positive offset can only add material
+        // and a negative one only remove it. A result that moved the other
+        // way (an inside-out solid that still validates) or not at all is
+        // refused, as Shell refuses a hollow that removed nothing.
+        const double before = OS3DVolume(input);
+        const double after = OS3DVolume(valid);
+        if (!(after > 0)) {
+            OS3DSetStatus(status, OCCTOpCodeInvalidResult, @"the offset removed the whole body");
+            return nil;
+        }
+        if (before > 0) {
+            const bool unchanged = fabs(after - before) <= before * 1e-9;
+            const bool wrongWay = distance > 0 ? (after < before) : (after > before);
+            if (unchanged || wrongWay) {
+                OS3DSetStatus(status, OCCTOpCodeInvalidResult,
+                              @"the offset turned the faces inside out");
+                return nil;
+            }
+        }
+
+        OS3DSetStatus(status, OCCTOpCodeOK, nil);
+        if (history != nil) {
+            std::vector<OS3DHistEdge> histEdges;
+            if (made == &bySplit) {
+                OS3DCollectMakerHistoryThrough(*made, input, splitHistory, histEdges);
+            } else {
+                OS3DCollectMakerHistory(*made, {input}, histEdges);
+            }
+            OS3DFillHistory(history, histEdges, {input}, Handle(BRepTools_History)(),
+                            valid, /*truncatedByHeal*/ !valid.IsSame(result));
         }
         OCCTShape *out = [OCCTShape new];
         out->_shape = valid;

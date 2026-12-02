@@ -785,21 +785,31 @@ a history step's Distance Type from Radius/Diameter to Offset re-applies the
 stored radius/diameter value as the offset distance ("may give unexpected
 results"). Workflow: select face(s) → gizmo or numeric → Done / tap empty
 grid.
-**Status:** 🟡 partial (generous — there is no Offset Face TOOL; the credited
-behavior is literally the same code path as §4.1's face push/pull
-(`selectFaceOrBody` → `FaceTopology.planarFace` → `beginFacePull` →
-`commitExtrude`), so one implemented behavior is counted under two of the
-Tools-menu 🟡 entries in the summary table). The flat-face equivalence holds
-only when the adjacent faces are PERPENDICULAR to the pulled face:
-`commitExtrude` unions/subtracts a straight prism built from the face
-outline, which diverges from a true face offset (which extends/trims slanted
-neighbors) on any non-prismatic surround. Missing: non-planar faces
-(cylinder/cone/sphere),
-tangent-face propagation, adjacent-face trimming (we add/cut a prism instead
-of extending neighbors), Radius/Diameter and Total distance types,
-multi-face offset.
-**Feasibility:** planar subset [mesh-kernel OK]; true offset with adjacent-face
-extension/trimming and curved faces [needs B-rep kernel]
+**Status:** ✅ done on analytic (B-rep) bodies, 2026-12-02. A tapped face
+opens Offset Face (`selectFaceOrBody` → `offsetFaceContext`), as in the reference app:
+the arrow or the bar's number moves the face along its outward normal, and
+`OCCTBridge offsetFacesOfShape:` re-makes the solid with
+`BRepOffset_MakeOffset` (zero global offset, `SetOffsetOnFace` on the picks,
+intersection joins, arc joins and a C0 split as fallbacks), so slanted
+neighbours extend or trim, a hole's or boss's wall changes its radius, and a
+fillet's radius changes with it. Other curved faces (cone, sphere, torus,
+B-spline) offset too, but only on a body without history (see Gaps). No Boolean. Tangent faces join the offset
+automatically (`OS3DTangentChain`, a geometric G1 test along shared edges).
+Distance types (`OffsetFaceKit.DistanceType`): Offset (default; the only one
+for several faces), Total (to the nearest antiparallel face behind a flat
+face), Radius / Diameter (cylindrical faces). Shift / multi-select taps add
+faces of the same body. Recorded as `FeatureKind.offsetFace(body:faces:distance:)`
+— topological naming and replay like `.pushPull`, with element names carried
+through the offset's history; the tangent chain is found again on replay.
+Extrude stays one switch away in the bar (one flat face only) for a new body
+or a cut through; Command Search ▸ Offset Face switches a selected face back.
+Gaps: a mesh-only body keeps the old push/pull (nothing to offset); faces a
+`FaceSignature` cannot describe (cone, sphere, torus, B-spline) offset only on
+a body without history — on a feature-owned body the commit is refused, since
+it could not replay; the Radius/Diameter-to-Offset history
+quirk is moot (the node stores the signed offset only). Tests:
+`OffsetFaceTests`.
+**Feasibility:** [needs B-rep kernel] — done on the OCCT path.
 
 ### 4.3 Chamfer/Fillet
 
@@ -1724,9 +1734,10 @@ area of the grid.
 which are the same behaviors already counted under §4.1, §5.1, and §8.1): no
 suggestion menu or "More" overflow exists anywhere, and the item's core
 deliverable — a menu recommending valid tools — is 0% present. The credited
-conventions: selecting a profile fill jumps into Extrude, a selected body
-immediately shows the move gizmo, tapping the grid commits a profile extrude
-(face pulls invert this — see §4.1). The only genuinely selection-adaptive
+conventions: selecting a profile fill jumps into Extrude, a selected face
+opens Offset Face (2026-12-02, the reference app's mapping; Extrude is a switch in its
+bar), a selected body immediately shows the move gizmo, tapping the grid
+commits a profile extrude or a face offset (see §4.1, §4.2). The only genuinely selection-adaptive
 UI is the contextual `NumericInputBar`, the mode-dependent status pill
 (`EditorView`), and selection-conditional button disabling in
 `ToolPaletteView`. Missing: the actual suggestion menu, the More overflow,

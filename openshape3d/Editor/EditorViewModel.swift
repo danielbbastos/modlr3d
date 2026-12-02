@@ -1267,7 +1267,7 @@ final class EditorViewModel {
         // Armed profile tool (extrude / revolve / offset plane). Suppressed
         // while a face Move/Scale/Rotate tool is armed: then only that gizmo
         // shows, and drags reach it (shear/taper) instead of the arrow.
-        if let context = toolContext, !context.curvedRegion,
+        if let context = toolContext, !context.curvedRegion || context.isOffsetFace,
            !faceMoveActive, !faceScaleActive, !faceRotateActive {
             let centroid = context.plane.toWorld(context.profile.centroid)
             switch context.kind {
@@ -8491,6 +8491,9 @@ final class EditorViewModel {
         // whole bodies in and out of the selection; an empty tap keeps the
         // selection (Shift-click convention) instead of clearing it.
         if selectionAdditive {
+            if let hit = bodyHit, toggleOffsetFace(hit: hit) {
+                return
+            }
             if let hit = bodyHit {
                 toggleSelection(of: hit.bodyID)
             } else {
@@ -8589,6 +8592,21 @@ final class EditorViewModel {
             // its edges and drag handle, so its size changes in place. Before
             // the cylinder test: a fillet on a box IS a cylindrical face.
             if beginBlendEditFromFace(body: body, seedTriangle: hit.triangleIndex) {
+                return
+            }
+
+            // Offset Face (spec §4.2) — the reference app's tool for a picked face. An
+            // analytic body offsets any face it can pick, planar or curved:
+            // the face moves along its normal, the neighbours extend or trim,
+            // tangent faces come along, and there is no Boolean. Extrude is
+            // one switch away in the bar. A mesh body has no surfaces to
+            // offset and keeps the push/pull below.
+            if let context = offsetFaceContext(body: body, seedTriangle: hit.triangleIndex) {
+                toolContext = context
+                faceMoveActive = false
+                faceScaleActive = false
+                faceRotateActive = false
+                mode = .faceSelected(body.id)
                 return
             }
 
@@ -9518,6 +9536,20 @@ final class EditorViewModel {
         /// can be measured or deleted, but push/pull and the face transforms all
         /// assume a plane, so they stay off for it.
         var curvedRegion = false
+        /// Offset Face (spec §4.2) — what a tapped face of an analytic body
+        /// opens, as in the reference app: the arrow moves the face along its normal
+        /// and the neighbours extend or trim, with no Boolean. Kept while
+        /// `faceExtrudes` switches the arrow to Extrude, so the bar can switch
+        /// back. Empty for a mesh body (nothing to offset) and for sketch
+        /// tools; more than one after additive taps on other faces of the
+        /// same body (multi-select offsets them all by the same distance).
+        var offsetTargets: [OffsetFaceKit.Target] = []
+        /// The bar's Extrude switch on a face that could be offset: the arrow
+        /// then push/pulls the face's own prism with its Boolean — the only
+        /// way to make a new body off a face or cut through.
+        var faceExtrudes = false
+        /// How the Offset Face bar reads its number.
+        var offsetDistanceType: OffsetFaceKit.DistanceType = .offset
         var kind: Kind
         /// Extra fills added while extruding (multi-profile: union of prisms).
         var extraProfiles: [(profile: Profile, holes: [Profile])] = []
@@ -9543,6 +9575,14 @@ final class EditorViewModel {
         /// same-cross-section boolean.
         var isFaceOperation: Bool { sourceBody != nil && !faceTriangles.isEmpty }
         var isCylinderRadial: Bool { cylinderFace != nil }
+        /// The arrow offsets the face (no Boolean) rather than extruding it.
+        var isOffsetFace: Bool { !offsetTargets.isEmpty && !faceExtrudes }
+        /// The distance types the Offset Face bar offers: a face's own, or
+        /// plain Offset for several.
+        var offsetDistanceTypes: [OffsetFaceKit.DistanceType] {
+            offsetTargets.count == 1 ? offsetTargets[0].distanceTypes
+                : offsetTargets.isEmpty ? [] : [.offset]
+        }
 
         var distance: Double? {
             switch kind {
@@ -9569,6 +9609,7 @@ final class EditorViewModel {
             // leave the face-drag throttle on for the next tool: a typed value
             // there would hit a skipped frame with no drag end to catch up.
             if toolContext == nil {
+                offsetFaceRefusal = nil
                 isDraggingFace = false
                 facePreviewIsStale = false
                 cachedPreviewFace = nil
@@ -9598,6 +9639,14 @@ final class EditorViewModel {
         /// what the tool is on.
         var cylinderRadius: Double?
         var curvedRegion: Bool
+        /// Offset Face is armed (the arrow moves the face, no Boolean).
+        var offsetFace: Bool
+        /// The face could be offset, but the bar's Extrude switch is on.
+        var canOffsetFace: Bool
+        var offsetDistanceType: OffsetFaceKit.DistanceType
+        var offsetDistanceTypes: [OffsetFaceKit.DistanceType]
+        /// Faces picked for the offset (tangent faces not counted).
+        var offsetFaceCount: Int
         var symmetric: Bool
         var booleanOverride: BooleanOverride
         var sweepPathCount: Int
@@ -9615,6 +9664,11 @@ final class EditorViewModel {
             hasSourceBody = context.sourceBody != nil
             cylinderRadius = context.cylinderFace?.radius
             curvedRegion = context.curvedRegion
+            offsetFace = context.isOffsetFace
+            canOffsetFace = !context.offsetTargets.isEmpty && context.faceExtrudes
+            offsetDistanceType = context.offsetDistanceType
+            offsetDistanceTypes = context.offsetDistanceTypes
+            offsetFaceCount = context.offsetTargets.count
             symmetric = context.symmetric
             booleanOverride = context.booleanOverride
             sweepPathCount = context.sweepPathEntityIDs.count
@@ -9755,6 +9809,38 @@ final class EditorViewModel {
                 if abs(distance) <= 1e-4 {
                     context.preview = nil
                     context.isPendingValid = true
+                    offsetFaceRefusal = nil
+                    return
+                }
+                // Offset Face previews its own kernel result: there is no
+                // mesh fallback, a refusal shows as a red arrow and a reason.
+                if context.isOffsetFace {
+                    // Throttled whether the last frame built or was refused:
+                    // a refusal is the slow case (every join tried), and it
+                    // clears `preview`, so the push/pull rule (skip only over
+                    // a preview) would let every refused frame through.
+                    if shouldSkipFacePreviewFrame {
+                        facePreviewIsStale = true
+                        return
+                    }
+                    let started = ProcessInfo.processInfo.systemUptime
+                    context.previewRevision += 1
+                    let outcome = offsetFaceResult(context, distance: distance,
+                                                   id: toolPreviewID, revision: context.previewRevision,
+                                                   buildingEuclid: false)
+                    facePreviewFinished = ProcessInfo.processInfo.systemUptime
+                    facePreviewDuration = facePreviewFinished - started
+                    facePreviewIsStale = false
+                    switch outcome {
+                    case let .success(body):
+                        context.preview = body
+                        context.isPendingValid = true
+                        offsetFaceRefusal = nil
+                    case let .failure(reason):
+                        context.preview = nil
+                        context.isPendingValid = false
+                        offsetFaceRefusal = reason.message
+                    }
                     return
                 }
                 // An analytic body previews the commit's own kernel result, so
@@ -9969,6 +10055,9 @@ final class EditorViewModel {
         var text: String           // "12.0 mm" or "⌀ 24.0 mm"
         var isDiameter: Bool
         var symmetric: Bool
+        /// Offers the Total / Symmetric extent menu (Extrude only: an offset
+        /// has no symmetric reading).
+        var hasExtent = true
     }
 
     /// True while the on-arrow value pill is being typed into.
@@ -9988,6 +10077,12 @@ final class EditorViewModel {
                 world: mid, text: "⌀ " + unit.compactLengthString(fromMM: dia),
                 isDiameter: true, symmetric: false
             )
+        }
+        if context.isOffsetFace {
+            // Signed: in or out of the solid is the whole point of an offset.
+            return ExtrudeArrowLabel(
+                world: mid, text: unit.compactLengthString(fromMM: distance),
+                isDiameter: false, symmetric: false, hasExtent: false)
         }
         let shown = context.symmetric ? abs(distance) * 2 : abs(distance)
         return ExtrudeArrowLabel(
@@ -10155,6 +10250,10 @@ final class EditorViewModel {
     }
 
     private func commitExtrude(_ context: ToolContext, distance: Double) {
+        if context.isOffsetFace {
+            commitOffsetFace(context, distance: distance)
+            return
+        }
         guard abs(distance) > 1e-4, let preview = context.preview else {
             cancelTool()
             return
@@ -10497,6 +10596,264 @@ final class EditorViewModel {
         mode = .selected(source.id)
         selection = [source.id]
         session.save()
+    }
+
+    // MARK: - Offset Face (spec §4.2)
+
+    /// Why the pending Offset Face cannot be built (the arrow is red), for
+    /// the bar. Nil = it builds, or nothing is pending.
+    private(set) var offsetFaceRefusal: String?
+
+    /// The Offset Face tool on the face under `seedTriangle`, or nil when
+    /// `body` has no B-rep (a mesh has no surfaces to offset) or nothing
+    /// pickable is there. A flat face keeps its outline and plane, so the
+    /// arrow stands at its centre and the bar's Extrude switch can take over;
+    /// a curved face has no outline, so the arrow stands where it was tapped,
+    /// along the outward normal there.
+    private func offsetFaceContext(body: Body, seedTriangle: Int) -> ToolContext? {
+        guard OCCTKernel.useOCCTAsSourceOfTruth, body.brep != nil,
+              let target = OffsetFaceKit.target(in: body.render, seedTriangle: seedTriangle)
+        else { return nil }
+        var context: ToolContext
+        if target.surface == .planar,
+           let face = FaceTopology.planarFace(in: body.render, seedTriangle: seedTriangle) {
+            context = faceContext(body: body, face: face)
+        } else {
+            let transform = body.transform
+            let normal = simd_normalize(transform.rotation.act(target.normal))
+            let plane = SketchPlane.readable(origin: transform.applying(to: target.samplePoint),
+                                             normal: normal)
+            context = ToolContext(
+                profile: Profile(loop: [], kind: .polygonal, sourceEntityIDs: []),
+                holes: [], plane: plane, sketchID: nil, sourceBody: body.id,
+                faceTriangles: target.triangles, curvedRegion: true, kind: .extrude(distance: 0))
+        }
+        context.offsetTargets = [target]
+        return context
+    }
+
+    /// An additive tap (Shift, or the multi-select chip) while Offset Face is
+    /// armed: another face of the same body joins the offset, or a face
+    /// already in it leaves (the last one stays). False when the tap is not
+    /// that, so it selects bodies as before.
+    private func toggleOffsetFace(hit: PickHit) -> Bool {
+        guard case .faceSelected(let bodyID) = mode, var context = toolContext,
+              context.isOffsetFace, hit.bodyID == bodyID,
+              let body = session.document.body(with: bodyID),
+              let target = OffsetFaceKit.target(in: body.render, seedTriangle: hit.triangleIndex)
+        else { return false }
+        let picked = Set(target.triangles)
+        if let index = context.offsetTargets.firstIndex(where: { Set($0.triangles) == picked }) {
+            guard context.offsetTargets.count > 1 else { return true }
+            context.offsetTargets.remove(at: index)
+            // The arrow stands on the first face: when that one leaves, move
+            // the arrow (plane, normal, outline) onto the new first face.
+            if index == 0, let seed = context.offsetTargets[0].triangles.first,
+               var fresh = offsetFaceContext(body: body, seedTriangle: seed) {
+                fresh.offsetTargets = context.offsetTargets
+                fresh.kind = context.kind
+                fresh.offsetDistanceType = context.offsetDistanceType
+                fresh.previewRevision = context.previewRevision
+                fresh.preview = context.preview
+                context = fresh
+            }
+        } else {
+            context.offsetTargets.append(target)
+        }
+        // The first face keeps the arrow; the highlight covers them all.
+        context.faceTriangles = context.offsetTargets.flatMap(\.triangles)
+        if !context.offsetDistanceTypes.contains(context.offsetDistanceType) {
+            context.offsetDistanceType = .offset
+        }
+        rebuildToolPreview(&context)
+        toolContext = context
+        return true
+    }
+
+    /// The bar's Extrude ⇄ Offset Face switch. Extrude needs one flat face
+    /// (it builds that face's prism); Offset Face needs a B-rep body.
+    func setFaceExtrudes(_ extrudes: Bool) {
+        guard var context = toolContext, !context.offsetTargets.isEmpty,
+              context.faceExtrudes != extrudes else { return }
+        if extrudes, context.curvedRegion || context.offsetTargets.count > 1 {
+            showNotice(L("Only a single flat face can be extruded."))
+            return
+        }
+        context.faceExtrudes = extrudes
+        context.preview = nil
+        offsetFaceRefusal = nil
+        rebuildToolPreview(&context)
+        toolContext = context
+    }
+
+    func setOffsetDistanceType(_ type: OffsetFaceKit.DistanceType) {
+        guard var context = toolContext, context.offsetDistanceType != type,
+              context.offsetDistanceTypes.contains(type) else { return }
+        context.offsetDistanceType = type
+        toolContext = context
+    }
+
+    /// The Offset Face bar's number, read as the chosen distance type (an
+    /// offset, the total thickness, the new radius or diameter), in world
+    /// millimetres.
+    var offsetFaceDisplayValue: Double? {
+        guard let context = toolContext, context.isOffsetFace,
+              let distance = context.distance else { return nil }
+        guard context.offsetTargets.count == 1, context.offsetDistanceType != .offset else {
+            return distance
+        }
+        let scale = max(sourceScale(context), 1e-6)
+        return OffsetFaceKit.value(for: distance / scale, type: context.offsetDistanceType,
+                                   target: context.offsetTargets[0]).map { $0 * scale }
+    }
+
+    /// Offset by the number typed for the current distance type. False when
+    /// that number cannot be reached (a radius of zero, a negative total).
+    @discardableResult
+    func setOffsetFaceDisplayValue(_ value: Double) -> Bool {
+        guard let context = toolContext, context.isOffsetFace else { return false }
+        guard context.offsetTargets.count == 1, context.offsetDistanceType != .offset else {
+            setExtrudeDistance(value)
+            return true
+        }
+        let scale = max(sourceScale(context), 1e-6)
+        guard let offset = OffsetFaceKit.offset(
+            for: value / scale, type: context.offsetDistanceType,
+            target: context.offsetTargets[0]) else { return false }
+        setExtrudeDistance(offset * scale)
+        return true
+    }
+
+    /// The source body with its picked faces offset by `distance` (world
+    /// millimetres, along the outward normal) — the one kernel call the
+    /// preview and the commit share, and the one replay makes
+    /// (`FeatureGraph.evalOffsetFace`), in body-local space.
+    private func offsetFaceResult(_ context: ToolContext, distance: Double, id: BodyID,
+                                  revision: UInt64, buildingEuclid: Bool)
+        -> Result<Body, OCCTOpError> {
+        guard let sourceID = context.sourceBody,
+              let source = session.document.body(with: sourceID),
+              let brep = source.brep else {
+            return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
+        }
+        let local = distance / max(source.transform.scale, 1e-6)
+        // Only the commit (which builds the Euclid copy) captures a refusal.
+        switch OCCTKernel.offsetFacesResult(
+            brep, at: context.offsetTargets.map(\.samplePoint), distance: local,
+            tolerance: OCCTKernel.matchTolerance(for: brep),
+            capturingFailure: buildingEuclid,
+            // Both run on the main actor, as every face op's commit does: a
+            // preview frame gets a short leash, the commit 10 s (not the
+            // constructive 30 s) so a hopeless offset is refused with
+            // "exceeded the kernel deadline" before the app looks hung.
+            deadlineSeconds: buildingEuclid ? 10 : 1.5) {
+        case let .success(handle):
+            var body = Body(id: id, name: source.name, transform: source.transform,
+                            primitive: nil,
+                            euclidMesh: buildingEuclid ? source.euclidMesh() : Euclid.Mesh([]),
+                            revision: revision)
+            guard body.adoptBRep(handle, buildingEuclid: buildingEuclid) else {
+                return .failure(.invalidResult(L("the offset solid could not be meshed")))
+            }
+            return .success(body)
+        case let .failure(error):
+            return .failure(error)
+        }
+    }
+
+    /// Commit Offset Face: replace the body with the offset solid and, on a
+    /// feature-owned body whose picked faces all have a signature, record an
+    /// `.offsetFace` node so it replays after an upstream edit.
+    private func commitOffsetFace(_ context: ToolContext, distance: Double) {
+        guard abs(distance) > 1e-4,
+              let sourceID = context.sourceBody,
+              let source = session.document.body(with: sourceID) else {
+            cancelTool()
+            return
+        }
+        // A feature-owned body is rebuilt from its history on every upstream
+        // edit, undo or reload: an offset that cannot be recorded there would
+        // vanish at the next rebuild. Only flat and cylindrical faces have a
+        // `FaceSignature` to record, so refuse the others up front.
+        let owner = featureNode(owning: sourceID)
+        let refs = owner.flatMap { offsetFaceRefs(context, source: source, creator: $0.id) }
+        if owner != nil, refs == nil {
+            reportFailure(L("Only flat and cylindrical faces can be offset on a body with a history: this face could not be recorded, so the offset would be lost at the next rebuild."))
+            return
+        }
+        let after: Body
+        switch offsetFaceResult(context, distance: distance, id: source.id, revision: 0,
+                                buildingEuclid: true) {
+        case let .success(body):
+            after = body
+        case let .failure(error):
+            // The tool stays armed so the distance can be changed.
+            reportFailure(L("The face could not be offset: \(error.message)."))
+            return
+        }
+        let title = L("Offset Face")
+        let replace = ReplaceBodyCommand(title: title, before: source, after: after)
+        let local = distance / max(source.transform.scale, 1e-6)
+        if let owner, let refs {
+            let node = FeatureNode(
+                name: title,
+                kind: .offsetFace(body: BodyRef(producer: owner.id, bodyID: sourceID),
+                                  faces: refs, distance: Expr(value: local)),
+                outputBodyIDs: [sourceID])
+            session.perform(CompositeCommand(
+                title: title, commands: [replace, AppendFeatureCommand(node: node)]))
+        } else {
+            session.perform(replace)
+        }
+        toolContext = nil
+        mode = .selected(source.id)
+        selection = [source.id]
+        session.save()
+    }
+
+    /// One `FaceRef` per picked face, or nil when one of them is a surface a
+    /// `FaceSignature` cannot describe (a cone, a sphere, a blend): that
+    /// offset is kept, but not as a feature that could replay wrongly.
+    private func offsetFaceRefs(_ context: ToolContext, source: Body,
+                                creator: FeatureID) -> [FaceRef]? {
+        var refs: [FaceRef] = []
+        for target in context.offsetTargets {
+            guard let signature = target.signature else { return nil }
+            refs.append(FaceRef(
+                body: BodyRef(producer: creator, bodyID: source.id), creator: creator,
+                role: .derived(index: 0), signature: signature,
+                elementName: mintElementName(body: source, triangle: target.triangles.first)))
+        }
+        return refs.isEmpty ? nil : refs
+    }
+
+    /// Command Search ▸ Offset Face. A selected face switches to it (from
+    /// the bar's Extrude, or from a pull opened some other way). With no face
+    /// selected there is nothing to arm: a tap on a face opens Offset Face,
+    /// so the notice says that.
+    func beginOffsetFace() -> Bool {
+        if case .faceSelected(let bodyID) = mode, let context = toolContext {
+            if !context.offsetTargets.isEmpty {
+                setFaceExtrudes(false)
+                return true
+            }
+            guard let body = session.document.body(with: bodyID),
+                  let seed = context.faceTriangles.first else { return false }
+            guard let offset = offsetFaceContext(body: body, seedTriangle: seed) else {
+                showNotice(body.brep == nil || !OCCTKernel.useOCCTAsSourceOfTruth
+                    ? L("This body is a mesh: it has no surfaces to offset.")
+                    : L("This face can't be offset."))
+                return false
+            }
+            toolContext = offset
+            return true
+        }
+        // Nothing to arm without a face: say how to get one, and report that
+        // the command did not run (Command Search, the agent bridge).
+        if !session.document.bodies.isEmpty {
+            showNotice(L("Tap a face to offset it."))
+        }
+        return false
     }
 
     private func commitRevolve(_ context: ToolContext, angle: Double) {
@@ -20550,6 +20907,8 @@ final class EditorViewModel {
             return [FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value)]
         case let .pushPull(_, distance, _):
             return [FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value)]
+        case let .offsetFace(_, _, distance):
+            return [FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value)]
         case let .draftExtrude(_, _, distance, taperAngle, _, _):
             return [
                 FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value),
@@ -21068,6 +21427,8 @@ final class EditorViewModel {
                 symmetric: symmetric, boolean: boolean, extraProfiles: extras)
         case let .pushPull(face, _, mode):
             return .pushPull(face: face, distance: expr, mode: mode)
+        case let .offsetFace(body, faces, _):
+            return .offsetFace(body: body, faces: faces, distance: expr)
         case let .revolve(profile, plane, axis, _, boolean):
             return .revolve(
                 profile: profile, plane: plane, axis: axis,
@@ -21204,6 +21565,9 @@ final class EditorViewModel {
                 : LCount(openFaces.count, one: "Shell \(fmt(thickness.value)) mm (\(openFaces.count) face open)", other: "Shell \(fmt(thickness.value)) mm (\(openFaces.count) faces open)")
         case let .deleteFace(_, faces):
             return LCount(faces.count, one: "Delete Face (\(faces.count) face)", other: "Delete Face (\(faces.count) faces)")
+        case let .offsetFace(_, faces, distance):
+            return faces.count == 1 ? L("Offset Face \(fmt(distance.value)) mm")
+                : L("Offset Face \(fmt(distance.value)) mm (\(faces.count) faces)")
         case let .replaceFace(_, _, _, flip):
             return flip ? L("Replace Face (flipped)") : L("Replace Face")
         case let .imprint(_, sketches):

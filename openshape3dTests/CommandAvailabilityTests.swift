@@ -69,6 +69,12 @@ final class CommandAvailabilityTests: XCTestCase {
         }
     }
 
+    func testOffsetFaceNeedsASelectedFace() {
+        XCTAssertEqual(blocker("model.offsetFace")?.code, "no_bodies")
+        XCTAssertEqual(blocker("model.offsetFace") { $0.bodyCount = 1 }?.code, "needs_face_selection")
+        XCTAssertNil(blocker("model.offsetFace") { $0.bodyCount = 1; $0.hasFaceSelection = true })
+    }
+
     func testBooleansAndImprintNeedExactlyOneBodySelected() {
         for id in ["bool.union", "bool.subtract", "bool.intersect", "model.imprint"] {
             XCTAssertEqual(blocker(id)?.code, "needs_one_body_selected", id)
@@ -133,6 +139,7 @@ final class CommandAvailabilityTests: XCTestCase {
             "sketch.text", "sketch.trim", "sketch.offset", "sketch.construction", "sketch.onHoveredPlane", "sketch.spline",
             "model.project", "model.extrude", "model.revolve", "model.sweep", "model.loft",
             "model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace", "model.imprint",
+            "model.offsetFace",
             "bool.union", "bool.subtract", "bool.intersect",
             "model.move", "transform.scaleUniform", "transform.pattern",
             "edit.undo", "edit.redo", "edit.delete", "edit.cut", "edit.copy", "edit.paste",

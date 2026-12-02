@@ -79,7 +79,7 @@ final class CommandSearchTests: XCTestCase {
     /// entries that name them must actually run — otherwise the launcher lists
     /// two tools the user can see in the Modify palette and cannot launch.
     func testTheDirectModelingFaceToolsAreRoutable() {
-        for id in ["model.deleteFace", "model.replaceFace"] {
+        for id in ["model.deleteFace", "model.replaceFace", "model.offsetFace"] {
             XCTAssertTrue(CommandRegistry.routableIDs.contains(id))
             XCTAssertTrue(CommandRegistry.launchableCommands.contains { $0.id == id },
                           "\(id) should be findable in the launcher")
@@ -92,6 +92,8 @@ final class CommandSearchTests: XCTestCase {
         XCTAssertEqual(deleteHit?.id, "model.deleteFace")
         let replaceHit = registry.search("repface", in: CommandRegistry.launchableCommands).first
         XCTAssertEqual(replaceHit?.id, "model.replaceFace")
+        let offsetHit = registry.search("offset face", in: CommandRegistry.launchableCommands).first
+        XCTAssertEqual(offsetHit?.id, "model.offsetFace")
     }
 
     // MARK: - Recents still work through the narrower pool
