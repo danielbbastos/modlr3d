@@ -10620,11 +10620,14 @@ final class EditorViewModel {
         // nothing and leaves the tool up.
         var replacements: [ReplaceBodyCommand] = []
         for entry in targets {
-            if kind == .subtract, case .extrude(let distance) = context.kind {
+            // Every kind, not just a cut: a union through the mesh below
+            // drops an analytic target (an imported part) to facets for good.
+            if case .extrude(let distance) = context.kind {
                 switch ExtrudeCutKit.cut(
                     entry.target, outer: context.profile, holes: context.holes,
                     extras: context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) },
-                    plane: context.plane, distance: distance, symmetric: context.symmetric
+                    plane: context.plane, distance: distance, symmetric: context.symmetric,
+                    kind: kind
                 ) {
                 case .cut(let after):
                     replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))

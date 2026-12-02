@@ -209,6 +209,43 @@ final class FacePushPullLocalityTests: XCTestCase {
                        accuracy: 0.02 * area)
     }
 
+    /// Report: a rectangle sketched on top of an imported part, extruded with
+    /// Auto, merged through the MESH (the part has no history), so the part
+    /// lost its B-rep — the end cap then picked as a "curved face" running
+    /// across the round and could not be pushed. The merge is exact now.
+    func testAnExtrudeMergedIntoAnImportedPartKeepsItExact() throws {
+        let plate = try plateBody()
+        let top = SketchPlane(origin: SIMD3(0, 2.5, 0), xAxis: SIMD3(1, 0, 0),
+                              yAxis: SIMD3(0, 0, -1))   // normal +Y
+        let rect = Profile(loop: [SIMD2(1, -40), SIMD2(4, -40), SIMD2(4, -20), SIMD2(1, -20)],
+                           kind: .polygonal, sourceEntityIDs: [])
+        guard case let .cut(merged) = ExtrudeCutKit.cut(
+            plate, outer: rect, holes: [], extras: [], plane: top,
+            distance: 1, symmetric: false, kind: .union)
+        else { return XCTFail("the union stays on the kernel") }
+        let brep = try XCTUnwrap(merged.brep, "the merged part keeps its B-rep")
+        XCTAssertEqual(OCCTKernel.volume(brep), OCCTKernel.volume(try XCTUnwrap(plate.brep)) + 60,
+                       accuracy: 1e-3)
+        XCTAssertNotNil(merged.render.kernelEdgeSegments, "its real edges still bound its faces")
+
+        // The end cap still picks flat, and pushes with its round.
+        let cap = try XCTUnwrap(planarFaces(of: merged).first { face in
+            face.normal.z < -0.99
+                && abs(KernelOps.faceCentroidPoint(face).z - 17) < 0.01
+                && KernelOps.faceCentroidPoint(face).x < 4.5
+        })
+        let smooth = try XCTUnwrap(FaceTopology.smoothRegion(
+            in: merged.render, seedTriangle: try XCTUnwrap(cap.triangles.first)))
+        XCTAssertFalse(smooth.isCurved, "the cap is not a curved region")
+        // The box starts at z 20, past the 3 mm the cap moves: the strip's
+        // section there is the plate's own.
+        let section = try stripSection(try XCTUnwrap(plate.brep))
+        let pushed = try OCCTKernel.pushPullResult(
+            brep, face: cap, render: merged.render, distance: -3).get()
+        XCTAssertEqual(OCCTKernel.volume(brep) - OCCTKernel.volume(pushed), 3 * (section + wallRound),
+                       accuracy: 1e-3 * section)
+    }
+
     // MARK: Mesh path (mesh-only bodies, the drag preview, history replay)
 
     private func rect(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> Profile {
