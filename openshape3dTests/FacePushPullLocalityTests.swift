@@ -57,9 +57,11 @@ final class FacePushPullLocalityTests: XCTestCase {
                                              distance: 0.5) {
             case let .success(handle):
                 // The render area is the tessellated one (≈1 % over the exact
-                // face); pulling the wrong, larger face is off by multiples.
+                // face).
                 let added = OCCTKernel.volume(handle) - before
-                if abs(added - area * 0.5) > 0.03 * area * 0.5 {
+                // A face with a round along an edge carries it (the end cap:
+                // +20 %); pulling the wrong, larger face is off by multiples.
+                if added < 0.97 * area * 0.5 || added > 1.3 * area * 0.5 {
                     failures.append(String(format:
                         "n=(%.2f,%.2f,%.2f) area %.3f: added %.3f, expected %.3f",
                         n.x, n.y, n.z, area, added, area * 0.5))
@@ -73,6 +75,69 @@ final class FacePushPullLocalityTests: XCTestCase {
             }
         }
         XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
+    }
+
+    /// The plate's material between x −1…4.5 (the rim strip) in a 1 mm
+    /// slab at z 20…21: the strip's full cross-section, its rounded bottom
+    /// edge included, times 1 mm.
+    private func stripSection(_ brep: BRepHandle) throws -> Double {
+        var place = Transform3D.identity
+        place.translation = SIMD3(1.75, -1, 20.5)
+        let slab = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 5.5, depth: 1, height: 4), placement: place))
+        let common = try XCTUnwrap(OCCTKernel.boolean(brep, slab, op: 2))
+        return OCCTKernel.volume(common)
+    }
+
+    /// The plate's bottom edges are rounded at 0.6 mm. Moving the strip's end
+    /// cap also lengthens (push) or shortens (pull) the notch wall beside it,
+    /// and that wall's rounded bottom edge follows: r² (1 − π/4) per mm.
+    private let wallRound = 0.36 * (1 - Double.pi / 4)
+
+    /// The end cap of the rim strip has a round along its bottom edge. Pushed
+    /// 3 mm in, the round goes with it: the whole strip end moves back, so
+    /// 3 × its cross-section comes off (plus the wall round above), and the
+    /// round is rebuilt at the new end. Before, only the cap's own outline was cut and the round
+    /// below it stayed standing as a sliver.
+    func testPushingTheEndCapTakesItsRoundAlong() throws {
+        let body = try plateBody()
+        let brep = try XCTUnwrap(body.brep)
+        let cap = try XCTUnwrap(planarFaces(of: body).first { face in
+            face.normal.z < -0.99
+                && abs(KernelOps.faceCentroidPoint(face).z - 17) < 0.01
+                && KernelOps.faceCentroidPoint(face).x < 4.5
+        }, "the rim strip's end cap at z = 17")
+        let section = try stripSection(brep)
+        let capArea = MeasureKit.faceArea(body.render, triangles: cap.triangles)
+        XCTAssertGreaterThan(section, capArea * 1.02, "the round adds to the section")
+
+        let before = OCCTKernel.volume(brep)
+        let pushed = try OCCTKernel.pushPullResult(
+            brep, face: cap, render: body.render, distance: -3).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: pushed).isValid)
+        XCTAssertEqual(before - OCCTKernel.volume(pushed), 3 * (section + wallRound),
+                       accuracy: 1e-3 * section)
+        XCTAssertEqual(OCCTKernel.faceTypeCounts(pushed).cylindrical,
+                       OCCTKernel.faceTypeCounts(brep).cylindrical, "the round is rebuilt")
+    }
+
+    /// Pulled 2 mm out, the strip grows by its full section — no notch where
+    /// the round used to end.
+    func testPullingTheEndCapTakesItsRoundAlong() throws {
+        let body = try plateBody()
+        let brep = try XCTUnwrap(body.brep)
+        let cap = try XCTUnwrap(planarFaces(of: body).first { face in
+            face.normal.z < -0.99
+                && abs(KernelOps.faceCentroidPoint(face).z - 17) < 0.01
+                && KernelOps.faceCentroidPoint(face).x < 4.5
+        })
+        let section = try stripSection(brep)
+        let before = OCCTKernel.volume(brep)
+        let pulled = try OCCTKernel.pushPullResult(
+            brep, face: cap, render: body.render, distance: 2).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: pulled).isValid)
+        XCTAssertEqual(OCCTKernel.volume(pulled) - before, 2 * (section + wallRound),
+                       accuracy: 1e-3 * section)
     }
 
     // MARK: Mesh path (mesh-only bodies, the drag preview, history replay)

@@ -453,6 +453,23 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                    tolerance:(double)tolerance
                                       status:(nullable OCCTOpStatus *)status;
 
+/// The body with every round (a cylindrical blend along a straight edge)
+/// TANGENT to the planar face under `point` removed (`BRepAlgoAPI_Defeaturing`),
+/// so the face runs out to the sharp edge the round replaced — for a
+/// push/pull that should carry the rounded edge along with the face, as
+/// Offset Face does elsewhere. For each round removed, `corners` gets the
+/// sharp edge's midpoint (3 doubles) and `radii` its radius (1 double), for
+/// the caller to round the moved edge again. Nil (status `noTargetMatched`)
+/// when no round is tangent to the face — the plain push/pull applies.
++ (nullable OCCTShape *)removingRoundsTangentToFaceOfShape:(OCCTShape *)shape
+                                                    pointX:(double)px pointY:(double)py pointZ:(double)pz
+                                                   normalX:(double)nx normalY:(double)ny normalZ:(double)nz
+                                                 tolerance:(double)tolerance
+                                                   corners:(NSMutableData *)corners
+                                                     radii:(NSMutableData *)radii
+                                                    status:(nullable OCCTOpStatus *)status
+    NS_SWIFT_NAME(removingRoundsTangentToFace(of:pointX:pointY:pointZ:normalX:normalY:normalZ:tolerance:corners:radii:status:));
+
 /// Exact face draft (`BRepOffsetAPI_DraftAngle`): every face with a sample
 /// within `tolerance` of a picked point is tilted by `angleRadians` about its
 /// intersection with the neutral plane, pulled along `direction` — a casting's

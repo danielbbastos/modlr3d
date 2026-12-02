@@ -975,6 +975,68 @@ nonisolated enum OCCTKernel {
         let n = simd_normalize(SIMD3<Double>(
             Double(face.normal.x), Double(face.normal.y), Double(face.normal.z)))
         let tolerance = matchTolerance(for: handle)
+        if let carried = pushPullCarryingRounds(handle, point: point, normal: n,
+                                                distance: distance, tolerance: tolerance) {
+            return .success(carried)
+        }
+        return plainPushPull(handle, point: point, normal: n,
+                             distance: distance, tolerance: tolerance)
+    }
+
+    /// A push/pull that takes the face's rounded edges with it: the rounds
+    /// tangent to the face come off (the face runs out to the sharp edges
+    /// they replaced), the face moves, and the same edges are rounded again
+    /// where they now are. Without this a round along the face's edge stayed
+    /// put — a push left a sliver of it standing, a pull a notch under the
+    /// extension. Nil when the face has no such round, or any step fails;
+    /// the plain push/pull then applies.
+    private static func pushPullCarryingRounds(
+        _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
+        distance: Double, tolerance: Double
+    ) -> BRepHandle? {
+        let cornerData = NSMutableData(), radiusData = NSMutableData()
+        guard let stripped = OCCTBridge.removingRoundsTangentToFace(
+            of: handle.shape, pointX: point.x, pointY: point.y, pointZ: point.z,
+            normalX: n.x, normalY: n.y, normalZ: n.z, tolerance: tolerance,
+            corners: cornerData, radii: radiusData, status: OCCTOpStatus())
+        else { return nil }
+        let flat = [Double](unsafeUninitializedCapacity: cornerData.length / 8) { buf, count in
+            cornerData.getBytes(buf.baseAddress!, length: cornerData.length)
+            count = cornerData.length / 8
+        }
+        let radii = [Double](unsafeUninitializedCapacity: radiusData.length / 8) { buf, count in
+            radiusData.getBytes(buf.baseAddress!, length: radiusData.length)
+            count = radiusData.length / 8
+        }
+        guard flat.count == radii.count * 3, !radii.isEmpty,
+              case let .success(moved) = plainPushPull(
+                  BRepHandle(stripped), point: point, normal: n,
+                  distance: distance, tolerance: tolerance)
+        else { return nil }
+        // Round the moved edges again, one call per radius.
+        var groups: [(radius: Double, points: [SIMD3<Double>])] = []
+        for (i, r) in radii.enumerated() {
+            let corner = SIMD3(flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]) + n * distance
+            if let g = groups.firstIndex(where: { abs($0.radius - r) < 1e-7 }) {
+                groups[g].points.append(corner)
+            } else {
+                groups.append((r, [corner]))
+            }
+        }
+        var result = moved
+        for group in groups {
+            guard case let .success(rounded) = filletResult(
+                result, at: group.points, radius: group.radius, tolerance: tolerance)
+            else { return nil }
+            result = rounded
+        }
+        return result
+    }
+
+    private static func plainPushPull(
+        _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
+        distance: Double, tolerance: Double
+    ) -> Result<BRepHandle, OCCTOpError> {
         let status = OCCTOpStatus()
         guard let tool = OCCTBridge.pushPullTool(
             for: handle.shape, pointX: point.x, pointY: point.y, pointZ: point.z,
