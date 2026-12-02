@@ -10733,9 +10733,11 @@ final class EditorViewModel {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
         let local = distance / max(source.transform.scale, 1e-6)
+        // Only the commit (which builds the Euclid copy) captures a refusal.
         switch OCCTKernel.offsetFacesResult(
             brep, at: context.offsetTargets.map(\.samplePoint), distance: local,
-            tolerance: OCCTKernel.matchTolerance(for: brep)) {
+            tolerance: OCCTKernel.matchTolerance(for: brep),
+            capturingFailure: buildingEuclid) {
         case let .success(handle):
             var body = Body(id: id, name: source.name, transform: source.transform,
                             primitive: nil,

@@ -221,7 +221,7 @@ nonisolated extension OCCTKernel {
     /// Boolean. Positive adds material. Offset faces report `modified`.
     static func offsetFacesResultWithAncestry(
         _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,
-        tolerance: Double, includeTangent: Bool = true
+        tolerance: Double, includeTangent: Bool = true, capturingFailure: Bool = true
     ) -> Result<(handle: BRepHandle, ancestry: ShapeAncestry), OCCTOpError> {
         guard !points.isEmpty else {
             return .failure(.noTargetMatched(L("no face was picked")))
@@ -233,6 +233,7 @@ nonisolated extension OCCTKernel {
             tolerance: tolerance, includeTangent: includeTangent,
             status: status, history: history) else {
             let error = OCCTOpError(status)
+            guard capturingFailure else { return .failure(error) }
             KernelCapture.recordFailure(
                 op: "offsetFaces", inputs: [("shape", handle)],
                 params: ["distance": distance, "tolerance": tolerance,
@@ -245,13 +246,16 @@ nonisolated extension OCCTKernel {
     }
 
     /// `offsetFacesResultWithAncestry` without the ancestry — the live
-    /// preview's call.
+    /// preview's call. A drag refuses many frames in a row on its way past a
+    /// value OCCT cannot reach: `capturingFailure: false` keeps those out of
+    /// the capture log (the commit still records its own failure).
     static func offsetFacesResult(
         _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,
-        tolerance: Double, includeTangent: Bool = true
+        tolerance: Double, includeTangent: Bool = true, capturingFailure: Bool = true
     ) -> Result<BRepHandle, OCCTOpError> {
         offsetFacesResultWithAncestry(handle, at: points, distance: distance,
-                                      tolerance: tolerance, includeTangent: includeTangent)
+                                      tolerance: tolerance, includeTangent: includeTangent,
+                                      capturingFailure: capturingFailure)
             .map(\.handle)
     }
 

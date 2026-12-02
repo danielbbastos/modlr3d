@@ -4625,6 +4625,9 @@ static const char *OS3DOffsetErrorName(int code) {
         OS3DFaceOffsetMaker byInter, byArc, bySplit;
         OS3DFaceOffsetMaker *made = nullptr;
         int code = -1;
+        // Either join refusing with C0Geometry is what the split cures; the
+        // last code alone is the Arc attempt's, which can be another error.
+        bool sawC0 = false;
         Handle(BRepTools_History) splitHistory;
         auto attempt = [&](OS3DFaceOffsetMaker &maker, const TopoDS_Shape &solid,
                            const TopTools_ListOfShape &which, GeomAbs_JoinType join) -> bool {
@@ -4638,13 +4641,14 @@ static const char *OS3DOffsetErrorName(int code) {
             }
             if (maker.IsDone() && !maker.Shape().IsNull()) return true;
             code = maker.ErrorCode();
+            if (code == (int)BRepOffset_C0Geometry) sawC0 = true;
             return false;
         };
         if (attempt(byInter, input, faces, GeomAbs_Intersection)) {
             made = &byInter;
         } else if (attempt(byArc, input, faces, GeomAbs_Arc)) {
             made = &byArc;
-        } else if (code == (int)BRepOffset_C0Geometry) {
+        } else if (sawC0) {
             const TopoDS_Shape split = OS3DSplitAtC0(input, splitHistory);
             if (!split.IsNull()) {
                 TopTools_ListOfShape splitFaces;
