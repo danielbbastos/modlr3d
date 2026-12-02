@@ -23,6 +23,19 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-02, CI: unit tests and Claude review on GitHub
+
+- **`.github/workflows/unit-tests.yml`** runs `openshape3dTests` (unit tests
+  only, never the UI suite) on every PR and on pushes to `main`, on a
+  `macos-26` runner. OCCT is in Git LFS: only the simulator slice is pulled,
+  cached by its LFS object id, because free LFS bandwidth is ~1 GB a month
+  and the three slices are ~550 MB. The job picks the newest iOS simulator
+  on the runner and pins `IPHONEOS_DEPLOYMENT_TARGET` to it. On failure it
+  uploads the `.xcresult` and log.
+- **`.github/workflows/claude-review.yml`** runs `anthropics/claude-code-action`
+  on non-draft, same-repo PRs. It needs the repo secret `ANTHROPIC_API_KEY`
+  and skips itself (with a notice) until that exists.
+
 ## Mission log — 2026-12-01, number fields, dark-mode dimensions, grid-step snapping
 
 - **Tapping a number field selects its value**, so typing replaces it. The
