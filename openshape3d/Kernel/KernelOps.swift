@@ -939,7 +939,7 @@ nonisolated extension KernelOps {
         holes: [Profile],
         in plane: SketchPlane,
         distance: Double
-    ) -> Euclid.Mesh {
+    ) -> Euclid.Mesh? {
         let depth = -distance
         guard depth > 1e-9 else { return mesh }
         let n = plane.normal
@@ -950,11 +950,12 @@ nonisolated extension KernelOps {
                                holes: holes, depth: depth) {
             return halfSpace
         }
-        // No prism to subtract: leave the body as it is. Falling back to the
-        // half-space cut would slice off everything past the plane — the bug
-        // this replaces — and record it as a success.
+        // No prism to subtract: nil, so the caller reports the push as not
+        // built. Falling back to the half-space cut would slice off
+        // everything past the plane (the bug this replaces), and handing the
+        // body back unchanged would record a push that did nothing.
         return subtractFacePrism(mesh, profile: profile, holes: holes,
-                                 in: plane, distance: distance) ?? mesh
+                                 in: plane, distance: distance)
     }
 
     /// `mesh` less the face's prism `|distance|` deep (`distance < 0`), the
@@ -992,7 +993,8 @@ nonisolated extension KernelOps {
     /// - `distance > 0` (outward pull): unions a flush prism extruded from the
     ///   face outline (with holes) by `distance` along the normal.
     /// - `distance < 0` (inward push): removes the face's own prism
-    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing.
+    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing;
+    ///   an empty mesh when the prism cannot be built.
     /// - `distance == 0`: returns `mesh` unchanged.
     static func pushPullPlanarFace(
         mesh: Euclid.Mesh,
@@ -1017,8 +1019,10 @@ nonisolated extension KernelOps {
         let n = plane.normal
 
         if distance < 0 {
+            // Not built → empty, which replay reports as a failed feature.
             return pushPlanarFaceIn(
                 mesh, profile: profile, holes: holes, in: plane, distance: distance)
+                ?? Euclid.Mesh([])
         } else {
             let prism = KernelOps.extrude(
                 profile: profile, holes: holes, in: plane, distance: distance

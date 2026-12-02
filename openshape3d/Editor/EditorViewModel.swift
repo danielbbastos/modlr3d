@@ -7424,8 +7424,13 @@ final class EditorViewModel {
     var dragStepMM: Double { Self.dragStep(gridSpacing: gridSpacingMM) }
 
     nonisolated static func dragStep(gridSpacing: Double) -> Double {
-        gridSpacing > 0.5 + 1e-9 ? gridSpacing : 0.1
+        // Never coarser than the grid: a finer grid (0.05, 0.01) keeps its own.
+        gridSpacing > 0.5 + 1e-9 ? gridSpacing : min(gridSpacing, 0.1)
     }
+
+    /// How close a sketch move must come to a drag step to settle on it:
+    /// 30 % of the step, as `gridCaptureWindow` is of the grid.
+    var dragCaptureWindow: Double { dragStepMM * 0.3 }
 
     /// Snap preferences for sketch drawing and editing, stepping on the grid
     /// size on screen rather than a fixed 0.5 mm.
@@ -10276,9 +10281,13 @@ final class EditorViewModel {
                     return pushed
                 }
             }
-            let pushed = KernelOps.pushPlanarFaceIn(
+            guard let pushed = KernelOps.pushPlanarFaceIn(
                 worldBody, profile: context.profile, holes: context.holes,
-                in: context.plane, distance: distance)
+                in: context.plane, distance: distance) else {
+                facePushNotBuilt = true
+                return nil
+            }
+            facePushNotBuilt = false
             return pushed.polygons.isEmpty ? nil : pushed
         } else {
             // Most pulls add a prism nothing of the body stands in: build that
@@ -10359,6 +10368,9 @@ final class EditorViewModel {
     private var isDraggingFace = false
     /// A frame was skipped: the preview lags the value until the drag ends.
     private var facePreviewIsStale = false
+    /// The last mesh push could not build its prism — told apart from a push
+    /// through the whole body when the commit reports why nothing came out.
+    private var facePushNotBuilt = false
 
     private var shouldSkipFacePreviewFrame: Bool {
         guard isDraggingFace, facePreviewDuration > 0.05 else { return false }
@@ -10410,7 +10422,9 @@ final class EditorViewModel {
             else {
                 // A push through the whole body is the input's doing; a pull
                 // that yields nothing is the app's.
-                if distance < 0 {
+                if distance < 0, facePushNotBuilt {
+                    reportFailure(L("The push could not be built, so nothing changed."))
+                } else if distance < 0 {
                     errorMessage = L("The push removed the entire body.")
                 } else {
                     reportFailure(L("The pull produced no geometry."))
@@ -12717,8 +12731,8 @@ final class EditorViewModel {
                 GridScale.snap(delta.x, step: dragStepMM),
                 GridScale.snap(delta.y, step: dragStepMM)
             )
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < dragCaptureWindow { delta.x = snapped.x }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < dragCaptureWindow { delta.y = snapped.y }
             after = SketchTransform.translate(entities: drag.originals, by: delta)
         case .rotate:
             // 5° steps while dragging (matches the body rings).
@@ -13846,8 +13860,8 @@ final class EditorViewModel {
                 GridScale.snap(delta.x, step: dragStepMM),
                 GridScale.snap(delta.y, step: dragStepMM)
             )
-            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
-            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
+            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < dragCaptureWindow { delta.x = snapped.x }
+            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < dragCaptureWindow { delta.y = snapped.y }
             after = SketchHitTester.translated(drag.before, by: delta)
         }
         let current = sketch.entities.first { $0.id == drag.before.id }

@@ -4,7 +4,8 @@
 //
 //  Every dragged value — an extrude or push/pull arrow, a fillet or chamfer
 //  arrow, the move gizmo, a sketch move — steps with the grid, but in tenths
-//  of a millimetre once the grid is down to 0.5 mm.
+//  of a millimetre once the grid is down to 0.5 mm (never coarser than the
+//  grid itself).
 //
 
 import XCTest
@@ -20,6 +21,11 @@ final class DragStepTests: XCTestCase {
     func testDragStepIsATenthOnAHalfMillimetreGridOrFiner() {
         XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.5), 0.1)
         XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.1), 0.1)
+    }
+
+    func testAFinerGridKeepsItsOwnStep() {
+        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.05), 0.05)
+        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.01), 0.01)
     }
 
     func testATenthStepLandsOnTenths() {

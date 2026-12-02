@@ -1032,6 +1032,15 @@ nonisolated enum OCCTKernel {
             else { return nil }
             result = rounded
         }
+        // Trust the result only when it looks like what was asked: a valid
+        // solid, the same number of round faces as before (each round came
+        // off and went back on, so a fillet that landed on some other edge
+        // shows up as an extra one), and a volume change in the drag's
+        // direction. Otherwise the plain push/pull applies.
+        guard healthReport(for: result).isValid,
+              faceTypeCounts(result).cylindrical == faceTypeCounts(handle).cylindrical,
+              (volume(result) - volume(handle)) * distance > 0
+        else { return nil }
         return result
     }
 
