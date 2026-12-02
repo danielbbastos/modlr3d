@@ -10675,7 +10675,8 @@ final class EditorViewModel {
                 .flatMap { $0.kind.profileRefs }
                 .filter { $0.sketchID == id }
                 .compactMap(\.seedPoint)
-            let used = [context.profile] + context.extraProfiles.map(\.profile)
+            let used = [(context.profile, context.holes)]
+                + context.extraProfiles.map { ($0.profile, $0.holes) }
             if !Self.sketchHasRegionsBeyond(used, earlierSeeds: earlierSeeds, in: sketch) {
                 ids.append(id)
             }
@@ -10703,13 +10704,17 @@ final class EditorViewModel {
     /// inside point `used` does not contain. Holes inside `used` do not
     /// count (they are part of what was extruded around).
     nonisolated static func sketchHasRegionsBeyond(_ used: Profile, in sketch: Sketch) -> Bool {
-        sketchHasRegionsBeyond([used], earlierSeeds: [], in: sketch)
+        let all = ProfileDetector.detectProfiles(in: sketch)
+        return sketchHasRegionsBeyond([(used, ProfileDetector.holes(of: used, among: all))],
+                                      earlierSeeds: [], in: sketch)
     }
 
-    /// True when some region of `sketch` is neither inside one of `used` nor
-    /// the region an earlier feature's seed point lies in.
+    /// True when some region of `sketch` is neither covered by one of `used`
+    /// (inside its outline and outside all its holes — what sits in a hole,
+    /// like the inner circles of a ring, was NOT used) nor the region an
+    /// earlier feature's seed point lies in.
     nonisolated static func sketchHasRegionsBeyond(
-        _ used: [Profile], earlierSeeds: [SIMD2<Double>], in sketch: Sketch
+        _ used: [(outer: Profile, holes: [Profile])], earlierSeeds: [SIMD2<Double>], in sketch: Sketch
     ) -> Bool {
         let all = ProfileDetector.detectProfiles(in: sketch)
         // An earlier seed marks the INNERMOST region around it as used.
@@ -10717,8 +10722,11 @@ final class EditorViewModel {
             all.filter { $0.contains(seed) }.min { abs($0.area) < abs($1.area) }?.id
         }
         return all.contains { profile in
-            !seeded.contains(profile.id)
-                && !used.contains { $0.contains(profile.interiorPoint) }
+            let point = profile.interiorPoint
+            return !seeded.contains(profile.id)
+                && !used.contains { region in
+                    region.outer.contains(point) && !region.holes.contains { $0.contains(point) }
+                }
         }
     }
 

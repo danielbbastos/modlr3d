@@ -46,9 +46,22 @@ final class ExtrudeSketchVisibilityTests: XCTestCase {
         let profiles = ProfileDetector.detectProfiles(in: sketch)
         let first = try XCTUnwrap(profiles.first { $0.contains(SIMD2(5, 5)) })
         let second = try XCTUnwrap(profiles.first { $0.contains(SIMD2(25, 5)) })
-        XCTAssertTrue(EditorViewModel.sketchHasRegionsBeyond([second], earlierSeeds: [], in: sketch))
+        XCTAssertTrue(EditorViewModel.sketchHasRegionsBeyond([(second, [])], earlierSeeds: [], in: sketch))
         XCTAssertFalse(EditorViewModel.sketchHasRegionsBeyond(
-            [second], earlierSeeds: [first.interiorPoint], in: sketch),
+            [(second, [])], earlierSeeds: [first.interiorPoint], in: sketch),
             "the first region was extruded earlier, so the second uses up the sketch")
+    }
+
+    /// Extruding the outer ring of concentric circles: the circles inside
+    /// its hole were not used, so the sketch stays visible (for a helix or
+    /// another extrude next).
+    func testRegionsInsideTheRingsHoleKeepTheSketch() throws {
+        let sketch = Sketch(plane: .ground, entities: [
+            .circle(id: UUID(), center: .zero, radius: 30),
+            .circle(id: UUID(), center: .zero, radius: 20),
+            .circle(id: UUID(), center: .zero, radius: 10)])
+        let profiles = ProfileDetector.detectProfiles(in: sketch)
+        let outer = try XCTUnwrap(profiles.max { abs($0.area) < abs($1.area) })
+        XCTAssertTrue(EditorViewModel.sketchHasRegionsBeyond(outer, in: sketch))
     }
 }
