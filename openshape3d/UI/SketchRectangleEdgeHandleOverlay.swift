@@ -7,6 +7,7 @@ struct SketchRectangleEdgeHandleOverlay: View {
     @Bindable var viewModel: EditorViewModel
     @State private var dragAxis: SIMD2<Double>?
     @State private var pointsPerUnit: Double = 1
+    @State private var fingerOrbit = FingerOrbitDrag()
 
     var body: some View {
         let _ = viewModel.cameraEpoch
@@ -36,10 +37,12 @@ struct SketchRectangleEdgeHandleOverlay: View {
                     .accessibilityLabel("Resize rectangle from selected edge")
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                         .onChanged { value in
+                            if fingerOrbit.changed(value.translation, viewModel: viewModel) { return }
                             if dragAxis == nil { dragAxis = axis; pointsPerUnit = length }
                             let translation = SIMD2(Double(value.translation.width), Double(value.translation.height))
                             viewModel.updateRectangleEdgeDrag(delta: simd_dot(translation, dragAxis ?? axis) / pointsPerUnit)
                         }.onEnded { _ in
+                            if fingerOrbit.ended() { return }
                             viewModel.endRectangleEdgeDrag()
                             dragAxis = nil
                         })

@@ -15,10 +15,13 @@
 
 import SwiftUI
 
-// The Metal canvas has a fixed light gradient, even with dark UI chrome.
-// Annotation ink follows that canvas, not the system foreground (white in dark mode).
+// Annotation ink follows the canvas, whose background follows the app's
+// appearance: black on the light gradient, white on the dark one.
 struct SketchLiveDimensionOverlay: View {
     @Bindable var viewModel: EditorViewModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var ink: Color { colorScheme == .dark ? .white : .black }
 
     /// Half-length of an arrow head, in points.
     private static let arrowLength: CGFloat = 9
@@ -55,7 +58,7 @@ struct SketchLiveDimensionOverlay: View {
                 path.move(to: arc.center)
                 path.addLine(to: arc.points[arc.points.count - 1])
             }
-            .stroke(Color.black.opacity(0.85), lineWidth: 1)
+            .stroke(ink.opacity(0.85), lineWidth: 1)
             arrowHead(at: arc.points[0], pointingFrom: arc.points[1])
             arrowHead(at: arc.points[arc.points.count - 1],
                       pointingFrom: arc.points[arc.points.count - 2])
@@ -68,7 +71,7 @@ struct SketchLiveDimensionOverlay: View {
                 path.move(to: center)
                 path.addLine(to: radial.tail)
             }
-            .stroke(Color.black.opacity(0.85), lineWidth: 1)
+            .stroke(ink.opacity(0.85), lineWidth: 1)
             arrowHead(at: tip, pointingFrom: radial.tail)
             liveText(label.text, rotation: radial.rotation, at: radial.anchor)
         } else if let geometry = linearGeometry(label),
@@ -87,14 +90,14 @@ struct SketchLiveDimensionOverlay: View {
                     path.move(to: witnessEnd)
                     path.addLine(to: lineEnd)
                 }
-                .stroke(Color.black.opacity(0.45), lineWidth: 0.75)
+                .stroke(ink.opacity(0.45), lineWidth: 0.75)
             }
 
             Path { path in
                 path.move(to: lineStart)
                 path.addLine(to: lineEnd)
             }
-            .stroke(Color.black.opacity(0.85), lineWidth: 1)
+            .stroke(ink.opacity(0.85), lineWidth: 1)
 
             // Ticks ON the circle where the diameter meets it — without them
             // the arrowheads float against the curve with nothing saying where
@@ -104,7 +107,7 @@ struct SketchLiveDimensionOverlay: View {
                     appendTick(&path, at: lineStart, along: lineEnd)
                     appendTick(&path, at: lineEnd, along: lineStart)
                 }
-                .stroke(Color.black.opacity(0.85), lineWidth: 1.25)
+                .stroke(ink.opacity(0.85), lineWidth: 1.25)
             }
 
             arrowHead(at: lineStart, pointingFrom: lineEnd)
@@ -148,7 +151,8 @@ struct SketchLiveDimensionOverlay: View {
                           outlined: Bool = false) -> some View {
         Text(text)
             .font(.system(size: 16))
-            .foregroundStyle(Color.black)
+            // On the white outlined badge the value stays black.
+            .foregroundStyle(outlined ? Color.black : ink)
             .monospacedDigit()
             .fixedSize()
             .padding(.horizontal, 5)
@@ -239,7 +243,7 @@ struct SketchLiveDimensionOverlay: View {
                                          y: base.y - ux * Self.arrowHalfWidth))
                 path.closeSubpath()
             }
-            .fill(Color.black.opacity(0.85))
+            .fill(ink.opacity(0.85))
         }
     }
 

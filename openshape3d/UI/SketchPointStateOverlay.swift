@@ -31,7 +31,7 @@ struct SketchPointStateOverlay: View {
                         markerView(marker)
                     }
                 }
-                if let marker = viewModel.selectedMigratedRectangleCornerMarker,
+                if let marker = viewModel.selectedMigratedRectangleCornerMarker ?? viewModel.selectedRectangleCornerMarker,
                    let pt = viewModel.cameraControl?.worldToScreenPoint(SIMD3<Double>(marker.world)) {
                     Circle().stroke(Color.orange, lineWidth: 1.5)
                         .background(Circle().fill(Color.white.opacity(0.9)))

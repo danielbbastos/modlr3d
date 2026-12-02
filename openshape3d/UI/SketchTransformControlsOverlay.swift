@@ -9,6 +9,7 @@ struct SketchTransformControlsOverlay: View {
     @State private var dragX = SIMD2<Double>(1, 0)
     @State private var dragY = SIMD2<Double>(0, 1)
     @State private var dragOffset = SIMD2<Double>.zero
+    @State private var fingerOrbit = FingerOrbitDrag()
     @State private var text = "0"
     @State private var initialValueSelected = true
     @State private var usingKeyboard = AppSettings.prefersSystemKeyboard
@@ -104,6 +105,7 @@ struct SketchTransformControlsOverlay: View {
         .accessibilityLabel(part == .rotation ? "Rotate sketch" : "Move sketch \(part.title)")
         .accessibilityAddTraits(.isButton)
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onChanged { value in
+            if fingerOrbit.changed(value.translation, viewModel: viewModel) { return }
             let delta = SIMD2(Double(value.translation.width), Double(value.translation.height))
             guard simd_length(delta) > 2 || dragging != nil else { return }
             if dragging == nil {
@@ -122,6 +124,7 @@ struct SketchTransformControlsOverlay: View {
             }
             viewModel.updateSketchTransformControl(part, value: amount)
         }.onEnded { _ in
+            if fingerOrbit.ended() { return }
             if dragging != nil {
                 viewModel.endSketchTransformControl()
                 dragging = nil

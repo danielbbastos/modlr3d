@@ -31,6 +31,7 @@ extension ViewportCameraControl {
     func moveCameraHeadOn(to plane: SketchPlane, fromFront: Bool) { moveCameraHeadOn(to: plane) }
     var cameraEyePosition: SIMD3<Double>? { nil }
     func spinView(degrees: Double) {}
+    func orbit(deltaPixels: CGSize) {}
 }
 
 protocol ViewportCameraControl: AnyObject {
@@ -78,6 +79,9 @@ protocol ViewportCameraControl: AnyObject {
     var cameraEyePosition: SIMD3<Double>? { get }
     /// Turn the picture about the line of sight (the cube's spin arrows).
     func spinView(degrees: Double)
+    /// Orbit by a screen drag, as a one-finger drag on empty canvas does
+    /// (a finger on a sketch handle once the Pencil is in use).
+    func orbit(deltaPixels: CGSize)
 }
 
 @MainActor
@@ -126,6 +130,9 @@ final class EditorViewModel {
     /// overlays that reproject world points (dimension labels, plan §C2) read
     /// it to re-run their layout as the camera orbits/animates.
     var cameraEpoch = 0
+    /// The viewport is drawing its dark background (the app's appearance):
+    /// sketch ink that is near-black on the light canvas turns light.
+    var darkCanvas = false
 
     init(project: Project, modelContext: ModelContext) {
         self.session = DocumentSession(project: project, modelContext: modelContext)
@@ -1420,6 +1427,7 @@ final class EditorViewModel {
         scene.gridPlane = activeSketch?.plane ?? hoveredSketchTile ?? workPlane
             ?? (gridPosition == .zx ? nil : gridPosition.plane)
         scene.lockedGridSpacing = lockedGridSpacing
+        scene.gridImperial = AppSettings.shared.unit.isImperial
         scene.surfaceAnalysis = surfaceAnalysis
 
         // Tool preview (extrude/revolve): translucent accent body — except a
@@ -1691,12 +1699,15 @@ final class EditorViewModel {
         // selected entities accent orange. The sketch BEING EDITED renders its
         // committed entities by definition state (plan §C4): GREEN when fully
         // defined, BLUE when under-defined.
-        let committedColor = SIMD4<Float>(0.15, 0.17, 0.20, 1)
+        // Near-black vanishes on the dark canvas: there the sketches not being
+        // edited draw blue, as the reference app does.
+        let committedColor = darkCanvas
+            ? SIMD4<Float>(0.30, 0.48, 1.0, 1) : SIMD4<Float>(0.15, 0.17, 0.20, 1)
         let pendingColor = SIMD4<Float>(0.20, 0.48, 0.95, 1)
         // Paired native line/arc selections are orange; under-defined geometry
         // stays blue. Do not conflate selected edges with construction previews
         // or the separate manipulation control.
-        let selectedColor = mode.sketchTool == nil
+        let selectedColor = mode.sketchTool == nil || sketchSelectionPicked
             ? SIMD4<Float>(1.0, 0.60, 0.0, 1) : pendingColor
         let manipulationColor = SIMD4<Float>(0.0, 0.60, 1.0, 1)
         let definedColor = Self.definedSketchColor
@@ -1757,9 +1768,11 @@ final class EditorViewModel {
                 guard let pick = selectedAxisRectangleEdge,
                       let edge = RectangleConstruction.axisEdge(entity, index: pick.index) else { continue }
                 appendRectangleEdges(entity)
+                // A picked edge is an explicit selection: orange even with the
+                // Rectangle tool armed (the whole new rectangle stays blue).
                 scene.sketchLines.append(SketchLineBatch(
                     segments: SketchTessellator.segments(for: [.line(id: entity.id, a: edge.a, b: edge.b)], on: sketch.plane),
-                    color: selectedColor))
+                    color: SIMD4<Float>(1.0, 0.60, 0.0, 1)))
             }
             let regularSelected = selected.filter { !construction.contains($0.id) && !edgeSelected.contains($0) }
             if !regularSelected.isEmpty {
@@ -4395,12 +4408,9 @@ final class EditorViewModel {
             return nil
         }
         let world = ray.point(at: t)
-        let g = SnapEngine.gridSpacing
-        return SIMD3(
-            (Double(world.x) / g).rounded() * g,
-            0,
-            (Double(world.z) / g).rounded() * g
-        )
+        let g = gridSpacingMM
+        return SIMD3(GridScale.snap(Double(world.x), step: g), 0,
+                     GridScale.snap(Double(world.z), step: g))
     }
 
     /// Align: tap a snap point on the body that moves, then the destination
@@ -5172,7 +5182,7 @@ final class EditorViewModel {
         guard let start = blendDragStartValue else { return }
         if blendKindOpen {
             let (chosen, size) = Self.blendSignedSize(blendDragSignedStart + delta)
-            var next = size
+            var next = gridSnappedLength(size)
             if let chosen {
                 if blendDragCaps[chosen] == nil { blendDragCaps[chosen] = .some(blendDragCap(chosen)) }
                 if let cap = blendDragCaps[chosen] ?? nil { next = min(next, cap) }
@@ -5185,7 +5195,7 @@ final class EditorViewModel {
             blendValue = next
             return
         }
-        var next = max(0, start + delta)
+        var next = max(0, gridSnappedLength(start + delta))
         // Clamp to what the kernel can actually build, so the drag never
         // enters the range Apply would refuse.
         if let cap = blendDragMax { next = min(next, cap) }
@@ -7353,6 +7363,53 @@ final class EditorViewModel {
         lockedGridSpacing = lockedGridSpacing == nil ? cameraControl?.currentGridSpacing : nil
     }
 
+    /// The grid size now on screen, mm: the locked size, or the round size
+    /// the zoom gives (`GridScale`). Re-read on `cameraEpoch`.
+    var gridSpacingMM: Double {
+        lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
+    }
+
+    /// A dragged length, in whole steps of the grid size (the reference app: an
+    /// extrude, fillet or chamfer arrow moves by the grid size). Settings ▸
+    /// Snapping ▸ Grid off leaves the drag continuous.
+    func gridSnappedLength(_ raw: Double) -> Double {
+        guard AppSettings.shared.snapToGrid else { return raw }
+        return GridScale.snap(raw, step: gridSpacingMM)
+    }
+
+    /// Snap preferences for sketch drawing and editing, stepping on the grid
+    /// size on screen rather than a fixed 0.5 mm.
+    var sketchSnapOptions: SnapOptions {
+        var options = AppSettings.shared.snapOptions
+        options.gridSpacing = gridSpacingMM
+        return options
+    }
+
+    /// How close a sketch drag must come to a grid step to settle on it:
+    /// 30 % of the step (0.15 mm on the old fixed 0.5 mm grid).
+    var gridCaptureWindow: Double { gridSpacingMM * 0.3 }
+
+    /// A gizmo move, in whole grid steps along each gizmo axis.
+    func gridSnappedMoveDelta(_ delta: SIMD3<Float>) -> SIMD3<Float> {
+        guard AppSettings.shared.snapToGrid else { return delta }
+        let step = gridSpacingMM
+        let local = SIMD3<Double>(gizmoBasis.local(delta))
+        let snapped = SIMD3<Float>(Float(GridScale.snap(local.x, step: step)),
+                                   Float(GridScale.snap(local.y, step: step)),
+                                   Float(GridScale.snap(local.z, step: step)))
+        return gizmoBasis.world(snapped)
+    }
+
+    /// Lock the grid at a given size (the grid-size button's menu), mm.
+    func lockGridSize(_ spacingMM: Double) {
+        lockedGridSpacing = spacingMM
+    }
+
+    /// Let the grid follow the zoom again.
+    func unlockGridSize() {
+        lockedGridSpacing = nil
+    }
+
     /// The menu label: "Lock Grid Size (5 mm)".
     var lockGridSizeTitle: String {
         let spacing = lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
@@ -8134,9 +8191,8 @@ final class EditorViewModel {
         } else {
             raw = sectionDragStartOffset + screenDeltaWorld
         }
-        // Snap to 0.5 steps, like the extrude pull.
-        let snapped = (raw / 0.5).rounded() * 0.5
-        section.offset = abs(raw - snapped) < 0.15 ? snapped : raw
+        // Whole steps of the grid size, like the extrude pull.
+        section.offset = gridSnappedLength(raw)
         sectionState = section
     }
 
@@ -8328,6 +8384,9 @@ final class EditorViewModel {
             handlePlanePick(ray: ray, tool: tool)
             return
         }
+        // Double-tap an existing sketch (its region or its lines): edit THAT
+        // sketch (the reference app). Only empty plane makes a new one.
+        if reopenSketchFromDoubleTap(ray: ray) { return }
         if startSketchFromFingerDoubleTap(ray: ray) { return }
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)
         // Double-tap a construction plane (in front of any body): look
@@ -9596,59 +9655,6 @@ final class EditorViewModel {
         }
     }
 
-    /// Drag starting on a filled profile pulls it into 3D directly
-    /// (push/pull). Committing happens on release.
-    func beginFillPull(ray: Ray) -> Bool {
-        pendingCreateTool = nil // a drag resumes normal fill-pull behaviour
-        if case .measuring = mode { return false } // measure taps/drags never extrude
-        // Split/pattern/transform picks never start an extrude; unclaimed
-        // drags orbit (rotate-axis angle drags are claimed upstream).
-        if case .pickingSplitCutter = mode { return false }
-        if case .pickingImprintSketch = mode { return false }
-        if case .patterning = mode { return false }
-        if case .rotatingAroundAxis = mode { return false }
-        if case .translating = mode { return false }
-        if case .aligning = mode { return false }
-        if case .pickingSectionPlane = mode { return false }
-        if case .pickingMirrorPlane = mode { return false }
-        if case .pickingMirrorSource = mode { return false }
-        if case .pickingImagePlane = mode { return false }
-        guard HitTester.pickBody(ray: ray, in: scene) == nil,
-              let hit = profileHit(ray: ray)
-        else { return false }
-
-        selection.removeAll()
-        var context = ToolContext(
-            profile: hit.profile,
-            holes: hit.holes,
-            plane: hit.plane,
-            sketchID: hit.sketchID,
-            kind: .extrude(distance: 0)
-        )
-        rebuildToolPreview(&context)
-        toolContext = context
-        mode = .extruding
-
-        // Anchor the drag on the pull axis (profile centroid, plane normal).
-        // Near head-on views (looking straight down the axis) have no stable
-        // axis anchor — the screen-space fallback in updateToolDrag covers
-        // that, so a nil anchor is fine.
-        let centroid = hit.profile.centroid
-        let world = hit.plane.toWorld(centroid)
-        let n = hit.plane.normal
-        let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
-        let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-        if abs(simd_dot(ray.direction, axisDirection)) < 0.95 {
-            extrudeDragAnchor = LineMath.closestParamOnLine(
-                origin: axisOrigin, direction: axisDirection, to: ray
-            )
-        } else {
-            extrudeDragAnchor = nil
-        }
-        toolDragStartValue = 0
-        return true
-    }
-
     /// Drag starting on the selected face pulls it (push/pull on bodies).
     func beginFacePull(ray: Ray) -> Bool {
         guard case .faceSelected(let bodyID) = mode,
@@ -10656,7 +10662,25 @@ final class EditorViewModel {
     /// sketches need no command.
     private func consumedSketchHideCommands(_ context: ToolContext) -> [DocumentCommand] {
         var ids: [SketchID] = []
-        if let id = context.sketchID { ids.append(id) }
+        // The profile's sketch hides only when this tool used up all of it.
+        // A sketch with other regions left (overlapping or touching shapes,
+        // one region extruded) stays visible so those regions can be
+        // extruded or edited next.
+        if let id = context.sketchID,
+           let sketch = session.document.sketches.first(where: { $0.id == id }) {
+            // Used = this tool's regions plus every region an earlier feature
+            // built from the same sketch (its recorded seed point).
+            let earlierSeeds = session.document.features.nodes
+                .filter { !$0.suppressed }
+                .flatMap { $0.kind.profileRefs }
+                .filter { $0.sketchID == id }
+                .compactMap(\.seedPoint)
+            let used = [(context.profile, context.holes)]
+                + context.extraProfiles.map { ($0.profile, $0.holes) }
+            if !Self.sketchHasRegionsBeyond(used, earlierSeeds: earlierSeeds, in: sketch) {
+                ids.append(id)
+            }
+        }
         for entry in context.loftProfiles where !ids.contains(entry.sketchID) {
             ids.append(entry.sketchID)
         }
@@ -10673,6 +10697,36 @@ final class EditorViewModel {
                   !sketch.isHidden
             else { return nil }
             return SetItemVisibilityCommand(item: .sketch(id), isHidden: true)
+        }
+    }
+
+    /// True when `sketch` has a closed region outside `used`: a region whose
+    /// inside point `used` does not contain. Holes inside `used` do not
+    /// count (they are part of what was extruded around).
+    nonisolated static func sketchHasRegionsBeyond(_ used: Profile, in sketch: Sketch) -> Bool {
+        let all = ProfileDetector.detectProfiles(in: sketch)
+        return sketchHasRegionsBeyond([(used, ProfileDetector.holes(of: used, among: all))],
+                                      earlierSeeds: [], in: sketch)
+    }
+
+    /// True when some region of `sketch` is neither covered by one of `used`
+    /// (inside its outline and outside all its holes — what sits in a hole,
+    /// like the inner circles of a ring, was NOT used) nor the region an
+    /// earlier feature's seed point lies in.
+    nonisolated static func sketchHasRegionsBeyond(
+        _ used: [(outer: Profile, holes: [Profile])], earlierSeeds: [SIMD2<Double>], in sketch: Sketch
+    ) -> Bool {
+        let all = ProfileDetector.detectProfiles(in: sketch)
+        // An earlier seed marks the INNERMOST region around it as used.
+        let seeded = earlierSeeds.compactMap { seed in
+            all.filter { $0.contains(seed) }.min { abs($0.area) < abs($1.area) }?.id
+        }
+        return all.contains { profile in
+            let point = profile.interiorPoint
+            return !seeded.contains(profile.id)
+                && !used.contains { region in
+                    region.outer.contains(point) && !region.holes.contains { $0.contains(point) }
+                }
         }
     }
 
@@ -11131,9 +11185,8 @@ final class EditorViewModel {
             } else {
                 raw = toolDragStartValue + screenDeltaWorld
             }
-            // Snap to 0.5 steps, like the sketch grid.
-            let snapped = (raw / 0.5).rounded() * 0.5
-            let value = abs(raw - snapped) < 0.15 ? snapped : raw
+            // Whole steps of the grid size (the reference app).
+            let value = gridSnappedLength(raw)
             if case .offsetPlane = context.kind {
                 setOffsetPlaneDistance(value)
             } else {
@@ -11190,6 +11243,7 @@ final class EditorViewModel {
 
     /// Return / double-tap / Finish: commit the open spline placed so far.
     func finishSplineInput() {
+        sketchSelectionPicked = false
         guard mode.sketchTool == .spline, editingDimension == nil else { return }
         finishSpline(closed: false)
     }
@@ -11222,7 +11276,7 @@ final class EditorViewModel {
     private func handleSplineTap(ray: Ray) {
         guard let sketch = activeSketch, let raw = rawSketchPoint(from: ray) else { return }
         let point = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(),
-                                    options: AppSettings.shared.snapOptions,
+                                    options: sketchSnapOptions,
                                     tolerance: sketchSnapTolerance).point
         if splinePlacedPoints.count >= 3,
            simd_length(point - splinePlacedPoints[0]) <= Self.lineCloseTolerance {
@@ -11288,13 +11342,11 @@ final class EditorViewModel {
         rectangleType = type
     }
 
-    // MARK: Circle / Ellipse / Polygon by two taps (#142)
+    // MARK: Circle / Ellipse / Polygon taps
 
-    /// The centre a first tap set for Circle, Ellipse or Polygon, waiting for
-    /// the tap that sets the radius / corner / vertex — the Rectangle's
-    /// two-tap flow, for a mouse or trackpad where clicking twice is the
-    /// natural gesture. Dragging still draws; a drag begun at this point
-    /// draws from it.
+    /// Formerly the centre a first tap set (#142's two-tap drawing, since
+    /// removed: these shapes are drawn by dragging). Never set now; kept so
+    /// the stroke and Undo paths that clear it stay valid.
     private var shapeTapAnchor: (point: SIMD2<Double>, raw: SIMD2<Double>)?
     var hasPendingShapeTap: Bool { shapeTapAnchor != nil }
 
@@ -11314,27 +11366,18 @@ final class EditorViewModel {
         pendingInferredConstraints = []
     }
 
-    /// First tap: the centre. Second tap: commit through the same path a drag
-    /// release takes (`endSketchStroke`), so snapping, inferred constraints
-    /// and the selection left behind are the drag's.
+    /// Circle, Ellipse and Polygon are DRAWN (a drag from the centre), never
+    /// placed by two taps. A tap on geometry selects it before reaching
+    /// here; a tap on empty space clears the selection and draws nothing.
     private func handleCenterShapeTap(ray: Ray) {
-        guard case .sketching = mode, let raw = rawSketchPoint(from: ray) else { return }
+        guard case .sketching = mode else { return }
         clearChain()
-        guard let anchor = shapeTapAnchor else {
-            guard let point = sketchPoint(from: ray) else { return }
-            selectedSketchEntityIDs.removeAll()
-            selectedSketchPoints.removeAll()
-            selectedConstraintID = nil
-            selectedDimensionID = nil
-            shapeTapAnchor = (point, raw)
-            return
-        }
-        let before = activeSketch?.entities.count ?? 0
-        sketchStrokeStart = anchor.point
-        sketchStrokeStartRaw = anchor.raw
-        endSketchStroke(ray: ray)
-        // A second tap on the centre itself makes nothing: keep waiting.
-        if (activeSketch?.entities.count ?? 0) > before { shapeTapAnchor = nil }
+        clearShapeTapPlacement()
+        selectedSketchEntityIDs.removeAll()
+        selectedSketchPoints.removeAll()
+        selectedRectangleCorner = nil
+        selectedConstraintID = nil
+        selectedDimensionID = nil
     }
 
     func clearRectanglePlacement() {
@@ -11402,20 +11445,23 @@ final class EditorViewModel {
         guard case .sketching(let sketchID, _) = mode,
               let point = sketchPoint(from: ray), let sketch = activeSketch else { return }
         editingDimension = nil
-        if rectangleType == .threePoint, let base = rectangleBaseline {
+        guard rectangleType == .threePoint else {
+            // Diagonal / Center rectangles are DRAWN (a drag), never placed by
+            // two taps: a tap with the tool armed selects the corner, edge or
+            // centre under it so it can be resized right away, with the tool
+            // still armed for the next rectangle (the reference app). An empty tap
+            // clears the selection.
+            clearRectanglePlacement()
+            if let raw = rawSketchPoint(from: ray), selectSketchGeometryTap(at: raw, in: sketch) { return }
+            selectedSketchEntityIDs.removeAll()
+            selectedSketchPoints.removeAll()
+            selectedRectangleCorner = nil
+            return
+        }
+        if let base = rectangleBaseline {
             placeThreePointRectangle(from: base.a, to: point, sketchID: sketchID)
         } else if let anchor = rectangleAnchor {
-            if rectangleType == .threePoint {
-                placeThreePointRectangle(from: anchor, to: point, sketchID: sketchID)
-            } else if let entity = RectangleConstruction.axisAligned(
-                from: anchor, to: point, centered: rectangleType == .center) {
-                pendingInferredConstraints = []
-                commitDrawnEntity(entity, sketchID: sketchID, in: sketch, rectangleEnd: point)
-                clearRectanglePlacement()
-                selectedSketchEntityIDs = [entity.id]
-                selectedSketchPoints = rectangleType == .center
-                    ? [.init(entityID: entity.id, role: .center)] : []
-            }
+            placeThreePointRectangle(from: anchor, to: point, sketchID: sketchID)
         } else {
             selectedSketchEntityIDs.removeAll()
             selectedSketchPoints.removeAll()
@@ -11983,7 +12029,7 @@ final class EditorViewModel {
     }
 
     var selectedSingleRadialEntity: SketchEntity? {
-        guard mode.isSketching, mode.sketchTool == nil,
+        guard mode.isSketching, sketchToolKeepsSelectionHandles,
               selectedSketchEntityIDs.count == 1,
               let entity = activeSketch?.entities.first(where: { selectedSketchEntityIDs.contains($0.id) }) else { return nil }
         switch entity {
@@ -11993,9 +12039,96 @@ final class EditorViewModel {
     }
 
     var selectedAxisRectangleEdge: (id: UUID, index: Int)?
+    /// A tapped corner of an axis-aligned rectangle (`.rect`): corners are
+    /// not solver points of their own, so they get their own selection.
+    /// Meaningful only while nothing else is selected.
+    var selectedRectangleCorner: (id: UUID, index: Int)?
+
+    /// The selected `.rect` corner, in sketch coordinates.
+    private func selectedRectangleCornerPoint(in sketch: Sketch) -> SIMD2<Double>? {
+        guard let pick = selectedRectangleCorner,
+              selectedSketchEntityIDs.isEmpty, selectedSketchPoints.isEmpty,
+              case let .rect(_, lo, hi)? = sketchEntity(pick.id, in: sketch) else { return nil }
+        return [lo, SIMD2(hi.x, lo.y), hi, SIMD2(lo.x, hi.y)][pick.index]
+    }
+
+    /// Orange marker for the selected `.rect` corner.
+    var selectedRectangleCornerMarker: SketchPointMarker? {
+        guard let sketch = activeSketch, let local = selectedRectangleCornerPoint(in: sketch)
+        else { return nil }
+        return SketchPointMarker(id: "selectedRectCorner",
+            world: SIMD3<Float>(sketch.plane.toWorld(local)), state: .free,
+            isRectangleCorner: true, isSelected: true)
+    }
+
+    /// A Pen drag with the Diagonal / Center Rectangle armed that starts on
+    /// what is explicitly selected — a picked edge, corner or centre — edits
+    /// it instead of drawing a new rectangle.
+    private func strokeStartsOnPickedRectanglePart(_ raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        if let corner = selectedRectangleCornerPoint(in: sketch) {
+            return simd_distance(corner, raw) <= controlPointTolerance
+        }
+        if let pick = selectedAxisRectangleEdge, selectedSketchEntityIDs == [pick.id],
+           let entity = sketchEntity(pick.id, in: sketch),
+           let edge = RectangleConstruction.axisEdge(entity, index: pick.index) {
+            return SketchHitTester.nearestEntity(
+                to: raw, in: [.line(id: pick.id, a: edge.a, b: edge.b)], tolerance: entityPickTolerance) != nil
+        }
+        if let point = selectedSketchPoints.first, selectedSketchPoints.count == 1,
+           let local = localPoint(.init(entityID: point.entityID, role: point.role), in: sketch) {
+            return simd_distance(local, raw) <= controlPointTolerance
+        }
+        if !selectedSketchEntityIDs.isEmpty,
+           let hit = SketchHitTester.nearestEntity(to: raw, in: sketch.entities, tolerance: entityPickTolerance) {
+            return selectedSketchEntityIDs.contains(hit.entity.id)
+        }
+        return false
+    }
+
+    /// A Pen drag on the selected rectangle edge: resizes that side along its
+    /// normal, the same as dragging the edge's arrow.
+    private var rectangleEdgeStroke: (grab: SIMD2<Double>, normal: SIMD2<Double>)?
+
+    /// The shape-drawing tools. With one armed, a tap on existing geometry
+    /// selects it (the user's pick wins over placing a point).
+    nonisolated static func isShapeDrawingTool(_ tool: SketchTool?) -> Bool {
+        switch tool {
+        case .line?, .spline?, .rect?, .circle?, .arc?, .ellipse?, .polygon?: true
+        default: false
+        }
+    }
+
+    /// The current sketch selection was picked by a tap (or a drag on a
+    /// pick), not left behind by drawing a shape. Picked geometry is
+    /// orange and shows its handles even with a drawing tool armed; a
+    /// freshly drawn shape stays blue.
+    private(set) var sketchSelectionPicked = false
+
+    /// No tool armed, or a drawing tool with a picked selection: the
+    /// selection's resize handles show.
+    var sketchToolKeepsSelectionHandles: Bool {
+        mode.sketchTool == nil || (Self.isShapeDrawingTool(mode.sketchTool) && sketchSelectionPicked)
+    }
+
+    /// A drawing tool is part-way through placing a shape by taps (a line
+    /// chain, an arc, a spline, a three-point rectangle, a centre waiting for
+    /// its second tap): the next tap belongs to that shape.
+    private var sketchTapPlacementPending: Bool {
+        tapChainActive || chainAnchor != nil || arcTapStart != nil || pendingArc != nil
+            || hasPendingSpline || hasPendingRectangle || shapeTapAnchor != nil
+    }
+
+    /// Is there sketch geometry (a point, centre, corner or curve) under `raw`?
+    private func sketchGeometryHit(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        migratedRectangleCenter(at: raw, in: sketch) != nil
+            || SketchHitTester.nearestControlPoint(to: raw, in: sketch.entities,
+                                                   tolerance: controlPointTolerance) != nil
+            || SketchHitTester.nearestEntity(to: raw, in: sketch.entities,
+                                             tolerance: entityPickTolerance) != nil
+    }
 
     var rectangleHandleGeometry: (a: SIMD2<Double>, b: SIMD2<Double>, normal: SIMD2<Double>)? {
-        guard mode.isSketching, mode.sketchTool == nil, selectedSketchPoints.isEmpty,
+        guard mode.isSketching, sketchToolKeepsSelectionHandles, selectedSketchPoints.isEmpty,
               let sketch = activeSketch else { return nil }
         if let pick = selectedAxisRectangleEdge, selectedSketchEntityIDs == [pick.id],
            let entity = sketch.entities.first(where: { $0.id == pick.id }) {
@@ -12010,7 +12143,7 @@ final class EditorViewModel {
     }
 
     var selectedRectangleEdge: SketchEntity? {
-        guard mode.isSketching, mode.sketchTool == nil,
+        guard mode.isSketching, sketchToolKeepsSelectionHandles,
               selectedSketchEntityIDs.count == 1, let sketch = activeSketch,
               let entity = sketch.entities.first(where: { selectedSketchEntityIDs.contains($0.id) }),
               case .line = entity,
@@ -12446,11 +12579,11 @@ final class EditorViewModel {
             // Grid-capture each axis, like single-entity translates.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                (delta.x / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing,
-                (delta.y / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing
+                GridScale.snap(delta.x, step: gridSpacingMM),
+                GridScale.snap(delta.y, step: gridSpacingMM)
             )
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < 0.15 { delta.x = snapped.x }
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < 0.15 { delta.y = snapped.y }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
             after = SketchTransform.translate(entities: drag.originals, by: delta)
         case .rotate:
             // 5° steps while dragging (matches the body rings).
@@ -12556,6 +12689,15 @@ final class EditorViewModel {
             finishDimensionEditOnClickAway()
             return
         }
+        // A drawing tool armed and nothing part-placed: a tap on existing
+        // geometry SELECTS it (shape, edge, corner or centre) — the user's
+        // pick has priority over starting a new shape there.
+        if Self.isShapeDrawingTool(tool), !sketchTapPlacementPending,
+           let sketch = activeSketch, let raw = rawSketchPoint(from: ray),
+           sketchGeometryHit(at: raw, in: sketch) {
+            selectSketchGeometryTap(at: raw, in: sketch)
+            return
+        }
         if tool == .rect {
             handleRectangleTap(ray: ray)
             return
@@ -12601,7 +12743,7 @@ final class EditorViewModel {
         if tool == .arc, pendingArc == nil {
             guard let raw = rawSketchPoint(from: ray) else { return }
             let point = SnapEngine.snap(raw, in: activeSketch,
-                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions,
+                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions,
                 tolerance: sketchSnapTolerance).point
             clearChain()
             if let start = arcTapStart {
@@ -12642,6 +12784,7 @@ final class EditorViewModel {
             // Empty tap: clear the current sketch selection.
             selectedSketchEntityIDs.removeAll()
             selectedSketchPoints.removeAll()
+            selectedRectangleCorner = nil
         }
     }
 
@@ -12659,6 +12802,20 @@ final class EditorViewModel {
         // Tapping geometry clears any constraint/dimension glyph selection.
         selectedConstraintID = nil
         selectedDimensionID = nil
+        sketchSelectionPicked = true
+        let previousCorner = selectedRectangleCorner
+        selectedRectangleCorner = nil
+        // A `.rect` corner: select THAT corner (orange), so it can be dragged.
+        if let control = SketchHitTester.nearestControlPoint(
+            to: raw, in: sketch.entities, tolerance: controlPointTolerance),
+           case .rect = control.entity, case let .rectCorner(index) = control.kind {
+            let same = previousCorner.map { $0.id == control.entity.id && $0.index == index } ?? false
+            selectedSketchEntityIDs.removeAll()
+            selectedSketchPoints.removeAll()
+            selectedAxisRectangleEdge = nil
+            selectedRectangleCorner = same ? nil : (control.entity.id, index)
+            return true
+        }
         if let (id, _) = migratedRectangleCenter(at: raw, in: sketch) {
             let point = SketchPointSelection(entityID: id, role: .center)
             let wasSelected = selectedSketchPoints == [point]
@@ -13507,7 +13664,7 @@ final class EditorViewModel {
                 entities: drag.baseline.filter { $0.id != id })
             let center = (lo + hi) / 2
             let target = SnapEngine.snap(center + raw - drag.grabPoint, in: others,
-                options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+                options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
             let solved = SketchSolverBridge.solveAxisRectangleTranslation(
                 baseline, id: id, delta: target - center)
             if (solved == nil || solved == drag.baseline),
@@ -13545,17 +13702,17 @@ final class EditorViewModel {
                 plane: sketch.plane,
                 entities: sketch.entities.filter { $0.id != drag.before.id }
             )
-            let point = SnapEngine.snap(raw, in: others, options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+            let point = SnapEngine.snap(raw, in: others, options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
             after = SketchHitTester.applying(control, at: point, to: drag.before)
         } else {
             // Body translate: grid-capture each axis, like the extrude drag.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                (delta.x / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing,
-                (delta.y / SnapEngine.gridSpacing).rounded() * SnapEngine.gridSpacing
+                GridScale.snap(delta.x, step: gridSpacingMM),
+                GridScale.snap(delta.y, step: gridSpacingMM)
             )
-            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < 0.15 { delta.x = snapped.x }
-            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < 0.15 { delta.y = snapped.y }
+            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
+            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
             after = SketchHitTester.translated(drag.before, by: delta)
         }
         let current = sketch.entities.first { $0.id == drag.before.id }
@@ -13586,7 +13743,7 @@ final class EditorViewModel {
             plane: sketch.plane,
             entities: drag.baseline.filter { $0.id != drag.before.id }
         )
-        let target = SnapEngine.snap(raw, in: others, options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+        let target = SnapEngine.snap(raw, in: others, options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
 
         // Always solve from the fixed pre-drag baseline so the target is
         // absolute and the result is deterministic across frames.
@@ -13853,7 +14010,7 @@ final class EditorViewModel {
                 return previous != nil
             }
             let snap = SnapEngine.snap(raw, in: sketch,
-                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions,
+                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions,
                 tolerance: sketchSnapTolerance)
             guard simd_length(snap.point - start) > 1e-6 else {
                 pendingEntity = nil
@@ -13876,7 +14033,7 @@ final class EditorViewModel {
             let previous = pendingEntity
             if let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray) {
                 let snap = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(),
-                                           options: AppSettings.shared.snapOptions,
+                                           options: sketchSnapOptions,
                                            tolerance: sketchSnapTolerance)
                 splineHoverPoint = snap.point
                 activeSnap = snap.snappedToPoint ? (snap.kind, snap.point) : nil
@@ -13892,7 +14049,7 @@ final class EditorViewModel {
             let previous = activeSnap
             if let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray) {
                 let snap = SnapEngine.snap(raw, in: sketch,
-                    faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance)
+                    faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance)
                 activeSnap = snap.snappedToPoint ? (snap.kind, snap.point) : nil
             } else {
                 activeSnap = nil
@@ -13935,7 +14092,7 @@ final class EditorViewModel {
               let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray)
         else { return clearLinePreviewIfNeeded() }
 
-        let snap = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance)
+        let snap = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance)
         var end = snap.point
         var willClose = false
         if let start = chainStart,
@@ -14244,6 +14401,48 @@ final class EditorViewModel {
         }
     }
 
+    /// The visible sketch under `ray`, nearest first: a closed region it
+    /// bounds, or one of its lines/curves within the finger tolerance. A body
+    /// in front of it wins (nil), so a double-tap on a face still sketches
+    /// on the face.
+    func sketchUnder(ray: Ray) -> SketchID? {
+        var best: (id: SketchID, t: Float)?
+        if let region = profileHit(ray: ray) { best = (region.sketchID, region.distance) }
+        for sketch in session.document.sketches where !sketch.isHidden && !sketch.entities.isEmpty {
+            let plane = sketch.plane
+            let origin = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
+            let normal = SIMD3<Float>(Float(plane.normal.x), Float(plane.normal.y), Float(plane.normal.z))
+            guard let t = ray.intersect(planePoint: origin, planeNormal: normal),
+                  best == nil || t < best!.t else { continue }
+            let world = ray.point(at: t)
+            let local = plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
+            if SketchHitTester.nearestEntity(to: local, in: sketch.entities,
+                                             tolerance: entityPickTolerance) != nil {
+                best = (sketch.id, t)
+            }
+        }
+        guard let best else { return nil }
+        if let body = HitTester.pickBody(ray: ray, in: scene), body.distance < best.t - 1e-3 {
+            return nil
+        }
+        return best.id
+    }
+
+    /// Double-tap on an existing sketch opens it for editing instead of
+    /// starting a new sketch on the same plane. False = not handled.
+    private func reopenSketchFromDoubleTap(ray: Ray) -> Bool {
+        guard !selectionAdditive else { return false }
+        switch mode {
+        case .idle, .selected, .faceSelected, .editingPrimitive, .extruding: break
+        default: return false
+        }
+        guard let id = sketchUnder(ray: ray) else { return false }
+        // The first tap of the pair may have armed Extrude on the region.
+        if case .extruding = mode { cancelTool() }
+        openItemSketch(id)
+        return true
+    }
+
     /// "Using a finger, double-tap on the grid, a planar surface or
     /// construction plane" starts sketching there, with no tool armed. Only
     /// where no other tool is waiting for input, and not in Select mode
@@ -14424,7 +14623,7 @@ final class EditorViewModel {
     /// Ray → snapped plane-local point, while sketching.
     private func sketchPoint(from ray: Ray) -> SIMD2<Double>? {
         guard let raw = rawSketchPoint(from: ray) else { return nil }
-        let result = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance)
+        let result = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance)
         activeSnap = (result.kind, result.point)
         return result.point
     }
@@ -14543,6 +14742,30 @@ final class EditorViewModel {
                return simd_distance(raw, center) <= controlPointTolerance
            }), beginSketchEntityDrag(at: raw, in: sketch) { return true }
 
+        // Diagonal / Center Rectangle armed: a stroke that starts on the edge,
+        // corner or centre the user picked edits it (resize / move); any
+        // other stroke draws a new rectangle.
+        if Self.isShapeDrawingTool(tool), sketchSelectionPicked, !sketchTapPlacementPending,
+           let sketch = activeSketch, strokeStartsOnPickedRectanglePart(raw, in: sketch) {
+            if let pick = selectedAxisRectangleEdge, selectedSketchEntityIDs == [pick.id],
+               let geometry = rectangleHandleGeometry {
+                rectangleEdgeStroke = (raw, geometry.normal)
+                sketchStrokeStart = nil
+                pendingEntity = nil
+                return true
+            }
+            let corner = selectedRectangleCorner
+            if beginSketchEntityDrag(at: raw, in: sketch) {
+                // Keep the corner showing as selected while it is dragged.
+                if let corner {
+                    selectedSketchEntityIDs.removeAll()
+                    selectedAxisRectangleEdge = nil
+                    selectedRectangleCorner = corner
+                }
+                return true
+            }
+        }
+
         // An armed drawing tool owns the stroke, even on existing geometry.
         // Toggle it off to drag points, entities, or the selection gizmo.
         if tool == nil {
@@ -14553,7 +14776,7 @@ final class EditorViewModel {
         // No drawing tool armed: empty-space drags orbit the camera so the
         // sketch can be viewed from an angle (the reference app).
         guard tool != nil else { return false }
-        var point = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+        var point = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
         if tool == .line, let anchor = chainAnchor {
             if simd_length(raw - anchor) <= (AppSettings.shared.snapToSketchGuidepoints
                 ? sketchSnapTolerance : 1e-9) {
@@ -14578,6 +14801,8 @@ final class EditorViewModel {
             selectedSketchPoints.removeAll()
             selectedConstraintID = nil
             selectedDimensionID = nil
+            selectedRectangleCorner = nil
+            sketchSelectionPicked = false
         }
         sketchStrokeStart = point
         sketchStrokeStartRaw = strokeStartRaw
@@ -14631,6 +14856,11 @@ final class EditorViewModel {
         if sketchEntityDrag != nil {
             guard let raw = rawSketchPoint(from: ray) else { return }
             updateSketchEntityDrag(raw: raw)
+            return
+        }
+        if let edge = rectangleEdgeStroke {
+            guard let raw = rawSketchPoint(from: ray) else { return }
+            updateRectangleEdgeDrag(delta: simd_dot(raw - edge.grab, edge.normal))
             return
         }
         guard let tool, let start = sketchStrokeStart,
@@ -14693,6 +14923,11 @@ final class EditorViewModel {
                 session.rebuildForSketchChange(drag.sketchID)
                 session.save()
             }
+            return
+        }
+        if rectangleEdgeStroke != nil {
+            rectangleEdgeStroke = nil
+            endRectangleEdgeDrag()
             return
         }
         if let drag = sketchEntityDrag {
@@ -14770,6 +15005,8 @@ final class EditorViewModel {
         _ entity: SketchEntity, sketchID: SketchID, in sketch: Sketch,
         rectangleEnd: SIMD2<Double>? = nil
     ) {
+        // A freshly drawn shape is not a pick: it stays blue, no handles.
+        sketchSelectionPicked = false
         var sizingAnchor: RectangleSizingAnchor?
         if case let .rect(_, lo, _) = entity,
            let first = rectangleAnchor ?? sketchStrokeStart {
@@ -14813,13 +15050,14 @@ final class EditorViewModel {
     /// geometry SELECTS it (so a just-drawn line can be tapped to dimension it),
     /// and a tap on empty space STARTS a new chain.
     private func placeLineChainPoint(ray: Ray) {
+        sketchSelectionPicked = false
         guard case .sketching(let sketchID, _) = mode,
               let sketch = activeSketch,
               let raw = rawSketchPoint(from: ray)
         else { return }
         _ = clearLinePreviewIfNeeded() // the tap supersedes any hover preview
 
-        let target = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: AppSettings.shared.snapOptions, tolerance: sketchSnapTolerance).point
+        let target = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
 
         guard tapChainActive, let anchor = chainAnchor, let start = chainStart else {
             // Not chaining: an endpoint resumes from that exact point, matching
@@ -14934,6 +15172,7 @@ final class EditorViewModel {
             }
         }
         guard let arc = pendingArc else { return }
+        sketchSelectionPicked = false
         pendingArc = nil
         pendingEntity = nil
         arcEndpointHoverPreviewActive = false

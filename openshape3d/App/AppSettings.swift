@@ -41,6 +41,9 @@ nonisolated enum DisplayUnit: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// Inches and feet: the grid counts in inches rather than millimetres.
+    var isImperial: Bool { self == .inches || self == .feet }
+
     func display(fromMM value: Double) -> Double { value * factorFromMM }
     func mm(fromDisplay value: Double) -> Double { value / factorFromMM }
 

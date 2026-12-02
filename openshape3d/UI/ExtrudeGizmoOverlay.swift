@@ -175,6 +175,8 @@ private struct ExtrudeArrowField: View {
     @State private var text = ""
     @State private var padOpen = false
     @State private var usingSystemKeyboard = AppSettings.prefersSystemKeyboard
+    /// The seeded distance starts selected: the first digit replaces it.
+    @State private var initialValueSelected = true
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -187,6 +189,7 @@ private struct ExtrudeArrowField: View {
                 NumericKeypad(
                     text: $text,
                     isLocked: nil,
+                    initialValueSelected: $initialValueSelected,
                     onCommit: {
                         padOpen = false
                         viewModel.commitExtrudeArrowEdit(text)
@@ -219,7 +222,12 @@ private struct ExtrudeArrowField: View {
             .onSubmit { viewModel.commitExtrudeArrowEdit(text) }
             .accessibilityIdentifier("ExtrudeArrowField")
             .contentShape(Rectangle())
-            .onTapGesture { if !usingSystemKeyboard { padOpen = true } }
+            .onTapGesture {
+                if !usingSystemKeyboard {
+                    initialValueSelected = true
+                    padOpen = true
+                }
+            }
             .onAppear {
                 // Seed with the numeric part of the current label.
                 text = (viewModel.extrudeArrowLabel?.text ?? "")

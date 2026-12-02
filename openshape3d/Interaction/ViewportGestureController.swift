@@ -26,7 +26,10 @@ protocol ViewportGestureDelegate: AnyObject {
     /// (gizmo drag, sketch stroke); false lets the camera orbit. `isPencil`
     /// distinguishes an Apple Pencil stroke from a finger so sketch mode can
     /// route drawing to the Pencil and navigation to the finger (the reference app).
-    func gestureDragBegan(at point: CGPoint, isPencil: Bool) -> Bool
+    /// `isFinger`: a direct touch (not the Pencil, not a mouse/trackpad
+    /// pointer) — once a Pencil has been used, only a finger is held to
+    /// navigation.
+    func gestureDragBegan(at point: CGPoint, isPencil: Bool, isFinger: Bool) -> Bool
     func gestureDragChanged(at point: CGPoint)
     func gestureDragEnded(at point: CGPoint)
     /// Long-press (plan §B13, spec §8.3): Select Through popup listing every
@@ -64,6 +67,8 @@ final class ViewportGestureController: NSObject {
     private weak var orbitRecognizer: UIPanGestureRecognizer?
     /// Set in shouldReceive: the one-finger drag is being driven by the Pencil.
     private var orbitTouchIsPencil = false
+    /// Set in shouldReceive: the one-finger drag is a direct finger touch.
+    private var orbitTouchIsFinger = false
     private weak var tapRecognizer: UITapGestureRecognizer?
     /// Set in shouldReceive: the tap is being made with a finger / a Pencil.
     private var tapIsFinger = false
@@ -213,7 +218,8 @@ final class ViewportGestureController: NSObject {
                 ?? CGPoint(x: location.x - translation.x, y: location.y - translation.y)
             orbitTouchDown = nil
             lastPanLocation = start
-            dragClaimed = delegate?.gestureDragBegan(at: start, isPencil: orbitTouchIsPencil) ?? false
+            dragClaimed = delegate?.gestureDragBegan(at: start, isPencil: orbitTouchIsPencil,
+                                                     isFinger: orbitTouchIsFinger) ?? false
             if dragClaimed, start != location {
                 delegate?.gestureDragChanged(at: location)
                 redraw()
@@ -442,6 +448,7 @@ extension ViewportGestureController: UIGestureRecognizerDelegate {
         }
         if gestureRecognizer === orbitRecognizer {
             orbitTouchIsPencil = touch.type == .pencil
+            orbitTouchIsFinger = touch.type == .direct
             if let view { orbitTouchDown = touch.location(in: view) }
         }
         if gestureRecognizer === tapRecognizer {

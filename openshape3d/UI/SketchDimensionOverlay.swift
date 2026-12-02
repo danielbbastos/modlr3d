@@ -18,9 +18,15 @@ import UIKit
 struct SketchDimensionOverlay: View {
     @Bindable var viewModel: EditorViewModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @State private var diameterDragStarts: [String: CGPoint] = [:]
     @State private var diameterDragPreviews: [String: CGPoint] = [:]
     @State private var editorSize = CGSize(width: 280, height: 250)
+
+    /// Leaders, arrowheads and values: black on the light canvas, white on
+    /// the dark one (the viewport background follows the app's appearance).
+    /// Values drawn on a white badge stay black.
+    private var ink: Color { colorScheme == .dark ? .white : .black }
 
     var body: some View {
         // Reproject whenever the camera moves.
@@ -212,33 +218,33 @@ struct SketchDimensionOverlay: View {
                 path.move(to: end)
                 path.addLine(to: arc.points[arc.points.count - 1])
             }
-            .stroke(Color.black, lineWidth: 1)
+            .stroke(ink, lineWidth: 1)
             .allowsHitTesting(false)
             Path { path in
                 addArrow(to: &path, tip: arc.points[0], toward: arc.points[1])
                 addArrow(to: &path, tip: arc.points[arc.points.count - 1],
                          toward: arc.points[arc.points.count - 2])
             }
-            .fill(Color.black)
+            .fill(ink)
             .allowsHitTesting(false)
         } else if let radial {
             Path { path in
                 path.move(to: start)
                 path.addLine(to: radial.tail)
             }
-            .stroke(Color.black, lineWidth: 1)
+            .stroke(ink, lineWidth: 1)
             .allowsHitTesting(false)
             Path { path in
                 addArrow(to: &path, tip: end, toward: radial.tail == end ? start : radial.tail)
             }
-            .fill(Color.black)
+            .fill(ink)
             .allowsHitTesting(false)
         } else if let diameter {
             Path { path in
                 path.move(to: diameter.start)
                 path.addLine(to: diameter.tail)
             }
-            .stroke(Color.black, lineWidth: 1)
+            .stroke(ink, lineWidth: 1)
             .allowsHitTesting(false)
             Path { path in
                 let outside = diameter.tail != diameter.end
@@ -249,7 +255,7 @@ struct SketchDimensionOverlay: View {
                 addArrow(to: &path, tip: diameter.start, toward: startBody)
                 addArrow(to: &path, tip: diameter.end, toward: endBody)
             }
-            .fill(Color.black)
+            .fill(ink)
             .allowsHitTesting(false)
         } else if let linear {
             Path { path in
@@ -258,13 +264,13 @@ struct SketchDimensionOverlay: View {
                 path.addLine(to: linear.end)
                 path.addLine(to: label.worldLineEnd.flatMap(project) ?? end)
             }
-            .stroke(Color.black, lineWidth: 1)
+            .stroke(ink, lineWidth: 1)
             .allowsHitTesting(false)
             Path { path in
                 addArrow(to: &path, tip: linear.start, toward: linear.end)
                 addArrow(to: &path, tip: linear.end, toward: linear.start)
             }
-            .fill(Color.black)
+            .fill(ink)
             .allowsHitTesting(false)
         } else if !label.isPolygonSideCount {
             Path { path in
@@ -333,7 +339,7 @@ struct SketchDimensionOverlay: View {
             .accessibilityIdentifier(conflicting ? "DimensionLabelConflict" : "DimensionLabel")
             Button { viewModel.deleteDimension(dimensionID) } label: {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: 13)).foregroundStyle(Color.black)
+                    .font(.system(size: 13)).foregroundStyle(ink)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -376,7 +382,6 @@ struct SketchDimensionOverlay: View {
             if label.hasExpression {
                 Text("f(x)")
                     .font(.system(size: 13).italic())
-                    // Canvas stays light even when app chrome is dark.
                     .foregroundStyle(Color.gray)
                     .offset(x: -25)
                     .accessibilityHidden(true)
@@ -403,7 +408,7 @@ struct SketchDimensionOverlay: View {
             Text(label.text)
                 .font(.system(size: 16))
                 .monospacedDigit()
-                .foregroundStyle(Color.black)
+                .foregroundStyle(ink)
                 .rotationEffect(.radians(Double(atan2(end.y - start.y, end.x - start.x)) - Double.pi / 2))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -411,7 +416,7 @@ struct SketchDimensionOverlay: View {
             Text(label.displayValue.formatted(.number.precision(.fractionLength(0...2))) + "°")
                 .font(.system(size: 16))
                 .monospacedDigit()
-                .foregroundStyle(conflicting ? Color.red : Color.black)
+                .foregroundStyle(conflicting ? Color.red : ink)
                 .rotationEffect(.radians(arc.rotation))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -419,7 +424,7 @@ struct SketchDimensionOverlay: View {
             Text(label.text)
                 .font(.system(size: 16))
                 .monospacedDigit()
-                .foregroundStyle(conflicting ? Color.red : Color.black)
+                .foregroundStyle(conflicting ? Color.red : ink)
                 .rotationEffect(.radians(radial.rotation))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -427,7 +432,7 @@ struct SketchDimensionOverlay: View {
             Text(label.text)
                 .font(.system(size: 16))
                 .monospacedDigit()
-                .foregroundStyle(conflicting ? Color.red : Color.black)
+                .foregroundStyle(conflicting ? Color.red : ink)
                 .fixedSize()
                 .rotationEffect(.radians(diameter.rotation))
                 .frame(width: diameter.targetSize.width, height: diameter.targetSize.height)
@@ -441,7 +446,7 @@ struct SketchDimensionOverlay: View {
             Text(label.text)
                 .font(.system(size: 16))
                 .monospacedDigit()
-                .foregroundStyle(conflicting ? Color.red : Color.black)
+                .foregroundStyle(conflicting ? Color.red : (selectedCornerSize ? Color.black : ink))
                 .padding(.horizontal, selectedCornerSize ? 3 : 0)
                 .padding(.vertical, selectedCornerSize ? 1 : 0)
                 .background {
@@ -502,7 +507,7 @@ struct SketchDimensionOverlay: View {
             }
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 13)).foregroundStyle(Color.black)
+                .font(.system(size: 13)).foregroundStyle(ink)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Distance Type")
@@ -721,7 +726,11 @@ private struct DimensionField: View {
 
     var body: some View {
         content
+            // This editor selects its own seed (and must not select a digit
+            // typed on a hardware keyboard), so the app-wide hook stands down.
+            .onDisappear { NumericFieldAutoSelect.suppressed = false }
             .onAppear {
+                NumericFieldAutoSelect.suppressed = true
                 text = viewModel.editingDimension?.text ?? ""
                 initialValueSelected = viewModel.editingDimension?.hardwareInitiated != true
                 if acceptsHardwareInput { focused = true }

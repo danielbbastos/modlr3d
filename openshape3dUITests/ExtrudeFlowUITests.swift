@@ -3,8 +3,8 @@
 //  openshape3dUITests
 //
 //  The core the reference app loop end-to-end: sketch a rectangle base, exit sketching,
-//  then turn the filled profile into a solid — both by tapping it (numeric
-//  extrude) and by pulling it directly (push/pull, commits on release).
+//  then turn the filled profile into a solid by tapping it (numeric extrude).
+//  A drag on the profile orbits; it does not extrude.
 //
 
 import XCTest
@@ -152,7 +152,9 @@ final class ExtrudeFlowUITests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
-    func testPullProfileCreatesBodyOnRelease() throws {
+    /// A finger drag that starts on a sketch region orbits; it no longer
+    /// pulls the region into an extrude (that hijacked orbit drags).
+    func testDragOnProfileOrbitsInsteadOfExtruding() throws {
         let app = XCUIApplication()
         app.launchEnvironment["OS3D_FRESH"] = "1"
         app.launchEnvironment["OS3D_RESET_STORE"] = "1"
@@ -160,28 +162,17 @@ final class ExtrudeFlowUITests: XCTestCase {
 
         drawRectangle(in: app)
 
-        // Push/pull: drag upward starting inside the fill. In the head-on
-        // view the screen-space fallback drives the distance. Releasing keeps
-        // the dynamic preview (the reference app); completing the tool commits.
         let window = app.windows.firstMatch
-        let pullStart = window.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.51))
-        let pullEnd = window.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.30))
-        pullStart.press(forDuration: 0.15, thenDragTo: pullEnd)
+        let dragStart = window.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.51))
+        let dragEnd = window.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.30))
+        dragStart.press(forDuration: 0.15, thenDragTo: dragEnd)
+        sleep(1)
 
-        XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 3),
-                      "Releasing the pull keeps the Extrude tool active")
-        app.buttons["Extrude"].firstMatch.tap()
-
-        // Two undoable commands now: the sketch entity and the extrude.
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
-        XCTAssertTrue(deleteButton.isEnabled, "Pulled body should be selected")
-
+        XCTAssertFalse(app.staticTexts["Extrude"].exists,
+                       "Dragging a region must not arm the Extrude tool")
         let undo = app.buttons["UndoButton"]
         XCTAssertTrue(undo.isEnabled)
-        undo.tap() // undo extrude
-        XCTAssertTrue(undo.isEnabled, "Sketch command should remain")
-        undo.tap() // undo sketch entity
-        XCTAssertFalse(undo.isEnabled)
+        undo.tap() // undo the sketch entity — nothing else was recorded
+        XCTAssertFalse(undo.isEnabled, "The drag recorded no extrude")
     }
 }

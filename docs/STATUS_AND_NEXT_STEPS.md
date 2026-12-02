@@ -23,6 +23,62 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-01, number fields, dark-mode dimensions, grid-step snapping
+
+- **Tapping a number field selects its value**, so typing replaces it. The
+  system keyboard is handled by one app-wide observer,
+  `NumericFieldAutoSelect` (in `NumericKeypad.swift`, installed in
+  `openshape3dApp.init`), keyed on the numeric keyboard types. The sketch
+  dimension field opts out while it is up (`suppressed`), because it selects
+  its own seed and must not select a digit typed on a hardware keyboard. The
+  popover pad (`numericKeypad`) and the extrude arrow pill now open with
+  `initialValueSelected`, so the first key replaces the value.
+- **Sketch dimensions follow the canvas in dark mode**: leaders, arrowheads,
+  values and the lock/link glyphs draw white (`ink`) in
+  `SketchDimensionOverlay`, `SketchLiveDimensionOverlay` and
+  `SketchConstraintOverlay`. Values on a white badge stay black. (The old
+  comment saying the canvas stays light was wrong: `Renderer.viewportBackground`
+  follows the appearance.)
+- **Drag-to-extrude on a sketch region is gone**: it hijacked orbit drags.
+  `beginFillPull` is removed, so a drag there orbits. Extrude is a tap and then
+  the arrow. `ExtrudeFlowUITests.testDragOnProfileOrbitsInsteadOfExtruding`
+  replaces the push/pull test.
+- **Tool drags snap in whole grid steps** (the reference app): extrude, offset plane,
+  face push/pull, fillet/chamfer, section and gizmo move go through
+  `EditorViewModel.gridSnappedLength` / `gridSnappedMoveDelta`. They respect
+  Settings ▸ Snapping ▸ Grid. The grid size is now a round 1/5 × 10ⁿ series
+  (`GridScale`, at least 20 cells per view height; imperial units count in
+  inches), not decades only. Sketch drawing snaps to the same size:
+  `SnapOptions.gridSpacing` carries it (`EditorViewModel.sketchSnapOptions`),
+  and sketch drags settle within 30 % of a step (`gridCaptureWindow`). Point
+  snapping was already screen-based (`sketchSnapTolerance`). At 10 cells per
+  view the default iPad sketch grid was 1 mm ≈ 135 pt, and short strokes
+  snapped to nothing; 20 cells gives 0.5 mm there, as before.
+- **Grid size button** (`GridSizeButton`, bottom corner opposite the
+  palette): shows the current size, and its menu picks the unit, locks the
+  grid, or locks it at a nearby round size.
+- **Double-tap on an existing sketch opens it** (region or lines,
+  `sketchUnder(ray:)` → `openItemSketch`). Before, a double tap always began a
+  new sketch on that plane, and the old one drew near-black on the dark
+  canvas. Sketches not being edited now draw blue on the dark canvas
+  (`EditorViewModel.darkCanvas`, set by the viewport's appearance).
+- **Finger drags navigate once a Pencil has been used**, Pencil taps
+  included: no pull/blend/gizmo/section arrows or measure points by finger;
+  the Select marquee still works. Mouse/trackpad drags keep tool access
+  (`gestureDragBegan(isFinger:)`, `.direct` touches only). The SwiftUI
+  sketch handles (rectangle edge, radius, sketch Move/Rotate) do the same
+  through `TouchKindTracker`, a window recognizer that records each touch's
+  kind and fails at once, plus `FingerOrbitDrag`: a finger drag on a handle
+  orbits, while a finger tap still opens a Move/Rotate value.
+- **Diagonal / Center Rectangle no longer place by two taps** (cross, then
+  the opposite corner or a corner). They are drawn by dragging. A tap with
+  the tool armed selects the corner, edge or centre under it, and its resize
+  handles show with the tool still armed (`sketchToolKeepsSelectionHandles`).
+  Three-point keeps its taps.
+- **Gotcha:** only an iOS 26.0 simulator runtime is installed, while the UI-test
+  target deploys to 26.2. Run UI tests with
+  `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line.
+
 ## Mission log — 2026-11-30, face tap and push/pull on a detailed body
 
 Report: on a block with fillets, chamfers and two holes, picking a face and

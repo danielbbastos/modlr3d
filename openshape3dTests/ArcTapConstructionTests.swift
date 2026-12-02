@@ -111,8 +111,11 @@ final class ArcTapConstructionTests: XCTestCase {
         vm.session.perform(AddSketchEntityCommand(sketchID: sketchID, entity: line))
         let undoDepth = vm.session.undoStack.undoCommands.count
 
-        tap(vm, SIMD2(4, 0))
+        // The arc starts on empty canvas and ENDS on the line's endpoint: a
+        // tap that starts on existing geometry selects it (a drawing tool's
+        // pick has priority), while taps mid-placement still go to the arc.
         tap(vm, SIMD2(8, 4))
+        tap(vm, SIMD2(4, 0))
         tap(vm, SIMD2(4 + 4 / sqrt(2), 4 - 4 / sqrt(2)))
 
         let arc = try XCTUnwrap(vm.activeSketch?.entities.first(where: { $0.id != lineID }))

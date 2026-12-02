@@ -889,10 +889,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         // The grid follows the zoom (bug report abb6ea37): at a fixed 1 mm
         // pitch and 120 mm fade radius it vanished as soon as the view pulled
         // back to metre scale. The pitch steps by decades so the view always
-        // holds on the order of ten to a hundred minor lines, and the fade
-        // radius grows with the camera distance so the plane never runs out
-        // under a large model. Majors stay every tenth minor.
-        let minorSpacing = Float(scene.lockedGridSpacing ?? camera.gridMinorSpacing)
+        // holds on the order of ten minor lines (a round 1/5 × 10ⁿ size,
+        // `GridScale`), and the fade radius grows with the camera distance so
+        // the plane never runs out under a large model. Majors stay every
+        // tenth minor.
+        let minorSpacing = Float(scene.lockedGridSpacing
+            ?? camera.gridMinorSpacing(imperial: scene.gridImperial))
         let fadeRadius = max(120, camera.distance * 10)
         // w: Surface Analysis for the lit shaders (the grid ignores it).
         frame.gridParams = SIMD4(minorSpacing, 10, fadeRadius, scene.surfaceAnalysis.shaderValue)

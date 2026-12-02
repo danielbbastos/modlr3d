@@ -2,12 +2,9 @@
 //  ShapeTwoTapUITests.swift
 //  openshape3dUITests
 //
-//  #142: Circle, Ellipse and Polygon are drawn by two taps (centre, then the
-//  radius / corner / vertex), as Rectangle already was — the natural gesture
-//  with a mouse or trackpad. Dragging keeps working.
-//
-//  Each case counts undo steps: a committed shape is exactly one, and a
-//  pending first tap is none (Undo only discards it).
+//  Circle, Ellipse and Polygon are DRAWN by dragging from the centre. The
+//  two-tap placement (#142: centre tap, then radius tap) was removed, as for
+//  Rectangle: taps on empty space draw nothing, taps on geometry select it.
 //
 
 import XCTest
@@ -51,62 +48,21 @@ final class ShapeTwoTapUITests: XCTestCase {
         return steps
     }
 
-    func testCircleIsDrawnByTwoTaps() throws {
-        let (app, window) = launchIntoGroundSketch(tool: "Circle")
+    /// Two taps on empty canvas draw nothing with any centre-first tool.
+    private func assertTwoTapsDrawNothing(tool: String) {
+        let (app, window) = launchIntoGroundSketch(tool: tool)
         let undo = app.buttons["UndoButton"]
         XCTAssertFalse(undo.isEnabled, "a fresh sketch has nothing to undo")
-
-        point(window, 0.50, 0.55).tap()      // centre
-        usleep(600_000)
-        XCTAssertTrue(undo.isEnabled, "Undo can discard the pending centre")
-        XCTAssertFalse(app.descendants(matching: .any)["CircleCenterControl"].firstMatch.exists,
-                       "one tap draws nothing yet")
-
-        point(window, 0.62, 0.55).tap()      // radius
-        sleep(1)
-        XCTAssertTrue(app.descendants(matching: .any)["CircleCenterControl"].firstMatch.waitForExistence(timeout: 3),
-                      "the second tap commits the circle and leaves it selected, like a drag")
-        XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.waitForExistence(timeout: 3),
-                      "the committed circle shows its diameter")
-        XCTAssertEqual(undoSteps(app), 1, "two taps are one Draw step")
-    }
-
-    func testUndoDiscardsAPendingCentreWithoutTouchingHistory() throws {
-        let (app, window) = launchIntoGroundSketch(tool: "Circle")
-        let undo = app.buttons["UndoButton"]
-
         point(window, 0.50, 0.55).tap()
         usleep(600_000)
-        XCTAssertTrue(undo.isEnabled)
-        undo.tap()
-        usleep(600_000)
-        XCTAssertFalse(undo.isEnabled, "the pending centre is gone and nothing was drawn")
-
-        // The tool is still armed: two more taps draw one circle.
-        point(window, 0.45, 0.50).tap()
-        usleep(600_000)
-        point(window, 0.55, 0.50).tap()
+        point(window, 0.62, 0.61).tap()
         sleep(1)
-        XCTAssertEqual(undoSteps(app), 1)
+        XCTAssertFalse(undo.isEnabled, "\(tool): two taps place no shape")
     }
 
-    func testPolygonIsDrawnByTwoTaps() throws {
-        let (app, window) = launchIntoGroundSketch(tool: "Polygon")
-        point(window, 0.50, 0.55).tap()      // centre
-        usleep(600_000)
-        point(window, 0.60, 0.55).tap()      // a vertex
-        sleep(1)
-        XCTAssertEqual(undoSteps(app), 1, "two taps are one polygon")
-    }
-
-    func testEllipseIsDrawnByTwoTaps() throws {
-        let (app, window) = launchIntoGroundSketch(tool: "Ellipse")
-        point(window, 0.50, 0.55).tap()      // centre
-        usleep(600_000)
-        point(window, 0.62, 0.61).tap()      // a corner of its box: both radii
-        sleep(1)
-        XCTAssertEqual(undoSteps(app), 1, "two taps are one ellipse")
-    }
+    func testCircleTapsDrawNothing() throws { assertTwoTapsDrawNothing(tool: "Circle") }
+    func testPolygonTapsDrawNothing() throws { assertTwoTapsDrawNothing(tool: "Polygon") }
+    func testEllipseTapsDrawNothing() throws { assertTwoTapsDrawNothing(tool: "Ellipse") }
 
     func testDraggingStillDrawsACircle() throws {
         let (app, window) = launchIntoGroundSketch(tool: "Circle")
