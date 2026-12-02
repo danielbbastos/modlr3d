@@ -1,0 +1,111 @@
+# Unit tests (openshape3dTests) on every pull request and on main.
+#
+# UI tests are deliberately left out: they drive the app in a simulator for
+# an hour or more and are timing-sensitive on shared runners.
+#
+# OCCT lives in Git LFS as an xcframework of three ~183 MB static libraries.
+# Only the simulator slice is needed here, and it is cached by its LFS object
+# id, so LFS bandwidth (about 1 GB a month on a free plan) is spent only when
+# OCCT itself changes.
+
+name: Unit tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: openshape3dTests
+    # Apple Silicon: the OCCT simulator slice is arm64 only.
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # Check out LFS pointers only; the one slice we need is fetched below.
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Find the OCCT simulator library's LFS object
+        id: occt
+        run: |
+          oid=$(git lfs ls-files --long --include="ThirdParty/OCCT.xcframework/ios-arm64-simulator/*" | awk '{print $1}' | head -1)
+          test -n "$oid"
+          echo "oid=$oid" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached OCCT simulator library
+        id: occt-cache
+        uses: actions/cache@v4
+        with:
+          path: ThirdParty/OCCT.xcframework/ios-arm64-simulator/libOCCT-SIMULATORARM64.a
+          key: occt-simulator-${{ steps.occt.outputs.oid }}
+
+      - name: Fetch OCCT simulator library from LFS
+        if: steps.occt-cache.outputs.cache-hit != 'true'
+        run: git lfs pull --include="ThirdParty/OCCT.xcframework/ios-arm64-simulator/*"
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes available
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          # The newest available iOS runtime and an iPad (else iPhone) on it.
+          read -r udid version < <(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          best = None
+          for runtime, devices in data.items():
+              if "iOS" not in runtime:
+                  continue
+              version = tuple(int(p) for p in runtime.rsplit("iOS-", 1)[1].split("-"))
+              for d in devices:
+                  rank = (version, "iPad" in d["name"])
+                  if best is None or rank > best[0]:
+                      best = (rank, d["udid"], ".".join(map(str, version)))
+          print(best[1], best[2])
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Simulator $udid (iOS $version)"
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          # The test bundle's deployment target can be newer than the runner's
+          # simulator runtime; pin both targets to the runtime we picked.
+          xcodebuild test \
+            -project openshape3d.xcodeproj \
+            -scheme openshape3d \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -only-testing:openshape3dTests \
+            -parallel-testing-enabled NO \
+            -resultBundlePath UnitTests.xcresult \
+            IPHONEOS_DEPLOYMENT_TARGET=${{ steps.sim.outputs.version }} \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee xcodebuild.log \
+            | grep -E "error:|warning: .*Test|Test Case .*failed|Executed [0-9]+ tests|\*\* (TEST|BUILD)"
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: |
+            UnitTests.xcresult
+            xcodebuild.log
+          retention-days: 7
