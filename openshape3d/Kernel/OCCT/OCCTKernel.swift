@@ -988,7 +988,10 @@ nonisolated enum OCCTKernel {
     /// drag reuses it: removing the rounds was half of every preview frame
     /// (≈27 ms of ≈55 on the armrest plate, debug build). One entry, keyed
     /// by the source handle's identity (held, so it cannot be reused) and
-    /// the pick. MainActor only, like every OCCT call (see `BRepHandle`).
+    /// the pick. Read and written ON THE MAIN THREAD ONLY — the drag preview
+    /// and the commit run there; history replay may run detached, and it
+    /// computes fresh without touching the cache (no race, and a replay does
+    /// not evict the drag's entry).
     private struct RoundStrip {
         let source: BRepHandle
         let point: SIMD3<Double>
@@ -1002,11 +1005,15 @@ nonisolated enum OCCTKernel {
 
     /// Let go of the cached body and its stripped copy (the editor calls
     /// this when the face tool closes, so a large part is not kept alive).
-    static func forgetPushPullCache() { lastRoundStrip = nil }
+    static func forgetPushPullCache() {
+        guard Thread.isMainThread else { return }
+        lastRoundStrip = nil
+    }
 
     private static func roundStrip(_ handle: BRepHandle, point: SIMD3<Double>,
                                    normal n: SIMD3<Double>, tolerance: Double) -> RoundStrip? {
-        if let last = lastRoundStrip, last.source === handle,
+        let cacheable = Thread.isMainThread
+        if cacheable, let last = lastRoundStrip, last.source === handle,
            simd_length(last.point - point) < 1e-9, simd_length(last.normal - n) < 1e-9 {
             return last
         }
@@ -1026,7 +1033,7 @@ nonisolated enum OCCTKernel {
         let strip = RoundStrip(source: handle, point: point, normal: n,
                                stripped: stripped.map(BRepHandle.init),
                                corners: corners, radii: radii)
-        lastRoundStrip = strip
+        if cacheable { lastRoundStrip = strip }
         return strip
     }
 

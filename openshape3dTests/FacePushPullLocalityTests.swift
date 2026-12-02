@@ -295,6 +295,21 @@ final class FacePushPullLocalityTests: XCTestCase {
         XCTAssertEqual(pushed.bounds.max.z, 20, accuracy: 1e-6)
     }
 
+    /// Replay of a push whose face prism cannot be built (here a degenerate,
+    /// zero-area outline) still rebuilds — with the half-space cut a design
+    /// saved before the prism push was made with — instead of failing and
+    /// taking every later feature down with it.
+    func testReplayFallsBackToTheHalfSpaceCutWhenNoPrismBuilds() {
+        let block = steppedBlock()
+        let degenerate = PlanarFace(triangles: [], normal: SIMD3(0, 0, 1), origin: SIMD3(0, 0, 10),
+                                    basisX: SIMD3(1, 0, 0), basisY: SIMD3(0, 1, 0),
+                                    outline: [SIMD2(0, 0), SIMD2(5, 0), SIMD2(10, 0)], holes: [])
+        let pushed = KernelOps.pushPullPlanarFace(mesh: block, face: degenerate, distance: -2)
+        XCTAssertFalse(pushed.polygons.isEmpty, "the feature still builds")
+        // The half-space at z = 8: 20 × 10 × 8.
+        XCTAssertEqual(abs(pushed.signedVolume), 1600, accuracy: 1e-3)
+    }
+
     /// The step's own top has nothing past it, so it still takes the
     /// coincident-wall-safe half-space cut — and the same volume.
     func testPushingTheHighestFaceStillTruncates() {

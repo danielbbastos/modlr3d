@@ -960,7 +960,7 @@ nonisolated extension KernelOps {
 
     /// `mesh` less the face's prism `|distance|` deep (`distance < 0`), the
     /// prism started 0.01 mm outside the face so its cap clears the face
-    /// plane. Nil when the prism is empty. The subtraction half of
+    /// plane. Nil when the prism is empty or removes nothing. The subtraction half of
     /// `pushPlanarFaceIn`, for a caller that already knows the plane cut
     /// will not do (the drag preview, which has its own clip).
     static func subtractFacePrism(
@@ -979,7 +979,12 @@ nonisolated extension KernelOps {
         let tool = extrude(profile: profile, holes: holes, in: cutPlane,
                            distance: depth + overshoot)
         guard !tool.polygons.isEmpty else { return nil }
-        return mesh.subtracting(tool).makeWatertight()
+        let result = mesh.subtracting(tool).makeWatertight()
+        // Nothing came off (a degenerate outline, a tool the boolean
+        // missed): not built, rather than a push that silently did nothing.
+        let before = abs(mesh.signedVolume)
+        guard abs(before - abs(result.signedVolume)) > 1e-9 * max(1, before) else { return nil }
+        return result
     }
 
     /// Push/pull a body's planar `face` by `distance` along the face normal — the
@@ -993,8 +998,9 @@ nonisolated extension KernelOps {
     /// - `distance > 0` (outward pull): unions a flush prism extruded from the
     ///   face outline (with holes) by `distance` along the normal.
     /// - `distance < 0` (inward push): removes the face's own prism
-    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing;
-    ///   an empty mesh when the prism cannot be built.
+    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing,
+    ///   and the old half-space cut when the prism cannot be built, so a
+    ///   design saved before still rebuilds.
     /// - `distance == 0`: returns `mesh` unchanged.
     static func pushPullPlanarFace(
         mesh: Euclid.Mesh,
@@ -1019,10 +1025,16 @@ nonisolated extension KernelOps {
         let n = plane.normal
 
         if distance < 0 {
-            // Not built → empty, which replay reports as a failed feature.
-            return pushPlanarFaceIn(
-                mesh, profile: profile, holes: holes, in: plane, distance: distance)
-                ?? Euclid.Mesh([])
+            if let pushed = pushPlanarFaceIn(
+                mesh, profile: profile, holes: holes, in: plane, distance: distance) {
+                return pushed
+            }
+            // No prism could be built. This is replay, so a design saved
+            // before the prism push still rebuilds: the half-space cut it was
+            // made with. (A live push reports the failure instead.)
+            let cutPlane = SketchPlane(origin: plane.origin + n * distance,
+                                       xAxis: plane.xAxis, yAxis: plane.yAxis)
+            return SplitKit.split(mesh: mesh, byPlane: cutPlane).other
         } else {
             let prism = KernelOps.extrude(
                 profile: profile, holes: holes, in: plane, distance: distance
