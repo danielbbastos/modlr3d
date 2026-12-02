@@ -165,9 +165,18 @@ final class MeasureQueryTests: XCTestCase {
         // Two unit cubes side by side along x, as triangles: a 2×1×1 bar
         // whose centre is (1, 0.5, 0.5).
         func cube(_ o: SIMD3<Double>) -> [SIMD3<Double>] {
-            let p = (0..<8).map { i in o + SIMD3(Double(i & 1), Double((i >> 1) & 1), Double((i >> 2) & 1)) }
-            let faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]
-            return faces.flatMap { f in [p[f[0]], p[f[1]], p[f[2]], p[f[0]], p[f[2]], p[f[3]]] }
+            // Typed one step at a time: newer compilers (Xcode 26.6 on CI)
+            // could not type-check this as one expression in time.
+            let p: [SIMD3<Double>] = (0..<8).map { (i: Int) -> SIMD3<Double> in
+                let x = Double(i & 1)
+                let y = Double((i >> 1) & 1)
+                let z = Double((i >> 2) & 1)
+                return o + SIMD3<Double>(x, y, z)
+            }
+            let faces: [[Int]] = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]
+            return faces.flatMap { (f: [Int]) -> [SIMD3<Double>] in
+                [p[f[0]], p[f[1]], p[f[2]], p[f[0]], p[f[2]], p[f[3]]]
+            }
         }
         let bar = cube(.zero) + cube(SIMD3(1, 0, 0))
         let centre = MeasureItem.meshVolumeCentroid(bar)
