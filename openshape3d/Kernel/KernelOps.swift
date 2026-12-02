@@ -921,11 +921,55 @@ nonisolated extension KernelOps {
     ///
     /// - `distance > 0` (outward pull): unions a flush prism extruded from the
     ///   face outline (with holes) by `distance` along the normal.
-    /// - `distance < 0` (inward push): truncates the body with the half-space at
-    ///   the face plane moved `|distance|` inward, keeping the interior (−normal)
-    ///   side. The half-space cut is coincident-wall safe — it leaves no hanging
-    ///   walls the way a same-cross-section boolean subtract would.
+    /// - `distance < 0` (inward push): removes the face's own prism
+    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing.
     /// - `distance == 0`: returns `mesh` unchanged.
+    /// Whether cutting `mesh` at the pushed plane removes exactly the face's
+    /// own prism — true when nothing else of the body stands past that plane
+    /// (a box top). `cut` is `mesh` with everything past the plane removed.
+    static func planeCutIsFacePrism(
+        _ mesh: Euclid.Mesh, cut: Euclid.Mesh,
+        profile: Profile, holes: [Profile], depth: Double
+    ) -> Bool {
+        let area = MeasureKit.area(of: profile)
+            - holes.reduce(0) { $0 + MeasureKit.area(of: $1) }
+        let prism = area * depth
+        let removed = abs(mesh.signedVolume) - abs(cut.signedVolume)
+        return abs(removed - prism) <= 1e-3 * max(1, prism)
+    }
+
+    /// Push a planar face IN by `|distance|` (`distance < 0`): remove the
+    /// face's own prism and nothing else. A half-space cut at the moved plane
+    /// also sliced off everything else beyond it — the rest of a long strip
+    /// a small end cap belongs to, a boss beside the face — so it is kept only
+    /// when it removes exactly that prism (it stays the coincident-wall-safe
+    /// choice for a box top). Otherwise the prism, started a hair outside the
+    /// face so its cap clears the face plane, is subtracted. This is what the
+    /// B-rep path (`OCCTBridge.pushPullTool`) has done since spec §4.17.
+    static func pushPlanarFaceIn(
+        _ mesh: Euclid.Mesh,
+        profile: Profile,
+        holes: [Profile],
+        in plane: SketchPlane,
+        distance: Double
+    ) -> Euclid.Mesh {
+        let depth = -distance
+        guard depth > 1e-9 else { return mesh }
+        let n = plane.normal
+        let cutPlane = SketchPlane(
+            origin: plane.origin + n * distance, xAxis: plane.xAxis, yAxis: plane.yAxis)
+        let halfSpace = SplitKit.split(mesh: mesh, byPlane: cutPlane).other
+        if planeCutIsFacePrism(mesh, cut: halfSpace, profile: profile,
+                               holes: holes, depth: depth) {
+            return halfSpace
+        }
+        let overshoot = 0.01
+        let tool = extrude(profile: profile, holes: holes, in: cutPlane,
+                           distance: depth + overshoot)
+        guard !tool.polygons.isEmpty else { return halfSpace }
+        return mesh.subtracting(tool).makeWatertight()
+    }
+
     static func pushPullPlanarFace(
         mesh: Euclid.Mesh,
         face: FaceTopology.PlanarFace,
@@ -949,12 +993,8 @@ nonisolated extension KernelOps {
         let n = plane.normal
 
         if distance < 0 {
-            // Move the face plane into the body; keep the interior (−n) side.
-            let cutOrigin = plane.origin + n * distance
-            let cutPlane = SketchPlane(
-                origin: cutOrigin, xAxis: plane.xAxis, yAxis: plane.yAxis
-            )
-            return SplitKit.split(mesh: mesh, byPlane: cutPlane).other
+            return pushPlanarFaceIn(
+                mesh, profile: profile, holes: holes, in: plane, distance: distance)
         } else {
             let prism = KernelOps.extrude(
                 profile: profile, holes: holes, in: plane, distance: distance

@@ -956,8 +956,8 @@ nonisolated enum OCCTKernel {
 
     /// Push/pull one PLANAR face of an analytic body by `distance` along its
     /// outward normal and stay analytic. Pull fuses the face's own prism; push
-    /// cuts away everything past the moved plane — the semantics of the mesh
-    /// path (`KernelOps.pushPullPlanarFace`), so a design that used to replay
+    /// removes it — the semantics of the mesh path
+    /// (`KernelOps.pushPullPlanarFace`), so a design that used to replay
     /// through the mesh keeps its shape. `face` is body-local, from the render
     /// mesh; the kernel face is found by a point inside its largest triangle.
     ///

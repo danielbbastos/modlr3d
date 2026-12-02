@@ -10097,8 +10097,8 @@ final class EditorViewModel {
 
     /// The source body's world mesh after a face push/pull. Robust against
     /// coincident walls (the failure mode of a same-cross-section boolean):
-    /// - inward push (distance < 0) truncates via a half-space cut whose lateral
-    ///   walls sit far outside the body, so only the new face plane cuts;
+    /// - inward push (distance < 0) removes the face's own prism
+    ///   (`KernelOps.pushPlanarFaceIn`: a half-space cut when that is the same);
     /// - outward pull (distance > 0) unions a flush prism (union tolerates the
     ///   coincident side walls, merging them into one continuous wall).
     /// Returns nil when the source body is gone or the result is empty.
@@ -10181,19 +10181,22 @@ final class EditorViewModel {
         let n = context.plane.normal
 
         if distance < 0 {
-            // Move the face plane into the body; keep the interior (−n) side.
-            let cutOrigin = context.plane.origin + n * distance
-            let cutPlane = SketchPlane(
-                origin: cutOrigin, xAxis: context.plane.xAxis, yAxis: context.plane.yAxis
-            )
             // The drag preview: one clip, capped, instead of SplitKit's two
-            // half-space booleans (one of them thrown away) every frame.
+            // half-space booleans (one of them thrown away) every frame — but
+            // only while that clip removes just the face's own prism. Past
+            // that it would show the whole body sliced at the plane.
+            let cutOrigin = context.plane.origin + n * distance
             if !finalize, let direct = FacePullPreview.pushed(
-                worldBody, planeOrigin: cutOrigin, outward: n) {
+                worldBody, planeOrigin: cutOrigin, outward: n),
+               KernelOps.planeCutIsFacePrism(
+                   worldBody, cut: direct, profile: context.profile,
+                   holes: context.holes, depth: -distance) {
                 return direct
             }
-            let truncated = SplitKit.split(mesh: worldBody, byPlane: cutPlane).other
-            return truncated.polygons.isEmpty ? nil : truncated
+            let pushed = KernelOps.pushPlanarFaceIn(
+                worldBody, profile: context.profile, holes: context.holes,
+                in: context.plane, distance: distance)
+            return pushed.polygons.isEmpty ? nil : pushed
         } else {
             // Most pulls add a prism nothing of the body stands in: build that
             // directly instead of two mesh booleans per drag frame.
