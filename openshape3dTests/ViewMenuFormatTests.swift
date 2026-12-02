@@ -45,17 +45,18 @@ final class ViewMenuFormatTests: XCTestCase {
     }
 
     func testGridScaleUsesTheOneFiveSeries() {
-        // ≥ 20 cells per view height, rounded DOWN to 1 or 5 × 10ⁿ — never 7.
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 200), 10, accuracy: 1e-12)
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 100), 5, accuracy: 1e-12)
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 70), 1, accuracy: 1e-12)
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 10), 0.5, accuracy: 1e-12)
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 6), 0.1, accuracy: 1e-12)
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1), 0.05, accuracy: 1e-12)
+        // ≥ 50 cells per view height, rounded DOWN to 1 or 5 × 10ⁿ — never 7.
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 500), 10, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 250), 5, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 106), 1, accuracy: 1e-12,
+                       "the reference app: a view ~100 mm tall shows a 1 mm grid")
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 25), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 20), 0.1, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 2.5), 0.05, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e-6), 0.01, accuracy: 1e-12, "floor")
         // Imperial counts in inches: 1" = 25.4 mm.
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 508, imperial: true), 25.4, accuracy: 1e-9)
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 254, imperial: true), 12.7, accuracy: 1e-9)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1270, imperial: true), 25.4, accuracy: 1e-9)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 635, imperial: true), 12.7, accuracy: 1e-9)
     }
 
     func testGridScaleSnapsToWholeSteps() {

@@ -74,7 +74,8 @@ final class GridSizeUITests: XCTestCase {
         let step = try XCTUnwrap(millimetres(value), "grid size reads \(value)")
         XCTAssertGreaterThan(step, 0)
 
-        p(0.50, 0.50).press(forDuration: 0.15, thenDragTo: p(0.50, 0.33))
+        // Start clear of the arrow's value pill, which sits mid-region.
+        p(0.62, 0.56).press(forDuration: 0.15, thenDragTo: p(0.62, 0.39))
         sleep(1)
         shot("02-extrude-dragged")
         let field = app.textFields["Distance"].firstMatch
