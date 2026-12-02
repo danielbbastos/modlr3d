@@ -535,7 +535,8 @@ final class FeatureGraphEvalTests: XCTestCase {
         XCTAssertNil(result.errors[loftFeature], "2-section loft must evaluate: \(result.errors)")
         let body = try XCTUnwrap(result.bodies.first { $0.id == bodyID })
         XCTAssertTrue(body.euclidMesh().isWatertight, "lofted solid must be watertight")
-        XCTAssertEqual(volume(body), 4 * 4 * 10, accuracy: 4 * 4 * 10 * 0.02)
+        let loftVolume: Double = 4 * 4 * 10
+        XCTAssertEqual(volume(body), loftVolume, accuracy: loftVolume * 0.02)
 
         // A single-section loft is under-specified → error, no crash, no body.
         let single = FeatureGraph(nodes: [

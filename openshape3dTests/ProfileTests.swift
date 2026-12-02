@@ -616,7 +616,10 @@ final class ProfileCrossingOutlineTests: XCTestCase {
     /// bigger than the lobe.
     func testAHullTouchingItsOuterCircleStaysAHole() throws {
         let tubeRadius = 40.0, pitch = 60.0
-        let centers = [90.0, 210.0, 330.0].map { SIMD2(cos($0 * .pi / 180), sin($0 * .pi / 180)) * pitch }
+        let centers: [SIMD2<Double>] = [90.0, 210.0, 330.0].map { (deg: Double) -> SIMD2<Double> in
+            let a: Double = deg * Double.pi / 180
+            return SIMD2<Double>(cos(a), sin(a)) * pitch
+        }
         let side: Double = pitch * 3.0.squareRoot()
         let hullArea: Double = 3.0.squareRoot() / 4 * side * side + 3 * side * tubeRadius
             + Double.pi * tubeRadius * tubeRadius

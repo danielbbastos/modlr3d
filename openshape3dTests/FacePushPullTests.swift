@@ -67,7 +67,8 @@ final class FacePushPullTests: XCTestCase {
         XCTAssertEqual(aabb.max.y, 6, accuracy: 1e-3)
 
         let volume = MeasureKit.bodyVolume(render, scale: 1)
-        XCTAssertEqual(volume, 4 * 4 * 6, accuracy: 4 * 4 * 6 * 0.01)
+        let expected: Double = 4 * 4 * 6
+        XCTAssertEqual(volume, expected, accuracy: expected * 0.01)
         // 12 triangles for a box → truncation stays a clean box (12 tris).
         XCTAssertEqual(render.triangleCount, 12, "A truncated box is still a clean box")
     }

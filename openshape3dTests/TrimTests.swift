@@ -138,9 +138,9 @@ final class TrimTests: XCTestCase {
         // Polygons are stored as ordinary connected lines. An uncrossed edge
         // is therefore the whole trimmable entity; deleting it must leave the
         // other boundaries intact and Undo must restore the exact closed loop.
-        let points = (0..<5).map { i -> SIMD2<Double> in
-            let a = Double(i) * 2 * .pi / 5 + .pi / 2
-            return SIMD2(cos(a), sin(a)) * 4
+        let points: [SIMD2<Double>] = (0..<5).map { (i: Int) -> SIMD2<Double> in
+            let a: Double = Double(i) * 2 * Double.pi / 5 + Double.pi / 2
+            return SIMD2<Double>(cos(a), sin(a)) * 4
         }
         let edges = (0..<5).map { i in
             SketchEntity.line(id: UUID(), a: points[i], b: points[(i + 1) % 5])

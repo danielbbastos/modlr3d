@@ -27,11 +27,19 @@ jobs:
   unit-tests:
     name: openshape3dTests
     # Apple Silicon: the OCCT simulator slice is arm64 only.
-    runs-on: macos-26
+    #
+    # macos-15, not macos-26: hosted macos-26 arm64 machines were so scarce
+    # that most runs ended after 15 minutes with "The job was not acquired
+    # by Runner of type hosted even after multiple attempts" — no step ever
+    # ran (2026-12). macos-15 carries Xcode 26 too; it is pinned below, with
+    # the image's iOS 26.2 simulator runtime.
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       # Check out LFS pointers only; the one slice we need is fetched below.
       GIT_LFS_SKIP_SMUDGE: "1"
+      # The image defaults to Xcode 16.4; the app needs the iOS 26 SDK.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - name: Check out
         uses: actions/checkout@v4

@@ -150,7 +150,11 @@ final class GizmoScreenLayoutTests: XCTestCase {
         let reach = GizmoScreenLayout.planes
             .compactMap { GizmoScreenLayout.planeQuad($0, project: project) }
             .flatMap { $0 }
-            .map { hypot($0.x - centre.x, $0.y - centre.y) }
+            .map { (p) -> CGFloat in
+                let dx = p.x - centre.x
+                let dy = p.y - centre.y
+                return hypot(dx, dy)
+            }
             .max()! + 6
         for radius in stride(from: CGFloat(15), through: reach, by: 5) {
             for degrees in stride(from: CGFloat(0), to: 360, by: 5) {

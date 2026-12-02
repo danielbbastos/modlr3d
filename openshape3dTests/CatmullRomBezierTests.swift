@@ -65,7 +65,9 @@ final class CatmullRomBezierTests: XCTestCase {
         // Span 0 runs p0→p1 with neighbours p3 and p2: tangent at p0 = (p1 − p3)/2 = (5, −5),
         // so the first handle is p0 + (5,−5)/3.
         let expected = SIMD2(10.0, 0) - SIMD2(0, 10.0)
-        XCTAssertEqual(simd_length(spans[0].p1 - (square[0] + expected / 2 / 3)), 0, accuracy: 1e-9)
+        let offset: SIMD2<Double> = expected / 6
+        let target: SIMD2<Double> = square[0] + offset
+        XCTAssertEqual(simd_length(spans[0].p1 - target), 0, accuracy: 1e-9)
     }
 
     /// Gauss–Legendre on a degree-5 integrand is exact: it agrees with a very

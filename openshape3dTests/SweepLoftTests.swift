@@ -355,9 +355,9 @@ final class SweepLoftTests: XCTestCase {
         let b = a.map { SIMD3($0.x * 0.5, $0.y * 0.5, 1) }
         XCTAssertEqual(SweepLoftKit.bandSlices(a, b, count: 4), 1)
         // The same square lofted to a square rotated 45° twists every quad.
-        let c = (0..<4).map { i -> SIMD3<Double> in
-            let t = Double(i) * .pi / 2 + .pi / 4
-            return SIMD3(cos(t) * 0.7, sin(t) * 0.7, 1)
+        let c: [SIMD3<Double>] = (0..<4).map { (i: Int) -> SIMD3<Double> in
+            let t: Double = Double(i) * Double.pi / 2 + Double.pi / 4
+            return SIMD3<Double>(cos(t) * 0.7, sin(t) * 0.7, 1)
         }
         XCTAssertGreaterThan(SweepLoftKit.bandSlices(a, c, count: 4), 1)
     }
