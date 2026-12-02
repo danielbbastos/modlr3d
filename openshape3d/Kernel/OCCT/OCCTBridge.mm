@@ -3455,6 +3455,38 @@ static double OS3DVolume(const TopoDS_Shape &shape) {
 }
 
 
+/// The PLANAR face facing `dir` (outward, to tessellation noise) nearest
+/// `point` within `tolerance`; 0 when none. A push/pull pick must not go to
+/// whichever face is merely nearest: a point by the edge where a round meets
+/// the face is as close to the round, and the round could win the tie
+/// (going back to a face after editing another one, its largest render
+/// triangle sat on that edge).
+static Standard_Integer OS3DPlanarFaceFacing(const TopTools_IndexedMapOfShape &faceMap,
+                                            const double point[3], const gp_Dir &dir,
+                                            double tolerance) {
+    const TopoDS_Shape vertex = BRepBuilderAPI_MakeVertex(
+        gp_Pnt(point[0], point[1], point[2])).Shape();
+    Standard_Integer best = 0;
+    double bestDistance = std::numeric_limits<double>::max();
+    for (Standard_Integer i = 1; i <= faceMap.Extent(); ++i) {
+        try {
+            const TopoDS_Face face = TopoDS::Face(faceMap(i));
+            BRepAdaptor_Surface surface(face, Standard_False);
+            if (surface.GetType() != GeomAbs_Plane) continue;
+            gp_Dir outward = surface.Plane().Axis().Direction();
+            if (face.Orientation() == TopAbs_REVERSED) outward.Reverse();
+            if (outward.Dot(dir) < 0.999) continue;
+            BRepExtrema_DistShapeShape dist(vertex, face);
+            if (!dist.IsDone() || dist.NbSolution() == 0) continue;
+            const double d = dist.Value();
+            if (d <= tolerance && d < bestDistance) { bestDistance = d; best = i; }
+        } catch (...) {
+            continue;
+        }
+    }
+    return best;
+}
+
 + (nullable OCCTShape *)pushPullToolForShape:(OCCTShape *)shape
                                       pointX:(double)px pointY:(double)py pointZ:(double)pz
                                      normalX:(double)nx normalY:(double)ny normalZ:(double)nz
@@ -3474,31 +3506,29 @@ static double OS3DVolume(const TopoDS_Shape &shape) {
         TopTools_IndexedMapOfShape faceMap;
         TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
         const double point[3] = {px, py, pz};
-        const std::set<Standard_Integer> chosen =
-            OS3DNearestFaces(faceMap, point, 1, tolerance);
-        if (chosen.empty()) {
-            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
-                          @"push/pull: no face within tolerance of the pick");
-            return nil;
-        }
-        const TopoDS_Face face = TopoDS::Face(faceMap(*chosen.begin()));
-        BRepAdaptor_Surface surface(face, Standard_False);
-        if (surface.GetType() != GeomAbs_Plane) {
-            OS3DSetStatus(status, OCCTOpCodeKernelRefused,
-                          @"push/pull: the picked face is not planar");
-            return nil;
-        }
-        gp_Dir outward = surface.Plane().Axis().Direction();
-        if (face.Orientation() == TopAbs_REVERSED) outward.Reverse();
         const gp_Dir asked(nx / normalLength, ny / normalLength, nz / normalLength);
         // The pick's normal comes from the render mesh, so it agrees with the
-        // kernel face to tessellation noise. Anything less means the point
-        // landed on a different face than the one the user dragged.
-        if (outward.Dot(asked) < 0.999) {
-            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
-                          @"push/pull: the face under the pick faces another way");
+        // kernel face to tessellation noise.
+        const Standard_Integer index = OS3DPlanarFaceFacing(faceMap, point, asked, tolerance);
+        if (index == 0) {
+            const std::set<Standard_Integer> near =
+                OS3DNearestFaces(faceMap, point, 1, tolerance);
+            if (near.empty()) {
+                OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                              @"push/pull: no face within tolerance of the pick");
+            } else if (BRepAdaptor_Surface(TopoDS::Face(faceMap(*near.begin())),
+                                           Standard_False).GetType() != GeomAbs_Plane) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"push/pull: the picked face is not planar");
+            } else {
+                OS3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                              @"push/pull: the face under the pick faces another way");
+            }
             return nil;
         }
+        const TopoDS_Face face = TopoDS::Face(faceMap(index));
+        gp_Dir outward = BRepAdaptor_Surface(face, Standard_False).Plane().Axis().Direction();
+        if (face.Orientation() == TopAbs_REVERSED) outward.Reverse();
 
         // The face's own prism, out along the normal to add or in to remove.
         // Inward it used to be a half-space cut at the moved plane, which also
@@ -3515,6 +3545,133 @@ static double OS3DVolume(const TopoDS_Shape &shape) {
         OS3DSetStatus(status, OCCTOpCodeOK, nil);
         OCCTShape *out = [OCCTShape new];
         out->_shape = tool;
+        return out;
+    } catch (Standard_Failure &e) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (nullable OCCTShape *)removingRoundsTangentToFaceOfShape:(OCCTShape *)shape
+                                                    pointX:(double)px pointY:(double)py pointZ:(double)pz
+                                                   normalX:(double)nx normalY:(double)ny normalZ:(double)nz
+                                                 tolerance:(double)tolerance
+                                                   corners:(NSMutableData *)corners
+                                                     radii:(NSMutableData *)radii
+                                                    status:(nullable OCCTOpStatus *)status {
+    OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    const double normalLength = sqrt(nx * nx + ny * ny + nz * nz);
+    if (shape == nil || normalLength < 1e-9) return nil;
+    try {
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
+        const double point[3] = {px, py, pz};
+        const gp_Dir asked(nx / normalLength, ny / normalLength, nz / normalLength);
+        const Standard_Integer index = OS3DPlanarFaceFacing(faceMap, point, asked, tolerance);
+        if (index == 0) {
+            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no planar face under the pick");
+            return nil;
+        }
+        const TopoDS_Face face = TopoDS::Face(faceMap(index));
+        BRepAdaptor_Surface surface(face, Standard_False);
+
+        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+        TopExp::MapShapesAndAncestors(shape->_shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+
+        TopTools_ListOfShape rounds;
+        TopTools_MapOfShape seen;
+        std::vector<double> cornerValues, radiusValues;
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+            BRepAdaptor_Curve curve(edge);
+            if (curve.GetType() != GeomAbs_Line || !edgeFaces.Contains(edge)) continue;
+            for (TopTools_ListIteratorOfListOfShape it(edgeFaces.FindFromKey(edge));
+                 it.More(); it.Next()) {
+                const TopoDS_Face neighbour = TopoDS::Face(it.Value());
+                if (neighbour.IsSame(face) || seen.Contains(neighbour)) continue;
+                BRepAdaptor_Surface round(neighbour, Standard_False);
+                if (round.GetType() != GeomAbs_Cylinder) continue;
+                const gp_Cylinder cylinder = round.Cylinder();
+                const gp_Ax1 axis = cylinder.Axis();
+                const double r = cylinder.Radius();
+                // Tangent to the face: the radius at the shared edge points
+                // along the face normal (the round meets it with no kink).
+                const gp_Pnt p = curve.Value(0.5 * (curve.FirstParameter() + curve.LastParameter()));
+                const gp_Vec along(axis.Direction());
+                gp_Vec fromAxis(axis.Location(), p);
+                const gp_Pnt centre = axis.Location().Translated(
+                    along * fromAxis.Dot(along));
+                gp_Vec toFace(centre, p);
+                if (toFace.Magnitude() < 1e-9) continue;
+                toFace.Normalize();
+                const gp_Dir faceNormal = surface.Plane().Axis().Direction();
+                if (fabs(toFace.Dot(gp_Vec(faceNormal))) < 0.999) continue;
+                if (fabs(gp_Vec(axis.Direction()).Dot(gp_Vec(curve.Line().Direction()))) < 0.999)
+                    continue;
+                // The round's other straight edge: where it meets the far face.
+                bool found = false;
+                gp_Vec toOther;
+                for (TopExp_Explorer ee(neighbour, TopAbs_EDGE); ee.More(); ee.Next()) {
+                    const TopoDS_Edge other = TopoDS::Edge(ee.Current());
+                    if (other.IsSame(edge)) continue;
+                    BRepAdaptor_Curve oc(other);
+                    if (oc.GetType() != GeomAbs_Line) continue;
+                    const gp_Lin line = oc.Line();
+                    const gp_Pnt q = line.Location().Translated(
+                        gp_Vec(line.Direction()) * gp_Vec(line.Location(), centre)
+                            .Dot(gp_Vec(line.Direction())));
+                    gp_Vec v(centre, q);
+                    if (fabs(v.Magnitude() - r) > 1e-4 * std::max(1.0, r)) continue;
+                    v.Normalize();
+                    if (fabs(v.Dot(toFace)) > 0.999) continue;   // the same side
+                    toOther = v;
+                    found = true;
+                    break;
+                }
+                if (!found) continue;
+                // Where the two tangent planes meet: the sharp edge the round
+                // replaced, at the middle of the shared edge.
+                const double c = toFace.Dot(toOther);
+                const gp_Vec offset = (toFace + toOther) * (r / (1.0 + c));
+                const gp_Pnt corner = centre.Translated(offset);
+                // Only a far face square to this one: the push/pull moves the
+                // face along its normal and extrudes its own prism, so that
+                // is when the sharp edge simply moves with it (n · d). A
+                // leaning far face would leave part of itself past the moved
+                // face — there is no one edge to round again — so its round
+                // is left to the plain push/pull.
+                if (fabs(toOther.Dot(gp_Vec(faceNormal))) > 1e-3) continue;
+                seen.Add(neighbour);
+                rounds.Append(neighbour);
+                cornerValues.insert(cornerValues.end(), {corner.X(), corner.Y(), corner.Z()});
+                radiusValues.push_back(r);
+            }
+        }
+        if (rounds.IsEmpty()) {
+            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no round is tangent to the face");
+            return nil;
+        }
+
+        BRepAlgoAPI_Defeaturing defeature;
+        defeature.SetShape(shape->_shape);
+        defeature.AddFacesToRemove(rounds);
+        defeature.SetRunParallel(Standard_False);
+        defeature.SetToFillHistory(Standard_False);
+        OS3D_GUARDED(status, "remove rounds", defeature.Build());
+        if (!defeature.IsDone() || defeature.HasErrors()) {
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the rounds beside the face could not be removed");
+            return nil;
+        }
+        [corners appendBytes:cornerValues.data() length:cornerValues.size() * sizeof(double)];
+        [radii appendBytes:radiusValues.data() length:radiusValues.size() * sizeof(double)];
+        OS3DSetStatus(status, OCCTOpCodeOK, nil);
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = defeature.Shape();
         return out;
     } catch (Standard_Failure &e) {
         OS3DSetStatus(status, OCCTOpCodeKernelRefused,

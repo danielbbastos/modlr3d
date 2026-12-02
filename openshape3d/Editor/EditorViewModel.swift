@@ -1334,8 +1334,18 @@ final class EditorViewModel {
         var drawables: [BodyDrawable] = []
         // During a face push/pull, the preview IS the modified source body, so
         // hide the original to avoid it poking through the preview.
+        // A face pull that GROWS the body: the body stays as it is and the
+        // result is the ghost, so the added material shows faint around it
+        // (the old body would sit inside the new one, and a ghost of it
+        // would never show).
+        let facePullGrows: Bool = {
+            guard toolContext?.previewReplacesSource == true, toolContext?.preview != nil,
+                  case .extrude(let distance)? = toolContext?.kind else { return false }
+            return distance > 0
+        }()
         let facePreviewSource: BodyID? =
-            (toolContext?.previewReplacesSource == true && toolContext?.preview != nil)
+            (toolContext?.previewReplacesSource == true && toolContext?.preview != nil
+             && !facePullGrows)
             ? toolContext?.sourceBody : nil
         // A live chamfer/fillet preview also replaces its source body.
         let blendPreviewSource: BodyID? = blendPreview != nil ? blendBodyID : nil
@@ -1433,7 +1443,19 @@ final class EditorViewModel {
         // Tool preview (extrude/revolve): translucent accent body — except a
         // face push/pull preview replaces the source body, so it renders as a
         // solid selected body (the real edited result).
-        if let preview = toolContext?.preview {
+        if let preview = toolContext?.preview, facePullGrows {
+            scene.bodies.append(BodyDrawable(
+                id: preview.id,
+                renderMesh: preview.render,
+                edges: preview.edges,
+                meshRevision: preview.meshRevision,
+                modelMatrix: preview.transform.matrixFloat,
+                baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                selectionState: SelectionStateNone.rawValue,
+                isTranslucent: true,
+                isGhost: true
+            ))
+        } else if let preview = toolContext?.preview {
             let replacesSource = facePreviewSource != nil
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
@@ -1450,6 +1472,21 @@ final class EditorViewModel {
                 // A fresh sketch extrude's accent ghost stays uncoloured.
                 material: replacesSource ? sourceMaterial(facePreviewSource, on: preview) : nil
             ))
+            // The body as it was before the push/pull, faded, to compare
+            // against — the same ghost a fillet or chamfer preview leaves.
+            if let sourceID = facePreviewSource, let before = session.document.body(with: sourceID) {
+                scene.bodies.append(BodyDrawable(
+                    id: facePullGhostID,
+                    renderMesh: before.render,
+                    edges: before.edges,
+                    meshRevision: before.meshRevision,
+                    modelMatrix: before.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    isTranslucent: true,
+                    isGhost: true
+                ))
+            }
         }
 
         // Live shell preview: the hollowed source body rendered neutrally in
@@ -4782,6 +4819,8 @@ final class EditorViewModel {
     /// the preview; an id of its own so the GPU cache never swaps the real
     /// body's buffers back and forth.
     private let blendGhostID = BodyID()
+    /// The faded "before" body under a face push/pull preview.
+    private let facePullGhostID = BodyID()
 
     /// The feature being re-edited, when the pick was entered from a History
     /// row rather than from the Modify palette. Nil for a fresh blend.
@@ -7369,13 +7408,29 @@ final class EditorViewModel {
         lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
     }
 
-    /// A dragged length, in whole steps of the grid size (the reference app: an
-    /// extrude, fillet or chamfer arrow moves by the grid size). Settings ▸
-    /// Snapping ▸ Grid off leaves the drag continuous.
+    /// A dragged length, in whole steps of the drag step (`dragStepMM`:
+    /// the grid size, the reference app-style — an extrude, fillet or chamfer arrow
+    /// moves by the grid size — or 0.1 mm once the grid is down to 0.5 mm).
+    /// Settings ▸ Snapping ▸ Grid off leaves the drag continuous.
     func gridSnappedLength(_ raw: Double) -> Double {
         guard AppSettings.shared.snapToGrid else { return raw }
-        return GridScale.snap(raw, step: gridSpacingMM)
+        return GridScale.snap(raw, step: dragStepMM)
     }
+
+    /// What a dragged value (an arrow, the move gizmo, a sketch move) steps
+    /// by: the grid size, except that once the grid is down to 0.5 mm it
+    /// steps 0.1 mm — sizes that small are set in tenths, and a 0.5 mm jump
+    /// skips most of them.
+    var dragStepMM: Double { Self.dragStep(gridSpacing: gridSpacingMM) }
+
+    nonisolated static func dragStep(gridSpacing: Double) -> Double {
+        // Never coarser than the grid: a finer grid (0.05, 0.01) keeps its own.
+        gridSpacing > 0.5 + 1e-9 ? gridSpacing : min(gridSpacing, 0.1)
+    }
+
+    /// How close a sketch move must come to a drag step to settle on it:
+    /// 30 % of the step, as `gridCaptureWindow` is of the grid.
+    var dragCaptureWindow: Double { dragStepMM * 0.3 }
 
     /// Snap preferences for sketch drawing and editing, stepping on the grid
     /// size on screen rather than a fixed 0.5 mm.
@@ -7392,7 +7447,7 @@ final class EditorViewModel {
     /// A gizmo move, in whole grid steps along each gizmo axis.
     func gridSnappedMoveDelta(_ delta: SIMD3<Float>) -> SIMD3<Float> {
         guard AppSettings.shared.snapToGrid else { return delta }
-        let step = gridSpacingMM
+        let step = dragStepMM
         let local = SIMD3<Double>(gizmoBasis.local(delta))
         let snapped = SIMD3<Float>(Float(GridScale.snap(local.x, step: step)),
                                    Float(GridScale.snap(local.y, step: step)),
@@ -9510,6 +9565,15 @@ final class EditorViewModel {
             // arrow sets `toolContext` on every step and leaves this alone.
             let outline = toolContext.map(ToolOutline.init)
             if outline != toolOutline { toolOutline = outline }
+            // A tool closed mid-drag (cancel, commit, undo, delete) must not
+            // leave the face-drag throttle on for the next tool: a typed value
+            // there would hit a skipped frame with no drag end to catch up.
+            if toolContext == nil {
+                isDraggingFace = false
+                facePreviewIsStale = false
+                cachedPreviewFace = nil
+                OCCTKernel.forgetPushPullCache()
+            }
         }
     }
 
@@ -9692,6 +9756,30 @@ final class EditorViewModel {
                     context.preview = nil
                     context.isPendingValid = true
                     return
+                }
+                // An analytic body previews the commit's own kernel result, so
+                // what the drag shows is what Extrude keeps — rounds carried
+                // along included, which the mesh preview cannot do.
+                if OCCTKernel.useOCCTAsSourceOfTruth, context.cylinderFace == nil,
+                   context.booleanOverride == .auto,
+                   let sourceID = context.sourceBody,
+                   let source = session.document.body(with: sourceID), source.brep != nil {
+                    if shouldSkipFacePreviewFrame, context.preview != nil {
+                        facePreviewIsStale = true
+                        return
+                    }
+                    let started = ProcessInfo.processInfo.systemUptime
+                    context.previewRevision += 1
+                    let exact = exactFacePreview(context, source: source, distance: distance,
+                                                 revision: context.previewRevision)
+                    facePreviewFinished = ProcessInfo.processInfo.systemUptime
+                    facePreviewDuration = facePreviewFinished - started
+                    facePreviewIsStale = false
+                    if let exact {
+                        context.preview = exact
+                        context.isPendingValid = true
+                        return
+                    }
                 }
                 let modified = faceModifiedMesh(context, distance: distance, finalize: false)
                 context.isPendingValid = !(modified?.polygons.isEmpty ?? true)
@@ -10097,8 +10185,8 @@ final class EditorViewModel {
 
     /// The source body's world mesh after a face push/pull. Robust against
     /// coincident walls (the failure mode of a same-cross-section boolean):
-    /// - inward push (distance < 0) truncates via a half-space cut whose lateral
-    ///   walls sit far outside the body, so only the new face plane cuts;
+    /// - inward push (distance < 0) removes the face's own prism
+    ///   (`KernelOps.pushPlanarFaceIn`: a half-space cut when that is the same);
     /// - outward pull (distance > 0) unions a flush prism (union tolerates the
     ///   coincident side walls, merging them into one continuous wall).
     /// Returns nil when the source body is gone or the result is empty.
@@ -10181,19 +10269,35 @@ final class EditorViewModel {
         let n = context.plane.normal
 
         if distance < 0 {
-            // Move the face plane into the body; keep the interior (−n) side.
-            let cutOrigin = context.plane.origin + n * distance
-            let cutPlane = SketchPlane(
-                origin: cutOrigin, xAxis: context.plane.xAxis, yAxis: context.plane.yAxis
-            )
             // The drag preview: one clip, capped, instead of SplitKit's two
-            // half-space booleans (one of them thrown away) every frame.
+            // half-space booleans (one of them thrown away) every frame — but
+            // only while that clip removes just the face's own prism. Past
+            // that it would show the whole body sliced at the plane.
+            let cutOrigin = context.plane.origin + n * distance
             if !finalize, let direct = FacePullPreview.pushed(
                 worldBody, planeOrigin: cutOrigin, outward: n) {
-                return direct
+                if KernelOps.planeCutIsFacePrism(
+                    worldBody, cut: direct, profile: context.profile,
+                    holes: context.holes, depth: -distance) {
+                    return direct
+                }
+                // The clip already said the plane cut is too much: go
+                // straight to the prism, not through a second plane cut.
+                if let pushed = KernelOps.subtractFacePrism(
+                    worldBody, profile: context.profile, holes: context.holes,
+                    in: context.plane, distance: distance),
+                   !pushed.polygons.isEmpty {
+                    return pushed
+                }
             }
-            let truncated = SplitKit.split(mesh: worldBody, byPlane: cutPlane).other
-            return truncated.polygons.isEmpty ? nil : truncated
+            guard let pushed = KernelOps.pushPlanarFaceIn(
+                worldBody, profile: context.profile, holes: context.holes,
+                in: context.plane, distance: distance) else {
+                facePushNotBuilt = true
+                return nil
+            }
+            facePushNotBuilt = false
+            return pushed.polygons.isEmpty ? nil : pushed
         } else {
             // Most pulls add a prism nothing of the body stands in: build that
             // directly instead of two mesh booleans per drag frame.
@@ -10247,6 +10351,60 @@ final class EditorViewModel {
         return body.adoptBRep(handle) ? body : nil
     }
 
+    /// The drag preview of a planar-face push/pull on an analytic body: the
+    /// same kernel call the commit makes (`analyticFaceOperation`), as the
+    /// tool's preview body. Nil when the kernel refuses — the mesh preview
+    /// then stands in.
+    private func exactFacePreview(_ context: ToolContext, source: Body,
+                                  distance: Double, revision: UInt64) -> Body? {
+        guard let brep = source.brep, let seed = context.faceTriangles.first,
+              let face = previewFace(of: source, seed: seed),
+              case let .success(handle) = OCCTKernel.pushPullResult(
+                  brep, face: face, render: source.render,
+                  distance: distance / max(source.transform.scale, 1e-6))
+        else { return nil }
+        var body = Body(id: toolPreviewID, name: "Tool Preview", transform: source.transform,
+                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
+        // The preview only draws `render`; the Euclid copy is left to build
+        // on demand (it was most of the frame).
+        return body.adoptBRep(handle, buildingEuclid: false) ? body : nil
+    }
+
+    /// The picked planar face, found once per source mesh and seed: it
+    /// does not change while the drag runs, and re-finding it was ≈11 ms a
+    /// frame on the armrest plate.
+    private var cachedPreviewFace: (body: BodyID, revision: UInt64, seed: Int,
+                                    face: FaceTopology.PlanarFace)?
+
+    private func previewFace(of source: Body, seed: Int) -> FaceTopology.PlanarFace? {
+        if let cached = cachedPreviewFace, cached.body == source.id,
+           cached.revision == source.meshRevision, cached.seed == seed {
+            return cached.face
+        }
+        guard let face = FaceTopology.planarFace(in: source.render, seedTriangle: seed)
+        else { return nil }
+        cachedPreviewFace = (source.id, source.meshRevision, seed, face)
+        return face
+    }
+
+    /// Face push/pull drag throttle — the blend preview's rule
+    /// (`shouldSkipPreviewDuringDrag`): skip a frame while the last kernel
+    /// preview is still "paying off", so a slow one (rounds rebuilt on a
+    /// large body) never holds the main thread for most of the drag.
+    private var facePreviewDuration: TimeInterval = 0
+    private var facePreviewFinished: TimeInterval = 0
+    private var isDraggingFace = false
+    /// A frame was skipped: the preview lags the value until the drag ends.
+    private var facePreviewIsStale = false
+    /// The last mesh push could not build its prism — told apart from a push
+    /// through the whole body when the commit reports why nothing came out.
+    private var facePushNotBuilt = false
+
+    private var shouldSkipFacePreviewFrame: Bool {
+        guard isDraggingFace, facePreviewDuration > 0.05 else { return false }
+        return ProcessInfo.processInfo.systemUptime - facePreviewFinished < facePreviewDuration
+    }
+
     /// The committed Move / Scale / Rotate Face of an analytic body, kept
     /// analytic — the same kernel call history replay makes
     /// (`FeatureGraph.analyticFaceDeform`), in body-local space so the
@@ -10292,7 +10450,9 @@ final class EditorViewModel {
             else {
                 // A push through the whole body is the input's doing; a pull
                 // that yields nothing is the app's.
-                if distance < 0 {
+                if distance < 0, facePushNotBuilt {
+                    reportFailure(L("The push could not be built, so nothing changed."))
+                } else if distance < 0 {
                     errorMessage = L("The push removed the entire body.")
                 } else {
                     reportFailure(L("The pull produced no geometry."))
@@ -10481,11 +10641,14 @@ final class EditorViewModel {
         // nothing and leaves the tool up.
         var replacements: [ReplaceBodyCommand] = []
         for entry in targets {
-            if kind == .subtract, case .extrude(let distance) = context.kind {
+            // Every kind, not just a cut: a union through the mesh below
+            // drops an analytic target (an imported part) to facets for good.
+            if case .extrude(let distance) = context.kind {
                 switch ExtrudeCutKit.cut(
                     entry.target, outer: context.profile, holes: context.holes,
                     extras: context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) },
-                    plane: context.plane, distance: distance, symmetric: context.symmetric
+                    plane: context.plane, distance: distance, symmetric: context.symmetric,
+                    kind: kind
                 ) {
                 case .cut(let after):
                     replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
@@ -11146,6 +11309,10 @@ final class EditorViewModel {
         // Start each drag with a clean cache so the first preview frame rebuilds
         // from the current source (not a body memoised during a prior commit).
         cachedPullWorldBody = nil
+        isDraggingFace = context.isFaceOperation
+        // Only this drag's skipped frames count: a face tool cancelled while
+        // its preview lagged must not make the next drag rebuild on release.
+        facePreviewIsStale = false
         switch context.kind {
         case .extrude(let distance), .offsetPlane(let distance):
             let centroid = context.profile.centroid
@@ -11214,6 +11381,13 @@ final class EditorViewModel {
         // ("select an empty area of the grid to complete the tool").
         extrudeDragAnchor = nil
         cachedPullWorldBody = nil
+        isDraggingFace = false
+        // A throttled drag may have skipped the last frames: show the value
+        // the finger let go at.
+        if facePreviewIsStale, var context = toolContext, context.isFaceOperation {
+            rebuildToolPreview(&context)
+            toolContext = context
+        }
     }
 
     // MARK: - Sketch mode
@@ -12585,11 +12759,11 @@ final class EditorViewModel {
             // Grid-capture each axis, like single-entity translates.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                GridScale.snap(delta.x, step: gridSpacingMM),
-                GridScale.snap(delta.y, step: gridSpacingMM)
+                GridScale.snap(delta.x, step: dragStepMM),
+                GridScale.snap(delta.y, step: dragStepMM)
             )
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < dragCaptureWindow { delta.x = snapped.x }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < dragCaptureWindow { delta.y = snapped.y }
             after = SketchTransform.translate(entities: drag.originals, by: delta)
         case .rotate:
             // 5° steps while dragging (matches the body rings).
@@ -13714,11 +13888,11 @@ final class EditorViewModel {
             // Body translate: grid-capture each axis, like the extrude drag.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                GridScale.snap(delta.x, step: gridSpacingMM),
-                GridScale.snap(delta.y, step: gridSpacingMM)
+                GridScale.snap(delta.x, step: dragStepMM),
+                GridScale.snap(delta.y, step: dragStepMM)
             )
-            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
-            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
+            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < dragCaptureWindow { delta.x = snapped.x }
+            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < dragCaptureWindow { delta.y = snapped.y }
             after = SketchHitTester.translated(drag.before, by: delta)
         }
         let current = sketch.entities.first { $0.id == drag.before.id }

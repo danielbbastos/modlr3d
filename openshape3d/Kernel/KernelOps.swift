@@ -911,6 +911,82 @@ nonisolated extension KernelOps {
 
 nonisolated extension KernelOps {
 
+    /// Whether cutting `mesh` at the pushed plane removes exactly the face's
+    /// own prism — true when nothing else of the body stands past that plane
+    /// (a box top). `cut` is `mesh` with everything past the plane removed.
+    static func planeCutIsFacePrism(
+        _ mesh: Euclid.Mesh, cut: Euclid.Mesh,
+        profile: Profile, holes: [Profile], depth: Double
+    ) -> Bool {
+        let area = MeasureKit.area(of: profile)
+            - holes.reduce(0) { $0 + MeasureKit.area(of: $1) }
+        let prism = area * depth
+        let removed = abs(mesh.signedVolume) - abs(cut.signedVolume)
+        return abs(removed - prism) <= 1e-3 * max(1, prism)
+    }
+
+    /// Push a planar face IN by `|distance|` (`distance < 0`): remove the
+    /// face's own prism and nothing else. A half-space cut at the moved plane
+    /// also sliced off everything else beyond it — the rest of a long strip
+    /// a small end cap belongs to, a boss beside the face — so it is kept only
+    /// when it removes exactly that prism (it stays the coincident-wall-safe
+    /// choice for a box top). Otherwise the prism, started a hair outside the
+    /// face so its cap clears the face plane, is subtracted. This is what the
+    /// B-rep path (`OCCTBridge.pushPullTool`) has done since spec §4.17.
+    static func pushPlanarFaceIn(
+        _ mesh: Euclid.Mesh,
+        profile: Profile,
+        holes: [Profile],
+        in plane: SketchPlane,
+        distance: Double
+    ) -> Euclid.Mesh? {
+        let depth = -distance
+        guard depth > 1e-9 else { return mesh }
+        let n = plane.normal
+        let cutPlane = SketchPlane(
+            origin: plane.origin + n * distance, xAxis: plane.xAxis, yAxis: plane.yAxis)
+        let halfSpace = SplitKit.split(mesh: mesh, byPlane: cutPlane).other
+        if planeCutIsFacePrism(mesh, cut: halfSpace, profile: profile,
+                               holes: holes, depth: depth) {
+            return halfSpace
+        }
+        // No prism to subtract: nil, so the caller reports the push as not
+        // built. Falling back to the half-space cut would slice off
+        // everything past the plane (the bug this replaces), and handing the
+        // body back unchanged would record a push that did nothing.
+        return subtractFacePrism(mesh, profile: profile, holes: holes,
+                                 in: plane, distance: distance)
+    }
+
+    /// `mesh` less the face's prism `|distance|` deep (`distance < 0`), the
+    /// prism started 0.01 mm outside the face so its cap clears the face
+    /// plane. Nil when the prism is empty or removes nothing. The subtraction half of
+    /// `pushPlanarFaceIn`, for a caller that already knows the plane cut
+    /// will not do (the drag preview, which has its own clip).
+    static func subtractFacePrism(
+        _ mesh: Euclid.Mesh,
+        profile: Profile,
+        holes: [Profile],
+        in plane: SketchPlane,
+        distance: Double
+    ) -> Euclid.Mesh? {
+        let depth = -distance
+        guard depth > 1e-9 else { return nil }
+        let cutPlane = SketchPlane(
+            origin: plane.origin + plane.normal * distance,
+            xAxis: plane.xAxis, yAxis: plane.yAxis)
+        let overshoot = 0.01
+        let tool = extrude(profile: profile, holes: holes, in: cutPlane,
+                           distance: depth + overshoot)
+        guard !tool.polygons.isEmpty else { return nil }
+        let result = mesh.subtracting(tool).makeWatertight()
+        // Nothing came off (a degenerate outline, a tool the boolean
+        // missed): not built, rather than a push that silently did nothing.
+        let before = abs(mesh.signedVolume)
+        guard abs(before - abs(result.signedVolume)) > 1e-9 * max(1, before) else { return nil }
+        return result
+    }
+
     /// Push/pull a body's planar `face` by `distance` along the face normal — the
     /// pure-geometry core of `EditorViewModel.faceModifiedMesh`'s planar branch,
     /// extracted so the feature graph can replay it.
@@ -921,10 +997,10 @@ nonisolated extension KernelOps {
     ///
     /// - `distance > 0` (outward pull): unions a flush prism extruded from the
     ///   face outline (with holes) by `distance` along the normal.
-    /// - `distance < 0` (inward push): truncates the body with the half-space at
-    ///   the face plane moved `|distance|` inward, keeping the interior (−normal)
-    ///   side. The half-space cut is coincident-wall safe — it leaves no hanging
-    ///   walls the way a same-cross-section boolean subtract would.
+    /// - `distance < 0` (inward push): removes the face's own prism
+    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing,
+    ///   and the old half-space cut when the prism cannot be built, so a
+    ///   design saved before still rebuilds.
     /// - `distance == 0`: returns `mesh` unchanged.
     static func pushPullPlanarFace(
         mesh: Euclid.Mesh,
@@ -949,11 +1025,15 @@ nonisolated extension KernelOps {
         let n = plane.normal
 
         if distance < 0 {
-            // Move the face plane into the body; keep the interior (−n) side.
-            let cutOrigin = plane.origin + n * distance
-            let cutPlane = SketchPlane(
-                origin: cutOrigin, xAxis: plane.xAxis, yAxis: plane.yAxis
-            )
+            if let pushed = pushPlanarFaceIn(
+                mesh, profile: profile, holes: holes, in: plane, distance: distance) {
+                return pushed
+            }
+            // No prism could be built. This is replay, so a design saved
+            // before the prism push still rebuilds: the half-space cut it was
+            // made with. (A live push reports the failure instead.)
+            let cutPlane = SketchPlane(origin: plane.origin + n * distance,
+                                       xAxis: plane.xAxis, yAxis: plane.yAxis)
             return SplitKit.split(mesh: mesh, byPlane: cutPlane).other
         } else {
             let prism = KernelOps.extrude(

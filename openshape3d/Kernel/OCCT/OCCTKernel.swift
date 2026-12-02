@@ -956,8 +956,8 @@ nonisolated enum OCCTKernel {
 
     /// Push/pull one PLANAR face of an analytic body by `distance` along its
     /// outward normal and stay analytic. Pull fuses the face's own prism; push
-    /// cuts away everything past the moved plane — the semantics of the mesh
-    /// path (`KernelOps.pushPullPlanarFace`), so a design that used to replay
+    /// removes it — the semantics of the mesh path
+    /// (`KernelOps.pushPullPlanarFace`), so a design that used to replay
     /// through the mesh keeps its shape. `face` is body-local, from the render
     /// mesh; the kernel face is found by a point inside its largest triangle.
     ///
@@ -975,6 +975,123 @@ nonisolated enum OCCTKernel {
         let n = simd_normalize(SIMD3<Double>(
             Double(face.normal.x), Double(face.normal.y), Double(face.normal.z)))
         let tolerance = matchTolerance(for: handle)
+        if let carried = pushPullCarryingRounds(handle, point: point, normal: n,
+                                                distance: distance, tolerance: tolerance) {
+            return .success(carried)
+        }
+        return plainPushPull(handle, point: point, normal: n,
+                             distance: distance, tolerance: tolerance)
+    }
+
+    /// The body with the face's rounds removed, and where they were. It
+    /// depends only on the body and the face, never on the distance, so a
+    /// drag reuses it: removing the rounds was half of every preview frame
+    /// (≈27 ms of ≈55 on the armrest plate, debug build). One entry, keyed
+    /// by the source handle's identity (held, so it cannot be reused) and
+    /// the pick. Read and written ON THE MAIN THREAD ONLY — the drag preview
+    /// and the commit run there; history replay may run detached, and it
+    /// computes fresh without touching the cache (no race, and a replay does
+    /// not evict the drag's entry).
+    private struct RoundStrip {
+        let source: BRepHandle
+        let point: SIMD3<Double>
+        let normal: SIMD3<Double>
+        /// Nil: the face has no round to carry.
+        let stripped: BRepHandle?
+        let corners: [Double]
+        let radii: [Double]
+    }
+    nonisolated(unsafe) private static var lastRoundStrip: RoundStrip?
+
+    /// Let go of the cached body and its stripped copy (the editor calls
+    /// this when the face tool closes, so a large part is not kept alive).
+    static func forgetPushPullCache() {
+        guard Thread.isMainThread else { return }
+        lastRoundStrip = nil
+    }
+
+    private static func roundStrip(_ handle: BRepHandle, point: SIMD3<Double>,
+                                   normal n: SIMD3<Double>, tolerance: Double) -> RoundStrip? {
+        let cacheable = Thread.isMainThread
+        if cacheable, let last = lastRoundStrip, last.source === handle,
+           simd_length(last.point - point) < 1e-9, simd_length(last.normal - n) < 1e-9 {
+            return last
+        }
+        let cornerData = NSMutableData(), radiusData = NSMutableData()
+        let stripped = OCCTBridge.removingRoundsTangentToFace(
+            of: handle.shape, pointX: point.x, pointY: point.y, pointZ: point.z,
+            normalX: n.x, normalY: n.y, normalZ: n.z, tolerance: tolerance,
+            corners: cornerData, radii: radiusData, status: OCCTOpStatus())
+        let corners = [Double](unsafeUninitializedCapacity: cornerData.length / 8) { buf, count in
+            cornerData.getBytes(buf.baseAddress!, length: cornerData.length)
+            count = cornerData.length / 8
+        }
+        let radii = [Double](unsafeUninitializedCapacity: radiusData.length / 8) { buf, count in
+            radiusData.getBytes(buf.baseAddress!, length: radiusData.length)
+            count = radiusData.length / 8
+        }
+        let strip = RoundStrip(source: handle, point: point, normal: n,
+                               stripped: stripped.map(BRepHandle.init),
+                               corners: corners, radii: radii)
+        if cacheable { lastRoundStrip = strip }
+        return strip
+    }
+
+    /// A push/pull that takes the face's rounded edges with it: the rounds
+    /// tangent to the face come off (the face runs out to the sharp edges
+    /// they replaced), the face moves, and the same edges are rounded again
+    /// where they now are. Without this a round along the face's edge stayed
+    /// put — a push left a sliver of it standing, a pull a notch under the
+    /// extension. Nil when the face has no such round, or any step fails;
+    /// the plain push/pull then applies.
+    private static func pushPullCarryingRounds(
+        _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
+        distance: Double, tolerance: Double
+    ) -> BRepHandle? {
+        guard let strip = roundStrip(handle, point: point, normal: n, tolerance: tolerance),
+              let stripped = strip.stripped
+        else { return nil }
+        let flat = strip.corners, radii = strip.radii
+        guard flat.count == radii.count * 3, !radii.isEmpty,
+              case let .success(moved) = plainPushPull(
+                  stripped, point: point, normal: n,
+                  distance: distance, tolerance: tolerance)
+        else { return nil }
+        // Round the moved edges again, one call per radius.
+        var groups: [(radius: Double, points: [SIMD3<Double>])] = []
+        for (i, r) in radii.enumerated() {
+            // The far face is square to this one (the bridge's rule), so
+            // the sharp edge moves with the face.
+            let corner = SIMD3(flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]) + n * distance
+            if let g = groups.firstIndex(where: { abs($0.radius - r) < 1e-7 }) {
+                groups[g].points.append(corner)
+            } else {
+                groups.append((r, [corner]))
+            }
+        }
+        var result = moved
+        for group in groups {
+            guard case let .success(rounded) = filletResult(
+                result, at: group.points, radius: group.radius, tolerance: tolerance)
+            else { return nil }
+            result = rounded
+        }
+        // Trust the result only when it looks like what was asked: a valid
+        // solid, the same number of round faces as before (each round came
+        // off and went back on, so a fillet that landed on some other edge
+        // shows up as an extra one), and a volume change in the drag's
+        // direction. Otherwise the plain push/pull applies.
+        guard healthReport(for: result).isValid,
+              faceTypeCounts(result).cylindrical == faceTypeCounts(handle).cylindrical,
+              (volume(result) - volume(handle)) * distance > 0
+        else { return nil }
+        return result
+    }
+
+    private static func plainPushPull(
+        _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
+        distance: Double, tolerance: Double
+    ) -> Result<BRepHandle, OCCTOpError> {
         let status = OCCTOpStatus()
         guard let tool = OCCTBridge.pushPullTool(
             for: handle.shape, pointX: point.x, pointY: point.y, pointZ: point.z,
@@ -1528,8 +1645,13 @@ nonisolated extension Body {
     /// `keepingFaceRegions` (Imprint Edge, spec §4.17) also records which
     /// kernel face each triangle belongs to, so picking honours faces the
     /// solid's geometry alone cannot show — coplanar pieces of a split face.
+    /// `buildingEuclid: false` leaves the Euclid mesh to `euclidMesh()`, which
+    /// rebuilds it on demand: a drag preview only draws `render`, and the
+    /// conversion was most of a preview frame (≈100 ms of ≈170 ms on the
+    /// armrest plate, debug build).
     @discardableResult
-    mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false) -> Bool {
+    mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false,
+                            buildingEuclid: Bool = true) -> Bool {
         let m = OCCTKernel.renderMesh(from: handle, coarse: coarse)
         guard !m.positions.isEmpty, !m.indices.isEmpty else { return false }
         var mesh = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
@@ -1542,7 +1664,7 @@ nonisolated extension Body {
         brep = handle
         render = mesh
         edges = FeatureEdgeExtractor.edges(from: mesh)
-        euclid = EuclidBridge.euclidMesh(from: mesh)
+        euclid = buildingEuclid ? EuclidBridge.euclidMesh(from: mesh) : nil
         return true
     }
 }
