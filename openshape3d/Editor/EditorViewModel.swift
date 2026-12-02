@@ -1334,8 +1334,18 @@ final class EditorViewModel {
         var drawables: [BodyDrawable] = []
         // During a face push/pull, the preview IS the modified source body, so
         // hide the original to avoid it poking through the preview.
+        // A face pull that GROWS the body: the body stays as it is and the
+        // result is the ghost, so the added material shows faint around it
+        // (the old body would sit inside the new one, and a ghost of it
+        // would never show).
+        let facePullGrows: Bool = {
+            guard toolContext?.previewReplacesSource == true, toolContext?.preview != nil,
+                  case .extrude(let distance)? = toolContext?.kind else { return false }
+            return distance > 0
+        }()
         let facePreviewSource: BodyID? =
-            (toolContext?.previewReplacesSource == true && toolContext?.preview != nil)
+            (toolContext?.previewReplacesSource == true && toolContext?.preview != nil
+             && !facePullGrows)
             ? toolContext?.sourceBody : nil
         // A live chamfer/fillet preview also replaces its source body.
         let blendPreviewSource: BodyID? = blendPreview != nil ? blendBodyID : nil
@@ -1433,7 +1443,19 @@ final class EditorViewModel {
         // Tool preview (extrude/revolve): translucent accent body — except a
         // face push/pull preview replaces the source body, so it renders as a
         // solid selected body (the real edited result).
-        if let preview = toolContext?.preview {
+        if let preview = toolContext?.preview, facePullGrows {
+            scene.bodies.append(BodyDrawable(
+                id: preview.id,
+                renderMesh: preview.render,
+                edges: preview.edges,
+                meshRevision: preview.meshRevision,
+                modelMatrix: preview.transform.matrixFloat,
+                baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                selectionState: SelectionStateNone.rawValue,
+                isTranslucent: true,
+                isGhost: true
+            ))
+        } else if let preview = toolContext?.preview {
             let replacesSource = facePreviewSource != nil
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
@@ -5199,7 +5221,7 @@ final class EditorViewModel {
         guard let start = blendDragStartValue else { return }
         if blendKindOpen {
             let (chosen, size) = Self.blendSignedSize(blendDragSignedStart + delta)
-            var next = blendSnappedLength(size)
+            var next = gridSnappedLength(size)
             if let chosen {
                 if blendDragCaps[chosen] == nil { blendDragCaps[chosen] = .some(blendDragCap(chosen)) }
                 if let cap = blendDragCaps[chosen] ?? nil { next = min(next, cap) }
@@ -5212,7 +5234,7 @@ final class EditorViewModel {
             blendValue = next
             return
         }
-        var next = max(0, blendSnappedLength(start + delta))
+        var next = max(0, gridSnappedLength(start + delta))
         // Clamp to what the kernel can actually build, so the drag never
         // enters the range Apply would refuse.
         if let cap = blendDragMax { next = min(next, cap) }
@@ -7386,23 +7408,22 @@ final class EditorViewModel {
         lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
     }
 
-    /// A dragged length, in whole steps of the grid size (the reference app: an
-    /// extrude, fillet or chamfer arrow moves by the grid size). Settings ▸
-    /// Snapping ▸ Grid off leaves the drag continuous.
+    /// A dragged length, in whole steps of the drag step (`dragStepMM`:
+    /// the grid size, the reference app-style — an extrude, fillet or chamfer arrow
+    /// moves by the grid size — or 0.1 mm once the grid is down to 0.5 mm).
+    /// Settings ▸ Snapping ▸ Grid off leaves the drag continuous.
     func gridSnappedLength(_ raw: Double) -> Double {
         guard AppSettings.shared.snapToGrid else { return raw }
-        return GridScale.snap(raw, step: gridSpacingMM)
+        return GridScale.snap(raw, step: dragStepMM)
     }
 
-    /// A dragged fillet radius or chamfer setback. It steps with the grid,
-    /// except that once the grid is down to 0.5 mm it steps 0.1 mm: blends
-    /// that small are sized in tenths, and a 0.5 mm jump skips most of them.
-    func blendSnappedLength(_ raw: Double) -> Double {
-        guard AppSettings.shared.snapToGrid else { return raw }
-        return GridScale.snap(raw, step: Self.blendDragStep(gridSpacing: gridSpacingMM))
-    }
+    /// What a dragged value (an arrow, the move gizmo, a sketch move) steps
+    /// by: the grid size, except that once the grid is down to 0.5 mm it
+    /// steps 0.1 mm — sizes that small are set in tenths, and a 0.5 mm jump
+    /// skips most of them.
+    var dragStepMM: Double { Self.dragStep(gridSpacing: gridSpacingMM) }
 
-    nonisolated static func blendDragStep(gridSpacing: Double) -> Double {
+    nonisolated static func dragStep(gridSpacing: Double) -> Double {
         gridSpacing > 0.5 + 1e-9 ? gridSpacing : 0.1
     }
 
@@ -7421,7 +7442,7 @@ final class EditorViewModel {
     /// A gizmo move, in whole grid steps along each gizmo axis.
     func gridSnappedMoveDelta(_ delta: SIMD3<Float>) -> SIMD3<Float> {
         guard AppSettings.shared.snapToGrid else { return delta }
-        let step = gridSpacingMM
+        let step = dragStepMM
         let local = SIMD3<Double>(gizmoBasis.local(delta))
         let snapped = SIMD3<Float>(Float(GridScale.snap(local.x, step: step)),
                                    Float(GridScale.snap(local.y, step: step)),
@@ -12690,8 +12711,8 @@ final class EditorViewModel {
             // Grid-capture each axis, like single-entity translates.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                GridScale.snap(delta.x, step: gridSpacingMM),
-                GridScale.snap(delta.y, step: gridSpacingMM)
+                GridScale.snap(delta.x, step: dragStepMM),
+                GridScale.snap(delta.y, step: dragStepMM)
             )
             if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
             if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
@@ -13819,8 +13840,8 @@ final class EditorViewModel {
             // Body translate: grid-capture each axis, like the extrude drag.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                GridScale.snap(delta.x, step: gridSpacingMM),
-                GridScale.snap(delta.y, step: gridSpacingMM)
+                GridScale.snap(delta.x, step: dragStepMM),
+                GridScale.snap(delta.y, step: dragStepMM)
             )
             if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
             if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
