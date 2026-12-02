@@ -9815,7 +9815,11 @@ final class EditorViewModel {
                 // Offset Face previews its own kernel result: there is no
                 // mesh fallback, a refusal shows as a red arrow and a reason.
                 if context.isOffsetFace {
-                    if shouldSkipFacePreviewFrame, context.preview != nil {
+                    // Throttled whether the last frame built or was refused:
+                    // a refusal is the slow case (every join tried), and it
+                    // clears `preview`, so the push/pull rule (skip only over
+                    // a preview) would let every refused frame through.
+                    if shouldSkipFacePreviewFrame {
                         facePreviewIsStale = true
                         return
                     }
@@ -10737,7 +10741,9 @@ final class EditorViewModel {
         switch OCCTKernel.offsetFacesResult(
             brep, at: context.offsetTargets.map(\.samplePoint), distance: local,
             tolerance: OCCTKernel.matchTolerance(for: brep),
-            capturingFailure: buildingEuclid) {
+            capturingFailure: buildingEuclid,
+            // A preview frame gets a short leash; the commit the full one.
+            deadlineSeconds: buildingEuclid ? 0 : 1.5) {
         case let .success(handle):
             var body = Body(id: id, name: source.name, transform: source.transform,
                             primitive: nil,

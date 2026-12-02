@@ -4580,9 +4580,12 @@ static const char *OS3DOffsetErrorName(int code) {
                                   distance:(double)distance
                                  tolerance:(double)tolerance
                             includeTangent:(BOOL)includeTangent
+                           deadlineSeconds:(double)deadlineSeconds
                                     status:(nullable OCCTOpStatus *)status
                                    history:(nullable OCCTShapeHistory *)history {
     OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    const double endTime = CFAbsoluteTimeGetCurrent()
+        + (deadlineSeconds > 0 ? deadlineSeconds : kOS3DOpDeadlineSeconds);
     if (shape == nil || shape->_shape.IsNull()) return nil;
     if (!std::isfinite(distance) || fabs(distance) < 1e-7) {
         OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the offset distance is zero");
@@ -4629,14 +4632,25 @@ static const char *OS3DOffsetErrorName(int code) {
         // last code alone is the Arc attempt's, which can be another error.
         bool sawC0 = false;
         Handle(BRepTools_History) splitHistory;
+        // One deadline for the whole op: once it passes, no further attempt
+        // starts (code -3).
         auto attempt = [&](OS3DFaceOffsetMaker &maker, const TopoDS_Shape &solid,
                            const TopTools_ListOfShape &which, GeomAbs_JoinType join) -> bool {
-            OS3DDeadlineProgress *deadline = new OS3DDeadlineProgress(kOS3DOpDeadlineSeconds);
+            const double remaining = endTime - CFAbsoluteTimeGetCurrent();
+            if (code == -3 || remaining <= 0) {
+                code = -3;
+                return false;
+            }
+            OS3DDeadlineProgress *deadline = new OS3DDeadlineProgress(remaining);
             Handle(Message_ProgressIndicator) progress(deadline);
             try {
                 maker.PerformOnFaces(solid, which, distance, 1.0e-3, join, progress->Start());
             } catch (...) {
-                code = -2;
+                code = deadline->Fired() ? -3 : -2;
+                return false;
+            }
+            if (deadline->Fired()) {
+                code = -3;
                 return false;
             }
             if (maker.IsDone() && !maker.Shape().IsNull()) return true;
@@ -4648,7 +4662,7 @@ static const char *OS3DOffsetErrorName(int code) {
             made = &byInter;
         } else if (attempt(byArc, input, faces, GeomAbs_Arc)) {
             made = &byArc;
-        } else if (sawC0) {
+        } else if (sawC0 && code != -3) {
             const TopoDS_Shape split = OS3DSplitAtC0(input, splitHistory);
             if (!split.IsNull()) {
                 TopTools_ListOfShape splitFaces;
@@ -4664,7 +4678,9 @@ static const char *OS3DOffsetErrorName(int code) {
             }
         }
         if (made == nullptr) {
-            OS3DSetStatus(status, OCCTOpCodeKernelRefused, code == -2
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused, code == -3
+                ? @"the offset exceeded the kernel deadline"
+                : code == -2
                 ? @"the faces could not be offset this far (OCCT offset threw)"
                 : [NSString stringWithFormat:
                    @"the faces could not be offset this far (OCCT offset: %s)",

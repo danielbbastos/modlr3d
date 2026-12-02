@@ -221,7 +221,8 @@ nonisolated extension OCCTKernel {
     /// Boolean. Positive adds material. Offset faces report `modified`.
     static func offsetFacesResultWithAncestry(
         _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,
-        tolerance: Double, includeTangent: Bool = true, capturingFailure: Bool = true
+        tolerance: Double, includeTangent: Bool = true, capturingFailure: Bool = true,
+        deadlineSeconds: Double = 0
     ) -> Result<(handle: BRepHandle, ancestry: ShapeAncestry), OCCTOpError> {
         guard !points.isEmpty else {
             return .failure(.noTargetMatched(L("no face was picked")))
@@ -231,7 +232,7 @@ nonisolated extension OCCTKernel {
         guard let shape = OCCTBridge.offsetFaces(
             of: handle.shape, atWorldPoints: pack(points), distance: distance,
             tolerance: tolerance, includeTangent: includeTangent,
-            status: status, history: history) else {
+            deadlineSeconds: deadlineSeconds, status: status, history: history) else {
             let error = OCCTOpError(status)
             guard capturingFailure else { return .failure(error) }
             KernelCapture.recordFailure(
@@ -251,11 +252,13 @@ nonisolated extension OCCTKernel {
     /// the capture log (the commit still records its own failure).
     static func offsetFacesResult(
         _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,
-        tolerance: Double, includeTangent: Bool = true, capturingFailure: Bool = true
+        tolerance: Double, includeTangent: Bool = true, capturingFailure: Bool = true,
+        deadlineSeconds: Double = 0
     ) -> Result<BRepHandle, OCCTOpError> {
         offsetFacesResultWithAncestry(handle, at: points, distance: distance,
                                       tolerance: tolerance, includeTangent: includeTangent,
-                                      capturingFailure: capturingFailure)
+                                      capturingFailure: capturingFailure,
+                                      deadlineSeconds: deadlineSeconds)
             .map(\.handle)
     }
 

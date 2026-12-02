@@ -436,11 +436,15 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// nothing matched, OCCT refused the offset, or the result failed validity
 /// or moved material the wrong way — `status` says which. `history`
 /// reports offset faces as `modified`, so element names survive.
+/// `deadlineSeconds` bounds the WHOLE op, every join attempt and the C0
+/// retry together (<= 0: the constructive-op default); a live preview passes
+/// a short one so a refused drag frame cannot hold the main thread.
 + (nullable OCCTShape *)offsetFacesOfShape:(OCCTShape *)shape
                              atWorldPoints:(NSData *)worldPoints
                                   distance:(double)distance
                                  tolerance:(double)tolerance
                             includeTangent:(BOOL)includeTangent
+                           deadlineSeconds:(double)deadlineSeconds
                                     status:(nullable OCCTOpStatus *)status
                                    history:(nullable OCCTShapeHistory *)history;
 
