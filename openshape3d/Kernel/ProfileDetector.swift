@@ -316,12 +316,24 @@ nonisolated enum ProfileDetector {
     /// a hole, as it always was (checking every tessellation vertex, or
     /// chord crossings, would drop it).
     static func holes(of outer: Profile, among all: [Profile]) -> [Profile] {
-        all.filter { candidate in
+        let inside = all.filter { candidate in
             candidate.id != outer.id
                 && abs(candidate.area) < abs(outer.area)
                 && outer.contains(candidate.interiorPoint)
                 && !((hasUnsplitCurve(outer) || hasUnsplitCurve(candidate))
                      && loopsCross(outer.loop, candidate.loop))
+        }
+        // Only the shapes DIRECTLY inside: one nested in another hole is a
+        // region of its own (the island in the hole), not a second hole. As
+        // a hole it overlapped the first, and the triangulator then emitted
+        // stray triangles over the other fills (a lighter wedge between
+        // concentric circles).
+        return inside.filter { candidate in
+            !inside.contains { other in
+                other.id != candidate.id
+                    && abs(other.area) > abs(candidate.area)
+                    && other.contains(candidate.interiorPoint)
+            }
         }
     }
 

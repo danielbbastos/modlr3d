@@ -29,7 +29,9 @@ final class RectangleInputCancellationTests: XCTestCase {
     }
 
     func testEscapeDiscardsEachPlacementStageWithoutChangingCommittedGeometryOrHistory() throws {
-        for type in RectangleType.allCases {
+        // Only Three-point places by taps: Diagonal and Center rectangles are
+        // drawn by dragging, and a tap with them armed only selects.
+        for type in [RectangleType.threePoint] {
             let vm = try makeViewModel()
             vm.setRectangleType(type)
             tap(vm, SIMD2(10, 10))
