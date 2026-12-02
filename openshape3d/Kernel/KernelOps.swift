@@ -911,19 +911,6 @@ nonisolated extension KernelOps {
 
 nonisolated extension KernelOps {
 
-    /// Push/pull a body's planar `face` by `distance` along the face normal — the
-    /// pure-geometry core of `EditorViewModel.faceModifiedMesh`'s planar branch,
-    /// extracted so the feature graph can replay it.
-    ///
-    /// `mesh` and `face` must live in the SAME coordinate space (the face's
-    /// `origin`/`basisX`/`basisY`/`outline` were measured from `mesh`); unlike
-    /// the live tool there is no body transform to bake in.
-    ///
-    /// - `distance > 0` (outward pull): unions a flush prism extruded from the
-    ///   face outline (with holes) by `distance` along the normal.
-    /// - `distance < 0` (inward push): removes the face's own prism
-    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing.
-    /// - `distance == 0`: returns `mesh` unchanged.
     /// Whether cutting `mesh` at the pushed plane removes exactly the face's
     /// own prism — true when nothing else of the body stands past that plane
     /// (a box top). `cut` is `mesh` with everything past the plane removed.
@@ -963,13 +950,47 @@ nonisolated extension KernelOps {
                                holes: holes, depth: depth) {
             return halfSpace
         }
+        return subtractFacePrism(mesh, profile: profile, holes: holes,
+                                 in: plane, distance: distance) ?? halfSpace
+    }
+
+    /// `mesh` less the face's prism `|distance|` deep (`distance < 0`), the
+    /// prism started 0.01 mm outside the face so its cap clears the face
+    /// plane. Nil when the prism is empty. The subtraction half of
+    /// `pushPlanarFaceIn`, for a caller that already knows the plane cut
+    /// will not do (the drag preview, which has its own clip).
+    static func subtractFacePrism(
+        _ mesh: Euclid.Mesh,
+        profile: Profile,
+        holes: [Profile],
+        in plane: SketchPlane,
+        distance: Double
+    ) -> Euclid.Mesh? {
+        let depth = -distance
+        guard depth > 1e-9 else { return nil }
+        let cutPlane = SketchPlane(
+            origin: plane.origin + plane.normal * distance,
+            xAxis: plane.xAxis, yAxis: plane.yAxis)
         let overshoot = 0.01
         let tool = extrude(profile: profile, holes: holes, in: cutPlane,
                            distance: depth + overshoot)
-        guard !tool.polygons.isEmpty else { return halfSpace }
+        guard !tool.polygons.isEmpty else { return nil }
         return mesh.subtracting(tool).makeWatertight()
     }
 
+    /// Push/pull a body's planar `face` by `distance` along the face normal — the
+    /// pure-geometry core of `EditorViewModel.faceModifiedMesh`'s planar branch,
+    /// extracted so the feature graph can replay it.
+    ///
+    /// `mesh` and `face` must live in the SAME coordinate space (the face's
+    /// `origin`/`basisX`/`basisY`/`outline` were measured from `mesh`); unlike
+    /// the live tool there is no body transform to bake in.
+    ///
+    /// - `distance > 0` (outward pull): unions a flush prism extruded from the
+    ///   face outline (with holes) by `distance` along the normal.
+    /// - `distance < 0` (inward push): removes the face's own prism
+    ///   (`pushPlanarFaceIn`) — a half-space cut when that is the same thing.
+    /// - `distance == 0`: returns `mesh` unchanged.
     static func pushPullPlanarFace(
         mesh: Euclid.Mesh,
         face: FaceTopology.PlanarFace,

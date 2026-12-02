@@ -10187,11 +10187,20 @@ final class EditorViewModel {
             // that it would show the whole body sliced at the plane.
             let cutOrigin = context.plane.origin + n * distance
             if !finalize, let direct = FacePullPreview.pushed(
-                worldBody, planeOrigin: cutOrigin, outward: n),
-               KernelOps.planeCutIsFacePrism(
-                   worldBody, cut: direct, profile: context.profile,
-                   holes: context.holes, depth: -distance) {
-                return direct
+                worldBody, planeOrigin: cutOrigin, outward: n) {
+                if KernelOps.planeCutIsFacePrism(
+                    worldBody, cut: direct, profile: context.profile,
+                    holes: context.holes, depth: -distance) {
+                    return direct
+                }
+                // The clip already said the plane cut is too much: go
+                // straight to the prism, not through a second plane cut.
+                if let pushed = KernelOps.subtractFacePrism(
+                    worldBody, profile: context.profile, holes: context.holes,
+                    in: context.plane, distance: distance),
+                   !pushed.polygons.isEmpty {
+                    return pushed
+                }
             }
             let pushed = KernelOps.pushPlanarFaceIn(
                 worldBody, profile: context.profile, holes: context.holes,

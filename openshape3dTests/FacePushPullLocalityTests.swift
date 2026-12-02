@@ -112,6 +112,18 @@ final class FacePushPullLocalityTests: XCTestCase {
         XCTAssertEqual(pushed.bounds.max.z, 20, accuracy: 1e-6, "the step keeps its height")
     }
 
+    /// A push deeper than the body under the face: the half-space cut at
+    /// z = −2 removes nothing, so the prism is subtracted, and it takes just
+    /// the 10 × 10 × 10 column under the face.
+    func testPushingAFaceThroughTheBodyRemovesOnlyItsColumn() {
+        let block = steppedBlock()
+        let pushed = KernelOps.pushPullPlanarFace(
+            mesh: block, face: topFace(x0: 0, x1: 10, z: 10), distance: -12)
+        XCTAssertEqual(abs(pushed.signedVolume), 2000, accuracy: 1e-3)
+        XCTAssertEqual(pushed.bounds.min.x, 10, accuracy: 1e-6)
+        XCTAssertEqual(pushed.bounds.max.z, 20, accuracy: 1e-6)
+    }
+
     /// The step's own top has nothing past it, so it still takes the
     /// coincident-wall-safe half-space cut — and the same volume.
     func testPushingTheHighestFaceStillTruncates() {
