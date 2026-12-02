@@ -41,10 +41,16 @@ nonisolated enum ExtrudeCutKit {
 
         switch OCCTKernel.booleanResult(world, tool, op: OCCTKernel.booleanOp(kind)) {
         case let .failure(error):
-            return .failed(kind == .subtract
-                ? L("The cut in “\(target.name)” failed: \(error.message)")
-                : L("The \(LKey(kind.rawValue)) with “\(target.name)” failed: \(error.message)"))
+            // A union or intersect the kernel refuses (an empty intersect is
+            // one) goes back to the mesh path, which reports it as it always
+            // has; only a cut fails here.
+            guard kind == .subtract else { return .declined }
+            return .failed(L("The cut in “\(target.name)” failed: \(error.message)"))
         case let .success(outcome):
+            // A union that leaves separate solids (the prism only touches
+            // the part, or misses it) is not one body: the mesh path decides
+            // what to do with it, as it always has.
+            if kind != .subtract, outcome.solidCount > 1 { return .declined }
             // Keep the pivot; rotation and scale bake in, as on the mesh path.
             let pivot = target.transform.translation
             var toLocal = Transform3D.identity
@@ -56,7 +62,12 @@ nonisolated enum ExtrudeCutKit {
                 euclidMesh: Euclid.Mesh([]), revision: 0)
             guard let local = OCCTKernel.transformed(outcome.handle, by: toLocal),
                   body.adoptBRep(local)
-            else { return .failed(L("The \(LKey(kind.rawValue)) left nothing of “\(target.name)”, so nothing was changed.")) }
+            else {
+                // Nothing left: a cut says so here; an empty intersect goes
+                // back to the mesh path, which reports it and closes the tool.
+                if kind != .subtract { return .declined }
+                return .failed(L("The cut removed all of “\(target.name)”, so nothing was changed."))
+            }
             return .cut(body)
         }
     }

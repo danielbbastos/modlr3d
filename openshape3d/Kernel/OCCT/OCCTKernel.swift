@@ -983,13 +983,6 @@ nonisolated enum OCCTKernel {
                              distance: distance, tolerance: tolerance)
     }
 
-    /// A push/pull that takes the face's rounded edges with it: the rounds
-    /// tangent to the face come off (the face runs out to the sharp edges
-    /// they replaced), the face moves, and the same edges are rounded again
-    /// where they now are. Without this a round along the face's edge stayed
-    /// put — a push left a sliver of it standing, a pull a notch under the
-    /// extension. Nil when the face has no such round, or any step fails;
-    /// the plain push/pull then applies.
     /// The body with the face's rounds removed, and where they were. It
     /// depends only on the body and the face, never on the distance, so a
     /// drag reuses it: removing the rounds was half of every preview frame
@@ -1006,6 +999,10 @@ nonisolated enum OCCTKernel {
         let radii: [Double]
     }
     nonisolated(unsafe) private static var lastRoundStrip: RoundStrip?
+
+    /// Let go of the cached body and its stripped copy (the editor calls
+    /// this when the face tool closes, so a large part is not kept alive).
+    static func forgetPushPullCache() { lastRoundStrip = nil }
 
     private static func roundStrip(_ handle: BRepHandle, point: SIMD3<Double>,
                                    normal n: SIMD3<Double>, tolerance: Double) -> RoundStrip? {
@@ -1033,6 +1030,13 @@ nonisolated enum OCCTKernel {
         return strip
     }
 
+    /// A push/pull that takes the face's rounded edges with it: the rounds
+    /// tangent to the face come off (the face runs out to the sharp edges
+    /// they replaced), the face moves, and the same edges are rounded again
+    /// where they now are. Without this a round along the face's edge stayed
+    /// put — a push left a sliver of it standing, a pull a notch under the
+    /// extension. Nil when the face has no such round, or any step fails;
+    /// the plain push/pull then applies.
     private static func pushPullCarryingRounds(
         _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
         distance: Double, tolerance: Double
@@ -1634,11 +1638,11 @@ nonisolated extension Body {
     /// `keepingFaceRegions` (Imprint Edge, spec §4.17) also records which
     /// kernel face each triangle belongs to, so picking honours faces the
     /// solid's geometry alone cannot show — coplanar pieces of a split face.
-    @discardableResult
     /// `buildingEuclid: false` leaves the Euclid mesh to `euclidMesh()`, which
     /// rebuilds it on demand: a drag preview only draws `render`, and the
     /// conversion was most of a preview frame (≈100 ms of ≈170 ms on the
     /// armrest plate, debug build).
+    @discardableResult
     mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false,
                             buildingEuclid: Bool = true) -> Bool {
         let m = OCCTKernel.renderMesh(from: handle, coarse: coarse)

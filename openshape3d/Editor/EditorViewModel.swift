@@ -9571,6 +9571,8 @@ final class EditorViewModel {
             if toolContext == nil {
                 isDraggingFace = false
                 facePreviewIsStale = false
+                cachedPreviewFace = nil
+                OCCTKernel.forgetPushPullCache()
             }
         }
     }
