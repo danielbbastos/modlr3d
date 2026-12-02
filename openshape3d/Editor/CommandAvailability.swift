@@ -70,6 +70,7 @@ nonisolated enum CommandAvailability {
     private static let creators: Set<String> = ["model.extrude", "model.revolve", "model.sweep", "model.loft"]
     private static let needABody: Set<String> = [
         "model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace",
+        "model.offsetFace",
     ]
     private static let needASection: Set<String> = [
         "view.editSection", "view.section2D", "view.sectionOnly", "view.sectionFlip",

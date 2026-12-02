@@ -131,7 +131,7 @@ struct ExtrudeGizmoOverlay: View {
         } else {
             // Extent menu stacked above the value pill, centred on the arrow.
             VStack(spacing: 5) {
-                if !label.isDiameter {
+                if !label.isDiameter && label.hasExtent {
                     Menu {
                         Button { viewModel.setExtrudeSymmetric(false) } label: {
                             Label("Total", systemImage: label.symmetric ? "" : "checkmark")

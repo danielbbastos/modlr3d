@@ -73,7 +73,7 @@ struct NumericInputBar: View {
         } else if let image = viewModel.selectedImage {
             imageBar(image)
         } else if let outline = viewModel.toolOutline, viewModel.mode != .pickingRevolveAxis,
-                  !outline.curvedRegion,
+                  !outline.curvedRegion || outline.offsetFace,
                   !viewModel.faceMoveActive, !viewModel.faceScaleActive, !viewModel.faceRotateActive {
             // The tool in outline, not `toolContext`: that one changes on
             // every step of an arrow drag, and reading it here rebuilt the
@@ -563,6 +563,9 @@ struct NumericInputBar: View {
     }
 
     private func extrudeBar(_ outline: EditorViewModel.ToolOutline) -> some View {
+        if outline.offsetFace {
+            return AnyView(offsetFaceBar(outline))
+        }
         if let radius = outline.cylinderRadius {
             return AnyView(diameterBar(radius: radius))
         }
@@ -639,6 +642,13 @@ struct NumericInputBar: View {
                     viewModel.showHelixOptions = true
                 }
             }
+            // A face Offset Face was switched off on can switch back.
+            if outline.canOffsetFace {
+                Button("Offset Face") {
+                    viewModel.setFaceExtrudes(false)
+                }
+                .accessibilityIdentifier("FaceOffsetSwitch")
+            }
             // Face pulls can become an offset construction plane instead.
             if outline.hasSourceBody {
                 Button("Offset Plane") {
@@ -687,6 +697,79 @@ struct NumericInputBar: View {
             HelixOptionsSheet { radius, pitch, turns in
                 viewModel.commitHelixSweep(radius: radius, pitch: pitch, turns: turns)
             }
+        }
+    }
+
+    /// Offset Face (spec §4.2) — what a tapped face opens: the arrow, or the
+    /// number here, moves the face; the neighbours extend or trim and there
+    /// is no Boolean. Type picks how the number reads (an offset, the total
+    /// thickness, a radius or diameter). Extrude switches the arrow to the
+    /// face's own prism, which can make a new body or cut through.
+    private func offsetFaceBar(_ outline: EditorViewModel.ToolOutline) -> some View {
+        let type = outline.offsetDistanceType
+        return AdaptiveBar {
+            Text("Offset Face")
+                .font(.headline)
+                .fixedSize()
+            if outline.offsetFaceCount > 1 {
+                Text(L("\(outline.offsetFaceCount) faces"))
+                    .font(.caption)
+                    .foregroundStyle(.barLabel)
+                    .fixedSize()
+            }
+            if outline.offsetDistanceTypes.count > 1 {
+                Picker("Type", selection: Binding(
+                    get: { viewModel.toolOutline?.offsetDistanceType ?? .offset },
+                    set: { viewModel.setOffsetDistanceType($0) }
+                )) {
+                    ForEach(outline.offsetDistanceTypes, id: \.self) { kind in
+                        Text(LKey(kind.rawValue)).tag(kind)
+                    }
+                }
+                .pickerStyle(.menu)
+                .fixedSize()
+                .accessibilityIdentifier("OffsetFaceTypePicker")
+            }
+            HStack(spacing: 6) {
+                Text(type == .offset ? L("Distance") : LKey(type.rawValue))
+                    .font(.caption)
+                    .foregroundStyle(.barLabel)
+                    .fixedSize()
+                ToolNumberField(
+                    placeholder: L("Distance"), kind: .length, width: 90,
+                    identifier: "OffsetFaceDistanceField",
+                    get: { viewModel.offsetFaceDisplayValue ?? 0 },
+                    set: {
+                        if !viewModel.setOffsetFaceDisplayValue($0) {
+                            viewModel.showNotice(L("That value can't be reached by offsetting this face."))
+                        }
+                    },
+                    onSubmit: { viewModel.commitTool() }
+                )
+            }
+            if let refusal = viewModel.offsetFaceRefusal {
+                Text(refusal)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("OffsetFaceRefusal")
+            }
+            Spacer()
+        } actions: {
+            if !outline.curvedRegion && outline.offsetFaceCount == 1 {
+                Button("Extrude") {
+                    viewModel.setFaceExtrudes(true)
+                }
+                .accessibilityIdentifier("FaceExtrudeSwitch")
+            }
+            Button("Cancel") {
+                viewModel.cancelTool()
+            }
+            Button("Apply") {
+                viewModel.commitTool()
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("OffsetFaceApply")
         }
     }
 

@@ -215,6 +215,57 @@ nonisolated extension OCCTKernel {
         return .success((BRepHandle(shape), ShapeAncestry(history)))
     }
 
+    /// Offset Face (spec §4.2): move the faces nearest `points` — plus
+    /// their tangent chain when `includeTangent` — `distance` along their
+    /// outward normals; the neighbours extend or trim to meet them, no
+    /// Boolean. Positive adds material. Offset faces report `modified`.
+    static func offsetFacesResultWithAncestry(
+        _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,
+        tolerance: Double, includeTangent: Bool = true
+    ) -> Result<(handle: BRepHandle, ancestry: ShapeAncestry), OCCTOpError> {
+        guard !points.isEmpty else {
+            return .failure(.noTargetMatched(L("no face was picked")))
+        }
+        let status = OCCTOpStatus()
+        let history = OCCTShapeHistory()
+        guard let shape = OCCTBridge.offsetFaces(
+            of: handle.shape, atWorldPoints: pack(points), distance: distance,
+            tolerance: tolerance, includeTangent: includeTangent,
+            status: status, history: history) else {
+            let error = OCCTOpError(status)
+            KernelCapture.recordFailure(
+                op: "offsetFaces", inputs: [("shape", handle)],
+                params: ["distance": distance, "tolerance": tolerance,
+                         "includeTangent": includeTangent,
+                         "points": points.map { [$0.x, $0.y, $0.z] }],
+                error: error)
+            return .failure(error)
+        }
+        return .success((BRepHandle(shape), ShapeAncestry(history)))
+    }
+
+    /// `offsetFacesResultWithAncestry` without the ancestry — the live
+    /// preview's call.
+    static func offsetFacesResult(
+        _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,
+        tolerance: Double, includeTangent: Bool = true
+    ) -> Result<BRepHandle, OCCTOpError> {
+        offsetFacesResultWithAncestry(handle, at: points, distance: distance,
+                                      tolerance: tolerance, includeTangent: includeTangent)
+            .map(\.handle)
+    }
+
+    /// How many kernel faces an Offset Face at `points` would move: the
+    /// picks plus their tangent chain. Zero when nothing matched.
+    static func offsetFaceCount(
+        _ handle: BRepHandle, at points: [SIMD3<Double>], tolerance: Double,
+        includeTangent: Bool = true
+    ) -> Int {
+        OCCTBridge.offsetFaceIndices(
+            of: handle.shape, atWorldPoints: pack(points), tolerance: tolerance,
+            includeTangent: includeTangent).count / MemoryLayout<Int32>.size
+    }
+
     /// `booleanResult` that also reports each result face's kernel-history
     /// ancestry (input ordinal 0 = `a`, 1 = `b`). Identical geometry to
     /// `booleanResult` for identical inputs — ancestry is observation only.

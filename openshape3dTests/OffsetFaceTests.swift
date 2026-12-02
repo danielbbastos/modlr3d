@@ -1,0 +1,375 @@
+//
+//  OffsetFaceTests.swift
+//  openshape3dTests
+//
+//  Offset Face (spec §4.2) — what a tapped face opens, as in the reference app. The
+//  behaviour that matters is that the NEIGHBOURS follow: a pulled top face
+//  drags a 45° side wall up with it (no step, no Boolean prism), a hole's
+//  wall changes the hole's radius analytically, and a fillet tangent to the
+//  picked face moves with it. All of it is only checkable on real B-rep
+//  geometry, so the bodies here are built through OCCT and checked by
+//  volume, bounds and surface radius. Pure values throughout: no
+//  `DocumentSession`, no `ModelContainer`.
+//
+
+import XCTest
+import simd
+import Euclid
+@testable import openshape3d
+
+final class OffsetFaceTests: XCTestCase {
+
+    private final class RevisionSource {
+        private var value: UInt64 = 0
+        func next() -> UInt64 { value += 1; return value }
+    }
+
+    override func setUpWithError() throws {
+        try XCTSkipUnless(OCCTKernel.useOCCTAsSourceOfTruth, "offset face is B-rep only")
+    }
+
+    // MARK: Fixtures
+
+    private func body(_ handle: BRepHandle) throws -> Body {
+        var body = Body(id: BodyID(), name: "part", transform: .identity, primitive: nil,
+                        euclidMesh: Euclid.Mesh([]), revision: 1)
+        XCTAssertTrue(body.adoptBRep(handle))
+        return body
+    }
+
+    /// A prism whose section (in XY) is (0,0) (20,0) (20,10) (10,10),
+    /// extruded 10 along Z: a flat top at y = 10 and a left wall leaning at
+    /// 45° from (0,0) up to (10,10). Volume 150 × 10 = 1500.
+    private func leaningPrism() throws -> BRepHandle {
+        let section = Profile(loop: [SIMD2(0, 0), SIMD2(20, 0), SIMD2(20, 10), SIMD2(10, 10)],
+                              kind: .polygonal, sourceEntityIDs: [])
+        return try XCTUnwrap(OCCTKernel.extrudeSolid(
+            outer: section, holes: [], extras: [], zMin: 0, zMax: 10,
+            origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0),
+            normal: SIMD3(0, 0, 1)))
+    }
+
+    /// The triangle of `body`'s render nearest `point` whose normal is `normal`.
+    private func seed(in body: Body, near point: SIMD3<Double>,
+                      normal: SIMD3<Double>) throws -> Int {
+        var best: (t: Int, d: Double)?
+        for t in 0..<body.render.triangleCount {
+            guard let tri = OffsetFaceKit.triangle(t, in: body.render),
+                  simd_dot(tri.normal, normal) > 0.999 else { continue }
+            let d = simd_distance(tri.centroid, point)
+            if best.map({ d < $0.d }) ?? true { best = (t, d) }
+        }
+        return try XCTUnwrap(best?.t, "a facet facing \(normal) near \(point)")
+    }
+
+    private func cylinderRadii(_ handle: BRepHandle) -> [Double] {
+        OCCTKernel.faceInfo(handle).compactMap {
+            if case let .cylindrical(radius)? = $0.signature?.kind { return radius }
+            return nil
+        }.sorted()
+    }
+
+    private func offset(_ handle: BRepHandle, _ target: OffsetFaceKit.Target,
+                        by distance: Double, includeTangent: Bool = true) throws -> BRepHandle {
+        try OCCTKernel.offsetFacesResult(
+            handle, at: [target.samplePoint], distance: distance,
+            tolerance: OCCTKernel.matchTolerance(for: handle),
+            includeTangent: includeTangent).get()
+    }
+
+    // MARK: A 45° neighbour extends and trims
+
+    func testPullingTheTopExtendsTheLeaningNeighbour() throws {
+        let prism = try leaningPrism()
+        XCTAssertEqual(OCCTKernel.volume(prism), 1500, accuracy: 1e-6)
+        let part = try body(prism)
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render,
+            seedTriangle: try seed(in: part, near: SIMD3(15, 10, 5), normal: SIMD3(0, 1, 0))))
+        XCTAssertEqual(target.surface, .planar)
+        XCTAssertEqual(target.normal.y, 1, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(target.thickness), 10, accuracy: 1e-6,
+                       "the bottom is 10 below the top")
+        XCTAssertNotNil(target.signature)
+
+        let pulled = try offset(prism, target, by: 5)
+        // The 45° wall grows to meet the raised top: the top now runs from
+        // x = 15 to 20 at y = 15, section (20 + 5) / 2 × 15 = 187.5. The
+        // face's own prism (what Extrude adds) would have been 10 × 10 × 5 =
+        // 500 on top of 1500, with a step in the wall.
+        XCTAssertEqual(OCCTKernel.volume(pulled), 1875, accuracy: 1e-3)
+        let bounds = try XCTUnwrap(OCCTKernel.bounds(pulled))
+        XCTAssertEqual(bounds.max.y, 15, accuracy: 1e-6)
+        XCTAssertEqual(bounds.min.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(OCCTKernel.faceTypeCounts(pulled).planar, 6,
+                       "no Boolean: the same six faces, moved and extended")
+    }
+
+    func testPushingTheTopTrimsTheLeaningNeighbour() throws {
+        let prism = try leaningPrism()
+        let part = try body(prism)
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render,
+            seedTriangle: try seed(in: part, near: SIMD3(15, 10, 5), normal: SIMD3(0, 1, 0))))
+        let pushed = try offset(prism, target, by: -4)
+        // Top at y = 6, from x = 6 to 20: (20 + 14) / 2 × 6 = 102.
+        XCTAssertEqual(OCCTKernel.volume(pushed), 1020, accuracy: 1e-3)
+        XCTAssertEqual(try XCTUnwrap(OCCTKernel.bounds(pushed)).max.y, 6, accuracy: 1e-6)
+    }
+
+    func testPushingThroughTheBodyIsRefused() throws {
+        let prism = try leaningPrism()
+        let part = try body(prism)
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render,
+            seedTriangle: try seed(in: part, near: SIMD3(15, 10, 5), normal: SIMD3(0, 1, 0))))
+        let result = OCCTKernel.offsetFacesResult(
+            prism, at: [target.samplePoint], distance: -15,
+            tolerance: OCCTKernel.matchTolerance(for: prism))
+        if case .success = result {
+            XCTFail("an offset deeper than the body is 10 thick cannot be a solid")
+        }
+    }
+
+    // MARK: A hole's wall changes the hole's radius
+
+    private let boxFeature = FeatureID()
+    private let drillFeature = FeatureID()
+    private let offsetFeature = FeatureID()
+    private let boxID = BodyID()
+    private let toolID = BodyID()
+    private var boxRef: BodyRef { BodyRef(producer: boxFeature, bodyID: boxID) }
+
+    /// A `size` cube with a Ø4 through-hole up the middle.
+    private func drilledNodes(size: Double = 10) -> [FeatureNode] {
+        [
+            FeatureNode(
+                id: boxFeature, name: "Box",
+                kind: .primitive(spec: .box(width: size, depth: size, height: 10),
+                                 placement: .identity),
+                outputBodyIDs: [boxID]),
+            FeatureNode(
+                id: drillFeature, name: "Drill",
+                kind: .primitive(spec: .cylinder(radius: 2, height: 30), placement: .identity),
+                outputBodyIDs: [toolID]),
+            FeatureNode(
+                id: FeatureID(), name: "Cut",
+                kind: .boolean(kind: .subtract, target: boxRef,
+                               tools: [BodyRef(producer: drillFeature, bodyID: toolID)]),
+                outputBodyIDs: []),
+        ]
+    }
+
+    private func evaluate(_ nodes: [FeatureNode]) -> EvalResult {
+        FeatureGraph(nodes: nodes).evaluate(
+            sketches: [], planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+    }
+
+    private func holeTarget(in body: Body) throws -> OffsetFaceKit.Target {
+        for t in 0..<body.render.triangleCount {
+            if let cyl = FaceTopology.cylindricalFace(in: body.render, seedTriangle: t),
+               abs(cyl.radius - 2) < 0.1 {
+                return try XCTUnwrap(OffsetFaceKit.target(in: body.render, seedTriangle: t))
+            }
+        }
+        throw XCTSkip("the drilled box has no Ø4 wall to pick")
+    }
+
+    func testAHoleWallIsPickedAsAConcaveCylinder() throws {
+        let drilled = try XCTUnwrap(evaluate(drilledNodes()).bodies.first)
+        let target = try holeTarget(in: drilled)
+        guard case let .cylinder(radius, convex) = target.surface else {
+            return XCTFail("a hole's wall is a cylinder, got \(target.surface)")
+        }
+        XCTAssertEqual(radius, 2, accuracy: 0.05)
+        XCTAssertFalse(convex, "the solid is outside a hole's wall")
+        // Outward (out of the solid) on a hole's wall points at the axis.
+        let radial = SIMD3(target.samplePoint.x, 0, target.samplePoint.z)
+        XCTAssertLessThan(simd_dot(target.normal, radial), 0)
+        XCTAssertEqual(target.distanceTypes, [.offset, .radius, .diameter])
+    }
+
+    func testOffsettingAHoleWallChangesItsRadiusAnalytically() throws {
+        let drilled = try XCTUnwrap(evaluate(drilledNodes()).bodies.first)
+        let brep = try XCTUnwrap(drilled.brep)
+        let target = try holeTarget(in: drilled)
+        XCTAssertEqual(cylinderRadii(brep), [2])
+
+        // Radius 3 typed in the bar: a hole grows by REMOVING material.
+        let toThree = try XCTUnwrap(OffsetFaceKit.offset(for: 3, type: .radius, target: target))
+        XCTAssertEqual(toThree, -1, accuracy: 0.05)
+        let wider = try offset(brep, target, by: toThree)
+        XCTAssertEqual(cylinderRadii(wider).count, 1)
+        XCTAssertEqual(cylinderRadii(wider)[0], 3, accuracy: 0.05,
+                       "still one exact cylinder, now R3")
+        XCTAssertEqual(OCCTKernel.volume(wider), 1000 - .pi * 9 * 10, accuracy: 2)
+
+        // Diameter 2: the hole shrinks to R1 by adding material.
+        let toOne = try XCTUnwrap(OffsetFaceKit.offset(for: 2, type: .diameter, target: target))
+        let narrower = try offset(brep, target, by: toOne)
+        XCTAssertEqual(cylinderRadii(narrower)[0], 1, accuracy: 0.05)
+        XCTAssertEqual(OCCTKernel.volume(narrower), 1000 - .pi * 10, accuracy: 2)
+    }
+
+    func testOffsettingABossWallGrowsItsRadius() throws {
+        let rod = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 5, height: 10),
+                                                          placement: .identity))
+        let part = try body(rod)
+        var seedTriangle: Int?
+        for t in 0..<part.render.triangleCount
+            where FaceTopology.cylindricalFace(in: part.render, seedTriangle: t) != nil {
+            seedTriangle = t
+            break
+        }
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render, seedTriangle: try XCTUnwrap(seedTriangle)))
+        guard case let .cylinder(radius, convex) = target.surface else {
+            return XCTFail("a rod's wall is a cylinder")
+        }
+        XCTAssertEqual(radius, 5, accuracy: 0.05)
+        XCTAssertTrue(convex)
+        let grown = try offset(rod, target, by: 2)
+        XCTAssertEqual(cylinderRadii(grown)[0], 7, accuracy: 0.05)
+        XCTAssertEqual(OCCTKernel.volume(grown), .pi * 49 * 10, accuracy: 1)
+    }
+
+    // MARK: Tangent faces are carried along
+
+    func testAFilletTangentToThePickedFaceMovesWithIt() throws {
+        // 20 (x) × 10 (y, up) × 10 (z) with an R2 round on the edge where the
+        // top meets the +z side.
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 10, height: 10), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let edgeMid = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let rounded = try OCCTKernel.filletResult(
+            box, at: [edgeMid], radius: 2, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        XCTAssertEqual(cylinderRadii(rounded), [2])
+        let part = try body(rounded)
+        let topCentre = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.min.z + 2)
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render,
+            seedTriangle: try seed(in: part, near: topCentre, normal: SIMD3(0, 1, 0))))
+        XCTAssertEqual(target.surface, .planar, "the flat top, not the round beside it")
+
+        // The chain is top → fillet → side: all three move out by 3.
+        XCTAssertEqual(OCCTKernel.offsetFaceCount(
+            rounded, at: [target.samplePoint], tolerance: OCCTKernel.matchTolerance(for: rounded)), 3)
+        XCTAssertEqual(OCCTKernel.offsetFaceCount(
+            rounded, at: [target.samplePoint], tolerance: OCCTKernel.matchTolerance(for: rounded),
+            includeTangent: false), 1)
+        let moved = try offset(rounded, target, by: 3)
+        XCTAssertEqual(cylinderRadii(moved), [5], "the round grows by the offset: R2 → R5")
+        let after = try XCTUnwrap(OCCTKernel.bounds(moved))
+        XCTAssertEqual(after.max.y - b.max.y, 3, accuracy: 1e-6, "the top moved")
+        XCTAssertEqual(after.max.z - b.max.z, 3, accuracy: 1e-6, "the tangent side moved too")
+        // 20 × 13 × 13 less the corner the R5 round takes off.
+        let expected = 20 * 13 * 13 - (1 - Double.pi / 4) * 25 * 20
+        XCTAssertEqual(OCCTKernel.volume(moved), expected, accuracy: 1e-2)
+    }
+
+    // MARK: The feature replays
+
+    func testAnOffsetFaceNodeReplaysOnTheHole() throws {
+        let drilled = try XCTUnwrap(evaluate(drilledNodes()).bodies.first)
+        let target = try holeTarget(in: drilled)
+        let ref = FaceRef(body: boxRef, creator: boxFeature, role: .derived(index: 0),
+                          signature: try XCTUnwrap(target.signature))
+        var nodes = drilledNodes()
+        nodes.append(FeatureNode(
+            id: offsetFeature, name: "Offset Face",
+            kind: .offsetFace(body: boxRef, faces: [ref], distance: Expr(value: 1)),
+            outputBodyIDs: [boxID]))
+        let result = evaluate(nodes)
+        XCTAssertNil(result.errors[offsetFeature])
+        let body = try XCTUnwrap(result.bodies.first { $0.id == boxID })
+        let brep = try XCTUnwrap(body.brep)
+        XCTAssertEqual(cylinderRadii(brep).first ?? 0, 1, accuracy: 0.05,
+                       "+1 adds material: the R2 hole closes to R1")
+        XCTAssertEqual(OCCTKernel.volume(brep), 1000 - .pi * 10, accuracy: 2)
+    }
+
+    func testTheOffsetFollowsAnUpstreamEdit() throws {
+        let drilled = try XCTUnwrap(evaluate(drilledNodes()).bodies.first)
+        let target = try holeTarget(in: drilled)
+        let ref = FaceRef(body: boxRef, creator: boxFeature, role: .derived(index: 0),
+                          signature: try XCTUnwrap(target.signature))
+        // The box widens from 10 to 14 after the offset was recorded.
+        var nodes = drilledNodes(size: 14)
+        nodes.append(FeatureNode(
+            id: offsetFeature, name: "Offset Face",
+            kind: .offsetFace(body: boxRef, faces: [ref], distance: Expr(value: -1)),
+            outputBodyIDs: [boxID]))
+        let result = evaluate(nodes)
+        XCTAssertNil(result.errors[offsetFeature])
+        let brep = try XCTUnwrap(result.bodies.first { $0.id == boxID }?.brep)
+        XCTAssertEqual(cylinderRadii(brep).first ?? 0, 3, accuracy: 0.05)
+        XCTAssertEqual(OCCTKernel.volume(brep), 14 * 14 * 10 - .pi * 9 * 10, accuracy: 2)
+    }
+
+    func testAnEmptyFaceListIsAnError() {
+        var nodes = drilledNodes()
+        nodes.append(FeatureNode(
+            id: offsetFeature, name: "Offset Face",
+            kind: .offsetFace(body: boxRef, faces: [], distance: Expr(value: 1)),
+            outputBodyIDs: [boxID]))
+        XCTAssertNotNil(evaluate(nodes).errors[offsetFeature])
+    }
+
+    func testTheKindRoundTripsThroughCodable() throws {
+        let ref = FaceRef(body: boxRef, creator: boxFeature, role: .derived(index: 0),
+                          signature: FaceSignature(kind: .cylindrical(radius: 2),
+                                                   normal: SIMD3(0, 1, 0), centroid: .zero,
+                                                   area: 1, planeOffset: 0))
+        let node = FeatureNode(name: "Offset Face",
+                               kind: .offsetFace(body: boxRef, faces: [ref],
+                                                 distance: Expr(value: -1.5)),
+                               outputBodyIDs: [boxID])
+        let decoded = try JSONDecoder().decode(FeatureNode.self,
+                                               from: JSONEncoder().encode(node))
+        guard case let .offsetFace(body, faces, distance) = decoded.kind else {
+            return XCTFail("decoded as \(decoded.kind)")
+        }
+        XCTAssertEqual(body, boxRef)
+        XCTAssertEqual(faces, [ref])
+        XCTAssertEqual(distance.value, -1.5)
+        XCTAssertEqual(decoded.consumedBodyIDs, [boxID])
+    }
+
+    // MARK: Distance types (pure)
+
+    private func target(_ surface: OffsetFaceKit.Surface, thickness: Double? = nil)
+        -> OffsetFaceKit.Target {
+        OffsetFaceKit.Target(triangles: [0], samplePoint: .zero, normal: SIMD3(0, 1, 0),
+                             surface: surface, signature: nil, thickness: thickness)
+    }
+
+    func testDistanceTypesConvertToTheSignedOffset() {
+        let hole = target(.cylinder(radius: 4, convex: false))
+        let boss = target(.cylinder(radius: 4, convex: true))
+        XCTAssertEqual(OffsetFaceKit.offset(for: 5, type: .radius, target: boss), 1)
+        XCTAssertEqual(OffsetFaceKit.offset(for: 5, type: .radius, target: hole), -1)
+        XCTAssertEqual(OffsetFaceKit.offset(for: 6, type: .diameter, target: hole), 1)
+        XCTAssertNil(OffsetFaceKit.offset(for: 0, type: .radius, target: hole),
+                     "a radius of zero is not a face")
+        let slab = target(.planar, thickness: 10)
+        XCTAssertEqual(OffsetFaceKit.offset(for: 12, type: .total, target: slab), 2)
+        XCTAssertNil(OffsetFaceKit.offset(for: 12, type: .total, target: target(.planar)))
+        XCTAssertNil(OffsetFaceKit.offset(for: 3, type: .radius, target: slab))
+        XCTAssertEqual(OffsetFaceKit.offset(for: -2, type: .offset, target: slab), -2)
+    }
+
+    func testDisplayValuesInvertTheConversion() {
+        let hole = target(.cylinder(radius: 4, convex: false))
+        for type in [OffsetFaceKit.DistanceType.offset, .radius, .diameter] {
+            let value = OffsetFaceKit.value(for: -1.25, type: type, target: hole)!
+            XCTAssertEqual(OffsetFaceKit.offset(for: value, type: type, target: hole)!, -1.25,
+                           accuracy: 1e-12, "\(type)")
+        }
+        XCTAssertEqual(OffsetFaceKit.value(for: 3, type: .total, target: target(.planar, thickness: 10)), 13)
+        XCTAssertEqual(target(.planar, thickness: 10).distanceTypes, [.offset, .total])
+        XCTAssertEqual(target(.planar).distanceTypes, [.offset])
+        XCTAssertEqual(target(.curved).distanceTypes, [.offset])
+    }
+}

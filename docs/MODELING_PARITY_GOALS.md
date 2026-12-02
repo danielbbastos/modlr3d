@@ -201,7 +201,15 @@ stepped block's low top face onto the high step's plane makes one solid box
 body is not degraded to mesh, and the coplanar seam the fuse leaves is removed
 with a new `OCCTKernel.unified`.
 
-What is left in G4: **Offset Face** on curved faces, and **Offset Edge in 3D**.
+**Offset Face: ✅ done 2026-12-02** — `FeatureKind.offsetFace` + `OffsetFaceKit`
++ `OCCTBridge offsetFacesOfShape:` (`BRepOffset_MakeOffset`, per-face offsets
+over a zero global one). A face tap opens it (the reference app's adaptive mapping);
+neighbours extend/trim, curved faces offset analytically, tangent faces come
+along. Pulling the top of a prism with a 45° side 5 mm gives 1500 → 1875 mm³
+(the prism-only Extrude would give 2000); a Ø4 hole offset −1 becomes an exact
+R3. See `STATUS_AND_NEXT_STEPS.md` (2026-12-02 mission log).
+
+What is left in G4: **Offset Edge in 3D**.
 
 **Acceptance:** deleting a fillet face heals the surrounding faces back to a
 valid solid; offsetting a cylindrical face changes its radius rather than

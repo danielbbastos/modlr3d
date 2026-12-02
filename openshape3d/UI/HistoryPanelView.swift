@@ -174,6 +174,7 @@ struct HistoryPanelView: View {
         case .fillet: return "circle.circle"
         case .shell: return "cube.transparent"
         case .deleteFace: return "square.slash"
+        case .offsetFace: return "square.3.layers.3d.top.filled"
         case .replaceFace: return "arrow.up.and.down.square"
         case .imprint: return "square.dashed.inset.filled"
         }

@@ -426,6 +426,33 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                             tolerance:(double)tolerance
                                 status:(nullable OCCTOpStatus *)status;
 
+/// Offset Face (spec §4.2, the reference app's default tool for a picked face): move
+/// the faces nearest `worldPoints` — and, when `includeTangent`, every face
+/// joined to them across a tangent (G1) edge — `distance` along their own
+/// outward normals, and let the neighbouring faces extend or trim to meet
+/// them. No Boolean: the solid is re-made by `BRepOffset_MakeOffset` with a
+/// zero offset everywhere else, so a cylinder's radius, a fillet's radius
+/// and a cone's offset change analytically. Positive adds material. Nil when
+/// nothing matched, OCCT refused the offset, or the result failed validity
+/// or moved material the wrong way — `status` says which. `history`
+/// reports offset faces as `modified`, so element names survive.
++ (nullable OCCTShape *)offsetFacesOfShape:(OCCTShape *)shape
+                             atWorldPoints:(NSData *)worldPoints
+                                  distance:(double)distance
+                                 tolerance:(double)tolerance
+                            includeTangent:(BOOL)includeTangent
+                                    status:(nullable OCCTOpStatus *)status
+                                   history:(nullable OCCTShapeHistory *)history;
+
+/// The 1-based face indices (the shared `TopExp::MapShapes` numbering) an
+/// Offset Face at `worldPoints` would move: the picked faces plus, when
+/// `includeTangent`, their tangent chain. Packed `Int32`s; empty when
+/// nothing matched.
++ (NSData *)offsetFaceIndicesOfShape:(OCCTShape *)shape
+                       atWorldPoints:(NSData *)worldPoints
+                           tolerance:(double)tolerance
+                      includeTangent:(BOOL)includeTangent;
+
 /// Hollow a solid to a wall of `thickness`, opening the faces near
 /// `worldPoints` (`BRepOffsetAPI_MakeThickSolid`) — spec §4.4 Shell. Pass an
 /// empty `worldPoints` for a fully-enclosed hollow. Correct on CURVED walls,

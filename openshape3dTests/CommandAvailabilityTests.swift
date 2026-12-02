@@ -63,7 +63,8 @@ final class CommandAvailabilityTests: XCTestCase {
     }
 
     func testBodyToolsNeedABody() {
-        for id in ["model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace"] {
+        for id in ["model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace",
+                   "model.offsetFace"] {
             XCTAssertEqual(blocker(id)?.code, "no_bodies", id)
             XCTAssertNil(blocker(id) { $0.bodyCount = 1 }, id)
         }
@@ -133,6 +134,7 @@ final class CommandAvailabilityTests: XCTestCase {
             "sketch.text", "sketch.trim", "sketch.offset", "sketch.construction", "sketch.onHoveredPlane", "sketch.spline",
             "model.project", "model.extrude", "model.revolve", "model.sweep", "model.loft",
             "model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace", "model.imprint",
+            "model.offsetFace",
             "bool.union", "bool.subtract", "bool.intersect",
             "model.move", "transform.scaleUniform", "transform.pattern",
             "edit.undo", "edit.redo", "edit.delete", "edit.cut", "edit.copy", "edit.paste",

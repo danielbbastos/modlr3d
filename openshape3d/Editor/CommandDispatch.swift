@@ -57,7 +57,7 @@ extension CommandRegistry {
         "model.move", "transform.scaleUniform", "transform.pattern", "transform.mirror",
 
         // Direct modeling — the face tools shipped 2026-08-29.
-        "model.deleteFace", "model.replaceFace", "model.imprint",
+        "model.deleteFace", "model.replaceFace", "model.imprint", "model.offsetFace",
 
         // The launcher itself: X and Cmd+F open Command Search.
         "app.commandSearch", "app.commandSearchAlt",
@@ -186,6 +186,8 @@ extension EditorViewModel {
             guard !session.document.bodies.isEmpty else { return false }
             beginReplaceFace()
             return true
+        case "model.offsetFace":
+            return beginOffsetFace()
         case "model.imprint":
             guard selection.count == 1 else { return false }
             beginImprint()

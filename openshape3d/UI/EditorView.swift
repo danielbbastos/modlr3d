@@ -1948,6 +1948,8 @@ struct EditorView: View {
                                 ? L("Scale face — drag to taper the solid")
                                 : viewModel.faceRotateActive
                                     ? L("Rotate face — drag a ring to tilt the solid")
+                                    : viewModel.toolOutline?.offsetFace == true
+                                        ? L("Offset Face — drag the arrow to move the face")
                                     : viewModel.toolOutline?.curvedRegion == true
                                         ? L("Curved face — no push/pull or transform")
                                         : L("Face selected — drag it to push or pull"))

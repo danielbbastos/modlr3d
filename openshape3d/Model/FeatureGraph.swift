@@ -204,6 +204,15 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// surfaces back together, deleting the feature (hole, pocket, boss) they
     /// belong to. B-rep only — a mesh has no surfaces to extend.
     case deleteFace(body: BodyRef, faces: [FaceRef])
+    /// Offset Face (spec §4.2, the reference app's default tool for a picked face):
+    /// move `faces` `distance` along their own outward normals — positive
+    /// adds material — and let the neighbouring faces extend or trim to meet
+    /// them. No Boolean, so it never makes a new body or cuts through.
+    /// Planar and curved faces alike: a hole's wall changes its radius, a
+    /// fillet its radius. Faces tangent to `faces` move with them; that
+    /// chain is found again at every replay, so only the picks are stored.
+    /// B-rep only.
+    case offsetFace(body: BodyRef, faces: [FaceRef], distance: Expr)
     /// Replace Face (spec §4.12): extend or trim `face` until it lies on the
     /// plane given by `targetOrigin`/`targetNormal`, `flip` choosing which
     /// side when both readings are valid.
@@ -298,7 +307,7 @@ nonisolated extension FeatureNode {
             ids.formUnion(sketches)
         case .primitive, .boolean, .transform, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
-             .deleteFace, .replaceFace:
+             .deleteFace, .offsetFace, .replaceFace:
             break
         }
         return ids
@@ -318,7 +327,7 @@ nonisolated extension FeatureNode {
             add(plane)
         case .primitive, .loft, .boolean, .transform, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
-             .deleteFace, .replaceFace, .imprint:
+             .deleteFace, .offsetFace, .replaceFace, .imprint:
             break
         }
         return ids
@@ -340,7 +349,7 @@ nonisolated extension FeatureNode {
             return [target.bodyID] + tools.map(\.bodyID)
         case let .transform(body, _), let .mirror(body, _, _), let .pattern(body, _),
              let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _),
-             let .deleteFace(body, _), let .imprint(body, _):
+             let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _):
             return [body.bodyID]
         case let .pushPull(face, _, _), let .moveFace(face, _), let .scaleFace(face, _),
              let .rotateFace(face, _, _), let .draftFace(face, _, _, _),
@@ -612,6 +621,10 @@ nonisolated extension FeatureGraph {
         case let .deleteFace(body, faces):
             evalDeleteFace(
                 node, bodyRef: body, faceRefs: faces, into: &state, next: nextRevision)
+        case let .offsetFace(body, faces, distance):
+            evalOffsetFace(
+                node, bodyRef: body, faceRefs: faces, distance: distance.value,
+                into: &state, next: nextRevision)
         case let .replaceFace(face, targetOrigin, targetNormal, flip):
             evalReplaceFace(
                 node, faceRef: face, targetOrigin: targetOrigin.point,
@@ -1104,6 +1117,10 @@ nonisolated extension FeatureGraph {
         case let .deleteFace(body, faces) where faces.contains(ref):
             return .deleteFace(body: body,
                                faces: faces.map { $0 == ref ? upgraded : $0 })
+        case let .offsetFace(body, faces, distance) where faces.contains(ref):
+            return .offsetFace(body: body,
+                               faces: faces.map { $0 == ref ? upgraded : $0 },
+                               distance: distance)
         default:
             return nil
         }
@@ -1887,6 +1904,84 @@ nonisolated extension FeatureGraph {
             newTable = ElementNaming.attach(
                 outNames, to: newTable,
                 channel: OCCTKernel.renderMeshFaceChannel(from: healed))
+        }
+        state.put(result, table: newTable)
+        if !outNames.isEmpty { state.kernelNames[result.id] = outNames }
+    }
+
+    // MARK: Offset Face (spec §4.2)
+
+    /// Offset the referenced faces (and their tangent chain) by `distance`
+    /// with the neighbours extended or trimmed — the same kernel call the
+    /// live tool commits, so replay after an upstream edit rebuilds the very
+    /// result the user saw. Identities survive through the offset's own
+    /// history: an offset face is `modified`, never a new face.
+    private func evalOffsetFace(
+        _ node: FeatureNode,
+        bodyRef: BodyRef,
+        faceRefs: [FaceRef],
+        distance: Double,
+        into state: inout EvalState,
+        next nextRevision: () -> UInt64
+    ) {
+        guard let body = state.bodies[bodyRef.bodyID] else {
+            state.errors[node.id] = .brokenRef("offset-face body unresolved")
+            return
+        }
+        guard !faceRefs.isEmpty else {
+            state.errors[node.id] = .kernelFailure("offset face needs at least one face")
+            return
+        }
+        guard OCCTKernel.useOCCTAsSourceOfTruth, let brep = body.brep else {
+            state.errors[node.id] = .kernelFailure(
+                "offset face needs a B-rep body — a mesh has no surfaces to offset")
+            return
+        }
+        guard abs(distance) > 1e-9 else {
+            // A zero offset is the input itself: pass it through untouched.
+            return
+        }
+
+        let table = state.faceTables[body.id]
+        var points = [SIMD3<Double>]()
+        for ref in faceRefs {
+            guard let resolved = state.naming.resolve(ref, in: body, table: table),
+                  let point = OffsetFaceKit.samplePoint(on: resolved, in: body.render)
+                    ?? Self.samplePoint(on: resolved) else {
+                state.errors[node.id] = .brokenRef("offset-face target did not resolve")
+                return
+            }
+            proposeUpgrade(node, ref: ref, resolved: resolved, into: &state)
+            points.append(point)
+        }
+
+        let moved: BRepHandle
+        let ancestry: ShapeAncestry
+        switch OCCTKernel.offsetFacesResultWithAncestry(
+            brep, at: points, distance: distance,
+            tolerance: OCCTKernel.matchTolerance(for: brep)) {
+        case let .success((handle, history)):
+            moved = handle
+            ancestry = history
+        case let .failure(error):
+            state.errors[node.id] = .kernelFailure("offset face: \(error.message)")
+            return
+        }
+        var result = Body(
+            id: body.id, name: body.name, transform: body.transform, primitive: nil,
+            euclidMesh: body.euclidMesh(), revision: nextRevision())
+        guard result.adoptBRep(moved) else {
+            state.errors[node.id] = .emptyGeometry
+            return
+        }
+        let outNames = ElementNaming.composeNames(
+            operation: node.id, ancestry: ancestry,
+            inputNames: [state.kernelNames[body.id] ?? [:]])
+        var newTable = state.naming.faceTable(for: result, createdBy: node.id, scheme: .generic)
+        if !outNames.isEmpty {
+            newTable = ElementNaming.attach(
+                outNames, to: newTable,
+                channel: OCCTKernel.renderMeshFaceChannel(from: moved))
         }
         state.put(result, table: newTable)
         if !outNames.isEmpty { state.kernelNames[result.id] = outNames }
