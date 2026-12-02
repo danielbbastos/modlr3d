@@ -472,11 +472,13 @@ steps)" and a double-click resets to the default view.
 - **Cube double-tap** resets to the default view (Views ▸ Isometric). It
   used to fall through to the model.
 - **Double-click a planar face or a construction plane**: it becomes the
-  sketch plane and the camera turns head-on in a flat projection with the
-  part on the camera's side cut away, so the far side shows projected onto
-  the plane (`enterPlane`, `beginPlaneView(cut: true)`, caps filled like
-  Section View; `keptSide` / `sketchCut`, `SketchViewCutTests`). No cut when
-  nothing lies behind the plane. A curved face only selects.
+  sketch plane and the camera turns head-on in a flat projection. The whole
+  model stays drawn, as in the reference (screen recording 2026-12-02: a
+  double-tap on a face sketches with every feature in front still visible).
+  Settings ▸ Hide Model in Front of Sketch (now off by default) brings back
+  the cut of the camera's side, for sketches and this view alike (`enterPlane`,
+  caps filled like Section View; `keptSide` / `sketchCut`,
+  `SketchViewCutTests`). A curved face only selects.
 - **Views ▸ Reset View & Grid** (`view.resetViewAndGrid`): the home view,
   the grid back on the ground, no plane defined.
 - The sketch-plane grid gets a small depth bias so it wins over the face it

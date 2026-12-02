@@ -7330,7 +7330,7 @@ final class EditorViewModel {
     /// A double-clicked face or construction plane becomes the sketch plane.
     private func enterPlane(_ plane: SketchPlane) {
         workPlane = plane
-        beginPlaneView(plane, cut: true)
+        beginPlaneView(plane, cut: AppSettings.shared.sketchHidesFront)
         cameraControl?.moveCameraHeadOn(to: plane)
     }
 
