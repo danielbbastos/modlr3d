@@ -225,6 +225,21 @@ nonisolated enum FeatureKind: Codable, Sendable {
 
 /// A node in the feature graph: stable identity, display name, its operation, a
 /// suppress flag, and the `BodyID`s it owns (minted once, reused every rebuild).
+extension FeatureKind {
+    /// The sketch regions this feature builds from (outer profiles; extras
+    /// and loft sections included). Empty for body/face operations.
+    var profileRefs: [ProfileRef] {
+        switch self {
+        case let .extrude(profile, _, _, _, _, extras): return [profile] + extras
+        case let .draftExtrude(profile, _, _, _, _, _): return [profile]
+        case let .revolve(profile, _, _, _, _): return [profile]
+        case let .sweep(profile, _, _, _, _): return [profile]
+        case let .loft(sections, _): return sections
+        default: return []
+        }
+    }
+}
+
 nonisolated struct FeatureNode: Codable, Identifiable, Sendable {
     let id: FeatureID
     var name: String

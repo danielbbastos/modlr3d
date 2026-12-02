@@ -10662,7 +10662,24 @@ final class EditorViewModel {
     /// sketches need no command.
     private func consumedSketchHideCommands(_ context: ToolContext) -> [DocumentCommand] {
         var ids: [SketchID] = []
-        if let id = context.sketchID { ids.append(id) }
+        // The profile's sketch hides only when this tool used up all of it.
+        // A sketch with other regions left (overlapping or touching shapes,
+        // one region extruded) stays visible so those regions can be
+        // extruded or edited next.
+        if let id = context.sketchID,
+           let sketch = session.document.sketches.first(where: { $0.id == id }) {
+            // Used = this tool's regions plus every region an earlier feature
+            // built from the same sketch (its recorded seed point).
+            let earlierSeeds = session.document.features.nodes
+                .filter { !$0.suppressed }
+                .flatMap { $0.kind.profileRefs }
+                .filter { $0.sketchID == id }
+                .compactMap(\.seedPoint)
+            let used = [context.profile] + context.extraProfiles.map(\.profile)
+            if !Self.sketchHasRegionsBeyond(used, earlierSeeds: earlierSeeds, in: sketch) {
+                ids.append(id)
+            }
+        }
         for entry in context.loftProfiles where !ids.contains(entry.sketchID) {
             ids.append(entry.sketchID)
         }
@@ -10679,6 +10696,29 @@ final class EditorViewModel {
                   !sketch.isHidden
             else { return nil }
             return SetItemVisibilityCommand(item: .sketch(id), isHidden: true)
+        }
+    }
+
+    /// True when `sketch` has a closed region outside `used`: a region whose
+    /// inside point `used` does not contain. Holes inside `used` do not
+    /// count (they are part of what was extruded around).
+    nonisolated static func sketchHasRegionsBeyond(_ used: Profile, in sketch: Sketch) -> Bool {
+        sketchHasRegionsBeyond([used], earlierSeeds: [], in: sketch)
+    }
+
+    /// True when some region of `sketch` is neither inside one of `used` nor
+    /// the region an earlier feature's seed point lies in.
+    nonisolated static func sketchHasRegionsBeyond(
+        _ used: [Profile], earlierSeeds: [SIMD2<Double>], in sketch: Sketch
+    ) -> Bool {
+        let all = ProfileDetector.detectProfiles(in: sketch)
+        // An earlier seed marks the INNERMOST region around it as used.
+        let seeded = earlierSeeds.compactMap { seed in
+            all.filter { $0.contains(seed) }.min { abs($0.area) < abs($1.area) }?.id
+        }
+        return all.contains { profile in
+            !seeded.contains(profile.id)
+                && !used.contains { $0.contains(profile.interiorPoint) }
         }
     }
 
