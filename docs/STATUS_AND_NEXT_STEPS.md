@@ -67,7 +67,9 @@ takes tangent faces along; Extrude is the Boolean prism. Now the same here.
   R2 → R5 with the side, replay after an upstream edit, Codable, distance
   types.
 - **Not done:** faces a `FaceSignature` cannot describe (cone, sphere, torus,
-  B-spline) offset but are kept as a plain undo step, not a replayable node;
+  B-spline) offset only on a body with no history (a plain undo step); on a
+  feature-owned body the commit is refused with why, since a node could not
+  replay it and a bare replace would vanish at the next rebuild;
   no `feature.offsetFace` op on the agent bridge yet; no UI test for the
   face-tap flow (the existing push/pull UI tests that tap a face of an
   analytic body now land in Offset Face and may need the Extrude switch).

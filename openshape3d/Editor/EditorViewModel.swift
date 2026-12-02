@@ -10642,6 +10642,17 @@ final class EditorViewModel {
         if let index = context.offsetTargets.firstIndex(where: { Set($0.triangles) == picked }) {
             guard context.offsetTargets.count > 1 else { return true }
             context.offsetTargets.remove(at: index)
+            // The arrow stands on the first face: when that one leaves, move
+            // the arrow (plane, normal, outline) onto the new first face.
+            if index == 0, let seed = context.offsetTargets[0].triangles.first,
+               var fresh = offsetFaceContext(body: body, seedTriangle: seed) {
+                fresh.offsetTargets = context.offsetTargets
+                fresh.kind = context.kind
+                fresh.offsetDistanceType = context.offsetDistanceType
+                fresh.previewRevision = context.previewRevision
+                fresh.preview = context.preview
+                context = fresh
+            }
         } else {
             context.offsetTargets.append(target)
         }
@@ -10749,6 +10760,16 @@ final class EditorViewModel {
             cancelTool()
             return
         }
+        // A feature-owned body is rebuilt from its history on every upstream
+        // edit, undo or reload: an offset that cannot be recorded there would
+        // vanish at the next rebuild. Only flat and cylindrical faces have a
+        // `FaceSignature` to record, so refuse the others up front.
+        let owner = featureNode(owning: sourceID)
+        let refs = owner.flatMap { offsetFaceRefs(context, source: source, creator: $0.id) }
+        if owner != nil, refs == nil {
+            reportFailure(L("Only flat and cylindrical faces can be offset on a body with a history: this face could not be recorded, so the offset would be lost at the next rebuild."))
+            return
+        }
         let after: Body
         switch offsetFaceResult(context, distance: distance, id: source.id, revision: 0,
                                 buildingEuclid: true) {
@@ -10762,8 +10783,7 @@ final class EditorViewModel {
         let title = L("Offset Face")
         let replace = ReplaceBodyCommand(title: title, before: source, after: after)
         let local = distance / max(source.transform.scale, 1e-6)
-        if let owner = featureNode(owning: sourceID),
-           let refs = offsetFaceRefs(context, source: source, creator: owner.id) {
+        if let owner, let refs {
             let node = FeatureNode(
                 name: title,
                 kind: .offsetFace(body: BodyRef(producer: owner.id, bodyID: sourceID),

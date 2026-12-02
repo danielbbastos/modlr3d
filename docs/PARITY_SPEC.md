@@ -803,8 +803,9 @@ through the offset's history; the tangent chain is found again on replay.
 Extrude stays one switch away in the bar (one flat face only) for a new body
 or a cut through; Command Search ▸ Offset Face switches a selected face back.
 Gaps: a mesh-only body keeps the old push/pull (nothing to offset); faces a
-`FaceSignature` cannot describe (cone, sphere, torus, B-spline) offset but are
-not recorded as a replayable node; the Radius/Diameter-to-Offset history
+`FaceSignature` cannot describe (cone, sphere, torus, B-spline) offset only on
+a body without history — on a feature-owned body the commit is refused, since
+it could not replay; the Radius/Diameter-to-Offset history
 quirk is moot (the node stores the signed offset only). Tests:
 `OffsetFaceTests`.
 **Feasibility:** [needs B-rep kernel] — done on the OCCT path.
