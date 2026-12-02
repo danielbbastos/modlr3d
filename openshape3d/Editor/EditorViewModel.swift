@@ -9565,6 +9565,13 @@ final class EditorViewModel {
             // arrow sets `toolContext` on every step and leaves this alone.
             let outline = toolContext.map(ToolOutline.init)
             if outline != toolOutline { toolOutline = outline }
+            // A tool closed mid-drag (cancel, commit, undo, delete) must not
+            // leave the face-drag throttle on for the next tool: a typed value
+            // there would hit a skipped frame with no drag end to catch up.
+            if toolContext == nil {
+                isDraggingFace = false
+                facePreviewIsStale = false
+            }
         }
     }
 
