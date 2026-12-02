@@ -4679,7 +4679,7 @@ static const char *OS3DOffsetErrorName(int code) {
         }
         if (made == nullptr) {
             OS3DSetStatus(status, OCCTOpCodeKernelRefused, code == -3
-                ? @"the offset exceeded the kernel deadline"
+                ? @"it took too long (the offset exceeded the kernel deadline) — try a smaller distance or fewer faces"
                 : code == -2
                 ? @"the faces could not be offset this far (OCCT offset threw)"
                 : [NSString stringWithFormat:

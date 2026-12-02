@@ -10742,8 +10742,11 @@ final class EditorViewModel {
             brep, at: context.offsetTargets.map(\.samplePoint), distance: local,
             tolerance: OCCTKernel.matchTolerance(for: brep),
             capturingFailure: buildingEuclid,
-            // A preview frame gets a short leash; the commit the full one.
-            deadlineSeconds: buildingEuclid ? 0 : 1.5) {
+            // Both run on the main actor, as every face op's commit does: a
+            // preview frame gets a short leash, the commit 10 s (not the
+            // constructive 30 s) so a hopeless offset is refused with
+            // "exceeded the kernel deadline" before the app looks hung.
+            deadlineSeconds: buildingEuclid ? 10 : 1.5) {
         case let .success(handle):
             var body = Body(id: id, name: source.name, transform: source.transform,
                             primitive: nil,
