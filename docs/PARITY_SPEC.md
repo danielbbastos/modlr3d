@@ -792,7 +792,8 @@ the arrow or the bar's number moves the face along its outward normal, and
 `BRepOffset_MakeOffset` (zero global offset, `SetOffsetOnFace` on the picks,
 intersection joins, arc joins and a C0 split as fallbacks), so slanted
 neighbours extend or trim, a hole's or boss's wall changes its radius, and a
-fillet's radius changes with it. No Boolean. Tangent faces join the offset
+fillet's radius changes with it. Other curved faces (cone, sphere, torus,
+B-spline) offset too, but only on a body without history (see Gaps). No Boolean. Tangent faces join the offset
 automatically (`OS3DTangentChain`, a geometric G1 test along shared edges).
 Distance types (`OffsetFaceKit.DistanceType`): Offset (default; the only one
 for several faces), Total (to the nearest antiparallel face behind a flat

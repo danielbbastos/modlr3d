@@ -204,8 +204,9 @@ with a new `OCCTKernel.unified`.
 **Offset Face: ✅ done 2026-12-02** — `FeatureKind.offsetFace` + `OffsetFaceKit`
 + `OCCTBridge offsetFacesOfShape:` (`BRepOffset_MakeOffset`, per-face offsets
 over a zero global one). A face tap opens it (the reference app's adaptive mapping);
-neighbours extend/trim, curved faces offset analytically, tangent faces come
-along. Pulling the top of a prism with a 45° side 5 mm gives 1500 → 1875 mm³
+neighbours extend/trim, cylindrical faces (holes, bosses, fillets) offset
+analytically, tangent faces come along. Cone, sphere, torus and B-spline faces
+offset only on a body without history (a feature node could not record them). Pulling the top of a prism with a 45° side 5 mm gives 1500 → 1875 mm³
 (the prism-only Extrude would give 2000); a Ø4 hole offset −1 becomes an exact
 R3. See `STATUS_AND_NEXT_STEPS.md` (2026-12-02 mission log).
 
