@@ -584,7 +584,11 @@ fragment float4 fragment_grid(
     float minorSpacing = frame.gridParams.x;
     float majorSpacing = frame.gridParams.x * frame.gridParams.y;
 
-    float minor = gridLine(p, minorSpacing, fw) * 0.35;
+    // Minor lines fade out as cells crowd together on screen (zoomed out
+    // within a grid size, or far away on a tilted grid): detail where there
+    // is room for it, never a solid wash. Majors always draw.
+    float cellPoints = minorSpacing / max(fw.x, fw.y);
+    float minor = gridLine(p, minorSpacing, fw) * 0.35 * smoothstep(3.0, 10.0, cellPoints);
     float major = gridLine(p, majorSpacing, fw) * 0.6;
 
     // Color world-aligned axes consistently (X red, Y green, Z blue).

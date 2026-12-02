@@ -47,13 +47,15 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   face push/pull, fillet/chamfer, section and gizmo move go through
   `EditorViewModel.gridSnappedLength` / `gridSnappedMoveDelta`. They respect
   Settings ▸ Snapping ▸ Grid. The grid size is now a round 1/5 × 10ⁿ series
-  (`GridScale`, at least 20 cells per view height; imperial units count in
+  (`GridScale`, at least 50 cells per view height, the reference app's density; imperial units count in
   inches), not decades only. Sketch drawing snaps to the same size:
   `SnapOptions.gridSpacing` carries it (`EditorViewModel.sketchSnapOptions`),
   and sketch drags settle within 30 % of a step (`gridCaptureWindow`). Point
   snapping was already screen-based (`sketchSnapTolerance`). At 10 cells per
   view the default iPad sketch grid was 1 mm ≈ 135 pt, and short strokes
-  snapped to nothing; 20 cells gives 0.5 mm there, as before.
+  snapped to nothing. 2026-12-02: raised to 50 cells to match the reference app (a
+  ~100 mm view shows 1 mm). The grid shader fades minor lines once cells
+  are under ~10 pt (`fragment_grid`, `smoothstep(3, 10, cellPoints)`).
 - **Grid size button** (`GridSizeButton`, bottom corner opposite the
   palette): shows the current size, and its menu picks the unit, locks the
   grid, or locks it at a nearby round size.

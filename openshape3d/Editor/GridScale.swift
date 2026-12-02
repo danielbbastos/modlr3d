@@ -18,11 +18,12 @@ import Foundation
 
 nonisolated enum GridScale {
     /// How many minor cells the view's height holds at least: the size is
-    /// the largest round step that still fits this many times (20–100 cells).
-    /// At the default sketch zoom that is 0.5 mm, the old fixed sketch snap;
-    /// 10 left cells a finger could not draw inside (1 mm ≈ 135 pt on an
-    /// iPad), so short strokes snapped to nothing.
-    static let cellsPerView: Double = 20
+    /// the largest round step that still fits this many times (50–250
+    /// cells). the reference app's density: a view ~100 mm tall shows a 1 mm grid.
+    /// (10, then 20, left cells too big to slide and snap a sketch in.) The
+    /// grid shader fades minor lines once cells get only a few points wide,
+    /// so the dense end of each range reads as detail, not noise.
+    static let cellsPerView: Double = 50
 
     /// Smallest and largest grid size, in the series' base unit.
     static let minimumSteps: Double = 0.01
