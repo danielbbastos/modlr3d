@@ -57,8 +57,11 @@ takes tangent faces along; Extrude is the Boolean prism. Now the same here.
   `OffsetFaceKit.DistanceType`), number, Extrude switch, Cancel, Apply. The
   on-arrow pill shows the signed offset and no Total/Symmetric menu.
 - **Command Search:** `model.offsetFace` is routed (`beginOffsetFace`) and
-  needs a body; with a face selected it switches it to Offset Face, otherwise
-  it says to tap a face.
+  needs a selected face (`CommandContext.hasFaceSelection`, blocker
+  `needs_face_selection`): it switches that face to Offset Face; without one
+  it says to tap a face and reports that it did not run. Total's thickness is
+  a ray cast from the tapped point straight into the solid to an antiparallel
+  exit face, so a ledge elsewhere on a stepped body is not read.
 - **Verified** live on the iPad Air simulator with `OS3D_DEBUG_SEED_HOLE`:
   tapping the hole wall opens Offset Face (Radius 2.00 in the info bar),
   typing −1 gives 430.35 mm³ (R3, exact). Unit suite 2347 passed, 0 failed

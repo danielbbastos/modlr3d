@@ -105,6 +105,26 @@ final class OffsetFaceTests: XCTestCase {
                        "no Boolean: the same six faces, moved and extended")
     }
 
+    /// Total reads the thickness UNDER the face: on a T whose top overhangs a
+    /// ledge 2 below it at one end, the top's thickness is still the stem's 10.
+    func testTotalThicknessIsMeasuredUnderTheFace() throws {
+        let section = Profile(loop: [SIMD2(5, 0), SIMD2(20, 0), SIMD2(20, 10), SIMD2(0, 10),
+                                     SIMD2(0, 8), SIMD2(5, 8)],
+                              kind: .polygonal, sourceEntityIDs: [])
+        let tee = try XCTUnwrap(OCCTKernel.extrudeSolid(
+            outer: section, holes: [], extras: [], zMin: 0, zMax: 10,
+            origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0),
+            normal: SIMD3(0, 0, 1)))
+        let part = try body(tee)
+        let seedTriangle = try seed(in: part, near: SIMD3(15, 10, 5), normal: SIMD3(0, 1, 0))
+        let target = try XCTUnwrap(OffsetFaceKit.target(in: part.render, seedTriangle: seedTriangle))
+        guard target.samplePoint.x > 5 else {
+            throw XCTSkip("the tapped facet's centroid lies over the ledge")
+        }
+        XCTAssertEqual(try XCTUnwrap(target.thickness), 10, accuracy: 1e-6,
+                       "the ledge's underside, 2 below at x < 5, is not under this point")
+    }
+
     func testPushingTheTopTrimsTheLeaningNeighbour() throws {
         let prism = try leaningPrism()
         let part = try body(prism)

@@ -59,6 +59,8 @@ nonisolated struct CommandContext: Equatable, Sendable {
     var deviationPreviewShowing = false
     /// A reference body and a model body exist to compare.
     var hasDeviationPair = false
+    /// A face of a body is selected (the face tools act on it).
+    var hasFaceSelection = false
 }
 
 nonisolated enum CommandAvailability {
@@ -70,7 +72,6 @@ nonisolated enum CommandAvailability {
     private static let creators: Set<String> = ["model.extrude", "model.revolve", "model.sweep", "model.loft"]
     private static let needABody: Set<String> = [
         "model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace",
-        "model.offsetFace",
     ]
     private static let needASection: Set<String> = [
         "view.editSection", "view.section2D", "view.sectionOnly", "view.sectionFlip",
@@ -127,6 +128,15 @@ nonisolated enum CommandAvailability {
 
         case "model.imprint":
             return context.selectionCount == 1 ? nil : oneBody
+        case "model.offsetFace":
+            // A face tap is what opens Offset Face; the command switches a
+            // face already selected to it, so it needs one.
+            if context.bodyCount == 0 {
+                return CommandBlocker(code: "no_bodies", message: L("There are no bodies yet."))
+            }
+            return context.hasFaceSelection ? nil : CommandBlocker(
+                code: "needs_face_selection",
+                message: L("Tap a face of a body first: Offset Face acts on the selected face."))
         case "bool.union", "bool.subtract", "bool.intersect":
             // Running the armed one again puts it down.
             if context.armedBoolean == id { return nil }
@@ -207,6 +217,7 @@ extension EditorViewModel {
         }
         context.deviationPreviewShowing = deviationPreview != nil || deviationPreviewComputing
         context.hasDeviationPair = deviationPreviewDefaults() != nil
+        if case .faceSelected = mode { context.hasFaceSelection = toolContext != nil }
         return context
     }
 

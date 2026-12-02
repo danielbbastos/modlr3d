@@ -63,11 +63,16 @@ final class CommandAvailabilityTests: XCTestCase {
     }
 
     func testBodyToolsNeedABody() {
-        for id in ["model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace",
-                   "model.offsetFace"] {
+        for id in ["model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace"] {
             XCTAssertEqual(blocker(id)?.code, "no_bodies", id)
             XCTAssertNil(blocker(id) { $0.bodyCount = 1 }, id)
         }
+    }
+
+    func testOffsetFaceNeedsASelectedFace() {
+        XCTAssertEqual(blocker("model.offsetFace")?.code, "no_bodies")
+        XCTAssertEqual(blocker("model.offsetFace") { $0.bodyCount = 1 }?.code, "needs_face_selection")
+        XCTAssertNil(blocker("model.offsetFace") { $0.bodyCount = 1; $0.hasFaceSelection = true })
     }
 
     func testBooleansAndImprintNeedExactlyOneBodySelected() {

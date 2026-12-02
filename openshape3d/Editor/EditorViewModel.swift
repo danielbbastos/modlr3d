@@ -10827,17 +10827,22 @@ final class EditorViewModel {
                 return true
             }
             guard let body = session.document.body(with: bodyID),
-                  let seed = context.faceTriangles.first,
-                  let offset = offsetFaceContext(body: body, seedTriangle: seed) else {
-                showNotice(L("This body is a mesh: it has no surfaces to offset."))
+                  let seed = context.faceTriangles.first else { return false }
+            guard let offset = offsetFaceContext(body: body, seedTriangle: seed) else {
+                showNotice(body.brep == nil || !OCCTKernel.useOCCTAsSourceOfTruth
+                    ? L("This body is a mesh: it has no surfaces to offset.")
+                    : L("This face can't be offset."))
                 return false
             }
             toolContext = offset
             return true
         }
-        guard !session.document.bodies.isEmpty else { return false }
-        showNotice(L("Tap a face to offset it."))
-        return true
+        // Nothing to arm without a face: say how to get one, and report that
+        // the command did not run (Command Search, the agent bridge).
+        if !session.document.bodies.isEmpty {
+            showNotice(L("Tap a face to offset it."))
+        }
+        return false
     }
 
     private func commitRevolve(_ context: ToolContext, angle: Double) {

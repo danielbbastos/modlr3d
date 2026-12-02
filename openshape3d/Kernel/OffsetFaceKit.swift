@@ -107,7 +107,7 @@ nonisolated enum OffsetFaceKit {
         // or outside an L).
         return Target(triangles: planar.triangles, samplePoint: tri.centroid, normal: n,
                       surface: .planar, signature: SignatureNaming.signature(planar: planar),
-                      thickness: thickness(behind: planar, in: mesh))
+                      thickness: thickness(behind: planar, at: tri.centroid, in: mesh))
     }
 
     /// A cylindrical face picked at `seed`: the sample point is the seed's
@@ -180,21 +180,47 @@ nonisolated enum OffsetFaceKit {
 
     // MARK: - Helpers
 
-    /// The solid's thickness across a planar face: the distance back to the
-    /// nearest facet that faces the opposite way and lies behind the face.
-    static func thickness(behind face: FaceTopology.PlanarFace, in mesh: RenderMesh) -> Double? {
+    /// The solid's thickness across a planar face, measured UNDER the face:
+    /// a ray from `point` (on the face) straight into the solid, along −n,
+    /// to the first facet it leaves through. That facet must face the
+    /// opposite way (an antiparallel face) for "Total" to mean anything; a
+    /// slanted or curved exit gives nil. Looking only under the face keeps an
+    /// unrelated ledge or underside elsewhere on a stepped body out of it.
+    static func thickness(behind face: FaceTopology.PlanarFace, at point: SIMD3<Double>,
+                          in mesh: RenderMesh) -> Double? {
         let n = simd_normalize(SIMD3<Double>(face.normal))
-        let level = simd_dot(n, face.origin)
+        let direction = -n
         let own = Set(face.triangles)
-        var best: Double?
+        var nearest: (depth: Double, normal: SIMD3<Double>)?
         for t in 0..<mesh.triangleCount where !own.contains(t) {
-            guard let tri = triangle(t, in: mesh),
-                  simd_dot(tri.normal, n) < -0.9999 else { continue }
-            let depth = level - simd_dot(n, tri.centroid)
-            guard depth > 1e-6 else { continue }
-            if best.map({ depth < $0 }) ?? true { best = depth }
+            let a = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3])])
+            let b = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 1])])
+            let c = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 2])])
+            guard let depth = rayHit(origin: point, direction: direction, a, b, c),
+                  depth > 1e-6, nearest.map({ depth < $0.depth }) ?? true,
+                  let tri = triangle(t, in: mesh) else { continue }
+            nearest = (depth, tri.normal)
         }
-        return best
+        guard let nearest, simd_dot(nearest.normal, n) < -0.9999 else { return nil }
+        return nearest.depth
+    }
+
+    /// Möller–Trumbore: the distance along `direction` (unit) at which the
+    /// ray meets triangle abc, edges included.
+    private static func rayHit(origin: SIMD3<Double>, direction: SIMD3<Double>,
+                               _ a: SIMD3<Double>, _ b: SIMD3<Double>,
+                               _ c: SIMD3<Double>) -> Double? {
+        let e1 = b - a, e2 = c - a
+        let p = simd_cross(direction, e2)
+        let det = simd_dot(e1, p)
+        guard abs(det) > 1e-12 else { return nil }
+        let s = origin - a
+        let u = simd_dot(s, p) / det
+        guard u >= -1e-9, u <= 1 + 1e-9 else { return nil }
+        let q = simd_cross(s, e1)
+        let v = simd_dot(direction, q) / det
+        guard v >= -1e-9, u + v <= 1 + 1e-9 else { return nil }
+        return simd_dot(e2, q) / det
     }
 
     /// Triangle `t`'s centroid and unit (outward, by winding) normal.
