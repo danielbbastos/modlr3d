@@ -707,7 +707,10 @@ struct NumericInputBar: View {
     /// face's own prism, which can make a new body or cut through.
     private func offsetFaceBar(_ outline: EditorViewModel.ToolOutline) -> some View {
         let type = outline.offsetDistanceType
-        return AdaptiveBar {
+        // The reason a value cannot be built sits on its own row: inline it
+        // pushed Apply off the end of the bar.
+        let refusal = viewModel.offsetFaceRefusal
+        return AdaptiveBar(showsFooter: refusal != nil) {
             Text("Offset Face")
                 .font(.headline)
                 .fixedSize()
@@ -747,15 +750,15 @@ struct NumericInputBar: View {
                     onSubmit: { viewModel.commitTool() }
                 )
             }
-            if let refusal = viewModel.offsetFaceRefusal {
-                Text(refusal)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-                    .accessibilityIdentifier("OffsetFaceRefusal")
-            }
             Spacer()
         } actions: {
+            // The fillet or chamfer that made this face, reopened whole.
+            if let blend = outline.blendFeatureKind {
+                Button(blend == .fillet ? L("Edit Fillet") : L("Edit Chamfer")) {
+                    viewModel.editPickedFaceBlend()
+                }
+                .accessibilityIdentifier("OffsetFaceEditBlend")
+            }
             if !outline.curvedRegion && outline.offsetFaceCount == 1 {
                 Button("Extrude") {
                     viewModel.setFaceExtrudes(true)
@@ -770,6 +773,12 @@ struct NumericInputBar: View {
             }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("OffsetFaceApply")
+        } footer: {
+            Text(refusal ?? "")
+                .font(.caption)
+                .foregroundStyle(.red)
+                .lineLimit(2)
+                .accessibilityIdentifier("OffsetFaceRefusal")
         }
     }
 

@@ -232,6 +232,7 @@ private struct ExtrudeArrowField: View {
                 // Seed with the numeric part of the current label.
                 text = (viewModel.extrudeArrowLabel?.text ?? "")
                     .replacingOccurrences(of: "⌀ ", with: "")
+                    .replacingOccurrences(of: "R ", with: "")
                     .replacingOccurrences(
                         of: " " + AppSettings.shared.unit.symbol, with: "")
                 if usingSystemKeyboard { focused = true } else { padOpen = true }

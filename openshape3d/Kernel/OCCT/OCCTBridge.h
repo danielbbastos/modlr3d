@@ -448,6 +448,29 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                     status:(nullable OCCTOpStatus *)status
                                    history:(nullable OCCTShapeHistory *)history;
 
+/// The radius of the blend (fillet) face nearest `worldPoint`, or 0 when
+/// that face is not a blend. A blend here is a TORUS face, or a CYLINDER
+/// face tangent to two or more neighbours along straight edges (a hole's
+/// wall meets its rounded rims along circles, and is not one), that touches
+/// at least two faces it is tangent to.
++ (double)blendRadiusOfShape:(OCCTShape *)shape
+                atWorldPoint:(NSData *)worldPoint
+                   tolerance:(double)tolerance;
+
+/// Offset Face's Radius / Diameter on a blend (the reference app): give the blend
+/// faces nearest `worldPoints` — with every blend face of the same radius
+/// tangent to them — the new `radius`, keeping them tangent to the faces
+/// they round. The blends are removed (`BRepAlgoAPI_Defeaturing`, the
+/// supports extend back to their sharp edges) and those edges are filleted
+/// again. Nil when a pick is not a blend, the radius is not positive, or
+/// the new blend does not build or validate — `status` says which.
++ (nullable OCCTShape *)reblendedShape:(OCCTShape *)shape
+                         atWorldPoints:(NSData *)worldPoints
+                                radius:(double)radius
+                             tolerance:(double)tolerance
+                       deadlineSeconds:(double)deadlineSeconds
+                                status:(nullable OCCTOpStatus *)status;
+
 /// The 1-based face indices (the shared `TopExp::MapShapes` numbering) an
 /// Offset Face at `worldPoints` would move: the picked faces plus, when
 /// `includeTangent`, their tangent chain. Packed `Int32`s; empty when

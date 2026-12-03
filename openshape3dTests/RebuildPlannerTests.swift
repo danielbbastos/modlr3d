@@ -169,4 +169,66 @@ final class RebuildPlannerTests: XCTestCase {
         XCTAssertEqual(plan.commands.count, 1)
         XCTAssertTrue(plan.commands[0] is EditFeatureCommand)
     }
+
+    // MARK: Delete Body (2026-12-03: a deleted solid came back on the next extrude)
+
+    /// The bug, pinned: taking a history-made body out of the document alone
+    /// does not survive the next rebuild — the replay adds it back.
+    func testDocumentOnlyDeleteComesBackAtTheNextRebuild() {
+        let f = Fixture(), s = MiniSession()
+        s.rebuild(f.graph(withB: false), sketches: f.sketches)
+        DeleteBodiesCommand(ids: [f.bodyA], document: s.doc).apply(to: &s.doc)
+        XCTAssertTrue(s.doc.bodies.isEmpty)
+        s.rebuild(f.graph(), sketches: f.sketches)
+        XCTAssertEqual(Set(s.doc.bodies.map(\.id)), [f.bodyA, f.bodyB],
+                       "why Delete has to be recorded in the history")
+    }
+
+    /// The fix: a `.deleteBody` node removes the body at this rebuild and
+    /// keeps it gone when a new sketch is extruded afterwards; taking the
+    /// node out of the history brings the body back.
+    func testRecordedDeleteStaysDeletedAcrossLaterRebuilds() throws {
+        let f = Fixture(), s = MiniSession()
+        s.rebuild(f.graph(withB: false), sketches: f.sketches)
+        var graph = f.graph(withB: false)
+        let delete = FeatureNode(name: "Delete", kind: .deleteBody(
+            bodies: [BodyRef(producer: f.nodeA, bodyID: f.bodyA)]), outputBodyIDs: [])
+        graph.nodes.append(delete)
+        let plan = s.rebuild(graph, sketches: f.sketches)
+        XCTAssertEqual(kinds(plan).delete, 1)
+        XCTAssertTrue(s.doc.bodies.isEmpty)
+        XCTAssertTrue(plan.errors.isEmpty)
+
+        graph.nodes.append(f.extrude(f.nodeB, sketch: f.sketchB, rect: f.rectB, body: f.bodyB,
+                                     distance: 10, seed: SIMD2(10, 10)))
+        let next = s.rebuild(graph, sketches: f.sketches)
+        XCTAssertEqual(s.doc.bodies.map(\.id), [f.bodyB], "only the new extrude")
+        XCTAssertEqual(kinds(next).add, 1)
+        XCTAssertTrue(next.errors.isEmpty)
+
+        graph.nodes.removeAll { $0.id == delete.id }
+        s.rebuild(graph, sketches: f.sketches)
+        XCTAssertEqual(Set(s.doc.bodies.map(\.id)), [f.bodyA, f.bodyB])
+    }
+
+    /// A delete whose body is already gone (consumed upstream) is reported
+    /// rather than silently kept, and the node still codes round-trip.
+    func testDeleteBodyOfAMissingBodyIsABrokenRef() throws {
+        let f = Fixture(), s = MiniSession()
+        let missing = FeatureNode(name: "Delete", kind: .deleteBody(
+            bodies: [BodyRef(producer: f.nodeB, bodyID: BodyID())]), outputBodyIDs: [])
+        var graph = f.graph(withB: false)
+        graph.nodes.append(missing)
+        let plan = s.rebuild(graph, sketches: f.sketches)
+        XCTAssertEqual(plan.errors[missing.id], .brokenRef("deleted body unresolved"))
+        XCTAssertEqual(s.doc.bodies.map(\.id), [f.bodyA])
+
+        let data = try JSONEncoder().encode(graph)
+        let decoded = try JSONDecoder().decode(FeatureGraph.self, from: data)
+        guard case let .deleteBody(bodies)? = decoded.nodes.last?.kind else {
+            return XCTFail("kind did not round-trip")
+        }
+        guard case let .deleteBody(original) = missing.kind else { return XCTFail() }
+        XCTAssertEqual(bodies, original)
+    }
 }

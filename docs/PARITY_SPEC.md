@@ -801,6 +801,11 @@ face), Radius / Diameter (cylindrical faces). Shift / multi-select taps add
 faces of the same body. Recorded as `FeatureKind.offsetFace(body:faces:distance:)`
 — topological naming and replay like `.pushPull`, with element names carried
 through the offset's history; the tangent chain is found again on replay.
+A fillet's round opens on Radius and re-makes the round at the new radius,
+still tangent (`FeatureKind.blendRadius`); a chamfer's bevel opens on
+Offset; both are selected whole, and Edit Fillet / Edit Chamfer in the bar
+reopens the blend feature (the reference app, 2026-12-03). A flat outermost face
+pushed in past what BRepOffset follows is cut along the moved plane.
 Extrude stays one switch away in the bar (one flat face only) for a new body
 or a cut through; Command Search ▸ Offset Face switches a selected face back.
 Gaps: a mesh-only body keeps the old push/pull (nothing to offset); faces a
