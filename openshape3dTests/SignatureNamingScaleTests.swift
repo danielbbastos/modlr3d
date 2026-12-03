@@ -35,6 +35,8 @@ final class SignatureNamingScaleTests: XCTestCase {
         let seconds = Date().timeIntervalSince(t0)
         XCTAssertNotNil(resolved)
         XCTAssertEqual(resolved?.planar?.triangles, table.entries[k].triangles, "its own facet")
-        XCTAssertLessThan(seconds, 3, "resolve took \(seconds) s on \(table.entries.count) faces")
+        // The regression took minutes; a shared CI runner takes ~5 s in a
+        // slow minute (3 s flaked on PR #37), so the budget is loose.
+        XCTAssertLessThan(seconds, 15, "resolve took \(seconds) s on \(table.entries.count) faces")
     }
 }
