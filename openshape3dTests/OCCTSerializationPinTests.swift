@@ -106,6 +106,20 @@ final class OCCTSerializationPinTests: XCTestCase {
                          "a 0x\(String(evil, radix: 16)) byte must be refused")
         }
 
+        // A marked TShapes reference is bounded by the blob's length, on any
+        // line: the root reference ("+N 0") at 5 000 000 is below the loose
+        // ceiling but far past the shape table, and OCCT would index it
+        // unchecked (review on PR #37).
+        let lines = text.components(separatedBy: "\n")
+        let root = try XCTUnwrap(lines.lastIndex {
+            let parts = $0.split(separator: " ")
+            return parts.count == 2 && parts[0].hasPrefix("+") && Int(parts[0].dropFirst()) != nil
+        }, "the root reference line")
+        var rooted = lines
+        rooted[root] = "+5000000 0"
+        XCTAssertNil(OCCTKernel.deserialize(Data(rooted.joined(separator: "\n").utf8)),
+                     "a root reference past the table must be refused")
+
         // The gate never rejects the unmutated blob.
         XCTAssertNotNil(OCCTKernel.deserialize(blob))
     }

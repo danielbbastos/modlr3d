@@ -6471,18 +6471,9 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
     const long long looseCeiling = length > 10'000'000 ? length : 10'000'000;
     long long i = 0;
     bool atLineStart = true;
-    // Whether the current line is a TShapes sub-shape list ("+24 0 -12 0 *"):
-    // the only place a '+'/'-' token is a table REFERENCE. Everywhere else a
-    // signed integer is a number — a coordinate, a parameter, or the
-    // ±10000000 bound OCCT writes on a 2D line BRepOffset trims (every Offset
-    // Face result has them): bounding those by the blob's length refused
-    // valid blobs, and the body reopened as a mesh (2026-12-03).
-    bool refLine = false;
-    bool lineFresh = true;   // no token read yet on this line
     while (i < length) {
         if (isspace((unsigned char)bytes[i])) {
             atLineStart = (bytes[i] == '\n');
-            if (bytes[i] == '\n') lineFresh = true;
             ++i;
             continue;
         }
@@ -6501,14 +6492,6 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
                     break;
                 }
             }
-        }
-        if (lineFresh) {
-            lineFresh = false;
-            long long end = start;
-            while (end < length && bytes[end] != '\n') ++end;
-            while (end > start && isspace((unsigned char)bytes[end - 1])) --end;
-            refLine = end > start && bytes[end - 1] == '*'
-                && (end - 1 == start || isspace((unsigned char)bytes[end - 2]));
         }
         atLineStart = false;
         if (strict) {
@@ -6596,8 +6579,13 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
         buffer[numLen] = '\0';
         errno = 0;
         const long long value = strtoll(buffer, nullptr, 10);
-        const bool reference = bytes[start] == '*' || (markedRef && refLine);
-        const long long ceiling = reference ? length : looseCeiling;
+        // One exemption: exactly ±10000000, the bound OCCT writes on a 2D
+        // line BRepOffset trims (every Offset Face result has them). Bounded
+        // by the blob's length it refused valid blobs, and the body reopened
+        // as a mesh (2026-12-03). Only that value: a reference anywhere else
+        // (a root "+N 0", a wrapped sub-shape list) keeps the strict bound.
+        const bool trimBound = bytes[start] != '*' && value == 10'000'000;
+        const long long ceiling = markedRef && !trimBound ? length : looseCeiling;
         if (errno == ERANGE || value > ceiling) return false;
     }
     return true;
