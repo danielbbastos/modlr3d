@@ -468,6 +468,34 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertNotNil(OCCTKernel.deserialize(saved), "the grown round reads back")
     }
 
+    /// A round on an ACUTE edge (a 50° wedge: the round turns 130°) pushed
+    /// past its radius. Its restored edge lies r (1/cos 65° − 1) = 1.37 r
+    /// from the round, past the r the matching once allowed, so the offset
+    /// was refused (review on PR #37).
+    func testARoundOnAnAcuteWedgePushedPastItsRadius() throws {
+        let tip = SIMD2(30.0, 0), top = SIMD2(0.0, 30 * tan(50 * Double.pi / 180))
+        let wedge = try XCTUnwrap(OCCTKernel.extrudeShape(
+            outerLoop: [SIMD2(0, 0), tip, top], holes: [], zMin: 0, zMax: 20,
+            origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0),
+            normal: SIMD3(0, 0, 1)))
+        let shape = try OCCTKernel.filletResult(
+            wedge, at: [SIMD3(tip.x, tip.y, 10)], radius: 2,
+            tolerance: OCCTKernel.matchTolerance(for: wedge)).get()
+        XCTAssertEqual(cylinderRadii(shape), [2])
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        // On the bottom face (y = 0), part of the round's chain.
+        let pushed = try OCCTKernel.offsetFacesResult(
+            shape, at: [SIMD3(10, 0, 10)], distance: -3, tolerance: tol).get()
+        XCTAssertEqual(cylinderRadii(pushed), [], "the round is gone")
+        // By hand: the bottom moves up to y = 3, the slanted side in by 3,
+        // the side at x = 0 stays. A triangle again, with a sharp tip.
+        let n = simd_normalize(SIMD2(1 / tip.x, 1 / top.y))
+        let c = simd_dot(n, tip) - 3                       // the moved side: n·p = c
+        let a = SIMD2(0.0, 3), b = SIMD2((c - n.y * 3) / n.x, 3), t = SIMD2(0.0, c / n.y)
+        let area = abs((b.x - a.x) * (t.y - a.y) - (t.x - a.x) * (b.y - a.y)) / 2
+        XCTAssertEqual(OCCTKernel.volume(pushed), area * 20, accuracy: 1e-3)
+    }
+
     /// Two rounds of different radii in one chain — R2 between the top and a
     /// chamfer, R4 between the chamfer and the side: each restored edge must
     /// get its own round's radius back (review on PR #37). Pushed in 1 they

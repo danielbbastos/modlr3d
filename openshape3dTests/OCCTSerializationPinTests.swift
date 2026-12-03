@@ -130,6 +130,17 @@ final class OCCTSerializationPinTests: XCTestCase {
         listed[list] = "+10000000 0 *"
         XCTAssertNil(OCCTKernel.deserialize(Data(listed.joined(separator: "\n").utf8)),
                      "a listed reference of 10000000 must be refused")
+        // Nor a reference in a non-first position of a list: the line ends in
+        // "*", so the exemption is off for every token on it.
+        let parts = lines[list].split(separator: " ")
+        if parts.count >= 4 {
+            var tail = parts.map(String.init)
+            tail[2] = "-10000000"
+            listed = lines
+            listed[list] = tail.joined(separator: " ")
+            XCTAssertNil(OCCTKernel.deserialize(Data(listed.joined(separator: "\n").utf8)),
+                         "a second listed reference of 10000000 must be refused")
+        }
 
         // The gate never rejects the unmutated blob.
         XCTAssertNotNil(OCCTKernel.deserialize(blob))

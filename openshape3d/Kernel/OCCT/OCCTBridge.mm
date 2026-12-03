@@ -4841,19 +4841,28 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
         for (size_t k = 0; k < blends.size(); ++k) {
             const int a = supportIndex(k, faces.First()), b = supportIndex(k, faces.Last());
             if (a < 0 || b < 0 || a == b) continue;
-            double d = 0;
+            double d = 0, reach = blends[k].radius;
             try {
                 BRepAdaptor_Curve curve(edge);
                 const gp_Pnt mid = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2);
                 BRepExtrema_DistShapeShape dist(BRepBuilderAPI_MakeVertex(mid).Shape(),
                                                 faceMap(blends[k].index));
                 d = dist.IsDone() ? dist.Value() : 1e299;
+                // A round turning through θ leaves its restored edge
+                // r (1/cos(θ/2) − 1) from it: 0.41 r at 90°, past r above
+                // ~106° (an acute wedge). Allow that, with r as the floor;
+                // well beyond it is some other edge between the same faces.
+                const gp_Vec na = OS3DFaceNormalNear(TopoDS::Face(faces.First()), mid);
+                const gp_Vec nb = OS3DFaceNormalNear(TopoDS::Face(faces.Last()), mid);
+                const double halfCos = sqrt(std::max(0.0, (1 + na.Dot(nb)) / 2));
+                if (na.Magnitude() > 0.5 && nb.Magnitude() > 0.5) {
+                    reach = std::max(reach, blends[k].radius
+                                     * (1 / std::max(halfCos, 0.05) - 1));
+                }
             } catch (...) {
                 d = 1e299;
             }
-            // A round's restored edge lies 0.41 r from it at 90°; well beyond
-            // r it is some other edge between the same two faces.
-            if (d > blends[k].radius + tolerance) continue;
+            if (d > reach + tolerance) continue;
             if (d < best) { best = d; owner = (long)k; }
         }
         if (owner < 0) continue;
