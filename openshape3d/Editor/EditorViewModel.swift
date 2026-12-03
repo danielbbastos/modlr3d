@@ -3314,7 +3314,7 @@ final class EditorViewModel {
         guard part.isRing else { return }
         // Drags snap to 5° (spec §5.3); a TYPED angle goes through
         // `applyRotation` directly and is honoured exactly.
-        let degrees = (Double(deltaRadians) * 180 / .pi / 5).rounded() * 5
+        let degrees = GridScale.snap(Double(deltaRadians) * 180 / .pi, step: GridScale.rotationStepDegrees)
         rotationOrbit?.degrees = degrees
         applyRotation(part: part, degrees: degrees)
     }
@@ -4169,7 +4169,7 @@ final class EditorViewModel {
     func updateRotateAxisDrag(screenDeltaWorld: Double) {
         guard rotateAxisState?.hasAxis == true else { return }
         let raw = rotateDragStartDegrees + screenDeltaWorld * Self.revolveDegreesPerWorldUnit
-        setRotateAngle((raw / 5).rounded() * 5)
+        setRotateAngle(GridScale.snap(raw, step: GridScale.rotationStepDegrees))
     }
 
     func commitRotateAxis() {
@@ -7428,29 +7428,21 @@ final class EditorViewModel {
         lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
     }
 
-    /// A dragged length, in whole steps of the drag step (`dragStepMM`:
-    /// the grid size, the reference app-style — an extrude, fillet or chamfer arrow
-    /// moves by the grid size — or 0.1 mm once the grid is down to 0.5 mm).
+    /// A dragged length, in whole (absolute) multiples of the tool step
+    /// (`dragStepMM`, `GridScale.toolStep`). Typed values are not snapped.
     /// Settings ▸ Snapping ▸ Grid off leaves the drag continuous.
     func gridSnappedLength(_ raw: Double) -> Double {
         guard AppSettings.shared.snapToGrid else { return raw }
         return GridScale.snap(raw, step: dragStepMM)
     }
 
-    /// What a dragged value (an arrow, the move gizmo, a sketch move) steps
-    /// by: the grid size, except that once the grid is down to 0.5 mm it
-    /// steps 0.1 mm — sizes that small are set in tenths, and a 0.5 mm jump
-    /// skips most of them.
-    var dragStepMM: Double { Self.dragStep(gridSpacing: gridSpacingMM) }
-
-    nonisolated static func dragStep(gridSpacing: Double) -> Double {
-        // Never coarser than the grid: a finer grid (0.05, 0.01) keeps its own.
-        gridSpacing > 0.5 + 1e-9 ? gridSpacing : min(gridSpacing, 0.1)
+    /// What a 3D tool drag (an arrow, the move gizmo) steps by: the power of
+    /// ten at or below the grid size (`GridScale.toolStep`). Sketch moves
+    /// step by `gridSpacingMM` itself.
+    var dragStepMM: Double {
+        GridScale.toolStep(gridSpacingMM: gridSpacingMM,
+                           imperial: AppSettings.shared.unit.isImperial)
     }
-
-    /// How close a sketch move must come to a drag step to settle on it:
-    /// 30 % of the step, as `gridCaptureWindow` is of the grid.
-    var dragCaptureWindow: Double { dragStepMM * 0.3 }
 
     /// Snap preferences for sketch drawing and editing, stepping on the grid
     /// size on screen rather than a fixed 0.5 mm.
@@ -11851,9 +11843,8 @@ final class EditorViewModel {
             }
         case .revolve:
             let raw = toolDragStartValue + screenDeltaWorld * Self.revolveDegreesPerWorldUnit
-            // Snap to 15° stops (90, 180, …) with a small capture window.
-            let snapped = (raw / 15).rounded() * 15
-            setRevolveAngle(abs(raw - snapped) < 4 ? snapped : raw)
+            // Fixed 5° steps, like the rotate gizmo.
+            setRevolveAngle(GridScale.snap(raw, step: GridScale.rotationStepDegrees))
         case .sweep, .loft:
             break // no drag-editable parameter
         }
@@ -13243,11 +13234,11 @@ final class EditorViewModel {
             // Grid-capture each axis, like single-entity translates.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                GridScale.snap(delta.x, step: dragStepMM),
-                GridScale.snap(delta.y, step: dragStepMM)
+                GridScale.snap(delta.x, step: gridSpacingMM),
+                GridScale.snap(delta.y, step: gridSpacingMM)
             )
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < dragCaptureWindow { delta.x = snapped.x }
-            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < dragCaptureWindow { delta.y = snapped.y }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
+            if quantize, AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
             after = SketchTransform.translate(entities: drag.originals, by: delta)
         case .rotate:
             // 5° steps while dragging (matches the body rings).
@@ -14372,11 +14363,11 @@ final class EditorViewModel {
             // Body translate: grid-capture each axis, like the extrude drag.
             var delta = raw - drag.grabPoint
             let snapped = SIMD2(
-                GridScale.snap(delta.x, step: dragStepMM),
-                GridScale.snap(delta.y, step: dragStepMM)
+                GridScale.snap(delta.x, step: gridSpacingMM),
+                GridScale.snap(delta.y, step: gridSpacingMM)
             )
-            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < dragCaptureWindow { delta.x = snapped.x }
-            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < dragCaptureWindow { delta.y = snapped.y }
+            if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
+            if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
             after = SketchHitTester.translated(drag.before, by: delta)
         }
         let current = sketch.entities.first { $0.id == drag.before.id }

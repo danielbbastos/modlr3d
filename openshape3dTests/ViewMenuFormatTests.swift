@@ -53,7 +53,7 @@ final class ViewMenuFormatTests: XCTestCase {
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 25), 0.5, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 20), 0.1, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 2.5), 0.05, accuracy: 1e-12)
-        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e-6), 0.01, accuracy: 1e-12, "floor")
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e-6), 0.001, accuracy: 1e-12, "floor")
         // Imperial counts in inches: 1" = 25.4 mm.
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 1270, imperial: true), 25.4, accuracy: 1e-9)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 635, imperial: true), 12.7, accuracy: 1e-9)
@@ -72,7 +72,7 @@ final class ViewMenuFormatTests: XCTestCase {
             a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 1e-9 * max(1, $1) }
         }
         XCTAssertTrue(close(GridSizeButton.nearbySizes(1, imperial: false), [0.1, 0.5, 1, 5, 10]))
-        XCTAssertTrue(close(GridSizeButton.nearbySizes(0.01, imperial: false), [0.01, 0.05, 0.1]))
+        XCTAssertTrue(close(GridSizeButton.nearbySizes(0.001, imperial: false), [0.001, 0.005, 0.01]))
         XCTAssertTrue(close(GridSizeButton.nearbySizes(25.4, imperial: true),
                             [0.1, 0.5, 1, 5, 10].map { $0 * 25.4 }))
         XCTAssertEqual(GridSizeButton.label(5, unit: .millimeters), "5 mm")

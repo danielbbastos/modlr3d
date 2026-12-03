@@ -26,7 +26,7 @@ nonisolated enum GridScale {
     static let cellsPerView: Double = 50
 
     /// Smallest and largest grid size, in the series' base unit.
-    static let minimumSteps: Double = 0.01
+    static let minimumSteps: Double = 0.001
     static let maximumSteps: Double = 1e6
 
     /// Millimetres in one base unit of the series: 1 (metric) or 25.4 (inch).
@@ -40,6 +40,25 @@ nonisolated enum GridScale {
         let round = target >= 5 * decade ? 5 * decade : decade
         return min(max(round, minimumSteps), maximumSteps) * base
     }
+
+    /// What a 3D tool drag (extrude / push-pull, offset plane and face,
+    /// section offset, fillet, chamfer, the move gizmo) steps by: the power
+    /// of ten at or below the grid size — 10^floor(log10(grid)). A 1-grid
+    /// (1, 10, 0.1 …) steps by itself; a 5-grid steps by its decade's 1
+    /// (5 → 1, 0.5 → 0.1, 50 → 10, 0.05 → 0.01). Counted in the series'
+    /// base unit, so an imperial 0.5" grid steps 0.1". Sketch moves step by
+    /// the grid itself; rotation is a fixed `rotationStepDegrees`.
+    static func toolStep(gridSpacingMM: Double, imperial: Bool = false) -> Double {
+        let base = baseMM(imperial: imperial)
+        let grid = gridSpacingMM / base
+        guard grid > 0, grid.isFinite else { return gridSpacingMM }
+        // Tolerance so 0.1 read as 0.09999… stays its own decade.
+        let decade = pow(10, floor(log10(grid) + 1e-9))
+        return decade * base
+    }
+
+    /// Every angle drag (rotate gizmo, revolve arrow) steps this much.
+    static let rotationStepDegrees: Double = 5
 
     /// `value` rounded to a whole number of `step`s. The result is cleaned to
     /// the step's own precision, so 0.1 steps give 0.3 and not

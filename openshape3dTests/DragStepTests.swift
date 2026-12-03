@@ -2,10 +2,10 @@
 //  DragStepTests.swift
 //  openshape3dTests
 //
-//  Every dragged value — an extrude or push/pull arrow, a fillet or chamfer
-//  arrow, the move gizmo, a sketch move — steps with the grid, but in tenths
-//  of a millimetre once the grid is down to 0.5 mm (never coarser than the
-//  grid itself).
+//  The drag step rule: 3D tool drags step by the power of ten at or below
+//  the grid size (10 → 10, 5 → 1, 1 → 1, 0.5 → 0.1, 0.1 → 0.1), landing on
+//  absolute multiples of the step; rotation steps a fixed 5°; the grid
+//  ladder is 1-5-10 per decade, clamped to 0.001 mm … 1 000 000 mm.
 //
 
 import XCTest
@@ -13,24 +13,53 @@ import XCTest
 
 final class DragStepTests: XCTestCase {
 
-    func testDragStepFollowsTheGridAboveHalfAMillimetre() {
-        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 10), 10)
-        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 1), 1)
+    private func step(_ g: Double, imperial: Bool = false) -> Double {
+        GridScale.toolStep(gridSpacingMM: g, imperial: imperial)
     }
 
-    func testDragStepIsATenthOnAHalfMillimetreGridOrFiner() {
-        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.5), 0.1)
-        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.1), 0.1)
+    func testOneGridsStepByThemselves() {
+        for g in [1000.0, 100, 10, 1, 0.1, 0.01, 0.001] {
+            XCTAssertEqual(step(g), g, accuracy: g * 1e-9, "grid \(g)")
+        }
     }
 
-    func testAFinerGridKeepsItsOwnStep() {
-        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.05), 0.05)
-        XCTAssertEqual(EditorViewModel.dragStep(gridSpacing: 0.01), 0.01)
+    func testFiveGridsStepByTheirDecade() {
+        XCTAssertEqual(step(500), 100, accuracy: 1e-9)
+        XCTAssertEqual(step(50), 10, accuracy: 1e-9)
+        XCTAssertEqual(step(5), 1, accuracy: 1e-9)
+        XCTAssertEqual(step(0.5), 0.1, accuracy: 1e-12)
+        XCTAssertEqual(step(0.05), 0.01, accuracy: 1e-12)
     }
 
-    func testATenthStepLandsOnTenths() {
-        let step = EditorViewModel.dragStep(gridSpacing: 0.5)
-        XCTAssertEqual(GridScale.snap(0.37, step: step), 0.4)
-        XCTAssertEqual(GridScale.snap(-2.62, step: step), -2.6)
+    func testImperialStepsInInches() {
+        XCTAssertEqual(step(0.5 * 25.4, imperial: true), 0.1 * 25.4, accuracy: 1e-9)
+        XCTAssertEqual(step(1 * 25.4, imperial: true), 25.4, accuracy: 1e-9)
+    }
+
+    func testDragLandsOnAbsoluteMultiples() {
+        // A face at 3.37 mm dragged on a 0.1 grid goes 3.4, 3.5 — not 3.47.
+        let s = step(0.1)
+        XCTAssertEqual(GridScale.snap(3.37 + 0.04, step: s), 3.4)
+        XCTAssertEqual(GridScale.snap(3.37 + 0.13, step: s), 3.5)
+        XCTAssertEqual(GridScale.snap(-2.62, step: step(0.5)), -2.6)
+    }
+
+    func testRotationStepsFiveDegrees() {
+        XCTAssertEqual(GridScale.rotationStepDegrees, 5)
+        XCTAssertEqual(GridScale.snap(13, step: GridScale.rotationStepDegrees), 15)
+        XCTAssertEqual(GridScale.snap(92, step: GridScale.rotationStepDegrees), 90)
+    }
+
+    func testGridLadderIsOneFiveTenAndClamped() {
+        let allowed: Set<Double> = [1, 5]
+        for h in stride(from: -6.0, through: 9.0, by: 0.13) {
+            let g = GridScale.spacing(viewHeightMM: pow(10, h))
+            XCTAssertGreaterThanOrEqual(g, 0.001 * (1 - 1e-9))
+            XCTAssertLessThanOrEqual(g, 1e6 * (1 + 1e-9))
+            let mantissa = (g / pow(10, floor(log10(g) + 1e-9)) * 1e6).rounded() / 1e6
+            XCTAssertTrue(allowed.contains(mantissa), "grid \(g)")
+        }
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e-6), 0.001, accuracy: 1e-12)
+        XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e12), 1e6, accuracy: 1e-6)
     }
 }
