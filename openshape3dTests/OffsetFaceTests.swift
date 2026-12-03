@@ -466,6 +466,39 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertEqual(cylinderRadii(pulled), [7])
     }
 
+    /// Two rounds of different radii in one chain — R2 between the top and a
+    /// chamfer, R4 between the chamfer and the side: each restored edge must
+    /// get its own round's radius back (review on PR #37). Pushed in 1 they
+    /// are R1 and R3; pushed in 3 the R2 is gone and the R4 is R1.
+    func testTwoRoundsInOneChainKeepTheirOwnRadii() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 30, height: 20), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let x = (b.min.x + b.max.x) / 2
+        let chamfered = try OCCTKernel.chamferResult(
+            box, at: [SIMD3(x, b.max.y, b.max.z)], distance: 6,
+            tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let topRound = try OCCTKernel.filletResult(
+            chamfered, at: [SIMD3(x, b.max.y, b.max.z - 6)], radius: 2,
+            tolerance: OCCTKernel.matchTolerance(for: chamfered)).get()
+        let shape = try OCCTKernel.filletResult(
+            topRound, at: [SIMD3(x, b.max.y - 6, b.max.z)], radius: 4,
+            tolerance: OCCTKernel.matchTolerance(for: topRound)).get()
+        XCTAssertEqual(cylinderRadii(shape), [2, 4])
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        let onSide = SIMD3(x, b.min.y + 5, b.max.z)
+        for (d, radii) in [(-1.0, [1.0, 3.0]), (-3.0, [1.0])] {
+            let pushed = try OCCTKernel.offsetFacesResult(shape, at: [onSide], distance: d,
+                                                          tolerance: tol).get()
+            let got = cylinderRadii(pushed)
+            XCTAssertEqual(got.count, radii.count, "\(d): \(got)")
+            for (g, want) in zip(got, radii) { XCTAssertEqual(g, want, accuracy: 1e-6, "\(d)") }
+            let after = try XCTUnwrap(OCCTKernel.bounds(pushed))
+            XCTAssertEqual(after.max.z, b.max.z + d, accuracy: 1e-6, "\(d): the side moved")
+            XCTAssertEqual(after.max.y, b.max.y + d, accuracy: 1e-6, "\(d): the top moved")
+        }
+    }
+
     func testARoundReportsItsBlendRadiusAndAFlatFaceDoesNot() throws {
         let (rounded, onRound, b) = try roundedBox()
         let tol = OCCTKernel.matchTolerance(for: rounded)

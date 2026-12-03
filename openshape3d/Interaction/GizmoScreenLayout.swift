@@ -64,8 +64,10 @@ nonisolated enum GizmoScreenLayout {
     /// is ~0.12 × viewportHeight/2 points (`Renderer.gizmoViewFraction`): ~82pt
     /// on a portrait iPad, ~24pt in iPhone LANDSCAPE.
     /// Fixed point tolerances then stop describing the gizmo at all — see
-    /// `shrinkFactor` (2026-08-25 review round 3, finding R3-A).
-    static let referenceArmPoints: CGFloat = 96
+    /// `shrinkFactor` (2026-08-25 review round 3, finding R3-A). Halved with
+    /// the gizmo (96 → 48, 2026-12-03) so a portrait iPad (arm ~67pt) keeps
+    /// full finger-sized tolerances instead of losing ~30 % of them.
+    static let referenceArmPoints: CGFloat = 48
 
     /// Fraction of the LONGEST arm below which an axis counts as foreshortened
     /// (pointing into the screen) and is skipped. Relative, so it means the
@@ -75,7 +77,7 @@ nonisolated enum GizmoScreenLayout {
     /// Scales the touch tolerances down when the gizmo itself is small.
     ///
     /// 1.0 at reference size and above (iPad and the test projector are
-    /// unaffected); ~0.4 in iPhone landscape. Without it the tolerances were
+    /// unaffected); ~0.4 in iPhone landscape (arm ~20pt). Without it the tolerances were
     /// LARGER than the gizmo: the arrow gate compared the arm against the 44pt
     /// touch radius and skipped all three axes, and the 18pt pivot dead zone
     /// swallowed the plane handles at ~11pt — so a fully-opaque gizmo was

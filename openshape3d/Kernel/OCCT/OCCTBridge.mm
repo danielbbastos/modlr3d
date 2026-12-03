@@ -85,6 +85,7 @@
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom2d_Curve.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
+#include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Geom_Curve.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
@@ -4696,6 +4697,30 @@ static int OS3DBlendConvexity(const TopoDS_Face &face) {
     }
 }
 
+// The outward unit normal of `face` at the point of it nearest `p`; a zero
+// vector when it can't be evaluated.
+static gp_Vec OS3DFaceNormalNear(const TopoDS_Face &face, const gp_Pnt &p) {
+    try {
+        Handle(Geom_Surface) surface = BRep_Tool::Surface(face);
+        GeomAPI_ProjectPointOnSurf project(p, surface);
+        if (project.NbPoints() == 0) return gp_Vec();
+        double u, v;
+        project.LowerDistanceParameters(u, v);
+        BRepGProp_Face props(face);
+        gp_Pnt at;
+        gp_Vec n;
+        props.Normal(u, v, at, n);
+        return n.Magnitude() > 1e-12 ? n.Normalized() : gp_Vec();
+    } catch (...) {
+        return gp_Vec();
+    }
+}
+
+static gp_Pnt OS3DEdgeMidpoint(const TopoDS_Edge &edge) {
+    BRepAdaptor_Curve curve(edge);
+    return curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2);
+}
+
 // Offset Face on a tangent chain that runs through rounds, the way the reference app
 // does it: the rounds are concentric offsets of themselves, so a convex
 // round of radius r becomes r + d (a concave one r − d) — and once that
@@ -4716,15 +4741,21 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
     };
     TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
     TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
-    struct Blend { Standard_Integer index; double radius; int convexity; };
+    // Each round with the faces it joins (its tangent neighbours): a restored
+    // edge belongs to the round whose two faces it now joins.
+    struct Blend {
+        Standard_Integer index; double radius; int convexity;
+        std::vector<TopoDS_Face> supports;
+    };
     std::vector<Blend> blends;
     for (Standard_Integer i : chain) {
         const TopoDS_Face face = TopoDS::Face(faceMap(i));
-        const double r = OS3DBlendRadius(face, edgeFaces);
+        std::vector<TopoDS_Face> supports;
+        const double r = OS3DBlendRadius(face, edgeFaces, &supports);
         if (r <= 0) continue;
         const int convexity = OS3DBlendConvexity(face);
         if (convexity == 0) return fail(@"only cylindrical rounds can be offset through");
-        blends.push_back({i, r, convexity});
+        blends.push_back({i, r, convexity, supports});
     }
     if (blends.empty()) return fail(@"no round in the chain");
 
@@ -4768,37 +4799,65 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
     }
     if (moved.IsEmpty()) return fail(@"the round has no faces to move with it");
 
-    // The restored sharp edges: new in the sharp solid, lying where a round
-    // was; each keeps its round's radius and which way it bends.
+    // The restored sharp edges: new in the sharp solid, joining the images of
+    // two faces one round joined (adjacency, not distance: two rounds of
+    // different radii side by side must each keep their own). Each keeps its
+    // round's radius and which way it bends. Every round must get one.
     struct Restored { TopoDS_Edge edge; TopoDS_Face a, b; double radius; int convexity; };
     std::vector<Restored> restored;
+    std::vector<std::vector<TopTools_ListOfShape>> supportImages(blends.size());
+    for (size_t k = 0; k < blends.size(); ++k) {
+        for (const TopoDS_Face &f : blends[k].supports) supportImages[k].push_back(imagesOf(f));
+    }
+    auto supportIndex = [&](size_t k, const TopoDS_Shape &face) -> int {
+        for (size_t j = 0; j < supportImages[k].size(); ++j) {
+            for (TopTools_ListIteratorOfListOfShape it(supportImages[k][j]); it.More(); it.Next()) {
+                if (it.Value().IsSame(face)) return (int)j;
+            }
+        }
+        return -1;
+    };
     TopTools_IndexedMapOfShape oldEdges;
     TopExp::MapShapes(input, TopAbs_EDGE, oldEdges);
     TopTools_IndexedDataMapOfShapeListOfShape sharpEdgeFaces;
     TopExp::MapShapesAndAncestors(sharp, TopAbs_EDGE, TopAbs_FACE, sharpEdgeFaces);
+    std::vector<bool> blendRestored(blends.size(), false);
     for (Standard_Integer i = 1; i <= sharpEdgeFaces.Extent(); ++i) {
         const TopoDS_Edge edge = TopoDS::Edge(sharpEdgeFaces.FindKey(i));
         if (oldEdges.Contains(edge) || BRep_Tool::Degenerated(edge)) continue;
         const TopTools_ListOfShape &faces = sharpEdgeFaces(i);
         if (faces.Extent() != 2) continue;
-        try {
-            BRepAdaptor_Curve curve(edge);
-            const gp_Pnt mid = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2);
-            const TopoDS_Shape vertex = BRepBuilderAPI_MakeVertex(mid).Shape();
-            double best = 1e300;
-            const Blend *nearest = nullptr;
-            for (const Blend &b : blends) {
-                BRepExtrema_DistShapeShape dist(vertex, faceMap(b.index));
-                if (dist.IsDone() && dist.Value() < best) { best = dist.Value(); nearest = &b; }
+        // The rounds whose two faces this edge joins; when several do (two
+        // rounds between the same faces), the one the edge lies under.
+        long owner = -1;
+        double best = 1e300;
+        for (size_t k = 0; k < blends.size(); ++k) {
+            const int a = supportIndex(k, faces.First()), b = supportIndex(k, faces.Last());
+            if (a < 0 || b < 0 || a == b) continue;
+            double d = 0;
+            try {
+                BRepAdaptor_Curve curve(edge);
+                const gp_Pnt mid = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2);
+                BRepExtrema_DistShapeShape dist(BRepBuilderAPI_MakeVertex(mid).Shape(),
+                                                faceMap(blends[k].index));
+                d = dist.IsDone() ? dist.Value() : 1e299;
+            } catch (...) {
+                d = 1e299;
             }
-            if (nearest == nullptr || best > 0.6 * nearest->radius + tolerance) continue;
-            restored.push_back({edge, TopoDS::Face(faces.First()), TopoDS::Face(faces.Last()),
-                                nearest->radius, nearest->convexity});
-        } catch (...) {
-            continue;
+            // A round's restored edge lies 0.41 r from it at 90°; well beyond
+            // r it is some other edge between the same two faces.
+            if (d > blends[k].radius + tolerance) continue;
+            if (d < best) { best = d; owner = (long)k; }
         }
+        if (owner < 0) continue;
+        const Blend &b = blends[(size_t)owner];
+        restored.push_back({edge, TopoDS::Face(faces.First()), TopoDS::Face(faces.Last()),
+                            b.radius, b.convexity});
+        blendRestored[(size_t)owner] = true;
     }
-    if (restored.empty()) return fail(@"the edge under the round could not be found");
+    for (bool found : blendRestored) {
+        if (!found) return fail(@"the edge under the round could not be found");
+    }
 
     // Move the chain's faces; their neighbours extend or trim to meet them.
     OS3DFaceOffsetMaker makers[2];
@@ -4866,6 +4925,7 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
         const double newRadius = r.radius + r.convexity * distance;
         if (newRadius <= std::max(tolerance, 1e-3)) continue;   // the round is gone: stays sharp
         const TopTools_ListOfShape imagesA = offsetImages(r.a), imagesB = offsetImages(r.b);
+        bool found = false;
         for (Standard_Integer i = 1; i <= offsetEdgeFaces.Extent(); ++i) {
             const TopTools_ListOfShape &faces = offsetEdgeFaces(i);
             if (faces.Extent() != 2) continue;
@@ -4874,7 +4934,43 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
             if (!joins) continue;
             fillet.Add(newRadius, TopoDS::Edge(offsetEdgeFaces.FindKey(i)));
             rounds += 1;
+            found = true;
         }
+        if (!found) {
+            // The offset's history doesn't always reach the final faces (the
+            // solid can come back rebuilt). Find the edge by geometry: its two
+            // faces face the way the restored edge's faces did, and it is the
+            // nearest such edge to where that edge was.
+            try {
+                const gp_Pnt was = OS3DEdgeMidpoint(r.edge);
+                const gp_Vec na = OS3DFaceNormalNear(r.a, was), nb = OS3DFaceNormalNear(r.b, was);
+                double best = 1e300;
+                Standard_Integer pick = 0;
+                for (Standard_Integer i = 1; i <= offsetEdgeFaces.Extent(); ++i) {
+                    const TopTools_ListOfShape &faces = offsetEdgeFaces(i);
+                    if (faces.Extent() != 2) continue;
+                    const TopoDS_Edge e = TopoDS::Edge(offsetEdgeFaces.FindKey(i));
+                    if (BRep_Tool::Degenerated(e)) continue;
+                    const gp_Pnt m = OS3DEdgeMidpoint(e);
+                    const gp_Vec f1 = OS3DFaceNormalNear(TopoDS::Face(faces.First()), m);
+                    const gp_Vec f2 = OS3DFaceNormalNear(TopoDS::Face(faces.Last()), m);
+                    const bool same = (f1.Dot(na) > 0.999 && f2.Dot(nb) > 0.999)
+                        || (f1.Dot(nb) > 0.999 && f2.Dot(na) > 0.999);
+                    if (!same) continue;
+                    const double dd = m.Distance(was);
+                    if (dd < best) { best = dd; pick = i; }
+                }
+                // It moved by about the offset; much farther is another edge.
+                if (pick > 0 && best <= 2 * fabs(distance) + r.radius + tolerance) {
+                    fillet.Add(newRadius, TopoDS::Edge(offsetEdgeFaces.FindKey(pick)));
+                    rounds += 1;
+                    found = true;
+                }
+            } catch (...) {}
+        }
+        // A round that should stay but can't be put back: refuse, rather than
+        // hand back a sharp edge the person didn't ask for.
+        if (!found) return fail(@"a round could not be put back after the offset");
     }
     TopoDS_Shape result = offset;
     if (rounds > 0) {
