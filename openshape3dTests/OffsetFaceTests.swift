@@ -464,6 +464,8 @@ final class OffsetFaceTests: XCTestCase {
                                                       tolerance: tol).get()
         XCTAssertGreaterThan(OCCTKernel.volume(pulled), before)
         XCTAssertEqual(cylinderRadii(pulled), [7])
+        let saved = try XCTUnwrap(OCCTKernel.serialize(pulled))
+        XCTAssertNotNil(OCCTKernel.deserialize(saved), "the grown round reads back")
     }
 
     /// Two rounds of different radii in one chain — R2 between the top and a
@@ -496,6 +498,9 @@ final class OffsetFaceTests: XCTestCase {
             let after = try XCTUnwrap(OCCTKernel.bounds(pushed))
             XCTAssertEqual(after.max.z, b.max.z + d, accuracy: 1e-6, "\(d): the side moved")
             XCTAssertEqual(after.max.y, b.max.y + d, accuracy: 1e-6, "\(d): the top moved")
+            // Re-rounded, it still reads back from a saved document.
+            let data = try XCTUnwrap(OCCTKernel.serialize(pushed), "\(d): serializes")
+            XCTAssertNotNil(OCCTKernel.deserialize(data), "\(d): reads back")
         }
     }
 

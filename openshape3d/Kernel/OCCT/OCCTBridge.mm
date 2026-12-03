@@ -4721,6 +4721,13 @@ static gp_Pnt OS3DEdgeMidpoint(const TopoDS_Edge &edge) {
     return curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2);
 }
 
+// Whether a round re-made at `newRadius` is gone (its faces meet sharp).
+// One test for both the decision to take the sharp path and the re-round,
+// so a radius between two thresholds can't be attempted as a sliver fillet.
+static bool OS3DRoundIsGone(double newRadius, double tolerance) {
+    return newRadius <= std::max(tolerance, 1e-3);
+}
+
 // Offset Face on a tangent chain that runs through rounds, the way the reference app
 // does it: the rounds are concentric offsets of themselves, so a convex
 // round of radius r becomes r + d (a concave one r − d) — and once that
@@ -4923,7 +4930,7 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
     int rounds = 0;
     for (const Restored &r : restored) {
         const double newRadius = r.radius + r.convexity * distance;
-        if (newRadius <= std::max(tolerance, 1e-3)) continue;   // the round is gone: stays sharp
+        if (OS3DRoundIsGone(newRadius, tolerance)) continue;   // the round is gone: stays sharp
         const TopTools_ListOfShape imagesA = offsetImages(r.a), imagesB = offsetImages(r.b);
         bool found = false;
         for (Standard_Integer i = 1; i <= offsetEdgeFaces.Extent(); ++i) {
@@ -4995,7 +5002,8 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
 // regime BRepOffset cannot follow, where OS3DOffsetChainThroughSharp goes first.
 static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                                     const TopTools_IndexedMapOfShape &faceMap,
-                                    const std::set<Standard_Integer> &chain, double distance) {
+                                    const std::set<Standard_Integer> &chain, double distance,
+                                    double tolerance) {
     TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
     TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
     for (Standard_Integer i : chain) {
@@ -5003,7 +5011,7 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
         const double r = OS3DBlendRadius(face, edgeFaces);
         if (r <= 0) continue;
         const int convexity = OS3DBlendConvexity(face);
-        if (convexity != 0 && r + convexity * distance <= 1e-3 * std::max(1.0, r)) return true;
+        if (convexity != 0 && OS3DRoundIsGone(r + convexity * distance, tolerance)) return true;
     }
     return false;
 }
@@ -5445,7 +5453,7 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             throughSharp = true;
             return true;
         };
-        if (includeTangent && OS3DChainRoundCollapses(input, faceMap, picked, distance)
+        if (includeTangent && OS3DChainRoundCollapses(input, faceMap, picked, distance, tolerance)
             && trySharp()) {
             // taken
         } else if (attempt(makers[0], input, faces, GeomAbs_Intersection, true)) {
