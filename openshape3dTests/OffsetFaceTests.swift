@@ -137,6 +137,35 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(OCCTKernel.bounds(pushed)).max.y, 6, accuracy: 1e-6)
     }
 
+    /// A box chamfered on every edge: pulling the top makes the four top
+    /// chamfers meet the raised face at corners where three faces meet. With
+    /// adjacent-only intersection OCCT built an inside-out solid there and the
+    /// tool refused every value (reported 2026-12-03); the complete
+    /// intersection candidate builds it, and the chamfers extend.
+    func testPullingTheTopOfAChamferedBoxExtendsTheChamfers() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 30, height: 10), placement: .identity))
+        let edges = Array(OCCTKernel.edgeMidpoints(box).values)
+        XCTAssertEqual(edges.count, 12)
+        let chamfered = try OCCTKernel.chamferResult(
+            box, at: edges, distance: 1.5, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let b = try XCTUnwrap(OCCTKernel.bounds(chamfered))
+        let before = OCCTKernel.volume(chamfered)
+        let part = try body(chamfered)
+        let top = SIMD3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2)
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render, seedTriangle: try seed(in: part, near: top, normal: SIMD3(0, 1, 0))))
+
+        // The 37 × 27 top rises 3 and the 45° chamfers follow it in: the
+        // added slab is ∫₀³ (37 − 2t)(27 − 2t) dt = 2457.
+        let pulled = try offset(chamfered, target, by: 3)
+        XCTAssertEqual(OCCTKernel.volume(pulled) - before, 2457, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(OCCTKernel.bounds(pulled)).max.y, b.max.y + 3, accuracy: 1e-6)
+        let pushed = try offset(chamfered, target, by: -3)
+        XCTAssertLessThan(OCCTKernel.volume(pushed), before)
+        XCTAssertEqual(try XCTUnwrap(OCCTKernel.bounds(pushed)).max.y, b.max.y - 3, accuracy: 1e-6)
+    }
+
     func testPushingThroughTheBodyIsRefused() throws {
         let prism = try leaningPrism()
         let part = try body(prism)

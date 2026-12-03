@@ -29,6 +29,16 @@ the reference app's manual: selecting a face activates Offset Face, not Extrude.
 Offset Face moves planar or curved faces, adjusts the adjacent geometry and
 takes tangent faces along; Extrude is the Boolean prism. Now the same here.
 
+- **2026-12-03, "always an OCCT error":** on a box chamfered on every edge
+  every pull of the top was refused ("the offset turned the faces inside
+  out"). With adjacent-only intersection, BRepOffset reports done on an
+  INVALID solid with negative volume at corners where three faces meet, and
+  the op gave up at the first candidate that built. Now each candidate is
+  validated (solid, `OS3DHealAndValidate`, volume direction) before it is
+  taken, and COMPLETE intersection (BRepOffset's `Intersection` flag) is
+  tried first: the chamfered top +3 is 11658 → 14115 mm³, exactly the
+  extended chamfers. A refusal moved to the bar's footer row (inline it
+  pushed Apply off the bar). `testPullingTheTopOfAChamferedBoxExtendsTheChamfers`.
 - **Kernel:** `OCCTBridge offsetFacesOfShape:atWorldPoints:distance:…` runs
   `BRepOffset_MakeOffset` with a ZERO global offset and `SetOffsetOnFace` on
   the picked faces (`OS3DFaceOffsetMaker` subclasses

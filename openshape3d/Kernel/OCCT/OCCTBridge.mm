@@ -4519,14 +4519,17 @@ static std::set<Standard_Integer> OS3DTangentChain(const TopoDS_Shape &solid,
 // Modified/Generated history for `OS3DCollectMakerHistory`.
 class OS3DFaceOffsetMaker : public BRepOffsetAPI_MakeOffsetShape {
 public:
+    /// `complete`: intersect every pair of offset faces, not only adjacent
+    /// ones (BRepOffset's "Intersection" flag) — what a corner where three
+    /// moved-or-extended faces meet (a chamfered box) needs.
     void PerformOnFaces(const TopoDS_Shape &shape, const TopTools_ListOfShape &faces,
                         double offset, double tolerance, GeomAbs_JoinType join,
-                        const Message_ProgressRange &range) {
+                        bool complete, const Message_ProgressRange &range) {
         NotDone();
         myLastUsedAlgo = OffsetAlgo_JOIN;
         myOffsetShape.Initialize(shape, 0.0, tolerance, BRepOffset_Skin,
-                                 Standard_False, Standard_False, join,
-                                 Standard_False, Standard_False);
+                                 complete ? Standard_True : Standard_False,
+                                 Standard_False, join, Standard_False, Standard_False);
         for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) {
             myOffsetShape.SetOffsetOnFace(TopoDS::Face(it.Value()), offset);
         }
@@ -4620,22 +4623,72 @@ static const char *OS3DOffsetErrorName(int code) {
         TopTools_ListOfShape faces;
         for (Standard_Integer i : picked) faces.Append(faceMap(i));
 
-        // Intersection joins extend and trim the neighbours (a 45° wall
-        // grows to meet a pulled top); Arc joins are the fallback OCCT is
-        // most robust with on curved walls. A fillet's B-spline faces carry
-        // C0 knots that BRepOffset refuses outright: split them (no point
-        // moves) and retry, as Shell does.
-        OS3DFaceOffsetMaker byInter, byArc, bySplit;
+        // Candidates, in order. Each is CHECKED before it is taken: OCCT can
+        // report done on an invalid, inside-out solid (the corners of a
+        // chamfered box with adjacent-only intersection, 2026-12-03), and a
+        // later candidate often builds what an earlier one botched.
+        //   1. intersection joins, COMPLETE intersection — extends and trims
+        //      the neighbours, corners where several faces meet included;
+        //   2. intersection joins, adjacent faces only;
+        //   3. arc joins (robust on curved walls);
+        //   4. after splitting a fillet's C0 knots (BRepOffset refuses C0
+        //      outright; no point moves), complete intersection again.
+        OS3DFaceOffsetMaker makers[4];
         OS3DFaceOffsetMaker *made = nullptr;
+        TopoDS_Shape result, valid;
         int code = -1;
-        // Either join refusing with C0Geometry is what the split cures; the
-        // last code alone is the Arc attempt's, which can be another error.
+        // Any candidate refusing with C0Geometry is what the split cures.
         bool sawC0 = false;
+        // Why the last candidate that DID build was turned down.
+        NSString *rejected = nil;
+        const double before = OS3DVolume(input);
         Handle(BRepTools_History) splitHistory;
+
+        auto accept = [&](OS3DFaceOffsetMaker &maker) -> bool {
+            const TopoDS_Shape built = maker.Shape();
+            int solidCount = 0;
+            TopoDS_Shape solid = OS3DExtractSingleSolid(built, solidCount);
+            if (solid.IsNull()) {
+                // Skin mode can hand back the closed shell rather than its solid.
+                TopExp_Explorer shells(built, TopAbs_SHELL);
+                if (shells.More()) {
+                    BRepBuilderAPI_MakeSolid mkSolid(TopoDS::Shell(shells.Current()));
+                    if (mkSolid.IsDone()) solid = mkSolid.Solid();
+                }
+            }
+            if (solid.IsNull()) {
+                rejected = @"the offset did not close into one solid";
+                return false;
+            }
+            const TopoDS_Shape checked = OS3DHealAndValidate(solid);
+            if (checked.IsNull()) {
+                rejected = @"the offset solid failed validity checking";
+                return false;
+            }
+            // Along the outward normal a positive offset can only add
+            // material and a negative one only remove it.
+            const double after = OS3DVolume(checked);
+            if (!(after > 0)) {
+                rejected = @"the offset removed the whole body";
+                return false;
+            }
+            if (before > 0) {
+                const bool unchanged = fabs(after - before) <= before * 1e-9;
+                const bool wrongWay = distance > 0 ? (after < before) : (after > before);
+                if (unchanged || wrongWay) {
+                    rejected = @"the offset turned the faces inside out";
+                    return false;
+                }
+            }
+            result = solid;
+            valid = checked;
+            return true;
+        };
         // One deadline for the whole op: once it passes, no further attempt
         // starts (code -3).
         auto attempt = [&](OS3DFaceOffsetMaker &maker, const TopoDS_Shape &solid,
-                           const TopTools_ListOfShape &which, GeomAbs_JoinType join) -> bool {
+                           const TopTools_ListOfShape &which, GeomAbs_JoinType join,
+                           bool complete) -> bool {
             const double remaining = endTime - CFAbsoluteTimeGetCurrent();
             if (code == -3 || remaining <= 0) {
                 code = -3;
@@ -4644,7 +4697,8 @@ static const char *OS3DOffsetErrorName(int code) {
             OS3DDeadlineProgress *deadline = new OS3DDeadlineProgress(remaining);
             Handle(Message_ProgressIndicator) progress(deadline);
             try {
-                maker.PerformOnFaces(solid, which, distance, 1.0e-3, join, progress->Start());
+                maker.PerformOnFaces(solid, which, distance, 1.0e-3, join, complete,
+                                     progress->Start());
             } catch (...) {
                 code = deadline->Fired() ? -3 : -2;
                 return false;
@@ -4653,15 +4707,24 @@ static const char *OS3DOffsetErrorName(int code) {
                 code = -3;
                 return false;
             }
-            if (maker.IsDone() && !maker.Shape().IsNull()) return true;
+            if (maker.IsDone() && !maker.Shape().IsNull()) {
+                try {
+                    return accept(maker);
+                } catch (...) {
+                    rejected = @"the offset solid failed validity checking";
+                    return false;
+                }
+            }
             code = maker.ErrorCode();
             if (code == (int)BRepOffset_C0Geometry) sawC0 = true;
             return false;
         };
-        if (attempt(byInter, input, faces, GeomAbs_Intersection)) {
-            made = &byInter;
-        } else if (attempt(byArc, input, faces, GeomAbs_Arc)) {
-            made = &byArc;
+        if (attempt(makers[0], input, faces, GeomAbs_Intersection, true)) {
+            made = &makers[0];
+        } else if (attempt(makers[1], input, faces, GeomAbs_Intersection, false)) {
+            made = &makers[1];
+        } else if (attempt(makers[2], input, faces, GeomAbs_Arc, false)) {
+            made = &makers[2];
         } else if (sawC0 && code != -3) {
             const TopoDS_Shape split = OS3DSplitAtC0(input, splitHistory);
             if (!split.IsNull()) {
@@ -4671,15 +4734,19 @@ static const char *OS3DOffsetErrorName(int code) {
                         splitFaces.Append(piece);
                     }
                 }
-                if (attempt(bySplit, split, splitFaces, GeomAbs_Intersection)) {
-                    made = &bySplit;
-                    OS3DSetSameRangeOnNewEdges(bySplit.Shape(), input);
+                if (attempt(makers[3], split, splitFaces, GeomAbs_Intersection, true)) {
+                    made = &makers[3];
+                    OS3DSetSameRangeOnNewEdges(made->Shape(), input);
                 }
             }
         }
         if (made == nullptr) {
-            OS3DSetStatus(status, OCCTOpCodeKernelRefused, code == -3
+            const bool built = rejected != nil;
+            OS3DSetStatus(status,
+                          built && code != -3 ? OCCTOpCodeInvalidResult : OCCTOpCodeKernelRefused,
+                          code == -3
                 ? @"it took too long (the offset exceeded the kernel deadline) — try a smaller distance or fewer faces"
+                : built ? rejected
                 : code == -2
                 ? @"the faces could not be offset this far (OCCT offset threw)"
                 : [NSString stringWithFormat:
@@ -4688,52 +4755,10 @@ static const char *OS3DOffsetErrorName(int code) {
             return nil;
         }
 
-        TopoDS_Shape built = made->Shape();
-        int solidCount = 0;
-        TopoDS_Shape result = OS3DExtractSingleSolid(built, solidCount);
-        if (result.IsNull()) {
-            // Skin mode can hand back the closed shell rather than its solid.
-            TopExp_Explorer shells(built, TopAbs_SHELL);
-            if (shells.More()) {
-                BRepBuilderAPI_MakeSolid mkSolid(TopoDS::Shell(shells.Current()));
-                if (mkSolid.IsDone()) result = mkSolid.Solid();
-            }
-        }
-        if (result.IsNull()) {
-            OS3DSetStatus(status, OCCTOpCodeInvalidResult,
-                          @"the offset did not close into one solid");
-            return nil;
-        }
-        const TopoDS_Shape valid = OS3DHealAndValidate(result);
-        if (valid.IsNull()) {
-            OS3DSetStatus(status, OCCTOpCodeInvalidResult,
-                          @"the offset solid failed validity checking");
-            return nil;
-        }
-        // Along the outward normal a positive offset can only add material
-        // and a negative one only remove it. A result that moved the other
-        // way (an inside-out solid that still validates) or not at all is
-        // refused, as Shell refuses a hollow that removed nothing.
-        const double before = OS3DVolume(input);
-        const double after = OS3DVolume(valid);
-        if (!(after > 0)) {
-            OS3DSetStatus(status, OCCTOpCodeInvalidResult, @"the offset removed the whole body");
-            return nil;
-        }
-        if (before > 0) {
-            const bool unchanged = fabs(after - before) <= before * 1e-9;
-            const bool wrongWay = distance > 0 ? (after < before) : (after > before);
-            if (unchanged || wrongWay) {
-                OS3DSetStatus(status, OCCTOpCodeInvalidResult,
-                              @"the offset turned the faces inside out");
-                return nil;
-            }
-        }
-
         OS3DSetStatus(status, OCCTOpCodeOK, nil);
         if (history != nil) {
             std::vector<OS3DHistEdge> histEdges;
-            if (made == &bySplit) {
+            if (made == &makers[3]) {
                 OS3DCollectMakerHistoryThrough(*made, input, splitHistory, histEdges);
             } else {
                 OS3DCollectMakerHistory(*made, {input}, histEdges);
