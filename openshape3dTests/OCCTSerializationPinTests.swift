@@ -142,6 +142,21 @@ final class OCCTSerializationPinTests: XCTestCase {
                          "a second listed reference of 10000000 must be refused")
         }
 
+        // Nor mid-line on any record outside Curve2ds / Curves trimmed-curve
+        // records: a vertex's or edge's line in TShapes ("+10000000" as its
+        // second token) keeps the strict bound (review on PR #37).
+        let tshapes = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("TShapes") })
+        let record = try XCTUnwrap(lines.indices.first { i in
+            i > tshapes && lines[i].split(separator: " ").count >= 2
+                && !lines[i].hasSuffix("*") && Int(lines[i].split(separator: " ")[0]) != nil
+        }, "a numeric record line in TShapes")
+        var midLine = lines
+        var tokens = lines[record].split(separator: " ").map(String.init)
+        tokens[1] = "+10000000"
+        midLine[record] = tokens.joined(separator: " ")
+        XCTAssertNil(OCCTKernel.deserialize(Data(midLine.joined(separator: "\n").utf8)),
+                     "+10000000 mid-line outside a trimmed curve must be refused")
+
         // The gate never rejects the unmutated blob.
         XCTAssertNotNil(OCCTKernel.deserialize(blob))
     }

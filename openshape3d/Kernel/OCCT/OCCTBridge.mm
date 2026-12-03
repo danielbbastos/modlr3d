@@ -6480,9 +6480,11 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
     const long long looseCeiling = length > 10'000'000 ? length : 10'000'000;
     long long i = 0;
     bool atLineStart = true;
-    // Per line: whether it is a sub-shape list ("+24 0 -12 0 *"), and how
-    // many tokens came before this one. Both gate the trim-bound exemption.
-    bool listLine = false;
+    // What gates the trim-bound exemption: the section (Curve2ds / Curves),
+    // whether this line is a trimmed-curve record (first token "8"), and how
+    // many tokens came before this one on it.
+    bool curveSection = false;
+    bool trimmedRecord = false;
     long long tokenInLine = 0;
     while (i < length) {
         if (isspace((unsigned char)bytes[i])) {
@@ -6495,10 +6497,7 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
         const long long tokenLen = i - start;
         if (atLineStart || start == 0) {
             tokenInLine = 0;
-            long long end = start;
-            while (end < length && bytes[end] != '\n') ++end;
-            while (end > start && isspace((unsigned char)bytes[end - 1])) --end;
-            listLine = end > start && bytes[end - 1] == '*';
+            trimmedRecord = tokenLen == 1 && bytes[start] == '8';
         } else {
             ++tokenInLine;
         }
@@ -6511,6 +6510,8 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
                 if (tokenLen == (long long)strlen(section)
                     && memcmp(bytes + start, section, (size_t)tokenLen) == 0) {
                     strict = true;
+                    curveSection = strcmp(section, "Curve2ds") == 0
+                        || strcmp(section, "Curves") == 0;
                     break;
                 }
             }
@@ -6601,15 +6602,15 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
         buffer[numLen] = '\0';
         errno = 0;
         const long long value = strtoll(buffer, nullptr, 10);
-        // One exemption: exactly ±10000000, the bound OCCT writes on a 2D
-        // line BRepOffset trims (every Offset Face result has them). Bounded
-        // by the blob's length it refused valid blobs, and the body reopened
-        // as a mesh (2026-12-03). Only inside a geometry record: never on a
-        // sub-shape list line (ending "*"), and never as a line's first
-        // token, which is where a reference stands (the root "+N 0", a list
-        // that wraps onto the next line).
+        // One exemption: exactly ±10000000, the bounds OCCT writes on a
+        // trimmed line BRepOffset makes — "8 -10000000 10000000" in Curve2ds
+        // and Curves, the only place an Offset Face blob has them. Bounded by
+        // the blob's length they refused valid blobs, and the body reopened
+        // as a mesh (2026-12-03). Exactly there and nowhere else: a marked
+        // token anywhere in TShapes, Locations or any other record keeps the
+        // strict bound OCCT's unchecked indexing needs.
         const bool trimBound = bytes[start] != '*' && value == 10'000'000
-            && !listLine && tokenInLine > 0;
+            && curveSection && trimmedRecord && (tokenInLine == 1 || tokenInLine == 2);
         const long long ceiling = markedRef && !trimBound ? length : looseCeiling;
         if (errno == ERANGE || value > ceiling) return false;
     }
