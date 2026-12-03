@@ -49,7 +49,11 @@ and their iPad feedback:
   `OCCTFuzzTests`) after touching that check again.
 - **Move gizmo half size**: `Renderer.gizmoViewFraction` 0.24 → 0.12;
   origin tiles share the unit, so `PlanePicking.originTileGizmoUnits`
-  1.5 → 3.0 keeps them as they were.
+  1.5 → 3.0 keeps them as they were, and
+  `GizmoScreenLayout.referenceArmPoints` 96 → 48 keeps an iPad's touch
+  tolerances at full size. The re-round matches a restored edge to its round
+  by the faces the round joined (two rounds of different radii in one chain
+  each keep theirs), and refuses the offset if a round can't be put back.
 - **Hidden edges showed through solids** near silhouette corners:
   `edgeDepthBiasNDC` 1e-4 was ~1 % of the camera distance in eye depth (near
   is 1 % of distance). Now 8e-6, about a pixel.
