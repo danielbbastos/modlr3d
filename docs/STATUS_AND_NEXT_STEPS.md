@@ -23,6 +23,47 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-03, Offset on a round, gizmo size, reload and edges
+
+From the owner's recording of the reference app (Offset Face on a chamfer + round)
+and their iPad feedback:
+
+- **Offset (not Radius) on a round** moves the whole tangent chain and the
+  round is a concentric offset of itself: convex R → R + d, and once that
+  reaches 0 the round is gone and its faces meet sharp. BRepOffset can't
+  take a round through zero, so `OS3DOffsetChainThroughSharp` (OCCTBridge)
+  takes the chain's rounds off (Defeaturing), offsets the other chain faces,
+  and re-rounds the restored edges at R ± d (or leaves them sharp). It runs
+  first when a round would collapse, and as the fallback when BRepOffset
+  refuses a chain with rounds. No history from it: names re-resolve by
+  geometry. Pinned in `OffsetFaceTests` (`…PushedPastItsRadius…`,
+  `…ChamferAndRoundChain…`).
+- **Offset-faced bodies reopened mesh-only** ("1 shape(s) opened without
+  some detail"), every Offset Face result, not only the new path. The blob
+  pre-check (`OS3DPlausibleSectionCounts`) bounded any `-`-prefixed integer
+  by the blob length as if it were a TShapes reference, and BRepOffset
+  writes 2D lines trimmed at ±10000000. The strict bound now applies only to
+  `*` tokens and to signed tokens on sub-shape list lines (ending in `*`);
+  other signed integers get the loose ceiling. Round-trip asserted in
+  `OffsetFaceTests`; run the fuzz sweep (`TEST_RUNNER_OS3D_FUZZ=1`,
+  `OCCTFuzzTests`) after touching that check again.
+- **Move gizmo half size**: `Renderer.gizmoViewFraction` 0.24 → 0.12;
+  origin tiles share the unit, so `PlanePicking.originTileGizmoUnits`
+  1.5 → 3.0 keeps them as they were, and
+  `GizmoScreenLayout.referenceArmPoints` 96 → 48 keeps an iPad's touch
+  tolerances at full size. The re-round matches a restored edge to its round
+  by the faces the round joined (two rounds of different radii in one chain
+  each keep theirs), and refuses the offset if a round can't be put back.
+- **Hidden edges showed through solids** near silhouette corners:
+  `edgeDepthBiasNDC` 1e-4 was ~1 % of the camera distance in eye depth (near
+  is 1 % of distance). Now 8e-6, about a pixel.
+- **Drag step** in the recording (1 mm out to 170+, 10 mm in past ~−27 on a
+  20 mm grid) is not explained by zoom, screen depth or speed; the reference app's docs
+  don't describe it. Ours is unchanged (`GridScale.toolStep`). Open.
+- Gotcha: this Mac's simulator runs the app as `pt.tachyon.openshape3d`
+  (local bundle id in the uncommitted pbxproj); `simctl launch
+  com.laan.labs.openshape3d` starts a stale older install.
+
 ## Mission log — 2026-12-03, drag stepping follows the grid rule
 
 (PR #34, plus a follow-up.) One rule, all in `GridScale` (pure, tested in

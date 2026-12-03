@@ -89,10 +89,15 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// 1px, which reads as a hairline; the reference app's sketch strokes are chunky.
     static let sketchStrokeWidthPixels: Float = 6
 
+    /// One gizmo unit as a fraction of the half view height. 0.24 drew the
+    /// move gizmo about twice the reference app's size (owner, 2026-12-03); origin
+    /// tiles share the unit and double `originTileGizmoUnits` to stay put.
+    static let gizmoViewFraction: Float = 0.12
+
     /// World-units-per-gizmo-unit for constant ~screen size, shared by
     /// rendering and hit-testing.
     func gizmoScale(origin: SIMD3<Float>) -> Float {
-        simd_length(camera.position - origin) * tan(camera.fovY * 0.5) * 0.24
+        simd_length(camera.position - origin) * tan(camera.fovY * 0.5) * Self.gizmoViewFraction
     }
 
     init(context: RenderContext) {
@@ -930,7 +935,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         frame.gridOrigin = SIMD4(SIMD3<Float>(gridPlane.origin), 0)
         frame.gridXAxis = SIMD4(SIMD3<Float>(gridPlane.xAxis), 0)
         frame.gridYAxis = SIMD4(SIMD3<Float>(gridPlane.yAxis), 0)
-        frame.edgeDepthBiasNDC = 1e-4
+        // Edges are pulled toward the eye by this much NDC depth. Near is 1 %
+        // of the camera distance, so NDC Δz ≈ Δd·near/d²: 1e-4 was ~1 % of
+        // the distance (6 mm on a 200 mm part) and hidden edges near a
+        // silhouette corner showed through the solid (owner, 2026-12-03).
+        // 8e-6 is ~0.08 %: about one pixel, still ahead of the edge's faces.
+        frame.edgeDepthBiasNDC = 8e-6
         frame.viewportWidth = Float(max(viewportSize.width, 1))
         frame.viewportHeight = Float(max(viewportSize.height, 1))
 

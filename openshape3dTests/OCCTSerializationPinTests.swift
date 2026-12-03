@@ -106,6 +106,57 @@ final class OCCTSerializationPinTests: XCTestCase {
                          "a 0x\(String(evil, radix: 16)) byte must be refused")
         }
 
+        // A marked TShapes reference is bounded by the blob's length, on any
+        // line: the root reference ("+N 0") at 5 000 000 is below the loose
+        // ceiling but far past the shape table, and OCCT would index it
+        // unchecked (review on PR #37).
+        let lines = text.components(separatedBy: "\n")
+        let root = try XCTUnwrap(lines.lastIndex {
+            let parts = $0.split(separator: " ")
+            return parts.count == 2 && parts[0].hasPrefix("+") && Int(parts[0].dropFirst()) != nil
+        }, "the root reference line")
+        var rooted = lines
+        rooted[root] = "+5000000 0"
+        XCTAssertNil(OCCTKernel.deserialize(Data(rooted.joined(separator: "\n").utf8)),
+                     "a root reference past the table must be refused")
+        // Not even at exactly 10000000, the value 2D-line trim bounds may
+        // carry: as a root reference or in a sub-shape list it is an index.
+        rooted[root] = "+10000000 0"
+        XCTAssertNil(OCCTKernel.deserialize(Data(rooted.joined(separator: "\n").utf8)),
+                     "a root reference of 10000000 must be refused")
+        var listed = lines
+        let list = try XCTUnwrap(lines.firstIndex { $0.hasSuffix(" *") && $0.hasPrefix("+") },
+                                 "a sub-shape list line")
+        listed[list] = "+10000000 0 *"
+        XCTAssertNil(OCCTKernel.deserialize(Data(listed.joined(separator: "\n").utf8)),
+                     "a listed reference of 10000000 must be refused")
+        // Nor a reference in a non-first position of a list: the line ends in
+        // "*", so the exemption is off for every token on it.
+        let parts = lines[list].split(separator: " ")
+        if parts.count >= 4 {
+            var tail = parts.map(String.init)
+            tail[2] = "-10000000"
+            listed = lines
+            listed[list] = tail.joined(separator: " ")
+            XCTAssertNil(OCCTKernel.deserialize(Data(listed.joined(separator: "\n").utf8)),
+                         "a second listed reference of 10000000 must be refused")
+        }
+
+        // Nor mid-line on any record outside Curve2ds / Curves trimmed-curve
+        // records: a vertex's or edge's line in TShapes ("+10000000" as its
+        // second token) keeps the strict bound (review on PR #37).
+        let tshapes = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("TShapes") })
+        let record = try XCTUnwrap(lines.indices.first { i in
+            i > tshapes && lines[i].split(separator: " ").count >= 2
+                && !lines[i].hasSuffix("*") && Int(lines[i].split(separator: " ")[0]) != nil
+        }, "a numeric record line in TShapes")
+        var midLine = lines
+        var tokens = lines[record].split(separator: " ").map(String.init)
+        tokens[1] = "+10000000"
+        midLine[record] = tokens.joined(separator: " ")
+        XCTAssertNil(OCCTKernel.deserialize(Data(midLine.joined(separator: "\n").utf8)),
+                     "+10000000 mid-line outside a trimmed curve must be refused")
+
         // The gate never rejects the unmutated blob.
         XCTAssertNotNil(OCCTKernel.deserialize(blob))
     }
