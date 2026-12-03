@@ -23,6 +23,24 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-03, drag stepping follows the grid rule
+
+(PR #34, plus a follow-up.) One rule, all in `GridScale` (pure, tested in
+`DragStepTests`):
+
+- **Grid ladder**: 1-5-10 per decade from the zoom, clamped to
+  **0.001 mm … 1 000 000 mm**. Units only relabel (inch grids count in inches).
+- **3D tool drags** (extrude/push-pull, offset plane/face, section offset,
+  fillet/chamfer arrows, move gizmo) step by `GridScale.toolStep` =
+  10^floor(log10(grid)): 10→10, 5→1, 1→1, 0.5→0.1, 0.05→0.01. Lengths land on
+  absolute multiples (3.37 on a 0.1 grid → 3.4, 3.5). Typed values never snap.
+- **Sketch moves/points** step by the grid size itself (`gridSpacingMM`).
+- **Rotation** (rotate gizmo ring, rotate-axis scrub, revolve arrow) steps a
+  fixed 5° (`rotationStepDegrees`) via `GridScale.snapRotation`, which is
+  continuous when Settings ▸ Snapping ▸ Grid is off — like the lengths.
+- Open: the move gizmo snaps the per-axis *delta*, not the body's absolute
+  position.
+
 ## Mission log — 2026-12-02, Offset Face is what a face tap opens
 
 the reference app's manual: selecting a face activates Offset Face, not Extrude.

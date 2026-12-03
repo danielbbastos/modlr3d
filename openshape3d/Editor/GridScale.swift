@@ -60,6 +60,12 @@ nonisolated enum GridScale {
     /// Every angle drag (rotate gizmo, revolve arrow) steps this much.
     static let rotationStepDegrees: Double = 5
 
+    /// A dragged angle in whole `rotationStepDegrees`, or unchanged when
+    /// Settings ▸ Snapping ▸ Grid is off (the drag stays continuous).
+    static func snapRotation(_ degrees: Double, snapToGrid: Bool) -> Double {
+        snapToGrid ? snap(degrees, step: rotationStepDegrees) : degrees
+    }
+
     /// `value` rounded to a whole number of `step`s. The result is cleaned to
     /// the step's own precision, so 0.1 steps give 0.3 and not
     /// 0.30000000000000004.

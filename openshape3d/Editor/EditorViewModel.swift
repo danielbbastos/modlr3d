@@ -3314,7 +3314,7 @@ final class EditorViewModel {
         guard part.isRing else { return }
         // Drags snap to 5° (spec §5.3); a TYPED angle goes through
         // `applyRotation` directly and is honoured exactly.
-        let degrees = GridScale.snap(Double(deltaRadians) * 180 / .pi, step: GridScale.rotationStepDegrees)
+        let degrees = GridScale.snapRotation(Double(deltaRadians) * 180 / .pi, snapToGrid: AppSettings.shared.snapToGrid)
         rotationOrbit?.degrees = degrees
         applyRotation(part: part, degrees: degrees)
     }
@@ -4169,7 +4169,7 @@ final class EditorViewModel {
     func updateRotateAxisDrag(screenDeltaWorld: Double) {
         guard rotateAxisState?.hasAxis == true else { return }
         let raw = rotateDragStartDegrees + screenDeltaWorld * Self.revolveDegreesPerWorldUnit
-        setRotateAngle(GridScale.snap(raw, step: GridScale.rotationStepDegrees))
+        setRotateAngle(GridScale.snapRotation(raw, snapToGrid: AppSettings.shared.snapToGrid))
     }
 
     func commitRotateAxis() {
@@ -11844,7 +11844,7 @@ final class EditorViewModel {
         case .revolve:
             let raw = toolDragStartValue + screenDeltaWorld * Self.revolveDegreesPerWorldUnit
             // Fixed 5° steps, like the rotate gizmo.
-            setRevolveAngle(GridScale.snap(raw, step: GridScale.rotationStepDegrees))
+            setRevolveAngle(GridScale.snapRotation(raw, snapToGrid: AppSettings.shared.snapToGrid))
         case .sweep, .loft:
             break // no drag-editable parameter
         }

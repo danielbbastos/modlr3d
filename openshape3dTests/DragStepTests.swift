@@ -62,4 +62,10 @@ final class DragStepTests: XCTestCase {
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e-6), 0.001, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 1e12), 1e6, accuracy: 1e-6)
     }
+
+    func testRotationIsContinuousWithGridSnappingOff() {
+        XCTAssertEqual(GridScale.snapRotation(13, snapToGrid: true), 15)
+        XCTAssertEqual(GridScale.snapRotation(13, snapToGrid: false), 13)
+        XCTAssertEqual(GridScale.snapRotation(-92.4, snapToGrid: false), -92.4)
+    }
 }
