@@ -5440,12 +5440,14 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             }
             const TopoDS_Shape checked = OS3DHealAndValidate(shape);
             const double after = checked.IsNull() ? 0 : OS3DVolume(checked);
+            // A reason BRepOffset already gave stays: it is the one that
+            // describes the ordinary offset (review on PR #37).
             if (checked.IsNull() || !(after > 0)) {
-                rejected = @"the offset solid failed validity checking";
+                if (rejected == nil) rejected = @"the offset solid failed validity checking";
                 return false;
             }
             if (before > 0 && (distance > 0 ? after <= before : after >= before)) {
-                rejected = @"the offset turned the faces inside out";
+                if (rejected == nil) rejected = @"the offset turned the faces inside out";
                 return false;
             }
             result = shape;
