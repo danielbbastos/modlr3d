@@ -386,6 +386,86 @@ final class OffsetFaceTests: XCTestCase {
         return (rounded, SIMD3(edgeMid.x, b.max.y - k, b.max.z - k), b)
     }
 
+    /// Offset (not Radius) on a round moves its whole tangent chain — top,
+    /// round, side — and the round is a concentric offset of itself: R5
+    /// pushed in 3 is R2, and pushed in 5 or more it is gone and the top and
+    /// side meet in a sharp edge (the reference app, 2026-12-03 recording). BRepOffset
+    /// can't take a round through zero: it handed back a sliver.
+    func testARoundPushedPastItsRadiusLeavesASharpEdge() throws {
+        let (rounded, onRound, b) = try roundedBox()
+        let tol = OCCTKernel.matchTolerance(for: rounded)
+        func push(_ d: Double) throws -> BRepHandle {
+            try OCCTKernel.offsetFacesResult(rounded, at: [onRound], distance: d,
+                                             tolerance: tol).get()
+        }
+        let shallow = try push(-3)
+        XCTAssertEqual(cylinderRadii(shallow), [2])
+        XCTAssertEqual(OCCTKernel.volume(shallow), 40 * 17 * 27 - (1 - .pi / 4) * 4 * 40,
+                       accuracy: 1e-2)
+        // Saved with the document, every offset must read back. BRepOffset
+        // trims its 2D lines at ±10000000, which the load's plausibility
+        // check took for an out-of-range reference: the body reopened as a
+        // mesh with "1 shape(s) opened without some detail" (2026-12-03).
+        let saved = try XCTUnwrap(OCCTKernel.serialize(shallow))
+        XCTAssertNotNil(OCCTKernel.deserialize(saved), "an ordinary offset reads back")
+        for d in [-5.0, -8.0] {
+            let deep = try push(d)
+            XCTAssertEqual(cylinderRadii(deep), [], "\(d): the round is gone")
+            XCTAssertEqual(OCCTKernel.volume(deep), 40 * (20 + d) * (30 + d), accuracy: 1e-2, "\(d)")
+            let after = try XCTUnwrap(OCCTKernel.bounds(deep))
+            XCTAssertEqual(after.max.y, b.max.y + d, accuracy: 1e-6, "\(d): the top moved")
+            XCTAssertEqual(after.max.z, b.max.z + d, accuracy: 1e-6, "\(d): the side moved")
+            let data = try XCTUnwrap(OCCTKernel.serialize(deep), "\(d): serializes")
+            let back = try XCTUnwrap(OCCTKernel.deserialize(data), "\(d): reads back")
+            XCTAssertEqual(OCCTKernel.volume(back), OCCTKernel.volume(deep), accuracy: 1e-6)
+        }
+    }
+
+    /// The recording's part: a chamfer, then a round between the chamfer and
+    /// the side. Pushed in past the round's radius, the chamfer and the side
+    /// move in and meet sharp; pulled out, the round grows with them.
+    func testAChamferAndRoundChainPushedPastTheRound() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 30, height: 20), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let topEdge = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let chamfered = try OCCTKernel.chamferResult(
+            box, at: [topEdge], distance: 6, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        // The edge where the bevel meets the +z side, 6 below the top.
+        let sideEdge = SIMD3(topEdge.x, b.max.y - 6, b.max.z)
+        let shape = try OCCTKernel.filletResult(
+            chamfered, at: [sideEdge], radius: 2,
+            tolerance: OCCTKernel.matchTolerance(for: chamfered)).get()
+        XCTAssertEqual(cylinderRadii(shape), [2])
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        // A point on the round: from its axis, out along the bisector of the
+        // side's normal (+z) and the 45° bevel's (0, 1, 1)/√2.
+        let bisector = simd_normalize(SIMD3(0.0, 1 / 2.0.squareRoot(), 1 + 1 / 2.0.squareRoot()))
+        let t = 2 * tan(Double.pi / 8)          // tangent length of a 45° turn, R2
+        let axis = SIMD3(topEdge.x, b.max.y - 6 - t, b.max.z - 2)
+        let onRound = axis + bisector * 2
+        XCTAssertEqual(try XCTUnwrap(OCCTKernel.blendRadius(shape, at: onRound, tolerance: tol)),
+                       2, accuracy: 1e-6)
+        let before = OCCTKernel.volume(shape)
+        var last = before
+        for d in [-1.0, -4.0, -8.0] {
+            let pushed = try OCCTKernel.offsetFacesResult(shape, at: [onRound], distance: d,
+                                                          tolerance: tol).get()
+            let v = OCCTKernel.volume(pushed)
+            XCTAssertLessThan(v, last, "\(d) removes more")
+            last = v
+            XCTAssertEqual(cylinderRadii(pushed), d > -2 ? [2 + d] : [], "\(d)")
+            XCTAssertEqual(try XCTUnwrap(OCCTKernel.bounds(pushed)).max.z, b.max.z + d,
+                           accuracy: 1e-6, "\(d): the side moved")
+            XCTAssertEqual(try XCTUnwrap(OCCTKernel.bounds(pushed)).max.y, b.max.y,
+                           accuracy: 1e-6, "\(d): the top is not in the chain")
+        }
+        let pulled = try OCCTKernel.offsetFacesResult(shape, at: [onRound], distance: 5,
+                                                      tolerance: tol).get()
+        XCTAssertGreaterThan(OCCTKernel.volume(pulled), before)
+        XCTAssertEqual(cylinderRadii(pulled), [7])
+    }
+
     func testARoundReportsItsBlendRadiusAndAFlatFaceDoesNot() throws {
         let (rounded, onRound, b) = try roundedBox()
         let tol = OCCTKernel.matchTolerance(for: rounded)

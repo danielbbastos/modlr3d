@@ -22,7 +22,7 @@ nonisolated struct GizmoSlab: Equatable {
     var normal: SIMD3<Float>
     var thickness: Float
 
-    /// About 4 pt on screen: one gizmo unit is ~0.24 of the half view height.
+    /// About 2 pt on screen: one gizmo unit is ~0.12 of the half view height.
     static let defaultThickness: Float = 0.025
 
     nonisolated struct Face: Equatable {
