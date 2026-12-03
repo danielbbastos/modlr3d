@@ -17,6 +17,39 @@ import Foundation
 import simd
 
 nonisolated extension FeatureGraph {
+    /// The active fillet or chamfer of `bodyID` that made the face carrying
+    /// the kernel name `name`, or nil. The name says so exactly: a blend's
+    /// round or bevel is minted by that blend (its creator, or the operation
+    /// of an `opFace`), and a face a later op re-made from it (a re-made
+    /// round, an offset) keeps it among its parents. Unlike the distance
+    /// test below it does not miss a round that runs on past its edge's end,
+    /// as one meeting a chamfer at a slant does.
+    func blendFeature(forBody bodyID: BodyID, named name: ElementName) -> FeatureID? {
+        let activeCount = rollbackIndex ?? nodes.count
+        func blend(_ id: FeatureID) -> FeatureID? {
+            guard let index = index(of: id), index < activeCount, !nodes[index].suppressed
+            else { return nil }
+            switch nodes[index].kind {
+            case let .fillet(body, _, _) where body.bodyID == bodyID,
+                 let .chamfer(body, _, _) where body.bodyID == bodyID:
+                return id
+            default:
+                return nil
+            }
+        }
+        var pending = [name]
+        var seen = 0
+        while let next = pending.popLast(), seen < 64 {
+            seen += 1
+            if let id = blend(next.creator) { return id }
+            if case let .opFace(operation, parents, _) = next.source {
+                if let id = blend(operation) { return id }
+                pending.append(contentsOf: parents)
+            }
+        }
+        return nil
+    }
+
     /// The latest active fillet or chamfer of `bodyID` that made the face
     /// whose points are `facePoints` (body-local), or nil.
     func blendFeature(forBody bodyID: BodyID, facePoints: [SIMD3<Double>]) -> FeatureID? {

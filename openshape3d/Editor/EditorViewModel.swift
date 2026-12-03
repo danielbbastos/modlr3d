@@ -4881,12 +4881,7 @@ final class EditorViewModel {
         } else {
             return false
         }
-        var points: [SIMD3<Double>] = []
-        points.reserveCapacity(triangles.count * 3)
-        for t in triangles {
-            for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
-        }
-        guard let id = session.document.features.blendFeature(forBody: body.id, facePoints: points) else {
+        guard let id = blendFeatureID(of: body, triangles: triangles) else {
             return false
         }
         return beginBlendEdit(id)
@@ -10700,19 +10695,31 @@ final class EditorViewModel {
     /// The fillet or chamfer feature that made the face covering `triangles`
     /// of `body`, if one did.
     private func blendFeature(of body: Body, triangles: [Int]) -> (id: FeatureID, kind: BlendKind)? {
-        let mesh = body.render
-        var points: [SIMD3<Double>] = []
-        points.reserveCapacity(triangles.count * 3)
-        for t in triangles where t < mesh.triangleCount {
-            for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
-        }
-        guard let id = session.document.features.blendFeature(forBody: body.id, facePoints: points),
+        guard let id = blendFeatureID(of: body, triangles: triangles),
               let node = session.document.features.node(id) else { return nil }
         switch node.kind {
         case .fillet: return (id, .fillet)
         case .chamfer: return (id, .chamfer)
         default: return nil
         }
+    }
+
+    /// The fillet or chamfer of `body` that made the face made of
+    /// `triangles`: by the face's kernel name first (exact, and it finds a
+    /// round that meets a chamfer), by the distance test for an unnamed face.
+    private func blendFeatureID(of body: Body, triangles: [Int]) -> FeatureID? {
+        let graph = session.document.features
+        if let name = mintElementName(body: body, triangle: triangles.first),
+           let id = graph.blendFeature(forBody: body.id, named: name) {
+            return id
+        }
+        let mesh = body.render
+        var points: [SIMD3<Double>] = []
+        points.reserveCapacity(triangles.count * 3)
+        for t in triangles where t < mesh.triangleCount {
+            for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
+        }
+        return graph.blendFeature(forBody: body.id, facePoints: points)
     }
 
     /// The bar's Edit Fillet / Edit Chamfer: leave Offset Face for the blend

@@ -73,4 +73,42 @@ final class BlendFaceLookupTests: XCTestCase {
         let past = round.map { $0 + SIMD3(30, 0, 0) }
         XCTAssertNil(filletGraph().blendFeature(forBody: body, facePoints: past))
     }
+
+    // MARK: By the face's kernel name
+
+    private var wall: ElementName {
+        ElementName(creator: maker, source: .profileWall(entity: UUID(), occurrence: 0))
+    }
+
+    /// The round as the fillet mints it: an op face of the fillet.
+    private var roundName: ElementName {
+        ElementName(creator: fillet, source: .opFace(operation: fillet, parents: [wall], index: 0))
+    }
+
+    func testTheRoundsNameFindsItsFilletWhereverItRuns() {
+        // A round that runs on past its edge's end (into a chamfer) fails
+        // the distance test; its name still says which fillet made it.
+        let past = round.map { $0 + SIMD3(30, 0, 0) }
+        XCTAssertNil(filletGraph().blendFeature(forBody: body, facePoints: past))
+        XCTAssertEqual(filletGraph().blendFeature(forBody: body, named: roundName), fillet)
+    }
+
+    func testAFaceRemadeFromTheRoundStillFindsTheFillet() {
+        // A later op (a re-made radius, an offset) mints the round anew with
+        // the fillet's round among its parents.
+        let later = FeatureID()
+        let remade = ElementName(creator: later,
+                                 source: .opFace(operation: later, parents: [roundName], index: 0))
+        XCTAssertEqual(filletGraph().blendFeature(forBody: body, named: remade), fillet)
+    }
+
+    func testAnExtrudedWallIsNoBlendByName() {
+        XCTAssertNil(filletGraph().blendFeature(forBody: body, named: wall))
+    }
+
+    func testByNameOnlyAnActiveBlendOfThatBody() {
+        XCTAssertNil(filletGraph().blendFeature(forBody: other, named: roundName), "another body")
+        XCTAssertNil(filletGraph(suppressed: true).blendFeature(forBody: body, named: roundName), "suppressed")
+        XCTAssertNil(filletGraph(rollback: 0).blendFeature(forBody: body, named: roundName), "rolled back")
+    }
 }
