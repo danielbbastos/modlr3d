@@ -5429,8 +5429,10 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
         // A round in the chain taken through zero radius (or a chain with
         // rounds BRepOffset refuses): rounds off, faces moved, rounds back.
         bool throughSharp = false;
+        bool sharpTried = false;   // it is deterministic: never run it twice
         auto trySharp = [&]() -> bool {
-            if (!includeTangent || code == -3) return false;
+            if (!includeTangent || code == -3 || sharpTried) return false;
+            sharpTried = true;
             NSString *why = nil;
             const TopoDS_Shape shape = OS3DOffsetChainThroughSharp(
                 input, faceMap, picked, distance, tolerance, endTime, &why);
