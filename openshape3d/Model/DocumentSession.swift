@@ -337,6 +337,53 @@ final class DocumentSession {
         performRebuild(edited, leadingCommands: [cmd], title: cmd.title)
     }
 
+    /// Delete bodies as ONE undo step, `with` riding first (the sketch
+    /// entities a mixed Select-tool pick also deletes, `sketchIDs` naming
+    /// their sketches).
+    ///
+    /// A body the history produced cannot just leave the document: every
+    /// rebuild replays the history and adds back whatever it produces that
+    /// is missing — a deleted solid reappeared the moment a new sketch was
+    /// extruded (2026-12-03). Those bodies get a `.deleteBody` node instead,
+    /// and the rebuild that records it removes them. Bodies no node made
+    /// (imports, copies) are deleted from the document as before.
+    func deleteBodies(_ ids: Set<BodyID>, with leading: DocumentCommand? = nil,
+                      sketchIDs: Set<SketchID> = [], title: String = L("Delete")) {
+        let refs: [BodyRef] = document.bodies.compactMap { body in
+            guard ids.contains(body.id),
+                  let producer = document.features.nodes.last(where: {
+                      $0.outputBodyIDs.contains(body.id)
+                  }) else { return nil }
+            return BodyRef(producer: producer.id, bodyID: body.id)
+        }
+        let loose = ids.subtracting(refs.map(\.bodyID))
+            .filter { document.body(with: $0) != nil }
+        var commands: [DocumentCommand] = leading.map { [$0] } ?? []
+        if !loose.isEmpty { commands.append(DeleteBodiesCommand(ids: loose, document: document)) }
+
+        guard !refs.isEmpty, !isRebuilding else {
+            guard !commands.isEmpty else { return }
+            let command = commands.count == 1
+                ? commands[0] : CompositeCommand(title: title, commands: commands)
+            if leading != nil, !sketchIDs.isEmpty {
+                performWithSketchRebuild(command, sketchIDs: sketchIDs)
+            } else {
+                perform(command)
+            }
+            return
+        }
+        let node = FeatureNode(name: title, kind: .deleteBody(bodies: refs), outputBodyIDs: [])
+        commands.insert(AppendFeatureCommand(node: node, title: title), at: 0)
+        // Evaluate what the commands leave behind: the new node at the
+        // rollback point when there is one, and the sketch edit `sketchIDs`
+        // names. Other leading commands (a folder's sketches going) never
+        // rebuilt before, so the replay keeps the live sketches for them.
+        var preview = document
+        for command in commands { command.apply(to: &preview) }
+        performRebuild(preview.features, leadingCommands: commands, title: title,
+                       sketches: sketchIDs.isEmpty ? nil : preview.sketches)
+    }
+
     /// Reorder a node to `newIndex` and rebuild everything downstream in one undo
     /// step (History panel drag-to-reorder). `evaluate` replays nodes in array
     /// order, so moving a node before one it references breaks that reference and

@@ -236,6 +236,12 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// its own (to push/pull, offset or paint). B-rep only. The sketches stay
     /// live inputs: editing one re-imprints.
     case imprint(body: BodyRef, sketches: [SketchID])
+    /// Delete Body: take `bodies` out of the design. Recorded rather than
+    /// done to the document alone, since a body the history produced comes
+    /// back at the next rebuild otherwise (2026-12-03, found on device: a
+    /// deleted solid reappeared when a new sketch was extruded). Removing
+    /// this node from the history brings the bodies back.
+    case deleteBody(bodies: [BodyRef])
 }
 
 /// A node in the feature graph: stable identity, display name, its operation, a
@@ -313,7 +319,7 @@ nonisolated extension FeatureNode {
             ids.formUnion(sketches)
         case .primitive, .boolean, .transform, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
-             .deleteFace, .offsetFace, .blendRadius, .replaceFace:
+             .deleteFace, .offsetFace, .blendRadius, .replaceFace, .deleteBody:
             break
         }
         return ids
@@ -333,7 +339,7 @@ nonisolated extension FeatureNode {
             add(plane)
         case .primitive, .loft, .boolean, .transform, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
-             .deleteFace, .offsetFace, .blendRadius, .replaceFace, .imprint:
+             .deleteFace, .offsetFace, .blendRadius, .replaceFace, .imprint, .deleteBody:
             break
         }
         return ids
@@ -362,6 +368,8 @@ nonisolated extension FeatureNode {
              let .rotateFace(face, _, _), let .draftFace(face, _, _, _),
              let .replaceFace(face, _, _, _):
             return [face.body.bodyID]
+        case let .deleteBody(bodies):
+            return bodies.map(\.bodyID)
         }
     }
 }
@@ -643,6 +651,15 @@ nonisolated extension FeatureGraph {
                 into: &state, next: nextRevision)
         case let .imprint(body, sketchIDs):
             evalImprint(node, bodyRef: body, sketchIDs: sketchIDs, into: &state, next: nextRevision)
+        case let .deleteBody(bodies):
+            // A body an earlier node already consumed is simply not there to
+            // delete; only a delete that finds none of its bodies is broken.
+            let present = bodies.map(\.bodyID).filter { state.bodies[$0] != nil }
+            guard !present.isEmpty || bodies.isEmpty else {
+                state.errors[node.id] = .brokenRef("deleted body unresolved")
+                return
+            }
+            for id in present { state.remove(id) }
 
         case let .transform(body, delta):
             evalTransform(node, bodyRef: body, delta: delta, into: &state, next: nextRevision)

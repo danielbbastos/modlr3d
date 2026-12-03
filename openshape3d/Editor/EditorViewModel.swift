@@ -6909,16 +6909,16 @@ final class EditorViewModel {
                 commands.append(RemoveSketchEntitiesCommand(ids: ids, sketch: sketch))
                 touchedSketchIDs.append(sketch.id)
             }
-            if !selection.isEmpty {
-                cancelTransientPicks()
-                commands.append(DeleteBodiesCommand(ids: selection, document: session.document))
-            }
-            guard !commands.isEmpty else { return }
+            if !selection.isEmpty { cancelTransientPicks() }
+            guard !commands.isEmpty || !selection.isEmpty else { return }
             // Delete + dependent-feature rebuild in ONE undo step (S6). One
             // rebuild covers every touched sketch — the replay is whole-graph.
-            session.performWithSketchRebuild(
-                commands.count == 1
-                    ? commands[0]
+            // The bodies go through `deleteBodies`, which records the delete
+            // in the history so a later rebuild does not bring them back.
+            session.deleteBodies(
+                selection,
+                with: commands.isEmpty ? nil
+                    : commands.count == 1 ? commands[0]
                     : CompositeCommand(title: L("Delete"), commands: commands),
                 sketchIDs: Set(touchedSketchIDs))
             selectedSketchEntityIDs.removeAll()
@@ -6931,7 +6931,7 @@ final class EditorViewModel {
         // Revert any transient preview first (the rotate preview mutates
         // transforms outside undo) so the delete captures clean state.
         cancelTransientPicks()
-        session.perform(DeleteBodiesCommand(ids: selection, document: session.document))
+        session.deleteBodies(selection)
         selection.removeAll()
         // Clear any active extrude/face tool so its on-screen pill + pull arrow
         // disappear with the deleted body (they key off toolContext, not mode).
@@ -20188,11 +20188,12 @@ final class EditorViewModel {
                 }
             }
         }
+        // The bodies go through `deleteBodies`, which records the delete in
+        // the history so a later rebuild does not bring them back.
         let liveBodies = bodyIDs.filter { document.body(with: $0) != nil }
-        if !liveBodies.isEmpty {
-            commands.append(DeleteBodiesCommand(ids: liveBodies, document: document))
-        }
-        session.perform(CompositeCommand(title: L("Delete Folder"), commands: commands))
+        session.deleteBodies(Set(liveBodies),
+                             with: CompositeCommand(title: L("Delete Folder"), commands: commands),
+                             title: L("Delete Folder"))
         session.save()
     }
 
@@ -20335,7 +20336,7 @@ final class EditorViewModel {
             // cancel is a no-op outside its own mode, so unconditional is
             // safe.
             cancelTransientPicks()
-            session.perform(DeleteBodiesCommand(ids: [id], document: session.document))
+            session.deleteBodies([id])
             selection.remove(id)
             switch mode {
             case .editingPrimitive(let selected) where selected == id,
@@ -21705,6 +21706,8 @@ final class EditorViewModel {
             return flip ? L("Replace Face (flipped)") : L("Replace Face")
         case let .imprint(_, sketches):
             return sketches.count == 1 ? L("Imprint Edge") : L("Imprint Edge (\(sketches.count) sketches)")
+        case let .deleteBody(bodies):
+            return LCount(bodies.count, one: "Delete Body", other: "Delete \(bodies.count) Bodies")
         }
     }
 

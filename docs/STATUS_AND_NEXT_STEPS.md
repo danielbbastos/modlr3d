@@ -29,6 +29,13 @@ the reference app's manual: selecting a face activates Offset Face, not Extrude.
 Offset Face moves planar or curved faces, adjusts the adjacent geometry and
 takes tangent faces along; Extrude is the Boolean prism. Now the same here.
 
+- **2026-12-03, a deleted body came back** (found on the iPad): Delete
+  only took the body out of the document, so the next rebuild (a new
+  extrude) replayed the history and added it back. Deleting a body the
+  history made now records a `.deleteBody` node in the same undo step
+  (`DocumentSession.deleteBodies`, used by Delete, the Items row and folder
+  delete); bodies no node made are deleted as before. Removing the node
+  from History brings the body back. Pinned in `RebuildPlannerTests`.
 - **2026-12-03, fillets and chamfers as in the reference app's video** (the owner's
   screen recording of the reference app editing a round and a bevel):
   - A tap on a fillet's round or a chamfer's bevel opens Offset Face with

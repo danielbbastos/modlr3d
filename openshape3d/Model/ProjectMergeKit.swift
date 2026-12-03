@@ -329,6 +329,8 @@ nonisolated enum ProjectMergeKit {
             case let .deleteFace(body, faces):
                 return .deleteFace(body: remap(body),
                                    faces: faces.map { remap($0, translation: t) })
+            case let .deleteBody(bodies):
+                return .deleteBody(bodies: bodies.map { remap($0) })
             case let .blendRadius(body, faces, radius):
                 return .blendRadius(body: remap(body),
                                     faces: faces.map { remap($0, translation: t) },
