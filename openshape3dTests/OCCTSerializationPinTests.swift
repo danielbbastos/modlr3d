@@ -119,6 +119,17 @@ final class OCCTSerializationPinTests: XCTestCase {
         rooted[root] = "+5000000 0"
         XCTAssertNil(OCCTKernel.deserialize(Data(rooted.joined(separator: "\n").utf8)),
                      "a root reference past the table must be refused")
+        // Not even at exactly 10000000, the value 2D-line trim bounds may
+        // carry: as a root reference or in a sub-shape list it is an index.
+        rooted[root] = "+10000000 0"
+        XCTAssertNil(OCCTKernel.deserialize(Data(rooted.joined(separator: "\n").utf8)),
+                     "a root reference of 10000000 must be refused")
+        var listed = lines
+        let list = try XCTUnwrap(lines.firstIndex { $0.hasSuffix(" *") && $0.hasPrefix("+") },
+                                 "a sub-shape list line")
+        listed[list] = "+10000000 0 *"
+        XCTAssertNil(OCCTKernel.deserialize(Data(listed.joined(separator: "\n").utf8)),
+                     "a listed reference of 10000000 must be refused")
 
         // The gate never rejects the unmutated blob.
         XCTAssertNotNil(OCCTKernel.deserialize(blob))

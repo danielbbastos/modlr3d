@@ -6471,6 +6471,10 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
     const long long looseCeiling = length > 10'000'000 ? length : 10'000'000;
     long long i = 0;
     bool atLineStart = true;
+    // Per line: whether it is a sub-shape list ("+24 0 -12 0 *"), and how
+    // many tokens came before this one. Both gate the trim-bound exemption.
+    bool listLine = false;
+    long long tokenInLine = 0;
     while (i < length) {
         if (isspace((unsigned char)bytes[i])) {
             atLineStart = (bytes[i] == '\n');
@@ -6480,6 +6484,15 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
         const long long start = i;
         while (i < length && !isspace((unsigned char)bytes[i])) ++i;
         const long long tokenLen = i - start;
+        if (atLineStart || start == 0) {
+            tokenInLine = 0;
+            long long end = start;
+            while (end < length && bytes[end] != '\n') ++end;
+            while (end > start && isspace((unsigned char)bytes[end - 1])) --end;
+            listLine = end > start && bytes[end - 1] == '*';
+        } else {
+            ++tokenInLine;
+        }
 
         // A section keyword at line start arms the strict bound for the
         // integer token that follows it on the same line.
@@ -6582,9 +6595,12 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
         // One exemption: exactly ±10000000, the bound OCCT writes on a 2D
         // line BRepOffset trims (every Offset Face result has them). Bounded
         // by the blob's length it refused valid blobs, and the body reopened
-        // as a mesh (2026-12-03). Only that value: a reference anywhere else
-        // (a root "+N 0", a wrapped sub-shape list) keeps the strict bound.
-        const bool trimBound = bytes[start] != '*' && value == 10'000'000;
+        // as a mesh (2026-12-03). Only inside a geometry record: never on a
+        // sub-shape list line (ending "*"), and never as a line's first
+        // token, which is where a reference stands (the root "+N 0", a list
+        // that wraps onto the next line).
+        const bool trimBound = bytes[start] != '*' && value == 10'000'000
+            && !listLine && tokenInLine > 0;
         const long long ceiling = markedRef && !trimBound ? length : looseCeiling;
         if (errno == ERANGE || value > ceiling) return false;
     }
