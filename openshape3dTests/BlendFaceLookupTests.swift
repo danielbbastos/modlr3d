@@ -85,30 +85,49 @@ final class BlendFaceLookupTests: XCTestCase {
         ElementName(creator: fillet, source: .opFace(operation: fillet, parents: [wall], index: 0))
     }
 
-    func testTheRoundsNameFindsItsFilletWhereverItRuns() {
-        // A round that runs on past its edge's end (into a chamfer) fails
-        // the distance test; its name still says which fillet made it.
-        let past = round.map { $0 + SIMD3(30, 0, 0) }
-        XCTAssertNil(filletGraph().blendFeature(forBody: body, facePoints: past))
-        XCTAssertEqual(filletGraph().blendFeature(forBody: body, named: roundName), fillet)
+    /// The top of the box beside the round, which the fillet trimmed.
+    private var top: [SIMD3<Double>] {
+        [SIMD3(-10, 10, -10), SIMD3(10, 10, -10), SIMD3(10, 10, 7), SIMD3(-10, 10, 7)]
     }
 
-    func testAFaceRemadeFromTheRoundStillFindsTheFillet() {
-        // A later op (a re-made radius, an offset) mints the round anew with
-        // the fillet's round among its parents.
-        let later = FeatureID()
-        let remade = ElementName(creator: later,
-                                 source: .opFace(operation: later, parents: [roundName], index: 0))
-        XCTAssertEqual(filletGraph().blendFeature(forBody: body, named: remade), fillet)
+    func testTheRoundsNameFindsItsFilletWhereverItRuns() {
+        // A round that runs on past its edge's end (into a chamfer) fails
+        // the distance test's span; by name it is found along the edge's line.
+        let past = round.map { $0 + SIMD3(30, 0, 0) }
+        XCTAssertNil(filletGraph().blendFeature(forBody: body, facePoints: past))
+        XCTAssertEqual(filletGraph().blendFeature(forBody: body, named: roundName, facePoints: past),
+                       fillet)
+    }
+
+    func testAWallTheFilletMergedOrSplitIsNotItsRound() {
+        // The fillet mints every face it merged or split as its own op face,
+        // the same as the round it generated: only the geometry tells them
+        // apart, and the top reaches far from the edge.
+        let mergedTop = ElementName(creator: fillet,
+                                    source: .opFace(operation: fillet, parents: [wall, wall], index: 1))
+        XCTAssertNil(filletGraph().blendFeature(forBody: body, named: mergedTop, facePoints: top))
+    }
+
+    func testALaterCutThroughTheRoundIsNotTheFillet() {
+        // A cut's section face lists the round it went through among its
+        // parents; it is the cut's face, not the fillet's — even lying
+        // along the edge.
+        let cut = FeatureID()
+        let section = ElementName(creator: cut,
+                                  source: .opFace(operation: cut, parents: [roundName], index: 0))
+        XCTAssertNil(filletGraph().blendFeature(forBody: body, named: section, facePoints: round))
     }
 
     func testAnExtrudedWallIsNoBlendByName() {
-        XCTAssertNil(filletGraph().blendFeature(forBody: body, named: wall))
+        XCTAssertNil(filletGraph().blendFeature(forBody: body, named: wall, facePoints: round))
     }
 
     func testByNameOnlyAnActiveBlendOfThatBody() {
-        XCTAssertNil(filletGraph().blendFeature(forBody: other, named: roundName), "another body")
-        XCTAssertNil(filletGraph(suppressed: true).blendFeature(forBody: body, named: roundName), "suppressed")
-        XCTAssertNil(filletGraph(rollback: 0).blendFeature(forBody: body, named: roundName), "rolled back")
+        XCTAssertNil(filletGraph().blendFeature(forBody: other, named: roundName, facePoints: round),
+                     "another body")
+        XCTAssertNil(filletGraph(suppressed: true).blendFeature(forBody: body, named: roundName,
+                                                                 facePoints: round), "suppressed")
+        XCTAssertNil(filletGraph(rollback: 0).blendFeature(forBody: body, named: roundName,
+                                                            facePoints: round), "rolled back")
     }
 }

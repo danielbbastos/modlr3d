@@ -10705,19 +10705,20 @@ final class EditorViewModel {
     }
 
     /// The fillet or chamfer of `body` that made the face made of
-    /// `triangles`: by the face's kernel name first (exact, and it finds a
-    /// round that meets a chamfer), by the distance test for an unnamed face.
+    /// `triangles`: by the face's kernel name first (the blend that minted
+    /// it, confirmed along its edge's line — it finds a round that meets a
+    /// chamfer), by the distance test for an unnamed face.
     private func blendFeatureID(of body: Body, triangles: [Int]) -> FeatureID? {
         let graph = session.document.features
-        if let name = mintElementName(body: body, triangle: triangles.first),
-           let id = graph.blendFeature(forBody: body.id, named: name) {
-            return id
-        }
         let mesh = body.render
         var points: [SIMD3<Double>] = []
         points.reserveCapacity(triangles.count * 3)
         for t in triangles where t < mesh.triangleCount {
             for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
+        }
+        if let name = mintElementName(body: body, triangle: triangles.first),
+           let id = graph.blendFeature(forBody: body.id, named: name, facePoints: points) {
+            return id
         }
         return graph.blendFeature(forBody: body.id, facePoints: points)
     }
