@@ -213,6 +213,12 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// chain is found again at every replay, so only the picks are stored.
     /// B-rep only.
     case offsetFace(body: BodyRef, faces: [FaceRef], distance: Expr)
+    /// Offset Face's Radius / Diameter on a round (the reference app): re-make the
+    /// blend `faces` — and every round of the same radius tangent to them,
+    /// found again at each replay — at `radius`, still tangent to the faces
+    /// they round. Not tied to the fillet feature that made them, so it works
+    /// on any body's rounds, imported ones included. B-rep only.
+    case blendRadius(body: BodyRef, faces: [FaceRef], radius: Expr)
     /// Replace Face (spec §4.12): extend or trim `face` until it lies on the
     /// plane given by `targetOrigin`/`targetNormal`, `flip` choosing which
     /// side when both readings are valid.
@@ -307,7 +313,7 @@ nonisolated extension FeatureNode {
             ids.formUnion(sketches)
         case .primitive, .boolean, .transform, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
-             .deleteFace, .offsetFace, .replaceFace:
+             .deleteFace, .offsetFace, .blendRadius, .replaceFace:
             break
         }
         return ids
@@ -327,7 +333,7 @@ nonisolated extension FeatureNode {
             add(plane)
         case .primitive, .loft, .boolean, .transform, .pattern, .pushPull, .moveFace,
              .scaleFace, .rotateFace, .draftFace, .chamfer, .fillet, .shell,
-             .deleteFace, .offsetFace, .replaceFace, .imprint:
+             .deleteFace, .offsetFace, .blendRadius, .replaceFace, .imprint:
             break
         }
         return ids
@@ -349,7 +355,8 @@ nonisolated extension FeatureNode {
             return [target.bodyID] + tools.map(\.bodyID)
         case let .transform(body, _), let .mirror(body, _, _), let .pattern(body, _),
              let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _),
-             let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _):
+             let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),
+             let .blendRadius(body, _, _):
             return [body.bodyID]
         case let .pushPull(face, _, _), let .moveFace(face, _), let .scaleFace(face, _),
              let .rotateFace(face, _, _), let .draftFace(face, _, _, _),
@@ -624,6 +631,10 @@ nonisolated extension FeatureGraph {
         case let .offsetFace(body, faces, distance):
             evalOffsetFace(
                 node, bodyRef: body, faceRefs: faces, distance: distance.value,
+                into: &state, next: nextRevision)
+        case let .blendRadius(body, faces, radius):
+            evalBlendRadius(
+                node, bodyRef: body, faceRefs: faces, radius: radius.value,
                 into: &state, next: nextRevision)
         case let .replaceFace(face, targetOrigin, targetNormal, flip):
             evalReplaceFace(
@@ -1121,6 +1132,10 @@ nonisolated extension FeatureGraph {
             return .offsetFace(body: body,
                                faces: faces.map { $0 == ref ? upgraded : $0 },
                                distance: distance)
+        case let .blendRadius(body, faces, radius) where faces.contains(ref):
+            return .blendRadius(body: body,
+                                faces: faces.map { $0 == ref ? upgraded : $0 },
+                                radius: radius)
         default:
             return nil
         }
@@ -1985,6 +2000,64 @@ nonisolated extension FeatureGraph {
         }
         state.put(result, table: newTable)
         if !outNames.isEmpty { state.kernelNames[result.id] = outNames }
+    }
+
+    // MARK: Blend radius (Offset Face's Radius on a round)
+
+    /// Re-make the referenced rounds at `radius` — the kernel call the live
+    /// tool commits. The rounds are removed and made again, so the result's
+    /// faces carry no ancestry: they are labelled fresh, like a fillet's.
+    private func evalBlendRadius(
+        _ node: FeatureNode,
+        bodyRef: BodyRef,
+        faceRefs: [FaceRef],
+        radius: Double,
+        into state: inout EvalState,
+        next nextRevision: () -> UInt64
+    ) {
+        guard let body = state.bodies[bodyRef.bodyID] else {
+            state.errors[node.id] = .brokenRef("blend-radius body unresolved")
+            return
+        }
+        guard !faceRefs.isEmpty else {
+            state.errors[node.id] = .kernelFailure("a blend radius needs at least one face")
+            return
+        }
+        guard OCCTKernel.useOCCTAsSourceOfTruth, let brep = body.brep else {
+            state.errors[node.id] = .kernelFailure(
+                "a blend radius needs a B-rep body — a mesh has no rounds to re-make")
+            return
+        }
+        let table = state.faceTables[body.id]
+        var points = [SIMD3<Double>]()
+        for ref in faceRefs {
+            guard let resolved = state.naming.resolve(ref, in: body, table: table),
+                  let point = OffsetFaceKit.samplePoint(on: resolved, in: body.render)
+                    ?? Self.samplePoint(on: resolved) else {
+                state.errors[node.id] = .brokenRef("blend-radius face did not resolve")
+                return
+            }
+            proposeUpgrade(node, ref: ref, resolved: resolved, into: &state)
+            points.append(point)
+        }
+        let made: BRepHandle
+        switch OCCTKernel.reblendResult(
+            brep, at: points, radius: radius, tolerance: OCCTKernel.matchTolerance(for: brep)) {
+        case let .success(handle):
+            made = handle
+        case let .failure(error):
+            state.errors[node.id] = .kernelFailure("blend radius: \(error.message)")
+            return
+        }
+        var result = Body(
+            id: body.id, name: body.name, transform: body.transform, primitive: nil,
+            euclidMesh: body.euclidMesh(), revision: nextRevision())
+        guard result.adoptBRep(made) else {
+            state.errors[node.id] = .emptyGeometry
+            return
+        }
+        let newTable = state.naming.faceTable(for: result, createdBy: node.id, scheme: .generic)
+        state.put(result, table: newTable)
     }
 
     // MARK: Imprint Edge (spec §4.17)

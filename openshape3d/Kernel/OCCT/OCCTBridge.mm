@@ -4541,12 +4541,371 @@ public:
     int ErrorCode() const { return (int)myOffsetShape.Error(); }
 };
 
+// A flat face pushed IN past where BRepOffset can follow — a chamfer cutting
+// on into the round beside it, which takes faces away (the reference app does it: the
+// round is eaten). Valid when the face is OUTERMOST along its normal (no
+// vertex of the solid beyond its plane: a chamfer, a top): then the offset
+// removes exactly the material beyond the moved plane that is joined to the
+// face, which a cut makes. Null when the face is not flat or not outermost,
+// or the cut fails. `cut` keeps the maker alive for the caller's history.
+static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_Face &face,
+                                        double distance, double tolerance,
+                                        std::unique_ptr<BRepAlgoAPI_Cut> &cut) {
+    if (!(distance < 0)) return TopoDS_Shape();
+    try {
+        BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Plane) return TopoDS_Shape();
+        // The OUTWARD normal from the face itself: the plane's own axis can
+        // point either way (an indirect frame, a reversed face).
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(face, u0, u1, v0, v1);
+        gp_Pnt origin;
+        gp_Vec outward;
+        BRepGProp_Face(face).Normal((u0 + u1) / 2, (v0 + v1) / 2, origin, outward);
+        if (outward.Magnitude() < 1e-12) return TopoDS_Shape();
+        const gp_Dir n(outward);
+        Bnd_Box box;
+        BRepBndLib::Add(input, box);
+        if (box.IsVoid()) return TopoDS_Shape();
+        const double size = sqrt(box.SquareExtent());
+        const double slack = std::max(1e-6, size * 1e-7) + tolerance * 1e-3;
+        // Outermost: nothing of the solid lies beyond the face's plane.
+        TopTools_IndexedMapOfShape vertices;
+        TopExp::MapShapes(input, TopAbs_VERTEX, vertices);
+        for (Standard_Integer i = 1; i <= vertices.Extent(); ++i) {
+            const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(vertices(i)));
+            if (gp_Vec(origin, p).Dot(gp_Vec(n)) > slack) return TopoDS_Shape();
+        }
+        // A slab from the moved plane outward, wide enough for the whole body.
+        const double span = size * 4 + fabs(distance) * 2 + 1;
+        const gp_Pnt moved = origin.Translated(gp_Vec(n) * distance);
+        const gp_Ax3 frame(moved, n);
+        const gp_Dir xd = frame.XDirection(), yd = frame.YDirection();
+        const gp_Pnt corner = moved.Translated(gp_Vec(xd) * (-span / 2) + gp_Vec(yd) * (-span / 2));
+        const TopoDS_Shape slab = BRepPrimAPI_MakeBox(gp_Ax2(corner, n, xd), span, span, span).Shape();
+        // Only the material joined to the face goes: a separate piece of the
+        // body beyond the plane is not the face's to take.
+        BRepAlgoAPI_Common common(input, slab);
+        if (!common.IsDone() || common.HasErrors()) return TopoDS_Shape();
+        TopoDS_Compound taken;
+        BRep_Builder builder;
+        builder.MakeCompound(taken);
+        int pieces = 0, kept = 0;
+        for (TopExp_Explorer ex(common.Shape(), TopAbs_SOLID); ex.More(); ex.Next()) {
+            pieces += 1;
+            BRepExtrema_DistShapeShape dist(ex.Current(), face);
+            if (dist.IsDone() && dist.Value() <= std::max(tolerance, slack)) {
+                builder.Add(taken, ex.Current());
+                kept += 1;
+            }
+        }
+        if (kept == 0) return TopoDS_Shape();
+        TopTools_ListOfShape args, tools;
+        args.Append(input);
+        tools.Append(kept == pieces ? slab : TopoDS_Shape(taken));
+        cut = std::make_unique<BRepAlgoAPI_Cut>();
+        cut->SetArguments(args);
+        cut->SetTools(tools);
+        cut->SetNonDestructive(Standard_True);
+        cut->Build();
+        if (!cut->IsDone() || cut->HasErrors()) return TopoDS_Shape();
+        return cut->Shape();
+    } catch (...) {
+        return TopoDS_Shape();
+    }
+}
+
 static const char *OS3DOffsetErrorName(int code) {
     static const char *const names[] = {
         "NoError", "UnknownError", "BadNormalsOnGeometry", "C0Geometry",
         "NullOffset", "NotConnectedShell", "CannotTrimEdges",
         "CannotFuseVertices", "CannotExtentEdge", "UserBreak", "MixedConnectivity"};
     return (code >= 0 && code < 11) ? names[code] : "?";
+}
+
+// MARK: - Blend radius (Offset Face's Radius / Diameter on a fillet)
+
+// The blend radius of `face` in `solid`, or 0 when it is not a blend: a
+// torus (a fillet on a curved edge), or a cylinder tangent to neighbours
+// along at least two STRAIGHT edges (a fillet on a straight edge; a hole's
+// wall is tangent to rounded rims only along circles). Either way it must
+// touch at least two faces tangentially. `supports`, when given, receives
+// those tangent neighbours.
+static double OS3DBlendRadius(const TopoDS_Face &face,
+                              const TopTools_IndexedDataMapOfShapeListOfShape &edgeFaces,
+                              std::vector<TopoDS_Face> *supports = nullptr) {
+    double radius = 0;
+    bool isTorus = false;
+    try {
+        BRepAdaptor_Surface surface(face);
+        if (surface.GetType() == GeomAbs_Cylinder) {
+            radius = surface.Cylinder().Radius();
+        } else if (surface.GetType() == GeomAbs_Torus) {
+            radius = surface.Torus().MinorRadius();
+            isTorus = true;
+        } else {
+            return 0;
+        }
+    } catch (...) {
+        return 0;
+    }
+    std::vector<TopoDS_Face> found;
+    int straightTangents = 0;
+    for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+        if (!edgeFaces.Contains(edge)) continue;
+        for (TopTools_ListIteratorOfListOfShape it(edgeFaces.FindFromKey(edge)); it.More(); it.Next()) {
+            if (it.Value().IsSame(face)) continue;
+            const TopoDS_Face other = TopoDS::Face(it.Value());
+            if (!OS3DTangentAlong(edge, face, other)) continue;
+            try {
+                if (BRepAdaptor_Curve(edge).GetType() == GeomAbs_Line) straightTangents += 1;
+            } catch (...) {}
+            bool seen = false;
+            for (const TopoDS_Face &f : found) seen = seen || f.IsSame(other);
+            if (!seen) found.push_back(other);
+        }
+    }
+    if (found.size() < 2) return 0;
+    if (!isTorus && straightTangents < 2) return 0;
+    if (supports != nullptr) *supports = found;
+    return radius;
+}
+
++ (double)blendRadiusOfShape:(OCCTShape *)shape
+                atWorldPoint:(NSData *)worldPoint
+                   tolerance:(double)tolerance {
+    if (shape == nil || shape->_shape.IsNull() || worldPoint.length < 3 * sizeof(double)) return 0;
+    try {
+        int solids = 0;
+        TopoDS_Shape input = OS3DExtractSingleSolid(shape->_shape, solids);
+        if (input.IsNull()) input = shape->_shape;
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+        const std::set<Standard_Integer> picked = OS3DNearestFaces(
+            faceMap, (const double *)worldPoint.bytes, 1, tolerance);
+        if (picked.empty()) return 0;
+        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+        TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+        return OS3DBlendRadius(TopoDS::Face(faceMap(*picked.begin())), edgeFaces);
+    } catch (...) {
+        return 0;
+    }
+}
+
++ (nullable OCCTShape *)reblendedShape:(OCCTShape *)shape
+                         atWorldPoints:(NSData *)worldPoints
+                                radius:(double)radius
+                             tolerance:(double)tolerance
+                       deadlineSeconds:(double)deadlineSeconds
+                                status:(nullable OCCTOpStatus *)status {
+    OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    if (!std::isfinite(radius) || radius <= 1e-7) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the blend radius must have a positive value");
+        return nil;
+    }
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    if (count == 0) {
+        OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face was picked");
+        return nil;
+    }
+    const double endTime = CFAbsoluteTimeGetCurrent()
+        + (deadlineSeconds > 0 ? deadlineSeconds : kOS3DOpDeadlineSeconds);
+    try {
+        if (!OS3DFiniteBounds(shape->_shape)) {
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the body has empty or non-finite geometry");
+            return nil;
+        }
+        int inputSolids = 0;
+        TopoDS_Shape input = OS3DExtractSingleSolid(shape->_shape, inputSolids);
+        if (input.IsNull()) input = shape->_shape;
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+        TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+
+        // The picked blends, then every blend of the same radius tangent to
+        // them (a round that runs on around a corner is one round).
+        const std::set<Standard_Integer> picked = OS3DNearestFaces(
+            faceMap, (const double *)worldPoints.bytes, count, tolerance);
+        if (picked.empty()) {
+            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face within tolerance of the pick");
+            return nil;
+        }
+        double oldRadius = 0;
+        std::set<Standard_Integer> blends;
+        std::vector<Standard_Integer> queue;
+        for (Standard_Integer i : picked) {
+            const double r = OS3DBlendRadius(TopoDS::Face(faceMap(i)), edgeFaces);
+            if (r <= 0) {
+                OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"the picked face is not a fillet");
+                return nil;
+            }
+            oldRadius = std::max(oldRadius, r);
+            blends.insert(i);
+            queue.push_back(i);
+        }
+        while (!queue.empty()) {
+            const Standard_Integer fi = queue.back();
+            queue.pop_back();
+            const TopoDS_Face face = TopoDS::Face(faceMap(fi));
+            const double r = OS3DBlendRadius(face, edgeFaces);
+            for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+                const TopoDS_Edge edge = TopoDS::Edge(ex.Current());
+                if (!edgeFaces.Contains(edge)) continue;
+                for (TopTools_ListIteratorOfListOfShape it(edgeFaces.FindFromKey(edge)); it.More(); it.Next()) {
+                    const Standard_Integer oi = faceMap.FindIndex(it.Value());
+                    if (oi == 0 || blends.count(oi) != 0) continue;
+                    const TopoDS_Face other = TopoDS::Face(it.Value());
+                    if (!OS3DTangentAlong(edge, face, other)) continue;
+                    const double ro = OS3DBlendRadius(other, edgeFaces);
+                    if (ro <= 0 || fabs(ro - r) > 1e-4 * std::max(1.0, r)) continue;
+                    blends.insert(oi);
+                    queue.push_back(oi);
+                }
+            }
+        }
+        // The faces the blends round: tangent neighbours that are not blends.
+        std::vector<TopoDS_Face> supports;
+        for (Standard_Integer i : blends) {
+            std::vector<TopoDS_Face> own;
+            OS3DBlendRadius(TopoDS::Face(faceMap(i)), edgeFaces, &own);
+            for (const TopoDS_Face &f : own) {
+                if (blends.count(faceMap.FindIndex(f)) != 0) continue;
+                bool seen = false;
+                for (const TopoDS_Face &g : supports) seen = seen || g.IsSame(f);
+                if (!seen) supports.push_back(f);
+            }
+        }
+        if (supports.size() < 2) {
+            OS3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"the picked face is not a fillet");
+            return nil;
+        }
+
+        // Remove the blends: the supports extend back to their sharp edges.
+        TopTools_ListOfShape toRemove;
+        for (Standard_Integer i : blends) toRemove.Append(faceMap(i));
+        BRepAlgoAPI_Defeaturing defeat;
+        defeat.SetShape(input);
+        defeat.AddFacesToRemove(toRemove);
+        {
+            OS3DDeadlineProgress *deadline =
+                new OS3DDeadlineProgress(std::max(0.0, endTime - CFAbsoluteTimeGetCurrent()));
+            Handle(Message_ProgressIndicator) progress(deadline);
+            defeat.Build(progress->Start());
+            if (deadline->Fired()) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"it took too long (the offset exceeded the kernel deadline) — try a smaller radius");
+                return nil;
+            }
+        }
+        if (!defeat.IsDone() || defeat.HasErrors()) {
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the fillet could not be removed to re-make it");
+            return nil;
+        }
+        const TopoDS_Shape sharp = defeat.Shape();
+
+        // The restored sharp edges: shared by the images of two supports,
+        // new in the healed solid, and lying where a removed blend was (a
+        // 90° round's edge is 0.41 r from it) — the supports' other mutual
+        // edges, rebuilt by the heal too, are far from any blend.
+        std::vector<TopTools_ListOfShape> images;
+        for (const TopoDS_Face &f : supports) {
+            TopTools_ListOfShape list;
+            try {
+                const TopTools_ListOfShape &modified = defeat.Modified(f);
+                if (!modified.IsEmpty()) list = modified;
+                else if (!defeat.IsDeleted(f)) list.Append(f);
+            } catch (...) {
+                list.Append(f);
+            }
+            images.push_back(list);
+        }
+        auto supportOf = [&](const TopoDS_Shape &face) -> int {
+            for (size_t j = 0; j < images.size(); ++j) {
+                for (TopTools_ListIteratorOfListOfShape it(images[j]); it.More(); it.Next()) {
+                    if (it.Value().IsSame(face)) return (int)j;
+                }
+            }
+            return -1;
+        };
+        TopTools_IndexedMapOfShape oldEdges;
+        TopExp::MapShapes(input, TopAbs_EDGE, oldEdges);
+        TopTools_IndexedDataMapOfShapeListOfShape sharpEdgeFaces;
+        TopExp::MapShapesAndAncestors(sharp, TopAbs_EDGE, TopAbs_FACE, sharpEdgeFaces);
+        TopoDS_Compound removed;
+        BRep_Builder builder;
+        builder.MakeCompound(removed);
+        for (Standard_Integer i : blends) builder.Add(removed, faceMap(i));
+        std::vector<TopoDS_Edge> restored;
+        for (Standard_Integer i = 1; i <= sharpEdgeFaces.Extent(); ++i) {
+            const TopoDS_Edge edge = TopoDS::Edge(sharpEdgeFaces.FindKey(i));
+            if (oldEdges.Contains(edge) || BRep_Tool::Degenerated(edge)) continue;
+            const TopTools_ListOfShape &faces = sharpEdgeFaces(i);
+            if (faces.Extent() != 2) continue;
+            const int a = supportOf(faces.First()), b = supportOf(faces.Last());
+            if (a < 0 || b < 0 || a == b) continue;
+            try {
+                BRepAdaptor_Curve curve(edge);
+                const gp_Pnt mid = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2);
+                BRepExtrema_DistShapeShape dist(BRepBuilderAPI_MakeVertex(mid).Shape(), removed);
+                if (!dist.IsDone() || dist.Value() > 0.6 * oldRadius + tolerance) continue;
+            } catch (...) {
+                continue;
+            }
+            restored.push_back(edge);
+        }
+        if (restored.empty()) {
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the edge under the fillet could not be found");
+            return nil;
+        }
+
+        BRepFilletAPI_MakeFillet fillet(sharp);
+        for (const TopoDS_Edge &edge : restored) fillet.Add(radius, edge);
+        {
+            OS3DDeadlineProgress *deadline =
+                new OS3DDeadlineProgress(std::max(0.0, endTime - CFAbsoluteTimeGetCurrent()));
+            Handle(Message_ProgressIndicator) progress(deadline);
+            try {
+                fillet.Build(progress->Start());
+            } catch (...) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"the fillet can't take this radius here");
+                return nil;
+            }
+            if (deadline->Fired()) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"it took too long (the offset exceeded the kernel deadline) — try a smaller radius");
+                return nil;
+            }
+        }
+        if (!fillet.IsDone() || fillet.Shape().IsNull()) {
+            OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the fillet can't take this radius here");
+            return nil;
+        }
+        int solidCount = 0;
+        TopoDS_Shape result = OS3DExtractSingleSolid(fillet.Shape(), solidCount);
+        if (result.IsNull()) result = fillet.Shape();
+        const TopoDS_Shape valid = OS3DHealAndValidate(result);
+        if (valid.IsNull() || !(OS3DVolume(valid) > 0)) {
+            OS3DSetStatus(status, OCCTOpCodeInvalidResult,
+                          @"the resulting body wouldn't be valid");
+            return nil;
+        }
+        OS3DSetStatus(status, OCCTOpCodeOK, nil);
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = valid;
+        return out;
+    } catch (Standard_Failure &e) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
 }
 
 + (NSData *)offsetFaceIndicesOfShape:(OCCTShape *)shape
@@ -4619,6 +4978,10 @@ static const char *OS3DOffsetErrorName(int code) {
                           @"no face within tolerance of the pick");
             return nil;
         }
+        // The one face picked, before its tangent chain joins it: what the
+        // flat-push fallback below cuts along.
+        const TopoDS_Face pickedFace = picked.size() == 1
+            ? TopoDS::Face(faceMap(*picked.begin())) : TopoDS_Face();
         if (includeTangent) picked = OS3DTangentChain(input, faceMap, picked);
         TopTools_ListOfShape faces;
         for (Standard_Integer i : picked) faces.Append(faceMap(i));
@@ -4740,7 +5103,27 @@ static const char *OS3DOffsetErrorName(int code) {
                 }
             }
         }
-        if (made == nullptr) {
+        // A flat face pushed in past what BRepOffset can follow: cut instead.
+        std::unique_ptr<BRepAlgoAPI_Cut> pushCut;
+        if (made == nullptr && code != -3 && !pickedFace.IsNull()) {
+            const TopoDS_Shape cutShape = OS3DPlanarPushByCut(
+                input, pickedFace, distance, tolerance, pushCut);
+            if (!cutShape.IsNull()) {
+                int solidCount = 0;
+                TopoDS_Shape solid = OS3DExtractSingleSolid(cutShape, solidCount);
+                const TopoDS_Shape checked = solid.IsNull() ? TopoDS_Shape() : OS3DHealAndValidate(solid);
+                const double after = checked.IsNull() ? 0 : OS3DVolume(checked);
+                if (!checked.IsNull() && after > 0 && (before <= 0 || after < before)) {
+                    result = solid;
+                    valid = checked;
+                } else {
+                    pushCut.reset();
+                }
+            } else {
+                pushCut.reset();
+            }
+        }
+        if (made == nullptr && !pushCut) {
             const bool built = rejected != nil;
             OS3DSetStatus(status,
                           built && code != -3 ? OCCTOpCodeInvalidResult : OCCTOpCodeKernelRefused,
@@ -4758,7 +5141,9 @@ static const char *OS3DOffsetErrorName(int code) {
         OS3DSetStatus(status, OCCTOpCodeOK, nil);
         if (history != nil) {
             std::vector<OS3DHistEdge> histEdges;
-            if (made == &makers[3]) {
+            if (made == nullptr) {
+                OS3DCollectMakerHistory(*pushCut, {input}, histEdges);
+            } else if (made == &makers[3]) {
                 OS3DCollectMakerHistoryThrough(*made, input, splitHistory, histEdges);
             } else {
                 OS3DCollectMakerHistory(*made, {input}, histEdges);

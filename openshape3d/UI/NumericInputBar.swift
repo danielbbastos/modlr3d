@@ -752,6 +752,13 @@ struct NumericInputBar: View {
             }
             Spacer()
         } actions: {
+            // The fillet or chamfer that made this face, reopened whole.
+            if let blend = outline.blendFeatureKind {
+                Button(blend == .fillet ? L("Edit Fillet") : L("Edit Chamfer")) {
+                    viewModel.editPickedFaceBlend()
+                }
+                .accessibilityIdentifier("OffsetFaceEditBlend")
+            }
             if !outline.curvedRegion && outline.offsetFaceCount == 1 {
                 Button("Extrude") {
                     viewModel.setFaceExtrudes(true)

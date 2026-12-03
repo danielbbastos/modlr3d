@@ -117,6 +117,10 @@ nonisolated enum KernelCaptureReplay {
             return outcome(op, OCCTKernel.shellResult(
                 try input("shape"), openingAt: points(),
                 thickness: try number("thickness"), tolerance: try number("tolerance")))
+        case "reblend":
+            return outcome(op, OCCTKernel.reblendResult(
+                try input("shape"), at: points(), radius: try number("radius"),
+                tolerance: try number("tolerance")))
         case "offsetFaces":
             return outcome(op, OCCTKernel.offsetFacesResult(
                 try input("shape"), at: points(), distance: try number("distance"),

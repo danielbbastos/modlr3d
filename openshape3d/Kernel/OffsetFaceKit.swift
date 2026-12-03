@@ -69,9 +69,19 @@ nonisolated enum OffsetFaceKit {
         /// Planar faces: the solid's thickness across the face, to the nearest
         /// antiparallel face behind it. Nil when there is none.
         var thickness: Double?
+        /// The face is a ROUND (a fillet's blend, body-local radius): Radius and
+        /// Diameter then re-make the round at that size, still tangent to the
+        /// faces it rounds, instead of moving the surface on a fixed axis.
+        /// Set by the caller from the kernel (`OCCTKernel.blendRadius`).
+        var blendRadius: Double? = nil
+
+        /// The distance type the bar opens with: a round opens on its radius
+        /// (the reference app shows "R 5 mm" on a tapped fillet), anything else on Offset.
+        var defaultDistanceType: DistanceType { blendRadius != nil ? .radius : .offset }
 
         /// The distance types the bar offers for this face.
         var distanceTypes: [DistanceType] {
+            if blendRadius != nil { return [.offset, .radius, .diameter] }
             switch surface {
             case .planar: return thickness != nil ? [.offset, .total] : [.offset]
             case .cylinder: return [.offset, .radius, .diameter]
@@ -156,11 +166,20 @@ nonisolated enum OffsetFaceKit {
             guard let thickness = target.thickness, value > 0 else { return nil }
             return value - thickness
         case .radius, .diameter:
-            guard case let .cylinder(radius, convex) = target.surface else { return nil }
             let newRadius = type == .radius ? value : value / 2
             guard newRadius > 0 else { return nil }
+            // A round: the arrow's distance is the change of radius (dragging
+            // out makes the round bigger, as the handle sits R from it).
+            if let blend = target.blendRadius { return newRadius - blend }
+            guard case let .cylinder(radius, convex) = target.surface else { return nil }
             return convex ? newRadius - radius : radius - newRadius
         }
+    }
+
+    /// The radius a round is re-made at for the arrow's `distance` (Radius
+    /// and Diameter on a blend), or nil when the target is not a round.
+    static func blendRadius(for distance: Double, target: Target) -> Double? {
+        target.blendRadius.map { $0 + distance }
     }
 
     /// The value the bar shows for `type` once the face is offset by `offset`
@@ -172,10 +191,45 @@ nonisolated enum OffsetFaceKit {
         case .total:
             return target.thickness.map { $0 + offset }
         case .radius, .diameter:
-            guard case let .cylinder(radius, convex) = target.surface else { return nil }
-            let newRadius = convex ? radius + offset : radius - offset
+            let newRadius: Double
+            if let blend = target.blendRadius {
+                newRadius = blend + offset
+            } else {
+                guard case let .cylinder(radius, convex) = target.surface else { return nil }
+                newRadius = convex ? radius + offset : radius - offset
+            }
             return type == .radius ? newRadius : newRadius * 2
         }
+    }
+
+    /// The picked face as it stands in a RESULT mesh (the live preview), for
+    /// the blue highlight to follow the face rather than float where it was.
+    /// The facet facing the way the face faces (`normal`, body-local) nearest
+    /// `expected` — where the face should now be: the picked point moved by
+    /// the offset, or the old point for a re-made round, whose middle stays
+    /// on its bisector — seeds it; the rest of the face is the region around
+    /// that facet. A line test alone missed a face that shrank away from the
+    /// picked point (a pulled top whose leaning side trims it). Empty when no
+    /// facet faces that way.
+    static func faceTriangles(in mesh: RenderMesh, near expected: SIMD3<Double>,
+                              normal: SIMD3<Double>) -> [Int] {
+        let n = simd_normalize(normal)
+        var best: (t: Int, distance: Double)?
+        for t in 0..<mesh.triangleCount {
+            guard let tri = triangle(t, in: mesh), simd_dot(tri.normal, n) > 0.95 else { continue }
+            let a = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3])])
+            let b = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 1])])
+            let c = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 2])])
+            let distance = min(simd_distance(tri.centroid, expected),
+                               simd_distance(a, expected), simd_distance(b, expected),
+                               simd_distance(c, expected))
+            if best.map({ distance < $0.distance }) ?? true { best = (t, distance) }
+        }
+        guard let seed = best?.t else { return [] }
+        if let smooth = FaceTopology.smoothRegion(in: mesh, seedTriangle: seed), smooth.isCurved {
+            return smooth.triangles
+        }
+        return FaceTopology.planarFace(in: mesh, seedTriangle: seed)?.triangles ?? [seed]
     }
 
     // MARK: - Helpers

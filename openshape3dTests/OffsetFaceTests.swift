@@ -125,6 +125,27 @@ final class OffsetFaceTests: XCTestCase {
                        "the ledge's underside, 2 below at x < 5, is not under this point")
     }
 
+    /// The highlight follows the face into the preview: the pulled top is found
+    /// in the result at its new height, its whole (extended) outline.
+    func testThePickedFaceIsFoundInTheResult() throws {
+        let prism = try leaningPrism()
+        let part = try body(prism)
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render,
+            seedTriangle: try seed(in: part, near: SIMD3(15, 10, 5), normal: SIMD3(0, 1, 0))))
+        let result = try body(try offset(prism, target, by: 5))
+        let found = OffsetFaceKit.faceTriangles(
+            in: result.render, near: target.samplePoint + target.normal * 5, normal: target.normal)
+        XCTAssertFalse(found.isEmpty)
+        for t in found {
+            let tri = try XCTUnwrap(OffsetFaceKit.triangle(t, in: result.render))
+            XCTAssertEqual(tri.centroid.y, 15, accuracy: 1e-4)
+            XCTAssertEqual(tri.normal.y, 1, accuracy: 1e-6)
+        }
+        XCTAssertEqual(MeasureKit.faceArea(result.render, triangles: found), 5 * 10, accuracy: 1e-3,
+                       "the top now runs x 15…20 across the 10 deep prism")
+    }
+
     func testPushingTheTopTrimsTheLeaningNeighbour() throws {
         let prism = try leaningPrism()
         let part = try body(prism)
@@ -164,6 +185,36 @@ final class OffsetFaceTests: XCTestCase {
         let pushed = try offset(chamfered, target, by: -3)
         XCTAssertLessThan(OCCTKernel.volume(pushed), before)
         XCTAssertEqual(try XCTUnwrap(OCCTKernel.bounds(pushed)).max.y, b.max.y - 3, accuracy: 1e-6)
+    }
+
+    /// A chamfer pushed in far enough to cut into the round beside it takes
+    /// faces away, which BRepOffset cannot follow (it threw from −4 on); the
+    /// flat-push cut builds it, as the reference app does (2026-12-03 video: −7, −15).
+    func testAChamferPushedIntoTheRoundBesideItStillBuilds() throws {
+        let (rounded, _, b) = try roundedBox()
+        // Chamfer the edge where the top meets the +x side, 4 back.
+        let edges = OCCTKernel.edgeMidpoints(rounded)
+        let edgeTarget = SIMD3(b.max.x, b.max.y, (b.min.z + b.max.z) / 2)
+        let chamferEdge = try XCTUnwrap(edges.values.min {
+            simd_distance($0, edgeTarget) < simd_distance($1, edgeTarget)
+        })
+        let shape = try OCCTKernel.chamferResult(
+            rounded, at: [chamferEdge], distance: 4,
+            tolerance: OCCTKernel.matchTolerance(for: rounded)).get()
+        let part = try body(shape)
+        let bevel = SIMD3(b.max.x - 2, b.max.y - 2, (b.min.z + b.max.z) / 2 - 5)
+        let target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render, seedTriangle: try seed(in: part, near: bevel,
+                                                    normal: simd_normalize(SIMD3(1, 1, 0)))))
+        XCTAssertEqual(target.surface, .planar)
+        let before = OCCTKernel.volume(shape)
+        var last = before
+        for d in [-2.0, -4.0, -8.0] {
+            let pushed = try offset(shape, target, by: d)
+            let v = OCCTKernel.volume(pushed)
+            XCTAssertLessThan(v, last, "pushing \(d) removes more")
+            last = v
+        }
     }
 
     func testPushingThroughTheBodyIsRefused() throws {
@@ -316,6 +367,125 @@ final class OffsetFaceTests: XCTestCase {
         // 20 × 13 × 13 less the corner the R5 round takes off.
         let expected = 20 * 13 * 13 - (1 - Double.pi / 4) * 25 * 20
         XCTAssertEqual(OCCTKernel.volume(moved), expected, accuracy: 1e-2)
+    }
+
+    // MARK: A round's radius (Offset Face's Radius on a fillet)
+
+    /// 40 (x) × 20 (y, up) × 30 (z) with an R5 round where the top meets the
+    /// +z side, and a point on the middle of the round.
+    private func roundedBox() throws -> (handle: BRepHandle, onRound: SIMD3<Double>,
+                                         bounds: (min: SIMD3<Double>, max: SIMD3<Double>)) {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 30, height: 20), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let edgeMid = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let rounded = try OCCTKernel.filletResult(
+            box, at: [edgeMid], radius: 5, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        // Halfway round the quarter circle: 5 − 5/√2 in from both faces.
+        let k = 5 - 5 / 2.0.squareRoot()
+        return (rounded, SIMD3(edgeMid.x, b.max.y - k, b.max.z - k), b)
+    }
+
+    func testARoundReportsItsBlendRadiusAndAFlatFaceDoesNot() throws {
+        let (rounded, onRound, b) = try roundedBox()
+        let tol = OCCTKernel.matchTolerance(for: rounded)
+        XCTAssertEqual(try XCTUnwrap(OCCTKernel.blendRadius(rounded, at: onRound, tolerance: tol)),
+                       5, accuracy: 1e-9)
+        let top = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.min.z + 5)
+        XCTAssertNil(OCCTKernel.blendRadius(rounded, at: top, tolerance: tol))
+    }
+
+    func testAHoleWallIsNotARound() throws {
+        let drilled = try XCTUnwrap(evaluate(drilledNodes()).bodies.first)
+        let brep = try XCTUnwrap(drilled.brep)
+        let target = try holeTarget(in: drilled)
+        XCTAssertNil(OCCTKernel.blendRadius(brep, at: target.samplePoint,
+                                            tolerance: OCCTKernel.matchTolerance(for: brep)))
+    }
+
+    /// Re-making the round keeps it tangent: the box loses (1 − π/4)·r² of
+    /// section along the 40 mm edge, whatever r is.
+    func testReblendingARoundGivesTheExactVolume() throws {
+        let (rounded, onRound, _) = try roundedBox()
+        let tol = OCCTKernel.matchTolerance(for: rounded)
+        for r in [1.0, 10.0] {
+            let made = try OCCTKernel.reblendResult(rounded, at: [onRound], radius: r,
+                                                    tolerance: tol).get()
+            XCTAssertEqual(OCCTKernel.volume(made), 24000 - (1 - .pi / 4) * r * r * 40,
+                           accuracy: 1e-3, "R\(r)")
+            XCTAssertEqual(cylinderRadii(made), [r])
+        }
+        if case .success = OCCTKernel.reblendResult(rounded, at: [onRound], radius: 0,
+                                                    tolerance: tol) {
+            XCTFail("a round of radius 0 is not a round")
+        }
+    }
+
+    func testATappedRoundOpensOnItsRadius() throws {
+        let (rounded, onRound, _) = try roundedBox()
+        let part = try body(rounded)
+        var target = try XCTUnwrap(OffsetFaceKit.target(
+            in: part.render, seedTriangle: try seed(in: part, near: onRound,
+                                                    normal: simd_normalize(SIMD3(0, 1, 1)))))
+        target.blendRadius = OCCTKernel.blendRadius(
+            rounded, at: target.samplePoint, tolerance: OCCTKernel.matchTolerance(for: rounded))
+        XCTAssertEqual(target.defaultDistanceType, .radius)
+        XCTAssertEqual(target.distanceTypes, [.offset, .radius, .diameter])
+        // The arrow's distance is the change of radius: R5 → R3 is −2.
+        XCTAssertEqual(try XCTUnwrap(OffsetFaceKit.offset(for: 3, type: .radius, target: target)),
+                       -2, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(OffsetFaceKit.value(for: 0, type: .radius, target: target)),
+                       5, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(OffsetFaceKit.value(for: 1, type: .diameter, target: target)),
+                       12, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(OffsetFaceKit.blendRadius(for: -4, target: target)),
+                       1, accuracy: 1e-9)
+    }
+
+    func testABlendRadiusNodeReplaysOnTheRound() throws {
+        let boxFeature = FeatureID(), filletFeature = FeatureID(), radiusFeature = FeatureID()
+        let bodyID = BodyID()
+        let ref = BodyRef(producer: boxFeature, bodyID: bodyID)
+        let box = FeatureNode(
+            id: boxFeature, name: "Box",
+            kind: .primitive(spec: .box(width: 40, depth: 30, height: 20), placement: .identity),
+            outputBodyIDs: [bodyID])
+        let plain = try XCTUnwrap(evaluate([box]).bodies.first)
+        let b = try XCTUnwrap(plain.brep.flatMap(OCCTKernel.bounds))
+        let edges = EdgeTopology.selectableEdges(from: plain.render)
+        let edgeMid = SIMD3<Float>(Float((b.min.x + b.max.x) / 2), Float(b.max.y), Float(b.max.z))
+        let edge = try XCTUnwrap(edges.min { simd_distance($0.midpoint, edgeMid) < simd_distance($1.midpoint, edgeMid) })
+        let fillet = FeatureNode(
+            id: filletFeature, name: "Fillet",
+            kind: .fillet(body: ref, edges: [EdgeRef(body: ref, signature: EdgeTopology.signature(of: edge))],
+                          radius: Expr(value: 5)),
+            outputBodyIDs: [bodyID])
+        let built = evaluate([box, fillet])
+        XCTAssertNil(built.errors[filletFeature], "\(String(describing: built.errors[filletFeature]))")
+        let filleted = try XCTUnwrap(built.bodies.first)
+        XCTAssertEqual(cylinderRadii(try XCTUnwrap(filleted.brep)), [5])
+        let k = 5 - 5 / 2.0.squareRoot()
+        let onRound = SIMD3((b.min.x + b.max.x) / 2, b.max.y - k, b.max.z - k)
+        let seedT = try seed(in: filleted, near: onRound, normal: simd_normalize(SIMD3(0, 1, 1)))
+        let target = try XCTUnwrap(OffsetFaceKit.target(in: filleted.render, seedTriangle: seedT))
+        let faceRef = FaceRef(body: ref, creator: boxFeature, role: .derived(index: 0),
+                              signature: try XCTUnwrap(target.signature))
+        let node = FeatureNode(
+            id: radiusFeature, name: "Offset Face",
+            kind: .blendRadius(body: ref, faces: [faceRef], radius: Expr(value: 10)),
+            outputBodyIDs: [bodyID])
+        let result = evaluate([box, fillet, node])
+        XCTAssertNil(result.errors[radiusFeature])
+        let brep = try XCTUnwrap(result.bodies.first?.brep)
+        XCTAssertEqual(cylinderRadii(brep), [10])
+        XCTAssertEqual(OCCTKernel.volume(brep), 24000 - (1 - .pi / 4) * 100 * 40, accuracy: 1e-2)
+
+        let decoded = try JSONDecoder().decode(FeatureNode.self, from: JSONEncoder().encode(node))
+        guard case let .blendRadius(_, faces, radius) = decoded.kind else {
+            return XCTFail("decoded as \(decoded.kind)")
+        }
+        XCTAssertEqual(faces, [faceRef])
+        XCTAssertEqual(radius.value, 10)
     }
 
     // MARK: The feature replays

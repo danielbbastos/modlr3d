@@ -262,6 +262,43 @@ nonisolated extension OCCTKernel {
             .map(\.handle)
     }
 
+    /// The blend (fillet) radius of the face nearest `point`, or nil when it
+    /// is not a blend — what makes a tapped round open Offset Face in Radius.
+    static func blendRadius(_ handle: BRepHandle, at point: SIMD3<Double>,
+                            tolerance: Double) -> Double? {
+        let r = OCCTBridge.blendRadius(of: handle.shape, atWorldPoint: pack([point]),
+                                       tolerance: tolerance)
+        return r > 0 ? r : nil
+    }
+
+    /// Offset Face's Radius / Diameter on a blend: re-make the rounds nearest
+    /// `points` (and every round of the same radius tangent to them) at
+    /// `radius`, still tangent to the faces they round. No ancestry: the
+    /// rounds are removed and made again.
+    static func reblendResult(
+        _ handle: BRepHandle, at points: [SIMD3<Double>], radius: Double,
+        tolerance: Double, capturingFailure: Bool = true, deadlineSeconds: Double = 0
+    ) -> Result<BRepHandle, OCCTOpError> {
+        guard !points.isEmpty else {
+            return .failure(.noTargetMatched(L("no face was picked")))
+        }
+        let status = OCCTOpStatus()
+        guard let shape = OCCTBridge.reblendedShape(
+            handle.shape, atWorldPoints: pack(points), radius: radius,
+            tolerance: tolerance, deadlineSeconds: deadlineSeconds, status: status) else {
+            let error = OCCTOpError(status)
+            if capturingFailure {
+                KernelCapture.recordFailure(
+                    op: "reblend", inputs: [("shape", handle)],
+                    params: ["radius": radius, "tolerance": tolerance,
+                             "points": points.map { [$0.x, $0.y, $0.z] }],
+                    error: error)
+            }
+            return .failure(error)
+        }
+        return .success(BRepHandle(shape))
+    }
+
     /// How many kernel faces an Offset Face at `points` would move: the
     /// picks plus their tangent chain. Zero when nothing matched.
     static func offsetFaceCount(

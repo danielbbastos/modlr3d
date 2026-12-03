@@ -450,6 +450,12 @@ nonisolated enum FaceTopology {
         guard let seedN = normal(seedTriangle) else { return nil }
 
         let edgeTriangles = adjacency ?? Self.edgeAdjacency(in: mesh)
+        // A B-rep body's faces end at its edges, tangent ones included — the
+        // same walls `smoothRegion` stops at. Without them a fillet's round
+        // flooded on into the flat faces it is tangent to, the fit failed,
+        // and a tapped round was never recognised as a cylinder (no Radius,
+        // no signature to record it by).
+        let walls = kernelWalls(in: mesh)
 
         // Flood-fill the smooth surface: neighbours join across soft edges.
         var surface = Set<Int>()
@@ -460,7 +466,7 @@ nonisolated enum FaceTopology {
             surface.insert(t)
             maxDot = min(maxDot, simd_dot(nt, seedN))
             let (a, b, c) = tri(t)
-            for edge in [EdgeKey(a, b), EdgeKey(b, c), EdgeKey(c, a)] {
+            for edge in [EdgeKey(a, b), EdgeKey(b, c), EdgeKey(c, a)] where !walls.contains(edge) {
                 for nb in edgeTriangles[edge] ?? [] where !surface.contains(nb) {
                     if let nn = normal(nb), let nt2 = normal(t),
                        simd_dot(nn, nt2) > smoothDihedralCos {
@@ -504,16 +510,26 @@ nonisolated enum FaceTopology {
         var centroid = SIMD3<Double>.zero
         for v in verts { centroid += v }
         centroid /= Double(verts.count)
-        func distToAxis(_ v: SIMD3<Double>) -> Double {
-            let d = v - centroid
-            let along = simd_dot(d, axisDir)
-            return simd_length(d - axisDir * along)
+        func fit(about point: SIMD3<Double>) -> (radius: Double, spread: Double) {
+            let radii = verts.map { v -> Double in
+                let d = v - point
+                return simd_length(d - axisDir * simd_dot(d, axisDir))
+            }
+            let mean = radii.reduce(0, +) / Double(radii.count)
+            let spread = sqrt(radii.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(radii.count))
+            return (mean, spread)
         }
-        let radii = verts.map(distToAxis)
-        let radius = radii.reduce(0, +) / Double(radii.count)
+        var (radius, spread) = fit(about: centroid)
+        // The vertex centroid lies on the axis only for a FULL cylinder (a
+        // hole, a boss). A partial one — a fillet's quarter round — has it
+        // off to one side; fit the circle through the cross-section instead.
+        if !(radius > 1e-4 && spread < radius * 0.06),
+           let centre = Self.circleCentre(of: verts, axis: axisDir, through: centroid) {
+            centroid = centre
+            (radius, spread) = fit(about: centre)
+        }
         guard radius > 1e-4 else { return nil }
         // Fit quality: radial spread must be tight relative to the radius.
-        let spread = sqrt(radii.map { ($0 - radius) * ($0 - radius) }.reduce(0, +) / Double(radii.count))
         guard spread < radius * 0.06 else { return nil }
 
         let ts = verts.map { simd_dot($0, axisDir) }
@@ -534,6 +550,31 @@ nonisolated enum FaceTopology {
             segments: max(surface.count / 2, 12),
             matchesWholeBody: matches
         )
+    }
+
+    /// The centre of the circle best fitting `points` projected onto the plane
+    /// through `origin` perpendicular to `axis` (Kåsa's algebraic fit:
+    /// x² + y² + Dx + Ey + F = 0 by least squares), back in 3D. Nil when the
+    /// points are (nearly) collinear in that plane.
+    static func circleCentre(of points: [SIMD3<Double>], axis: SIMD3<Double>,
+                             through origin: SIMD3<Double>) -> SIMD3<Double>? {
+        let seed = abs(axis.x) < 0.9 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
+        let u = simd_normalize(simd_cross(axis, seed))
+        let v = simd_cross(axis, u)
+        var ata = simd_double3x3(0)
+        var atb = SIMD3<Double>.zero
+        for p in points {
+            let d = p - origin
+            let x = simd_dot(d, u), y = simd_dot(d, v)
+            let row = SIMD3<Double>(x, y, 1)
+            ata += outer(row, row)
+            atb += row * -(x * x + y * y)
+        }
+        guard abs(ata.determinant) > 1e-12 else { return nil }
+        let s = ata.inverse * atb
+        let cx = -s.x / 2, cy = -s.y / 2
+        guard cx.isFinite, cy.isFinite else { return nil }
+        return origin + u * cx + v * cy
     }
 
     /// A rebuilt cylinder matches the body when the mesh's volume is (nearly)
@@ -638,8 +679,25 @@ nonisolated enum FaceTopology {
     /// per seed, 2,304 times over.
     ///
     /// Returns a component id per triangle (-1 for a degenerate triangle).
+    /// A B-rep body's edges as mesh-edge keys: where its faces end, tangent
+    /// edges included. Empty for a mesh-only body.
+    private static func kernelWalls(in mesh: RenderMesh) -> Set<EdgeKey> {
+        var walls = Set<EdgeKey>()
+        if let segments = mesh.kernelEdgeSegments {
+            var i = 0
+            while i + 1 < segments.count { walls.insert(EdgeKey(segments[i], segments[i + 1])); i += 2 }
+        }
+        return walls
+    }
+
+    /// Stops at the same kernel-edge walls as `cylindricalFace`, so a
+    /// component and that fit's flood are the same set of triangles — the
+    /// "one refusal settles the component" shortcut in `enumerateFaces`
+    /// depends on it (a fillet's round is its own component, not one with
+    /// the flat faces it is tangent to).
     private static func smoothComponents(in mesh: RenderMesh,
                                          adjacency: [EdgeKey: [Int]]) -> [Int] {
+        let walls = kernelWalls(in: mesh)
         let count = mesh.triangleCount
         var component = [Int](repeating: -2, count: count)   // -2 = unvisited
         func tri(_ t: Int) -> (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>) {
@@ -662,7 +720,7 @@ nonisolated enum FaceTopology {
             while let t = queue.popLast() {
                 guard let nt = normal(t) else { continue }
                 let (a, b, c) = tri(t)
-                for edge in [EdgeKey(a, b), EdgeKey(b, c), EdgeKey(c, a)] {
+                for edge in [EdgeKey(a, b), EdgeKey(b, c), EdgeKey(c, a)] where !walls.contains(edge) {
                     for nb in adjacency[edge] ?? [] where component[nb] == -2 {
                         guard let nn = normal(nb) else { continue }
                         if simd_dot(nn, nt) > smoothDihedralCos {

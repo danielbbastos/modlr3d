@@ -1339,13 +1339,22 @@ final class EditorViewModel {
         // (the old body would sit inside the new one, and a ghost of it
         // would never show).
         let facePullGrows: Bool = {
-            guard toolContext?.previewReplacesSource == true, toolContext?.preview != nil,
-                  case .extrude(let distance)? = toolContext?.kind else { return false }
+            guard let context = toolContext, context.previewReplacesSource,
+                  context.preview != nil,
+                  case .extrude(let distance) = context.kind else { return false }
+            // A round re-made bigger cuts deeper into a convex corner (and
+            // fills more of a concave one).
+            if context.reblendsFace {
+                if case .cylinder(_, let convex) = context.offsetTargets[0].surface, !convex {
+                    return distance > 0
+                }
+                return distance < 0
+            }
             return distance > 0
         }()
         let facePreviewSource: BodyID? =
             (toolContext?.previewReplacesSource == true && toolContext?.preview != nil
-             && !facePullGrows)
+             && (!facePullGrows || toolContext?.isOffsetFace == true))
             ? toolContext?.sourceBody : nil
         // A live chamfer/fillet preview also replaces its source body.
         let blendPreviewSource: BodyID? = blendPreview != nil ? blendBodyID : nil
@@ -1442,8 +1451,11 @@ final class EditorViewModel {
 
         // Tool preview (extrude/revolve): translucent accent body — except a
         // face push/pull preview replaces the source body, so it renders as a
-        // solid selected body (the real edited result).
-        if let preview = toolContext?.preview, facePullGrows {
+        // solid selected body (the real edited result). Offset Face always
+        // shows its result solid with the old shape as the ghost, as
+        // the reference app does: where the result covers the old shape, the ghost's
+        // edges still show faintly through it.
+        if let preview = toolContext?.preview, facePullGrows, toolContext?.isOffsetFace != true {
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
                 renderMesh: preview.render,
@@ -1647,19 +1659,27 @@ final class EditorViewModel {
            let body = session.document.body(with: bodyID) {
             var offset = SIMD3<Float>(repeating: 0)
             var showHighlight = true
-            if case .extrude(let distance) = context.kind, context.cylinderFace == nil {
+            // Offset Face highlights the face where the preview has it (moved,
+            // extended or re-rounded), drawn from the preview's own mesh.
+            var highlightMesh = body.render
+            var highlightMatrix = body.transform.matrixFloat
+            var highlightTriangles = context.faceTriangles
+            if context.isOffsetFace, let preview = context.preview {
+                highlightMesh = preview.render
+                highlightMatrix = preview.transform.matrixFloat
+                highlightTriangles = context.previewFaceTriangles
+            } else if case .extrude(let distance) = context.kind, context.cylinderFace == nil {
                 let n = context.plane.normal
                 offset = SIMD3(Float(n.x * distance), Float(n.y * distance), Float(n.z * distance))
             } else {
                 showHighlight = (facePreviewSource == nil)
             }
-            let matrix = body.transform.matrixFloat
             var triangles: [SIMD3<Float>] = []
             if showHighlight {
-                for t in context.faceTriangles where t < body.render.triangleCount {
+                for t in highlightTriangles where t < highlightMesh.triangleCount {
                     for k in 0..<3 {
-                        let index = Int(body.render.indices[t * 3 + k])
-                        let world = matrix * SIMD4(body.render.positions[index], 1)
+                        let index = Int(highlightMesh.indices[t * 3 + k])
+                        let world = highlightMatrix * SIMD4(highlightMesh.positions[index], 1)
                         triangles.append(SIMD3(world.x, world.y, world.z) + offset)
                     }
                 }
@@ -8588,25 +8608,30 @@ final class EditorViewModel {
                 return
             }
 
-            // A fillet's round or a chamfer's bevel reopens that feature with
-            // its edges and drag handle, so its size changes in place. Before
-            // the cylinder test: a fillet on a box IS a cylindrical face.
-            if beginBlendEditFromFace(body: body, seedTriangle: hit.triangleIndex) {
-                return
-            }
-
             // Offset Face (spec §4.2) — the reference app's tool for a picked face. An
             // analytic body offsets any face it can pick, planar or curved:
             // the face moves along its normal, the neighbours extend or trim,
             // tangent faces come along, and there is no Boolean. Extrude is
-            // one switch away in the bar. A mesh body has no surfaces to
-            // offset and keeps the push/pull below.
+            // one switch away in the bar. A fillet's round opens on its
+            // radius (the round is re-made, still tangent) and a chamfer's
+            // bevel on Offset, each selected whole; Edit Fillet / Edit
+            // Chamfer in the bar reopens the feature (the reference app, 2026-12-03).
+            // A mesh body has no surfaces to offset and keeps the push/pull
+            // below.
             if let context = offsetFaceContext(body: body, seedTriangle: hit.triangleIndex) {
                 toolContext = context
                 faceMoveActive = false
                 faceScaleActive = false
                 faceRotateActive = false
                 mode = .faceSelected(body.id)
+                return
+            }
+
+            // On a mesh body, a fillet's round or a chamfer's bevel reopens
+            // that feature with its edges and drag handle, so its size changes
+            // in place. Before the cylinder test: a fillet on a box IS a
+            // cylindrical face.
+            if beginBlendEditFromFace(body: body, seedTriangle: hit.triangleIndex) {
                 return
             }
 
@@ -9550,6 +9575,13 @@ final class EditorViewModel {
         var faceExtrudes = false
         /// How the Offset Face bar reads its number.
         var offsetDistanceType: OffsetFaceKit.DistanceType = .offset
+        /// The picked faces in the live preview's mesh (`preview`), so the
+        /// highlight follows them as they move or change radius.
+        var previewFaceTriangles: [Int] = []
+        /// The fillet or chamfer feature that made the picked face, when one
+        /// did: the bar's Edit Fillet / Edit Chamfer reopens it (its edges, all
+        /// of them, at a new size).
+        var blendFeature: (id: FeatureID, kind: BlendKind)?
         var kind: Kind
         /// Extra fills added while extruding (multi-profile: union of prisms).
         var extraProfiles: [(profile: Profile, holes: [Profile])] = []
@@ -9577,6 +9609,12 @@ final class EditorViewModel {
         var isCylinderRadial: Bool { cylinderFace != nil }
         /// The arrow offsets the face (no Boolean) rather than extruding it.
         var isOffsetFace: Bool { !offsetTargets.isEmpty && !faceExtrudes }
+        /// Radius / Diameter on one round: the round is re-made at a new
+        /// radius, still tangent, instead of its surface being offset.
+        var reblendsFace: Bool {
+            isOffsetFace && offsetTargets.count == 1 && offsetTargets[0].blendRadius != nil
+                && (offsetDistanceType == .radius || offsetDistanceType == .diameter)
+        }
         /// The distance types the Offset Face bar offers: a face's own, or
         /// plain Offset for several.
         var offsetDistanceTypes: [OffsetFaceKit.DistanceType] {
@@ -9647,6 +9685,9 @@ final class EditorViewModel {
         var offsetDistanceTypes: [OffsetFaceKit.DistanceType]
         /// Faces picked for the offset (tangent faces not counted).
         var offsetFaceCount: Int
+        /// The fillet or chamfer that made the picked face, for the bar's
+        /// Edit Fillet / Edit Chamfer.
+        var blendFeatureKind: BlendKind?
         var symmetric: Bool
         var booleanOverride: BooleanOverride
         var sweepPathCount: Int
@@ -9669,6 +9710,7 @@ final class EditorViewModel {
             offsetDistanceType = context.offsetDistanceType
             offsetDistanceTypes = context.offsetDistanceTypes
             offsetFaceCount = context.offsetTargets.count
+            blendFeatureKind = context.blendFeature?.kind
             symmetric = context.symmetric
             booleanOverride = context.booleanOverride
             sweepPathCount = context.sweepPathEntityIDs.count
@@ -9836,10 +9878,20 @@ final class EditorViewModel {
                         context.preview = body
                         context.isPendingValid = true
                         offsetFaceRefusal = nil
+                        // Where each face should now be: moved by the offset,
+                        // or where it was for a re-made round.
+                        let local = context.reblendsFace
+                            ? 0 : distance / max(sourceScale(context), 1e-6)
+                        context.previewFaceTriangles = context.offsetTargets.flatMap {
+                            OffsetFaceKit.faceTriangles(
+                                in: body.render, near: $0.samplePoint + $0.normal * local,
+                                normal: $0.normal)
+                        }
                     case let .failure(reason):
                         context.preview = nil
                         context.isPendingValid = false
                         offsetFaceRefusal = reason.message
+                        context.previewFaceTriangles = []
                     }
                     return
                 }
@@ -10080,8 +10132,16 @@ final class EditorViewModel {
         }
         if context.isOffsetFace {
             // Signed: in or out of the solid is the whole point of an offset.
+            // Radius and Diameter read as the reference app's pill does: "R 5", "⌀ 10".
+            let value = offsetFaceDisplayValue ?? distance
+            let prefix: String
+            switch context.offsetTargets.count == 1 ? context.offsetDistanceType : .offset {
+            case .radius: prefix = "R "
+            case .diameter: prefix = "⌀ "
+            case .offset, .total: prefix = ""
+            }
             return ExtrudeArrowLabel(
-                world: mid, text: unit.compactLengthString(fromMM: distance),
+                world: mid, text: prefix + unit.compactLengthString(fromMM: value),
                 isDiameter: false, symmetric: false, hasExtent: false)
         }
         let shown = context.symmetric ? abs(distance) * 2 : abs(distance)
@@ -10106,7 +10166,13 @@ final class EditorViewModel {
         else { return }
         // The pill shows and edits the DISPLAY unit; the tool works in mm.
         let value = AppSettings.shared.unit.mm(fromDisplay: typed)
-        if let cyl = context.cylinderFace {
+        if context.isOffsetFace {
+            // Offset Face's pill reads like its bar: signed, or a radius.
+            if !setOffsetFaceDisplayValue(value) {
+                showNotice(L("That value can't be reached by offsetting this face."))
+                return
+            }
+        } else if let cyl = context.cylinderFace {
             setExtrudeDistance(value / 2 - cyl.radius)
         } else {
             // Honor an explicitly typed sign ("-5" pushes inward); when no sign
@@ -10611,9 +10677,14 @@ final class EditorViewModel {
     /// a curved face has no outline, so the arrow stands where it was tapped,
     /// along the outward normal there.
     private func offsetFaceContext(body: Body, seedTriangle: Int) -> ToolContext? {
-        guard OCCTKernel.useOCCTAsSourceOfTruth, body.brep != nil,
-              let target = OffsetFaceKit.target(in: body.render, seedTriangle: seedTriangle)
+        guard OCCTKernel.useOCCTAsSourceOfTruth, let brep = body.brep,
+              var target = OffsetFaceKit.target(in: body.render, seedTriangle: seedTriangle)
         else { return nil }
+        // A round opens on its radius (the reference app: "R 5 mm" on a tapped fillet).
+        if target.surface != .planar {
+            target.blendRadius = OCCTKernel.blendRadius(
+                brep, at: target.samplePoint, tolerance: OCCTKernel.matchTolerance(for: brep))
+        }
         var context: ToolContext
         if target.surface == .planar,
            let face = FaceTopology.planarFace(in: body.render, seedTriangle: seedTriangle) {
@@ -10629,7 +10700,34 @@ final class EditorViewModel {
                 faceTriangles: target.triangles, curvedRegion: true, kind: .extrude(distance: 0))
         }
         context.offsetTargets = [target]
+        context.offsetDistanceType = target.defaultDistanceType
+        context.blendFeature = blendFeature(of: body, triangles: target.triangles)
         return context
+    }
+
+    /// The fillet or chamfer feature that made the face covering `triangles`
+    /// of `body`, if one did.
+    private func blendFeature(of body: Body, triangles: [Int]) -> (id: FeatureID, kind: BlendKind)? {
+        let mesh = body.render
+        var points: [SIMD3<Double>] = []
+        points.reserveCapacity(triangles.count * 3)
+        for t in triangles where t < mesh.triangleCount {
+            for k in 0..<3 { points.append(SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + k])])) }
+        }
+        guard let id = session.document.features.blendFeature(forBody: body.id, facePoints: points),
+              let node = session.document.features.node(id) else { return nil }
+        switch node.kind {
+        case .fillet: return (id, .fillet)
+        case .chamfer: return (id, .chamfer)
+        default: return nil
+        }
+    }
+
+    /// The bar's Edit Fillet / Edit Chamfer: leave Offset Face for the blend
+    /// feature that made the face, with its edges and size.
+    func editPickedFaceBlend() {
+        guard let id = toolContext?.blendFeature?.id else { return }
+        _ = beginBlendEdit(id)
     }
 
     /// An additive tap (Shift, or the multi-select chip) while Offset Face is
@@ -10689,7 +10787,17 @@ final class EditorViewModel {
     func setOffsetDistanceType(_ type: OffsetFaceKit.DistanceType) {
         guard var context = toolContext, context.offsetDistanceType != type,
               context.offsetDistanceTypes.contains(type) else { return }
+        let reblended = context.reblendsFace
         context.offsetDistanceType = type
+        // On a round, Offset moves the surface while Radius / Diameter re-make
+        // the round: the same arrow distance means another shape, so start
+        // the new reading from the face as it is.
+        if context.reblendsFace != reblended {
+            context.kind = .extrude(distance: 0)
+            context.preview = nil
+            offsetFaceRefusal = nil
+            rebuildToolPreview(&context)
+        }
         toolContext = context
     }
 
@@ -10737,16 +10845,29 @@ final class EditorViewModel {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
         let local = distance / max(source.transform.scale, 1e-6)
-        // Only the commit (which builds the Euclid copy) captures a refusal.
-        switch OCCTKernel.offsetFacesResult(
-            brep, at: context.offsetTargets.map(\.samplePoint), distance: local,
-            tolerance: OCCTKernel.matchTolerance(for: brep),
-            capturingFailure: buildingEuclid,
-            // Both run on the main actor, as every face op's commit does: a
-            // preview frame gets a short leash, the commit 10 s (not the
-            // constructive 30 s) so a hopeless offset is refused with
-            // "exceeded the kernel deadline" before the app looks hung.
-            deadlineSeconds: buildingEuclid ? 10 : 1.5) {
+        let points = context.offsetTargets.map(\.samplePoint)
+        let tolerance = OCCTKernel.matchTolerance(for: brep)
+        // Both run on the main actor, as every face op's commit does: a
+        // preview frame gets a short leash, the commit 10 s (not the
+        // constructive 30 s) so a hopeless offset is refused with "exceeded
+        // the kernel deadline" before the app looks hung. Only the commit
+        // (which builds the Euclid copy) captures a refusal.
+        let deadline = buildingEuclid ? 10.0 : 1.5
+        let built: Result<BRepHandle, OCCTOpError>
+        if context.reblendsFace,
+           let radius = OffsetFaceKit.blendRadius(for: local, target: context.offsetTargets[0]) {
+            guard radius > 1e-6 else {
+                return .failure(.kernelRefused(L("The blend radius must have a positive value")))
+            }
+            built = OCCTKernel.reblendResult(
+                brep, at: points, radius: radius, tolerance: tolerance,
+                capturingFailure: buildingEuclid, deadlineSeconds: deadline)
+        } else {
+            built = OCCTKernel.offsetFacesResult(
+                brep, at: points, distance: local, tolerance: tolerance,
+                capturingFailure: buildingEuclid, deadlineSeconds: deadline)
+        }
+        switch built {
         case let .success(handle):
             var body = Body(id: id, name: source.name, transform: source.transform,
                             primitive: nil,
@@ -10778,7 +10899,9 @@ final class EditorViewModel {
         let owner = featureNode(owning: sourceID)
         let refs = owner.flatMap { offsetFaceRefs(context, source: source, creator: $0.id) }
         if owner != nil, refs == nil {
-            reportFailure(L("Only flat and cylindrical faces can be offset on a body with a history: this face could not be recorded, so the offset would be lost at the next rebuild."))
+            reportFailure(context.blendFeature?.kind == .fillet
+                ? L("This round can't be recorded in the history, so the change would be lost at the next rebuild. Use Edit Fillet to change its radius.")
+                : L("Only flat and cylindrical faces can be offset on a body with a history: this face could not be recorded, so the offset would be lost at the next rebuild."))
             return
         }
         let after: Body
@@ -10795,11 +10918,15 @@ final class EditorViewModel {
         let replace = ReplaceBodyCommand(title: title, before: source, after: after)
         let local = distance / max(source.transform.scale, 1e-6)
         if let owner, let refs {
-            let node = FeatureNode(
-                name: title,
-                kind: .offsetFace(body: BodyRef(producer: owner.id, bodyID: sourceID),
-                                  faces: refs, distance: Expr(value: local)),
-                outputBodyIDs: [sourceID])
+            let bodyRef = BodyRef(producer: owner.id, bodyID: sourceID)
+            let kind: FeatureKind
+            if context.reblendsFace,
+               let radius = OffsetFaceKit.blendRadius(for: local, target: context.offsetTargets[0]) {
+                kind = .blendRadius(body: bodyRef, faces: refs, radius: Expr(value: radius))
+            } else {
+                kind = .offsetFace(body: bodyRef, faces: refs, distance: Expr(value: local))
+            }
+            let node = FeatureNode(name: title, kind: kind, outputBodyIDs: [sourceID])
             session.perform(CompositeCommand(
                 title: title, commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
@@ -20909,6 +21036,8 @@ final class EditorViewModel {
             return [FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value)]
         case let .offsetFace(_, _, distance):
             return [FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value)]
+        case let .blendRadius(_, _, radius):
+            return [FeatureScalar(key: .primary, label: L("Radius"), unit: "mm", value: radius.value)]
         case let .draftExtrude(_, _, distance, taperAngle, _, _):
             return [
                 FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value),
@@ -21429,6 +21558,8 @@ final class EditorViewModel {
             return .pushPull(face: face, distance: expr, mode: mode)
         case let .offsetFace(body, faces, _):
             return .offsetFace(body: body, faces: faces, distance: expr)
+        case let .blendRadius(body, faces, _):
+            return .blendRadius(body: body, faces: faces, radius: expr)
         case let .revolve(profile, plane, axis, _, boolean):
             return .revolve(
                 profile: profile, plane: plane, axis: axis,
@@ -21568,6 +21699,8 @@ final class EditorViewModel {
         case let .offsetFace(_, faces, distance):
             return faces.count == 1 ? L("Offset Face \(fmt(distance.value)) mm")
                 : L("Offset Face \(fmt(distance.value)) mm (\(faces.count) faces)")
+        case let .blendRadius(_, _, radius):
+            return L("Offset Face R\(fmt(radius.value)) mm")
         case let .replaceFace(_, _, _, flip):
             return flip ? L("Replace Face (flipped)") : L("Replace Face")
         case let .imprint(_, sketches):

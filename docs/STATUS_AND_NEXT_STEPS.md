@@ -29,6 +29,45 @@ the reference app's manual: selecting a face activates Offset Face, not Extrude.
 Offset Face moves planar or curved faces, adjusts the adjacent geometry and
 takes tangent faces along; Extrude is the Boolean prism. Now the same here.
 
+- **2026-12-03, fillets and chamfers as in the reference app's video** (the owner's
+  screen recording of the reference app editing a round and a bevel):
+  - A tap on a fillet's round or a chamfer's bevel opens Offset Face with
+    the WHOLE face blue (it reopened the blend feature, lit only by the old
+    sharp edge as a floating line). The bar's Edit Fillet / Edit Chamfer
+    reopens the feature (`ToolContext.blendFeature`,
+    `BlendFaceLookup.blendFeature`). Mesh bodies keep the old reopen.
+  - A round opens on Radius ("R 5 mm" on the arrow, Radius / Diameter /
+    Offset in the menu): Radius and Diameter RE-MAKE the round, still
+    tangent (`OCCTBridge reblendedShape:` — the round and every round of the
+    same radius tangent to it are removed with `BRepAlgoAPI_Defeaturing`,
+    the restored sharp edges, between the images of the faces the round was
+    tangent to, are filleted again). Dragging out makes it bigger; R ≤ 0 is
+    refused with the reference app's "The blend radius must have a positive value".
+    Recorded as `FeatureKind.blendRadius(body:faces:radius:)`. What a round
+    is: `blendRadiusOfShape:` — a torus, or a cylinder tangent to two faces
+    along straight edges (a hole's wall, tangent to rounded rims along
+    circles, is not). R5 → R10 on a 40 mm edge: 23 141.59 mm³, exact.
+  - A flat face pushed IN past what BRepOffset follows (a chamfer cutting on
+    into the round beside it, which takes faces away) is cut instead, when
+    the face is outermost along its normal: only the material beyond the
+    moved plane that is joined to the face goes (`OS3DPlanarPushByCut`).
+    The chamfer −6 into an R9 round builds; BRepOffset threw from −4.
+  - `FaceTopology.cylindricalFace` stops at kernel edges (as `smoothRegion`
+    did) and fits the axis by a circle through the cross-section when the
+    vertex centroid is off the axis (a partial cylinder: a fillet), and
+    `smoothComponents` stops at the same edges, so a round is enumerated,
+    signed and resolved as a cylinder. Before, a fillet's round was never
+    recognised (no Radius, nothing to record it by).
+  - The preview: the result solid, the old shape as a darker ghost
+    (`Renderer.ghostColor`, more opaque) with its edges in the dark tint —
+    firm outside the result, faint through it — and the blue highlight on
+    the face where the preview has it (`OffsetFaceKit.faceTriangles`), not
+    floating where it was.
+  - Verified live: round R5 → R9 applied (23 025.22 mm³) and replays; chamfer
+    −6 into the round applied, undo / redo round-trip. Unit suite 2357
+    passed. Not done: a round on a curved edge (a torus) cannot be recorded
+    on a history body (no `FaceSignature` for a torus) — the bar's Edit
+    Fillet changes it instead.
 - **2026-12-03, "always an OCCT error":** on a box chamfered on every edge
   every pull of the top was refused ("the offset turned the faces inside
   out"). With adjacent-only intersection, BRepOffset reports done on an

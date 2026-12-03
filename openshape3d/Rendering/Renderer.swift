@@ -397,13 +397,21 @@ final class Renderer: NSObject, MTKViewDelegate {
             encoder.setDepthStencilState(pipelines.depthReadOnly)
             // Previews take the Tool Preview Opacity setting; a glass-like
             // material keeps its own opacity.
-            let alpha: Float? = drawable.isGhost ? scene.toolPreviewOpacity * 0.45
+            // A ghost (the shape before a live face edit) is a darker grey
+            // and less faint than a tool preview, so what an edit removes
+            // reads clearly against the result (the reference app's ghost, 2026-12-03).
+            let alpha: Float? = drawable.isGhost ? max(0.3, scene.toolPreviewOpacity * 0.65)
                 : drawable.isTranslucent ? scene.toolPreviewOpacity
                 : mode == .xray ? 0.35 : nil
+            var shown = drawable
+            if drawable.isGhost {
+                shown.baseColor = Self.ghostColor
+                shown.material = nil
+            }
             // A ghost loses every depth tie with the shape it shares faces
             // with (positive bias = farther), so only what it adds shows.
             if drawable.isGhost { encoder.setDepthBias(4, slopeScale: 2, clamp: 1e-3) }
-            drawBody(drawable, encoder: encoder, pipeline: pipelines.litBlended,
+            drawBody(shown, encoder: encoder, pipeline: pipelines.litBlended,
                      alphaOverride: alpha)
             if drawable.isGhost { encoder.setDepthBias(0, slopeScale: 0, clamp: 0) }
         }
@@ -413,7 +421,25 @@ final class Renderer: NSObject, MTKViewDelegate {
             drawFacePatches(seeThrough: mode == .xray ? nil : true, encoder: encoder,
                             pipeline: pipelines.litBlended, alphaOverride: mode == .xray ? 0.35 : nil)
         }
+
+        // 7. A ghost's edges, in the dark edge tint: firm where the old shape
+        // stands outside the result, faint where the result now covers it,
+        // so the outline of what the edit changed stays readable.
+        if mode != .shadedNoEdges, scene.visualization == nil,
+           scene.bodies.contains(where: \.isGhost) {
+            encoder.setRenderPipelineState(pipelines.edge)
+            for drawable in scene.bodies where drawable.isGhost {
+                encoder.setDepthStencilState(pipelines.depthReadOnly)
+                drawEdges(drawable, encoder: encoder, alphaScale: 0.85)
+                encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
+                drawEdges(drawable, encoder: encoder, alphaScale: 0.3)
+            }
+        }
     }
+
+    /// The fill of a ghost (`BodyDrawable.isGhost`): a mid grey, darker than
+    /// a body, so the removed part reads as a shadow of the old shape.
+    static let ghostColor = SIMD4<Float>(0.42, 0.44, 0.48, 1)
 
     /// Insert-Image reference quads: textured, blended, both windings so the
     /// image reads from either side (mirrored from the back, like paper).
