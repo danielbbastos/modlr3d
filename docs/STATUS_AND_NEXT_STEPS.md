@@ -29,9 +29,10 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 
 - Replaced the inline PR review prompt in `.github/workflows/claude-review.yml`
   with a dedicated `.github/claude-review-prompt.md` enforcing concise
-  single-post verdicts (`Approved with nothing to note ✅` with no inline
-  comments, or `Problems found ❌` with batched inline findings via `gh api`,
-  no AI attribution), and added `--max-turns 50` plus read-only `gh` tools.
+  single-post verdicts (`✅ **Approved** - No issues found` with no inline
+  comments, or grouped findings ending in `⚠️ **Minor Issues**` /
+  `🚨 **Major Issues**` via batched `gh api` review, no AI attribution), and
+  added `--max-turns 50` plus read-only `gh` tools.
 - Added `.github/workflows/claude.yml` (`@claude` mention responder with
   `lfs: false`, `HAS_KEY` guard, `actions: read`, and `--max-turns 50`).
 - Hardened `.github/workflows/unit-tests.yml` with a `Select Xcode` fallback

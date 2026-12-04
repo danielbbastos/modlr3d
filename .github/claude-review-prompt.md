@@ -37,22 +37,6 @@ Do not report praise, "no concerns" notes, disclaimers about not running tests, 
 
 ## Output format
 
-**If nothing is wrong (not even a minor issue), the entire review is one line and nothing else:**
-
-```
-Approved with nothing to note ✅
-```
-
-No preamble, no description of the change, no list of what was added, no caveats, and NO inline comments.
-
-**If there is ANY problem to report (including anything minor worth pointing out):**
-
-Do **not** say approved. Start the review body with:
-
-```
-Problems found ❌
-```
-
 Group findings under only the headings that apply: `## Bugs / Logic Errors`, `## Best Practices`, `## Performance`, `## Security`.
 
 Each finding:
@@ -61,6 +45,22 @@ Each finding:
 **FileName.swift:123**
 What is wrong and the consequence.
 ```
+
+End with exactly one status line:
+
+- `✅ **Approved** — [brief reason]`
+- `⚠️ **Minor Issues** — [what needs fixing]`
+- `🚨 **Major Issues** — [critical problems]`
+
+If there is anything to point out (even minor), end with `⚠️ **Minor Issues**` or `🚨 **Major Issues**` — do **not** use `✅ **Approved**`.
+
+**If nothing is wrong, the entire review is one line and nothing else:**
+
+```
+✅ **Approved** - No issues found
+```
+
+No preamble, no description of the change, no list of what was added, and NO inline comments.
 
 ## Never add AI attribution
 
@@ -73,17 +73,17 @@ Analysis alone is not enough — you must post, including when the review is cle
 **No findings** — post the one-line approval as a single top-level comment (no inline comments):
 
 ```bash
-gh pr comment ${PR_NUMBER} --repo ${REPO} --body "Approved with nothing to note ✅"
+gh pr comment ${PR_NUMBER} --repo ${REPO} --body "✅ **Approved** - No issues found"
 ```
 
-**Findings with file/line anchors** — post one batched review via `gh api` (all inline comments in one `comments` array, with `body` starting with `Problems found ❌` and using ` ```suggestion ` blocks for small localised fixes):
+**Findings with file/line anchors** — post one batched review via `gh api` (all inline comments in one `comments` array, with `body` using the grouped output format ending with the status line, and ` ```suggestion ` blocks for small localised fixes):
 
 ```bash
 gh api repos/${REPO}/pulls/${PR_NUMBER}/reviews --method POST --input - <<'EOF'
 {
   "commit_id": "<COMMIT_SHA>",
   "event": "COMMENT",
-  "body": "Problems found ❌\n\n## Bugs / Logic Errors\n\n**OCCTBridge.mm:42**\nBrief summary of the issue and consequence.",
+  "body": "## Bugs / Logic Errors\n\n**OCCTBridge.mm:42**\nBrief summary of the issue and consequence.\n\n⚠️ **Minor Issues** — fix the guard in OCCTBridge.mm",
   "comments": [
     {
       "path": "openshape3d/Kernel/OCCT/OCCTBridge.mm",
@@ -99,11 +99,7 @@ EOF
 **Findings with no natural line anchor** (architecture, cross-file concerns) — post a single top-level comment instead:
 
 ```bash
-gh pr comment ${PR_NUMBER} --repo ${REPO} --body "Problems found ❌
-
-## Bugs / Logic Errors
-
-..."
+gh pr comment ${PR_NUMBER} --repo ${REPO} --body "YOUR_REVIEW_TEXT_HERE"
 ```
 
 Never post both a batched review and a separate summary comment for the same run — the `body` field already serves as the summary.
