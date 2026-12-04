@@ -71,14 +71,19 @@ final class FaceMeshCacheTests: XCTestCase {
     }
 
     func testConcurrentTessellationsAgree() throws {
-        let block = try fixture()
-        let reference = mesh(block)   // meshed once, so the threads only pack
+        // OCCT meshing is not safe to run concurrently (the app serialises it
+        // with PreviewKernelGate), so the copies are meshed here first and the
+        // threads only pack. Each thread has its own copy; they share the one
+        // cache, its lock and its LRU.
+        let reference = mesh(try fixture())
+        let copies = try (0..<4).map { _ in try fixture() }
+        for c in copies { _ = mesh(c) }
         OCCTBridge.debugClearFaceMeshCache()
-        var results = [OCCTRenderMesh?](repeating: nil, count: 4)
+        var results = [OCCTRenderMesh?](repeating: nil, count: copies.count)
         let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: 4) { i in
-            let m = mesh(block)
-            lock.lock(); results[i] = m; lock.unlock()
+        DispatchQueue.concurrentPerform(iterations: copies.count * 3) { i in
+            let m = mesh(copies[i % copies.count])
+            lock.lock(); results[i % copies.count] = m; lock.unlock()
         }
         for m in results { assertSame(reference, try XCTUnwrap(m)) }
     }

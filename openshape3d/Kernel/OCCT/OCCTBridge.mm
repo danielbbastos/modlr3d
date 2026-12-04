@@ -575,7 +575,9 @@ struct OS3DFaceMeshEntry {
 };
 using OS3DFaceMeshList = std::list<std::shared_ptr<const OS3DFaceMeshEntry>>;
 const size_t kOS3DFaceMeshCacheCapacity = 4096;
-const size_t kOS3DFaceMeshCacheByteBudget = 32u << 20;   // buffers + held triangulations
+// Buffers + held triangulations; the TShape topology an entry keeps alive is
+// not counted, so the real footprint is somewhat larger.
+const size_t kOS3DFaceMeshCacheByteBudget = 32u << 20;
 size_t gOS3DFaceMeshBytes = 0;
 std::mutex gOS3DFaceMeshMutex;
 OS3DFaceMeshList gOS3DFaceMeshLRU;   // front = most recent
@@ -678,6 +680,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     TopExp::MapShapes(solid, TopAbs_FACE, faceMap);
     long hits = 0, misses = 0;
     if (useCache) OS3DFaceMeshWatchMemory();
+    std::vector<std::shared_ptr<const OS3DFaceMeshEntry>> newEntries;
 
     for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
         TopoDS_Face face = TopoDS::Face(ex.Current());
@@ -739,7 +742,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         }
 
         if (!useCache) continue;
-        auto entry = std::make_shared<OS3DFaceMeshEntry>();
+        auto entry = std::make_shared<OS3DFaceMeshEntry>();   // inserted after the walk
         entry->key = key;
         entry->tshape = face.TShape();
         entry->location = face.Location();
@@ -751,7 +754,15 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         entry->heldBytes = (entry->positions.size() + entry->normals.size()) * sizeof(float)
             + entry->indices.size() * sizeof(uint32_t)
             + (size_t)tri->NbNodes() * sizeof(gp_Pnt) + (size_t)tri->NbTriangles() * sizeof(Poly_Triangle);
-        OS3DFaceMeshInsert(std::move(entry));
+        newEntries.push_back(std::move(entry));
+    }
+    // A body bigger than half the budget is not cached: walked in the same
+    // order every call, strict LRU would evict each face just before it is
+    // needed again, so it would only churn.
+    size_t newBytes = 0;
+    for (const auto &e : newEntries) newBytes += e->bytes();
+    if (newBytes <= kOS3DFaceMeshCacheByteBudget / 2) {
+        for (auto &e : newEntries) OS3DFaceMeshInsert(std::move(e));
     }
     if (useCache) {
         std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
