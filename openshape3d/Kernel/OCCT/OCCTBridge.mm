@@ -325,6 +325,32 @@ static NSString *OS3DCrashMessage(const char *what, const char *detail) {
         } \
     } while (0)
 
+// Every OCCT boolean takes its options from here; DEBUG setters flip them for
+// side-by-side comparison (docs/KERNEL_SPEED_PLAN.md step 3). On the
+// 4-cylinder benchmark neither changed results nor helped: OBB was ~0.3 ms
+// slower and parallel 1-6 ms slower (and would compete with the background
+// preview thread for cores). Both stay off until a larger or tilted body,
+// measured on an iPad, shows a gain.
+static bool gOS3DBooleanParallel = false;
+static bool gOS3DBooleanOBB = false;
+
+static void OS3DConfigureBoolean(BRepAlgoAPI_BooleanOperation &op) {
+    op.SetRunParallel(gOS3DBooleanParallel);
+    op.SetUseOBB(gOS3DBooleanOBB);
+}
+
+// Configures and builds `op` on argument `a` and tool `b`.
+static void OS3DBuildBoolean(BRepAlgoAPI_BooleanOperation &op,
+                             const TopoDS_Shape &a, const TopoDS_Shape &b) {
+    TopTools_ListOfShape args, tools;
+    args.Append(a);
+    tools.Append(b);
+    op.SetArguments(args);
+    op.SetTools(tools);
+    OS3DConfigureBoolean(op);
+    op.Build();
+}
+
 // True when the shape has a bounding box with only finite coordinates. A
 // shape carrying NaN/inf can parse cleanly and then spin forever inside
 // BRepMesh_IncrementalMesh (an infinite loop no catch(...) reaches) — see the
@@ -1826,8 +1852,8 @@ static void OS3DFillLoftHistory(OCCTShapeHistory *history,
             BRepOffsetAPI_MakePipeShell hm(spineWire);
             const TopoDS_Shape tube = OS3DPipeShellSolid(TopoDS::Wire(w.Current()), hm, exactHelix);
             if (tube.IsNull()) return nil;
-            BRepAlgoAPI_Cut cut(solid, tube);
-            cut.Build();
+            BRepAlgoAPI_Cut cut;
+            OS3DBuildBoolean(cut, solid, tube);
             if (!cut.IsDone() || cut.Shape().IsNull()) return nil;
             solid = cut.Shape();
         }
@@ -2206,6 +2232,7 @@ struct OS3DPhaseClock {
             // TShapes — handles are aliased by undo snapshots.
             builder.SetNonDestructive(Standard_True);
             builder.SetFuzzyValue(fuzzy);
+            OS3DConfigureBoolean(builder);
             OS3DDeadlineProgress *deadline =
                 new OS3DDeadlineProgress(kOS3DOpDeadlineSeconds);
             Handle(Message_ProgressIndicator) progress(deadline);
@@ -4517,6 +4544,7 @@ static void OS3DCollectMakerHistoryThrough(BRepBuilderAPI_MakeShape &builder,
             cut.SetArguments(cutArgs);
             cut.SetTools(cutTools);
             cut.SetNonDestructive(Standard_True);
+            OS3DConfigureBoolean(cut);
             cut.Build();
             if (!cut.IsDone() || cut.HasErrors()) {
                 OS3DSetStatus(status, OCCTOpCodeKernelRefused,
@@ -4864,7 +4892,8 @@ static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_
         const TopoDS_Shape slab = BRepPrimAPI_MakeBox(gp_Ax2(corner, n, xd), span, span, span).Shape();
         // Only the material joined to the face goes: a separate piece of the
         // body beyond the plane is not the face's to take.
-        BRepAlgoAPI_Common common(input, slab);
+        BRepAlgoAPI_Common common;
+        OS3DBuildBoolean(common, input, slab);
         if (!common.IsDone() || common.HasErrors()) return TopoDS_Shape();
         TopoDS_Compound taken;
         BRep_Builder builder;
@@ -4886,6 +4915,7 @@ static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_
         cut->SetArguments(args);
         cut->SetTools(tools);
         cut->SetNonDestructive(Standard_True);
+        OS3DConfigureBoolean(*cut);
         cut->Build();
         if (!cut->IsDone() || cut->HasErrors()) return TopoDS_Shape();
         return cut->Shape();
@@ -5048,7 +5078,8 @@ static TopoDS_Shape OS3DConcentricRoundWedge(const gp_Ax1 &axis, double newRadiu
     // The cylinder overruns the prism's ends: no coplanar caps in the cut.
     BRepPrimAPI_MakeCylinder cylinder(
         gp_Ax2(base.Translated(D * -1.0), gp_Dir(D)), newRadius, length + 2.0);
-    BRepAlgoAPI_Cut wedge(prism.Shape(), cylinder.Shape());
+    BRepAlgoAPI_Cut wedge;
+    OS3DBuildBoolean(wedge, prism.Shape(), cylinder.Shape());
     if (!wedge.IsDone() || wedge.HasErrors()) return TopoDS_Shape();
     return wedge.Shape();
 }
@@ -5328,11 +5359,13 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
                 if (wedge.IsNull()) return TopoDS_Shape();
                 TopoDS_Shape next;
                 if (b.convexity > 0) {
-                    BRepAlgoAPI_Cut op(shape, wedge);
+                    BRepAlgoAPI_Cut op;
+                    OS3DBuildBoolean(op, shape, wedge);
                     if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
                     next = op.Shape();
                 } else {
-                    BRepAlgoAPI_Fuse op(shape, wedge);
+                    BRepAlgoAPI_Fuse op;
+                    OS3DBuildBoolean(op, shape, wedge);
                     if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
                     next = op.Shape();
                 }
@@ -5712,11 +5745,13 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                     if (wedge.IsNull()) return TopoDS_Shape();
                     TopoDS_Shape next;
                     if (convexity > 0) {
-                        BRepAlgoAPI_Cut op(out, wedge);
+                        BRepAlgoAPI_Cut op;
+                        OS3DBuildBoolean(op, out, wedge);
                         if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
                         next = op.Shape();
                     } else {
-                        BRepAlgoAPI_Fuse op(out, wedge);
+                        BRepAlgoAPI_Fuse op;
+                        OS3DBuildBoolean(op, out, wedge);
                         if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
                         next = op.Shape();
                     }
@@ -7194,6 +7229,14 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 
 + (void)debugSetBooleanUnmergedFallbackEnabled:(BOOL)enabled {
     gOS3DBooleanUnmergedFallback = enabled;
+}
+
++ (void)debugSetBooleanRunParallel:(BOOL)enabled {
+    gOS3DBooleanParallel = enabled;
+}
+
++ (void)debugSetBooleanUseOBB:(BOOL)enabled {
+    gOS3DBooleanOBB = enabled;
 }
 
 + (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings {

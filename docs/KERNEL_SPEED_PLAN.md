@@ -33,7 +33,7 @@ Each step stands alone. It lands as its own commit with tests, a line in
 |---|---|---|---|---|---|
 | Full tessellation (ms) | 55.0 (16 482 tris) | 61.3 (noise) | | | |
 | Offset step, kernel / mesh (ms) | 104.9 / 11.9 | 124.2 (noise) / 10.1 | | | |
-| 4-cylinder union (ms) | 38–47 one at a time / 10–11 one compound tool | | | | |
+| 4-cylinder union (ms) | 29–30 one at a time / 10 one compound tool (warm) | | | 29–30 / 10 (options off; no gain) | |
 | Edge count / nearest-edge calls | 632 / ~632 | | | | |
 
 Step 1 result (2026-12-04, Mac simulator, one run each, so noisy): the
@@ -68,6 +68,18 @@ Volumes are identical (36.0262 mm³; growth = 4πr²h). What this changes:
   its own tests.
 - The input check re-validates the accumulator that the previous boolean
   just validated; caching "known valid" on the handle would save ~20 %.
+
+Step 3 options result (2026-12-05, Mac simulator, two warm runs): every
+boolean now takes its options from `OS3DConfigureBoolean`, with DEBUG
+switches `debugSetBooleanRunParallel:` / `debugSetBooleanUseOBB:`. On the
+4-cylinder union neither option changed volumes, and neither helped: OBB was
+~0.3 ms slower and parallel 1–6 ms slower. Both ship OFF (today's behaviour).
+Correction: the baseline's 38–47 ms one-at-a-time figure was inflated by a
+cold first boolean; with a warm-up pass it is 29–30 ms (build ~11 ms), so the
+one-compound-tool gain is ~3×, not ~4×. Re-test both switches on a larger or
+tilted body on an iPad before turning either on. The remaining step 3 levers
+are the wrapper's checks (skip re-validating a just-validated operand) and,
+for the multi-tool Boolean feature, one compound tool.
 
 ---
 
