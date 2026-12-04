@@ -5791,6 +5791,12 @@ Notes:
 
 ## 3. Dev workflow essentials
 
+- Architecture rules (never bypass): geometry ops via `KernelOps`, mutations
+  via `DocumentCommand` (undoable), all state through `EditorViewModel`.
+  Unit-test geometry as pure values — never instantiate
+  `DocumentSession`/`ModelContainer` in tests. Run tests with
+  `-parallel-testing-enabled NO`. (CLAUDE.md and `.claude/` are local-only
+  since 2026-12-04; these rules live here.)
 - Simulator UDID: `69DB84F4-607C-46F2-9089-3E8C0770B4A9` (iPad). Ad-hoc
   screenshots: `scripts/run_sim.sh`.
 - Build: `xcodebuild build -scheme openshape3d -destination 'platform=iOS Simulator,id=69DB84F4-...'`
