@@ -859,6 +859,11 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// so a test can reach the path behind it: the loosened-heal refusal. DEBUG
 /// only.
 + (void)debugSetBooleanUnmergedFallbackEnabled:(BOOL)enabled;
+/// Per-face mesh cache counters for the most recent tessellation (any
+/// thread), and a way to empty the cache. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastHits;
+@property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastMisses;
++ (void)debugClearFaceMeshCache;
 #endif
 
 /// Serialize a solid to OCCT's BRep text format, so the analytic geometry can be
