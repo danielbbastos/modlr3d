@@ -25,6 +25,12 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-04, Modlr rebrand and AppIcon replacement
+
+- Rebranded the app display name to `Modlr` (`INFOPLIST_KEY_CFBundleDisplayName = Modlr`) and bundle identifier to `pt.tachyon.modlr` (`PRODUCT_BUNDLE_IDENTIFIER = pt.tachyon.modlr`) in `openshape3d.xcodeproj/project.pbxproj`, and updated user-facing UI, assistant preamble, and navigation preset labels (`WelcomeView`, `AssistantPanelView`, `ProjectGalleryView`, `AppSettings`, `AssistantPrompt.md`, `AssistantWire`, `AgentRouter`, and `AssistantWireTests`). Kept internal target/module names (`openshape3d`), `app.openshape3d.com`, `OpenShape3D.mcpb`, and exporter/wire-protocol identifiers intact.
+- Replaced `openshape3d/Assets.xcassets/AppIcon.appiconset/` with the Modlr Variant 3C Möbius **M** icon set: single-size 1024×1024 iOS Light (Default), Dark (`luminosity: dark`), and grayscale RGBA Tinted (`luminosity: tinted`) icons plus all 10 macOS Catalyst squircle sizes (`16x16`..`512x512@2x`).
+- Verified: Release `arm64` simulator build succeeded (`actool` compiled `AppIcon` cleanly; `plutil` confirmed `CFBundleDisplayName == "Modlr"` and `CFBundleIdentifier == "pt.tachyon.modlr"`); `openshape3dTests` passed on non-booted `iPad Air 11-inch (M2)` iOS 26.0.1 (`2401` executed, `4` skipped, `0` failures, including `AssistantWireTests`, `AgentMCPTests`, `AgentRouterTests`, and `WebHandoffTests`).
+
 ## Mission log — 2026-12-05, kernel speed step 3: boolean options in one place
 
 - `OS3DConfigureBoolean` / `OS3DBuildBoolean` (OCCTBridge) now set the

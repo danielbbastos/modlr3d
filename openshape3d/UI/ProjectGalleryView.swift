@@ -149,7 +149,7 @@ struct ProjectGalleryView: View {
                 guard let data = try? Data(contentsOf: url),
                       let archive = ProjectArchive.decode(data) else {
                     importErrorMessage =
-                        L("That file isn't a readable OpenShape3D archive (or was made by a newer version).")
+                        L("That file isn't a readable Modlr archive (or was made by a newer version).")
                     return
                 }
                 importArchive(archive, fallbackName: url.deletingPathExtension().lastPathComponent)

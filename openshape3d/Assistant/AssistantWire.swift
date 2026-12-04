@@ -61,7 +61,7 @@ nonisolated enum AnthropicWire {
     static let preamble: String = {
         guard let url = Bundle.main.url(forResource: "AssistantPrompt", withExtension: "md"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
-            return "You are the assistant built into OpenShape 3D. Work on the open design through the os3d tool."
+            return "You are the assistant built into Modlr. Work on the open design through the os3d tool."
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }()

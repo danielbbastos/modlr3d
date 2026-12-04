@@ -496,7 +496,7 @@
 					"$(SRCROOT)/ThirdParty/OCCT.xcframework/ios-arm64/Headers",
 					"$(SRCROOT)/ThirdParty/OCCT.xcframework/ios-arm64-simulator/Headers",
 				);
-				INFOPLIST_KEY_CFBundleDisplayName = "OpenShape 3D";
+				INFOPLIST_KEY_CFBundleDisplayName = Modlr;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -514,7 +514,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
 				MARKETING_VERSION = 1.6;
-				PRODUCT_BUNDLE_IDENTIFIER = com.laan.labs.openshape3d;
+				PRODUCT_BUNDLE_IDENTIFIER = pt.tachyon.modlr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
@@ -556,7 +556,7 @@
 					"$(SRCROOT)/ThirdParty/OCCT.xcframework/ios-arm64/Headers",
 					"$(SRCROOT)/ThirdParty/OCCT.xcframework/ios-arm64-simulator/Headers",
 				);
-				INFOPLIST_KEY_CFBundleDisplayName = "OpenShape 3D";
+				INFOPLIST_KEY_CFBundleDisplayName = Modlr;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -574,7 +574,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
 				MARKETING_VERSION = 1.6;
-				PRODUCT_BUNDLE_IDENTIFIER = com.laan.labs.openshape3d;
+				PRODUCT_BUNDLE_IDENTIFIER = pt.tachyon.modlr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;

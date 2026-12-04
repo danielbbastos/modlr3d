@@ -64,7 +64,7 @@ struct WelcomeView: View {
                 .frame(width: 96, height: 96)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-            Text("Welcome to OpenShape 3D")
+            Text("Welcome to Modlr")
                 .font(.largeTitle.weight(.bold))
                 .multilineTextAlignment(.center)
             Text(L("Free, open-source solid modeling on a true B-rep kernel. "

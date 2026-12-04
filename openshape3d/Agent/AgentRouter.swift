@@ -550,7 +550,7 @@ nonisolated enum AgentRouter {
         }
         guard let presented, constantTimeEqual(normalizedCode(presented), normalizedCode(requiredToken)) else {
             return .reply(status: 401, error: "pairing_required",
-                          message: "Send the pairing code from OpenShape 3D ▸ Settings ▸ AI Assistant "
+                          message: "Send the pairing code from Modlr ▸ Settings ▸ AI Assistant "
                                  + "as 'Authorization: Bearer <code>'.")
         }
         return nil
