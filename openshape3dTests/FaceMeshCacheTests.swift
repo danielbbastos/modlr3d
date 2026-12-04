@@ -125,4 +125,51 @@ final class KernelSpeedBenchmarks: XCTestCase {
                                       linearDeflection: OCCTKernel.renderLinearDeflection)
         print("BENCH offset step: kernel \(kernel) ms, mesh \(ms(t)) ms, \(m.triangleCount) triangles")
     }
+
+    /// Step 3 baseline: four Ø0.5 × 3 cylinders standing on the block's top
+    /// (y = 2.2) on solid material between its four Ø0.8 holes, fused one
+    /// at a time (the feature replay's per-tool loop) vs as one compound tool.
+    func testFourCylinderUnion() throws {
+        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
+            throw XCTSkip("set OS3D_BENCH=1")
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        let top = try XCTUnwrap(OCCTKernel.bounds(block)).max.y
+        let r = 0.25, h = 3.0
+        let spots: [(Double, Double)] = [(1.15, 1.8), (3.15, 1.8), (2.15, 0.8), (2.15, 2.8)]
+        let cylinders = try spots.map { x, z -> OCCTShape in
+            let m: [Double] = [1, 0, 0, x, 0, 1, 0, top, 0, 0, 1, z]
+            let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
+            return try XCTUnwrap(OCCTBridge.primitiveShape(ofKind: 1, a: r, b: h, c: 0, transform: data))
+        }
+        func ms(_ t0: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6 }
+        func phases() -> String {
+            OCCTBridge.debugBooleanPhaseTimings().sorted { $0.key < $1.key }
+                .map { "\($0.key)=\(String(format: "%.2f", $0.value.doubleValue))" }.joined(separator: " ")
+        }
+        let v0 = OCCTKernel.volume(block)
+
+        OCCTBridge.debugResetBooleanPhaseTimings()
+        var t = DispatchTime.now()
+        var acc = block
+        for cylinder in cylinders {
+            acc = try OCCTKernel.booleanResultWithAncestry(acc, BRepHandle(cylinder), op: 0).get().outcome.handle
+        }
+        print("BENCH 4-cylinder union sequential: \(ms(t)) ms; phases ms: \(phases())")
+        let sequential = acc
+
+        OCCTBridge.debugResetBooleanPhaseTimings()
+        let compound = try XCTUnwrap(OCCTBridge.debugCompound(of: cylinders))
+        t = DispatchTime.now()
+        let single = try OCCTKernel.booleanResultWithAncestry(block, BRepHandle(compound), op: 0).get().outcome.handle
+        print("BENCH 4-cylinder union single compound tool: \(ms(t)) ms; phases ms: \(phases())")
+
+        let vs = OCCTKernel.volume(sequential), v1 = OCCTKernel.volume(single)
+        print("BENCH volumes: block \(v0), sequential \(vs), single \(v1)")
+        XCTAssertEqual(vs, v1, accuracy: 0.01)
+        XCTAssertEqual(vs - v0, 4 * Double.pi * r * r * h, accuracy: 0.01)
+    }
 }
