@@ -31,10 +31,18 @@ Each step stands alone. It lands as its own commit with tests, a line in
 
 | Measure | Step 0 | After 1 | After 2 | After 3 | After 4 |
 |---|---|---|---|---|---|
-| Full tessellation (ms) | | | | | |
-| Offset step, kernel / mesh (ms) | | | | | |
+| Full tessellation (ms) | 55.0 (16 482 tris) | 61.3 (noise) | | | |
+| Offset step, kernel / mesh (ms) | 104.9 / 11.9 | 124.2 (noise) / 10.1 | | | |
 | 4-cylinder union (ms) | | | | | |
 | Edge count / nearest-edge calls | 632 / ~632 | | | | |
+
+Step 1 result (2026-12-04, Mac simulator, one run each, so noisy): the
+offset step re-packs 5 of 16 faces (31 %: the moved wall plus the faces it
+trims; the 25 % target assumed more faces). Mesh time barely moves, because
+meshing the new faces, not repacking the old ones, is the cost. The cache is
+`OS3DFaceMesh*` in `OCCTBridge.mm`; tests in `FaceMeshCacheTests`, benchmark
+`KernelSpeedBenchmarks` (`TEST_RUNNER_OS3D_BENCH=1`). Not yet measured:
+whether booleans and blends keep unmodified faces' TShapes (item 1).
 
 ---
 
