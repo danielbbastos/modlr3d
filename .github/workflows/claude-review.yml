@@ -58,14 +58,16 @@ jobs:
 
             Review this pull request for an open-source iOS CAD app (SwiftUI,
             a custom Metal renderer, Euclid mesh CSG, OCCT B-rep, a parametric
-            feature graph). Read CLAUDE.md and docs/STATUS_AND_NEXT_STEPS.md
-            first; they list the architecture seams and known gotchas.
+            feature graph). Read docs/STATUS_AND_NEXT_STEPS.md first; it lists
+            the known gotchas.
 
             Focus on real problems: correctness bugs, regressions in modelling
             or sketch behaviour, undo/redo or persistence breakage, threading
-            and main-actor issues, and broken CLAUDE.md rules (geometry only
+            and main-actor issues, and broken architecture rules (geometry only
             through KernelOps, mutations only through DocumentCommand, state
-            through EditorViewModel). Skip style nits.
+            through EditorViewModel; tests treat geometry as pure values and
+            never create a DocumentSession or ModelContainer; run tests with
+            -parallel-testing-enabled NO). Skip style nits.
 
             Use `gh pr diff` and `gh pr view` to read the change. Put each
             specific issue as an inline comment on its line, then one short
