@@ -965,8 +965,14 @@ nonisolated enum OCCTKernel {
     /// and everything after it — booleans, fillets, sketches projected from
     /// its now-faceted edges — inherited the mesh path's defects (bug report
     /// a6fea315: a fillet downstream of a push/pull left holes).
+    ///
+    /// `cachingRoundStrip`: reuse (and keep) the face's rounds-removed body
+    /// across calls — the drag preview's case, on the main thread or in its
+    /// gated background job (`PreviewKernelGate`). History replay, which may
+    /// run detached, computes fresh.
     static func pushPullResult(_ handle: BRepHandle, face: PlanarFace,
-                               render: RenderMesh, distance: Double)
+                               render: RenderMesh, distance: Double,
+                               cachingRoundStrip: Bool = Thread.isMainThread)
         -> Result<BRepHandle, OCCTOpError> {
         guard abs(distance) > 1e-9,
               let point = interiorPoint(of: face.triangles, in: render) else {
@@ -976,7 +982,8 @@ nonisolated enum OCCTKernel {
             Double(face.normal.x), Double(face.normal.y), Double(face.normal.z)))
         let tolerance = matchTolerance(for: handle)
         if let carried = pushPullCarryingRounds(handle, point: point, normal: n,
-                                                distance: distance, tolerance: tolerance) {
+                                                distance: distance, tolerance: tolerance,
+                                                caching: cachingRoundStrip) {
             return .success(carried)
         }
         return plainPushPull(handle, point: point, normal: n,
@@ -988,10 +995,11 @@ nonisolated enum OCCTKernel {
     /// drag reuses it: removing the rounds was half of every preview frame
     /// (≈27 ms of ≈55 on the armrest plate, debug build). One entry, keyed
     /// by the source handle's identity (held, so it cannot be reused) and
-    /// the pick. Read and written ON THE MAIN THREAD ONLY — the drag preview
-    /// and the commit run there; history replay may run detached, and it
-    /// computes fresh without touching the cache (no race, and a replay does
-    /// not evict the drag's entry).
+    /// the pick. Used only by the drag preview and the commit (on the main
+    /// thread, or in the preview's background job under `PreviewKernelGate`),
+    /// behind its own lock; history replay may run detached, and it computes
+    /// fresh without touching the cache (a replay does not evict the drag's
+    /// entry).
     private struct RoundStrip {
         let source: BRepHandle
         let point: SIMD3<Double>
@@ -1002,18 +1010,18 @@ nonisolated enum OCCTKernel {
         let radii: [Double]
     }
     nonisolated(unsafe) private static var lastRoundStrip: RoundStrip?
+    private static let roundStripLock = NSLock()
 
     /// Let go of the cached body and its stripped copy (the editor calls
     /// this when the face tool closes, so a large part is not kept alive).
     static func forgetPushPullCache() {
-        guard Thread.isMainThread else { return }
-        lastRoundStrip = nil
+        roundStripLock.withLock { lastRoundStrip = nil }
     }
 
     private static func roundStrip(_ handle: BRepHandle, point: SIMD3<Double>,
-                                   normal n: SIMD3<Double>, tolerance: Double) -> RoundStrip? {
-        let cacheable = Thread.isMainThread
-        if cacheable, let last = lastRoundStrip, last.source === handle,
+                                   normal n: SIMD3<Double>, tolerance: Double,
+                                   caching cacheable: Bool) -> RoundStrip? {
+        if cacheable, let last = roundStripLock.withLock({ lastRoundStrip }), last.source === handle,
            simd_length(last.point - point) < 1e-9, simd_length(last.normal - n) < 1e-9 {
             return last
         }
@@ -1033,7 +1041,7 @@ nonisolated enum OCCTKernel {
         let strip = RoundStrip(source: handle, point: point, normal: n,
                                stripped: stripped.map(BRepHandle.init),
                                corners: corners, radii: radii)
-        if cacheable { lastRoundStrip = strip }
+        if cacheable { roundStripLock.withLock { lastRoundStrip = strip } }
         return strip
     }
 
@@ -1046,9 +1054,10 @@ nonisolated enum OCCTKernel {
     /// the plain push/pull then applies.
     private static func pushPullCarryingRounds(
         _ handle: BRepHandle, point: SIMD3<Double>, normal n: SIMD3<Double>,
-        distance: Double, tolerance: Double
+        distance: Double, tolerance: Double, caching: Bool
     ) -> BRepHandle? {
-        guard let strip = roundStrip(handle, point: point, normal: n, tolerance: tolerance),
+        guard let strip = roundStrip(handle, point: point, normal: n, tolerance: tolerance,
+                                     caching: caching),
               let stripped = strip.stripped
         else { return nil }
         let flat = strip.corners, radii = strip.radii

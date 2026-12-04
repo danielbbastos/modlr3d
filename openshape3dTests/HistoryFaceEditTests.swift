@@ -94,7 +94,7 @@ final class HistoryFaceEditTests: XCTestCase {
             return XCTFail("shell node kept")
         }
         XCTAssertEqual(faces2.count, 2)
-        XCTAssertEqual(vm.mode, .selected(boxID))
+        XCTAssertEqual(vm.mode, .idle, "a finished modification leaves nothing selected")
         XCTAssertNil(vm.shellEditingFeature)
         // Two open faces: the cavity runs 8 (x, open side) × 8 (y, open top) × 6.
         XCTAssertEqual(volume(try XCTUnwrap(vm.session.document.body(with: boxID))), 1000 - 8 * 8 * 6, accuracy: 1)

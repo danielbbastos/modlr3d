@@ -219,6 +219,22 @@ struct PullArrowState: Equatable {
     /// Operation-validity feedback (spec §18): false renders the arrow red
     /// because committing the pending result would fail.
     var isValid: Bool = true
+    /// Where the drag started from — the face or edge being modified. A
+    /// faint dotted line runs from here along the axis to the handle.
+    var base: SIMD3<Float>? = nil
+    /// Where the handle sits along `direction`: +1 just past `origin`,
+    /// its near tip touching it (beyond an extrude's cap); 0 centred on
+    /// `origin` (a blend arrow, on the edge at size 0, as in the reference app).
+    var handleSide: Float = 1
+
+    /// Gap between `origin` and the handle's near tip, gizmo units.
+    static let handleGap: Float = 0.03
+
+    /// The handle's centre: on the axis, just off `origin` on `handleSide`.
+    /// Drawn and grabbed here; `unit` is world units per gizmo unit there.
+    func handleCentre(unit: Float) -> SIMD3<Float> {
+        origin + direction * (handleSide * (GizmoSlab.pullArrowLength / 2 + Self.handleGap) * unit)
+    }
 }
 
 struct ViewportScene {

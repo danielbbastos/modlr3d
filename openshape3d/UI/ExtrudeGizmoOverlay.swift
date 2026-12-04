@@ -2,7 +2,9 @@
 //  ExtrudeGizmoOverlay.swift
 //  openshape3d
 //
-//  the reference app-style on-arrow value pill for extrude / face push-pull / cylinder
+//  The pull handle (a 3D double arrow on the drag axis, with a dotted line
+//  back to the face or edge) and the the reference app-style on-arrow value pill for
+//  extrude / face push-pull / cylinder
 //  diameter. Rides the pull arrow tip (projected from world each camera move
 //  via `cameraEpoch`); tap the pill to type a value inline (Enter commits, like
 //  the bottom bar), with a "Total / Symmetric" extent menu for axial extrudes.
@@ -14,34 +16,92 @@ import simd
 struct ExtrudeGizmoOverlay: View {
     @Bindable var viewModel: EditorViewModel
 
-    /// The arrow handle's screen anchor: where the symbol is drawn (and grabbed),
-    /// plus the pull direction's on-screen orientation.
+    /// The arrow handle's screen anchor: where the handle is drawn (and
+    /// grabbed), with its 3D slab and the dotted axis line behind it.
     private struct ArrowAnchor {
         var point: CGPoint
-        var dir: (x: CGFloat, y: CGFloat, angle: Double)
         var isValid: Bool
+        /// The handle's faces, projected, in paint order (nil when the
+        /// camera looks straight down the axis).
+        var faces: [MoveGizmoOverlay.ProjectedFace]?
+        var eye: SIMD3<Float>?
+        /// How long the arrow is on screen, to fade it as the axis turns
+        /// toward the eye (as the gizmo's arrows do).
+        var screenLength: CGFloat
+        /// The face or edge the drag started from, on screen.
+        var base: CGPoint?
+    }
+
+    /// Where the pull handle is drawn and grabbed on screen: its centre on
+    /// the axis (`PullArrowState.handleCentre`), projected. The viewport's
+    /// grab test calls this too, so the touch lands on what is drawn.
+    static func handleScreenPoint(_ arrow: PullArrowState, control: any ViewportCameraControl) -> CGPoint? {
+        let unit = control.gizmoWorldScale(at: arrow.origin)
+        return control.worldToScreenPoint(dbl(arrow.handleCentre(unit: unit)))
+    }
+
+    private static func dbl(_ v: SIMD3<Float>) -> SIMD3<Double> {
+        SIMD3(Double(v.x), Double(v.y), Double(v.z))
     }
 
     private var arrowAnchor: ArrowAnchor? {
         // `pullArrowState`, NOT `scene.pullArrow`: reading `scene` here made
         // every camera tick re-assemble the whole viewport scene (review S2).
         guard let arrow = viewModel.pullArrowState,
-              let cam = viewModel.cameraControl else { return nil }
-        let o = SIMD3<Double>(Double(arrow.origin.x), Double(arrow.origin.y), Double(arrow.origin.z))
-        let d = simd_normalize(SIMD3<Double>(Double(arrow.direction.x),
-                                             Double(arrow.direction.y),
-                                             Double(arrow.direction.z)))
-        guard let p0 = cam.worldToScreenPoint(o) else { return nil }
-        let p1 = cam.worldToScreenPoint(o + d)
-        let dir = screenDir(from: p0, to: p1)
-        // Float off the cap — shares the grab-region offset so the touch target
-        // sits exactly under the drawn symbol.
-        let float = ViewportCoordinator.pullHandleScreenOffset
+              let cam = viewModel.cameraControl,
+              let point = Self.handleScreenPoint(arrow, control: cam) else { return nil }
+        let unit = cam.gizmoWorldScale(at: arrow.origin)
+        let centre = arrow.handleCentre(unit: unit)
+        let half = arrow.direction * (GizmoSlab.pullArrowLength / 2 * unit)
+        var length: CGFloat = 0
+        if let a = cam.worldToScreenPoint(Self.dbl(centre - half)),
+           let b = cam.worldToScreenPoint(Self.dbl(centre + half)) {
+            length = hypot(b.x - a.x, b.y - a.y)
+        }
+        var faces: [MoveGizmoOverlay.ProjectedFace]?
+        var eye: SIMD3<Float>?
+        if let e = cam.cameraEyePosition {
+            let eyeF = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z))
+            eye = eyeF
+            if let slab = GizmoSlab.pullArrow(centre: centre, axis: arrow.direction, eye: eyeF, unit: unit) {
+                var out: [MoveGizmoOverlay.ProjectedFace] = []
+                for face in slab.visibleFaces(eye: eyeF) {
+                    let pts = face.points.compactMap { cam.worldToScreenPoint(Self.dbl($0)) }
+                    guard pts.count == face.points.count else { out = []; break }
+                    out.append(MoveGizmoOverlay.ProjectedFace(
+                        path: Path { $0.addLines(pts); $0.closeSubpath() }, face: face))
+                }
+                faces = out.isEmpty ? nil : out
+            }
+        }
         return ArrowAnchor(
-            point: CGPoint(x: p0.x + dir.x * float, y: p0.y + dir.y * float),
-            dir: dir, isValid: arrow.isValid
+            point: point, isValid: arrow.isValid, faces: faces, eye: eye,
+            screenLength: length,
+            base: arrow.base.flatMap { cam.worldToScreenPoint(Self.dbl($0)) }
         )
     }
+
+    /// Offset Face on a round: its centre line, run a little past each end
+    /// (the reference app's violet line through the round's axis). Drawn on top, like
+    /// the handle, since the axis lies inside the solid.
+    @ViewBuilder
+    private var roundAxisLine: some View {
+        if let line = viewModel.offsetRoundAxisLine, let cam = viewModel.cameraControl {
+            let overrun = (line.end - line.start) * 0.08
+            if let a = cam.worldToScreenPoint(line.start - overrun),
+               let b = cam.worldToScreenPoint(line.end + overrun) {
+                Path { path in
+                    path.move(to: a)
+                    path.addLine(to: b)
+                }
+                .stroke(Self.roundAxisColor, lineWidth: 1.5)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    static let roundAxisColor = Color(red: 0.55, green: 0.24, blue: 0.95)
 
     /// Screen gap the pill sits below the arrow handle — clears the symbol so
     /// the measurement pill never hides the arrow (any face orientation).
@@ -51,7 +111,9 @@ struct ExtrudeGizmoOverlay: View {
         let _ = viewModel.cameraEpoch
         GeometryReader { geo in
         ZStack {
+            roundAxisLine
             if let anchor = arrowAnchor {
+                axisLine(anchor)
                 if !viewModel.editingExtrudeArrow {
                     pullSymbol(anchor)
                 }
@@ -77,28 +139,46 @@ struct ExtrudeGizmoOverlay: View {
         .ignoresSafeArea()
     }
 
-    /// The grab handle: the ACTUAL SF Symbol (`arrow.up.and.down`), drawn as an
-    /// always-on-top overlay so it stays visible when the moving cap dips below
-    /// or behind a surface (the 3D-drawn arrow used to get occluded there). It
-    /// rides the pull arrow's world origin, projected each camera move, rotated
-    /// so its axis follows the pull direction on screen. Hit-testing is disabled
-    /// so drags fall through to the viewport, which grabs it geometrically.
+    /// The faint dotted line along the drag's axis, from the face or edge
+    /// being modified to the handle (the reference app): it grows behind the arrow as
+    /// the drag carries it away.
+    @ViewBuilder
+    private func axisLine(_ anchor: ArrowAnchor) -> some View {
+        if let base = anchor.base, hypot(anchor.point.x - base.x, anchor.point.y - base.y) > 2 {
+            Path { path in
+                path.move(to: base)
+                path.addLine(to: anchor.point)
+            }
+            .stroke(Color.white.opacity(0.7),
+                    style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0, 5]))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// The grab handle: a double-headed arrow drawn as a small 3D slab, the
+    /// way the move gizmo's arrows are — a lit top and two-tone walls. It
+    /// lies along the drag's axis and only turns about that axis as the
+    /// view orbits. Drawn on top so it stays visible when the moving cap
+    /// dips below or behind a surface. Hit-testing is disabled so drags
+    /// fall through to the viewport, which grabs it at the same point.
     private func pullSymbol(_ anchor: ArrowAnchor) -> some View {
         ZStack {
-            // The visible (rotated) symbol.
-            ZStack {
-                // Dark backing (a hair larger) → crisp outline like the reference app.
-                symbolImage.foregroundStyle(Color(white: 0.08))
-                    .scaleEffect(1.18)
-                symbolImage.foregroundStyle(anchor.isValid ? Color(red: 0.20, green: 0.52, blue: 1.0)
-                                                           : Color(red: 0.90, green: 0.26, blue: 0.26))
+            if let faces = anchor.faces, let eye = anchor.eye {
+                ZStack(alignment: .topLeading) {
+                    ForEach(faces.indices, id: \.self) { i in
+                        let color = Self.handleColor(faces[i].face, valid: anchor.isValid, eye: eye)
+                        ZStack {
+                            faces[i].path.fill(color)
+                            faces[i].path.stroke(color, lineWidth: 0.6)
+                        }
+                    }
+                }
+                .opacity(min(1, Double(anchor.screenLength) / 24))
+                .allowsHitTesting(false)
             }
-            .rotationEffect(.radians(anchor.dir.angle + .pi / 2))
-            .position(anchor.point)
-            .allowsHitTesting(false)
             // A separate, un-rotated invisible marker at the exact grab point —
-            // its accessibility frame is what UI tests target (rotation/nested
-            // images make the symbol's own frame unreliable).
+            // its accessibility frame is what UI tests target.
             Color.clear
                 .frame(width: 52, height: 52)
                 .contentShape(Rectangle())
@@ -106,22 +186,18 @@ struct ExtrudeGizmoOverlay: View {
                 .allowsHitTesting(false)
                 .accessibilityElement()
                 .accessibilityIdentifier("PullArrowHandle")
+                .accessibilityValue(anchor.isValid ? "valid" : "invalid")
         }
     }
 
-    private var symbolImage: some View {
-        Image(systemName: "arrow.up.and.down")
-            .font(.system(size: 30, weight: .bold))
-    }
-
-    /// Unit screen-space direction from `p0` toward `p1` (defaults to straight
-    /// up when the axis projects to a point), plus its angle for rotation.
-    private func screenDir(from p0: CGPoint, to p1: CGPoint?) -> (x: CGFloat, y: CGFloat, angle: Double) {
-        guard let p1 else { return (0, -1, -.pi / 2) }
-        let dx = p1.x - p0.x, dy = p1.y - p0.y
-        let len = (dx * dx + dy * dy).squareRoot()
-        guard len > 0.5 else { return (0, -1, -.pi / 2) }
-        return (dx / len, dy / len, atan2(Double(dy), Double(dx)))
+    /// The handle's colours: the move gizmo's lit blue (a bright top, walls
+    /// shaded by the camera's light); red while the result can't be built.
+    static func handleColor(_ face: GizmoSlab.Face, valid: Bool, eye: SIMD3<Float>) -> Color {
+        let up = SIMD3<Float>(0, 1, 0)
+        if valid { return MoveGizmoOverlay.faceColor(face, lit: true, eye: eye, up: up) }
+        let k = Double(MoveGizmoOverlay.wallLight(normal: face.normal, eye: eye, at: face.centre, up: up))
+        if face.isCap { return Color(red: 0.95, green: 0.30, blue: 0.30) }
+        return Color(red: 0.62 + 0.20 * k, green: 0.12 + 0.10 * k, blue: 0.12 + 0.10 * k)
     }
 
     @ViewBuilder

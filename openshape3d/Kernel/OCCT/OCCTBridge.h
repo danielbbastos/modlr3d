@@ -457,6 +457,14 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                 atWorldPoint:(NSData *)worldPoint
                    tolerance:(double)tolerance;
 
+/// The centre line of the cylindrical blend (round) nearest `worldPoint`:
+/// six doubles, the axis's two ends where the round starts and stops along
+/// it — what Offset Face draws through a picked round. Nil when that face is
+/// not a cylindrical blend.
++ (nullable NSData *)blendAxisOfShape:(OCCTShape *)shape
+                         atWorldPoint:(NSData *)worldPoint
+                            tolerance:(double)tolerance;
+
 /// Offset Face's Radius / Diameter on a blend (the reference app): give the blend
 /// faces nearest `worldPoints` — with every blend face of the same radius
 /// tangent to them — the new `radius`, keeping them tangent to the faces

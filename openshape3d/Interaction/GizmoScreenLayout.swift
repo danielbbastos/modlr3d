@@ -61,13 +61,14 @@ nonisolated enum GizmoScreenLayout {
     ///
     /// The gizmo's on-screen size follows the VIEWPORT HEIGHT (its world scale
     /// cancels against the projection's half-height divide), so one gizmo unit
-    /// is ~0.12 × viewportHeight/2 points (`Renderer.gizmoViewFraction`): ~82pt
-    /// on a portrait iPad, ~24pt in iPhone LANDSCAPE.
+    /// is ~0.18 × viewportHeight/2 points (`Renderer.gizmoViewFraction`): ~124pt
+    /// on a portrait iPad, ~36pt in iPhone LANDSCAPE.
     /// Fixed point tolerances then stop describing the gizmo at all — see
     /// `shrinkFactor` (2026-08-25 review round 3, finding R3-A). Halved with
     /// the gizmo (96 → 48, 2026-12-03) so a portrait iPad (arm ~67pt) keeps
-    /// full finger-sized tolerances instead of losing ~30 % of them.
-    static let referenceArmPoints: CGFloat = 48
+    /// full finger-sized tolerances instead of losing ~30 % of them; back up
+    /// by half with it (48 → 72, 2026-12-04).
+    static let referenceArmPoints: CGFloat = 72
 
     /// Fraction of the LONGEST arm below which an axis counts as foreshortened
     /// (pointing into the screen) and is skipped. Relative, so it means the

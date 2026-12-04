@@ -309,14 +309,8 @@ nonisolated enum EdgeTopology {
             byEndpoint[PositionKey(e.end), default: []].append(i)
         }
 
-        // Two segments continue each other when the edge direction stays within
-        // the turn threshold AND their face pairs match up side-for-side (the
-        // cap normal tracks the cap, the wall normal tracks the wall).
         func continues(_ a: SelectableEdge, _ b: SelectableEdge) -> Bool {
-            guard abs(simd_dot(a.direction, b.direction)) >= cosTurn else { return false }
-            let direct = min(simd_dot(a.normalA, b.normalA), simd_dot(a.normalB, b.normalB))
-            let swapped = min(simd_dot(a.normalA, b.normalB), simd_dot(a.normalB, b.normalA))
-            return max(direct, swapped) >= cosTurn
+            continuesSmoothly(a, b, cosTurn: cosTurn)
         }
 
         var visited: Set<Int> = [seedIndex]
@@ -333,6 +327,47 @@ nonisolated enum EdgeTopology {
             }
         }
         return visited.sorted().map { edges[$0] }
+    }
+
+    /// Two segments continue each other when the edge direction stays within
+    /// the turn threshold AND their face pairs match up side-for-side (the
+    /// cap normal tracks the cap, the wall normal tracks the wall).
+    private static func continuesSmoothly(_ a: SelectableEdge, _ b: SelectableEdge,
+                                          cosTurn: Float) -> Bool {
+        guard abs(simd_dot(a.direction, b.direction)) >= cosTurn else { return false }
+        let direct = min(simd_dot(a.normalA, b.normalA), simd_dot(a.normalB, b.normalB))
+        let swapped = min(simd_dot(a.normalA, b.normalB), simd_dot(a.normalB, b.normalA))
+        return max(direct, swapped) >= cosTurn
+    }
+
+    /// How many edges a person sees in `edges`: each tangent-continuous chain
+    /// of tessellation segments (`smoothChain`'s rule) counts once, so four
+    /// picked hole rims read "4 edges", not the ~600 segments they mesh into.
+    static func smoothChainCount(_ edges: [SelectableEdge], maxTurnDegrees: Float = 35) -> Int {
+        let cosTurn = cos(maxTurnDegrees * .pi / 180)
+        var byEndpoint = [PositionKey: [Int]]()
+        for (i, e) in edges.enumerated() {
+            byEndpoint[PositionKey(e.start), default: []].append(i)
+            byEndpoint[PositionKey(e.end), default: []].append(i)
+        }
+        var visited = Set<Int>()
+        var chains = 0
+        for seed in edges.indices where !visited.contains(seed) {
+            chains += 1
+            visited.insert(seed)
+            var queue = [seed]
+            while let i = queue.popLast() {
+                let e = edges[i]
+                for key in [PositionKey(e.start), PositionKey(e.end)] {
+                    for j in byEndpoint[key] ?? [] where !visited.contains(j)
+                        && continuesSmoothly(e, edges[j], cosTurn: cosTurn) {
+                        visited.insert(j)
+                        queue.append(j)
+                    }
+                }
+            }
+        }
+        return chains
     }
 
     // MARK: - Signature / resolution

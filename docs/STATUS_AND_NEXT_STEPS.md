@@ -1,6 +1,8 @@
 # Status & Next Steps — Handoff Notes
 
 > **Current unfinished-work register:** [Sketch parity open status](SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
+>
+> **Next kernel missions (2026-12-04):** [Kernel speed plan](KERNEL_SPEED_PLAN.md), in this order: per-face mesh cache, real B-rep edge IDs, boolean options (OBB / glue / parallel), `BRepFeat` local Push/Pull. Starts after the background-preview work lands.
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -38,6 +40,99 @@ and their iPad feedback:
   refuses a chain with rounds. No history from it: names re-resolve by
   geometry. Pinned in `OffsetFaceTests` (`…PushedPastItsRadius…`,
   `…ChamferAndRoundChain…`).
+- **Pulled out until the round uses a face up** (owner's second recording:
+  the drag stopped): the grown round R + d can be wider than the bevel next
+  to it, and BRepFilletAPI refuses; if the bevel itself is used up, the
+  edge to fillet is gone. Then each round with two flat supports is re-made
+  by `OS3DConcentricRoundWedge`: same axis, radius R + d, the prism between
+  the axis, the tangent points and the moved planes' corner, minus the
+  cylinder, cut off the sharp solid (fused for a concave round). The
+  cylinder runs on into whatever face it reaches (the top), as in the reference app.
+  Pushed in, a face used up (the side, the bevel reaching the bottom)
+  already worked. **Radius** on such a round failed the same way (owner's
+  recording: R 0.4 → 1.1, "the fillet can't take this radius here");
+  `reblendedShape:` now falls back to the same wedge, its axis moved to sit
+  the new radius from both supports (`…GrownPastItsBevelRunsIntoTheTop`). Pinned in `OffsetFaceTests.…UsesUpAFaceEitherWay`
+  (volumes worked by hand).
+- **The round's centre line** (the reference app's violet line through a picked
+  round, left where it was while dragging): `OCCTKernel.blendAxis`, kept
+  body-local on `ToolContext.roundAxis`, drawn by `ExtrudeGizmoOverlay`.
+- **The pull arrow, the reference app's way** (owner's request with a the reference app
+  recording, 2026-12-04): (1) dragged past the limit, the arrow turns red
+  but the part stays at the last size that built (`blendPreviewHeld` /
+  `blendLastBuilt`, `ToolContext.lastBuiltDistance`); letting go returns to
+  that size. (2) The handle lies ON the drag's axis: a blend arrow starts
+  centred on the edge at size 0 and travels along the bisector by the
+  drag's own distance, and a faint white dotted line runs from the edge or
+  face (`PullArrowState.base`) to it. (3) It is a 3D double-arrow slab like
+  the gizmo's (`GizmoSlab.pullArrow`), in the plane through its axis that
+  faces the eye, so orbiting only turns it about that axis; blue, red when
+  refused. Grab point and drawing share `ExtrudeGizmoOverlay.handleScreenPoint`.
+  It wears the move gizmo's lit blue; the selected-face fill went paler
+  (0.50, 0.74, 1.0, 0.62) so the arrow stands out on it. Gizmo back up by half the same day
+  (`gizmoViewFraction` 0.12 → 0.18, `originTileGizmoUnits` 3 → 2 so the
+  origin tiles keep their size, `referenceArmPoints` 48 → 72); the pull
+  arrow grows with it.
+  Same day, from a 4.3 mm block with four Ø0.8 holes and R0.2 rim
+  fillets: (a) Offset Face of the front wall past the holes kept a VALID
+  1.5 mm³ piece between them and the part vanished — the offset now also
+  requires the body's vertex deepest behind a flat pushed-in face to stay
+  on the result (`OS3DPushWitness`), so that candidate is turned down and
+  the next one builds (fixture `holed-block-wall-past-holes`,
+  `OffsetFaceTests.testAWallPushedPastHolesKeepsTheBody`); (b) the blend
+  bar said "632 edges" for four rims — it counts tangent chains now
+  (`EdgeTopology.smoothChainCount`); (c) OCCT's torus splitter gave each
+  R0.2 fillet 10k triangles (40k of the body's 43k): `TessellateShape`
+  meshes torus faces first with `MinSize` = 0.3 × linear deflection
+  (`OS3DPreMeshTori`; 16.5k, still closed) — tori only, since the same
+  MinSize everywhere re-spaced cylindrical rounds and broke mesh face picks;
+  (d) the fillet/chamfer preview no longer builds a Euclid copy per frame
+  (~250 ms each; the commit builds the stored one). Left: previews still
+  run the kernel on the main thread (Offset Face 100–160 ms per frame on
+  that block in Debug) — a background, latest-wins preview is the fix.
+  Pinned in `GizmoSlabTests`. Not yet seen red live (the mesh seed never
+  refuses; an OCCT fillet drag is clamped at its kernel maximum).
+- **Drag previews run the kernel off the main actor** (same day). Face
+  push/pull, Offset Face and fillet/chamfer drags snapshot their inputs on
+  the main actor (`FacePreviewInputs`, `BlendPreviewInputs`), and
+  `buildFacePreview` / `buildBlend` (nonisolated statics: the kernel call plus
+  `adoptBRep(buildingEuclid: false)`) run in a `Task.detached`.
+  `PreviewJobQueue` (Editor/PreviewJobQueue.swift, pure value) schedules
+  them: one running, one waiting, a newer request replaces the waiter, and
+  a result is shown unless something newer was shown or `discardAll` ran
+  since its request. Not "newest only": a drag always has a newer request
+  waiting, so that rule would freeze the preview until the finger stopped.
+  Only drags go to the background (`faceDragInBackground`,
+  `blendDragInBackground`); taps, typed values and toggles compute on the
+  spot after `settle…PreviewJobs()` (discard + wait). `endToolDrag` /
+  `endBlendDrag` settle, recompute the released value on the spot when the
+  screen was behind (still as a drag, so a refusal holds the last size),
+  then snap back to the last size that built as before. `commitTool`,
+  `commitBlend`, closing the tool (`toolContext = nil`, `resetBlendState`)
+  settle first; `commitBlend` reuses the preview only when `blendLastBuilt`
+  is the size being committed. **Thread safety** (`BRepHandle`'s caveat):
+  `PreviewKernelGate` is a recursive lock held by every background job for
+  its whole kernel call and mesh, and taken by the main actor's preview,
+  commit and `blendDragCap` kernel calls. Settling `revokeAndDrain()`s:
+  a job's detached body reaches the lock only some time after the main
+  actor started it, so a plain drain could let a job that had not got there
+  yet run beside the commit (PR #38 review). Each job carries the
+  `PreviewKernelGate.ticket()` it started under and skips the kernel once
+  that ticket is revoked; one already holding the lock is waited for. Other main-actor OCCT calls are NOT gated — nothing else
+  touches OCCT during a drag today, but keep it that way or gate it. The
+  push/pull round-strip cache is behind its own lock now and is used by the
+  background job (`pushPullResult(cachingRoundStrip:)`); detached replay
+  still computes fresh. Removed: the blend skip throttle
+  (`shouldSkipPreviewDuringDrag`); `shouldSkipFacePreviewFrame` stays for
+  the mesh push/pull fallback only, which still runs on the main actor.
+  Costs left: release waits for the running job and then recomputes once
+  (up to two kernel calls, ~300 ms on the holed block in Debug) when the
+  screen was behind; an Edit Fillet drag on a blend with later features
+  still previews on the main actor (it replays the history).
+  `PreviewJobQueueTests` (queue rules; the fixture's Offset Face built off
+  the main actor matches the commit's call; a refused fillet says why).
+- Gotcha: `ls -d …/DerivedData/openshape3d-*/…app | head -1` picks the
+  alphabetically first DerivedData, here a stale one. Use `ls -dt`.
 - **Offset-faced bodies reopened mesh-only** ("1 shape(s) opened without
   some detail"), every Offset Face result, not only the new path. The blob
   pre-check (`OS3DPlausibleSectionCounts`) bounded any `-`-prefixed integer

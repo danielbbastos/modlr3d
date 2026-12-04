@@ -410,31 +410,15 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// A one-finger drag drawing the select-mode marquee (plan §B13).
     private var marqueeActive = false
 
-    /// Screen offset (points) of the drawn SF Symbol handle off the projected
-    /// cap, and the touch radius around it. MUST match `ExtrudeGizmoOverlay`'s
-    /// `float` so the grab region sits exactly under the symbol the user sees.
-    static let pullHandleScreenOffset: CGFloat = 30
+    /// Touch radius round the drawn pull handle.
     private static let pullHandleTouchRadius: CGFloat = 46
 
     /// True when the screen `point` lands within a touch-friendly radius of the
-    /// drawn pull-arrow handle. The handle is a SwiftUI SF Symbol overlay at a
-    /// fixed screen offset off the projected cap, so the grab test is done in
-    /// screen space (not a world ray) to line up exactly with what's visible.
+    /// drawn pull handle. The handle is an overlay drawn on top of the model,
+    /// so the grab test is done in screen space at the same projected centre
+    /// `ExtrudeGizmoOverlay` draws it at (not a world ray).
     private func hitsPullArrowScreen(point: CGPoint, arrow: PullArrowState) -> Bool {
-        let o = SIMD3<Double>(Double(arrow.origin.x), Double(arrow.origin.y), Double(arrow.origin.z))
-        guard let p0 = worldToScreenPoint(o) else { return false }
-        let d = simd_normalize(SIMD3<Double>(Double(arrow.direction.x),
-                                             Double(arrow.direction.y),
-                                             Double(arrow.direction.z)))
-        let p1 = worldToScreenPoint(o + d)
-        var ux: CGFloat = 0, uy: CGFloat = -1
-        if let p1 {
-            let dx = p1.x - p0.x, dy = p1.y - p0.y
-            let len = (dx * dx + dy * dy).squareRoot()
-            if len > 0.5 { ux = dx / len; uy = dy / len }
-        }
-        let handle = CGPoint(x: p0.x + ux * Self.pullHandleScreenOffset,
-                             y: p0.y + uy * Self.pullHandleScreenOffset)
+        guard let handle = ExtrudeGizmoOverlay.handleScreenPoint(arrow, control: self) else { return false }
         return hypot(point.x - handle.x, point.y - handle.y) <= Self.pullHandleTouchRadius
     }
 

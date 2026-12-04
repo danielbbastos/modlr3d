@@ -499,6 +499,36 @@ static OCCTRenderMesh *EmptyRenderMesh() {
 // and this runs on the main success path (adoptBRep tessellates every OCCT
 // result). An empty mesh reads as failure upstream: adoptBRep leaves the
 // body on the Euclid path.
+static const double kOS3DMeshMinSizeOfDeflection = 0.3;
+
+// OCCT's torus splitter refines a small round far past the angle asked for:
+// four R0.2 rim fillets on a 4 mm block came to 10,112 triangles EACH — 40k
+// of the body's 43k — and every push/pull preview re-meshed and re-processed
+// all of it (2026-12-04, "it stutters a lot"). Torus faces are meshed first,
+// with a minimum triangle size of a third of the chord error (0.03 mm at
+// High quality: ~1.3–3.5k triangles for such a fillet, far below what the
+// screen can show; a big torus' triangles are larger than that anyway);
+// the whole-solid pass then keeps their triangulation and shares their
+// edges' division. Only tori: the same MinSize on every face re-spaced
+// ordinary cylindrical rounds (a 1° first row along an R2 edge) and the
+// mesh-based face picking leaked into them.
+static void OS3DPreMeshTori(const TopoDS_Shape &solid, const IMeshTools_Parameters &base) {
+    IMeshTools_Parameters params = base;
+    params.MinSize = base.Deflection * kOS3DMeshMinSizeOfDeflection;
+    params.InParallel = Standard_False;
+    for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face face = TopoDS::Face(ex.Current());
+        if (BRepAdaptor_Surface(face, Standard_False).GetType() != GeomAbs_Torus) continue;
+        TopLoc_Location loc;
+        if (!BRep_Tool::Triangulation(face, loc).IsNull()) continue;
+        try {
+            BRepMesh_IncrementalMesh(face, params);
+        } catch (...) {
+            // The whole-solid pass meshes it the ordinary way.
+        }
+    }
+}
+
 static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                        double linearDeflection,
                                        double angularDeflection) {
@@ -526,6 +556,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     params.Angle = angularDeflection;
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
+    OS3DPreMeshTori(solid, params);
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
 
@@ -4549,6 +4580,71 @@ public:
 // removes exactly the material beyond the moved plane that is joined to the
 // face, which a cut makes. Null when the face is not flat or not outermost,
 // or the cut fails. `cut` keeps the maker alive for the caller's history.
+// A flat face pushed IN by |d| can only take away material inside the slab
+// between its plane and the plane |d| behind it (a tangent round that rides
+// along only removes material within |d| of itself). So the body's vertex
+// deepest behind the face — farther than |d| from the plane and from every
+// moving face — must still be on the result. OCCT's offset sometimes builds
+// a valid solid out of the wrong piece instead: a wall pushed past four
+// holes came back as the 1.5 mm³ block between them, not the 22 mm³ part
+// (2026-12-04, "the face disappears when it touches the holes"). Returns
+// false when there is no such vertex (nothing to check against).
+static bool OS3DPushWitness(const TopoDS_Shape &input, const TopoDS_Face &face,
+                            const TopTools_ListOfShape &moving, double distance,
+                            double tolerance, TopoDS_Vertex &witness, double &margin) {
+    if (!(distance < 0) || face.IsNull()) return false;
+    try {
+        BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Plane) return false;
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(face, u0, u1, v0, v1);
+        gp_Pnt origin;
+        gp_Vec outward;
+        BRepGProp_Face(face).Normal((u0 + u1) / 2, (v0 + v1) / 2, origin, outward);
+        if (outward.Magnitude() < 1e-12) return false;
+        const gp_Vec n = gp_Vec(gp_Dir(outward));
+        Bnd_Box box;
+        BRepBndLib::Add(input, box);
+        if (box.IsVoid()) return false;
+        // The body's own precision, not the pick tolerance (a loose
+        // match distance, 0.4 mm on a 4 mm part).
+        (void)tolerance;
+        margin = std::max({OS3DMaxTolerance(input) * 10, sqrt(box.SquareExtent()) * 1e-5, 1e-5});
+        TopTools_IndexedMapOfShape vertices;
+        TopExp::MapShapes(input, TopAbs_VERTEX, vertices);
+        double deepest = fabs(distance) + margin;
+        bool found = false;
+        for (Standard_Integer i = 1; i <= vertices.Extent(); ++i) {
+            const TopoDS_Vertex v = TopoDS::Vertex(vertices(i));
+            const double depth = -gp_Vec(origin, BRep_Tool::Pnt(v)).Dot(n);
+            if (depth <= deepest) continue;
+            bool clear = true;
+            for (TopTools_ListIteratorOfListOfShape it(moving); it.More() && clear; it.Next()) {
+                BRepExtrema_DistShapeShape dist(v, it.Value());
+                clear = dist.IsDone() && dist.Value() > fabs(distance) + margin;
+            }
+            if (!clear) continue;
+            deepest = depth;
+            witness = v;
+            found = true;
+        }
+        return found;
+    } catch (...) {
+        return false;
+    }
+}
+
+// The witness of `OS3DPushWitness` still lies on `result`.
+static bool OS3DKeepsWitness(const TopoDS_Shape &result, const TopoDS_Vertex &witness,
+                             double margin) {
+    try {
+        BRepExtrema_DistShapeShape dist(witness, result);
+        return dist.IsDone() && dist.Value() <= margin;
+    } catch (...) {
+        return false;
+    }
+}
+
 static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_Face &face,
                                         double distance, double tolerance,
                                         std::unique_ptr<BRepAlgoAPI_Cut> &cut) {
@@ -4728,6 +4824,91 @@ static bool OS3DRoundIsGone(double newRadius, double tolerance) {
     return newRadius <= std::max(tolerance, 1e-3);
 }
 
+// The material a concentric round of radius `newRadius` about `axis` takes
+// off a sharp convex edge (or, `convexity` −1, fills into a concave one):
+// the prism between the axis, its two tangent points and the corner where
+// the two moved planes meet, minus the cylinder. The planes are the round's
+// supports moved by the offset: outward normals `nA`, `nB`, each now
+// `newRadius` from the axis. `t0`…`t1` is the round's extent along the axis.
+// Unlike a fillet it needs no edge and no faces of a given size: when the
+// grown round reaches past a support (a bevel used up), the cylinder simply
+// runs on into whatever face it meets, as the reference app's offset does. Null when
+// the planes are parallel.
+static TopoDS_Shape OS3DConcentricRoundWedge(const gp_Ax1 &axis, double newRadius,
+                                             int convexity, gp_Vec nA, gp_Vec nB,
+                                             double t0, double t1) {
+    const gp_Vec D(axis.Direction());
+    nA -= D * nA.Dot(D);
+    nB -= D * nB.Dot(D);
+    if (nA.Magnitude() < 1e-9 || nB.Magnitude() < 1e-9) return TopoDS_Shape();
+    nA.Normalize();
+    nB.Normalize();
+    // The corner x (from the axis): x·nA = x·nB = ±R', x·D = 0.
+    const gp_Vec bxd = nB.Crossed(D), dxa = D.Crossed(nA);
+    const double det = nA.Dot(bxd);
+    if (fabs(det) < 1e-6) return TopoDS_Shape();
+    const double s = convexity * newRadius;
+    const gp_Vec corner = (bxd * s + dxa * s) / det;
+    const double margin = std::max(1.0, 0.1 * newRadius);
+    const double length = (t1 - t0) + 2 * margin;
+    const gp_Pnt base = axis.Location().Translated(D * (t0 - margin));
+    BRepBuilderAPI_MakePolygon polygon;
+    polygon.Add(base);
+    polygon.Add(base.Translated(nA * s));
+    polygon.Add(base.Translated(corner));
+    polygon.Add(base.Translated(nB * s));
+    polygon.Close();
+    if (!polygon.IsDone()) return TopoDS_Shape();
+    BRepBuilderAPI_MakeFace profile(polygon.Wire(), Standard_True);
+    if (!profile.IsDone()) return TopoDS_Shape();
+    BRepPrimAPI_MakePrism prism(profile.Face(), D * length);
+    if (!prism.IsDone()) return TopoDS_Shape();
+    // The cylinder overruns the prism's ends: no coplanar caps in the cut.
+    BRepPrimAPI_MakeCylinder cylinder(
+        gp_Ax2(base.Translated(D * -1.0), gp_Dir(D)), newRadius, length + 2.0);
+    BRepAlgoAPI_Cut wedge(prism.Shape(), cylinder.Shape());
+    if (!wedge.IsDone() || wedge.HasErrors()) return TopoDS_Shape();
+    return wedge.Shape();
+}
+
+// What OS3DConcentricRoundWedge needs to re-make a cylindrical round with
+// two flat supports: its axis, its extent along it, and the supports'
+// outward normals. False for any other round.
+struct OS3DRoundGeometry {
+    gp_Ax1 axis; double t0 = 0, t1 = 0; gp_Vec nA, nB;
+};
+static bool OS3DRoundGeometryOf(const TopoDS_Face &face,
+                                const std::vector<TopoDS_Face> &supports,
+                                OS3DRoundGeometry &out) {
+    try {
+        if (supports.size() != 2
+            || BRepAdaptor_Surface(face).GetType() != GeomAbs_Cylinder
+            || BRepAdaptor_Surface(supports[0]).GetType() != GeomAbs_Plane
+            || BRepAdaptor_Surface(supports[1]).GetType() != GeomAbs_Plane) return false;
+        out.axis = BRepAdaptor_Surface(face).Cylinder().Axis();
+        const gp_Pnt o = out.axis.Location();
+        const gp_Vec along(out.axis.Direction());
+        Bnd_Box box;
+        BRepBndLib::Add(face, box);
+        double x0, y0, z0, x1, y1, z1;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        double lo = 1e300, hi = -1e300;
+        for (int c = 0; c < 8; ++c) {
+            const gp_Pnt p((c & 1) ? x1 : x0, (c & 2) ? y1 : y0, (c & 4) ? z1 : z0);
+            const double t = gp_Vec(o, p).Dot(along);
+            lo = std::min(lo, t);
+            hi = std::max(hi, t);
+        }
+        out.t0 = lo;
+        out.t1 = hi;
+        out.nA = OS3DFaceNormalNear(supports[0], o);
+        out.nB = OS3DFaceNormalNear(supports[1], o);
+        return out.nA.Magnitude() > 0.5 && out.nB.Magnitude() > 0.5 && hi > lo;
+    } catch (...) {
+        return false;
+    }
+}
+
 // Offset Face on a tangent chain that runs through rounds, the way the reference app
 // does it: the rounds are concentric offsets of themselves, so a convex
 // round of radius r becomes r + d (a concave one r − d) — and once that
@@ -4750,9 +4931,13 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
     TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
     // Each round with the faces it joins (its tangent neighbours): a restored
     // edge belongs to the round whose two faces it now joins.
+    // `wedgeable`: two flat supports, so OS3DConcentricRoundWedge can re-make
+    // it when a fillet can't (axis, extent along it, the supports' normals).
     struct Blend {
         Standard_Integer index; double radius; int convexity;
         std::vector<TopoDS_Face> supports;
+        bool wedgeable = false;
+        gp_Ax1 axis; double t0 = 0, t1 = 0; gp_Vec nA, nB;
     };
     std::vector<Blend> blends;
     for (Standard_Integer i : chain) {
@@ -4762,7 +4947,17 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
         if (r <= 0) continue;
         const int convexity = OS3DBlendConvexity(face);
         if (convexity == 0) return fail(@"only cylindrical rounds can be offset through");
-        blends.push_back({i, r, convexity, supports});
+        Blend blend{i, r, convexity, supports};
+        OS3DRoundGeometry geometry;
+        if (OS3DRoundGeometryOf(face, supports, geometry)) {
+            blend.wedgeable = true;
+            blend.axis = geometry.axis;
+            blend.t0 = geometry.t0;
+            blend.t1 = geometry.t1;
+            blend.nA = geometry.nA;
+            blend.nB = geometry.nB;
+        }
+        blends.push_back(blend);
     }
     if (blends.empty()) return fail(@"no round in the chain");
 
@@ -4810,7 +5005,7 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
     // two faces one round joined (adjacency, not distance: two rounds of
     // different radii side by side must each keep their own). Each keeps its
     // round's radius and which way it bends. Every round must get one.
-    struct Restored { TopoDS_Edge edge; TopoDS_Face a, b; double radius; int convexity; };
+    struct Restored { TopoDS_Edge edge; TopoDS_Face a, b; double radius; int convexity; size_t blend; };
     std::vector<Restored> restored;
     std::vector<std::vector<TopTools_ListOfShape>> supportImages(blends.size());
     for (size_t k = 0; k < blends.size(); ++k) {
@@ -4868,7 +5063,7 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
         if (owner < 0) continue;
         const Blend &b = blends[(size_t)owner];
         restored.push_back({edge, TopoDS::Face(faces.First()), TopoDS::Face(faces.Last()),
-                            b.radius, b.convexity});
+                            b.radius, b.convexity, (size_t)owner});
         blendRestored[(size_t)owner] = true;
     }
     for (bool found : blendRestored) {
@@ -4935,8 +5130,47 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
         }
         return false;
     };
+    // Every round that stays, re-made as a concentric cylinder cut into (or
+    // filled onto) the sharp solid: when a fillet can't be made — the grown
+    // round would eat a whole support, or the edge under it is gone. Null
+    // when some round has no flat supports or a boolean fails.
+    auto byWedges = [&]() -> TopoDS_Shape {
+        TopoDS_Shape shape = offset;
+        for (const Blend &b : blends) {
+            const double newRadius = b.radius + b.convexity * distance;
+            if (OS3DRoundIsGone(newRadius, tolerance)) continue;
+            if (!b.wedgeable || CFAbsoluteTimeGetCurrent() > endTime) return TopoDS_Shape();
+            try {
+                const TopoDS_Shape wedge = OS3DConcentricRoundWedge(
+                    b.axis, newRadius, b.convexity, b.nA, b.nB, b.t0, b.t1);
+                if (wedge.IsNull()) return TopoDS_Shape();
+                TopoDS_Shape next;
+                if (b.convexity > 0) {
+                    BRepAlgoAPI_Cut op(shape, wedge);
+                    if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
+                    next = op.Shape();
+                } else {
+                    BRepAlgoAPI_Fuse op(shape, wedge);
+                    if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
+                    next = op.Shape();
+                }
+                int count = 0;
+                next = OS3DExtractSingleSolid(next, count);
+                if (next.IsNull()) return TopoDS_Shape();
+                shape = next;
+            } catch (...) {
+                return TopoDS_Shape();
+            }
+        }
+        return OS3DUnified(shape);
+    };
+    auto wedgesOr = [&](NSString *reason) {
+        const TopoDS_Shape shape = byWedges();
+        return shape.IsNull() ? fail(reason) : shape;
+    };
     BRepFilletAPI_MakeFillet fillet(offset);
     int rounds = 0;
+    bool missing = false;
     for (const Restored &r : restored) {
         const double newRadius = r.radius + r.convexity * distance;
         if (OS3DRoundIsGone(newRadius, tolerance)) continue;   // the round is gone: stays sharp
@@ -4984,10 +5218,12 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
                 }
             } catch (...) {}
         }
-        // A round that should stay but can't be put back: refuse, rather than
-        // hand back a sharp edge the person didn't ask for.
-        if (!found) return fail(@"a round could not be put back after the offset");
+        // Its edge is gone (a support used up by the move): the wedges below.
+        if (!found) { missing = true; break; }
     }
+    // A round that should stay but can't be put back: refuse, rather than
+    // hand back a sharp edge the person didn't ask for.
+    if (missing) return wedgesOr(@"a round could not be put back after the offset");
     TopoDS_Shape result = offset;
     if (rounds > 0) {
         OS3DDeadlineProgress *deadline =
@@ -4996,10 +5232,12 @@ static TopoDS_Shape OS3DOffsetChainThroughSharp(const TopoDS_Shape &input,
         try {
             fillet.Build(progress->Start());
         } catch (...) {
-            return fail(@"the round can't take its new radius here");
+            return wedgesOr(@"the round can't take its new radius here");
         }
         if (deadline->Fired()) return fail(@"it took too long (the offset exceeded the kernel deadline)");
-        if (!fillet.IsDone() || fillet.Shape().IsNull()) return fail(@"the round can't take its new radius here");
+        if (!fillet.IsDone() || fillet.Shape().IsNull()) {
+            return wedgesOr(@"the round can't take its new radius here");
+        }
         int count = 0;
         result = OS3DExtractSingleSolid(fillet.Shape(), count);
         if (result.IsNull()) result = fillet.Shape();
@@ -5043,6 +5281,48 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
         return OS3DBlendRadius(TopoDS::Face(faceMap(*picked.begin())), edgeFaces);
     } catch (...) {
         return 0;
+    }
+}
+
++ (nullable NSData *)blendAxisOfShape:(OCCTShape *)shape
+                         atWorldPoint:(NSData *)worldPoint
+                            tolerance:(double)tolerance {
+    if (shape == nil || shape->_shape.IsNull() || worldPoint.length < 3 * sizeof(double)) return nil;
+    try {
+        int solids = 0;
+        TopoDS_Shape input = OS3DExtractSingleSolid(shape->_shape, solids);
+        if (input.IsNull()) input = shape->_shape;
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+        const std::set<Standard_Integer> picked = OS3DNearestFaces(
+            faceMap, (const double *)worldPoint.bytes, 1, tolerance);
+        if (picked.empty()) return nil;
+        const TopoDS_Face face = TopoDS::Face(faceMap(*picked.begin()));
+        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+        TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+        if (OS3DBlendRadius(face, edgeFaces) <= 0) return nil;
+        BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Cylinder) return nil;
+        const gp_Ax1 axis = surface.Cylinder().Axis();
+        const gp_Pnt o = axis.Location();
+        const gp_Vec along(axis.Direction());
+        Bnd_Box box;
+        BRepBndLib::Add(face, box);
+        double x0, y0, z0, x1, y1, z1;
+        box.Get(x0, y0, z0, x1, y1, z1);
+        double lo = 1e300, hi = -1e300;
+        for (int c = 0; c < 8; ++c) {
+            const gp_Pnt p((c & 1) ? x1 : x0, (c & 2) ? y1 : y0, (c & 4) ? z1 : z0);
+            const double t = gp_Vec(o, p).Dot(along);
+            lo = std::min(lo, t);
+            hi = std::max(hi, t);
+        }
+        if (!(hi > lo)) return nil;
+        const gp_Pnt a = o.Translated(along * lo), b = o.Translated(along * hi);
+        const double out[6] = {a.X(), a.Y(), a.Z(), b.X(), b.Y(), b.Z()};
+        return [NSData dataWithBytes:out length:sizeof(out)];
+    } catch (...) {
+        return nil;
     }
 }
 
@@ -5215,18 +5495,71 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             return nil;
         }
 
+        // When the fillet can't be made — the bigger round is wider than a
+        // support (a bevel) beside it — each round is cut in directly: same
+        // supports, its axis moved to sit `radius` from both, and the
+        // cylinder runs on into whatever face it meets (the reference app). Only
+        // cylindrical rounds between two flat faces; null otherwise.
+        auto byWedges = [&]() -> TopoDS_Shape {
+            TopoDS_Shape out = sharp;
+            for (Standard_Integer i : blends) {
+                if (CFAbsoluteTimeGetCurrent() > endTime) return TopoDS_Shape();
+                const TopoDS_Face face = TopoDS::Face(faceMap(i));
+                std::vector<TopoDS_Face> own;
+                const double r = OS3DBlendRadius(face, edgeFaces, &own);
+                const int convexity = OS3DBlendConvexity(face);
+                OS3DRoundGeometry g;
+                if (r <= 0 || convexity == 0 || !OS3DRoundGeometryOf(face, own, g)) {
+                    return TopoDS_Shape();
+                }
+                // The axis moves by v: v·nA = v·nB = ±(r − radius), v·D = 0.
+                const gp_Vec D(g.axis.Direction());
+                gp_Vec nA = g.nA - D * g.nA.Dot(D), nB = g.nB - D * g.nB.Dot(D);
+                if (nA.Magnitude() < 1e-9 || nB.Magnitude() < 1e-9) return TopoDS_Shape();
+                nA.Normalize();
+                nB.Normalize();
+                const gp_Vec bxd = nB.Crossed(D), dxa = D.Crossed(nA);
+                const double det = nA.Dot(bxd);
+                if (fabs(det) < 1e-6) return TopoDS_Shape();
+                const double shift = convexity * (r - radius);
+                const gp_Vec v = (bxd * shift + dxa * shift) / det;
+                const gp_Ax1 axis(g.axis.Location().Translated(v), g.axis.Direction());
+                try {
+                    const TopoDS_Shape wedge = OS3DConcentricRoundWedge(
+                        axis, radius, convexity, g.nA, g.nB, g.t0, g.t1);
+                    if (wedge.IsNull()) return TopoDS_Shape();
+                    TopoDS_Shape next;
+                    if (convexity > 0) {
+                        BRepAlgoAPI_Cut op(out, wedge);
+                        if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
+                        next = op.Shape();
+                    } else {
+                        BRepAlgoAPI_Fuse op(out, wedge);
+                        if (!op.IsDone() || op.HasErrors()) return TopoDS_Shape();
+                        next = op.Shape();
+                    }
+                    int n = 0;
+                    next = OS3DExtractSingleSolid(next, n);
+                    if (next.IsNull()) return TopoDS_Shape();
+                    out = next;
+                } catch (...) {
+                    return TopoDS_Shape();
+                }
+            }
+            return OS3DUnified(out);
+        };
         BRepFilletAPI_MakeFillet fillet(sharp);
         for (const TopoDS_Edge &edge : restored) fillet.Add(radius, edge);
+        bool filleted = false;
         {
             OS3DDeadlineProgress *deadline =
                 new OS3DDeadlineProgress(std::max(0.0, endTime - CFAbsoluteTimeGetCurrent()));
             Handle(Message_ProgressIndicator) progress(deadline);
             try {
                 fillet.Build(progress->Start());
+                filleted = !deadline->Fired() && fillet.IsDone() && !fillet.Shape().IsNull();
             } catch (...) {
-                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
-                              @"the fillet can't take this radius here");
-                return nil;
+                filleted = false;
             }
             if (deadline->Fired()) {
                 OS3DSetStatus(status, OCCTOpCodeKernelRefused,
@@ -5234,13 +5567,18 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 return nil;
             }
         }
-        if (!fillet.IsDone() || fillet.Shape().IsNull()) {
-            OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the fillet can't take this radius here");
-            return nil;
+        TopoDS_Shape result;
+        if (filleted) {
+            int solidCount = 0;
+            result = OS3DExtractSingleSolid(fillet.Shape(), solidCount);
+            if (result.IsNull()) result = fillet.Shape();
+        } else {
+            result = byWedges();
+            if (result.IsNull()) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"the fillet can't take this radius here");
+                return nil;
+            }
         }
-        int solidCount = 0;
-        TopoDS_Shape result = OS3DExtractSingleSolid(fillet.Shape(), solidCount);
-        if (result.IsNull()) result = fillet.Shape();
         const TopoDS_Shape valid = OS3DHealAndValidate(result);
         if (valid.IsNull() || !(OS3DVolume(valid) > 0)) {
             OS3DSetStatus(status, OCCTOpCodeInvalidResult,
@@ -5338,6 +5676,13 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
         if (includeTangent) picked = OS3DTangentChain(input, faceMap, picked);
         TopTools_ListOfShape faces;
         for (Standard_Integer i : picked) faces.Append(faceMap(i));
+        TopoDS_Vertex witness;
+        double witnessMargin = 0;
+        const bool hasWitness = OS3DPushWitness(input, pickedFace, faces, distance,
+                                                tolerance, witness, witnessMargin);
+        auto keepsBody = [&](const TopoDS_Shape &shape) -> bool {
+            return !hasWitness || OS3DKeepsWitness(shape, witness, witnessMargin);
+        };
 
         // Candidates, in order. Each is CHECKED before it is taken: OCCT can
         // report done on an invalid, inside-out solid (the corners of a
@@ -5395,6 +5740,10 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                     rejected = @"the offset turned the faces inside out";
                     return false;
                 }
+            }
+            if (!keepsBody(checked)) {
+                rejected = @"the offset kept the wrong piece of the body";
+                return false;
             }
             result = solid;
             valid = checked;
@@ -5461,6 +5810,10 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 if (rejected == nil) rejected = @"the offset turned the faces inside out";
                 return false;
             }
+            if (!keepsBody(checked)) {
+                if (rejected == nil) rejected = @"the offset kept the wrong piece of the body";
+                return false;
+            }
             result = shape;
             valid = checked;
             throughSharp = true;
@@ -5501,7 +5854,8 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 TopoDS_Shape solid = OS3DExtractSingleSolid(cutShape, solidCount);
                 const TopoDS_Shape checked = solid.IsNull() ? TopoDS_Shape() : OS3DHealAndValidate(solid);
                 const double after = checked.IsNull() ? 0 : OS3DVolume(checked);
-                if (!checked.IsNull() && after > 0 && (before <= 0 || after < before)) {
+                if (!checked.IsNull() && after > 0 && (before <= 0 || after < before)
+                    && keepsBody(checked)) {
                     result = solid;
                     valid = checked;
                 } else {

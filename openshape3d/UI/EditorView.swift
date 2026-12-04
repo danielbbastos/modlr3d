@@ -493,9 +493,9 @@ struct EditorView: View {
             } else {
                 Text(viewModel.blendSelectedEdges.isEmpty
                      ? L("Tap edges to \(Localization.midSentence(kind.title))")
-                     : LCount(viewModel.blendSelectedEdges.count,
-                              one: "\(viewModel.blendSelectedEdges.count) edge selected",
-                              other: "\(viewModel.blendSelectedEdges.count) edges selected"))
+                     : LCount(viewModel.blendSelectedEdgeCount,
+                              one: "\(viewModel.blendSelectedEdgeCount) edge selected",
+                              other: "\(viewModel.blendSelectedEdgeCount) edges selected"))
                     .font(.subheadline)
                     .fixedSize()
             }
