@@ -3976,8 +3976,8 @@ drop taps at their medium stop?
 
 - **`fix/sketch-parity-foundations` (PR #29) is ready to merge** after full
   serial runs at the final state (last, on the final tree: unit 1613/1613
-  with 1 skipped; UI 185 executed, 4 skipped, 0 failures). Per-case receipts under `docs/testing/`,
-  the register `SKETCH_PARITY_OPEN_STATUS.md`, and published evidence
+  with 1 skipped; UI 185 executed, 4 skipped, 0 failures). Per-case receipts under `docs/archive/sketch-parity/testing/`,
+  the register `archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md`, and published evidence
   (Google Docs linked from the register). Remaining partial-core scope is
   device-only (hover, pan, pinch, Pencil).
 - **Opening a drawing no longer replays the feature graph on the main
@@ -4174,7 +4174,7 @@ and its full vocabulary (3,226 keys) in `en.lproj/Localizable.strings` via
 tool — the Homebrew `ffmpeg` here is broken (missing `libx265`). Driving
 the reference app live is NOT possible: UI scripting needs Accessibility and `osascript`
 returns `not allowed assistive access (-1719)`. Write-up + screenshots:
-`docs/REFERENCE_SKETCH_PARITY.md`. Historical list (corrected above): G2 (withdrawn: ten-tool evidence came from 2D Drawings), G3 (badge dragging needs sketch-specific verification), G7 (Disconnect, Anchored Sketch Entity),
+`docs/archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`. Historical list (corrected above): G2 (withdrawn: ten-tool evidence came from 2D Drawings), G3 (badge dragging needs sketch-specific verification), G7 (Disconnect, Anchored Sketch Entity),
 G8 (spline / sketch-pattern UI).
 
 **On-canvas number pad for dimensions (`NumericKeypad`).** Tapping a dimension
@@ -4352,7 +4352,7 @@ recording because each looked convincing:
   sketch plane — `SketchParityStepsUITests.freshSketch` now asserts
   "Look at Sketch" is gone before drawing.
 
-Parity evidence and method: `docs/REFERENCE_SKETCH_PARITY.md`. the reference app can be
+Parity evidence and method: `docs/archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`. the reference app can be
 driven directly now (Accessibility granted) — but `System Events click at`
 does NOT move the cursor and clicks wherever the pointer happens to be; use a
 CGEvent clicker that refuses unless the target app is frontmost and the point is
@@ -4436,7 +4436,7 @@ check `contentShape` FIRST when a SwiftUI control renders but will not activate.
    for taps to land in — the same failure shape as the branch's edge-picking
    cluster, and worth not adding a second source of.
 
-Historical G2–G8 list in `REFERENCE_SKETCH_PARITY.md`: the ten-tool G2 list is
+Historical G2–G8 list in `archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`: the ten-tool G2 list is
 withdrawn (2D Drawings evidence); use audit DM-03/DM-04 for sketch dimension
 choices. G3 needs sketch-specific evidence; G7 and G8 remain in the audit queue. Also unpinned: no test proves a badge does not swallow a viewport tap —
 gating on content narrows the window but does not close it.
@@ -5137,7 +5137,7 @@ are **still not published**. Do that before the build reaches anyone else.
   reported local coordinates against world-space bounds, the extrude
   bar's Distance field silently commits its stale value from a button
   tap, and Zoom to Fit ignores sketches. Report:
-  `docs/COMPOSITE_ROBOTS_UI_REPORT.md` (the published page's source).
+  `docs/archive/COMPOSITE_ROBOTS_UI_REPORT.md` (the published page's source).
 
 - **Rebuild regression retest + first HOLLOW-CASTING part (2026-09-01, late;
   suite 1128/1128).** Every prior rebuild script passes again in a fresh
@@ -5648,7 +5648,7 @@ fails ERRORS rather than degrading to it (FeatureGraph ~L836 explains why:
 the mesh path ships spiky facets on analytic solids and desyncs render from
 brep). Read that comment before touching either path.
 
-**Architecture review (2026-08-25): `ARCHITECTURE_REVIEW_2026-08-25.md`** —
+**Architecture review (2026-08-25): `archive/ARCHITECTURE_REVIEW_2026-08-25.md`** —
 four-pass deep review; criticals: silent data loss on save of undecodable
 rows, no schema versioning, undo-stomp from armed transform tools, and the
 path-dependent Euclid-vs-OCCT kernel seam. Read it before the next tranche.
