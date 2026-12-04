@@ -71,10 +71,14 @@ final class FaceMeshCacheTests: XCTestCase {
     }
 
     func testConcurrentTessellationsAgree() throws {
-        // OCCT meshing is not safe to run concurrently (the app serialises it
-        // with PreviewKernelGate), so the copies are meshed here first and the
-        // threads only pack. Each thread has its own copy; they share the one
-        // cache, its lock and its LRU.
+        // Meshing from scratch is not safe to run concurrently (the app
+        // serialises it with PreviewKernelGate), so the copies are meshed here
+        // first. renderMesh still calls BRepMesh_IncrementalMesh on every
+        // call, but on an already-meshed copy it finds every face triangulated
+        // and does no work; each thread reads only its own copy's topology.
+        // What runs concurrently is the shared cache: its lock, LRU and
+        // inserts. This still relies on that no-op mesher pass being
+        // thread-safe on disjoint shapes, which the app never needs.
         let reference = mesh(try fixture())
         let copies = try (0..<4).map { _ in try fixture() }
         for c in copies { _ = mesh(c) }
