@@ -12,7 +12,8 @@ Derived (checked in, never edited by hand):
 
 Local only (`.claude/` is gitignored): when a checkout has the Claude Code
 skill `.claude/skills/model-openshape3d/SKILL.md`, its body (everything after
-the frontmatter) is rewritten from the guide. `--check` ignores it.
+the frontmatter) is rewritten from the guide. `--check` only warns when it
+has drifted (it is not in the repo, so it never fails CI).
 
     python3 scripts/sync_ai_resources.py            # rewrite the derived files
     python3 scripts/sync_ai_resources.py --check    # exit 1 if any is stale (CI / tests)
@@ -77,6 +78,10 @@ if __name__ == "__main__":
                 os.makedirs(os.path.dirname(full), exist_ok=True)
                 with open(full, "wb") as f:
                     f.write(want)
+    skill = local_skill()
+    if "--check" in sys.argv and skill is not None and read(LOCAL_SKILL, "rb") != skill:
+        print("warning: " + LOCAL_SKILL + " differs from the guide — run scripts/sync_ai_resources.py",
+              file=sys.stderr)
     if "--check" in sys.argv and stale:
         sys.exit("stale: " + ", ".join(stale) + " — run scripts/sync_ai_resources.py")
     print("up to date" if not stale else "rewrote " + ", ".join(stale))

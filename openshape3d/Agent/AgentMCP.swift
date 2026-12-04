@@ -19,7 +19,8 @@
 //  request it stands for and sent through `AgentRouter.route`, so validation
 //  and error shaping cannot drift between the two dialects. The tool list and
 //  the modelling guide are bundled resources (`MCPTools.json`,
-//  `ModelingGuide.md`) shared with the extension and the Claude Code skill;
+//  `ModelingGuide.md`) shared with the extension (and a local Claude Code
+//  skill, where a checkout has one);
 //  `AgentMCPTests` keeps the copies honest.
 //
 //  Pure values throughout (the file write for `os3d_export` is handed in), so
