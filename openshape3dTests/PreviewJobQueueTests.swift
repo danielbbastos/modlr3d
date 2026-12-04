@@ -90,6 +90,34 @@ final class PreviewJobQueueTests: XCTestCase {
         XCTAssertFalse(queue.finish(first.id).show)
     }
 
+    // MARK: The kernel gate
+
+    /// A job started before a settle but not yet at the lock must not run
+    /// its kernel call beside the commit that follows the settle.
+    func testARevokedTicketNeverReachesTheKernel() {
+        let stale = PreviewKernelGate.ticket()
+        PreviewKernelGate.revokeAndDrain()
+        var ran = false
+        XCTAssertNil(PreviewKernelGate.run(stale) { ran = true })
+        XCTAssertFalse(ran)
+        let fresh = PreviewKernelGate.ticket()
+        XCTAssertEqual(PreviewKernelGate.run(fresh) { 7 }, 7, "a job started after the settle runs")
+        XCTAssertEqual(PreviewKernelGate.run(nil) { 8 }, 8, "the main actor's own calls always run")
+    }
+
+    /// The face build honours the ticket: revoked, it builds nothing.
+    func testARevokedFacePreviewBuildsNothing() throws {
+        let source = try fixtureBody()
+        let inputs = EditorViewModel.FacePreviewInputs(
+            source: source, distance: -1.0, isOffsetFace: true,
+            op: .offset(points: [SIMD3(2.15, 0.4, 4.1)], local: -1.0))
+        let ticket = PreviewKernelGate.ticket()
+        PreviewKernelGate.revokeAndDrain()
+        let outcome = EditorViewModel.buildFacePreview(
+            inputs, id: BodyID(), revision: 0, buildingEuclid: false, ticket: ticket)
+        XCTAssertThrowsError(try outcome.get())
+    }
+
     // MARK: The background build itself
 
     private func fixtureBody() throws -> Body {

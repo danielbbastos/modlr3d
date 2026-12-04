@@ -113,9 +113,12 @@ and their iPad feedback:
   is the size being committed. **Thread safety** (`BRepHandle`'s caveat):
   `PreviewKernelGate` is a recursive lock held by every background job for
   its whole kernel call and mesh, and taken by the main actor's preview,
-  commit and `blendDragCap` kernel calls; jobs only start from the main
-  actor, so once it is past the lock nothing runs in the background until
-  it yields. Other main-actor OCCT calls are NOT gated — nothing else
+  commit and `blendDragCap` kernel calls. Settling `revokeAndDrain()`s:
+  a job's detached body reaches the lock only some time after the main
+  actor started it, so a plain drain could let a job that had not got there
+  yet run beside the commit (PR #38 review). Each job carries the
+  `PreviewKernelGate.ticket()` it started under and skips the kernel once
+  that ticket is revoked; one already holding the lock is waited for. Other main-actor OCCT calls are NOT gated — nothing else
   touches OCCT during a drag today, but keep it that way or gate it. The
   push/pull round-strip cache is behind its own lock now and is used by the
   background job (`pushPullResult(cachingRoundStrip:)`); detached replay

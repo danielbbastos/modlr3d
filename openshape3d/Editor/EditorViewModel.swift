@@ -5077,6 +5077,9 @@ final class EditorViewModel {
         let specs: [BlendEdgeSpec]
         /// What the bar says when the mesh blend refuses.
         let meshRefusal: String
+        /// The picked edges' midpoints when requested: a result for an edge
+        /// set since changed (a toggle mid-drag) is dropped.
+        var edgeKey: [SIMD3<Float>] = []
     }
 
     private func blendInputs(_ kind: BlendKind, source: Body) -> BlendPreviewInputs {
@@ -5092,13 +5095,16 @@ final class EditorViewModel {
                     isConvex: $0.isConvex)
             },
             meshRefusal: L("This \(Localization.midSentence(kind.title)) can't be built on "
-                + "these edges at this size — try a smaller value."))
+                + "these edges at this size — try a smaller value."),
+            edgeKey: blendSelectedEdges.map(\.midpoint))
     }
 
     /// The blend's kernel call and the mesh of its result — off the main
     /// actor during a drag, under `PreviewKernelGate` either way. `failure`
-    /// is the bar's reason when `body` is nil.
-    nonisolated static func buildBlend(_ inputs: BlendPreviewInputs, revision: UInt64)
+    /// is the bar's reason when `body` is nil. A background job passes its
+    /// `ticket`: revoked before the kernel was reached, it builds nothing.
+    nonisolated static func buildBlend(_ inputs: BlendPreviewInputs, revision: UInt64,
+                                       ticket: PreviewKernelGate.Ticket? = nil)
         -> (body: Body?, failure: String?) {
         let source = inputs.source
         guard let midpoints = inputs.midpoints, let brep = source.brep else {
@@ -5111,7 +5117,7 @@ final class EditorViewModel {
             return (Body(id: source.id, name: source.name, transform: source.transform,
                          primitive: nil, euclidMesh: mesh, revision: revision), nil)
         }
-        return PreviewKernelGate.run {
+        return PreviewKernelGate.run(ticket) { () -> (body: Body?, failure: String?) in
             // Deflection-derived, not body-size-derived — same rule as replay
             // (FeatureGraph.evalEdgeBlend, docs/FREECAD_PLAYBOOK.md T1).
             let tolerance = OCCTKernel.matchTolerance(for: brep)
@@ -5135,7 +5141,7 @@ final class EditorViewModel {
                 }
                 return (result, nil)
             }
-        }
+        } ?? (nil, nil)
     }
 
     /// True only between `beginBlendDrag` and `endBlendDrag`: a refusal
@@ -5149,9 +5155,10 @@ final class EditorViewModel {
 
     private func startBlendPreviewJob(_ job: PreviewJobQueue<BlendPreviewInputs>.Job) {
         let request = job.request
+        let ticket = PreviewKernelGate.ticket()
         Task { [weak self] in
             let built = await Task.detached(priority: .userInitiated) {
-                Self.buildBlend(request, revision: 0)
+                Self.buildBlend(request, revision: 0, ticket: ticket)
             }.value
             self?.finishBlendPreviewJob(job, built: built)
         }
@@ -5162,7 +5169,8 @@ final class EditorViewModel {
         let (show, next) = blendPreviewJobs.finish(job.id)
         if let next { startBlendPreviewJob(next) }
         guard show, case .pickingBlendEdges = mode,
-              blendBodyID == job.request.source.id else { return }
+              blendBodyID == job.request.source.id,
+              blendSelectedEdges.map(\.midpoint) == job.request.edgeKey else { return }
         blendPreviewRevision &+= 1
         var body = built.body
         // High-bit revision space so preview revisions never collide with
@@ -5172,11 +5180,11 @@ final class EditorViewModel {
         showBlendBuilt(body, kind: job.request.kind, value: job.request.value)
     }
 
-    /// Drop the size drag's queued and running previews, and wait for the
-    /// running one's kernel call to end.
+    /// Drop the size drag's queued and running previews: one not yet at the
+    /// kernel never reaches it, one already there is waited for.
     private func settleBlendPreviewJobs() {
         blendPreviewJobs.discardAll()
-        PreviewKernelGate.drain()
+        PreviewKernelGate.revokeAndDrain()
     }
 
     /// Show a built blend (or its refusal) as the preview.
@@ -10634,15 +10642,17 @@ final class EditorViewModel {
     /// result — off the main actor during a drag, under `PreviewKernelGate`
     /// either way. `buildingEuclid` (the commit) also builds the Euclid copy
     /// the document stores, gives the kernel 10 s instead of the preview's
-    /// 1.5 s, and captures a refusal.
+    /// 1.5 s, and captures a refusal. A background job passes its `ticket`:
+    /// revoked before the kernel was reached, it builds nothing.
     nonisolated static func buildFacePreview(_ inputs: FacePreviewInputs, id: BodyID,
-                                             revision: UInt64, buildingEuclid: Bool)
+                                             revision: UInt64, buildingEuclid: Bool,
+                                             ticket: PreviewKernelGate.Ticket? = nil)
         -> Result<Body, OCCTOpError> {
         let source = inputs.source
         guard let brep = source.brep else {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
-        return PreviewKernelGate.run {
+        return PreviewKernelGate.run(ticket) { () -> Result<Body, OCCTOpError> in
             let deadline = buildingEuclid ? 10.0 : 1.5
             let built: Result<BRepHandle, OCCTOpError>
             var name = source.name
@@ -10675,7 +10685,7 @@ final class EditorViewModel {
             case let .failure(error):
                 return .failure(error)
             }
-        }
+        } ?? .failure(.kernelRefused(L("superseded")))
     }
 
     /// Show an Offset Face result (or refusal) in the tool.
@@ -10759,9 +10769,11 @@ final class EditorViewModel {
     private func startFacePreviewJob(_ job: PreviewJobQueue<FacePreviewInputs>.Job) {
         let id = toolPreviewID
         let request = job.request
+        let ticket = PreviewKernelGate.ticket()
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
-                Self.buildFacePreview(request, id: id, revision: 0, buildingEuclid: false)
+                Self.buildFacePreview(request, id: id, revision: 0, buildingEuclid: false,
+                                      ticket: ticket)
             }.value
             self?.finishFacePreviewJob(job, outcome: outcome)
         }
@@ -10797,12 +10809,12 @@ final class EditorViewModel {
         toolContext = context
     }
 
-    /// Drop the face drag's queued and running previews, and wait for the
-    /// running one's kernel call to end: the main actor is about to compute
-    /// on the spot, commit or close the tool.
+    /// Drop the face drag's queued and running previews: one not yet at the
+    /// kernel never reaches it, one already there is waited for. The main
+    /// actor is about to compute on the spot, commit or close the tool.
     private func settleFacePreviewJobs() {
         facePreviewJobs.discardAll()
-        PreviewKernelGate.drain()
+        PreviewKernelGate.revokeAndDrain()
     }
 
     /// The picked planar face, found once per source mesh and seed: it
@@ -11398,7 +11410,7 @@ final class EditorViewModel {
             session.recordAndRebuild([node], extra: hides, title: title)
             if session.lastEvalErrors[node.id] == nil {
                 if replayIsSound(targets[0]) {
-                    finishToolCommit(selecting: targets[0].target.id)
+                    finishToolCommit()
                     return
                 }
                 session.undo()
@@ -11491,7 +11503,7 @@ final class EditorViewModel {
                 session.recordAndRebuild(nodes, extra: unowned + hides, title: title)
                 let replayed = nodes.allSatisfy { session.lastEvalErrors[$0.id] == nil }
                 if replayed, targets.allSatisfy(replayIsSound) {
-                    finishToolCommit(selecting: targets[0].target.id)
+                    finishToolCommit()
                     return
                 }
                 session.undo()
@@ -11524,7 +11536,7 @@ final class EditorViewModel {
             // Multi-body cut is one undo step.
             session.perform(CompositeCommand(title: title, commands: commands))
         }
-        finishToolCommit(selecting: targets[0].target.id)
+        finishToolCommit()
     }
 
     /// A replayed cut left its body whole: a solid, or a mesh that wasn't
@@ -11540,7 +11552,7 @@ final class EditorViewModel {
 
     /// The tool is down. Nothing stays selected — the tap that ended it
     /// was on empty space, and a second tap to clear the body was a chore.
-    private func finishToolCommit(selecting id: BodyID) {
+    private func finishToolCommit() {
         toolContext = nil
         deselectAfterModification()
         session.save()
@@ -11582,7 +11594,7 @@ final class EditorViewModel {
             session.recordAndRebuild([node], extra: hides, title: title)
             if session.lastEvalErrors[node.id] == nil,
                session.document.bodies.contains(where: { $0.id == body.id }) {
-                finishToolCommit(selecting: body.id)
+                finishToolCommit()
                 return
             }
             session.undo()
@@ -11600,7 +11612,7 @@ final class EditorViewModel {
         } else {
             session.perform(CompositeCommand(title: title, commands: commands))
         }
-        finishToolCommit(selecting: body.id)
+        finishToolCommit()
     }
 
     /// Hide-the-consumed-sketch commands for a committing tool (the reference app

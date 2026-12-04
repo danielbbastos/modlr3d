@@ -85,13 +85,35 @@ nonisolated struct PreviewJobQueue<Request> {
 /// writes triangulations into shared `TShape`s, and a preview result shares
 /// the untouched faces of its source), so every access to handles must be
 /// serialised. A background preview job holds this lock for its whole
-/// kernel call and mesh; the main actor takes it around its own preview and
-/// commit kernel calls, and `drain()`s before history work. A job only ever
-/// starts from the main actor, so once the main actor has passed the lock,
-/// no job runs again until it yields. Recursive, so a gated helper may call
-/// another.
+/// kernel call and mesh; the main actor takes it around its own preview
+/// kernel calls. Recursive, so a gated helper may call another.
+///
+/// Before the main actor computes on the spot, commits or closes a tool it
+/// calls `revokeAndDrain()`. A job is started from the main actor but its
+/// detached body takes the lock only later, so draining alone could let a
+/// job that had not reached the lock yet run beside the commit. Each job
+/// therefore carries the `ticket()` it was started with, and `run(_:_:)`
+/// skips the body once that ticket has been revoked. A job that already
+/// holds the lock is waited for.
 nonisolated enum PreviewKernelGate {
     private static let lock = NSRecursiveLock()
+
+    /// The current ticket generation, behind its own lock so taking a
+    /// ticket on the main actor never waits for a running job.
+    private final class Generation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: UInt64 = 0
+        func read() -> UInt64 { lock.lock(); defer { lock.unlock() }; return value }
+        func bump() { lock.lock(); value &+= 1; lock.unlock() }
+    }
+    private static let generation = Generation()
+
+    /// What a background job was started under; revoked by `revokeAndDrain`.
+    struct Ticket: Sendable, Equatable {
+        fileprivate let generation: UInt64
+    }
+
+    static func ticket() -> Ticket { Ticket(generation: generation.read()) }
 
     static func run<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
@@ -99,6 +121,20 @@ nonisolated enum PreviewKernelGate {
         return try body()
     }
 
-    /// Wait for the background job running now (if any) to finish.
-    static func drain() { run {} }
+    /// `body` under the lock, or nil without running it when `ticket` was
+    /// revoked before the lock was reached. A nil ticket always runs.
+    static func run<T>(_ ticket: Ticket?, _ body: () throws -> T) rethrows -> T? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let ticket, ticket.generation != generation.read() { return nil }
+        return try body()
+    }
+
+    /// Revoke every ticket handed out so far, then wait for the job that
+    /// holds the lock now (if any) to finish. Afterwards no job started
+    /// before this call touches the kernel.
+    static func revokeAndDrain() {
+        generation.bump()
+        run {}
+    }
 }
