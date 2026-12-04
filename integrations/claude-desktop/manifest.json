@@ -1,16 +1,16 @@
 {
   "manifest_version": "0.3",
-  "name": "openshape3d",
-  "display_name": "OpenShape 3D",
+  "name": "modlr",
+  "display_name": "Modlr",
   "version": "1.1.0",
-  "description": "Ask Claude to design 3D-printable parts in OpenShape 3D on this Mac, then save them as STL files for your printer.",
-  "long_description": "Describe what you want — a flowerpot, a box for your electronics, a bracket — and Claude models it in OpenShape 3D while you watch, checks it is a solid that will print, and saves an STL to your Downloads folder.\n\nIn OpenShape 3D, open Settings ▸ AI Assistant, switch it on, and copy the pairing code into this extension. Everything stays on your Mac: the extension only talks to the OpenShape 3D app running on this computer.",
+  "description": "Ask Claude to design 3D-printable parts in Modlr on this Mac, then save them as STL files for your printer.",
+  "long_description": "Describe what you want — a flowerpot, a box for your electronics, a bracket — and Claude models it in Modlr while you watch, checks it is a solid that will print, and saves an STL to your Downloads folder.\n\nIn Modlr, open Settings ▸ AI Assistant, switch it on, and copy the pairing code into this extension. Everything stays on your Mac: the extension only talks to the Modlr app running on this computer.",
   "author": {
-    "name": "Laan Labs",
-    "url": "https://github.com/laanlabs/openshape3d"
+    "name": "Tachyon",
+    "url": "https://github.com/danielbbastos/openshape3d"
   },
-  "homepage": "https://github.com/laanlabs/openshape3d",
-  "documentation": "https://github.com/laanlabs/openshape3d/blob/main/docs/AI_MODELING_SETUP.md",
+  "homepage": "https://github.com/danielbbastos/openshape3d",
+  "documentation": "https://github.com/danielbbastos/openshape3d/blob/main/docs/AI_MODELING_SETUP.md",
   "icon": "icon.png",
   "server": {
     "type": "node",
@@ -29,7 +29,7 @@
     "pairing_code": {
       "type": "string",
       "title": "Pairing code",
-      "description": "In OpenShape 3D: Settings ▸ AI Assistant ▸ Copy Pairing Code. Paste it here.",
+      "description": "In Modlr: Settings ▸ AI Assistant ▸ Copy Pairing Code. Paste it here.",
       "sensitive": true,
       "required": true
     }
@@ -45,7 +45,7 @@
   "tools": [
     {
       "name": "os3d",
-      "description": "Model in OpenShape 3D: read the design (bodies, faces, edges, a picture), sketch, extrude, revolve, shell, fillet, boolean, set materials, check the solid and save STL files to Downloads"
+      "description": "Model in Modlr: read the design (bodies, faces, edges, a picture), sketch, extrude, revolve, shell, fillet, boolean, set materials, check the solid and save STL files to Downloads"
     }
   ]
 }

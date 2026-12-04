@@ -1069,7 +1069,7 @@ struct EditorView: View {
     /// screenshot, and — where ModelIO can write USDZ — USDZ + AR Preview.
     private func exportMenu(_ viewModel: EditorViewModel) -> some View {
         Menu {
-            // Send the design to app.openshape3d.com and get a link / QR code
+            // Send the design to modlr.tachyon.pt and get a link / QR code
             // (WebHandoff.swift). Uploads only after the sheet's Send.
             Button {
                 showWebHandoff = true

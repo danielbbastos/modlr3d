@@ -31,7 +31,7 @@ nonisolated enum ThreeMFExporter {
 
     /// The namespace of the app's own metadata (3MF wants custom names
     /// qualified).
-    static let metadataNamespace = "https://openshape3d.com/3mf/2026/11"
+    static let metadataNamespace = "https://tachyon.pt/modlr/3mf/2026/11"
 
     private static let contentTypesXML = """
     <?xml version="1.0" encoding="UTF-8"?>
@@ -62,7 +62,7 @@ nonisolated enum ThreeMFExporter {
         var out = """
         <?xml version="1.0" encoding="UTF-8"?>
         <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:os3d="\(metadataNamespace)">
-        <metadata name="Application">OpenShape3D</metadata>
+        <metadata name="Application">Modlr</metadata>
         """
         out += "\n"
         if yUp { out += "<metadata name=\"\(ThreeMFImporter.upAxisMetadataName)\">Y</metadata>\n" }

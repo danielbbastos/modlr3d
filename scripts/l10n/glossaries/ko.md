@@ -1,10 +1,10 @@
-# OpenShape 3D — 한국어(ko) 용어집
+# Modlr — 한국어(ko) 용어집
 
 기준: Autodesk Fusion · SOLIDWORKS · Onshape · the reference app · FreeCAD 한국어판의 CAD 용어, Apple 한국어 iOS/macOS의 표준 인터페이스 용어, 도면 표제란은 KS 제도 관행.
 
 문체: 명령·메뉴·버튼은 짧은 명사형(돌출, 모깎기, 삭제). 상태 표시줄·힌트·오류는 합니다/하세요체. 개수는 "바디 3개"처럼 명사 + 수 + 단위. 삽입 값 뒤 조사는 `%@을(를)`, `%@이(가)`, `%@(으)로` 병기형.
 
-번역하지 않는 것: OpenShape 3D, Claude, Claude Desktop, ChatGPT, Gemini, Anthropic, OpenAI, Google, Blender, FreeCAD, SOLIDWORKS, Fusion, Onshape, SpaceMouse, STEP, IGES, STL, 3MF, OBJ, GLB, USDZ, DXF, SVG, PDF, MCP, API, ANSI, ISO, B-rep, IoU, RMS, mm, cm, in, °, X/Y/Z, ⌘ ⇧ ⌥.
+번역하지 않는 것: Modlr, Claude, Claude Desktop, ChatGPT, Gemini, Anthropic, OpenAI, Google, Blender, FreeCAD, SOLIDWORKS, Fusion, Onshape, SpaceMouse, STEP, IGES, STL, 3MF, OBJ, GLB, USDZ, DXF, SVG, PDF, MCP, API, ANSI, ISO, B-rep, IoU, RMS, mm, cm, in, °, X/Y/Z, ⌘ ⇧ ⌥.
 
 ## 1. 모델링 도구와 명령
 

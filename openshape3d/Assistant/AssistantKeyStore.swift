@@ -13,7 +13,7 @@ import Foundation
 import Security
 
 nonisolated enum AssistantKeyStore {
-    private static let service = "com.laan.labs.openshape3d.assistant"
+    private static let service = "pt.tachyon.modlr.assistant"
 
     /// The Keychain account a provider's key is filed under.
     static func account(for provider: AssistantProvider) -> String {

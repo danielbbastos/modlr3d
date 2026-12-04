@@ -78,7 +78,7 @@ def stl_report(path, tol=1e-4):
 # ---- offline: a stub bridge ------------------------------------------------------
 
 class Stub(BaseHTTPRequestHandler):
-    app = "openshape3d"
+    app = "modlr"
     seen = []
 
     def log_message(self, *a): pass
@@ -129,7 +129,7 @@ def serve(app_name):
 class OfflineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.stranger, cls.bridge = serve("something-else"), serve("openshape3d")
+        cls.stranger, cls.bridge = serve("something-else"), serve("modlr")
         cls.log = tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False).name
         # The stranger's port comes first: discovery has to walk past it.
         cls.c = Client({"OS3D_AGENT_PORT": "{},{}".format(cls.stranger.server_port, cls.bridge.server_port),
@@ -144,7 +144,7 @@ class OfflineTests(unittest.TestCase):
 
     def test_handshake_carries_the_modelling_guide(self):
         result = self.c.rpc("initialize", {"protocolVersion": "2025-06-18"})["result"]
-        self.assertEqual(result["serverInfo"]["name"], "openshape3d")
+        self.assertEqual(result["serverInfo"]["name"], "modlr")
         self.assertIn("Y is up", result["instructions"])
         self.assertNotIn("name: model-openshape3d", result["instructions"], "frontmatter must be stripped")
 
@@ -157,7 +157,7 @@ class OfflineTests(unittest.TestCase):
 
     def test_the_one_tool_routes_reads_and_changes(self):
         result, body = self.c.tool("os3d", {"op": "health"})
-        self.assertEqual(body["app"], "openshape3d")
+        self.assertEqual(body["app"], "modlr")
         result, body = self.c.tool("os3d", {"op": "faces", "args": {"body": "ABC"}})
         self.assertEqual(body["faces"][0]["index"], 1)
         result, text = self.c.tool("os3d", {"op": "guide"})
@@ -189,7 +189,7 @@ class OfflineTests(unittest.TestCase):
     def test_health_skips_a_stranger_on_the_first_port(self):
         result, body = self.c.tool("os3d_health")
         self.assertFalse(result.get("isError"))
-        self.assertEqual(body["app"], "openshape3d")
+        self.assertEqual(body["app"], "modlr")
 
     def test_exec_posts_op_and_args(self):
         result, body = self.c.tool("os3d_exec", {"op": "feature.extrude", "args": {"distance": 5}})

@@ -20,12 +20,12 @@ final class BugReportingTests: XCTestCase {
 
     func testConfigParsesRequiredKeysAndRejectsPlaceholders() {
         let good = FirebaseConfig(plist: [
-            "API_KEY": "AIza-real", "PROJECT_ID": "openshape3d",
-            "STORAGE_BUCKET": "openshape3d.firebasestorage.app", "IS_ANALYTICS_ENABLED": false,
+            "API_KEY": "AIza-real", "PROJECT_ID": "modlr",
+            "STORAGE_BUCKET": "modlr.firebasestorage.app", "IS_ANALYTICS_ENABLED": false,
         ])
         XCTAssertEqual(good, FirebaseConfig(
-            apiKey: "AIza-real", projectID: "openshape3d",
-            storageBucket: "openshape3d.firebasestorage.app"))
+            apiKey: "AIza-real", projectID: "modlr",
+            storageBucket: "modlr.firebasestorage.app"))
         XCTAssertNil(FirebaseConfig(plist: ["API_KEY": "x", "PROJECT_ID": "p"]), "bucket missing")
         XCTAssertNil(FirebaseConfig(plist: [
             "API_KEY": "YOUR-FIREBASE-WEB-API-KEY", "PROJECT_ID": "p", "STORAGE_BUCKET": "b",

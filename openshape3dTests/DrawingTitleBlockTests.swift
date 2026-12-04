@@ -113,14 +113,14 @@ final class DrawingTitleBlockTests: XCTestCase {
     func testDetailedLogoReplacesTheCompanyLabel() throws {
         var options = DrawingOptions(title: "Bracket")
         options.titleBlock = .detailed
-        options[.company] = "Laan Labs"
+        options[.company] = "Tachyon"
         var layout = DrawingSheet.layout(bodies: [box], drawing: SavedDrawing(options: options))
         XCTAssertTrue(layout.texts.contains { $0.string == "COMPANY" })
         options.titleLogo = try logo()
         layout = DrawingSheet.layout(bodies: [box], drawing: SavedDrawing(options: options))
         XCTAssertFalse(layout.texts.contains { $0.string == "COMPANY" })
         let image = try XCTUnwrap(layout.images.first)
-        let company = try XCTUnwrap(layout.texts.first { $0.string == "Laan Labs" })
+        let company = try XCTUnwrap(layout.texts.first { $0.string == "Tachyon" })
         XCTAssertGreaterThan(company.position.x, image.origin.x + image.size.x)
     }
 
@@ -165,21 +165,21 @@ final class DrawingTitleBlockTests: XCTestCase {
     func testTemplateKeepsTheStyleButNotThePartsOwnFields() throws {
         var options = DrawingOptions(title: "Bracket")
         options.titleBlock = .detailed
-        options[.company] = "Laan Labs"
+        options[.company] = "Tachyon"
         options[.drawnBy] = "JL"
         options[.partNumber] = "BR-001"
         options[.revision] = "C"
         options.titleLogo = try logo()
         options.titleCustomFields = [DrawingTitleCustomField(label: "Tolerance", value: "±0.1")]
         let template = DrawingTitleTemplate(from: options)
-        XCTAssertEqual(template.titleFields, ["company": "Laan Labs", "drawnBy": "JL"])
+        XCTAssertEqual(template.titleFields, ["company": "Tachyon", "drawnBy": "JL"])
 
         var other = DrawingOptions(title: "Hinge")
         other[.partNumber] = "HG-7"
         let applied = template.applied(to: other)
         XCTAssertEqual(applied.title, "Hinge")
         XCTAssertEqual(applied[.partNumber], "HG-7")
-        XCTAssertEqual(applied[.company], "Laan Labs")
+        XCTAssertEqual(applied[.company], "Tachyon")
         XCTAssertEqual(applied.titleBlock, .detailed)
         XCTAssertEqual(applied.titleLogo, template.logo)
         XCTAssertEqual(applied.titleCustomFields.map(\.value), ["±0.1"])
@@ -211,7 +211,7 @@ final class DrawingTitleBlockTests: XCTestCase {
         vm.newDrawing(designName: "Bracket")
         XCTAssertFalse(vm.hasDrawingTitleTemplate)
         vm.drawingOptions.titleBlock = .detailed
-        vm.drawingOptions[.company] = "Laan Labs"
+        vm.drawingOptions[.company] = "Tachyon"
         XCTAssertTrue(vm.setDrawingLogo(jpeg: jpeg()))
         XCTAssertFalse(vm.setDrawingLogo(jpeg: Data([1, 2, 3])))
         vm.addDrawingTitleField()
@@ -228,7 +228,7 @@ final class DrawingTitleBlockTests: XCTestCase {
         let other = try makeViewModel()
         other.newDrawing(designName: "Hinge")
         XCTAssertEqual(other.drawingOptions.titleBlock, .detailed)
-        XCTAssertEqual(other.drawingOptions[.company], "Laan Labs")
+        XCTAssertEqual(other.drawingOptions[.company], "Tachyon")
         XCTAssertNotNil(other.drawingOptions.titleLogo)
         XCTAssertEqual(other.drawingOptions.titleCustomFields.map(\.label), ["Project"])
         XCTAssertTrue(other.drawingTitleBlockIsDefault)

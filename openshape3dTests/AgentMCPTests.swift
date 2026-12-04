@@ -106,7 +106,7 @@ final class AgentMCPTests: XCTestCase {
     func testHealthAloneIsReachableUnpairedAndSaysOnlyWhoItIs() {
         XCTAssertNil(AgentRouter.refusal(for: request("GET", "/v1/health"), requiredToken: code))
         let said = object(AgentRouter.unpairedHealthResponse())
-        XCTAssertEqual(said["app"] as? String, "openshape3d")
+        XCTAssertEqual(said["app"] as? String, "modlr")
         XCTAssertEqual(said["pairing"] as? String, "required")
         XCTAssertNil(said["pid"]); XCTAssertNil(said["hasDocument"]); XCTAssertNil(said["port"])
     }
@@ -135,7 +135,7 @@ final class AgentMCPTests: XCTestCase {
     func testInitializeCarriesTheGuideAndEchoesAKnownProtocol() {
         let result = object(reply(AgentMCP.plan(for: rpc("initialize", params: ["protocolVersion": "2025-03-26"]))))["result"] as? [String: Any]
         XCTAssertEqual(result?["protocolVersion"] as? String, "2025-03-26")
-        XCTAssertEqual((result?["serverInfo"] as? [String: Any])?["name"] as? String, "openshape3d")
+        XCTAssertEqual((result?["serverInfo"] as? [String: Any])?["name"] as? String, "modlr")
         XCTAssertTrue((result?["instructions"] as? String ?? "").contains("Y is up"))
     }
 
@@ -350,7 +350,7 @@ final class AgentMCPTests: XCTestCase {
         XCTAssertTrue(text.contains("pot.stl"), text)
         // A sandboxed app's Downloads is a container path; a person's is ~/Downloads.
         XCTAssertEqual(AgentMCP.friendlyPath(URL(fileURLWithPath:
-            "/Users/x/Library/Containers/com.laan.labs.openshape3d/Data/Downloads/pot.stl")), "~/Downloads/pot.stl")
+            "/Users/x/Library/Containers/pt.tachyon.modlr/Data/Downloads/pot.stl")), "~/Downloads/pot.stl")
         XCTAssertEqual(AgentMCP.friendlyPath(URL(fileURLWithPath: "/tmp/elsewhere/pot.stl")), "/tmp/elsewhere/pot.stl")
         let unsaved = AgentMCP.result(id: .number(1), tool: tool, response: response, saved: nil, saveProblem: "disk full")
         XCTAssertEqual((object(unsaved)["result"] as? [String: Any])?["isError"] as? Bool, true)
@@ -365,7 +365,7 @@ final class AgentMCPTests: XCTestCase {
         XCTAssertEqual(AgentMCP.exportFileName(requested: "../../.ssh/authorized_keys", format: .stl), "authorized_keys.stl")
         XCTAssertEqual(AgentMCP.exportFileName(requested: "/etc/passwd", format: .step), "passwd.step")
         XCTAssertEqual(AgentMCP.exportFileName(requested: ".hidden", format: .obj), "hidden.obj")
-        XCTAssertTrue(AgentMCP.exportFileName(requested: "  ", format: .threeMF, now: now).hasPrefix("openshape3d-"))
+        XCTAssertTrue(AgentMCP.exportFileName(requested: "  ", format: .threeMF, now: now).hasPrefix("modlr-"))
         XCTAssertTrue(AgentMCP.exportFileName(requested: "a/b\\c:d*e", format: .stl).allSatisfy { !"/\\:*".contains($0) })
         XCTAssertLessThanOrEqual(AgentMCP.exportFileName(requested: String(repeating: "x", count: 500), format: .stl).count, 84)
     }
@@ -402,7 +402,7 @@ final class AgentMCPTests: XCTestCase {
     }
 
     func testTheClaudeExtensionIsBundled() {
-        XCTAssertNotNil(Bundle.main.url(forResource: "OpenShape3D", withExtension: "mcpb"))
+        XCTAssertNotNil(Bundle.main.url(forResource: "Modlr", withExtension: "mcpb"))
         XCTAssertFalse(AgentMCP.tools.isEmpty)
     }
 }

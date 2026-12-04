@@ -6,7 +6,7 @@
 // list the bucket. Downloads happen through the owner's account
 // (`scripts/bug_reports.py`), which goes through IAM.
 //
-// Deploy: `firebase deploy --only storage --project openshape3d`
+// Deploy: `firebase deploy --only storage --project modlr`
 
 rules_version = '2';
 service firebase.storage {

@@ -2,8 +2,8 @@
 
 A panel beside the viewport where you type what you want ("a 40 × 30 × 10 mm
 block with rounded edges", "add a 6 mm hole through the top") and an AI model
-builds it in the open design. It is on iPad, iPhone and Mac, and in the web
-app at app.openshape3d.com. Open it with the **Assistant** button (the
+builds it in the open design. It is on iPad, iPhone and Mac, and on the web
+at modlr.tachyon.pt. Open it with the **Assistant** button (the
 sparkles) in the top bar.
 
 There are two ways to give it a model, and the panel offers both:
@@ -13,7 +13,7 @@ There are two ways to give it a model, and the panel offers both:
   answers in the panel. The app has no key of its own and no server of its
   own in between.
 - **An assistant app you already have**, over MCP, with no key: Claude Desktop
-  or ChatGPT on the same Mac connects to OpenShape 3D and builds in the open
+  or ChatGPT on the same Mac connects to Modlr and builds in the open
   design from its own window. This is the Mac app only. The panel's
   **Connect Claude Desktop or ChatGPT…** opens the same controls as
   Settings ▸ AI Assistant ([AI_MODELING_SETUP.md](AI_MODELING_SETUP.md)).
@@ -53,7 +53,7 @@ When you send a message, this device sends to the provider you chose
   asks for one.
 
 That provider bills your key for the usage, under its own terms for API use.
-Nothing is sent to OpenShape 3D or to anyone else, nothing is sent to a
+Nothing is sent to Modlr or to anyone else, nothing is sent to a
 provider you did not choose, and nothing is sent until you send a message.
 
 Each key is stored in the device's Keychain (this device only, not iCloud) and

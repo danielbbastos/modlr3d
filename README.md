@@ -1,21 +1,17 @@
-# openshape3d
+# Modlr
 
 > Sketch usability work (September 2026): [current implementation status and 42-issue queue](docs/SKETCH_PARITY_IMPLEMENTATION.md). Earlier parity notes contain historical defaults; both annotation visibility switches currently default off (selection-based).
 
 
 A free, open-source direct-modeling CAD app for iPad, iPhone and Apple silicon
-Macs, with a browser version at [app.openshape3d.com](https://app.openshape3d.com).
+Macs.
 Built with SwiftUI, a **custom Metal renderer**, and a dual geometry kernel:
 [OpenCASCADE](https://github.com/Open-Cascade-SAS/OCCT) (OCCT) for exact B-rep
 solids, with the MIT-licensed
 [Euclid](https://github.com/nicklockwood/Euclid) mesh-CSG library alongside it.
 See [Geometry kernels](#geometry-kernels-occt--euclid).
 
-[App Store](https://apps.apple.com/us/app/openshape3d/id6792536439) ·
-[Website](https://openshape3d.com) · [Web app](https://app.openshape3d.com) ·
-[Video tutorials](https://openshape3d.com/videos)
-
-![Platform](https://img.shields.io/badge/platform-iPadOS%20%7C%20iOS%20%7C%20macOS%20%7C%20Web-blue)
+![Platform](https://img.shields.io/badge/platform-iPadOS%20%7C%20iOS%20%7C%20macOS-blue)
 
 ## What it does
 
@@ -67,7 +63,7 @@ before you save a key. Details:
 [docs/BUILT_IN_ASSISTANT.md](docs/BUILT_IN_ASSISTANT.md).
 
 **From Claude Desktop.** On the Mac, you can also describe a part in plain English and have Claude model it
-in OpenShape 3D, check that it will print, and save the STL to Downloads — no
+in Modlr, check that it will print, and save the STL to Downloads — no
 CAD experience, no terminal. Switch it on in Settings ▸ AI Assistant and click
 **Add to Claude Desktop…**. Step-by-step with screenshots:
 **[docs/CLAUDE_DESKTOP_TUTORIAL.md](docs/CLAUDE_DESKTOP_TUTORIAL.md)**
@@ -95,7 +91,7 @@ LFS, so the app builds straight after a clone — no local OCCT build needed.
 ```sh
 brew install git-lfs      # once per machine
 git lfs install
-git clone git@github.com:laanlabs/openshape3d.git
+git clone git@github.com:danielbbastos/openshape3d.git
 ```
 
 If you cloned *without* LFS and the build fails with *"There is no XCFramework
@@ -267,7 +263,7 @@ feature edges come from a 20° dihedral-angle threshold.
 
 Commercial direct-modeling CAD apps generally pair a licensed proprietary
 kernel — Siemens Parasolid, say — with a renderer written in-house. A licensed
-kernel isn't an option for an open-source app, so openshape3d started on an open
+kernel isn't an option for an open-source app, so the project started on an open
 mesh library (Euclid) behind a kernel facade (`KernelOps`) that a stronger
 kernel could replace later. That replacement is now underway: **OCCT**, the
 same open-source B-rep kernel several commercial CAD products shipped their
@@ -402,7 +398,7 @@ merged: everything that ships is written inside the project. See
 
 ## License
 
-MIT. openshape3d is an independent project: it is not affiliated with,
+MIT. Modlr is a fork of [openshape3d](https://github.com/laanlabs/openshape3d) by Laan Labs, and is an independent project: it is not affiliated with,
 endorsed by, or derived from any other CAD application. Product names mentioned
 anywhere in this repository are trademarks of their respective owners and are
 used only for factual comparison.

@@ -1,4 +1,4 @@
-# OpenShape 3D — glossaire anglais → français (fr-FR)
+# Modlr — glossaire anglais → français (fr-FR)
 
 Conventions
 
@@ -7,7 +7,7 @@ Conventions
 - Les messages s’adressent à l’utilisateur avec « vous » : Touchez…, Faites glisser…, Sélectionnez…
 - Les contraintes, cotes et orientations s’accordent au féminin (une contrainte, une cote) : Horizontale, Verticale, Coïncidente, Tangente, Alignée.
 - Typographie : espace fine insécable (U+202F) avant ; : ! ? % et à l’intérieur des guillemets « » ; apostrophe typographique ’ ; points de suspension … ; séparateur décimal : virgule dans le texte rédigé.
-- Inchangés : noms de produits (OpenShape 3D, Claude, ChatGPT, Gemini, FreeCAD, Blender, SOLIDWORKS, Fusion, Onshape, SpaceMouse), formats (STEP, IGES, STL, 3MF, OBJ, GLB, USDZ, DXF, SVG, PDF), sigles (MCP, API, ANSI, ISO, B-rep, IoU, RMS), unités et lettres d’axes.
+- Inchangés : noms de produits (Modlr, Claude, ChatGPT, Gemini, FreeCAD, Blender, SOLIDWORKS, Fusion, Onshape, SpaceMouse), formats (STEP, IGES, STL, 3MF, OBJ, GLB, USDZ, DXF, SVG, PDF), sigles (MCP, API, ANSI, ISO, B-rep, IoU, RMS), unités et lettres d’axes.
 
 ## Modélisation et fonctions
 

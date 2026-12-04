@@ -682,7 +682,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             let depthTexture = device.makeTexture(descriptor: depthDescriptor),
             let commandBuffer = context.commandQueue.makeCommandBuffer()
         else {
-            NSLog("[openshape3d] thumbnail: texture/commandBuffer creation failed")
+            NSLog("[Modlr] thumbnail: texture/commandBuffer creation failed")
             return nil
         }
 
@@ -715,7 +715,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             encoder.endEncoding()
         } else {
             guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
-                NSLog("[openshape3d] thumbnail: encoder creation failed")
+                NSLog("[Modlr] thumbnail: encoder creation failed")
                 return nil
             }
             encodeScene(
@@ -754,7 +754,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 intent: .defaultIntent
             )
         else {
-            NSLog("[openshape3d] thumbnail: CGImage creation failed")
+            NSLog("[Modlr] thumbnail: CGImage creation failed")
             return nil
         }
         return UIImage(cgImage: image).pngData()

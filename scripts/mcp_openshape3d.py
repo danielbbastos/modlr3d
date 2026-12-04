@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCP server exposing the openshape3d DEBUG agent bridge to any MCP client —
+"""MCP server exposing the Modlr DEBUG agent bridge to any MCP client —
 Claude Desktop, Claude Code, ChatGPT/Codex (docs/AI_MODELING_SETUP.md).
 
 `AgentServer.swift` named this file from the day it was written; this is it.
@@ -25,14 +25,14 @@ for clients that have no skill mechanism of their own.
 
 Register it in ~/Library/Application Support/Claude/claude_desktop_config.json:
 
-    {"mcpServers": {"openshape3d": {
+    {"mcpServers": {"modlr": {
         "command": "python3",
         "args": ["/absolute/path/to/scripts/mcp_openshape3d.py"]}}}
 
 Then launch the app with OS3D_AGENT=1 — see docs/AGENT_CONTROL.md.
 
 OS3D_AGENT_PORT may list several ports ("8787,8899"): the first one where
-openshape3d itself answers /v1/health wins. 8787 is a popular port, and a
+Modlr itself answers /v1/health wins. 8787 is a popular port, and a
 stranger answering there otherwise looks exactly like a broken bridge.
 """
 
@@ -61,7 +61,7 @@ _base = None
 
 
 def base_url():
-    """The first configured port where openshape3d itself answers."""
+    """The first configured port where Modlr itself answers."""
     global _base
     if _base:
         return _base
@@ -70,19 +70,19 @@ def base_url():
         url = "http://{}:{}".format(HOST, port)
         try:
             with urllib.request.urlopen(url + "/v1/health", timeout=2) as response:
-                if json.loads(response.read().decode("utf-8")).get("app") == "openshape3d":
+                if json.loads(response.read().decode("utf-8")).get("app") == "modlr":
                     _base = url
                     return url
                 seen.append("{} (something else answers there)".format(port))
         except Exception:  # noqa: BLE001 — refused, timed out, or not JSON
             seen.append("{} (no answer)".format(port))
     raise RuntimeError(
-        "Cannot reach openshape3d on port {}. The app has to be running a DEBUG build "
+        "Cannot reach Modlr on port {}. The app has to be running a DEBUG build "
         "launched with OS3D_AGENT=1 (and OS3D_AGENT_PORT when 8787 is taken). "
         "See docs/AI_MODELING_SETUP.md.".format(", ".join(seen)))
 
 PROTOCOL_VERSION = "2025-06-18"
-SERVER_INFO = {"name": "openshape3d", "version": "1.2.0"}
+SERVER_INFO = {"name": "modlr", "version": "1.2.0"}
 
 
 # --------------------------------------------------------------------------
@@ -114,7 +114,7 @@ def call_app_headers(method, path, payload=None, timeout=TIMEOUT):
     except urllib.error.URLError as error:
         _base = None            # the app may come back on another port
         raise RuntimeError(
-            "Lost openshape3d at {}: {}. Relaunch the DEBUG build with OS3D_AGENT=1. "
+            "Lost Modlr at {}: {}. Relaunch the DEBUG build with OS3D_AGENT=1. "
             "See docs/AI_MODELING_SETUP.md.".format(url, error.reason)
         )
 
@@ -323,7 +323,7 @@ def export(arguments):
     if name.lower().endswith("." + fmt):
         name = name[:-(len(fmt) + 1)]
     name = "".join(ch for ch in name if ch.isalnum() or ch in " -_().").strip() or \
-        "openshape3d-{}".format(time.strftime("%Y%m%d-%H%M%S"))
+        "modlr-{}".format(time.strftime("%Y%m%d-%H%M%S"))
     path = arguments.get("path") or os.path.join("~", "Downloads", "{}.{}".format(name, fmt))
     path = os.path.abspath(os.path.expanduser(path))
     if os.path.isdir(path):
@@ -384,7 +384,7 @@ def handle(message):
             # as a transport error the model cannot see the text of.
             return ok(message_id, error_result(str(error)))
         except Exception as error:  # noqa: BLE001 — never take the server down
-            return ok(message_id, error_result("openshape3d MCP server error: {!r}".format(error)))
+            return ok(message_id, error_result("Modlr MCP server error: {!r}".format(error)))
 
     return {"jsonrpc": "2.0", "id": message_id,
             "error": {"code": -32601, "message": "Method not found: {}".format(method)}}

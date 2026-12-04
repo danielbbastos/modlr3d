@@ -1,4 +1,4 @@
-# Modelling in openshape3d
+# Modelling in Modlr
 
 You drive the live app. Every operation you send is recorded as an undoable,
 parametric feature — the person watching sees the part appear in their

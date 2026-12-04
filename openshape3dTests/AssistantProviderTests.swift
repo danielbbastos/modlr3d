@@ -16,7 +16,7 @@ import XCTest
 final class AssistantProviderTests: XCTestCase {
 
     private let mcpTools: [[String: Any]] = [[
-        "name": "os3d", "title": "OpenShape 3D", "description": "Everything goes through this tool.",
+        "name": "os3d", "title": "Modlr", "description": "Everything goes through this tool.",
         "inputSchema": ["type": "object",
                         "properties": ["op": ["type": "string", "description": "Operation name."],
                                        "args": ["type": "object", "description": "Arguments."]],

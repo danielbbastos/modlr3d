@@ -90,7 +90,7 @@ final class AIControl {
 // MARK: - The code itself
 
 nonisolated enum PairingCodeStore {
-    private static let service = "com.laan.labs.openshape3d.ai-pairing"
+    private static let service = "pt.tachyon.modlr.ai-pairing"
     private static let account = "pairing-code"
     /// Crockford's base 32: no I, L, O or U, so nothing reads two ways.
     static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")

@@ -25,7 +25,7 @@ nonisolated enum DXFKit {
     static func exportSketch(entities: [SketchEntity], plane: SketchPlane) -> String {
         var out = """
         999
-        openshape3d DXF export (units: mm)
+        Modlr DXF export (units: mm)
         0
         SECTION
         2

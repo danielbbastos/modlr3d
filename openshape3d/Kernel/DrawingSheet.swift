@@ -1163,6 +1163,6 @@ nonisolated enum DrawingSheet {
             row(y, height: 11, cells.map { (w, $0.label.uppercased(), $0.value) })
         }
         out.texts.append(DrawingText(position: SIMD2(tbHi.x - 2, top + 2), height: 1.8,
-                                     string: "openshape3d", anchor: .end))
+                                     string: "Modlr", anchor: .end))
     }
 }

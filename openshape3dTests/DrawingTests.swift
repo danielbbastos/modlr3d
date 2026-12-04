@@ -156,13 +156,13 @@ final class DrawingTests: XCTestCase {
     func testTitleBlockLayouts() throws {
         var options = DrawingOptions(title: "Bracket")
         options.titleBlock = .detailed
-        options[.company] = "Laan Labs"
+        options[.company] = "Tachyon"
         options[.partNumber] = "BR-1042"
         options[.revision] = "C"
         options[.material] = "6061-T6 Aluminium, anodised black, all edges broken 0.2 mm max"
         options[.drawnBy] = "JL"
         let detailed = DrawingSheet.layout(bodies: [box], options: options)
-        for word in ["COMPANY", "Laan Labs", "PART NO.", "BR-1042", "REV", "C", "DRAWN BY", "JL", "CHECKED BY",
+        for word in ["COMPANY", "Tachyon", "PART NO.", "BR-1042", "REV", "C", "DRAWN BY", "JL", "CHECKED BY",
                      "MATERIAL", "SCALE", "DATE", "Bracket"] {
             XCTAssertTrue(detailed.texts.contains { $0.string == word }, word)
         }
@@ -184,7 +184,7 @@ final class DrawingTests: XCTestCase {
         // None: the border alone, and the views may use the space.
         options.titleBlock = .none
         let bare = DrawingSheet.layout(bodies: [box], options: options)
-        XCTAssertFalse(bare.texts.contains { $0.string == "SCALE" || $0.string == "Bracket" || $0.string == "openshape3d" })
+        XCTAssertFalse(bare.texts.contains { $0.string == "SCALE" || $0.string == "Bracket" || $0.string == "Modlr" })
         XCTAssertEqual(bare.lines.filter { $0.style == .border }.count, 4)
         let simple = DrawingSheet.layout(bodies: [box], options: DrawingOptions())
         XCTAssertLessThan(bare.viewFrames.values.map(\.min.y).min()!, simple.viewFrames.values.map(\.min.y).min()!)

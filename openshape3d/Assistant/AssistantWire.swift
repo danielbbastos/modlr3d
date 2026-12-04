@@ -9,7 +9,7 @@
 //  unit-tested (`AssistantWireTests`).
 //
 //  The person brings their own API key; requests go from this device straight
-//  to api.anthropic.com. There is no OpenShape 3D server in between.
+//  to api.anthropic.com. There is no Modlr server in between.
 //
 //  Swift has no official Anthropic SDK, so this is the raw HTTP shape:
 //  `POST /v1/messages` with `stream: true`, read as server-sent events.

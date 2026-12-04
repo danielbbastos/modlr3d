@@ -2,14 +2,14 @@
 //  WebHandoff.swift
 //  openshape3d
 //
-//  "Open on the Web": send the open design to the OpenShape3D web app
-//  (app.openshape3d.com, repo laanlabs/openshape-cloud) and get back a short
+//  "Open on the Web": send the open design to the Modlr web app
+//  (modlr.tachyon.pt) and get back a short
 //  link that opens it there — on a laptop, by QR code, or shared with someone.
 //
 //  One HTTPS request, only when the user presses Send: the design's .os3d
 //  archive goes to POST /api/handoffs, which stores it for 24 hours and
 //  answers with an 8-character code. The link is
-//  https://app.openshape3d.com/?open=CODE. No account, no device identifier,
+//  https://modlr.tachyon.pt/?open=CODE. No account, no device identifier,
 //  nothing else is sent. Same flow as OpenPlan3D's "Open in OpenPlan3D".
 //
 //  The server reports limits as HTTP status codes (413 too large, 429 daily
@@ -26,7 +26,7 @@ nonisolated struct WebHandoffLink: Equatable, Sendable {
     let code: String
     let expiresAt: Date
 
-    static let webApp = URL(string: "https://app.openshape3d.com")!
+    static let webApp = URL(string: "https://modlr.tachyon.pt")!
 
     var url: URL {
         var components = URLComponents(url: Self.webApp, resolvingAgainstBaseURL: false)!
@@ -56,7 +56,7 @@ nonisolated enum WebHandoffError: LocalizedError, Equatable {
         case .empty:
             return "There's nothing to send — the design couldn't be saved."
         case .tooLarge:
-            return "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at app.openshape3d.com instead."
+            return "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at modlr.tachyon.pt instead."
         case .limited:
             return "Opening designs on the web has reached its limit for now. Try again later, or use Export ▸ Project Archive (.os3d)."
         case .unavailable(let message):
@@ -64,7 +64,7 @@ nonisolated enum WebHandoffError: LocalizedError, Equatable {
         case .invalidResponse:
             return "The web app sent an answer this version doesn't understand. Try again later."
         case .network(let reason):
-            return "Couldn't reach app.openshape3d.com (\(reason)). Check the connection and try again."
+            return "Couldn't reach modlr.tachyon.pt (\(reason)). Check the connection and try again."
         }
     }
 }
@@ -87,7 +87,7 @@ nonisolated struct URLSessionHandoffTransport: WebHandoffTransport {
 // MARK: - Service
 
 actor WebHandoffService {
-    static let endpoint = URL(string: "https://app.openshape3d.com/api/handoffs")!
+    static let endpoint = URL(string: "https://modlr.tachyon.pt/api/handoffs")!
     /// Matches the server's HANDOFF_LIMITS.maxBytes; refused before uploading.
     static let maxBytes = 25 * 1024 * 1024
     static let shared = WebHandoffService()

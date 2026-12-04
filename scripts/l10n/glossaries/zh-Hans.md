@@ -1,4 +1,4 @@
-# OpenShape 3D 术语表 — 简体中文 (zh-Hans)
+# Modlr 术语表 — 简体中文 (zh-Hans)
 
 适用范围：iOS / iPadOS / macOS App、Web App、网站。同一英文术语始终使用同一中文术语。
 
@@ -8,7 +8,7 @@
 - 手势与输入：tap 轻点，drag 拖移，click 点按，Shift-click 按住 Shift 键点按，press 按下，type 键入，pinch 捏合，pick 选取，choose 选取，select 选择。
 - 句子使用全角标点（，。：；（）“”），破折号用“——”；中文与相邻的西文单词、数字之间加一个空格（如“已选择 3 个面”“导出 STEP”）。
 - 命令、菜单、按钮名用简短的名词或动宾短语，不加句号；状态、提示、错误信息用完整句子。
-- 保持不译：产品与公司名（OpenShape 3D、Claude、ChatGPT、Gemini、Blender、FreeCAD、SOLIDWORKS、Fusion、Onshape、SpaceMouse）、文件格式与标准（STEP、IGES、STL、3MF、OBJ、GLB、USDZ、DXF、SVG、PDF、MCP、API、ANSI、ISO、B-rep、IoU、RMS）、单位（mm、cm、in、°）、坐标轴字母（X、Y、Z）、按键符号（⌘、⇧、⌥）、token。
+- 保持不译：产品与公司名（Modlr、Claude、Claude Desktop、ChatGPT、Gemini、Blender、FreeCAD、SOLIDWORKS、Fusion、Onshape、SpaceMouse）、文件格式与标准（STEP、IGES、STL、3MF、OBJ、GLB、USDZ、DXF、SVG、PDF、MCP、API、ANSI、ISO、B-rep、IoU、RMS）、单位（mm、cm、in、°）、坐标轴字母（X、Y、Z）、按键符号（⌘、⇧、⌥）、token。
 - “App” 按 Apple 用法保留为 “App”。
 
 ## 标准界面用语（Apple 简体中文）

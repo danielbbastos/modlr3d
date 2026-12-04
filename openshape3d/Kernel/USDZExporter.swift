@@ -116,7 +116,7 @@ nonisolated enum USDZExporter {
         #usda 1.0
         (
             defaultPrim = "Root"
-            doc = "openshape3d USDZ export (units: mm)"
+            doc = "Modlr USDZ export (units: mm)"
             metersPerUnit = 0.001
             upAxis = "Y"
         )

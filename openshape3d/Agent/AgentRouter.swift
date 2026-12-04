@@ -583,7 +583,7 @@ nonisolated enum AgentRouter {
 
     /// What `/v1/health` says to a caller that has not presented the code.
     static func unpairedHealthResponse() -> AgentResponse {
-        .ok(["app": "openshape3d", "protocol": protocolVersion, "pairing": "required"])
+        .ok(["app": "modlr", "protocol": protocolVersion, "pairing": "required"])
     }
 
     /// The three-way split described in this file's header.
@@ -623,7 +623,7 @@ nonisolated enum AgentRouter {
     static func healthResponse(port: UInt16) -> AgentResponse {
         .ok([
             "protocol": protocolVersion,
-            "app": "openshape3d",
+            "app": "modlr",
             "port": Int(port),
             "pid": Int(ProcessInfo.processInfo.processIdentifier),
             "platform": platformName,

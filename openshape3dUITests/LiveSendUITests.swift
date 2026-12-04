@@ -102,7 +102,7 @@ final class LiveSendUITests: XCTestCase {
         if error.exists { print("LIVE HANDOFF ERROR: \(error.label)") }
         XCTAssertTrue(link.exists, "The sheet shows the link")
         print("LIVE HANDOFF LINK: \(link.label)")
-        XCTAssertTrue(link.label.hasPrefix("https://app.openshape3d.com/?open="))
+        XCTAssertTrue(link.label.hasPrefix("https://modlr.tachyon.pt/?open="))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'The link works until'")).firstMatch.exists)
         app.buttons["WebHandoffClose"].tap()
     }
