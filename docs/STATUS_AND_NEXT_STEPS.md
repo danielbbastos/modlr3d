@@ -25,7 +25,13 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
-## Mission log — 2026-12-04, CI review improvements and repository cleanup
+## Mission log — 2026-12-04, Modlr rebrand and AppIcon replacement
+
+- Rebranded the app display name to `Modlr` (`INFOPLIST_KEY_CFBundleDisplayName = Modlr`) and bundle identifier to `pt.tachyon.modlr` (`PRODUCT_BUNDLE_IDENTIFIER = pt.tachyon.modlr`) in `openshape3d.xcodeproj/project.pbxproj`, and updated user-facing UI, assistant preamble, and navigation preset labels (`WelcomeView`, `AssistantPanelView`, `ProjectGalleryView`, `AppSettings`, `AssistantPrompt.md`, `AssistantWire`, `AgentRouter`, and `AssistantWireTests`). Kept internal target/module names (`openshape3d`), `app.openshape3d.com`, `OpenShape3D.mcpb`, and exporter/wire-protocol identifiers intact.
+- Replaced `openshape3d/Assets.xcassets/AppIcon.appiconset/` with the Modlr Variant 3C Möbius **M** icon set: single-size 1024×1024 iOS Light (Default), Dark (`luminosity: dark`), and grayscale RGBA Tinted (`luminosity: tinted`) icons plus all 10 macOS Catalyst squircle sizes (`16x16`..`512x512@2x`).
+- Verified: Release `arm64` simulator build succeeded (`actool` compiled `AppIcon` cleanly; `plutil` confirmed `CFBundleDisplayName == "Modlr"` and `CFBundleIdentifier == "pt.tachyon.modlr"`); `openshape3dTests` passed on non-booted `iPad Air 11-inch (M2)` iOS 26.0.1 (`2401` executed, `4` skipped, `0` failures, including `AssistantWireTests`, `AgentMCPTests`, `AgentRouterTests`, and `WebHandoffTests`).
+
+## Mission log — 2026-12-05, CI review improvements and repository cleanup
 
 - Replaced the inline PR review prompt in `.github/workflows/claude-review.yml`
   with a dedicated `.github/claude-review-prompt.md` enforcing concise
@@ -4066,7 +4072,7 @@ and Redo matched. Focused inference/construction passed 31/31 and the final
 combined solver/construction/existing-arc-UI regression passed cleanly 63/63.
 Direct gesture major/minor boundaries, hover delivery, physical Pencil/touch,
 QA-55/56, final candidate regression, and device-build handoff remain open.
-[Detailed receipt](testing/sketch-parity-arc-tangent-transition-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-arc-tangent-transition-2026-09-09.md).
 
 ## Mission log — 2026-09-09, direct arc boundaries
 
@@ -4076,7 +4082,7 @@ clone sampled 81.91/176.03/214.93 degrees. Clone toolbar Undo removed only the
 major arc and Redo restored its profile. QA-13 remains partial for simulator
 hover delivery and physical Pencil/touch; no exact macOS-to-iPad coordinate or
 device-input equivalence is claimed.
-[Detailed receipt](testing/sketch-parity-arc-major-minor-boundaries-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-arc-major-minor-boundaries-2026-09-09.md).
 
 ## Mission log — 2026-09-09, downstream smoke
 
@@ -4085,7 +4091,7 @@ selection, extrusion commit and solid Undo/Redo; the clone also canceled a
 preview cleanly. Current-revision Sweep/Loft UI plus kernel/feature-graph
 coverage passed 65/65 in one serial run. QA-56 is passed without claiming
 advanced downstream parity or physical-device testing.
-[Detailed receipt](testing/sketch-parity-downstream-smoke-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-downstream-smoke-2026-09-09.md).
 
 ## Mission log — 2026-09-09, sustained use
 
@@ -4095,12 +4101,12 @@ focused profile/cache/constraint/construction/selection run supplements the
 live evidence. No visible hang occurred. Native needed a settled circle-release
 pause; wall-clock automation timings are recorded but are not a performance
 comparison. Physical Pencil endurance remains unverified.
-[Detailed receipt](testing/sketch-parity-sustained-use-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-sustained-use-2026-09-09.md).
 
 ## Current baseline correction — 2026-09-07
 
 The September 5 sections below are **historical**, not the current implementation contract.
-At audited revision `88b0478`, both Always Show Dimensions and Always Show Constraints default **OFF**. Off means selection-based, not hidden and not “all active sketch annotations.” The follow-up implementation filters each annotation and makes normal model-mode outline taps recover its dimensions; see [implementation ledger](SKETCH_PARITY_IMPLEMENTATION.md).
+At audited revision `88b0478`, both Always Show Dimensions and Always Show Constraints default **OFF**. Off means selection-based, not hidden and not “all active sketch annotations.” The follow-up implementation filters each annotation and makes normal model-mode outline taps recover its dimensions; see [implementation ledger](archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md).
 
 `PSTools.Dimension.*` and the shipped Dimension tutorial include **2D Drawings** features. The “ten sketch dimension tools” / G2 list below is **withdrawn as a sketch requirement**. Label dragging also needs verified sketch-specific evidence. Native the reference app was accessible during the September 6 audit; the old accessibility blockage below is historical. Camera behavior requires per-device UI verification, not assumptions from old notes.
 
@@ -4112,13 +4118,13 @@ Changed beginSketch to align the camera to the selected plane automatically, rem
 
 ## Mission log — 2026-09-07, direct two-app comparison
 
-Operated native the reference app and the latest dedicated simulator build through Peekaboo after desktop unlock. Confirmed diagonal rectangle first-corner drift on width edit, oblique sketch entry, missing post-draw line readout, keypad obstruction and incomplete three-point dimension presentation. Center width anchoring and circle-at-corner drawing matched in the exercised cases. [Live receipt](testing/sketch-parity-live-2026-09-07.md) separates direct evidence, matches and unresolved investigations. Prioritize the confirmed diagonal-anchor issue; do not label center anchoring universally broken. No source change or new automated test run in this pass.
+Operated native the reference app and the latest dedicated simulator build through Peekaboo after desktop unlock. Confirmed diagonal rectangle first-corner drift on width edit, oblique sketch entry, missing post-draw line readout, keypad obstruction and incomplete three-point dimension presentation. Center width anchoring and circle-at-corner drawing matched in the exercised cases. [Live receipt](archive/sketch-parity/testing/sketch-parity-live-2026-09-07.md) separates direct evidence, matches and unresolved investigations. Prioritize the confirmed diagonal-anchor issue; do not label center anchoring universally broken. No source change or new automated test run in this pass.
 
 ## Mission log — 2026-09-07, rectangle construction and constraint discoverability
 
 Added center/diagonal/three-point rectangle selection, staged tap/drag construction, anchor/preview/readouts, cancellation, and one-step rectangle undo. Rotated rectangles reuse four ordinary lines with seven internal constraints. Drawing tools now own strokes beginning on existing geometry; disarm for point/entity/gizmo editing. A visible opposite-side constraint rail exposes common relations, prerequisites and settings, with More/compact fallback. Rectangle terminology is expanded from “Rect.”
 
-A small-profile extrusion regression exposed fixed model-unit acquisition floors: outline targets now use 16 screen points and control points 24. This fixes selection acquisition, not snap/grid resolution. New pure tests exercise geometry, solver/Codable preservation and selection across zoom levels. Verification covers 60 distinct tests across the combined run (58 passed, two line-label failures) and the final 9/9 passing correction rerun; see [the second-batch receipt](testing/sketch-parity-rectangles-2026-09-07.md).
+A small-profile extrusion regression exposed fixed model-unit acquisition floors: outline targets now use 16 screen points and control points 24. This fixes selection acquisition, not snap/grid resolution. New pure tests exercise geometry, solver/Codable preservation and selection across zoom levels. Verification covers 60 distinct tests across the combined run (58 passed, two line-label failures) and the final 9/9 passing correction rerun; see [the second-batch receipt](archive/sketch-parity/testing/sketch-parity-rectangles-2026-09-07.md).
 
 Remaining priorities: typed rectangle anchor preservation/two-axis entry; remaining snapping categories/grid behavior; rectangle and edit intent A/B on physical Pencil and mouse; constraint Disconnect; distance/radius preferences and other confirmed dimension gaps. All 42 audit records remain tracked; this mission is not a full parity sign-off.
 
@@ -4126,7 +4132,7 @@ Remaining priorities: typed rectangle anchor preservation/two-axis entry; remain
 
 Implemented normal outline selection in model mode (depth-aware; profile interiors remain extrudable), per-annotation selection filtering, persistent snapping preferences, and pending keypad cleanup on tool/selection/exit transitions. Defaults remain both annotation visibility switches OFF; existing grid/guidepoint snaps default ON. Grid-off also disables face-edge quantization and sketch translation capture. Snap acquisition and auto-constraint recording remain distinct.
 
-Final combined verification: **40 unit + 7 UI tests passed, 0 failures**; [receipt](testing/sketch-parity-foundations-2026-09-07.md). See [the implementation ledger](SKETCH_PARITY_IMPLEMENTATION.md) for exact scope and all remaining audit issues. SK-05 is partial: independently configurable guidelines and off-plane 3D guidepoints are not implemented. DM-12 is only partially verified, not a complete keypad/keyboard matrix sign-off.
+Final combined verification: **40 unit + 7 UI tests passed, 0 failures**; [receipt](archive/sketch-parity/testing/sketch-parity-foundations-2026-09-07.md). See [the implementation ledger](archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md) for exact scope and all remaining audit issues. SK-05 is partial: independently configurable guidelines and off-plane 3D guidepoints are not implemented. DM-12 is only partially verified, not a complete keypad/keyboard matrix sign-off.
 
 Existing `SketchToolsUITests` exposed a missing `RedoButton` accessibility identifier (the button was present under label “Redo”); added it alongside the existing Undo identifier to unblock the end-to-end undo/redo/profile regression.
 

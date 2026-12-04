@@ -360,10 +360,6 @@ Then open `openshape3d.xcodeproj` in Xcode 26+ and run the `openshape3d` scheme
 on an iPad (or iPhone) simulator or device. The Euclid package resolves
 automatically.
 
-Sanity-check the kernel on a booted simulator any time with
-`scripts/run_occt_spike.sh` (builds a box and an extruded circle, and asserts
-the circle yields exactly one analytic cylindrical face).
-
 Tests: `⌘U`, or
 
 ```sh

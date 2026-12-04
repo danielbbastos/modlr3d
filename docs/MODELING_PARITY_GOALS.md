@@ -11,7 +11,7 @@ we're building next and when we can call it done" doc.
 | `PARITY_SPEC.md` | The **feature-by-feature audit**: every the reference app behaviour, its status, and its feasibility marker. The source of truth for *what a feature must do*. |
 | `IMPLEMENTATION_PLAN.md` | Phase sequencing for the whole app (incl. platform/services). |
 | `OCCT_BREP_PORT_DESIGN.md` | How the B-rep kernel is being introduced. |
-| `REFERENCE_SKETCH_PARITY.md` | Sketch + dimension gaps measured against the **shipped the reference app binary** (its own strings and UI recordings), with screenshots. Where this doc says what to build, that one shows what the reference actually does. |
+| `archive/sketch-parity/REFERENCE_SKETCH_PARITY.md` | Sketch + dimension gaps measured against the **shipped the reference app binary** (its own strings and UI recordings), with screenshots. Where this doc says what to build, that one shows what the reference actually does. |
 | **This doc** | Ordered **goals with acceptance criteria** for the modeling core only. |
 
 Do not restate behaviour here — cite the spec section (e.g. §4.3) and state the
