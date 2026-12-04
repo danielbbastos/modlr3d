@@ -54,10 +54,11 @@ nonisolated enum PlanePicking {
     /// Outer edge of an origin tile in gizmo units (`gizmoWorldScale(at:)`,
     /// the scale that keeps the gizmo the same size on screen), so the
     /// picker reads the same zoomed way out or in — on the iPad it was a
-    /// speck when zoomed out and a wall when zoomed in (2026-09-14). 3
-    /// gizmo units (`Renderer.gizmoViewFraction` 0.12) is about a third of
-    /// the view's half height per tile.
-    static let originTileGizmoUnits = 3.0
+    /// speck when zoomed out and a wall when zoomed in (2026-09-14). 2
+    /// gizmo units (`Renderer.gizmoViewFraction` 0.18) is about a third of
+    /// the view's half height per tile; the product stays 0.36 whenever the
+    /// gizmo is resized, so the tiles keep their size.
+    static let originTileGizmoUnits = 2.0
 
     /// The three origin plane pickers (colors keyed like the gizmo axes by
     /// normal: +Y green, +Z blue, +X red) as fractions of the outer edge —

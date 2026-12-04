@@ -120,6 +120,20 @@ final class KernelBlendTests: XCTestCase {
         XCTAssertEqual(ys.count, 1, "the chain stays on a single rim")
     }
 
+    /// The blend bar counts edges as a person does: two rims of 48 segments
+    /// each are 2 edges, a cube's 12 straight edges are 12 (2026-12-04: four
+    /// picked hole rims read "632 edges selected").
+    func testEdgeCountTreatsEachRimAsOneEdge() {
+        let rims = EdgeTopology.selectableEdges(
+            from: EuclidBridge.renderMesh(from: Euclid.Mesh.cylinder(radius: 1, height: 2, slices: 48))
+        ).filter { $0.isConvex }
+        XCTAssertEqual(rims.count, 96)
+        XCTAssertEqual(EdgeTopology.smoothChainCount(rims), 2)
+        let box = EdgeTopology.selectableEdges(from: EuclidBridge.renderMesh(from: cube(side: 2)))
+        XCTAssertEqual(EdgeTopology.smoothChainCount(box), 12, "90° corners never chain")
+        XCTAssertEqual(EdgeTopology.smoothChainCount([]), 0)
+    }
+
     func testFilletWholeCylinderRimCutsEverySegment() {
         let slices = 16
         let mesh = Euclid.Mesh.cylinder(radius: 1, height: 2, slices: slices)

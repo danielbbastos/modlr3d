@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "op": "offsetFaces",
+  "date": "2026-12-04T13:20:31Z",
+  "note": "A 4.3 x 2.2 x 4.1 mm block drawn in the app: four blind \u00d80.8 holes 2 mm deep with R0.2 rounds on their rims, and the top front edge rounded R0.8 into a 45\u00b0 face. Offset Face on the front wall (z = 4.1) inward: up to -1.5 mm OCCT keeps the block, but from -1.6 mm (the wall past the front holes' centres) it built a VALID 1.5 mm\u00b3 solid \u2014 the piece between the holes \u2014 and the part vanished from the preview. Pinned by OffsetFaceTests.testAWallPushedPastHolesKeepsTheBody.",
+  "params": {
+    "points": [
+      [
+        2.15,
+        0.4,
+        4.1
+      ]
+    ],
+    "distance": -1.6,
+    "tolerance": 0.4,
+    "includeTangent": true
+  },
+  "inputs": [
+    {
+      "faceCounts": {
+        "cylindrical": 5,
+        "other": 4,
+        "planar": 7
+      },
+      "file": "shape.brep",
+      "label": "shape",
+      "maxTolerance": 0.0001,
+      "valid": true,
+      "volumeMM3": 33.669995236331005
+    }
+  ],
+  "expect": {
+    "outcome": "success",
+    "volumeMM3": 21.218,
+    "volumeToleranceMM3": 0.01
+  }
+}

@@ -499,6 +499,36 @@ static OCCTRenderMesh *EmptyRenderMesh() {
 // and this runs on the main success path (adoptBRep tessellates every OCCT
 // result). An empty mesh reads as failure upstream: adoptBRep leaves the
 // body on the Euclid path.
+static const double kOS3DMeshMinSizeOfDeflection = 0.3;
+
+// OCCT's torus splitter refines a small round far past the angle asked for:
+// four R0.2 rim fillets on a 4 mm block came to 10,112 triangles EACH — 40k
+// of the body's 43k — and every push/pull preview re-meshed and re-processed
+// all of it (2026-12-04, "it stutters a lot"). Torus faces are meshed first,
+// with a minimum triangle size of a third of the chord error (0.03 mm at
+// High quality: ~1.3–3.5k triangles for such a fillet, far below what the
+// screen can show; a big torus' triangles are larger than that anyway);
+// the whole-solid pass then keeps their triangulation and shares their
+// edges' division. Only tori: the same MinSize on every face re-spaced
+// ordinary cylindrical rounds (a 1° first row along an R2 edge) and the
+// mesh-based face picking leaked into them.
+static void OS3DPreMeshTori(const TopoDS_Shape &solid, const IMeshTools_Parameters &base) {
+    IMeshTools_Parameters params = base;
+    params.MinSize = base.Deflection * kOS3DMeshMinSizeOfDeflection;
+    params.InParallel = Standard_False;
+    for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face face = TopoDS::Face(ex.Current());
+        if (BRepAdaptor_Surface(face, Standard_False).GetType() != GeomAbs_Torus) continue;
+        TopLoc_Location loc;
+        if (!BRep_Tool::Triangulation(face, loc).IsNull()) continue;
+        try {
+            BRepMesh_IncrementalMesh(face, params);
+        } catch (...) {
+            // The whole-solid pass meshes it the ordinary way.
+        }
+    }
+}
+
 static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                        double linearDeflection,
                                        double angularDeflection) {
@@ -526,6 +556,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     params.Angle = angularDeflection;
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
+    OS3DPreMeshTori(solid, params);
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
 
@@ -4549,6 +4580,71 @@ public:
 // removes exactly the material beyond the moved plane that is joined to the
 // face, which a cut makes. Null when the face is not flat or not outermost,
 // or the cut fails. `cut` keeps the maker alive for the caller's history.
+// A flat face pushed IN by |d| can only take away material inside the slab
+// between its plane and the plane |d| behind it (a tangent round that rides
+// along only removes material within |d| of itself). So the body's vertex
+// deepest behind the face — farther than |d| from the plane and from every
+// moving face — must still be on the result. OCCT's offset sometimes builds
+// a valid solid out of the wrong piece instead: a wall pushed past four
+// holes came back as the 1.5 mm³ block between them, not the 22 mm³ part
+// (2026-12-04, "the face disappears when it touches the holes"). Returns
+// false when there is no such vertex (nothing to check against).
+static bool OS3DPushWitness(const TopoDS_Shape &input, const TopoDS_Face &face,
+                            const TopTools_ListOfShape &moving, double distance,
+                            double tolerance, TopoDS_Vertex &witness, double &margin) {
+    if (!(distance < 0) || face.IsNull()) return false;
+    try {
+        BRepAdaptor_Surface surface(face);
+        if (surface.GetType() != GeomAbs_Plane) return false;
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(face, u0, u1, v0, v1);
+        gp_Pnt origin;
+        gp_Vec outward;
+        BRepGProp_Face(face).Normal((u0 + u1) / 2, (v0 + v1) / 2, origin, outward);
+        if (outward.Magnitude() < 1e-12) return false;
+        const gp_Vec n = gp_Vec(gp_Dir(outward));
+        Bnd_Box box;
+        BRepBndLib::Add(input, box);
+        if (box.IsVoid()) return false;
+        // The body's own precision, not the pick tolerance (a loose
+        // match distance, 0.4 mm on a 4 mm part).
+        (void)tolerance;
+        margin = std::max({OS3DMaxTolerance(input) * 10, sqrt(box.SquareExtent()) * 1e-5, 1e-5});
+        TopTools_IndexedMapOfShape vertices;
+        TopExp::MapShapes(input, TopAbs_VERTEX, vertices);
+        double deepest = fabs(distance) + margin;
+        bool found = false;
+        for (Standard_Integer i = 1; i <= vertices.Extent(); ++i) {
+            const TopoDS_Vertex v = TopoDS::Vertex(vertices(i));
+            const double depth = -gp_Vec(origin, BRep_Tool::Pnt(v)).Dot(n);
+            if (depth <= deepest) continue;
+            bool clear = true;
+            for (TopTools_ListIteratorOfListOfShape it(moving); it.More() && clear; it.Next()) {
+                BRepExtrema_DistShapeShape dist(v, it.Value());
+                clear = dist.IsDone() && dist.Value() > fabs(distance) + margin;
+            }
+            if (!clear) continue;
+            deepest = depth;
+            witness = v;
+            found = true;
+        }
+        return found;
+    } catch (...) {
+        return false;
+    }
+}
+
+// The witness of `OS3DPushWitness` still lies on `result`.
+static bool OS3DKeepsWitness(const TopoDS_Shape &result, const TopoDS_Vertex &witness,
+                             double margin) {
+    try {
+        BRepExtrema_DistShapeShape dist(witness, result);
+        return dist.IsDone() && dist.Value() <= margin;
+    } catch (...) {
+        return false;
+    }
+}
+
 static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_Face &face,
                                         double distance, double tolerance,
                                         std::unique_ptr<BRepAlgoAPI_Cut> &cut) {
@@ -5580,6 +5676,13 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
         if (includeTangent) picked = OS3DTangentChain(input, faceMap, picked);
         TopTools_ListOfShape faces;
         for (Standard_Integer i : picked) faces.Append(faceMap(i));
+        TopoDS_Vertex witness;
+        double witnessMargin = 0;
+        const bool hasWitness = OS3DPushWitness(input, pickedFace, faces, distance,
+                                                tolerance, witness, witnessMargin);
+        auto keepsBody = [&](const TopoDS_Shape &shape) -> bool {
+            return !hasWitness || OS3DKeepsWitness(shape, witness, witnessMargin);
+        };
 
         // Candidates, in order. Each is CHECKED before it is taken: OCCT can
         // report done on an invalid, inside-out solid (the corners of a
@@ -5637,6 +5740,10 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                     rejected = @"the offset turned the faces inside out";
                     return false;
                 }
+            }
+            if (!keepsBody(checked)) {
+                rejected = @"the offset kept the wrong piece of the body";
+                return false;
             }
             result = solid;
             valid = checked;
@@ -5703,6 +5810,10 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 if (rejected == nil) rejected = @"the offset turned the faces inside out";
                 return false;
             }
+            if (!keepsBody(checked)) {
+                if (rejected == nil) rejected = @"the offset kept the wrong piece of the body";
+                return false;
+            }
             result = shape;
             valid = checked;
             throughSharp = true;
@@ -5743,7 +5854,8 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 TopoDS_Shape solid = OS3DExtractSingleSolid(cutShape, solidCount);
                 const TopoDS_Shape checked = solid.IsNull() ? TopoDS_Shape() : OS3DHealAndValidate(solid);
                 const double after = checked.IsNull() ? 0 : OS3DVolume(checked);
-                if (!checked.IsNull() && after > 0 && (before <= 0 || after < before)) {
+                if (!checked.IsNull() && after > 0 && (before <= 0 || after < before)
+                    && keepsBody(checked)) {
                     result = solid;
                     valid = checked;
                 } else {

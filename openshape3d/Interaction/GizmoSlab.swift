@@ -106,6 +106,43 @@ nonisolated struct GizmoSlab: Equatable {
         return GizmoSlab(outline: rounded(corners, radius: 0.018, normal: normal), normal: normal, thickness: thickness)
     }
 
+    // MARK: - The pull handle (extrude, push/pull, fillet and chamfer)
+
+    /// Double-arrow sizes, gizmo units (one unit is about 100 pt).
+    static let pullArrowLength: Float = 0.38
+    static let pullArrowHeadLength: Float = 0.12
+    static let pullArrowHeadHalf: Float = 0.105
+    static let pullArrowShaftHalf: Float = 0.04
+
+    /// The pull handle: a double-headed arrow centred on `centre`, lying
+    /// along `axis` (the way the drag moves), in world space with `unit`
+    /// world units per gizmo unit. It lies in the plane through its axis
+    /// that faces `eye` most squarely, so orbiting only turns it about its
+    /// own axis. Nil when the eye looks straight down the axis.
+    static func pullArrow(centre: SIMD3<Float>, axis rawAxis: SIMD3<Float>, eye: SIMD3<Float>,
+                          unit: Float, thickness: Float = defaultThickness) -> GizmoSlab? {
+        guard simd_length_squared(rawAxis) > 1e-12, unit > 0 else { return nil }
+        let a = simd_normalize(rawAxis)
+        let toEye = eye - centre
+        let facing = toEye - a * simd_dot(toEye, a)
+        guard simd_length(facing) > 1e-6 * max(simd_length(toEye), 1) else { return nil }
+        let normal = simd_normalize(facing)
+        let across = simd_cross(normal, a)
+        let half = pullArrowLength / 2
+        func pt(_ along: Float, _ side: Float) -> SIMD3<Float> {
+            centre + (a * along + across * side) * unit
+        }
+        let neck = half - pullArrowHeadLength
+        let corners = [
+            pt(half, 0), pt(neck, pullArrowHeadHalf), pt(neck, pullArrowShaftHalf),
+            pt(-neck, pullArrowShaftHalf), pt(-neck, pullArrowHeadHalf), pt(-half, 0),
+            pt(-neck, -pullArrowHeadHalf), pt(-neck, -pullArrowShaftHalf),
+            pt(neck, -pullArrowShaftHalf), pt(neck, -pullArrowHeadHalf),
+        ]
+        return GizmoSlab(outline: rounded(corners, radius: 0.016 * unit, normal: normal),
+                         normal: normal, thickness: thickness * unit)
+    }
+
     /// Half the turn, radians, over which an arrow eases from one face to
     /// the other, centred on the 45° view where the old rule snapped.
     static let arrowTurnHalfWindow: Float = 25 * .pi / 180

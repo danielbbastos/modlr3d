@@ -91,4 +91,42 @@ final class GizmoSlabTests: XCTestCase {
         let nearest = square.outline.map { simd_length($0) }.min() ?? 0
         XCTAssertGreaterThan(nearest, 0.2)
     }
+
+    // MARK: - The pull handle
+
+    /// The pull handle lies along its axis and turns only about it: the
+    /// slab's plane always holds the axis and faces the eye as squarely as
+    /// it can, from wherever the camera orbits.
+    func testThePullArrowTurnsOnlyAboutItsAxis() throws {
+        let axis = simd_normalize(SIMD3<Float>(1, 1, 0))
+        let centre = SIMD3<Float>(10, 20, 30)
+        for eye in [SIMD3<Float>(10, 20, 130), SIMD3<Float>(-90, 120, 30), SIMD3<Float>(60, -10, -40)] {
+            let slab = try XCTUnwrap(GizmoSlab.pullArrow(centre: centre, axis: axis, eye: eye, unit: 2))
+            XCTAssertEqual(simd_dot(slab.normal, axis), 0, accuracy: 1e-5)
+            let toEye = eye - centre
+            let facing = simd_normalize(toEye - axis * simd_dot(toEye, axis))
+            XCTAssertEqual(simd_dot(slab.normal, facing), 1, accuracy: 1e-5)
+            // Tip to tip along the axis, the arrow's length at this scale
+            // (a little less: the tips are rounded).
+            let along = slab.outline.map { simd_dot($0 - centre, axis) }
+            XCTAssertEqual((along.max() ?? 0) - (along.min() ?? 0), GizmoSlab.pullArrowLength * 2, accuracy: 0.04)
+            XCTAssertTrue(slab.visibleFaces(eye: eye).last?.isCap ?? false)
+        }
+    }
+
+    func testThePullArrowIsNotDrawnStraightDownItsAxis() {
+        XCTAssertNil(GizmoSlab.pullArrow(centre: .zero, axis: SIMD3(0, 1, 0), eye: SIMD3(0, 50, 0), unit: 1))
+    }
+
+    /// A blend arrow sits centred on the point it carries (on the edge at
+    /// size 0); an extrude's sits just past its cap, near tip touching it.
+    func testThePullHandleSitsOnItsAxis() {
+        var arrow = PullArrowState(origin: SIMD3(0, 5, 0), direction: SIMD3(0, 1, 0),
+                                   base: .zero)
+        let past = arrow.handleCentre(unit: 10)
+        XCTAssertEqual(past.x, 0); XCTAssertEqual(past.z, 0)
+        XCTAssertEqual(past.y, 5 + (GizmoSlab.pullArrowLength / 2 + PullArrowState.handleGap) * 10, accuracy: 1e-5)
+        arrow.handleSide = 0
+        XCTAssertEqual(arrow.handleCentre(unit: 10), arrow.origin)
+    }
 }

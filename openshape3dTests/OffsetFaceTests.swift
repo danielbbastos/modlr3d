@@ -828,6 +828,50 @@ final class OffsetFaceTests: XCTestCase {
                              surface: surface, signature: nil, thickness: thickness)
     }
 
+    /// The block of Fixtures/Captures/holed-block-wall-past-holes: its front
+    /// wall pushed in past the front holes. OCCT built a valid solid out of
+    /// the 1.5 mm³ piece between the holes from -1.6 mm on, so the part
+    /// vanished mid-drag (2026-12-04). Every step must keep the block — its
+    /// back corner at the origin — and lose volume steadily.
+    func testAWallPushedPastHolesKeepsTheBody() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        var previous = OCCTKernel.volume(block)
+        for step in 1...9 {
+            let distance = -0.2 * Double(step)
+            for tangent in [true, false] {
+                let moved = try OCCTKernel.offsetFacesResult(
+                    block, at: [SIMD3(2.15, 0.4, 4.1)], distance: distance,
+                    tolerance: OCCTKernel.matchTolerance(for: block),
+                    includeTangent: tangent, capturingFailure: false).get()
+                let volume = OCCTKernel.volume(moved)
+                // At most the 4.3 × 2.2 slab the wall swept, at least most of it
+                // less the holes it opened.
+                XCTAssertLessThan(volume, previous + 1e-6, "d = \(distance)")
+                XCTAssertGreaterThan(volume, previous - 4.3 * 2.2 * 0.2 - 1e-6,
+                                     "d = \(distance): the offset kept the wrong piece")
+                if !tangent { previous = volume }
+            }
+        }
+    }
+
+    /// The same block meshed for the screen: OCCT's torus splitter gave each
+    /// R0.2 rim round 10,112 triangles (43k for the body), and every preview
+    /// frame re-processed them. Tori are meshed first with a minimum
+    /// triangle size now — the body stays closed and lands near 16k.
+    func testSmallRimRoundsMeshLightly() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        // Through serialize, like a reopened document: no triangulation carried.
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        let m = OCCTKernel.renderMesh(from: block)
+        let mesh = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+        XCTAssertLessThan(mesh.triangleCount, 20_000)
+        XCTAssertTrue(EuclidBridge.euclidMesh(from: mesh).isWatertight, "the tori share their neighbours' edges")
+    }
+
     func testDistanceTypesConvertToTheSignedOffset() {
         let hole = target(.cylinder(radius: 4, convex: false))
         let boss = target(.cylinder(radius: 4, convex: true))
