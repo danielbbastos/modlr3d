@@ -2,7 +2,7 @@
 
 > **Current unfinished-work register:** [Sketch parity open status](SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
-> **Next kernel missions (2026-12-04):** [Kernel speed plan](KERNEL_SPEED_PLAN.md), in this order: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates — numbers in the plan), real B-rep edge IDs, boolean options (OBB / glue / parallel), `BRepFeat` local Push/Pull. Starts after the background-preview work lands.
+> **Next kernel missions (2026-12-04):** [Kernel speed plan](KERNEL_SPEED_PLAN.md), in this order: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates — numbers in the plan), real B-rep edge IDs (step 2, next), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4). Starts after the background-preview work lands.
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -24,6 +24,44 @@ Companions: `IMPLEMENTATION_PLAN.md` (original phase plan),
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-04, kernel speed step 3: valid-operand cache and multi-tool booleans
+
+- `OCCTShape` (`OCCTBridge.mm`) now carries `std::atomic<bool> _knownValid`,
+  populated once `OS3DFiniteBounds` + `OS3DIsValid` pass (and on validated
+  outputs from boolean, blend, shell, offset, defeature and
+  `shapeFromSerialized:`). `booleanOfShape:` skips redundant input
+  `BRepCheck_Analyzer` passes on known-valid operands (DEBUG switch
+  `debugSetBooleanValidCacheEnabled:`, default ON; always ON in Release).
+  Invalid shapes (`debugInvalidOpenBox`, `rawShapeFromSerialized`) stay
+  unmarked and continue to be refused identically.
+- Added `+booleanOfShape:withShapes:op:status:history:` (`OCCTBridge`) and
+  `OCCTKernel.composedBooleanResultWithAncestry(_:target:tools:)`
+  (`ShapeAncestry.swift`) so `FeatureGraph.evalBoolean` fuses or subtracts
+  multiple analytic tools in one OCCT call, one `adoptBRep` tessellation, and
+  one `ElementNaming.composeNames` pass (input ordinals 0 = target, 1..N =
+  tools). Multi-tool `.intersect` is refused at the bridge and stays sequential
+  in `evalBoolean` because OCCT `BOPAlgo_COMMON` computes `A ∩ (⋃ tools)`;
+  mixed analytic/mesh tool lists also stay sequential.
+- `BOPAlgo_GlueShift` was skipped after checking OCCT's `BOPAlgo_GlueEnum.hxx`:
+  gluing forbids real face/edge intersections, so it is unsafe for cuts and
+  general penetrating extrudes.
+- Benchmark (`KernelSpeedBenchmarks.testFourCylinderUnion`, two warm runs on
+  iPad Air 11-inch (M2) simulator iOS 26.0.1, fresh cylinder handles per pass):
+  - `validCache=OFF`: sequential 31.75 / 29.33 ms (`validateInputs` 7.71 /
+    7.30 ms); multi-tool 10.69 / 9.99 ms (`validateInputs` 2.17 / 2.09 ms).
+  - `validCache=ON`: sequential 25.86 / 23.12 ms (`validateInputs` 0.88 /
+    0.70 ms, ~19–21 % faster); multi-tool 9.29 / 9.08 ms (`validateInputs`
+    0.64 / 0.64 ms, ~3.2–3.4× faster than sequential baseline). Volumes match
+    to the digit (`36.0262 mm³`).
+- Verified: full unit suite (`openshape3dTests`, one clean run: 2410 executed,
+  4 skipped, 0 failed), including new tests in `BooleanFaceMergeTests`
+  (invalid-box refusal, valid-cache timing/equivalence, disjoint/overlapping/
+  coplanar multi-tool union/subtract, multi-tool intersect refusal) and
+  `BooleanKernelChoiceTests` (multi-tool union/subtract with downstream named
+  `offsetFace`, sequential multi-tool intersect, mixed analytic+mesh fallback);
+  Release build (`arm64` simulator) succeeds. Step 3 is complete; next kernel
+  mission is Step 2 (real B-rep edge IDs).
 
 ## Mission log — 2026-12-05, kernel speed step 3: boolean options in one place
 
