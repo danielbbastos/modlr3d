@@ -65,6 +65,9 @@ final class FaceMeshCacheTests: XCTestCase {
         _ = mesh(block, linear: OCCTKernel.renderLinearDeflection * 2)
         XCTAssertEqual(OCCTBridge.debugFaceMeshCacheLastHits, 0)
         XCTAssertGreaterThan(OCCTBridge.debugFaceMeshCacheLastMisses, 0)
+        // Another deflection is its own key: it does not evict the first.
+        _ = mesh(block)
+        XCTAssertEqual(OCCTBridge.debugFaceMeshCacheLastMisses, 0)
     }
 
     func testConcurrentTessellationsAgree() throws {

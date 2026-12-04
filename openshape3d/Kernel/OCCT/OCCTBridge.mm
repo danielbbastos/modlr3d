@@ -13,6 +13,9 @@
 // exception instead of taking the app down. See "Crash guard" below.
 #define OCC_CONVERT_SIGNALS 1
 #import "OCCTBridge.h"
+#if __has_include(<UIKit/UIKit.h>)
+#import <UIKit/UIKit.h>
+#endif
 
 #include <vector>
 #include <mutex>
@@ -540,18 +543,26 @@ static void OS3DPreMeshTori(const TopoDS_Shape &solid, const IMeshTools_Paramete
 // while the face still carries the very Poly_Triangulation it was packed from
 // (a face re-meshed in place misses). The entry holds Handles to the TShape
 // and triangulation so a freed address is never reused while cached. Face IDs
-// are per shape and are never cached. A deflection change clears everything.
+// are per shape and are never cached. The deflection pair is part of the key,
+// so callers with other settings never evict the render path's entries. Only
+// the document render path (renderMeshFromShape) uses the cache: throwaway
+// shapes (cylinder previews, edge-segment remesh copies) are fresh TShapes
+// that could never hit. Bounded by face count and by bytes, because entries
+// keep whole TShapes alive; a memory warning empties it.
 namespace {
 struct OS3DFaceMeshKey {
-    const void *tshape; size_t locHash; int orientation;
+    const void *tshape; size_t locHash; int orientation; double lin, ang;
     bool operator==(const OS3DFaceMeshKey &o) const {
-        return tshape == o.tshape && locHash == o.locHash && orientation == o.orientation;
+        return tshape == o.tshape && locHash == o.locHash && orientation == o.orientation
+            && lin == o.lin && ang == o.ang;
     }
 };
 struct OS3DFaceMeshKeyHash {
     size_t operator()(const OS3DFaceMeshKey &k) const {
         size_t h = std::hash<const void *>()(k.tshape);
         h ^= k.locHash + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        h ^= std::hash<double>()(k.lin) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        h ^= std::hash<double>()(k.ang) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         return h * 31 + (size_t)k.orientation;
     }
 };
@@ -562,26 +573,27 @@ struct OS3DFaceMeshEntry {
     Handle(Poly_Triangulation) triangulation;
     std::vector<float> positions, normals;
     std::vector<uint32_t> indices;   // face-local
+    size_t bytes() const {
+        return (positions.size() + normals.size()) * sizeof(float) + indices.size() * sizeof(uint32_t);
+    }
 };
 using OS3DFaceMeshList = std::list<std::shared_ptr<const OS3DFaceMeshEntry>>;
 const size_t kOS3DFaceMeshCacheCapacity = 4096;
+const size_t kOS3DFaceMeshCacheByteBudget = 32u << 20;   // packed buffers only
+size_t gOS3DFaceMeshBytes = 0;
 std::mutex gOS3DFaceMeshMutex;
 OS3DFaceMeshList gOS3DFaceMeshLRU;   // front = most recent
 std::unordered_map<OS3DFaceMeshKey, OS3DFaceMeshList::iterator, OS3DFaceMeshKeyHash> gOS3DFaceMeshIndex;
-double gOS3DFaceMeshLinear = -1, gOS3DFaceMeshAngular = -1;
 long gOS3DFaceMeshLastHits = 0, gOS3DFaceMeshLastMisses = 0;
 
-void OS3DFaceMeshClearLocked() { gOS3DFaceMeshIndex.clear(); gOS3DFaceMeshLRU.clear(); }
+void OS3DFaceMeshClearLocked() {
+    gOS3DFaceMeshIndex.clear(); gOS3DFaceMeshLRU.clear(); gOS3DFaceMeshBytes = 0;
+}
 
 std::shared_ptr<const OS3DFaceMeshEntry> OS3DFaceMeshLookup(
         const OS3DFaceMeshKey &key, const TopoDS_Face &face,
-        const Handle(Poly_Triangulation) &tri, double lin, double ang) {
+        const Handle(Poly_Triangulation) &tri) {
     std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
-    if (lin != gOS3DFaceMeshLinear || ang != gOS3DFaceMeshAngular) {
-        OS3DFaceMeshClearLocked();
-        gOS3DFaceMeshLinear = lin; gOS3DFaceMeshAngular = ang;
-        return nullptr;
-    }
     auto it = gOS3DFaceMeshIndex.find(key);
     if (it == gOS3DFaceMeshIndex.end()) return nullptr;
     const auto &entry = *it->second;
@@ -590,29 +602,45 @@ std::shared_ptr<const OS3DFaceMeshEntry> OS3DFaceMeshLookup(
     return entry;
 }
 
-void OS3DFaceMeshInsert(std::shared_ptr<const OS3DFaceMeshEntry> entry, double lin, double ang) {
+void OS3DFaceMeshInsert(std::shared_ptr<const OS3DFaceMeshEntry> entry) {
     std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
-    if (lin != gOS3DFaceMeshLinear || ang != gOS3DFaceMeshAngular) {
-        OS3DFaceMeshClearLocked();
-        gOS3DFaceMeshLinear = lin; gOS3DFaceMeshAngular = ang;
-    }
     auto it = gOS3DFaceMeshIndex.find(entry->key);
     if (it != gOS3DFaceMeshIndex.end()) {
+        gOS3DFaceMeshBytes -= (*it->second)->bytes();
         gOS3DFaceMeshLRU.erase(it->second);
         gOS3DFaceMeshIndex.erase(it);
     }
+    gOS3DFaceMeshBytes += entry->bytes();
     gOS3DFaceMeshLRU.push_front(entry);
     gOS3DFaceMeshIndex[entry->key] = gOS3DFaceMeshLRU.begin();
-    while (gOS3DFaceMeshLRU.size() > kOS3DFaceMeshCacheCapacity) {
+    while (gOS3DFaceMeshLRU.size() > kOS3DFaceMeshCacheCapacity
+           || (gOS3DFaceMeshBytes > kOS3DFaceMeshCacheByteBudget && gOS3DFaceMeshLRU.size() > 1)) {
+        gOS3DFaceMeshBytes -= gOS3DFaceMeshLRU.back()->bytes();
         gOS3DFaceMeshIndex.erase(gOS3DFaceMeshLRU.back()->key);
         gOS3DFaceMeshLRU.pop_back();
     }
+}
+// Empty the cache on a memory warning (iOS / Mac Catalyst). Registered once,
+// on the first cached tessellation.
+void OS3DFaceMeshWatchMemory() {
+#if __has_include(<UIKit/UIKit.h>)
+    static std::once_flag once;
+    std::call_once(once, [] {
+        [[NSNotificationCenter defaultCenter]
+            addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+                        object:nil queue:nil usingBlock:^(NSNotification *) {
+            std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
+            OS3DFaceMeshClearLocked();
+        }];
+    });
+#endif
 }
 } // namespace
 
 static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                        double linearDeflection,
-                                       double angularDeflection) {
+                                       double angularDeflection,
+                                       bool useCache = false) {
   try {
     // Refuse non-finite geometry BEFORE meshing. A shape carrying NaN/inf
     // coordinates can parse cleanly (correct face counts and all) and then
@@ -652,6 +680,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     TopTools_IndexedMapOfShape faceMap;
     TopExp::MapShapes(solid, TopAbs_FACE, faceMap);
     long hits = 0, misses = 0;
+    if (useCache) OS3DFaceMeshWatchMemory();
 
     for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
         TopoDS_Face face = TopoDS::Face(ex.Current());
@@ -662,8 +691,8 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
 
         const uint32_t base = (uint32_t)(positions.size() / 3);
         const OS3DFaceMeshKey key{face.TShape().get(), face.Location().HashCode(),
-                                  (int)face.Orientation()};
-        if (auto hit = OS3DFaceMeshLookup(key, face, tri, linearDeflection, angularDeflection)) {
+                                  (int)face.Orientation(), linearDeflection, angularDeflection};
+        if (auto hit = useCache ? OS3DFaceMeshLookup(key, face, tri) : nullptr) {
             ++hits;
             positions.insert(positions.end(), hit->positions.begin(), hit->positions.end());
             normals.insert(normals.end(), hit->normals.begin(), hit->normals.end());
@@ -671,7 +700,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             faceIndices.insert(faceIndices.end(), hit->indices.size() / 3, faceIndex);
             continue;
         }
-        ++misses;
+        if (useCache) ++misses;
         const size_t p0 = positions.size(), i0 = indices.size();
 
         const gp_Trsf trsf = loc.Transformation();
@@ -712,6 +741,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             faceIndices.push_back(faceIndex);
         }
 
+        if (!useCache) continue;
         auto entry = std::make_shared<OS3DFaceMeshEntry>();
         entry->key = key;
         entry->tshape = face.TShape();
@@ -721,9 +751,9 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         entry->normals.assign(normals.begin() + p0, normals.end());
         entry->indices.reserve(indices.size() - i0);
         for (size_t k = i0; k < indices.size(); ++k) entry->indices.push_back(indices[k] - base);
-        OS3DFaceMeshInsert(std::move(entry), linearDeflection, angularDeflection);
+        OS3DFaceMeshInsert(std::move(entry));
     }
-    {
+    if (useCache) {
         std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
         gOS3DFaceMeshLastHits = hits;
         gOS3DFaceMeshLastMisses = misses;
@@ -7204,7 +7234,7 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 + (OCCTRenderMesh *)renderMeshFromShape:(OCCTShape *)shape
                        angularDeflection:(double)angularDeflection
                         linearDeflection:(double)linearDeflection {
-    return TessellateShape(shape->_shape, linearDeflection, angularDeflection);
+    return TessellateShape(shape->_shape, linearDeflection, angularDeflection, /*useCache*/ true);
 }
 
 
