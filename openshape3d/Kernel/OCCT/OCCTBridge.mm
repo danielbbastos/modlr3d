@@ -2115,7 +2115,13 @@ static bool gOS3DBooleanUnmergedFallback = true;
 }
 
 // Boolean phase timings (benchmark only; docs/KERNEL_SPEED_PLAN.md step 3).
+// DEBUG only: in Release the clock is an empty no-op.
 enum OS3DBoolPhase { kBPValidate, kBPBuild, kBPExtract, kBPCopyUnify, kBPValidateResult, kBPHistory, kBPCount };
+#if !DEBUG
+struct OS3DPhaseClock {
+    void lap(OS3DBoolPhase) {}
+};
+#else
 static std::atomic<int64_t> gOS3DBoolPhaseNanos[kBPCount];
 struct OS3DPhaseClock {
     std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
@@ -2127,6 +2133,7 @@ struct OS3DPhaseClock {
         t = now;
     }
 };
+#endif
 
 + (nullable OCCTShape *)booleanOfShape:(OCCTShape *)a
                              withShape:(OCCTShape *)b
