@@ -271,6 +271,17 @@ nonisolated extension OCCTKernel {
         return r > 0 ? r : nil
     }
 
+    /// The centre line of the cylindrical round nearest `point`, from where
+    /// the round starts to where it stops; nil when that face is not one.
+    static func blendAxis(_ handle: BRepHandle, at point: SIMD3<Double>,
+                          tolerance: Double) -> (start: SIMD3<Double>, end: SIMD3<Double>)? {
+        guard let data = OCCTBridge.blendAxis(of: handle.shape, atWorldPoint: pack([point]),
+                                              tolerance: tolerance),
+              data.count == 6 * MemoryLayout<Double>.size else { return nil }
+        let v = data.withUnsafeBytes { Array($0.bindMemory(to: Double.self)) }
+        return (SIMD3(v[0], v[1], v[2]), SIMD3(v[3], v[4], v[5]))
+    }
+
     /// Offset Face's Radius / Diameter on a blend: re-make the rounds nearest
     /// `points` (and every round of the same radius tangent to them) at
     /// `radius`, still tangent to the faces they round. No ancestry: the

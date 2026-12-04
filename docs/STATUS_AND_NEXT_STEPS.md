@@ -38,6 +38,25 @@ and their iPad feedback:
   refuses a chain with rounds. No history from it: names re-resolve by
   geometry. Pinned in `OffsetFaceTests` (`…PushedPastItsRadius…`,
   `…ChamferAndRoundChain…`).
+- **Pulled out until the round uses a face up** (owner's second recording:
+  the drag stopped): the grown round R + d can be wider than the bevel next
+  to it, and BRepFilletAPI refuses; if the bevel itself is used up, the
+  edge to fillet is gone. Then each round with two flat supports is re-made
+  by `OS3DConcentricRoundWedge`: same axis, radius R + d, the prism between
+  the axis, the tangent points and the moved planes' corner, minus the
+  cylinder, cut off the sharp solid (fused for a concave round). The
+  cylinder runs on into whatever face it reaches (the top), as in the reference app.
+  Pushed in, a face used up (the side, the bevel reaching the bottom)
+  already worked. **Radius** on such a round failed the same way (owner's
+  recording: R 0.4 → 1.1, "the fillet can't take this radius here");
+  `reblendedShape:` now falls back to the same wedge, its axis moved to sit
+  the new radius from both supports (`…GrownPastItsBevelRunsIntoTheTop`). Pinned in `OffsetFaceTests.…UsesUpAFaceEitherWay`
+  (volumes worked by hand).
+- **The round's centre line** (the reference app's violet line through a picked
+  round, left where it was while dragging): `OCCTKernel.blendAxis`, kept
+  body-local on `ToolContext.roundAxis`, drawn by `ExtrudeGizmoOverlay`.
+- Gotcha: `ls -d …/DerivedData/openshape3d-*/…app | head -1` picks the
+  alphabetically first DerivedData, here a stale one. Use `ls -dt`.
 - **Offset-faced bodies reopened mesh-only** ("1 shape(s) opened without
   some detail"), every Offset Face result, not only the new path. The blob
   pre-check (`OS3DPlausibleSectionCounts`) bounded any `-`-prefixed integer

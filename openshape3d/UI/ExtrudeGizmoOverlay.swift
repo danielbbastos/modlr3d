@@ -43,6 +43,28 @@ struct ExtrudeGizmoOverlay: View {
         )
     }
 
+    /// Offset Face on a round: its centre line, run a little past each end
+    /// (the reference app's violet line through the round's axis). Drawn on top, like
+    /// the handle, since the axis lies inside the solid.
+    @ViewBuilder
+    private var roundAxisLine: some View {
+        if let line = viewModel.offsetRoundAxisLine, let cam = viewModel.cameraControl {
+            let overrun = (line.end - line.start) * 0.08
+            if let a = cam.worldToScreenPoint(line.start - overrun),
+               let b = cam.worldToScreenPoint(line.end + overrun) {
+                Path { path in
+                    path.move(to: a)
+                    path.addLine(to: b)
+                }
+                .stroke(Self.roundAxisColor, lineWidth: 1.5)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    static let roundAxisColor = Color(red: 0.55, green: 0.24, blue: 0.95)
+
     /// Screen gap the pill sits below the arrow handle — clears the symbol so
     /// the measurement pill never hides the arrow (any face orientation).
     private static let pillDropBelowArrow: CGFloat = 60
@@ -51,6 +73,7 @@ struct ExtrudeGizmoOverlay: View {
         let _ = viewModel.cameraEpoch
         GeometryReader { geo in
         ZStack {
+            roundAxisLine
             if let anchor = arrowAnchor {
                 if !viewModel.editingExtrudeArrow {
                     pullSymbol(anchor)

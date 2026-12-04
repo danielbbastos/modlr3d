@@ -468,6 +468,103 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertNotNil(OCCTKernel.deserialize(saved), "the grown round reads back")
     }
 
+    /// The recording's part again, deep enough to push the side right out
+    /// (the reference app's video drags it to −150 and back out past +170). Pushed in,
+    /// the side is used up and the bevel runs down to the bottom; pulled out,
+    /// the growing round uses the bevel up and runs on into the top, which
+    /// a fillet can't do (OS3DConcentricRoundWedge).
+    func testAChamferAndRoundChainUsesUpAFaceEitherWay() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 100, height: 20), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))   // x ±20, y 0…20, z ±50
+        let topEdge = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let chamfered = try OCCTKernel.chamferResult(
+            box, at: [topEdge], distance: 6, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let shape = try OCCTKernel.filletResult(
+            chamfered, at: [SIMD3(topEdge.x, b.max.y - 6, b.max.z)], radius: 2,
+            tolerance: OCCTKernel.matchTolerance(for: chamfered)).get()
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        let onSide = SIMD3(topEdge.x, b.min.y + 3, b.max.z)
+        let width = b.max.x - b.min.x
+        let root2 = 2.0.squareRoot()
+
+        // In 60: the side (z 50 → −10) is gone; the bevel y + z = 64 − 60√2
+        // meets the bottom. Section: a 20-high strip to z = c − 20, then a
+        // right triangle of legs 20.
+        let pushed = try OCCTKernel.offsetFacesResult(shape, at: [onSide], distance: -60,
+                                                      tolerance: tol).get()
+        let c = 64 - 60 * root2
+        XCTAssertEqual(OCCTKernel.volume(pushed), width * ((c - 20 + 50) * 20 + 200), accuracy: 1e-3)
+        XCTAssertEqual(cylinderRadii(pushed), [])
+
+        for d in [8.0, 20, 60] {
+            let pulled = try OCCTKernel.offsetFacesResult(shape, at: [onSide], distance: d,
+                                                          tolerance: tol).get()
+            XCTAssertEqual(cylinderRadii(pulled), [2 + d], "\(d): the round grows concentric")
+            let bounds = try XCTUnwrap(OCCTKernel.bounds(pulled))
+            XCTAssertEqual(bounds.max.z, b.max.z + d, accuracy: 1e-6, "\(d)")
+            XCTAssertEqual(bounds.max.y, b.max.y, accuracy: 1e-6, "\(d): the top stays")
+            let saved = try XCTUnwrap(OCCTKernel.serialize(pulled))
+            XCTAssertNotNil(OCCTKernel.deserialize(saved), "\(d) reads back")
+        }
+        // Out 20 by hand: the bevel's line y + z = 64 + 20√2 is above the top
+        // at z 70, so it is gone; the box is z −50…70 less what the R22 round
+        // (axis y 64 − 2√2 − 48, z 48) takes off below the top.
+        let pulled = try OCCTKernel.offsetFacesResult(shape, at: [onSide], distance: 20,
+                                                      tolerance: tol).get()
+        let r = 22.0, h = 20 - (64 - 2 * root2 - 48)
+        let underArc = h / 2 * (r * r - h * h).squareRoot() + r * r / 2 * asin(h / r)
+        XCTAssertEqual(OCCTKernel.volume(pulled), width * (120 * 20 - (r * h - underArc)), accuracy: 1e-3)
+    }
+
+    /// Radius on the same part (owner's recording: R 0.4 grew to 0.7, then
+    /// "the fillet can't take this radius here"). Re-made at R30 the round
+    /// is tangent to the side and to the bevel's plane beyond the bevel, so
+    /// it uses the bevel up and runs into the top; a fillet can't, the
+    /// direct cut can. Smaller radii still go through the fillet.
+    func testARoundGrownPastItsBevelRunsIntoTheTop() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 100, height: 20), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))   // x ±20, y 0…20, z ±50
+        let topEdge = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let chamfered = try OCCTKernel.chamferResult(
+            box, at: [topEdge], distance: 6, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let shape = try OCCTKernel.filletResult(
+            chamfered, at: [SIMD3(topEdge.x, b.max.y - 6, b.max.z)], radius: 2,
+            tolerance: OCCTKernel.matchTolerance(for: chamfered)).get()
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        let root2 = 2.0.squareRoot()
+        let t = 2 * tan(Double.pi / 8)
+        let onRound = SIMD3(topEdge.x, b.max.y - 6 - t, b.max.z - 2)
+            + simd_normalize(SIMD3(0.0, 1 / root2, 1 + 1 / root2)) * 2
+        for r in [5.0, 30] {
+            let grown = try OCCTKernel.reblendResult(shape, at: [onRound], radius: r,
+                                                     tolerance: tol).get()
+            XCTAssertEqual(cylinderRadii(grown), [r], "R\(r)")
+            let bounds = try XCTUnwrap(OCCTKernel.bounds(grown))
+            XCTAssertEqual(bounds.max.y, b.max.y, accuracy: 1e-6, "R\(r): the top stays")
+            XCTAssertEqual(bounds.max.z, b.max.z, accuracy: 1e-6, "R\(r): the side stays")
+            XCTAssertNotNil(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(grown))))
+        }
+        // R30 by hand. Section (y, z): 100 × 20 less the bevel's 6 × 6 / 2.
+        // The axis sits 30 from the side (z 20) and the bevel's plane
+        // y + z = 64 (y = 44 − 30√2); the round takes off what lies past the
+        // circle, under the top and the bevel, toward the side.
+        let grown = try OCCTKernel.reblendResult(shape, at: [onRound], radius: 30,
+                                                 tolerance: tol).get()
+        let r = 30.0, ay = 44 - 30 * root2
+        let steps = 200_000
+        let h = (b.max.y - ay) / Double(steps)
+        var removed = 0.0
+        for k in 0..<steps {
+            let yy = (Double(k) + 0.5) * h                   // above the axis
+            let arc = 20 + (r * r - yy * yy).squareRoot()
+            let limit = min(50, 64 - (ay + yy))
+            removed += max(0, limit - arc) * h
+        }
+        XCTAssertEqual(OCCTKernel.volume(grown), 40 * (100 * 20 - 18 - removed), accuracy: 0.5)
+    }
+
     /// A round on an ACUTE edge (a 50° wedge: the round turns 130°) pushed
     /// past its radius. Its restored edge lies r (1/cos 65° − 1) = 1.37 r
     /// from the round, past the r the matching once allowed, so the offset
@@ -494,6 +591,27 @@ final class OffsetFaceTests: XCTestCase {
         let a = SIMD2(0.0, 3), b = SIMD2((c - n.y * 3) / n.x, 3), t = SIMD2(0.0, c / n.y)
         let area = abs((b.x - a.x) * (t.y - a.y) - (t.x - a.x) * (b.y - a.y)) / 2
         XCTAssertEqual(OCCTKernel.volume(pushed), area * 20, accuracy: 1e-3)
+    }
+
+    /// The centre line Offset Face draws through a picked round: the round's
+    /// axis, from where it starts to where it stops.
+    func testARoundReportsItsCentreLine() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 30, height: 20), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let edge = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let shape = try OCCTKernel.filletResult(
+            box, at: [edge], radius: 5, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        let onRound = SIMD3(edge.x, b.max.y - 5, b.max.z - 5) + simd_normalize(SIMD3(0.0, 1, 1)) * 5
+        let axis = try XCTUnwrap(OCCTKernel.blendAxis(shape, at: onRound, tolerance: tol))
+        for p in [axis.start, axis.end] {
+            XCTAssertEqual(p.y, b.max.y - 5, accuracy: 1e-6)
+            XCTAssertEqual(p.z, b.max.z - 5, accuracy: 1e-6)
+        }
+        XCTAssertEqual(abs(axis.end.x - axis.start.x), b.max.x - b.min.x, accuracy: 1e-6)
+        XCTAssertNil(OCCTKernel.blendAxis(shape, at: SIMD3(edge.x, b.min.y + 2, b.max.z),
+                                          tolerance: tol), "a flat face has none")
     }
 
     /// Two rounds of different radii in one chain — R2 between the top and a

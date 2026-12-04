@@ -9562,6 +9562,10 @@ final class EditorViewModel {
         var faceExtrudes = false
         /// How the Offset Face bar reads its number.
         var offsetDistanceType: OffsetFaceKit.DistanceType = .offset
+        /// A picked round's centre line, body-local, start and end (empty
+        /// otherwise): drawn through the round while the tool is on it, as
+        /// the reference app marks the centre of the radius.
+        var roundAxis: [SIMD3<Double>] = []
         /// The picked faces in the live preview's mesh (`preview`), so the
         /// highlight follows them as they move or change radius.
         var previewFaceTriangles: [Int] = []
@@ -10689,7 +10693,23 @@ final class EditorViewModel {
         context.offsetTargets = [target]
         context.offsetDistanceType = target.defaultDistanceType
         context.blendFeature = blendFeature(of: body, triangles: target.triangles)
+        if target.blendRadius != nil,
+           let axis = OCCTKernel.blendAxis(brep, at: target.samplePoint,
+                                           tolerance: OCCTKernel.matchTolerance(for: brep)) {
+            context.roundAxis = [axis.start, axis.end]
+        }
         return context
+    }
+
+    /// The picked round's centre line in world space while Offset Face is on
+    /// a single round (the reference app draws it through the round, where it was).
+    var offsetRoundAxisLine: (start: SIMD3<Double>, end: SIMD3<Double>)? {
+        guard let context = toolContext, context.isOffsetFace,
+              context.offsetTargets.count == 1, context.roundAxis.count == 2,
+              let sourceID = context.sourceBody,
+              let body = session.document.body(with: sourceID) else { return nil }
+        return (body.transform.applying(to: context.roundAxis[0]),
+                body.transform.applying(to: context.roundAxis[1]))
     }
 
     /// The fillet or chamfer feature that made the face covering `triangles`
