@@ -28,6 +28,7 @@ final class BooleanFaceMergeTests: XCTestCase {
         OCCTBridge.debugSetBooleanUnmergedFallbackEnabled(true)
         OCCTBridge.debugSetBooleanRunParallel(false)  // the default
         OCCTBridge.debugSetBooleanUseOBB(false)  // the default
+        OCCTBridge.debugSetBooleanValidCacheEnabled(true)
         super.tearDown()
     }
 
@@ -132,5 +133,179 @@ final class BooleanFaceMergeTests: XCTestCase {
         let off = try volumes(false), on = try volumes(true)
         XCTAssertGreaterThan(off[0], off[1])
         for (a, b) in zip(off, on) { XCTAssertEqual(a, b, accuracy: 1e-6) }
+    }
+
+    // MARK: - Known-valid operand caching
+
+    func testKnownValidCacheStillRefusesInvalidOpenBox() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let invalid = BRepHandle(try XCTUnwrap(OCCTBridge.debugInvalidOpenBox(withSize: 5)))
+        XCTAssertFalse(OCCTKernel.healthReport(for: invalid).isValid)
+
+        OCCTBridge.debugSetBooleanValidCacheEnabled(false)
+        guard case let .failure(offTargetErr) = OCCTKernel.booleanResult(invalid, box, op: 0),
+              case let .failure(offToolErr) = OCCTKernel.booleanResult(box, invalid, op: 0) else {
+            return XCTFail("invalid open box must be refused with valid cache disabled")
+        }
+
+        OCCTBridge.debugSetBooleanValidCacheEnabled(true)
+        for _ in 0..<2 {
+            guard case let .failure(targetErr) = OCCTKernel.booleanResult(invalid, box, op: 0) else {
+                return XCTFail("invalid target must be refused even with valid cache enabled")
+            }
+            XCTAssertEqual(targetErr.message, offTargetErr.message)
+
+            guard case let .failure(toolErr) = OCCTKernel.booleanResult(box, invalid, op: 0) else {
+                return XCTFail("invalid tool must be refused even with valid cache enabled")
+            }
+            XCTAssertEqual(toolErr.message, offToolErr.message)
+        }
+        XCTAssertFalse(OCCTKernel.healthReport(for: invalid).isValid)
+    }
+
+    func testKnownValidCacheMatchesCacheOffAndReducesValidateInputs() throws {
+        let part = try load(Self.boreBundle, "a.brep")
+        let bore = try load(Self.boreBundle, "b.brep")
+        // Prime both operands once and tessellate `part` so we verify a
+        // tessellated shape stays cached and valid.
+        let prime = try OCCTKernel.booleanResultWithAncestry(part, bore, op: 1).get().outcome.handle
+        _ = OCCTBridge.renderMesh(
+            from: part.shape,
+            angularDeflection: OCCTKernel.renderAngularDeflection,
+            linearDeflection: OCCTKernel.renderLinearDeflection)
+        _ = OCCTBridge.renderMesh(
+            from: prime.shape,
+            angularDeflection: OCCTKernel.renderAngularDeflection,
+            linearDeflection: OCCTKernel.renderLinearDeflection)
+
+        let bar = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 2, depth: 2, height: 200),
+            placement: Transform3D(translation: SIMD3(0, -100, 0))))
+        // Prime `bar` too.
+        _ = try OCCTKernel.booleanResultWithAncestry(prime, bar, op: 1).get()
+
+        defer { OCCTBridge.debugSetBooleanValidCacheEnabled(true) }
+        func runRepeated(cacheEnabled: Bool) throws -> (validations: Int, volumes: [Double], valid: Bool) {
+            OCCTBridge.debugSetBooleanValidCacheEnabled(cacheEnabled)
+            OCCTBridge.debugResetBooleanPhaseTimings()
+            var vols: [Double] = []
+            var allValid = true
+            for _ in 0..<5 {
+                let res1 = try OCCTKernel.booleanResultWithAncestry(part, bore, op: 1).get().outcome.handle
+                let res2 = try OCCTKernel.booleanResultWithAncestry(res1, bar, op: 1).get().outcome.handle
+                vols.append(OCCTKernel.volume(res1))
+                vols.append(OCCTKernel.volume(res2))
+                allValid = allValid && OCCTKernel.healthReport(for: res1).isValid
+                    && OCCTKernel.healthReport(for: res2).isValid
+            }
+            let validations = OCCTBridge.debugBooleanInputValidationCount
+            return (validations, vols, allValid)
+        }
+
+        let off = try runRepeated(cacheEnabled: false)
+        let on = try runRepeated(cacheEnabled: true)
+        XCTAssertTrue(off.valid)
+        XCTAssertTrue(on.valid)
+        for (a, b) in zip(off.volumes, on.volumes) {
+            XCTAssertEqual(a, b, accuracy: 1e-6)
+        }
+        XCTAssertEqual(off.validations, 20)
+        XCTAssertEqual(on.validations, 0)
+    }
+
+    // MARK: - Multi-tool OCCT boolean
+
+    private func sequentialBoolean(_ a: BRepHandle, _ tools: [BRepHandle], op: Int) throws -> BRepHandle {
+        var acc = a
+        for tool in tools {
+            acc = try OCCTKernel.booleanResultWithAncestry(acc, tool, op: op).get().outcome.handle
+        }
+        return acc
+    }
+
+    func testMultiToolDisjointCylindersUnionAndSubtract() throws {
+        let block = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 20, height: 10), placement: .identity))
+        let spots: [(Double, Double)] = [(-5, -5), (5, -5), (-5, 5), (5, 5)]
+        let unionTools = try spots.map { x, z in
+            try XCTUnwrap(OCCTKernel.primitiveShape(
+                .cylinder(radius: 1.5, height: 5),
+                placement: Transform3D(translation: SIMD3(x, 10, z))))
+        }
+        let seqUnion = try sequentialBoolean(block, unionTools, op: 0)
+        let multiUnion = try OCCTKernel.booleanResultWithAncestry(block, unionTools, op: 0).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: multiUnion.outcome.handle).isValid)
+        XCTAssertEqual(OCCTKernel.volume(multiUnion.outcome.handle),
+                       OCCTKernel.volume(seqUnion), accuracy: 0.01)
+
+        let faceCount = OCCTKernel.faceInfo(multiUnion.outcome.handle).count
+        let ordinals = Set((1...faceCount).flatMap {
+            multiUnion.ancestry.ancestors(ofResultFace: $0).map(\.inputOrdinal)
+        })
+        XCTAssertEqual(ordinals, Set([0, 1, 2, 3, 4]))
+
+        let cutTools = try spots.map { x, z in
+            try XCTUnwrap(OCCTKernel.primitiveShape(
+                .cylinder(radius: 1.5, height: 10),
+                placement: Transform3D(translation: SIMD3(x, 0, z))))
+        }
+        let seqCut = try sequentialBoolean(block, cutTools, op: 1)
+        let multiCut = try OCCTKernel.booleanResultWithAncestry(block, cutTools, op: 1).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: multiCut.outcome.handle).isValid)
+        XCTAssertEqual(OCCTKernel.volume(multiCut.outcome.handle),
+                       OCCTKernel.volume(seqCut), accuracy: 0.01)
+    }
+
+    func testMultiToolOverlappingToolsUnionAndSubtract() throws {
+        let block = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 20, height: 10), placement: .identity))
+        let c1 = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 3, height: 10),
+            placement: Transform3D(translation: SIMD3(-1.5, 5, 0))))
+        let c2 = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 3, height: 10),
+            placement: Transform3D(translation: SIMD3(1.5, 5, 0))))
+        let tools = [c1, c2]
+
+        for op in [0, 1] {
+            let seq = try sequentialBoolean(block, tools, op: op)
+            let multi = try OCCTKernel.booleanResultWithAncestry(block, tools, op: op).get().outcome.handle
+            XCTAssertTrue(OCCTKernel.healthReport(for: multi).isValid)
+            XCTAssertEqual(OCCTKernel.volume(multi), OCCTKernel.volume(seq), accuracy: 0.01)
+        }
+    }
+
+    func testMultiToolCoplanarTouchingToolsUnionAndSubtract() throws {
+        let block = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 20, height: 10), placement: .identity))
+        let b1 = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 4, depth: 4, height: 6),
+            placement: Transform3D(translation: SIMD3(-2, 5, 0))))
+        let b2 = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 4, depth: 4, height: 6),
+            placement: Transform3D(translation: SIMD3(2, 5, 0))))
+        let tools = [b1, b2]
+
+        for op in [0, 1] {
+            let seq = try sequentialBoolean(block, tools, op: op)
+            let multi = try OCCTKernel.booleanResultWithAncestry(block, tools, op: op).get().outcome.handle
+            XCTAssertTrue(OCCTKernel.healthReport(for: multi).isValid)
+            XCTAssertEqual(OCCTKernel.volume(multi), OCCTKernel.volume(seq), accuracy: 0.01)
+        }
+    }
+
+    func testMultiToolIntersectIsRefused() throws {
+        let block = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let c1 = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 2, height: 12),
+            placement: Transform3D(translation: SIMD3(-1, 0, 0))))
+        let c2 = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 2, height: 12),
+            placement: Transform3D(translation: SIMD3(1, 0, 0))))
+        if case .success = OCCTKernel.booleanResultWithAncestry(block, [c1, c2], op: 2) {
+            XCTFail("multi-tool intersect must be refused")
+        }
     }
 }

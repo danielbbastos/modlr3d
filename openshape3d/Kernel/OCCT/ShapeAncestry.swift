@@ -122,6 +122,30 @@ nonisolated extension OCCTKernel {
         return booleanResultWithAncestry(a, b, op: booleanOp(kind))
     }
 
+    /// Multi-tool variant of `composedBooleanResultWithAncestry` for union and
+    /// subtract. Returns nil (so the caller falls back to the per-tool loop)
+    /// when `kind` is `.intersect`, `tools` is empty, or any operand lacks an
+    /// analytic B-rep.
+    static func composedBooleanResultWithAncestry(
+        _ kind: BooleanKind, target: Body, tools: [Body]
+    ) -> Result<(outcome: BooleanOutcome, ancestry: ShapeAncestry), OCCTOpError>? {
+        guard useOCCTAsSourceOfTruth,
+              kind == .union || kind == .subtract,
+              !tools.isEmpty,
+              let a0 = target.brep,
+              let a = transformed(a0, by: target.transform)
+        else { return nil }
+        var transformedTools: [BRepHandle] = []
+        transformedTools.reserveCapacity(tools.count)
+        for tool in tools {
+            guard let b0 = tool.brep,
+                  let b = transformed(b0, by: tool.transform)
+            else { return nil }
+            transformedTools.append(b)
+        }
+        return booleanResultWithAncestry(a, transformedTools, op: booleanOp(kind))
+    }
+
     // MARK: Modifier-op ancestry (step 5) — the ops that used to erase names
 
     /// Identity-addressed fillet that also reports ancestry: untouched faces
@@ -326,14 +350,26 @@ nonisolated extension OCCTKernel {
     /// `booleanResult` for identical inputs — ancestry is observation only.
     static func booleanResultWithAncestry(_ a: BRepHandle, _ b: BRepHandle, op: Int)
         -> Result<(outcome: BooleanOutcome, ancestry: ShapeAncestry), OCCTOpError> {
+        booleanResultWithAncestry(a, [b], op: op)
+    }
+
+    /// Multi-tool `booleanResultWithAncestry` (input ordinal 0 = `a`,
+    /// 1..N = `tools[0..N-1]`).
+    static func booleanResultWithAncestry(_ a: BRepHandle, _ tools: [BRepHandle], op: Int)
+        -> Result<(outcome: BooleanOutcome, ancestry: ShapeAncestry), OCCTOpError> {
         let status = OCCTOpStatus()
         let history = OCCTShapeHistory()
-        guard let shape = OCCTBridge.boolean(of: a.shape, with: b.shape,
+        guard let shape = OCCTBridge.boolean(of: a.shape,
+                                             with: tools.map(\.shape),
                                              op: op, status: status,
                                              history: history) else {
             let error = OCCTOpError(status)
+            var inputs: [(String, BRepHandle)] = [("a", a)]
+            for (i, t) in tools.enumerated() {
+                inputs.append((tools.count == 1 ? "b" : "b\(i)", t))
+            }
             KernelCapture.recordFailure(op: "boolean",
-                                        inputs: [("a", a), ("b", b)],
+                                        inputs: inputs,
                                         params: ["op": op], error: error)
             return .failure(error)
         }
