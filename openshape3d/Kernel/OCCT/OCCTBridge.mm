@@ -13,9 +13,6 @@
 // exception instead of taking the app down. See "Crash guard" below.
 #define OCC_CONVERT_SIGNALS 1
 #import "OCCTBridge.h"
-#if __has_include(<UIKit/UIKit.h>)
-#import <UIKit/UIKit.h>
-#endif
 
 #include <vector>
 #include <mutex>
@@ -573,13 +570,12 @@ struct OS3DFaceMeshEntry {
     Handle(Poly_Triangulation) triangulation;
     std::vector<float> positions, normals;
     std::vector<uint32_t> indices;   // face-local
-    size_t bytes() const {
-        return (positions.size() + normals.size()) * sizeof(float) + indices.size() * sizeof(uint32_t);
-    }
+    size_t heldBytes = 0;   // packed buffers + the triangulation this entry keeps alive
+    size_t bytes() const { return heldBytes; }
 };
 using OS3DFaceMeshList = std::list<std::shared_ptr<const OS3DFaceMeshEntry>>;
 const size_t kOS3DFaceMeshCacheCapacity = 4096;
-const size_t kOS3DFaceMeshCacheByteBudget = 32u << 20;   // packed buffers only
+const size_t kOS3DFaceMeshCacheByteBudget = 32u << 20;   // buffers + held triangulations
 size_t gOS3DFaceMeshBytes = 0;
 std::mutex gOS3DFaceMeshMutex;
 OS3DFaceMeshList gOS3DFaceMeshLRU;   // front = most recent
@@ -620,20 +616,21 @@ void OS3DFaceMeshInsert(std::shared_ptr<const OS3DFaceMeshEntry> entry) {
         gOS3DFaceMeshLRU.pop_back();
     }
 }
-// Empty the cache on a memory warning (iOS / Mac Catalyst). Registered once,
-// on the first cached tessellation.
+// Empty the cache under memory pressure (every Apple platform, native macOS
+// included). Registered once, on the first cached tessellation.
 void OS3DFaceMeshWatchMemory() {
-#if __has_include(<UIKit/UIKit.h>)
     static std::once_flag once;
     std::call_once(once, [] {
-        [[NSNotificationCenter defaultCenter]
-            addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
-                        object:nil queue:nil usingBlock:^(NSNotification *) {
+        static dispatch_source_t source = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+            DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL,
+            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        dispatch_source_set_event_handler(source, ^{
             std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
             OS3DFaceMeshClearLocked();
-        }];
+        });
+        dispatch_resume(source);
     });
-#endif
 }
 } // namespace
 
@@ -751,6 +748,9 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         entry->normals.assign(normals.begin() + p0, normals.end());
         entry->indices.reserve(indices.size() - i0);
         for (size_t k = i0; k < indices.size(); ++k) entry->indices.push_back(indices[k] - base);
+        entry->heldBytes = (entry->positions.size() + entry->normals.size()) * sizeof(float)
+            + entry->indices.size() * sizeof(uint32_t)
+            + (size_t)tri->NbNodes() * sizeof(gp_Pnt) + (size_t)tri->NbTriangles() * sizeof(Poly_Triangle);
         OS3DFaceMeshInsert(std::move(entry));
     }
     if (useCache) {
