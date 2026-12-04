@@ -19,6 +19,13 @@ Modeling-core roadmap (sketch + solid parity, ordered with acceptance
 criteria): `docs/MODELING_PARITY_GOALS.md`. Kernel strategy:
 `docs/OCCT_BREP_PORT_DESIGN.md`.
 
+**Workflow for every code change: the `crpp` skill**
+(`.claude/skills/crpp/SKILL.md`). The code is written by the `coder`
+subagent (Opus 5.5, low effort); the main session then verifies it (diff,
+build, unit tests, live check, `code-review`), polishes it (`simplify`), and
+updates `docs/STATUS_AND_NEXT_STEPS.md` and any stale doc in the same branch
+before the PR is opened.
+
 Architecture seams (never bypass): geometry ops via `KernelOps`, mutations via
 `DocumentCommand` (undoable), all state through `EditorViewModel`. Run tests
 with `-parallel-testing-enabled NO`; unit-test geometry as pure values —
