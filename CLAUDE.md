@@ -20,7 +20,8 @@ criteria): `docs/MODELING_PARITY_GOALS.md`. Kernel strategy:
 `docs/OCCT_BREP_PORT_DESIGN.md`.
 
 **Workflow for every code change: the `crpp` skill**
-(`.claude/skills/crpp/SKILL.md`). The code is written by the `coder`
+(`.claude/skills/crpp/SKILL.md`, local only: `.claude/` is gitignored, so
+this paragraph is the summary for checkouts without it). The code is written by the `coder`
 subagent (Opus 5.5, low effort); the main session then verifies it (diff,
 build, unit tests, live check, `code-review`), polishes it (`simplify`), and
 updates `docs/STATUS_AND_NEXT_STEPS.md` and any stale doc in the same branch

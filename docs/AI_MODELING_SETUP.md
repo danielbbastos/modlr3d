@@ -72,7 +72,7 @@ Details for the curious: `docs/AGENT_CONTROL.md`.
 
 The same channel has a development mode: launch a DEBUG build with
 `OS3D_AGENT=1` (no pairing code; adds `/v1/capture` and `document.import`) and
-drive it with `curl`, the Claude Code skills in `.claude/skills/`, or the
+drive it with `curl`, Claude Code skills kept locally in `.claude/skills/` (not in the repo), or the
 stdlib Python MCP server:
 
 ```bash
@@ -92,7 +92,7 @@ Where things live:
 | The switch, the pairing code, the Downloads writer | `openshape3d/Agent/AIControl.swift`, `UI/AIAssistantSettingsSection.swift` |
 | The listener and who it answers | `Agent/AgentServer.swift`, `AgentRouter.refusal` |
 | MCP in the app (`POST /mcp`) | `Agent/AgentMCP.swift`, `Agent/MCPTools.json` |
-| The modelling guide (one source) | `.claude/skills/model-openshape3d/SKILL.md` → `Agent/ModelingGuide.md` |
+| The modelling guide (one source) | `Agent/ModelingGuide.md` (→ the local Claude Code skill, if present) |
 | Claude Desktop extension | `integrations/claude-desktop/` → `OpenShape3D.mcpb` |
 | Keep the copies identical, rebuild the extension | `python3 scripts/sync_ai_resources.py [--check]` |
 
