@@ -855,6 +855,15 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// path. No public op can build an invalid shape (they all validate), which
 /// is exactly why this factory exists. DEBUG only.
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size;
+
+/// Benchmark support (docs/KERNEL_SPEED_PLAN.md step 3): wall-clock ms spent
+/// in each phase of `booleanOfShape:`, summed over every call since the last
+/// reset. Keys: validateInputs, build, extract, copyUnify, validateResult,
+/// history.
++ (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings;
++ (void)debugResetBooleanPhaseTimings;
+/// A plain TopoDS_Compound of `shapes` (benchmark: one multi-solid tool).
++ (nullable OCCTShape *)debugCompoundOfShapes:(NSArray<OCCTShape *> *)shapes;
 /// Turns off the boolean's fallback to its unmerged result (on by default),
 /// so a test can reach the path behind it: the loosened-heal refusal. DEBUG
 /// only.

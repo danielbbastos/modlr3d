@@ -25,6 +25,22 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-04, kernel speed step 3 baseline (measurement only)
+
+- `booleanOfShape` now times its phases (input checks, OCCT build, solid
+  extract, copy + face merge, result checks, history) into DEBUG-readable
+  counters (`debugBooleanPhaseTimings` / `debugResetBooleanPhaseTimings`);
+  no behaviour change.
+- `KernelSpeedBenchmarks.testFourCylinderUnion` (skipped unless
+  `OS3D_BENCH=1`) fuses four cylinders onto the reference block one at a
+  time and as one compound tool: 38–47 ms vs 10–11 ms, same volume.
+- Finding: the OCCT build is only ~half of a boolean; validity checks are
+  ~35–40 %. A multi-circle extrude already uses one tool; the per-tool loop
+  is the multi-tool Boolean feature. Details and next options in
+  `KERNEL_SPEED_PLAN.md` (step 3 baseline).
+- Verified: benchmark twice (pass), `FaceMeshCacheTests` 5/5. Full unit suite
+  not run for this change (measurement only; budget).
+
 ## Mission log — 2026-12-03, Offset on a round, gizmo size, reload and edges
 
 From the owner's recording of the reference app (Offset Face on a chamfer + round)

@@ -33,7 +33,7 @@ Each step stands alone. It lands as its own commit with tests, a line in
 |---|---|---|---|---|---|
 | Full tessellation (ms) | 55.0 (16 482 tris) | 61.3 (noise) | | | |
 | Offset step, kernel / mesh (ms) | 104.9 / 11.9 | 124.2 (noise) / 10.1 | | | |
-| 4-cylinder union (ms) | | | | | |
+| 4-cylinder union (ms) | 38–47 one at a time / 10–11 one compound tool | | | | |
 | Edge count / nearest-edge calls | 632 / ~632 | | | | |
 
 Step 1 result (2026-12-04, Mac simulator, one run each, so noisy): the
@@ -43,6 +43,31 @@ meshing the new faces, not repacking the old ones, is the cost. The cache is
 `OS3DFaceMesh*` in `OCCTBridge.mm`; tests in `FaceMeshCacheTests`, benchmark
 `KernelSpeedBenchmarks` (`TEST_RUNNER_OS3D_BENCH=1`). Not yet measured:
 whether booleans and blends keep unmodified faces' TShapes (item 1).
+
+Step 3 baseline (2026-12-04, Mac simulator iOS 26.0.1, two runs):
+`KernelSpeedBenchmarks.testFourCylinderUnion` fuses four Ø0.5 × 3 mm
+cylinders onto the block's top face (the block is 4.3 × 2.2 × 4.1 mm, so the
+plan's larger cylinders do not fit between the holes). Phase timings come from
+`debugBooleanPhaseTimings` (DEBUG only) inside `booleanOfShape`.
+
+| Run | Total | build | validateInputs | validateResult | copyUnify |
+|---|---|---|---|---|---|
+| 4 unions, one tool each | 38.0 / 46.6 | 16.6 / 22.8 | 7.7 / 8.6 | 7.1 / 7.4 | 4.5 / 5.5 |
+| 1 union, compound tool | 9.8 / 11.2 | 4.7 / 5.2 | 2.1 / 2.4 | 2.0 / 2.3 | 1.0 / 1.1 |
+
+Volumes are identical (36.0262 mm³; growth = 4πr²h). What this changes:
+- The OCCT build is only about half of a boolean; the validity checks are
+  another ~35-40 %. `SetRunParallel` / `SetUseOBB` / glue can only shrink the
+  build half, so they alone cannot reach the 30 % target unless the build
+  half roughly halves.
+- An extrude of several circles in join mode already sends ONE multi-profile
+  tool (`FeatureGraph.swift` ~918/933), so it is the ~10 ms case, and is not
+  slow because of the boolean. The one-at-a-time loop is the Boolean feature
+  with several tool bodies (`evalBoolean`, ~1044): fusing its tools as one
+  compound would be ~4× faster, but it changes naming/ancestry, so it needs
+  its own tests.
+- The input check re-validates the accumulator that the previous boolean
+  just validated; caching "known valid" on the handle would save ~20 %.
 
 ---
 

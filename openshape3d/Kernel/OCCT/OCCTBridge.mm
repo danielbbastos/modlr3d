@@ -16,6 +16,8 @@
 
 #include <vector>
 #include <mutex>
+#include <chrono>
+#include <atomic>
 #include <list>
 #include <unordered_map>
 #include <algorithm>
@@ -2112,6 +2114,27 @@ static bool gOS3DBooleanUnmergedFallback = true;
     return [self booleanOfShape:a withShape:b op:op status:status history:nil];
 }
 
+// Boolean phase timings (benchmark only; docs/KERNEL_SPEED_PLAN.md step 3).
+// DEBUG only: in Release the clock is an empty no-op.
+enum OS3DBoolPhase { kBPValidate, kBPBuild, kBPExtract, kBPCopyUnify, kBPValidateResult, kBPHistory, kBPCount };
+#if !DEBUG
+struct OS3DPhaseClock {
+    void lap(OS3DBoolPhase) {}
+};
+#else
+static std::atomic<int64_t> gOS3DBoolPhaseNanos[kBPCount];
+struct OS3DPhaseClock {
+    std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
+    void lap(OS3DBoolPhase p) {
+        const auto now = std::chrono::steady_clock::now();
+        gOS3DBoolPhaseNanos[p].fetch_add(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(now - t).count(),
+            std::memory_order_relaxed);
+        t = now;
+    }
+};
+#endif
+
 + (nullable OCCTShape *)booleanOfShape:(OCCTShape *)a
                              withShape:(OCCTShape *)b
                                     op:(NSInteger)op
@@ -2126,6 +2149,7 @@ static bool gOS3DBooleanUnmergedFallback = true;
         // check both operands up front (with one healing attempt each) —
         // the same gate FreeCAD's boolean wrapper applies
         // (docs/FREECAD_PLAYBOOK.md B1).
+        OS3DPhaseClock clock;
         TopoDS_Shape sa = a->_shape, sb = b->_shape;
         if (!OS3DFiniteBounds(sa) || !OS3DFiniteBounds(sb)) {
             OS3DSetStatus(status, OCCTOpCodeKernelRefused,
@@ -2149,6 +2173,7 @@ static bool gOS3DBooleanUnmergedFallback = true;
             }
         }
 
+        clock.lap(kBPValidate);
         // Fuzzy tolerance scaled to the operands' combined extent — the
         // near-coincident faces two snapped-together bodies meet on need a
         // merge tolerance proportional to the model, and Precision::Confusion
@@ -2211,6 +2236,7 @@ static bool gOS3DBooleanUnmergedFallback = true;
             builder.DumpErrors(os);
             errorDump = os.str();
         }
+        clock.lap(kBPBuild);
         if (result.IsNull()) {
             OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                           [NSString stringWithFormat:@"boolean failed: %s",
@@ -2240,6 +2266,7 @@ static bool gOS3DBooleanUnmergedFallback = true;
         // every later cut on the part removed nothing. The copy keeps the
         // render mesh, so untouched faces need no new tessellation.
         const TopoDS_Shape built = solidCount == 1 ? single : result;
+        clock.lap(kBPExtract);
         Handle(BRepTools_History) unifyHistory;
         TopTools_DataMapOfShapeShape copied;
         TopoDS_Shape unified;
@@ -2266,6 +2293,7 @@ static bool gOS3DBooleanUnmergedFallback = true;
         } else {
             unified = built;
         }
+        clock.lap(kBPCopyUnify);
         bool unifiedValid = OS3DIsValid(unified);
         // When the merge itself broke a valid result (18.19's window cut
         // after its boss: the merged boss face comes out unorientable), keep
@@ -2315,6 +2343,7 @@ static bool gOS3DBooleanUnmergedFallback = true;
                 return nil;
             }
         }
+        clock.lap(kBPValidateResult);
         if (history != nil) {
             // Rows are validated against the shape actually returned, so a
             // heal that rebuilt faces just drops their rows; the flag says
@@ -2330,6 +2359,7 @@ static bool gOS3DBooleanUnmergedFallback = true;
         } else {
             OS3DSetStatus(status, OCCTOpCodeOK, nil);
         }
+        clock.lap(kBPHistory);
         OCCTShape *out = [OCCTShape new];
         out->_shape = normalized;
         return out;
@@ -7164,6 +7194,29 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 
 + (void)debugSetBooleanUnmergedFallbackEnabled:(BOOL)enabled {
     gOS3DBooleanUnmergedFallback = enabled;
+}
+
++ (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings {
+    NSArray *names = @[@"validateInputs", @"build", @"extract", @"copyUnify", @"validateResult", @"history"];
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    for (int p = 0; p < kBPCount; p++) {
+        out[names[p]] = @(gOS3DBoolPhaseNanos[p].load(std::memory_order_relaxed) / 1e6);
+    }
+    return out;
+}
+
++ (void)debugResetBooleanPhaseTimings {
+    for (int p = 0; p < kBPCount; p++) gOS3DBoolPhaseNanos[p].store(0, std::memory_order_relaxed);
+}
+
++ (nullable OCCTShape *)debugCompoundOfShapes:(NSArray<OCCTShape *> *)shapes {
+    BRep_Builder builder;
+    TopoDS_Compound compound;
+    builder.MakeCompound(compound);
+    for (OCCTShape *s in shapes) builder.Add(compound, s->_shape);
+    OCCTShape *out = [OCCTShape new];
+    out->_shape = compound;
+    return out;
 }
 
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size {
