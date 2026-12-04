@@ -872,6 +872,9 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// history.
 + (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings;
 + (void)debugResetBooleanPhaseTimings;
+/// Number of input-operand `OS3DIsValid` checks performed since the last
+/// `debugResetBooleanPhaseTimings`. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugBooleanInputValidationCount;
 /// Turns off the boolean's fallback to its unmerged result (on by default),
 /// so a test can reach the path behind it: the loosened-heal refusal. DEBUG
 /// only.

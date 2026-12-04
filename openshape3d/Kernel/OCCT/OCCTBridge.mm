@@ -2168,6 +2168,7 @@ struct OS3DPhaseClock {
 };
 #else
 static std::atomic<int64_t> gOS3DBoolPhaseNanos[kBPCount];
+static std::atomic<int64_t> gOS3DBoolInputValidations{0};
 struct OS3DPhaseClock {
     std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
     void lap(OS3DBoolPhase p) {
@@ -2224,6 +2225,9 @@ struct OS3DPhaseClock {
                               @"an operand has empty or non-finite geometry");
                 return false;
             }
+#if DEBUG
+            gOS3DBoolInputValidations.fetch_add(1, std::memory_order_relaxed);
+#endif
             if (OS3DIsValid(s)) {
                 operand->_knownValid.store(true, std::memory_order_relaxed);
                 outShape = s;
@@ -7302,6 +7306,11 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 
 + (void)debugResetBooleanPhaseTimings {
     for (int p = 0; p < kBPCount; p++) gOS3DBoolPhaseNanos[p].store(0, std::memory_order_relaxed);
+    gOS3DBoolInputValidations.store(0, std::memory_order_relaxed);
+}
+
++ (NSInteger)debugBooleanInputValidationCount {
+    return (NSInteger)gOS3DBoolInputValidations.load(std::memory_order_relaxed);
 }
 
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size {

@@ -1051,9 +1051,13 @@ nonisolated extension FeatureGraph {
                             inputNames: [accNames] + resolvedTools.map { state.kernelNames[$0.id] ?? [:] })
                         didComposeMultiTool = true
                     }
-                case let .failure(error):
-                    state.errors[node.id] = .kernelFailure("boolean: \(error.message)")
-                    return
+                case .failure:
+                    // A single group BOP intersects the tools with each other
+                    // too, so coincident/tangent tool pairs can fail as a
+                    // group when each sequential hop would succeed. Fall
+                    // through to the per-tool loop (which still surfaces
+                    // `.kernelFailure` if a sequential OCCT hop fails too).
+                    break
                 case nil:
                     break
                 }

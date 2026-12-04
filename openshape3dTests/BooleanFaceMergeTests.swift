@@ -185,7 +185,8 @@ final class BooleanFaceMergeTests: XCTestCase {
         // Prime `bar` too.
         _ = try OCCTKernel.booleanResultWithAncestry(prime, bar, op: 1).get()
 
-        func runRepeated(cacheEnabled: Bool) throws -> (validateMs: Double, volumes: [Double], valid: Bool) {
+        defer { OCCTBridge.debugSetBooleanValidCacheEnabled(true) }
+        func runRepeated(cacheEnabled: Bool) throws -> (validations: Int, volumes: [Double], valid: Bool) {
             OCCTBridge.debugSetBooleanValidCacheEnabled(cacheEnabled)
             OCCTBridge.debugResetBooleanPhaseTimings()
             var vols: [Double] = []
@@ -198,8 +199,8 @@ final class BooleanFaceMergeTests: XCTestCase {
                 allValid = allValid && OCCTKernel.healthReport(for: res1).isValid
                     && OCCTKernel.healthReport(for: res2).isValid
             }
-            let validateMs = OCCTBridge.debugBooleanPhaseTimings()["validateInputs"]?.doubleValue ?? 0
-            return (validateMs, vols, allValid)
+            let validations = OCCTBridge.debugBooleanInputValidationCount
+            return (validations, vols, allValid)
         }
 
         let off = try runRepeated(cacheEnabled: false)
@@ -209,8 +210,8 @@ final class BooleanFaceMergeTests: XCTestCase {
         for (a, b) in zip(off.volumes, on.volumes) {
             XCTAssertEqual(a, b, accuracy: 1e-6)
         }
-        XCTAssertLessThan(on.validateMs, off.validateMs,
-                          "known-valid cache should reduce validateInputs ms (on=\(on.validateMs), off=\(off.validateMs))")
+        XCTAssertEqual(off.validations, 20)
+        XCTAssertEqual(on.validations, 0)
     }
 
     // MARK: - Multi-tool OCCT boolean

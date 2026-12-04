@@ -363,4 +363,110 @@ final class BooleanKernelChoiceTests: XCTestCase {
         XCTAssertGreaterThan(vol, 0)
         XCTAssertLessThan(vol, 1000)
     }
+
+    func testMultiToolTangentAndCoincidentToolsSucceedInFeatureGraph() throws {
+        // Externally tangent cylinders (touching along x = 0) and coincident
+        // identical cylinders evaluated through FeatureGraph.evalBoolean.
+        let targetF = FeatureID(), targetID = BodyID()
+        let cyl1F = FeatureID(), cyl1ID = BodyID()
+        let cyl2F = FeatureID(), cyl2ID = BodyID()
+        let tangentCutNodes = [
+            FeatureNode(id: targetF, name: "Box",
+                        kind: .primitive(spec: .box(width: 20, depth: 20, height: 10),
+                                         placement: .identity),
+                        outputBodyIDs: [targetID]),
+            FeatureNode(id: cyl1F, name: "Cyl1",
+                        kind: .primitive(spec: .cylinder(radius: 2, height: 10),
+                                         placement: Transform3D(translation: SIMD3(-2, 0, 0))),
+                        outputBodyIDs: [cyl1ID]),
+            FeatureNode(id: cyl2F, name: "Cyl2",
+                        kind: .primitive(spec: .cylinder(radius: 2, height: 10),
+                                         placement: Transform3D(translation: SIMD3(2, 0, 0))),
+                        outputBodyIDs: [cyl2ID]),
+            FeatureNode(id: FeatureID(), name: "Cut",
+                        kind: .boolean(
+                            kind: .subtract,
+                            target: BodyRef(producer: targetF, bodyID: targetID),
+                            tools: [BodyRef(producer: cyl1F, bodyID: cyl1ID),
+                                    BodyRef(producer: cyl2F, bodyID: cyl2ID)]),
+                        outputBodyIDs: []),
+        ]
+        let tangentCut = FeatureGraph(nodes: tangentCutNodes).evaluate(
+            sketches: [], planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+        XCTAssertTrue(tangentCut.errors.isEmpty, "\(tangentCut.errors)")
+        let cutBRep = try XCTUnwrap(tangentCut.bodies.first { $0.id == targetID }?.brep)
+        XCTAssertTrue(OCCTKernel.healthReport(for: cutBRep).isValid)
+        XCTAssertEqual(OCCTKernel.volume(cutBRep), 4000.0 - 2.0 * Double.pi * 4.0 * 10.0, accuracy: 0.05)
+
+        // Coincident identical cylinders subtracted in one multi-tool boolean.
+        let co1F = FeatureID(), co1ID = BodyID()
+        let co2F = FeatureID(), co2ID = BodyID()
+        let coincidentCutNodes = [
+            FeatureNode(id: targetF, name: "Box",
+                        kind: .primitive(spec: .box(width: 20, depth: 20, height: 10),
+                                         placement: .identity),
+                        outputBodyIDs: [targetID]),
+            FeatureNode(id: co1F, name: "CylA",
+                        kind: .primitive(spec: .cylinder(radius: 2, height: 10),
+                                         placement: .identity),
+                        outputBodyIDs: [co1ID]),
+            FeatureNode(id: co2F, name: "CylB",
+                        kind: .primitive(spec: .cylinder(radius: 2, height: 10),
+                                         placement: .identity),
+                        outputBodyIDs: [co2ID]),
+            FeatureNode(id: FeatureID(), name: "Cut",
+                        kind: .boolean(
+                            kind: .subtract,
+                            target: BodyRef(producer: targetF, bodyID: targetID),
+                            tools: [BodyRef(producer: co1F, bodyID: co1ID),
+                                    BodyRef(producer: co2F, bodyID: co2ID)]),
+                        outputBodyIDs: []),
+        ]
+        let coincidentCut = FeatureGraph(nodes: coincidentCutNodes).evaluate(
+            sketches: [], planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+        XCTAssertTrue(coincidentCut.errors.isEmpty, "\(coincidentCut.errors)")
+        let coCutBRep = try XCTUnwrap(coincidentCut.bodies.first { $0.id == targetID }?.brep)
+        XCTAssertTrue(OCCTKernel.healthReport(for: coCutBRep).isValid)
+        XCTAssertEqual(OCCTKernel.volume(coCutBRep), 4000.0 - Double.pi * 4.0 * 10.0, accuracy: 0.05)
+    }
+
+    func testMultiToolRefusalFallingBackToSequentialStillSurfacesKernelFailure() throws {
+        // When the group multi-tool boolean refuses (here: the combined cut leaves
+        // no solid) and falls through to the sequential loop, the sequential OCCT
+        // hop must still surface `.kernelFailure` rather than silently succeeding
+        // or falling back to Euclid.
+        let targetF = FeatureID(), targetID = BodyID()
+        let tool1F = FeatureID(), tool1ID = BodyID()
+        let tool2F = FeatureID(), tool2ID = BodyID()
+        let boolF = FeatureID()
+        let nodes = [
+            FeatureNode(id: targetF, name: "Box",
+                        kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                         placement: .identity),
+                        outputBodyIDs: [targetID]),
+            FeatureNode(id: tool1F, name: "HalfLeft",
+                        kind: .primitive(spec: .box(width: 6, depth: 12, height: 12),
+                                         placement: Transform3D(translation: SIMD3(-3, 0, 0))),
+                        outputBodyIDs: [tool1ID]),
+            FeatureNode(id: tool2F, name: "HalfRight",
+                        kind: .primitive(spec: .box(width: 6, depth: 12, height: 12),
+                                         placement: Transform3D(translation: SIMD3(3, 0, 0))),
+                        outputBodyIDs: [tool2ID]),
+            FeatureNode(id: boolF, name: "CutAll",
+                        kind: .boolean(
+                            kind: .subtract,
+                            target: BodyRef(producer: targetF, bodyID: targetID),
+                            tools: [BodyRef(producer: tool1F, bodyID: tool1ID),
+                                    BodyRef(producer: tool2F, bodyID: tool2ID)]),
+                        outputBodyIDs: []),
+        ]
+        let result = FeatureGraph(nodes: nodes).evaluate(
+            sketches: [], planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+        guard case .kernelFailure? = result.errors[boolF] else {
+            return XCTFail("expected .kernelFailure when sequential fallback also leaves no solid, got \(String(describing: result.errors[boolF]))")
+        }
+    }
 }
