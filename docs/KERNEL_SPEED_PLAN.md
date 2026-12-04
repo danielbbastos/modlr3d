@@ -33,7 +33,7 @@ Each step stands alone. It lands as its own commit with tests, a line in
 |---|---|---|---|---|---|
 | Full tessellation (ms) | 55.0 (16 482 tris) | 61.3 (noise) | | | |
 | Offset step, kernel / mesh (ms) | 104.9 / 11.9 | 124.2 (noise) / 10.1 | | | |
-| 4-cylinder union (ms) | 29–30 one at a time / 10 one compound tool (warm) | | | 29–30 / 10 (options off; no gain) | |
+| 4-cylinder union (ms) | 29–30 one at a time / 10 one compound tool (warm) | | | 23–26 seq / 9.1–9.3 multi-tool (validCache ON) | |
 | Edge count / nearest-edge calls | 632 / ~632 | | | | |
 
 Step 1 result (2026-12-04, Mac simulator, one run each, so noisy): the
@@ -80,6 +80,33 @@ one-compound-tool gain is ~3×, not ~4×. Re-test both switches on a larger or
 tilted body on an iPad before turning either on. The remaining step 3 levers
 are the wrapper's checks (skip re-validating a just-validated operand) and,
 for the multi-tool Boolean feature, one compound tool.
+
+Step 3 valid-cache + multi-tool result (2026-12-04, Mac simulator iOS 26.0.1,
+two warm runs, fresh cylinder handles per pass):
+- `OCCTShape` caches `_knownValid` (`std::atomic<bool>`) once `OS3DFiniteBounds`
+  and `OS3DIsValid` pass (and on validated outputs from boolean, blend, shell,
+  offset, defeature and `shapeFromSerialized:`), skipping redundant input
+  `BRepCheck_Analyzer` runs in `booleanOfShape:` (DEBUG switch
+  `debugSetBooleanValidCacheEnabled:`, default ON).
+- `booleanOfShape:withShapes:op:status:history:` runs a multi-tool boolean in
+  one OCCT call (input ordinal 0 = target, 1..N = tools; multi-tool intersect
+  is refused cleanly since OCCT `BOPAlgo_COMMON` computes `A ∩ (⋃ tools)`).
+  `FeatureGraph.evalBoolean` takes this path for multi-tool `.union` and
+  `.subtract` when all operands are analytic, adopting the B-rep and composing
+  `ElementNaming` once; `.intersect` and mixed analytic/mesh tools stay
+  sequential.
+- `BOPAlgo_GlueShift` was skipped after checking `BOPAlgo_GlueEnum.hxx`: OCCT
+  forbids real face/edge intersections under gluing, making it unsafe for cuts
+  and general penetrating extrudes.
+
+| Run (2 warm runs) | Sequential (total / validateInputs) | Multi-tool (total / validateInputs) |
+|---|---|---|
+| `validCache=OFF` | 31.75 / 29.33 ms (7.71 / 7.30) | 10.69 / 9.99 ms (2.17 / 2.09) |
+| `validCache=ON` | 25.86 / 23.12 ms (0.88 / 0.70) | 9.29 / 9.08 ms (0.64 / 0.64) |
+
+Volumes match to the digit (`36.0262 mm³`): sequential booleans are ~19–21 %
+faster from valid-operand caching alone, and multi-tool booleans are ~3.2–3.4×
+faster (~70 % reduction, well past the 30 % target). Step 3 is complete.
 
 ---
 

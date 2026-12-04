@@ -1020,75 +1020,117 @@ nonisolated extension FeatureGraph {
         var accNames = state.kernelNames[target.id] ?? [:]
         var accHandle: BRepHandle?
 
-        for toolRef in toolRefs {
-            guard let tool = state.bodies[toolRef.bodyID] else {
-                state.errors[node.id] = .brokenRef("boolean tool unresolved")
-                return
-            }
-            if let t = state.faceTables[tool.id] { inputTables.append(t) }
-            // Capture the pre-boolean operand for the brep composition below
-            // (acc is replaced by `next` after each tool).
-            let operand = acc
-
-            // OCCT FIRST, and only fall back to Euclid if it declines.
-            //
-            // When both operands are analytic, `adoptBRep` replaces render,
-            // edges AND euclid from OCCT's tessellation — so the Euclid CSG
-            // that used to run first was computed in full and then thrown away
-            // entirely. It is not a cheap thing to throw away: for a 10 mm box
-            // minus a Ø4 cylinder the Euclid subtract takes 4,877 ms against
-            // the OCCT boolean's 1 ms, and it is why a drilled box took ~7 s to
-            // evaluate. Nothing about the resulting body changes here; only the
-            // work that produced it does.
-            var next: Body?
-            switch OCCTKernel.composedBooleanResultWithAncestry(kind, target: operand, tool: tool) {
-            case let .success((outcome, ancestry)):
-                var body = Body(
-                    id: target.id, name: target.name, transform: .identity,
-                    primitive: nil, euclidMesh: Euclid.Mesh([]), revision: nextRevision())
-                if body.adoptBRep(outcome.handle) {
-                    next = body
-                    accHandle = outcome.handle
-                    // Inherit / mint through this hop's ancestry; a face
-                    // with no named ancestors stays unnamed and signatures
-                    // remain its fallback.
-                    accNames = ElementNaming.composeNames(
-                        operation: node.id, ancestry: ancestry,
-                        inputNames: [accNames,
-                                     state.kernelNames[tool.id] ?? [:]])
+        var didComposeMultiTool = false
+        if toolRefs.count >= 2, kind == .union || kind == .subtract {
+            var resolvedTools: [Body] = []
+            resolvedTools.reserveCapacity(toolRefs.count)
+            for toolRef in toolRefs {
+                guard let tool = state.bodies[toolRef.bodyID] else {
+                    state.errors[node.id] = .brokenRef("boolean tool unresolved")
+                    return
                 }
-            case let .failure(error):
-                // OCCT owned this boolean (both operands analytic) and failed
-                // for cause. Falling through to Euclid here was how "corrupt"
-                // booleans appeared: the mesh subtract still succeeds on the
-                // tessellations, the brep is dropped, and the body silently
-                // goes faceted forever. Surface the failure instead.
-                state.errors[node.id] = .kernelFailure("boolean: \(error.message)")
-                return
-            case nil:
-                break  // an operand is mesh-only — Euclid legitimately owns it
+                resolvedTools.append(tool)
             }
-            if next == nil {
-                // Either operand is mesh-only, or OCCT produced something that
-                // would not tessellate. Euclid owns the result — and a
-                // mesh-only result has no kernel faces to name.
-                accNames = [:]
-                accHandle = nil
-                let mesh = KernelOps.boolean(kind, target: acc, tool: tool)
-                guard !mesh.polygons.isEmpty else {
+            let distinctIDs = Set(resolvedTools.map(\.id))
+            if distinctIDs.count == resolvedTools.count, !distinctIDs.contains(target.id) {
+                switch OCCTKernel.composedBooleanResultWithAncestry(
+                    kind, target: target, tools: resolvedTools) {
+                case let .success((outcome, ancestry)):
+                    var body = Body(
+                        id: target.id, name: target.name, transform: .identity,
+                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: nextRevision())
+                    if body.adoptBRep(outcome.handle) {
+                        for tool in resolvedTools {
+                            if let t = state.faceTables[tool.id] { inputTables.append(t) }
+                            consumed.append(tool.id)
+                        }
+                        acc = body
+                        accHandle = outcome.handle
+                        accNames = ElementNaming.composeNames(
+                            operation: node.id, ancestry: ancestry,
+                            inputNames: [accNames] + resolvedTools.map { state.kernelNames[$0.id] ?? [:] })
+                        didComposeMultiTool = true
+                    }
+                case let .failure(error):
+                    state.errors[node.id] = .kernelFailure("boolean: \(error.message)")
+                    return
+                case nil:
+                    break
+                }
+            }
+        }
+
+        if !didComposeMultiTool {
+            for toolRef in toolRefs {
+                guard let tool = state.bodies[toolRef.bodyID] else {
+                    state.errors[node.id] = .brokenRef("boolean tool unresolved")
+                    return
+                }
+                if let t = state.faceTables[tool.id] { inputTables.append(t) }
+                // Capture the pre-boolean operand for the brep composition below
+                // (acc is replaced by `next` after each tool).
+                let operand = acc
+
+                // OCCT FIRST, and only fall back to Euclid if it declines.
+                //
+                // When both operands are analytic, `adoptBRep` replaces render,
+                // edges AND euclid from OCCT's tessellation — so the Euclid CSG
+                // that used to run first was computed in full and then thrown away
+                // entirely. It is not a cheap thing to throw away: for a 10 mm box
+                // minus a Ø4 cylinder the Euclid subtract takes 4,877 ms against
+                // the OCCT boolean's 1 ms, and it is why a drilled box took ~7 s to
+                // evaluate. Nothing about the resulting body changes here; only the
+                // work that produced it does.
+                var next: Body?
+                switch OCCTKernel.composedBooleanResultWithAncestry(kind, target: operand, tool: tool) {
+                case let .success((outcome, ancestry)):
+                    var body = Body(
+                        id: target.id, name: target.name, transform: .identity,
+                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: nextRevision())
+                    if body.adoptBRep(outcome.handle) {
+                        next = body
+                        accHandle = outcome.handle
+                        // Inherit / mint through this hop's ancestry; a face
+                        // with no named ancestors stays unnamed and signatures
+                        // remain its fallback.
+                        accNames = ElementNaming.composeNames(
+                            operation: node.id, ancestry: ancestry,
+                            inputNames: [accNames,
+                                         state.kernelNames[tool.id] ?? [:]])
+                    }
+                case let .failure(error):
+                    // OCCT owned this boolean (both operands analytic) and failed
+                    // for cause. Falling through to Euclid here was how "corrupt"
+                    // booleans appeared: the mesh subtract still succeeds on the
+                    // tessellations, the brep is dropped, and the body silently
+                    // goes faceted forever. Surface the failure instead.
+                    state.errors[node.id] = .kernelFailure("boolean: \(error.message)")
+                    return
+                case nil:
+                    break  // an operand is mesh-only — Euclid legitimately owns it
+                }
+                if next == nil {
+                    // Either operand is mesh-only, or OCCT produced something that
+                    // would not tessellate. Euclid owns the result — and a
+                    // mesh-only result has no kernel faces to name.
+                    accNames = [:]
+                    accHandle = nil
+                    let mesh = KernelOps.boolean(kind, target: acc, tool: tool)
+                    guard !mesh.polygons.isEmpty else {
+                        state.errors[node.id] = .emptyGeometry
+                        return
+                    }
+                    next = Body(
+                        id: target.id, name: target.name, transform: .identity,
+                        primitive: nil, euclidMesh: mesh, revision: nextRevision())
+                }
+                guard let resolved = next else {
                     state.errors[node.id] = .emptyGeometry
                     return
                 }
-                next = Body(
-                    id: target.id, name: target.name, transform: .identity,
-                    primitive: nil, euclidMesh: mesh, revision: nextRevision())
+                acc = resolved
+                consumed.append(tool.id)
             }
-            guard let resolved = next else {
-                state.errors[node.id] = .emptyGeometry
-                return
-            }
-            acc = resolved
-            consumed.append(tool.id)
         }
 
         // Remove the consumed tool bodies from the live set.

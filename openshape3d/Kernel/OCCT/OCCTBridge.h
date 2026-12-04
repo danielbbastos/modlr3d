@@ -374,6 +374,16 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                 status:(nullable OCCTOpStatus *)status
                                history:(nullable OCCTShapeHistory *)history;
 
+/// Multi-tool variant of `booleanOfShape:withShape:op:status:history:`.
+/// Input ordinal 0 = `a` (target), 1..N = `tools[0..N-1]`. Multi-tool
+/// intersect (`tools.count > 1 && op == 2`) is refused cleanly because OCCT
+/// `BOPAlgo_COMMON` computes `A ∩ (⋃ tools)`, not `(A ∩ B) ∩ C`.
++ (nullable OCCTShape *)booleanOfShape:(OCCTShape *)a
+                            withShapes:(NSArray<OCCTShape *> *)tools
+                                    op:(NSInteger)op
+                                status:(nullable OCCTOpStatus *)status
+                               history:(nullable OCCTShapeHistory *)history;
+
 /// Remove the faces nearest `worldPoints` and heal the result
 /// (`BRepAlgoAPI_Defeaturing`) — spec §4.16 Delete Face. A face counts as picked
 /// when a sample on it lies within `tolerance` of a point. Nil when nothing
@@ -862,8 +872,6 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// history.
 + (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings;
 + (void)debugResetBooleanPhaseTimings;
-/// A plain TopoDS_Compound of `shapes` (benchmark: one multi-solid tool).
-+ (nullable OCCTShape *)debugCompoundOfShapes:(NSArray<OCCTShape *> *)shapes;
 /// Turns off the boolean's fallback to its unmerged result (on by default),
 /// so a test can reach the path behind it: the loosened-heal refusal. DEBUG
 /// only.
@@ -872,6 +880,9 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// filtering (both on by default), for side-by-side comparison. DEBUG only.
 + (void)debugSetBooleanRunParallel:(BOOL)enabled;
 + (void)debugSetBooleanUseOBB:(BOOL)enabled;
+/// Toggle known-valid operand caching in `booleanOfShape:` (on by default),
+/// for side-by-side comparison. DEBUG only.
++ (void)debugSetBooleanValidCacheEnabled:(BOOL)enabled;
 /// Per-face mesh cache counters for the most recent tessellation (any
 /// thread), and a way to empty the cache. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastHits;

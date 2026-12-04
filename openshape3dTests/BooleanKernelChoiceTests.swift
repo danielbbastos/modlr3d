@@ -130,4 +130,237 @@ final class BooleanKernelChoiceTests: XCTestCase {
                        "a mesh-only operand must still boolean through Euclid")
         XCTAssertGreaterThan(MeasureKit.bodyVolume(body.render, scale: 1), 0)
     }
+
+    // MARK: - Multi-tool FeatureGraph evalBoolean
+
+    func testMultiToolUnionAndSubtractPreserveBRepNamesAndSupportDownstreamOffset() throws {
+        let baseSketchID = SketchID()
+        let baseRectID = UUID()
+        let baseSketch = Sketch(id: baseSketchID, name: "Base", plane: .ground, entities: [
+            .rect(id: baseRectID, min: SIMD2(-5, -5), max: SIMD2(5, 5)),
+        ])
+
+        var topPlane = SketchPlane.ground
+        topPlane.origin = SIMD3(0, 10, 0)
+        let spots: [(Double, Double)] = [(-2.5, -2.5), (2.5, -2.5), (0, 2.5)]
+        let r = 1.0
+        var sketches: [Sketch] = [baseSketch]
+        var unionTools: [(SketchID, UUID, FeatureID, BodyID)] = []
+        var cutTools: [(SketchID, UUID, FeatureID, BodyID)] = []
+        for (x, z) in spots {
+            let sidU = SketchID(), cidU = UUID()
+            sketches.append(Sketch(id: sidU, name: "Peg", plane: topPlane, entities: [
+                .circle(id: cidU, center: SIMD2(x, z), radius: r),
+            ]))
+            unionTools.append((sidU, cidU, FeatureID(), BodyID()))
+
+            let sidC = SketchID(), cidC = UUID()
+            sketches.append(Sketch(id: sidC, name: "Hole", plane: .ground, entities: [
+                .circle(id: cidC, center: SIMD2(x, z), radius: r),
+            ]))
+            cutTools.append((sidC, cidC, FeatureID(), BodyID()))
+        }
+
+        // 1. Multi-tool union with 3 extruded cylinders + downstream offsetFace on a named face.
+        let unionTargetFeature = FeatureID(), unionTargetID = BodyID()
+        let unionBoolFeature = FeatureID()
+        var unionNodes: [FeatureNode] = [
+            FeatureNode(
+                id: unionTargetFeature, name: "Base",
+                kind: .extrude(
+                    profile: ProfileRef(sketchID: baseSketchID, entityIDs: [baseRectID],
+                                        holeEntityIDs: [], seedPoint: .zero),
+                    plane: PlaneRef(source: .sketch(baseSketchID)),
+                    distance: Expr(value: 10), symmetric: false,
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
+                    extraProfiles: []),
+                outputBodyIDs: [unionTargetID]),
+        ]
+        for (sid, cid, fid, bid) in unionTools {
+            unionNodes.append(FeatureNode(
+                id: fid, name: "Peg",
+                kind: .extrude(
+                    profile: ProfileRef(sketchID: sid, entityIDs: [cid],
+                                        holeEntityIDs: [], seedPoint: .zero),
+                    plane: PlaneRef(source: .sketch(sid)),
+                    distance: Expr(value: 5), symmetric: false,
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
+                    extraProfiles: []),
+                outputBodyIDs: [bid]))
+        }
+        unionNodes.append(FeatureNode(
+            id: unionBoolFeature, name: "Union",
+            kind: .boolean(
+                kind: .union,
+                target: BodyRef(producer: unionTargetFeature, bodyID: unionTargetID),
+                tools: unionTools.map { BodyRef(producer: $0.2, bodyID: $0.3) }),
+            outputBodyIDs: []))
+
+        let unionResult = FeatureGraph(nodes: unionNodes).evaluate(
+            sketches: sketches, planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+        XCTAssertTrue(unionResult.errors.isEmpty, "\(unionResult.errors)")
+        XCTAssertEqual(unionResult.bodies.map(\.id), [unionTargetID])
+        let unionBody = try XCTUnwrap(unionResult.bodies.first)
+        let unionBRep = try XCTUnwrap(unionBody.brep)
+        let expectedUnionVol = 1000.0 + 3.0 * Double.pi * r * r * 5.0
+        XCTAssertEqual(OCCTKernel.volume(unionBRep), expectedUnionVol, accuracy: 0.01)
+        let kernelNames = try XCTUnwrap(unionResult.kernelNames[unionTargetID])
+        XCTAssertFalse(kernelNames.isEmpty)
+
+        // Pick the named top cap of the first unioned cylinder (y == 15) and offset it +1 mm.
+        let table = try XCTUnwrap(unionResult.faceTables[unionTargetID])
+        let pegCapEntry = try XCTUnwrap(table.entries.first {
+            $0.elementName?.creator == unionTools[0].2
+                && abs(Double($0.signature.centroid.y) - 15.0) < 0.05
+        }, "peg top cap must retain its kernel name after multi-tool union")
+        let targetRef = BodyRef(producer: unionTargetFeature, bodyID: unionTargetID)
+        let offsetNode = FeatureNode(
+            id: FeatureID(), name: "OffsetPeg",
+            kind: .offsetFace(
+                body: targetRef,
+                faces: [FaceRef(body: targetRef, creator: unionTargetFeature,
+                                role: pegCapEntry.role, signature: pegCapEntry.signature,
+                                elementName: pegCapEntry.elementName)],
+                distance: Expr(value: 1.0)),
+            outputBodyIDs: [])
+        let offsetResult = FeatureGraph(nodes: unionNodes + [offsetNode]).evaluate(
+            sketches: sketches, planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+        XCTAssertTrue(offsetResult.errors.isEmpty, "\(offsetResult.errors)")
+        let offsetBRep = try XCTUnwrap(offsetResult.bodies.first?.brep)
+        XCTAssertEqual(OCCTKernel.volume(offsetBRep),
+                       expectedUnionVol + Double.pi * r * r * 1.0, accuracy: 0.01)
+
+        // 2. Multi-tool subtract with 3 extruded cylinders.
+        let cutTargetFeature = FeatureID(), cutTargetID = BodyID()
+        var cutNodes: [FeatureNode] = [
+            FeatureNode(
+                id: cutTargetFeature, name: "Base",
+                kind: .extrude(
+                    profile: ProfileRef(sketchID: baseSketchID, entityIDs: [baseRectID],
+                                        holeEntityIDs: [], seedPoint: .zero),
+                    plane: PlaneRef(source: .sketch(baseSketchID)),
+                    distance: Expr(value: 10), symmetric: false,
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
+                    extraProfiles: []),
+                outputBodyIDs: [cutTargetID]),
+        ]
+        for (sid, cid, fid, bid) in cutTools {
+            cutNodes.append(FeatureNode(
+                id: fid, name: "Hole",
+                kind: .extrude(
+                    profile: ProfileRef(sketchID: sid, entityIDs: [cid],
+                                        holeEntityIDs: [], seedPoint: .zero),
+                    plane: PlaneRef(source: .sketch(sid)),
+                    distance: Expr(value: 10), symmetric: false,
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
+                    extraProfiles: []),
+                outputBodyIDs: [bid]))
+        }
+        cutNodes.append(FeatureNode(
+            id: FeatureID(), name: "Subtract",
+            kind: .boolean(
+                kind: .subtract,
+                target: BodyRef(producer: cutTargetFeature, bodyID: cutTargetID),
+                tools: cutTools.map { BodyRef(producer: $0.2, bodyID: $0.3) }),
+            outputBodyIDs: []))
+        let cutResult = FeatureGraph(nodes: cutNodes).evaluate(
+            sketches: sketches, planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+        XCTAssertTrue(cutResult.errors.isEmpty, "\(cutResult.errors)")
+        XCTAssertEqual(cutResult.bodies.map(\.id), [cutTargetID])
+        let cutBRep = try XCTUnwrap(cutResult.bodies.first?.brep)
+        XCTAssertEqual(OCCTKernel.volume(cutBRep),
+                       1000.0 - 3.0 * Double.pi * r * r * 10.0, accuracy: 0.01)
+        XCTAssertFalse((cutResult.kernelNames[cutTargetID] ?? [:]).isEmpty)
+    }
+
+    func testMultiToolIntersectStaysSequential() throws {
+        // A = [-5, 5], B = [-5, 1], C = [-1, 5] along X -> (A ∩ B) ∩ C = [-1, 1] (vol 200),
+        // whereas A ∩ (B ∪ C) = [-5, 5] (vol 1000).
+        let fA = FeatureID(), idA = BodyID()
+        let fB = FeatureID(), idB = BodyID()
+        let fC = FeatureID(), idC = BodyID()
+        let nodes = [
+            FeatureNode(id: fA, name: "A",
+                        kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                         placement: .identity),
+                        outputBodyIDs: [idA]),
+            FeatureNode(id: fB, name: "B",
+                        kind: .primitive(spec: .box(width: 6, depth: 10, height: 10),
+                                         placement: Transform3D(translation: SIMD3(-2, 0, 0))),
+                        outputBodyIDs: [idB]),
+            FeatureNode(id: fC, name: "C",
+                        kind: .primitive(spec: .box(width: 6, depth: 10, height: 10),
+                                         placement: Transform3D(translation: SIMD3(2, 0, 0))),
+                        outputBodyIDs: [idC]),
+            FeatureNode(id: FeatureID(), name: "Intersect",
+                        kind: .boolean(
+                            kind: .intersect,
+                            target: BodyRef(producer: fA, bodyID: idA),
+                            tools: [BodyRef(producer: fB, bodyID: idB),
+                                    BodyRef(producer: fC, bodyID: idC)]),
+                        outputBodyIDs: []),
+        ]
+        let result = FeatureGraph(nodes: nodes).evaluate(
+            sketches: [], planes: [], naming: SignatureNaming(),
+            nextRevision: RevisionSource().next)
+        XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
+        XCTAssertEqual(result.bodies.map(\.id), [idA])
+        let brep = try XCTUnwrap(result.bodies.first?.brep)
+        XCTAssertEqual(OCCTKernel.volume(brep), 200.0, accuracy: 0.01)
+    }
+
+    func testMultiToolMixedAnalyticAndMeshToolSucceedsViaFallback() throws {
+        let lower = SketchID(), upper = SketchID()
+        let outerID = UUID(), innerID = UUID(), upperID = UUID()
+        let lowerSketch = Sketch(id: lower, plane: .ground, entities: [
+            .circle(id: outerID, center: .zero, radius: 3),
+            .circle(id: innerID, center: .zero, radius: 1),
+        ])
+        var topPlane = SketchPlane.ground
+        topPlane.origin = SIMD3(0, 12, 0)
+        let upperSketch = Sketch(id: upper, plane: topPlane, entities: [
+            .circle(id: upperID, center: .zero, radius: 2),
+        ])
+        let targetFeature = FeatureID(), targetID = BodyID()
+        let cylFeature = FeatureID(), cylID = BodyID()
+        let loftFeature = FeatureID(), loftID = BodyID()
+        let nodes = [
+            FeatureNode(id: targetFeature, name: "Box",
+                        kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                         placement: .identity),
+                        outputBodyIDs: [targetID]),
+            FeatureNode(id: cylFeature, name: "Drill",
+                        kind: .primitive(spec: .cylinder(radius: 1, height: 12),
+                                         placement: Transform3D(translation: SIMD3(3, 0, 3))),
+                        outputBodyIDs: [cylID]),
+            FeatureNode(id: loftFeature, name: "Loft",
+                        kind: .loft(sections: [
+                            ProfileRef(sketchID: lower, entityIDs: [outerID],
+                                       holeEntityIDs: [[innerID]], seedPoint: nil),
+                            ProfileRef(sketchID: upper, entityIDs: [upperID],
+                                       holeEntityIDs: [], seedPoint: nil),
+                        ], boolean: BooleanIntent(op: .newBody, resolvedTargets: [])),
+                        outputBodyIDs: [loftID]),
+            FeatureNode(id: FeatureID(), name: "Cut",
+                        kind: .boolean(
+                            kind: .subtract,
+                            target: BodyRef(producer: targetFeature, bodyID: targetID),
+                            tools: [BodyRef(producer: cylFeature, bodyID: cylID),
+                                    BodyRef(producer: loftFeature, bodyID: loftID)]),
+                        outputBodyIDs: []),
+        ]
+        let result = FeatureGraph(nodes: nodes).evaluate(
+            sketches: [lowerSketch, upperSketch], planes: [],
+            naming: SignatureNaming(), nextRevision: RevisionSource().next)
+        XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
+        XCTAssertEqual(result.bodies.map(\.id), [targetID])
+        let body = try XCTUnwrap(result.bodies.first)
+        XCTAssertFalse(body.render.positions.isEmpty)
+        let vol = MeasureKit.bodyVolume(body.render, scale: 1)
+        XCTAssertGreaterThan(vol, 0)
+        XCTAssertLessThan(vol, 1000)
+    }
 }

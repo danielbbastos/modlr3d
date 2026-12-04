@@ -126,9 +126,9 @@ final class KernelSpeedBenchmarks: XCTestCase {
         print("BENCH offset step: kernel \(kernel) ms, mesh \(ms(t)) ms, \(m.triangleCount) triangles")
     }
 
-    /// Step 3 baseline: four Ø0.5 × 3 cylinders standing on the block's top
-    /// (y = 2.2) on solid material between its four Ø0.8 holes, fused one
-    /// at a time (the feature replay's per-tool loop) vs as one compound tool.
+    /// Step 3 benchmark: four Ø0.5 × 3 cylinders standing on the block's top
+    /// (y = 2.2) on solid material between its four Ø0.8 holes, fused
+    /// sequentially vs as one multi-tool boolean, with valid cache OFF vs ON.
     func testFourCylinderUnion() throws {
         guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
             throw XCTSkip("set OS3D_BENCH=1")
@@ -140,43 +140,49 @@ final class KernelSpeedBenchmarks: XCTestCase {
         let top = try XCTUnwrap(OCCTKernel.bounds(block)).max.y
         let r = 0.25, h = 3.0
         let spots: [(Double, Double)] = [(1.15, 1.8), (3.15, 1.8), (2.15, 0.8), (2.15, 2.8)]
-        let cylinders = try spots.map { x, z -> OCCTShape in
-            let m: [Double] = [1, 0, 0, x, 0, 1, 0, top, 0, 0, 1, z]
-            let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
-            return try XCTUnwrap(OCCTBridge.primitiveShape(ofKind: 1, a: r, b: h, c: 0, transform: data))
+        func makeCylinders() throws -> [BRepHandle] {
+            try spots.map { x, z -> BRepHandle in
+                let m: [Double] = [1, 0, 0, x, 0, 1, 0, top, 0, 0, 1, z]
+                let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
+                return BRepHandle(try XCTUnwrap(OCCTBridge.primitiveShape(ofKind: 1, a: r, b: h, c: 0, transform: data)))
+            }
         }
         func ms(_ t0: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6 }
         let v0 = OCCTKernel.volume(block)
         defer {
             OCCTBridge.debugSetBooleanRunParallel(false)  // the default
             OCCTBridge.debugSetBooleanUseOBB(false)  // the default
+            OCCTBridge.debugSetBooleanValidCacheEnabled(true)
         }
-        // Warm-up: the first boolean pays one-off setup, which would
-        // otherwise land on whichever combination runs first.
-        _ = try OCCTKernel.booleanResultWithAncestry(block, BRepHandle(cylinders[0]), op: 0).get()
-        var volumes: [Double] = []
-        for (parallel, obb) in [(false, false), (true, false), (false, true), (true, true)] {
-            OCCTBridge.debugSetBooleanRunParallel(parallel)
-            OCCTBridge.debugSetBooleanUseOBB(obb)
-            let label = "parallel=\(parallel) obb=\(obb)"
-            func build() -> Double { OCCTBridge.debugBooleanPhaseTimings()["build"]?.doubleValue ?? 0 }
+        // Warm-up: the first boolean pays one-off setup.
+        let warmupCyls = try makeCylinders()
+        _ = try OCCTKernel.booleanResultWithAncestry(block, warmupCyls[0], op: 0).get()
 
+        var volumes: [Double] = []
+        for validCache in [false, true] {
+            OCCTBridge.debugSetBooleanValidCacheEnabled(validCache)
+            func phase(_ key: String) -> Double { OCCTBridge.debugBooleanPhaseTimings()[key]?.doubleValue ?? 0 }
+
+            let seqCylinders = try makeCylinders()
             OCCTBridge.debugResetBooleanPhaseTimings()
             var t = DispatchTime.now()
             var acc = block
-            for cylinder in cylinders {
-                acc = try OCCTKernel.booleanResultWithAncestry(acc, BRepHandle(cylinder), op: 0).get().outcome.handle
+            for cylinder in seqCylinders {
+                acc = try OCCTKernel.booleanResultWithAncestry(acc, cylinder, op: 0).get().outcome.handle
             }
-            let seqMs = ms(t), seqBuild = build()
+            let seqMs = ms(t), seqValidate = phase("validateInputs"), seqBuild = phase("build")
 
-            let compound = try XCTUnwrap(OCCTBridge.debugCompound(of: cylinders))
+            let multiCylinders = try makeCylinders()
             OCCTBridge.debugResetBooleanPhaseTimings()
             t = DispatchTime.now()
-            let single = try OCCTKernel.booleanResultWithAncestry(block, BRepHandle(compound), op: 0).get().outcome.handle
-            let singleMs = ms(t), singleBuild = build()
-            print(String(format: "BENCH %@: sequential %.2f ms (build %.2f); single compound %.2f ms (build %.2f)",
-                         label, seqMs, seqBuild, singleMs, singleBuild))
-            volumes += [OCCTKernel.volume(acc), OCCTKernel.volume(single)]
+            let multi = try OCCTKernel.booleanResultWithAncestry(block, multiCylinders, op: 0).get().outcome.handle
+            let multiMs = ms(t), multiValidate = phase("validateInputs"), multiBuild = phase("build")
+
+            print(String(format: "BENCH validCache=%@: sequential %.2f ms (validateInputs %.2f, build %.2f); multi-tool %.2f ms (validateInputs %.2f, build %.2f)",
+                         validCache ? "ON" : "OFF",
+                         seqMs, seqValidate, seqBuild,
+                         multiMs, multiValidate, multiBuild))
+            volumes += [OCCTKernel.volume(acc), OCCTKernel.volume(multi)]
         }
         print("BENCH volumes: block \(v0), results \(volumes)")
         for v in volumes { XCTAssertEqual(v, volumes[0], accuracy: 0.01) }

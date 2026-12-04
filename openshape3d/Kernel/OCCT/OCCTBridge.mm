@@ -196,9 +196,16 @@
 @interface OCCTShape () {
 @public
     TopoDS_Shape _shape;
+    std::atomic<bool> _knownValid;
 }
 @end
 @implementation OCCTShape
+- (instancetype)init {
+    if ((self = [super init])) {
+        _knownValid.store(false, std::memory_order_relaxed);
+    }
+    return self;
+}
 @end
 
 @interface OCCTImportedPart () {
@@ -421,6 +428,15 @@ static TopoDS_Shape OS3DHealAndValidate(const TopoDS_Shape &result) {
     const TopoDS_Shape healed = fixer->Shape();
     if (!healed.IsNull() && OS3DIsValid(healed)) return healed;
     return TopoDS_Shape();
+}
+
+// Wrap a shape that has ALREADY passed OS3DIsValid / OS3DHealAndValidate so
+// downstream booleans can skip re-running BRepCheck_Analyzer on it.
+static inline OCCTShape *OS3DWrapValidShape(const TopoDS_Shape &shape) {
+    OCCTShape *out = [OCCTShape new];
+    out->_shape = shape;
+    out->_knownValid.store(OS3DFiniteBounds(shape), std::memory_order_relaxed);
+    return out;
 }
 
 static double OS3DMaxTolerance(const TopoDS_Shape &shape) {
@@ -2131,6 +2147,9 @@ static std::vector<TopoDS_Shape> OS3DCoplanarSeams(const TopoDS_Shape &shape) {
 
 #if DEBUG
 static bool gOS3DBooleanUnmergedFallback = true;
+static bool gOS3DBooleanValidCache = true;
+#else
+static constexpr bool gOS3DBooleanValidCache = true;
 #endif
 
 + (nullable OCCTShape *)booleanOfShape:(OCCTShape *)a
@@ -2168,35 +2187,66 @@ struct OS3DPhaseClock {
                                history:(nullable OCCTShapeHistory *)history {
     OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"missing operand");
     if (a == nil || b == nil) return nil;
+    return [self booleanOfShape:a withShapes:@[b] op:op status:status history:history];
+}
+
++ (nullable OCCTShape *)booleanOfShape:(OCCTShape *)a
+                            withShapes:(NSArray<OCCTShape *> *)tools
+                                    op:(NSInteger)op
+                                status:(nullable OCCTOpStatus *)status
+                               history:(nullable OCCTShapeHistory *)history {
+    OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"missing operand");
+    if (a == nil || tools == nil || tools.count == 0) return nil;
+    if (tools.count > 1 && op == 2) {
+        OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"multi-tool intersect is not supported");
+        return nil;
+    }
     try {
         // Garbage in was how "solid ops corrupt": an invalid operand doesn't
         // make the boolean FAIL, it makes the result subtly wrong, and that
         // result becomes a body's source of truth and gets persisted. So
-        // check both operands up front (with one healing attempt each) —
+        // check every operand up front (with one healing attempt each) —
         // the same gate FreeCAD's boolean wrapper applies
         // (docs/FREECAD_PLAYBOOK.md B1).
         OS3DPhaseClock clock;
-        TopoDS_Shape sa = a->_shape, sb = b->_shape;
-        if (!OS3DFiniteBounds(sa) || !OS3DFiniteBounds(sb)) {
-            OS3DSetStatus(status, OCCTOpCodeKernelRefused,
-                          @"an operand has empty or non-finite geometry");
-            return nil;
-        }
-        if (!OS3DIsValid(sa)) {
-            sa = OS3DHealAndValidate(sa);
-            if (sa.IsNull()) {
-                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
-                              @"the target solid is invalid");
-                return nil;
+        auto validateOperand = [&](OCCTShape *operand, NSString *role, TopoDS_Shape &outShape) -> bool {
+            if (operand == nil) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused, @"missing operand");
+                return false;
             }
-        }
-        if (!OS3DIsValid(sb)) {
-            sb = OS3DHealAndValidate(sb);
-            if (sb.IsNull()) {
-                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
-                              @"the tool solid is invalid");
-                return nil;
+            if (gOS3DBooleanValidCache && operand->_knownValid.load(std::memory_order_relaxed)) {
+                outShape = operand->_shape;
+                return true;
             }
+            TopoDS_Shape s = operand->_shape;
+            if (!OS3DFiniteBounds(s)) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"an operand has empty or non-finite geometry");
+                return false;
+            }
+            if (OS3DIsValid(s)) {
+                operand->_knownValid.store(true, std::memory_order_relaxed);
+                outShape = s;
+                return true;
+            }
+            const TopoDS_Shape healed = OS3DHealAndValidate(s);
+            if (healed.IsNull()) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              [NSString stringWithFormat:@"the %@ solid is invalid", role]);
+                return false;
+            }
+            outShape = healed;
+            return true;
+        };
+
+        TopoDS_Shape sa;
+        if (!validateOperand(a, @"target", sa)) return nil;
+        std::vector<TopoDS_Shape> toolShapes;
+        toolShapes.reserve(tools.count);
+        for (OCCTShape *toolShape in tools) {
+            TopoDS_Shape sb;
+            if (!validateOperand(toolShape, @"tool", sb)) return nil;
+            toolShapes.push_back(std::move(sb));
         }
 
         clock.lap(kBPValidate);
@@ -2207,26 +2257,33 @@ struct OS3DPhaseClock {
         // a bounded ladder, not a loop.
         Bnd_Box bounds;
         BRepBndLib::Add(sa, bounds);
-        BRepBndLib::Add(sb, bounds);
+        for (const TopoDS_Shape &sb : toolShapes) {
+            BRepBndLib::Add(sb, bounds);
+        }
         const double baseFuzzy =
             sqrt(bounds.SquareExtent()) * Precision::Confusion();
 
-        TopTools_ListOfShape args, tools;
+        TopTools_ListOfShape args, toolList;
         args.Append(sa);
-        tools.Append(sb);
+        for (const TopoDS_Shape &sb : toolShapes) {
+            toolList.Append(sb);
+        }
         const BOPAlgo_Operation operation =
             op == 0 ? BOPAlgo_FUSE : (op == 1 ? BOPAlgo_CUT : BOPAlgo_COMMON);
 
         TopoDS_Shape result;
         std::string errorDump;
         std::vector<OS3DHistEdge> histEdges;
-        const std::vector<TopoDS_Shape> historyInputs = {sa, sb};
+        std::vector<TopoDS_Shape> historyInputs;
+        historyInputs.reserve(1 + toolShapes.size());
+        historyInputs.push_back(sa);
+        historyInputs.insert(historyInputs.end(), toolShapes.begin(), toolShapes.end());
         const std::vector<TopoDS_Shape> seams = OS3DCoplanarSeams(sa);
         std::vector<TopoDS_Shape> seamImages;
         for (const double fuzzy : {baseFuzzy, baseFuzzy * 10.0}) {
             BRepAlgoAPI_BooleanOperation builder;
             builder.SetArguments(args);
-            builder.SetTools(tools);
+            builder.SetTools(toolList);
             builder.SetOperation(operation);
             // Non-destructive: never let the builder modify the input
             // TShapes — handles are aliased by undo snapshots.
@@ -2358,7 +2415,10 @@ struct OS3DPhaseClock {
         if (!normalized.IsSame(unified)) {
             Bnd_Box resultBounds;
             BRepBndLib::Add(normalized, resultBounds);
-            const double before = std::max({preHealTolerance, OS3DMaxTolerance(sa), OS3DMaxTolerance(sb)});
+            double before = std::max(preHealTolerance, OS3DMaxTolerance(sa));
+            for (const TopoDS_Shape &sb : toolShapes) {
+                before = std::max(before, OS3DMaxTolerance(sb));
+            }
             const double limit = std::max(1e-2 * sqrt(resultBounds.SquareExtent()), 10.0 * before);
             const double healedTolerance = OS3DMaxTolerance(normalized);
             if (healedTolerance > limit) {
@@ -2387,9 +2447,7 @@ struct OS3DPhaseClock {
             OS3DSetStatus(status, OCCTOpCodeOK, nil);
         }
         clock.lap(kBPHistory);
-        OCCTShape *out = [OCCTShape new];
-        out->_shape = normalized;
-        return out;
+        return OS3DWrapValidShape(normalized);
     } catch (Standard_Failure &e) {
         OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -2514,9 +2572,7 @@ static std::set<Standard_Integer> OS3DNearestFaces(
         if (history != nil) {
             OS3DFillModifierHistory(history, defeat, shape->_shape, valid);
         }
-        OCCTShape *out = [OCCTShape new];
-        out->_shape = valid;
-        return out;
+        return OS3DWrapValidShape(valid);
     } catch (Standard_Failure &e) {
         OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -2893,9 +2949,7 @@ static OCCTShape *OS3DFinishBlend(BRepFilletAPI_LocalOperation &mk,
         return nil;
     }
     OS3DSetStatus(status, OCCTOpCodeOK, nil);
-    OCCTShape *out = [OCCTShape new];
-    out->_shape = valid;
-    return out;
+    return OS3DWrapValidShape(valid);
 }
 
 // Qualify → build → finish for one validated edge-index set — shared by the
@@ -4676,9 +4730,7 @@ static void OS3DCollectMakerHistoryThrough(BRepBuilderAPI_MakeShape &builder,
                             Handle(BRepTools_History)(), valid,
                             /*truncatedByHeal*/ !valid.IsSame(result));
         }
-        OCCTShape *out = [OCCTShape new];
-        out->_shape = valid;
-        return out;
+        return OS3DWrapValidShape(valid);
     } catch (Standard_Failure &e) {
         OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -5803,9 +5855,7 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             return nil;
         }
         OS3DSetStatus(status, OCCTOpCodeOK, nil);
-        OCCTShape *out = [OCCTShape new];
-        out->_shape = valid;
-        return out;
+        return OS3DWrapValidShape(valid);
     } catch (Standard_Failure &e) {
         OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -6112,9 +6162,7 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             OS3DFillHistory(history, histEdges, {input}, Handle(BRepTools_History)(),
                             valid, /*truncatedByHeal*/ !valid.IsSame(result));
         }
-        OCCTShape *out = [OCCTShape new];
-        out->_shape = valid;
-        return out;
+        return OS3DWrapValidShape(valid);
     } catch (Standard_Failure &e) {
         OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -7239,6 +7287,10 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
     gOS3DBooleanOBB = enabled;
 }
 
++ (void)debugSetBooleanValidCacheEnabled:(BOOL)enabled {
+    gOS3DBooleanValidCache = enabled;
+}
+
 + (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings {
     NSArray *names = @[@"validateInputs", @"build", @"extract", @"copyUnify", @"validateResult", @"history"];
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
@@ -7250,16 +7302,6 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 
 + (void)debugResetBooleanPhaseTimings {
     for (int p = 0; p < kBPCount; p++) gOS3DBoolPhaseNanos[p].store(0, std::memory_order_relaxed);
-}
-
-+ (nullable OCCTShape *)debugCompoundOfShapes:(NSArray<OCCTShape *> *)shapes {
-    BRep_Builder builder;
-    TopoDS_Compound compound;
-    builder.MakeCompound(compound);
-    for (OCCTShape *s in shapes) builder.Add(compound, s->_shape);
-    OCCTShape *out = [OCCTShape new];
-    out->_shape = compound;
-    return out;
 }
 
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size {
@@ -7330,9 +7372,7 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
         if (!OS3DFiniteBounds(shape)) return nil;
         const TopoDS_Shape valid = OS3DHealAndValidate(shape);
         if (valid.IsNull()) return nil;
-        OCCTShape *out = [OCCTShape new];
-        out->_shape = valid;
-        return out;
+        return OS3DWrapValidShape(valid);
     } catch (...) {
         return nil;
     }
