@@ -868,6 +868,10 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// so a test can reach the path behind it: the loosened-heal refusal. DEBUG
 /// only.
 + (void)debugSetBooleanUnmergedFallbackEnabled:(BOOL)enabled;
+/// Switch the boolean builder's parallel mode / oriented-bounding-box
+/// filtering (both on by default), for side-by-side comparison. DEBUG only.
++ (void)debugSetBooleanRunParallel:(BOOL)enabled;
++ (void)debugSetBooleanUseOBB:(BOOL)enabled;
 /// Per-face mesh cache counters for the most recent tessellation (any
 /// thread), and a way to empty the cache. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastHits;

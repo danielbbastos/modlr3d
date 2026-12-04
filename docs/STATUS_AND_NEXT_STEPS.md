@@ -25,6 +25,23 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-05, kernel speed step 3: boolean options in one place
+
+- `OS3DConfigureBoolean` / `OS3DBuildBoolean` (OCCTBridge) now set the
+  options for every OCCT boolean (main boolean, sweep tube, hollow, push-by-
+  cut, round wedges); constructor-form calls were converted. The sweep tube
+  cut no longer builds twice.
+- `SetRunParallel` and `SetUseOBB` are wired but OFF: on the 4-cylinder
+  benchmark neither helped (OBB ~0.3 ms slower, parallel 1–6 ms slower).
+  DEBUG switches `debugSetBooleanRunParallel:` / `debugSetBooleanUseOBB:`
+  allow re-testing on bigger bodies / an iPad.
+- The benchmark now warms up first; the step 3 baseline's 38–47 ms was a cold
+  start (warm: 29–30 ms). Corrected in `KERNEL_SPEED_PLAN.md`.
+- Verified: full unit suite with both options ON (2401 total, 0 failed, 4
+  skipped); with both OFF, `BooleanFaceMergeTests`, `KernelCaptureReplayTests`
+  and the benchmark pass; Release build succeeds. New always-on test
+  `testParallelAndOBBDoNotChangeBooleanResults`.
+
 ## Mission log — 2026-12-04, kernel speed step 3 baseline (measurement only)
 
 - `booleanOfShape` now times its phases (input checks, OCCT build, solid

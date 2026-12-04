@@ -26,6 +26,8 @@ final class BooleanFaceMergeTests: XCTestCase {
 
     override func tearDown() {
         OCCTBridge.debugSetBooleanUnmergedFallbackEnabled(true)
+        OCCTBridge.debugSetBooleanRunParallel(false)  // the default
+        OCCTBridge.debugSetBooleanUseOBB(false)  // the default
         super.tearDown()
     }
 
@@ -113,5 +115,22 @@ final class BooleanFaceMergeTests: XCTestCase {
             XCTAssertTrue(rows.contains { sources[$0.inputOrdinal].contains($0.inputSubshape) },
                           "result face \(face) has no R6.5 ancestor: \(rows)")
         }
+    }
+
+    /// Parallel mode and OBB filtering are speed options only: a fuse and a
+    /// cut come out the same with both off as with both on.
+    func testParallelAndOBBDoNotChangeBooleanResults() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: Transform3D(translation: SIMD3(0, 0, 0))))
+        let cylinder = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 2, height: 20), placement: Transform3D(translation: SIMD3(1, -5, 1))))
+        func volumes(_ on: Bool) throws -> [Double] {
+            OCCTBridge.debugSetBooleanRunParallel(on)
+            OCCTBridge.debugSetBooleanUseOBB(on)
+            return try [0, 1].map { OCCTKernel.volume(try OCCTKernel.booleanResult(box, cylinder, op: $0).get().handle) }
+        }
+        let off = try volumes(false), on = try volumes(true)
+        XCTAssertGreaterThan(off[0], off[1])
+        for (a, b) in zip(off, on) { XCTAssertEqual(a, b, accuracy: 1e-6) }
     }
 }
