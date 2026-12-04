@@ -1,6 +1,6 @@
 # openshape3d
 
-> Sketch usability work (September 2026): [current implementation status and 42-issue queue](docs/SKETCH_PARITY_IMPLEMENTATION.md). Earlier parity notes contain historical defaults; both annotation visibility switches currently default off (selection-based).
+> Sketch usability work (September 2026): [current implementation status and 42-issue queue](docs/archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md). Earlier parity notes contain historical defaults; both annotation visibility switches currently default off (selection-based).
 
 
 A free, open-source direct-modeling CAD app for iPad, iPhone and Apple silicon

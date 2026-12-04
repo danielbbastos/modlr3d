@@ -1,6 +1,6 @@
 # Status & Next Steps — Handoff Notes
 
-> **Current unfinished-work register:** [Sketch parity open status](SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
+> **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
 > **Next kernel missions (2026-12-04):** [Kernel speed plan](KERNEL_SPEED_PLAN.md), in this order: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates — numbers in the plan), real B-rep edge IDs, boolean options (OBB / glue / parallel), `BRepFeat` local Push/Pull. Starts after the background-preview work lands.
 
@@ -16,7 +16,7 @@ deviation both ways; `Kernel/AccuracyKit.swift`, Views ▸ Accuracy Report…,
 (`scripts/scan_to_cad/`, `docs/SCAN_TO_CAD.md`: a phone scan analysed,
 rebuilt through the real MCP server, graded by the app, written up as an
 HTML report and a narrated Blender video); earlier: a sketch on a picked face reads upright (top/bottom faces take the ground's axes, other faces are upright like the front/side planes; Text on a tag's top face now runs along +X); ten YouTube project tutorials (coffee mug, chess pawn & rook, LEGO-style brick, name keychain, twisted vase, bolt & nut with threads, spur gears, fidget spinner, ice cube tray, print-in-place hinged box) from `scripts/youtube_series/project_tutorial.py`, every model checked valid before recording, narrated with a pronunciation guide (CAD /kæd/, fillet FILL-it; `pronunciation.py`); Claude Desktop asks for permission ONCE, proven in the real Desktop 2.110 (the MCP catalog is one tool, `os3d`, whose `op` covers reads, features, views/undo and export; one card, Always allow, 14 more calls unprompted), MCP screenshots are budgeted JPEGs (the 1024² PNG blew Desktop's 1 MB tool-result cap), `model-openshape3d` skill rewritten (full op table, face/edge reading, boolean-overlap rule) and proven on three headless Claude runs plus the Desktop run; the AI control channel ships in 1.3 (Settings ▸ AI Assistant switch, pairing code, in-app MCP, one-click Claude Desktop extension; proven with the real Claude Desktop and a store-user video); AI modelling made usable end to end (MCP server gained exec / faces / edges / check / export, new `/v1/export`, `model-openshape3d` skill, `docs/AI_MODELING_SETUP.md`, tested with real Claude sessions) and the "flowerpot with Claude or ChatGPT" tutorial; three narrated YouTube tutorials (sketching, shapes, materials) from `scripts/youtube_series/`; loft preview creases fixed (banded ruled mesh); welcome screen, bundled sample designs (Demos folder) and App Store preview videos at 886 × 1920 / 1200 × 1600; camera / material / phone safe-area / constraint-sheet fixes (#37–#40); full UI suite on main has no known failures; all twelve App Store screenshots reshot for the new framing; medium-detent sheet tap probe (no other sheet drops taps); Settings reachable on iPhone; switch-tap probe on iPhone (no taps lost, not even in the control); SOLIDWORKS practice problems rerun on main (170 / 202, unchanged); Shell tool opens holed faces, 13.9 over-hollow finding stale; lateral-edge fillet finding stale; practice-problem round 6 (181 / 215 pass, four bugs confirmed); Settings reachable at any width (the iPad mini in portrait lost it too); edge convexity and collinear edge merging fixed (round 6 bug 3); crossing outlines split into real regions (round 6's bug 1); curved-edge midpoints in /v1/edges stable (practice problems 181 / 215, unchanged); render mesh no longer fails validity (round 6's bug 2), heal-loosened booleans refused; a bridge feature is one undo step (round 6's bug 4); 7.29 at 0.00 % (R1 on every edge but the hole rims); practice problems 182 / 215 on merged main (18.3's tube fillet built 0.001 mm off tangent); shell refusals traced (18.3 fixed by the tube offset, 13.9A an OCCT offset limit); a shell over a fillet no longer refused as C0Geometry (18.23's refusals traced); fillets OCCT built no longer refused per edge (practice problems 183 / 215: 13.3 passes, 18.5A / 18.5B with their full R5 sets, 18.5B at −0.001 %); the fillet drag's size probe looks past a failed tiny size; 18.9A's refused sphere/diamond blend traced to a drawn tangency (recipe unchanged); practice problems rerun on main after the shell and fillet fixes (183 / 215, identical); the boolean's face merge no longer corrupts its operands (18.19 cut in drawing order); kernel ops audited for changing their inputs (the heal does not; the enclosed-hollow cut did, now non-destructive); 18.23's shell refusal pinned to the pipe junction over the S step's concave R3; **outstanding work is listed under "Open work" below**; see the newest mission log, the register above, and
-[full 42-issue implementation ledger](SKETCH_PARITY_IMPLEMENTATION.md).
+[full 42-issue implementation ledger](archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md).
 This is the living handoff document: what is DONE, how the newest subsystems
 work, the dev workflow, and the prioritized next missions.
 Companions: `IMPLEMENTATION_PLAN.md` (original phase plan),
@@ -24,6 +24,27 @@ Companions: `IMPLEMENTATION_PLAN.md` (original phase plan),
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-04, CI review improvements and repository cleanup
+
+- Replaced the inline PR review prompt in `.github/workflows/claude-review.yml`
+  with a dedicated `.github/claude-review-prompt.md` enforcing concise
+  single-post verdicts (`Approved with nothing to note ✅` with no inline
+  comments, or `Problems found ❌` with batched inline findings via `gh api`,
+  no AI attribution), and added `--max-turns 50` plus read-only `gh` tools.
+- Added `.github/workflows/claude.yml` (`@claude` mention responder with
+  `lfs: false`, `HAS_KEY` guard, `actions: read`, and `--max-turns 50`).
+- Hardened `.github/workflows/unit-tests.yml` with a `Select Xcode` fallback
+  step (`Xcode_26.3.app` preferred, else newest installed Xcode offering an
+  eligible iOS Simulator destination).
+- Added `.agents/` to `.gitignore` so local Antigravity skills stay untracked.
+- Removed obsolete root/spike/duplicate files (`AGENTS.md`, `NEXT.md`,
+  `OCCTKit/OCCTSpikeMain.mm`, `scripts/run_occt_spike.sh`,
+  `docs/qa/OpenShape3D_CAD_Test_Pack.zip`), archived historical September 2026
+  sketch-parity docs and point-in-time reports under `docs/archive/`, and
+  updated links in `README.md` and `docs/STATUS_AND_NEXT_STEPS.md`.
+- Verified: all 3 workflow YAML files parse cleanly, `.agents/` is ignored,
+  and `ImportQATests` passes (12/12 on `iPad Air 11-inch (M2)` iOS 26.0.1).
 
 ## Mission log — 2026-12-05, kernel speed step 3: boolean options in one place
 

@@ -38,8 +38,6 @@ jobs:
     env:
       # Check out LFS pointers only; the one slice we need is fetched below.
       GIT_LFS_SKIP_SMUDGE: "1"
-      # The image defaults to Xcode 16.4; the app needs the iOS 26 SDK.
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -63,6 +61,36 @@ jobs:
       - name: Fetch OCCT simulator library from LFS
         if: steps.occt-cache.outputs.cache-hit != 'true'
         run: git lfs pull --include="ThirdParty/OCCT.xcframework/ios-arm64-simulator/*"
+
+      - name: Select Xcode
+        run: |
+          has_sim() {
+            local dev_dir="$1/Contents/Developer"
+            DEVELOPER_DIR="$dev_dir" xcodebuild -project openshape3d.xcodeproj -scheme openshape3d \
+              -showdestinations 2>/dev/null \
+              | grep -v placeholder | grep -q 'platform:iOS Simulator'
+          }
+
+          CHOSEN=""
+          if [ -d "/Applications/Xcode_26.3.app" ] && has_sim "/Applications/Xcode_26.3.app"; then
+            CHOSEN="/Applications/Xcode_26.3.app"
+          else
+            for xc in $(ls -d /Applications/Xcode_26*.app /Applications/Xcode*.app 2>/dev/null | awk '!seen[$0]++' | sort -rV); do
+              if has_sim "$xc"; then
+                CHOSEN="$xc"
+                break
+              fi
+            done
+          fi
+
+          if [ -z "$CHOSEN" ]; then
+            echo "::error::No Xcode on this runner offers an eligible iOS Simulator destination"
+            xcrun simctl list runtimes available || true
+            exit 1
+          fi
+
+          echo "Using Xcode: $CHOSEN"
+          echo "DEVELOPER_DIR=$CHOSEN/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Show toolchain
         run: |
