@@ -392,13 +392,13 @@ final class AgentMCPTests: XCTestCase {
 
     // MARK: The three copies of the text stay one text
 
-    func testBundledGuideIsTheSkillBody() throws {
+    /// `Agent/ModelingGuide.md` is the one tracked source (`.claude/` is
+    /// local-only); the bundled copy the app serves must be that file.
+    func testBundledGuideIsTheSourceFile() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let skill = try String(contentsOf: root.appendingPathComponent(".claude/skills/model-openshape3d/SKILL.md"), encoding: .utf8)
-        let body = skill.components(separatedBy: "---").dropFirst(2).joined(separator: "---")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        XCTAssertEqual(AgentMCP.guide.trimmingCharacters(in: .whitespacesAndNewlines), body,
-                       "run scripts/sync_ai_resources.py")
+        let source = try String(contentsOf: root.appendingPathComponent("openshape3d/Agent/ModelingGuide.md"), encoding: .utf8)
+        XCTAssertEqual(AgentMCP.guide.trimmingCharacters(in: .whitespacesAndNewlines),
+                       source.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     func testTheClaudeExtensionIsBundled() {

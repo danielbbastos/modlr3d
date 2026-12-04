@@ -9,12 +9,12 @@ ask Claude or ChatGPT for a part (`docs/AI_MODELING_SETUP.md`).
 |---|---|---|
 | **Claude Desktop** (store users) | `integrations/claude-desktop/` → `OpenShape3D.mcpb`, handed out by Settings ▸ AI Assistant | One click to install; a stdio↔HTTP relay to the app's own `/mcp`, no dependencies |
 | **ChatGPT/Codex, any HTTP MCP client** | the app's `POST /mcp` (`AgentMCP.swift`) | An address and a bearer token; nothing to install |
-| **Claude Code** | `.claude/skills/drive-openshape3d/` (run it) + `.claude/skills/model-openshape3d/` (model with it) | It has a shell, so `curl` is a complete client |
+| **Claude Code** | local skills `drive-openshape3d` (run it) + `model-openshape3d` (model with it) in `.claude/skills/`, not in the repo | It has a shell, so `curl` is a complete client |
 | **Developers without a store build** | `scripts/mcp_openshape3d.py` | stdlib Python MCP server over the REST endpoints |
 
 Every dialect ends in the same place — `AgentRouter.route` — so they cannot
 drift apart. The tool list (`Agent/MCPTools.json`) and the modelling guide
-(`.claude/skills/model-openshape3d/SKILL.md`) have one source each;
+(`Agent/ModelingGuide.md`) have one source each;
 `scripts/sync_ai_resources.py --check` fails when a copy is stale.
 
 ## Safety posture

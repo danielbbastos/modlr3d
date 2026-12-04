@@ -2518,7 +2518,8 @@ another program owns on this Mac (it then answers nonsense).
   MCP `isError`; port discovery (`OS3D_AGENT_PORT="8787,8899"`, first port
   where `app == "openshape3d"` answers); `OS3D_MCP_LOG` call log. Still
   stdlib-only, still Python 3.9.
-- `.claude/skills/model-openshape3d/SKILL.md` — the modelling guide (Y-up,
+- `.claude/skills/model-openshape3d/SKILL.md` (since 2026-12-04 the source is
+  `openshape3d/Agent/ModelingGuide.md`; `.claude/` is local-only) — the modelling guide (Y-up,
   seed points, revolve axes in sketch space, per-shape indices, the verify
   loop, print export). ONE source: the server sends it as MCP `instructions`
   and as `os3d_guide`, so ChatGPT/Codex and Claude Desktop get the same text
@@ -5885,6 +5886,12 @@ Notes:
 
 ## 3. Dev workflow essentials
 
+- Architecture rules (never bypass): geometry ops via `KernelOps`, mutations
+  via `DocumentCommand` (undoable), all state through `EditorViewModel`.
+  Unit-test geometry as pure values — never instantiate
+  `DocumentSession`/`ModelContainer` in tests. Run tests with
+  `-parallel-testing-enabled NO`. (CLAUDE.md and `.claude/` are local-only
+  since 2026-12-04; these rules live here.)
 - Simulator UDID: `69DB84F4-607C-46F2-9089-3E8C0770B4A9` (iPad). Ad-hoc
   screenshots: `scripts/run_sim.sh`.
 - Build: `xcodebuild build -scheme openshape3d -destination 'platform=iOS Simulator,id=69DB84F4-...'`
@@ -5917,7 +5924,7 @@ Notes:
 | `OS3D_GIZMO_DEBUG` | Print the gizmo part each drag grabs, its world delta, and the rotation pill's live value |
 | `OS3D_DEBUG_IMPORT_MESH=<path>` | Open the Import Units prompt for that mesh file once the editor appears (the UI suite's stand-in for the file picker). |
 | `OS3D_RESET_STORE` | **Destructive.** Delete the SwiftData store before it opens — the app starts with zero projects. Every UI test sets it (see below); do not put it in a shell profile or a scheme you also model in. |
-| `OS3D_AGENT` / `OS3D_AGENT_PORT` | Loopback control channel for driving the app from Claude (`Agent/`). Health, command catalog, editor state (incl. per-feature `evalErrors`), `POST /v1/command`, `POST /v1/exec`, `GET /v1/check` (geometry health), `POST /v1/capture` (repro snapshot), and a PNG of the viewport. Clients: `.claude/skills/drive-openshape3d/` (Claude Code, via curl) and `scripts/mcp_openshape3d.py` (Claude Desktop). Protocol: **`docs/AGENT_CONTROL.md`**. NOTE: another local service may squat port 8787 (it did on this machine) — the app then binds IPv6 only and curl answers from the wrong server; launch with `OS3D_AGENT_PORT=8899`. |
+| `OS3D_AGENT` / `OS3D_AGENT_PORT` | Loopback control channel for driving the app from Claude (`Agent/`). Health, command catalog, editor state (incl. per-feature `evalErrors`), `POST /v1/command`, `POST /v1/exec`, `GET /v1/check` (geometry health), `POST /v1/capture` (repro snapshot), and a PNG of the viewport. Clients: the local `drive-openshape3d` skill (Claude Code, via curl) and `scripts/mcp_openshape3d.py` (Claude Desktop). Protocol: **`docs/AGENT_CONTROL.md`**. NOTE: another local service may squat port 8787 (it did on this machine) — the app then binds IPv6 only and curl answers from the wrong server; launch with `OS3D_AGENT_PORT=8899`. |
 | `OS3D_KERNEL_CAPTURE` | Failing kernel ops auto-dump their inputs + params as replayable bundles to `Documents/KernelCaptures` (`=0` disables; default ON in the app, OFF under XCTest). Pull with `scripts/fetch_captures.sh`; promote to `openshape3dTests/Fixtures/Captures`. **`docs/KERNEL_DEBUG_TOOLING.md`** is the workflow. |
 
 To read `print()` output from a hook, launch through a console pty:

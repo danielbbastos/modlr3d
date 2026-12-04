@@ -5,7 +5,7 @@
 //  Typed-diagnostics contract for the blend ops (docs/FREECAD_PLAYBOOK.md
 //  F1/F2): a failing fillet/chamfer must say WHY — and a partial build must
 //  be discarded, never returned. Pure-value tests over OCCTKernel; no
-//  DocumentSession/ModelContainer (CLAUDE.md).
+//  DocumentSession/ModelContainer (docs/STATUS_AND_NEXT_STEPS.md, gotchas).
 //
 
 import XCTest

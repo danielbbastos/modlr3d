@@ -118,7 +118,7 @@ bridge with `SIMCTL_CHILD_OS3D_AGENT_PORT=8899`.
    Licensing rules for using it are at the top of `docs/FREECAD_PLAYBOOK.md`
    (LGPL → MIT: patterns only, never code).
 4. Simulator UDIDs are machine-specific — the UDID baked into
-   `.claude/skills/drive-openshape3d` and old notes (`69DB84F4-…`) will be
+   the local `drive-openshape3d` skill and old notes (`69DB84F4-…`) will be
    wrong here. `xcrun simctl list devices | grep "iPad Pro 13"` for the new
    one; destination-by-name in xcodebuild commands works unchanged.
 

@@ -3,7 +3,8 @@
 //  openshape3dTests
 //
 //  The bundled sample designs and the welcome screen's launch decision —
-//  pure values only (no ModelContainer; see CLAUDE.md).
+//  pure values only (no ModelContainer; see the SwiftData gotcha in
+//  docs/STATUS_AND_NEXT_STEPS.md).
 //
 
 import XCTest

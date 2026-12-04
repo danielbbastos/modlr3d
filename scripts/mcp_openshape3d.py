@@ -5,7 +5,7 @@ Claude Desktop, Claude Code, ChatGPT/Codex (docs/AI_MODELING_SETUP.md).
 `AgentServer.swift` named this file from the day it was written; this is it.
 
 WHY THIS EXISTS AT ALL: Claude Code needs nothing here — it has a shell, so
-`curl` is a complete client and `.claude/skills/drive-openshape3d/` is the whole
+`curl` is a complete client and the local `drive-openshape3d` skill is the whole
 integration. Claude Desktop has no shell, so it needs a real MCP server. That is
 the only difference between the two clients.
 
@@ -19,7 +19,7 @@ no `match`, no PEP-604 unions.
 This server holds NO logic of its own. Every tool is a thin call to the same
 HTTP endpoints the skill documents, so the two clients cannot drift apart.
 The modelling know-how (op reference, coordinate conventions, the verify
-loop) lives in ONE place — `.claude/skills/model-openshape3d/SKILL.md` — and
+loop) lives in ONE place — `openshape3d/Agent/ModelingGuide.md` — and
 is served from there: as the MCP `instructions` and by the `os3d_guide` tool,
 for clients that have no skill mechanism of their own.
 
@@ -52,7 +52,7 @@ TIMEOUT = 30
 EXEC_TIMEOUT = 300          # a boolean or a shell on a dense body can take minutes
 SCREENSHOT_BUDGET = 700_000  # bytes of image; ×4/3 as base64 stays under the 1 MB tool-result cap
 HERE = os.path.dirname(os.path.abspath(__file__))
-GUIDE_PATH = os.path.join(os.path.dirname(HERE), ".claude", "skills", "model-openshape3d", "SKILL.md")
+GUIDE_PATH = os.path.join(os.path.dirname(HERE), "openshape3d", "Agent", "ModelingGuide.md")
 # One JSON line per tool call (name, arguments, status, seconds) — how a
 # session is audited, and how the tutorial videos replay a real one.
 CALL_LOG = os.environ.get("OS3D_MCP_LOG")
