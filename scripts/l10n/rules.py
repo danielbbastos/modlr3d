@@ -35,7 +35,7 @@ FORMAT_FILES = re.compile(
     r"^Kernel/(DXFKit|DrawingExport|SVGKit|ThreeMF|USDZExporter|OBJExporter|GLBExporter|BlendImporter|"
     r"FreeCADKit|OCCT/KernelCapture|ExportAppearance|DeviationPreview|ZstdDecoder|Inflate|STLKit|PLYKit|"
     r"ProjectArchive|ExpressionEvaluator.swift:regex)|^Assistant/(GeminiWire|OpenAIWire|AssistantWire|AssistantTools)|"
-    r"^App/(BugReporting|WebHandoff)")
+    r"^App/WebHandoff")
 
 # Shown to people when it is the argument of one of these.
 WRAP_CALLEES = {

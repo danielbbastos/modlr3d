@@ -3,9 +3,8 @@
 //  openshape3dUITests
 //
 //  Release check against PRODUCTION: makes a design by touch (rectangle,
-//  extrude), then really presses Send — Report a Bug (with the design
-//  attached) and Export ▸ Open on the Web — and prints the report ID and the
-//  link so they can be checked on the web. Skipped unless the runner is
+//  extrude), then presses Send on Export ▸ Open on the Web and prints the
+//  link so it can be checked on the web. Skipped unless the runner is
 //  started with TEST_RUNNER_OS3D_LIVE=1:
 //
 //    TEST_RUNNER_OS3D_LIVE=1 xcodebuild test -project openshape3d.xcodeproj \
@@ -49,39 +48,6 @@ final class LiveSendUITests: XCTestCase {
         typeExtrudeHeight(app, "20")
         XCTAssertTrue(app.staticTexts["Extrude"].waitForNonExistence(timeout: 5), "The extrude commits")
         return app
-    }
-
-    func testSendBugReportWithDesign() throws {
-        let app = makeDesign()
-
-        app.buttons["BugReportButton"].tap()
-        XCTAssertTrue(app.navigationBars["Report a Bug"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["BugReportNotConfigured"].exists,
-                       "This build has no Firebase config, so it can't send")
-        let title = app.textFields["BugTitleField"]
-        XCTAssertTrue(title.waitForExistence(timeout: 3))
-        title.tap()
-        title.typeText("[simulator test] release check — please close")
-
-        app.swipeUp()
-        let attach = app.switches["BugAttachToggle"]
-        XCTAssertTrue(attach.waitForExistence(timeout: 3))
-        XCTAssertEqual(attach.value as? String, "1", "The design is attached by default")
-
-        app.buttons["BugReportSend"].tap()
-        let sent = app.alerts["Thanks — report sent"]
-        let sentBare = app.alerts["Report sent without the design"]
-        let failed = app.alerts["Couldn't send the report"]
-        let deadline = Date().addingTimeInterval(60)
-        while Date() < deadline, !sent.exists, !sentBare.exists, !failed.exists { sleep(1) }
-
-        for alert in [sent, sentBare, failed] where alert.exists {
-            let message = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
-            print("LIVE BUG REPORT: \(alert.label): \(message)")
-        }
-        XCTAssertFalse(failed.exists, "Firestore refused the report")
-        XCTAssertTrue(sent.exists, "The report is sent with the design attached")
-        sent.buttons["OK"].tap()
     }
 
     func testOpenOnTheWebSendsAndLinks() throws {

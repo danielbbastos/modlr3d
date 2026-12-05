@@ -62,7 +62,7 @@ struct WebHandoffSheet: View {
                     Image(systemName: "globe").foregroundStyle(.blue)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Send uploads this design (.os3d) to modlr.tachyon.pt and gives you a link.")
+                    Text(L("Send uploads this design (.os3d) to modlr.tachyon.pt and gives you a link."))
                     Text("Anyone with the link can open the design for 24 hours; then it's deleted. Nothing else is sent, and your design stays on this device.")
                 }
                 .font(.subheadline)

@@ -189,20 +189,9 @@ final class EditorViewModel {
     /// User-facing error surfaced as an alert.
     var errorMessage: String?
 
-    /// The last message raised through `reportFailure`. The alert offers
-    /// "Report This…" only while `errorMessage` still equals it, so a later
-    /// plain message (bad input, "tap a flat face") never inherits the button.
-    private(set) var reportableFailure: String?
-
-    /// The alert is showing a failure of the app, not of the input.
-    var errorIsReportable: Bool { errorMessage != nil && errorMessage == reportableFailure }
-
-    /// Raise a failure the user can't fix by trying something different —
-    /// the kernel produced nothing, a rebuild or export broke — so the alert
-    /// offers to report it with the design attached. Most users never find
-    /// the toolbar's bug button; this asks at the moment something broke.
+    /// Surface an unexpected failure (kernel produced nothing, rebuild or
+    /// export broke) as an error alert.
     func reportFailure(_ message: String) {
-        reportableFailure = message
         errorMessage = message
     }
 

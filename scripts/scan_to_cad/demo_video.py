@@ -149,11 +149,11 @@ def take(args):
 
     touch, test, control = None, None, None
     if args.ui:
-        # The touch half: the YouTube series' remote-controlled UI test
-        # launches the app (with the agent bridge on our port) and performs
-        # the taps we post to its control server.
-        sys.path.insert(0, os.path.join(HERE, "..", "youtube_series"))
-        import common as yt
+        # The touch half: the remote-controlled UI test launches the app (with
+        # the agent bridge on our port) and performs the taps we post to its
+        # control server.
+        sys.path.insert(0, HERE)
+        import ui_control as yt
         yt.BRIDGE_PORT = str(args.port)
         yt.CONTROL_PORT = args.control_port
         yt.DD = args.derived_data or yt.DD
