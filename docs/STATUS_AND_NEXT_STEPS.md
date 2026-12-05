@@ -2,7 +2,7 @@
 
 > **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
-> **Next kernel missions (2026-12-04):** Kernel speed plan (local `.plans/KERNEL_SPEED_PLAN.md`), in this order: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates), real B-rep edge IDs (step 2, next), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4). Starts after the background-preview work lands.
+> **Next kernel missions (2026-12-05):** Kernel speed plan (local `.plans/KERNEL_SPEED_PLAN.md`), in this order: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates — numbers in the plan), real B-rep edge IDs (step 2 done 2026-12-05: 4 hole rims read 4 edges instead of 632 segments, 0 `nearestEdgeIndex` calls vs 632 fallback; `EdgeRef` schema stays `signature` + `faceNames`), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4, next).
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -23,6 +23,46 @@ Companions: `PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-05, kernel speed step 2: real B-rep edge IDs
+
+- `OCCTBridge.edgeSegmentsOfShape:` (`OCCTBridge.h`/`OCCTBridge.mm`) now returns
+  `OCCTEdgeSegments` carrying both the line-list `segments` and parallel 1-based
+  `uint32_t` `edgeIndices` iterated through `TopExp::MapShapes(shape, TopAbs_EDGE)`
+  so IDs match `edgeFaceAdjacencyOfShape:`, `nearestEdgeIndexOfShape:`,
+  `edgeMidpointsOfShape:`, and `OS3DBlendByIndices` by construction. Added a
+  DEBUG-only `nearestEdgeIndex` call counter (`debugNearestEdgeIndexCallCount` /
+  `debugResetNearestEdgeIndexCallCount`).
+- `RenderMesh` (`MeshBuffers.swift`) carries `kernelEdgeIDs: [UInt32]?` parallel
+  to `kernelEdgeSegments` (cleared together on position edits or when segments
+  are cleared; excluded from `==` and persistence). `Body.adoptBRep`
+  (`OCCTKernel.swift`) and `DocumentSession.scheduleLoadKernelEdges` populate
+  both via `RenderMesh.matchingKernelEdgeData`.
+- `SelectableEdge` (`EdgeTopology.swift`) gains `kernelEdge: Int? = nil`,
+  preserved through `buildSelectableEdges` and `mergeCollinear` (keying
+  `BucketKey` by `kernelEdge` so distinct collinear kernel edges never merge).
+  `smoothChain` selects all segments sharing `seed.kernelEdge` and chains
+  tangent neighbors by kernel edge; `distinctEdgeCount` counts distinct IDs
+  (with `smoothChainCount` fallback for mesh-only / older documents);
+  `uniformKernelEdgeIDs` deduplicates IDs in order for blend calls.
+- `OCCTKernel.edgeGeometry`, `EditorViewModel` (`blendSelectedEdgeCount`,
+  `BlendPreviewInputs`/`buildBlend`, `mintedEdgeRefs`, `beginBlendEdit`,
+  `measureEdgeItem`), `FeatureGraph.evalEdgeBlend`, and `AgentBridge.execBlend`
+  use `kernelEdge` directly, keeping `nearestEdgeIndex` / midpoint matching only
+  as fallback when IDs are absent. Topological naming finding (Step 2 item 5):
+  `EdgeRef` already persists `signature` + `faceNames` (`EdgeName`), which
+  survive upstream edits unlike per-shape edge indices, so its schema stays
+  unchanged while minting and legacy upgrades avoid `nearestEdgeIndex`.
+- Benchmark (`KernelSpeedBenchmarks.testReferenceBodyEdgeCountAndNearestEdgeCalls`,
+  `TEST_RUNNER_OS3D_BENCH=1` on `holed-block-wall-past-holes/shape.brep`):
+  4 hole rims → `distinctEdgeCount = 4` (vs `632` raw segments),
+  `nearestEdgeIndex` calls = `0` with IDs (vs `632` fallback).
+- Verified: full unit suite on `iPad (A16)` iOS 26.0.1 simulator (2411 executed,
+  5 skipped, 0 failed), followed by targeted re-run after polish (35/35 across
+  `KernelEdgeTests`, `KernelBlendTests`, `EdgeMidpointTests`,
+  `FeatureBlendEvalTests`, `BlendEditEvalTests`) and `Release` build on `arm64`
+  simulator (`BUILD SUCCEEDED`). Step 2 is complete; next kernel mission is
+  Step 4 (`BRepFeat` local Push/Pull).
 
 ## Mission log — 2026-12-05, CI Xcode fallback and repository cleanup
 

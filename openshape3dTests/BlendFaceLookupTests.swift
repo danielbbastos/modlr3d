@@ -9,6 +9,7 @@
 //
 
 import XCTest
+import Euclid
 import simd
 @testable import openshape3d
 
@@ -129,5 +130,45 @@ final class BlendFaceLookupTests: XCTestCase {
                                                                  facePoints: round), "suppressed")
         XCTAssertNil(filletGraph(rollback: 0).blendFeature(forBody: body, named: roundName,
                                                             facePoints: round), "rolled back")
+    }
+
+    func testFullRimEdgeRefsMatchOppositeTangentRim() throws {
+        let cylBrep = try XCTUnwrap(
+            OCCTKernel.primitiveShape(.cylinder(radius: 5, height: 8), placement: .identity))
+        var cylBody = Body(id: body, name: "Cyl", euclidMesh: .cube(size: 1), revision: 1)
+        XCTAssertTrue(cylBody.adoptBRep(cylBrep))
+
+        let allEdges = EdgeTopology.selectableEdges(from: cylBody.render)
+        let rimID = try XCTUnwrap(allEdges.first?.kernelEdge)
+        let rimSegments = allEdges.filter { $0.kernelEdge == rimID }
+        XCTAssertGreaterThan(rimSegments.count, 4)
+
+        let bodyRef = BodyRef(producer: maker, bodyID: body)
+        let fullRefs = rimSegments.map {
+            EdgeRef(body: bodyRef, signature: EdgeTopology.signature(of: $0), faceNames: nil)
+        }
+        let fullNode = FeatureNode(
+            id: fillet, name: "Fillet",
+            kind: .fillet(body: bodyRef, edges: fullRefs, radius: Expr(value: 1)),
+            outputBodyIDs: [body])
+        let fullGraph = FeatureGraph(nodes: [fullNode])
+
+        let minXSeg = try XCTUnwrap(rimSegments.min { $0.midpoint.x < $1.midpoint.x })
+        let maxXSeg = try XCTUnwrap(rimSegments.max { $0.midpoint.x < $1.midpoint.x })
+        let minPoints = [minXSeg.start, minXSeg.midpoint, minXSeg.end].map(SIMD3<Double>.init)
+        let maxPoints = [maxXSeg.start, maxXSeg.midpoint, maxXSeg.end].map(SIMD3<Double>.init)
+
+        XCTAssertEqual(fullGraph.blendFeature(forBody: body, facePoints: minPoints), fillet)
+        XCTAssertEqual(fullGraph.blendFeature(forBody: body, facePoints: maxPoints), fillet)
+
+        // Contrast: storing only a single representative segment misses the opposite side.
+        let singleRef = [EdgeRef(body: bodyRef, signature: EdgeTopology.signature(of: minXSeg), faceNames: nil)]
+        let singleNode = FeatureNode(
+            id: fillet, name: "Fillet",
+            kind: .fillet(body: bodyRef, edges: singleRef, radius: Expr(value: 1)),
+            outputBodyIDs: [body])
+        let singleGraph = FeatureGraph(nodes: [singleNode])
+        XCTAssertEqual(singleGraph.blendFeature(forBody: body, facePoints: minPoints), fillet)
+        XCTAssertNil(singleGraph.blendFeature(forBody: body, facePoints: maxPoints))
     }
 }

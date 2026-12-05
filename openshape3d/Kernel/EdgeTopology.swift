@@ -27,6 +27,7 @@ nonisolated struct SelectableEdge: Equatable, Sendable {
     var normalA: SIMD3<Float>
     var normalB: SIMD3<Float>
     var isConvex: Bool
+    var kernelEdge: Int? = nil
 
     var midpoint: SIMD3<Float> { (start + end) / 2 }
     var length: Float { simd_length(end - start) }
@@ -72,6 +73,7 @@ nonisolated enum EdgeTopology {
         var normalA: SIMD3<Float>
         var normalB: SIMD3<Float>
         var isConvex: Bool
+        var kernelEdge: Int?
     }
 
     /// One triangle's side of an edge: its outward normal, and whether its
@@ -143,34 +145,42 @@ nonisolated enum EdgeTopology {
         //    tessellated from a B-rep the kernel says which: its edges,
         //    tangent ones included, and no bends inside one curved face.
         //    Otherwise an edge is a crease past the threshold.
-        var kernelKeys: Set<EdgeKey>?
+        var kernelMap: [EdgeKey: Int]?
         if let segments = mesh.kernelEdgeSegments {
-            var keys = Set<EdgeKey>()
+            let ids = mesh.kernelEdgeIDs
+            let hasIDs = (ids?.count ?? -1) * 2 == segments.count
+            var map = [EdgeKey: Int]()
             var i = 0
             while i + 1 < segments.count {
-                if let a = lookup[PositionKey(segments[i])], let b = lookup[PositionKey(segments[i + 1])], a != b {
-                    keys.insert(EdgeKey(a, b))
+                if let a = lookup[PositionKey(segments[i])],
+                   let b = lookup[PositionKey(segments[i + 1])], a != b {
+                    map[EdgeKey(a, b)] = hasIDs ? Int(ids![i / 2]) : 0
                 }
                 i += 2
             }
-            kernelKeys = keys
+            kernelMap = map
         }
         let cosThreshold = cos(angleThresholdDegrees * .pi / 180)
         let centroid = topoPositions.reduce(SIMD3<Float>(repeating: 0), +)
             / Float(max(topoPositions.count, 1))
         var raw = [RawEdge]()
         for (edge, sides) in edgeFaces where sides.count == 2 {
-            let isEdge = kernelKeys.map { $0.contains(edge) }
-                ?? (simd_dot(sides[0].normal, sides[1].normal) < cosThreshold)
-            if isEdge {
-                raw.append(RawEdge(
-                    a: edge.a, b: edge.b,
-                    normalA: sides[0].normal, normalB: sides[1].normal,
-                    isConvex: isConvexEdge(
-                        from: topoPositions[edge.a], to: topoPositions[edge.b],
-                        sideA: sides[0], sideB: sides[1],
-                        centroid: centroid)))
+            let kernelEdge: Int?
+            if let kernelMap {
+                guard let rawID = kernelMap[edge] else { continue }
+                kernelEdge = rawID > 0 ? rawID : nil
+            } else {
+                guard simd_dot(sides[0].normal, sides[1].normal) < cosThreshold else { continue }
+                kernelEdge = nil
             }
+            raw.append(RawEdge(
+                a: edge.a, b: edge.b,
+                normalA: sides[0].normal, normalB: sides[1].normal,
+                isConvex: isConvexEdge(
+                    from: topoPositions[edge.a], to: topoPositions[edge.b],
+                    sideA: sides[0], sideB: sides[1],
+                    centroid: centroid),
+                kernelEdge: kernelEdge))
         }
 
         // 4. Merge collinear, connected, same-face-pair crease edges into
@@ -186,7 +196,8 @@ nonisolated enum EdgeTopology {
                 end: end,
                 normalA: edge.normalA,
                 normalB: edge.normalB,
-                isConvex: edge.isConvex
+                isConvex: edge.isConvex,
+                kernelEdge: edge.kernelEdge
             )
         }
     }
@@ -218,6 +229,8 @@ nonisolated enum EdgeTopology {
             // Never merge a convex piece into a concave one: the span takes
             // one flag, and a blend applies it to the whole length.
             let convex: Bool
+            // Never merge distinct kernel edges that happen to be collinear.
+            let kernelEdge: Int?
         }
 
         var buckets = [BucketKey: [RawEdge]]()
@@ -237,7 +250,8 @@ nonisolated enum EdgeTopology {
             // Face-pair key (order-independent).
             let n0 = qv(e.normalA, 1e3), n1 = qv(e.normalB, 1e3)
             let key = BucketKey(line: qv(anchor, 1e4), dir: qv(cd, 1e3),
-                                na: min(n0, n1), nb: max(n0, n1), convex: e.isConvex)
+                                na: min(n0, n1), nb: max(n0, n1), convex: e.isConvex,
+                                kernelEdge: e.kernelEdge)
             buckets[key, default: []].append(e)
         }
 
@@ -267,7 +281,8 @@ nonisolated enum EdgeTopology {
             func emit(_ span: Interval) {
                 result.append(RawEdge(a: span.loV, b: span.hiV,
                                       normalA: first.normalA, normalB: first.normalB,
-                                      isConvex: first.isConvex))
+                                      isConvex: first.isConvex,
+                                      kernelEdge: first.kernelEdge))
             }
             var span = intervals[0]
             for next in intervals.dropFirst() {
@@ -304,24 +319,40 @@ nonisolated enum EdgeTopology {
         let cosTurn = cos(maxTurnDegrees * .pi / 180)
 
         var byEndpoint = [PositionKey: [Int]]()
+        var byKernelEdge = [Int: [Int]]()
         for (i, e) in edges.enumerated() {
             byEndpoint[PositionKey(e.start), default: []].append(i)
             byEndpoint[PositionKey(e.end), default: []].append(i)
+            if let k = e.kernelEdge {
+                byKernelEdge[k, default: []].append(i)
+            }
         }
 
         func continues(_ a: SelectableEdge, _ b: SelectableEdge) -> Bool {
             continuesSmoothly(a, b, cosTurn: cosTurn)
         }
 
-        var visited: Set<Int> = [seedIndex]
-        var queue = [seedIndex]
+        let initial: [Int]
+        if let k = seed.kernelEdge, let group = byKernelEdge[k], !group.isEmpty {
+            initial = group
+        } else {
+            initial = [seedIndex]
+        }
+        var visited = Set(initial)
+        var queue = initial
         while let i = queue.popLast() {
             let e = edges[i]
             for key in [PositionKey(e.start), PositionKey(e.end)] {
                 for j in byEndpoint[key] ?? [] where !visited.contains(j) {
                     if continues(e, edges[j]) {
-                        visited.insert(j)
-                        queue.append(j)
+                        if let nextID = edges[j].kernelEdge, let group = byKernelEdge[nextID] {
+                            for idx in group where visited.insert(idx).inserted {
+                                queue.append(idx)
+                            }
+                        } else {
+                            visited.insert(j)
+                            queue.append(j)
+                        }
                     }
                 }
             }
@@ -368,6 +399,29 @@ nonisolated enum EdgeTopology {
             }
         }
         return chains
+    }
+
+    /// Distinct edges in `edges`: kernel edges count once per `kernelEdge` ID,
+    /// while mesh-only edges (`kernelEdge == nil`) fall back to `smoothChainCount`.
+    static func distinctEdgeCount(_ edges: [SelectableEdge], maxTurnDegrees: Float = 35) -> Int {
+        let kernelCount = Set(edges.compactMap(\.kernelEdge)).count
+        let meshOnly = edges.filter { $0.kernelEdge == nil }
+        guard !meshOnly.isEmpty else { return kernelCount }
+        return kernelCount + smoothChainCount(meshOnly, maxTurnDegrees: maxTurnDegrees)
+    }
+
+    /// Order-preserving, deduplicated 1-based kernel edge IDs when `kernelEdges`
+    /// is non-empty and every entry carries an ID; `nil` otherwise.
+    static func uniformKernelEdgeIDs(from kernelEdges: [Int?]) -> [Int]? {
+        guard !kernelEdges.isEmpty else { return nil }
+        var seen = Set<Int>()
+        var unique: [Int] = []
+        unique.reserveCapacity(kernelEdges.count)
+        for maybeID in kernelEdges {
+            guard let id = maybeID else { return nil }
+            if seen.insert(id).inserted { unique.append(id) }
+        }
+        return unique
     }
 
     // MARK: - Signature / resolution
@@ -459,5 +513,17 @@ nonisolated extension RenderMesh {
         let vertices = Set(mesh.positions.map(EdgeTopology.weldKey))
         let found = segments.reduce(0) { $0 + (vertices.contains(EdgeTopology.weldKey($1)) ? 1 : 0) }
         return Double(found) >= 0.99 * Double(segments.count) ? segments : nil
+    }
+
+    /// Parallel `(segments, ids)` when the segments lie on `mesh` and `ids` has
+    /// one entry per segment pair.
+    static func matchingKernelEdgeData(
+        _ data: (segments: [SIMD3<Float>], ids: [UInt32])?,
+        on mesh: RenderMesh
+    ) -> (segments: [SIMD3<Float>], ids: [UInt32])? {
+        guard let data,
+              data.ids.count * 2 == data.segments.count,
+              matchingKernelEdges(data.segments, on: mesh) != nil else { return nil }
+        return data
     }
 }
