@@ -25,6 +25,12 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-05, Gemini fallback PR reviewer
+
+- Added `.github/workflows/gemini-review.yml` (`google-github-actions/run-gemini-cli@v0`, reusable via `workflow_call` and runnable manually via `workflow_dispatch`) using the shared `.github/claude-review-prompt.md` review rules, output format, and read-only `git`/`rg`/`grep`/`gh` tool allowlist.
+- Added `.github/scripts/check_claude_usage_failure.py` and wired `.github/workflows/claude-review.yml` so PR reviews automatically fall back to Gemini whenever `CLAUDE_CODE_OAUTH_TOKEN` is unset or Claude fails from usage/token/quota exhaustion (including zero-cost turn-1 `is_error: true` failures with empty `modelUsage`), while preserving failure status on non-usage errors.
+- Verified: Ruby YAML syntax checks passed on both workflow files, embedded Gemini `settings` JSON parsed cleanly, and 5/5 synthetic/CLI test cases passed for `check_claude_usage_failure.py`.
+
 ## Mission log — 2026-12-04, kernel speed step 3: valid-operand cache and multi-tool booleans
 
 - `OCCTShape` (`OCCTBridge.mm`) now carries `std::atomic<bool> _knownValid`,
