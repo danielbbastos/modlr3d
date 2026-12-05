@@ -1,6 +1,6 @@
 # openshape3d
 
-> Sketch usability work (September 2026): [current implementation status and 42-issue queue](docs/SKETCH_PARITY_IMPLEMENTATION.md). Earlier parity notes contain historical defaults; both annotation visibility switches currently default off (selection-based).
+> Sketch usability work (September 2026): [current implementation status and 42-issue queue](docs/archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md). Earlier parity notes contain historical defaults; both annotation visibility switches currently default off (selection-based).
 
 
 A free, open-source direct-modeling CAD app for iPad, iPhone and Apple silicon
@@ -359,10 +359,6 @@ Takes a few minutes; you only do it once.
 Then open `openshape3d.xcodeproj` in Xcode 26+ and run the `openshape3d` scheme
 on an iPad (or iPhone) simulator or device. The Euclid package resolves
 automatically.
-
-Sanity-check the kernel on a booted simulator any time with
-`scripts/run_occt_spike.sh` (builds a box and an extruded circle, and asserts
-the circle yields exactly one analytic cylindrical face).
 
 Tests: `⌘U`, or
 

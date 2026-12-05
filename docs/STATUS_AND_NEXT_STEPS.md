@@ -1,6 +1,6 @@
 # Status & Next Steps — Handoff Notes
 
-> **Current unfinished-work register:** [Sketch parity open status](SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
+> **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
 > **Next kernel missions (2026-12-04):** [Kernel speed plan](KERNEL_SPEED_PLAN.md), in this order: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates — numbers in the plan), real B-rep edge IDs (step 2, next), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4). Starts after the background-preview work lands.
 
@@ -16,7 +16,7 @@ deviation both ways; `Kernel/AccuracyKit.swift`, Views ▸ Accuracy Report…,
 (`scripts/scan_to_cad/`, `docs/SCAN_TO_CAD.md`: a phone scan analysed,
 rebuilt through the real MCP server, graded by the app, written up as an
 HTML report and a narrated Blender video); earlier: a sketch on a picked face reads upright (top/bottom faces take the ground's axes, other faces are upright like the front/side planes; Text on a tag's top face now runs along +X); ten YouTube project tutorials (coffee mug, chess pawn & rook, LEGO-style brick, name keychain, twisted vase, bolt & nut with threads, spur gears, fidget spinner, ice cube tray, print-in-place hinged box) from `scripts/youtube_series/project_tutorial.py`, every model checked valid before recording, narrated with a pronunciation guide (CAD /kæd/, fillet FILL-it; `pronunciation.py`); Claude Desktop asks for permission ONCE, proven in the real Desktop 2.110 (the MCP catalog is one tool, `os3d`, whose `op` covers reads, features, views/undo and export; one card, Always allow, 14 more calls unprompted), MCP screenshots are budgeted JPEGs (the 1024² PNG blew Desktop's 1 MB tool-result cap), `model-openshape3d` skill rewritten (full op table, face/edge reading, boolean-overlap rule) and proven on three headless Claude runs plus the Desktop run; the AI control channel ships in 1.3 (Settings ▸ AI Assistant switch, pairing code, in-app MCP, one-click Claude Desktop extension; proven with the real Claude Desktop and a store-user video); AI modelling made usable end to end (MCP server gained exec / faces / edges / check / export, new `/v1/export`, `model-openshape3d` skill, `docs/AI_MODELING_SETUP.md`, tested with real Claude sessions) and the "flowerpot with Claude or ChatGPT" tutorial; three narrated YouTube tutorials (sketching, shapes, materials) from `scripts/youtube_series/`; loft preview creases fixed (banded ruled mesh); welcome screen, bundled sample designs (Demos folder) and App Store preview videos at 886 × 1920 / 1200 × 1600; camera / material / phone safe-area / constraint-sheet fixes (#37–#40); full UI suite on main has no known failures; all twelve App Store screenshots reshot for the new framing; medium-detent sheet tap probe (no other sheet drops taps); Settings reachable on iPhone; switch-tap probe on iPhone (no taps lost, not even in the control); SOLIDWORKS practice problems rerun on main (170 / 202, unchanged); Shell tool opens holed faces, 13.9 over-hollow finding stale; lateral-edge fillet finding stale; practice-problem round 6 (181 / 215 pass, four bugs confirmed); Settings reachable at any width (the iPad mini in portrait lost it too); edge convexity and collinear edge merging fixed (round 6 bug 3); crossing outlines split into real regions (round 6's bug 1); curved-edge midpoints in /v1/edges stable (practice problems 181 / 215, unchanged); render mesh no longer fails validity (round 6's bug 2), heal-loosened booleans refused; a bridge feature is one undo step (round 6's bug 4); 7.29 at 0.00 % (R1 on every edge but the hole rims); practice problems 182 / 215 on merged main (18.3's tube fillet built 0.001 mm off tangent); shell refusals traced (18.3 fixed by the tube offset, 13.9A an OCCT offset limit); a shell over a fillet no longer refused as C0Geometry (18.23's refusals traced); fillets OCCT built no longer refused per edge (practice problems 183 / 215: 13.3 passes, 18.5A / 18.5B with their full R5 sets, 18.5B at −0.001 %); the fillet drag's size probe looks past a failed tiny size; 18.9A's refused sphere/diamond blend traced to a drawn tangency (recipe unchanged); practice problems rerun on main after the shell and fillet fixes (183 / 215, identical); the boolean's face merge no longer corrupts its operands (18.19 cut in drawing order); kernel ops audited for changing their inputs (the heal does not; the enclosed-hollow cut did, now non-destructive); 18.23's shell refusal pinned to the pipe junction over the S step's concave R3; **outstanding work is listed under "Open work" below**; see the newest mission log, the register above, and
-[full 42-issue implementation ledger](SKETCH_PARITY_IMPLEMENTATION.md).
+[full 42-issue implementation ledger](archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md).
 This is the living handoff document: what is DONE, how the newest subsystems
 work, the dev workflow, and the prioritized next missions.
 Companions: `IMPLEMENTATION_PLAN.md` (original phase plan),
@@ -24,6 +24,23 @@ Companions: `IMPLEMENTATION_PLAN.md` (original phase plan),
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-05, CI Xcode fallback and repository cleanup
+
+- Removed the superseded Claude and Gemini Actions review workflows (`.github/workflows/claude.yml`, `.github/workflows/claude-review.yml`, `.github/workflows/gemini-review.yml`, `.github/claude-review-prompt.md`, and `.github/scripts/check_claude_usage_failure.py`) in favor of CodeRabbit (configured via `.coderabbit.yaml` on `main`), keeping `.github/workflows/unit-tests.yml`.
+- Hardened `.github/workflows/unit-tests.yml` with a `Select Xcode` fallback
+  step (`Xcode_26.3.app` preferred, else newest installed Xcode offering an
+  eligible iOS Simulator destination).
+- Added `.agents/` to `.gitignore` so local Antigravity skills stay untracked.
+- Removed obsolete root/spike/duplicate files (`AGENTS.md`, `NEXT.md`,
+  `OCCTKit/OCCTSpikeMain.mm`, `scripts/run_occt_spike.sh`,
+  `docs/qa/OpenShape3D_CAD_Test_Pack.zip`), archived historical September 2026
+  sketch-parity docs and point-in-time reports under `docs/archive/`, updated
+  relative screenshot links in `docs/archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`,
+  and updated links in `README.md` and `docs/STATUS_AND_NEXT_STEPS.md`.
+- Verified: `.github/workflows/unit-tests.yml` parses cleanly, archived screenshot
+  targets exist under `docs/screenshots/`, `.agents/` is ignored, and
+  `ImportQATests` passes (12/12 on `iPad Air 11-inch (M2)` iOS 26.0.1).
 
 ## Mission log — 2026-12-05, Gemini fallback PR reviewer
 
@@ -3992,8 +4009,8 @@ drop taps at their medium stop?
 
 - **`fix/sketch-parity-foundations` (PR #29) is ready to merge** after full
   serial runs at the final state (last, on the final tree: unit 1613/1613
-  with 1 skipped; UI 185 executed, 4 skipped, 0 failures). Per-case receipts under `docs/testing/`,
-  the register `SKETCH_PARITY_OPEN_STATUS.md`, and published evidence
+  with 1 skipped; UI 185 executed, 4 skipped, 0 failures). Per-case receipts under `docs/archive/sketch-parity/testing/`,
+  the register `archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md`, and published evidence
   (Google Docs linked from the register). Remaining partial-core scope is
   device-only (hover, pan, pinch, Pencil).
 - **Opening a drawing no longer replays the feature graph on the main
@@ -4088,7 +4105,7 @@ and Redo matched. Focused inference/construction passed 31/31 and the final
 combined solver/construction/existing-arc-UI regression passed cleanly 63/63.
 Direct gesture major/minor boundaries, hover delivery, physical Pencil/touch,
 QA-55/56, final candidate regression, and device-build handoff remain open.
-[Detailed receipt](testing/sketch-parity-arc-tangent-transition-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-arc-tangent-transition-2026-09-09.md).
 
 ## Mission log — 2026-09-09, direct arc boundaries
 
@@ -4098,7 +4115,7 @@ clone sampled 81.91/176.03/214.93 degrees. Clone toolbar Undo removed only the
 major arc and Redo restored its profile. QA-13 remains partial for simulator
 hover delivery and physical Pencil/touch; no exact macOS-to-iPad coordinate or
 device-input equivalence is claimed.
-[Detailed receipt](testing/sketch-parity-arc-major-minor-boundaries-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-arc-major-minor-boundaries-2026-09-09.md).
 
 ## Mission log — 2026-09-09, downstream smoke
 
@@ -4107,7 +4124,7 @@ selection, extrusion commit and solid Undo/Redo; the clone also canceled a
 preview cleanly. Current-revision Sweep/Loft UI plus kernel/feature-graph
 coverage passed 65/65 in one serial run. QA-56 is passed without claiming
 advanced downstream parity or physical-device testing.
-[Detailed receipt](testing/sketch-parity-downstream-smoke-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-downstream-smoke-2026-09-09.md).
 
 ## Mission log — 2026-09-09, sustained use
 
@@ -4117,12 +4134,12 @@ focused profile/cache/constraint/construction/selection run supplements the
 live evidence. No visible hang occurred. Native needed a settled circle-release
 pause; wall-clock automation timings are recorded but are not a performance
 comparison. Physical Pencil endurance remains unverified.
-[Detailed receipt](testing/sketch-parity-sustained-use-2026-09-09.md).
+[Detailed receipt](archive/sketch-parity/testing/sketch-parity-sustained-use-2026-09-09.md).
 
 ## Current baseline correction — 2026-09-07
 
 The September 5 sections below are **historical**, not the current implementation contract.
-At audited revision `88b0478`, both Always Show Dimensions and Always Show Constraints default **OFF**. Off means selection-based, not hidden and not “all active sketch annotations.” The follow-up implementation filters each annotation and makes normal model-mode outline taps recover its dimensions; see [implementation ledger](SKETCH_PARITY_IMPLEMENTATION.md).
+At audited revision `88b0478`, both Always Show Dimensions and Always Show Constraints default **OFF**. Off means selection-based, not hidden and not “all active sketch annotations.” The follow-up implementation filters each annotation and makes normal model-mode outline taps recover its dimensions; see [implementation ledger](archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md).
 
 `PSTools.Dimension.*` and the shipped Dimension tutorial include **2D Drawings** features. The “ten sketch dimension tools” / G2 list below is **withdrawn as a sketch requirement**. Label dragging also needs verified sketch-specific evidence. Native the reference app was accessible during the September 6 audit; the old accessibility blockage below is historical. Camera behavior requires per-device UI verification, not assumptions from old notes.
 
@@ -4134,13 +4151,13 @@ Changed beginSketch to align the camera to the selected plane automatically, rem
 
 ## Mission log — 2026-09-07, direct two-app comparison
 
-Operated native the reference app and the latest dedicated simulator build through Peekaboo after desktop unlock. Confirmed diagonal rectangle first-corner drift on width edit, oblique sketch entry, missing post-draw line readout, keypad obstruction and incomplete three-point dimension presentation. Center width anchoring and circle-at-corner drawing matched in the exercised cases. [Live receipt](testing/sketch-parity-live-2026-09-07.md) separates direct evidence, matches and unresolved investigations. Prioritize the confirmed diagonal-anchor issue; do not label center anchoring universally broken. No source change or new automated test run in this pass.
+Operated native the reference app and the latest dedicated simulator build through Peekaboo after desktop unlock. Confirmed diagonal rectangle first-corner drift on width edit, oblique sketch entry, missing post-draw line readout, keypad obstruction and incomplete three-point dimension presentation. Center width anchoring and circle-at-corner drawing matched in the exercised cases. [Live receipt](archive/sketch-parity/testing/sketch-parity-live-2026-09-07.md) separates direct evidence, matches and unresolved investigations. Prioritize the confirmed diagonal-anchor issue; do not label center anchoring universally broken. No source change or new automated test run in this pass.
 
 ## Mission log — 2026-09-07, rectangle construction and constraint discoverability
 
 Added center/diagonal/three-point rectangle selection, staged tap/drag construction, anchor/preview/readouts, cancellation, and one-step rectangle undo. Rotated rectangles reuse four ordinary lines with seven internal constraints. Drawing tools now own strokes beginning on existing geometry; disarm for point/entity/gizmo editing. A visible opposite-side constraint rail exposes common relations, prerequisites and settings, with More/compact fallback. Rectangle terminology is expanded from “Rect.”
 
-A small-profile extrusion regression exposed fixed model-unit acquisition floors: outline targets now use 16 screen points and control points 24. This fixes selection acquisition, not snap/grid resolution. New pure tests exercise geometry, solver/Codable preservation and selection across zoom levels. Verification covers 60 distinct tests across the combined run (58 passed, two line-label failures) and the final 9/9 passing correction rerun; see [the second-batch receipt](testing/sketch-parity-rectangles-2026-09-07.md).
+A small-profile extrusion regression exposed fixed model-unit acquisition floors: outline targets now use 16 screen points and control points 24. This fixes selection acquisition, not snap/grid resolution. New pure tests exercise geometry, solver/Codable preservation and selection across zoom levels. Verification covers 60 distinct tests across the combined run (58 passed, two line-label failures) and the final 9/9 passing correction rerun; see [the second-batch receipt](archive/sketch-parity/testing/sketch-parity-rectangles-2026-09-07.md).
 
 Remaining priorities: typed rectangle anchor preservation/two-axis entry; remaining snapping categories/grid behavior; rectangle and edit intent A/B on physical Pencil and mouse; constraint Disconnect; distance/radius preferences and other confirmed dimension gaps. All 42 audit records remain tracked; this mission is not a full parity sign-off.
 
@@ -4148,7 +4165,7 @@ Remaining priorities: typed rectangle anchor preservation/two-axis entry; remain
 
 Implemented normal outline selection in model mode (depth-aware; profile interiors remain extrudable), per-annotation selection filtering, persistent snapping preferences, and pending keypad cleanup on tool/selection/exit transitions. Defaults remain both annotation visibility switches OFF; existing grid/guidepoint snaps default ON. Grid-off also disables face-edge quantization and sketch translation capture. Snap acquisition and auto-constraint recording remain distinct.
 
-Final combined verification: **40 unit + 7 UI tests passed, 0 failures**; [receipt](testing/sketch-parity-foundations-2026-09-07.md). See [the implementation ledger](SKETCH_PARITY_IMPLEMENTATION.md) for exact scope and all remaining audit issues. SK-05 is partial: independently configurable guidelines and off-plane 3D guidepoints are not implemented. DM-12 is only partially verified, not a complete keypad/keyboard matrix sign-off.
+Final combined verification: **40 unit + 7 UI tests passed, 0 failures**; [receipt](archive/sketch-parity/testing/sketch-parity-foundations-2026-09-07.md). See [the implementation ledger](archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md) for exact scope and all remaining audit issues. SK-05 is partial: independently configurable guidelines and off-plane 3D guidepoints are not implemented. DM-12 is only partially verified, not a complete keypad/keyboard matrix sign-off.
 
 Existing `SketchToolsUITests` exposed a missing `RedoButton` accessibility identifier (the button was present under label “Redo”); added it alongside the existing Undo identifier to unblock the end-to-end undo/redo/profile regression.
 
@@ -4190,7 +4207,7 @@ and its full vocabulary (3,226 keys) in `en.lproj/Localizable.strings` via
 tool — the Homebrew `ffmpeg` here is broken (missing `libx265`). Driving
 the reference app live is NOT possible: UI scripting needs Accessibility and `osascript`
 returns `not allowed assistive access (-1719)`. Write-up + screenshots:
-`docs/REFERENCE_SKETCH_PARITY.md`. Historical list (corrected above): G2 (withdrawn: ten-tool evidence came from 2D Drawings), G3 (badge dragging needs sketch-specific verification), G7 (Disconnect, Anchored Sketch Entity),
+`docs/archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`. Historical list (corrected above): G2 (withdrawn: ten-tool evidence came from 2D Drawings), G3 (badge dragging needs sketch-specific verification), G7 (Disconnect, Anchored Sketch Entity),
 G8 (spline / sketch-pattern UI).
 
 **On-canvas number pad for dimensions (`NumericKeypad`).** Tapping a dimension
@@ -4368,7 +4385,7 @@ recording because each looked convincing:
   sketch plane — `SketchParityStepsUITests.freshSketch` now asserts
   "Look at Sketch" is gone before drawing.
 
-Parity evidence and method: `docs/REFERENCE_SKETCH_PARITY.md`. the reference app can be
+Parity evidence and method: `docs/archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`. the reference app can be
 driven directly now (Accessibility granted) — but `System Events click at`
 does NOT move the cursor and clicks wherever the pointer happens to be; use a
 CGEvent clicker that refuses unless the target app is frontmost and the point is
@@ -4452,7 +4469,7 @@ check `contentShape` FIRST when a SwiftUI control renders but will not activate.
    for taps to land in — the same failure shape as the branch's edge-picking
    cluster, and worth not adding a second source of.
 
-Historical G2–G8 list in `REFERENCE_SKETCH_PARITY.md`: the ten-tool G2 list is
+Historical G2–G8 list in `archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`: the ten-tool G2 list is
 withdrawn (2D Drawings evidence); use audit DM-03/DM-04 for sketch dimension
 choices. G3 needs sketch-specific evidence; G7 and G8 remain in the audit queue. Also unpinned: no test proves a badge does not swallow a viewport tap —
 gating on content narrows the window but does not close it.
@@ -5153,7 +5170,7 @@ are **still not published**. Do that before the build reaches anyone else.
   reported local coordinates against world-space bounds, the extrude
   bar's Distance field silently commits its stale value from a button
   tap, and Zoom to Fit ignores sketches. Report:
-  `docs/COMPOSITE_ROBOTS_UI_REPORT.md` (the published page's source).
+  `docs/archive/COMPOSITE_ROBOTS_UI_REPORT.md` (the published page's source).
 
 - **Rebuild regression retest + first HOLLOW-CASTING part (2026-09-01, late;
   suite 1128/1128).** Every prior rebuild script passes again in a fresh
@@ -5664,7 +5681,7 @@ fails ERRORS rather than degrading to it (FeatureGraph ~L836 explains why:
 the mesh path ships spiky facets on analytic solids and desyncs render from
 brep). Read that comment before touching either path.
 
-**Architecture review (2026-08-25): `ARCHITECTURE_REVIEW_2026-08-25.md`** —
+**Architecture review (2026-08-25): `archive/ARCHITECTURE_REVIEW_2026-08-25.md`** —
 four-pass deep review; criticals: silent data loss on save of undecodable
 rows, no schema versioning, undo-stomp from armed transform tools, and the
 path-dependent Euclid-vs-OCCT kernel seam. Read it before the next tranche.

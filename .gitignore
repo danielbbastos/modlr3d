@@ -11,9 +11,9 @@ DerivedData/
 # macOS
 .DS_Store
 
-# Claude Code config (skills, agents, settings, worktrees) and the project
-# instructions file stay local.
+# Agent local config (Claude Code & Antigravity skills, agents, settings, worktrees)
 .claude/
+.agents/
 /CLAUDE.md
 
 # OCCT B-rep port: the prebuilt OCCT.xcframework is committed via Git LFS (its

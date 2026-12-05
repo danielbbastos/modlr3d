@@ -90,8 +90,9 @@ Kill-criteria outcomes:
   §6 satisfied. (Formalize the LGPL notice + relink path before shipping.)
 - **Deliverables produced:** `scripts/build_occt_ios.sh` (reproducible build),
   `ThirdParty/OCCT.xcframework` (gitignored, 2-slice), `OCCTKit/
-  OCCTBridge.{h,mm}` (narrow facade), `OCCTKit/OCCTSpikeMain.mm`
-  + `scripts/run_occt_spike.sh` (repeatable acceptance check).
+  OCCTBridge.{h,mm}` (narrow facade), plus historical Milestone 0 spike
+  `OCCTKit/OCCTSpikeMain.mm` + `scripts/run_occt_spike.sh` (since removed —
+  superseded by `OCCTKernelTests`).
 
 **Remaining M0 integration (next):** promote the standalone harness into a real
 Xcode target + in-suite XCTest (the pbxproj wiring: add the shim to an `OCCTKit`
@@ -143,8 +144,9 @@ tests). OCCT is now a linked dependency of the app target, reachable from Swift:
 - **Sources** live in the app's synchronized group so they compile into the app:
   `openshape3d/Kernel/OCCT/OCCTBridge.{h,mm}` (Obj-C++ facade) and
   `OCCTKernel.swift` (Swift-native wrapper — the only thing feature code calls;
-  the Obj-C surface never leaks). The standalone `OCCTKit/OCCTSpikeMain.mm`
-  (has a `main()`) stays OUT of the app target.
+  the Obj-C surface never leaks). The historical standalone
+  `OCCTKit/OCCTSpikeMain.mm` (had a `main()`, since removed) stayed OUT of the
+  app target.
 - **Bridging header:** a NEW `openshape3d/openshape3d-Bridging-Header.h` imports
   both `Shaders/ShaderTypes.h` and `Kernel/OCCT/OCCTBridge.h`. Critical: the old
   bridging header WAS `ShaderTypes.h`, which is `#include`d by `Shaders.metal`
