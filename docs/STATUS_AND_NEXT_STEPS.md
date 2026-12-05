@@ -25,16 +25,9 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
-## Mission log — 2026-12-05, CI review improvements and repository cleanup
+## Mission log — 2026-12-05, CI Xcode fallback and repository cleanup
 
-- Replaced the inline PR review prompt in `.github/workflows/claude-review.yml`
-  with a dedicated `.github/claude-review-prompt.md` enforcing concise
-  single-post verdicts (`✅ **Approved** - No issues found` with no inline
-  comments, or grouped findings ending in `⚠️ **Minor Issues**` /
-  `🚨 **Major Issues**` via batched `gh api` review, no AI attribution), and
-  added `--max-turns 50` plus read-only `gh` tools.
-- Added `.github/workflows/claude.yml` (`@claude` mention responder with
-  `lfs: false`, `HAS_KEY` guard, `actions: read`, and `--max-turns 50`).
+- Removed the superseded Claude and Gemini Actions review workflows (`.github/workflows/claude.yml`, `.github/workflows/claude-review.yml`, `.github/workflows/gemini-review.yml`, `.github/claude-review-prompt.md`, and `.github/scripts/check_claude_usage_failure.py`) in favor of CodeRabbit (configured via `.coderabbit.yaml` on `main`), keeping `.github/workflows/unit-tests.yml`.
 - Hardened `.github/workflows/unit-tests.yml` with a `Select Xcode` fallback
   step (`Xcode_26.3.app` preferred, else newest installed Xcode offering an
   eligible iOS Simulator destination).
@@ -42,10 +35,12 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 - Removed obsolete root/spike/duplicate files (`AGENTS.md`, `NEXT.md`,
   `OCCTKit/OCCTSpikeMain.mm`, `scripts/run_occt_spike.sh`,
   `docs/qa/OpenShape3D_CAD_Test_Pack.zip`), archived historical September 2026
-  sketch-parity docs and point-in-time reports under `docs/archive/`, and
-  updated links in `README.md` and `docs/STATUS_AND_NEXT_STEPS.md`.
-- Verified: all 3 workflow YAML files parse cleanly, `.agents/` is ignored,
-  and `ImportQATests` passes (12/12 on `iPad Air 11-inch (M2)` iOS 26.0.1).
+  sketch-parity docs and point-in-time reports under `docs/archive/`, updated
+  relative screenshot links in `docs/archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`,
+  and updated links in `README.md` and `docs/STATUS_AND_NEXT_STEPS.md`.
+- Verified: `.github/workflows/unit-tests.yml` parses cleanly, archived screenshot
+  targets exist under `docs/screenshots/`, `.agents/` is ignored, and
+  `ImportQATests` passes (12/12 on `iPad Air 11-inch (M2)` iOS 26.0.1).
 
 ## Mission log — 2026-12-05, Gemini fallback PR reviewer
 
