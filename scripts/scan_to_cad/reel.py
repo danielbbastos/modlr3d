@@ -312,11 +312,11 @@ def rotate_device(udid, derived_data, orientation, log_path):
 
 def take(args, corpus, order, results, specs, out):
     udid = udid_for(args.simulator)
-    # The YouTube series' remote-controlled UI test launches the app with
-    # the bridge on our port, turns the device, and opens a new design on
-    # request; it keeps the orientation for as long as it runs.
-    sys.path.insert(0, os.path.join(HERE, "..", "youtube_series"))
-    import common as yt
+    # The remote-controlled UI test launches the app with the bridge on our
+    # port, turns the device, and opens a new design on request; it keeps the
+    # orientation for as long as it runs.
+    sys.path.insert(0, HERE)
+    import ui_control as yt
     yt.BRIDGE_PORT = str(args.port)
     yt.DD = args.derived_data
     for orientation in args.orientations:

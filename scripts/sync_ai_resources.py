@@ -8,7 +8,7 @@ Single sources:
 
 Derived (checked in, never edited by hand):
   integrations/claude-desktop/server/tools.json           offline tool list for the extension
-  openshape3d/Agent/OpenShape3D.mcpb                      the extension (a zip), bundled in the app
+  openshape3d/Agent/Modlr.mcpb                            the extension (a zip), bundled in the app
 
 Local only (`.claude/` is gitignored): when a checkout has the Claude Code
 skill `.claude/skills/model-openshape3d/SKILL.md`, its body (everything after
@@ -60,7 +60,7 @@ def mcpb():
 def derived():
     bundle = mcpb()
     files = {"integrations/claude-desktop/server/tools.json": read("openshape3d/Agent/MCPTools.json", "rb"),
-             "openshape3d/Agent/OpenShape3D.mcpb": bundle}
+             "openshape3d/Agent/Modlr.mcpb": bundle}
     skill = local_skill()
     if skill is not None and "--check" not in sys.argv:
         files[LOCAL_SKILL] = skill

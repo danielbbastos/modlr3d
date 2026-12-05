@@ -14,7 +14,7 @@ import XCTest
 final class AssistantWireTests: XCTestCase {
 
     private let mcpTools: [[String: Any]] = [[
-        "name": "os3d", "title": "OpenShape 3D", "description": "Everything goes through this tool.",
+        "name": "os3d", "title": "Modlr", "description": "Everything goes through this tool.",
         "inputSchema": ["type": "object", "properties": ["op": ["type": "string"]], "required": ["op"]],
     ]]
 
@@ -102,7 +102,7 @@ final class AssistantWireTests: XCTestCase {
     func testTheSystemPromptCarriesTheGuide() {
         let prompt = AnthropicWire.systemPrompt(guide: "GUIDE-TEXT-HERE")
         XCTAssertTrue(prompt.hasSuffix("\n\nGUIDE-TEXT-HERE"))
-        XCTAssertTrue(prompt.hasPrefix("You are the assistant built into OpenShape 3D, a CAD app"),
+        XCTAssertTrue(prompt.hasPrefix("You are the assistant built into Modlr, a CAD app"),
                       "the preamble is the bundled AssistantPrompt.md")
         XCTAssertTrue(prompt.contains("os3d"))
         XCTAssertTrue(prompt.contains("document.export"))

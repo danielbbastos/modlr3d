@@ -9,7 +9,7 @@
 //  unit-tested (`AssistantWireTests`).
 //
 //  The person brings their own API key; requests go from this device straight
-//  to api.anthropic.com. There is no OpenShape 3D server in between.
+//  to api.anthropic.com. There is no Modlr server in between.
 //
 //  Swift has no official Anthropic SDK, so this is the raw HTTP shape:
 //  `POST /v1/messages` with `stream: true`, read as server-sent events.
@@ -61,7 +61,7 @@ nonisolated enum AnthropicWire {
     static let preamble: String = {
         guard let url = Bundle.main.url(forResource: "AssistantPrompt", withExtension: "md"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
-            return "You are the assistant built into OpenShape 3D. Work on the open design through the os3d tool."
+            return "You are the assistant built into Modlr. Work on the open design through the os3d tool."
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }()

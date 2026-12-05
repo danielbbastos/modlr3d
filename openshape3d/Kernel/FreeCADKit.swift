@@ -316,9 +316,9 @@ nonisolated enum FreeCADKit {
         <?xml version='1.0' encoding='utf-8'?>
         <!--
          FreeCAD Document, see https://www.freecad.org for more information...
-         Written by OpenShape3D.
+         Written by Modlr.
         -->
-        <Document SchemaVersion="4" ProgramVersion="0.21R0 (OpenShape3D)" FileVersion="1">
+        <Document SchemaVersion="4" ProgramVersion="0.21R0 (Modlr)" FileVersion="1">
             <Properties Count="1" TransientCount="0">
                 <Property name="Label" type="App::PropertyString">
                     <String value="\(escaped(documentLabel))"/>

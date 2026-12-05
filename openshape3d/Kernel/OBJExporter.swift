@@ -107,7 +107,7 @@ nonisolated enum OBJExporter {
         return cleaned.isEmpty ? "Design" : cleaned
     }
 
-    private static let header = "# openshape3d OBJ export (units: mm)\n"
+    private static let header = "# Modlr OBJ export (units: mm)\n"
 
     private static func files(bodies: [Body], materialLibrary: String?) -> (obj: String, mtl: String?) {
         let palette = ExportAppearance.palette(for: bodies)
@@ -128,7 +128,7 @@ nonisolated enum OBJExporter {
     /// `newmtl` per palette entry: `Kd` colour, `d` opacity, the PBR
     /// extension's `Pm` / `Pr` (metallic, roughness), `Ke` for a glow.
     private static func library(_ palette: ExportAppearance.Palette) -> String {
-        var out = "# openshape3d MTL export\n"
+        var out = "# Modlr MTL export\n"
         // Bodies without a material need an entry too once the file has
         // materials, or they would take on whichever came before them: the
         // stock grey the glTF export gives them.

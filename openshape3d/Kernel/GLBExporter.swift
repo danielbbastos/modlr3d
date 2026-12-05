@@ -143,7 +143,7 @@ nonisolated enum GLBExporter {
         }
 
         let json: [String: Any] = [
-            "asset": ["version": "2.0", "generator": "openshape3d"],
+            "asset": ["version": "2.0", "generator": "Modlr"],
             "scene": 0,
             "scenes": [["nodes": Array(nodes.indices)]],
             "nodes": nodes,

@@ -25,7 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from spec_color import model_color, nut_words  # noqa: E402 — stdlib only; this script runs under any python3
 
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
+LEGACY_BUNDLE = "com.laan.labs.openshape3d"
 
 
 def udid_for(name):
@@ -38,20 +39,29 @@ def udid_for(name):
 
 
 def relaunch(udid, port):
-    subprocess.run(["xcrun", "simctl", "terminate", udid, BUNDLE], capture_output=True)
+    for bundle_id in (BUNDLE, LEGACY_BUNDLE):
+        subprocess.run(["xcrun", "simctl", "terminate", udid, bundle_id], capture_output=True)
     time.sleep(1.0)
     env = dict(os.environ, SIMCTL_CHILD_OS3D_AGENT="1", SIMCTL_CHILD_OS3D_FRESH="1", SIMCTL_CHILD_OS3D_AGENT_PORT=str(port))
-    subprocess.run(["xcrun", "simctl", "launch", udid, BUNDLE], env=env, check=True, capture_output=True)
+    launched = subprocess.run(["xcrun", "simctl", "launch", udid, BUNDLE], env=env, check=True, capture_output=True, text=True)
+    tail = launched.stdout.strip().rsplit(":", 1)[-1].strip()
+    if not tail.isdigit():
+        sys.exit("simctl launch %s did not return a PID: %r" % (BUNDLE, launched.stdout.strip()))
+    pid = int(tail)
     for _ in range(60):
         time.sleep(1.0)
         try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/v1/health" % port, timeout=2) as r:
+                health = json.load(r)
+            if health.get("pid") != pid:
+                continue
             with urllib.request.urlopen("http://127.0.0.1:%d/v1/state" % port, timeout=2) as r:
                 state = json.load(r)
             if state.get("ok") and not state.get("bodies"):
                 return state
         except Exception:  # noqa: BLE001 — not up yet
             pass
-    sys.exit("the app's bridge never answered on port %d" % port)
+    sys.exit("the app's bridge (pid %d) never answered on port %d" % (pid, port))
 
 
 def nut_lines(profile):

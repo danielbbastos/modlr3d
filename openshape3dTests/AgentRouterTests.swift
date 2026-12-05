@@ -322,7 +322,7 @@ final class AgentRouterTests: XCTestCase {
         XCTAssertEqual(payload["ok"] as? Bool, true)
         XCTAssertEqual(payload["port"] as? Int, 8787)
         XCTAssertEqual(payload["protocol"] as? Int, AgentServer.protocolVersion)
-        XCTAssertEqual(payload["app"] as? String, "openshape3d")
+        XCTAssertEqual(payload["app"] as? String, "modlr")
         XCTAssertNotNil(payload["hasDocument"] as? Bool)
     }
 

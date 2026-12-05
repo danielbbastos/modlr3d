@@ -78,13 +78,13 @@ struct AIAssistantSettingsSection: View {
     /// `.mcpb`, so this lands on its install dialog, which asks for the
     /// pairing code — already on the clipboard.
     private func addToClaude() {
-        guard let bundled = Bundle.main.url(forResource: "OpenShape3D", withExtension: "mcpb"),
+        guard let bundled = Bundle.main.url(forResource: "Modlr", withExtension: "mcpb"),
               let data = try? Data(contentsOf: bundled),
               let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
             notice = L("The Claude Desktop extension is missing from this build.")
             return
         }
-        let target = folder.appendingPathComponent("OpenShape 3D.mcpb")
+        let target = folder.appendingPathComponent("Modlr.mcpb")
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try data.write(to: target, options: .atomic)
@@ -97,7 +97,7 @@ struct AIAssistantSettingsSection: View {
             notice = opened
                 ? L("In Claude: click Install, paste the pairing code (already copied), Save, then switch the "
                   + "extension to Enabled.")
-                : L("Saved “OpenShape 3D.mcpb” to Downloads. Double-click it, click Install, paste the pairing "
+                : L("Saved “Modlr.mcpb” to Downloads. Double-click it, click Install, paste the pairing "
                   + "code (already copied), Save, then switch the extension to Enabled.")
         }
     }

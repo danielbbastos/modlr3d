@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// OpenShape 3D for Claude Desktop — a relay, nothing more.
+// Modlr for Claude Desktop — a relay, nothing more.
 //
-// Claude Desktop speaks MCP over stdio; the OpenShape 3D app speaks MCP over
+// Claude Desktop speaks MCP over stdio; the Modlr app speaks MCP over
 // HTTP on this computer (Settings ▸ AI Assistant). This copies each JSON-RPC
 // line from one to the other, adding the pairing code. No dependencies: Node's
 // own http module, so there is nothing to install.
@@ -23,11 +23,11 @@ const CODE = (process.env.OS3D_PAIRING_CODE || "").trim();
 const TOOLS = JSON.parse(fs.readFileSync(path.join(__dirname, "tools.json"), "utf8")).tools;
 
 const NOT_RUNNING =
-  "OpenShape 3D is not reachable. Ask the person to open OpenShape 3D on this Mac, go to Settings ▸ AI Assistant, " +
+  "Modlr is not reachable. Ask the person to open Modlr on this Mac, go to Settings ▸ AI Assistant, " +
   "switch on “Let AI assistants build here”, and open or create a design. Then try again.";
 const NOT_PAIRED =
-  "OpenShape 3D refused the pairing code. Ask the person to copy the code from OpenShape 3D ▸ Settings ▸ AI Assistant " +
-  "and paste it into this extension's settings in Claude (Settings ▸ Extensions ▸ OpenShape 3D).";
+  "Modlr refused the pairing code. Ask the person to copy the code from Modlr ▸ Settings ▸ AI Assistant " +
+  "and paste it into this extension's settings in Claude (Settings ▸ Extensions ▸ Modlr).";
 
 let port = null;
 
@@ -49,14 +49,14 @@ function request(method, port, urlPath, body) {
   });
 }
 
-// The first port in the range where OpenShape 3D itself answers. 8787 is a
+// The first port in the range where Modlr itself answers. 8787 is a
 // popular number; a stranger there must not look like a broken app.
 async function findApp() {
   if (port !== null) return port;
   for (const candidate of PORTS) {
     try {
       const reply = await request("GET", candidate, "/v1/health");
-      if (JSON.parse(reply.text).app === "openshape3d") { port = candidate; return port; }
+      if (JSON.parse(reply.text).app === "modlr") { port = candidate; return port; }
     } catch (_) { /* refused, not JSON, someone else */ }
   }
   return null;
@@ -88,7 +88,7 @@ function answerOffline(message, why) {
       return { jsonrpc: "2.0", id: message.id, result: {
         protocolVersion: (message.params && message.params.protocolVersion) || "2025-06-18",
         capabilities: { tools: {} },
-        serverInfo: { name: "openshape3d", title: "OpenShape 3D", version: "1.1.0" },
+        serverInfo: { name: "modlr", title: "Modlr", version: "1.1.0" },
         instructions: "Call os3d_health first, then os3d_guide before modelling." } };
     case "ping":
       return { jsonrpc: "2.0", id: message.id, result: {} };
@@ -113,7 +113,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
     if (reply) process.stdout.write(JSON.stringify(reply) + "\n");
   }).catch((error) => {
     if (message.id !== undefined && message.id !== null) {
-      process.stdout.write(JSON.stringify(toolError(message.id, "OpenShape 3D extension error: " + error.message)) + "\n");
+      process.stdout.write(JSON.stringify(toolError(message.id, "Modlr extension error: " + error.message)) + "\n");
     }
   });
 }).on("close", () => chain.then(() => process.exit(0)));

@@ -175,7 +175,7 @@ struct AssistantPanelView: View {
                          + "When you use it, your messages and what it reads from this design to do the "
                          + "work (sizes, sketches, and pictures of the viewport) are sent from this device "
                          + "straight to \(provider.company), and \(provider.company) bills your key for the usage."))
-                    Text(L("Nothing passes through OpenShape 3D's servers. The key is kept in this device's "
+                    Text(L("Nothing passes through Modlr's servers. The key is kept in this device's "
                          + "keychain and is sent only to \(provider.company)."))
                 }
                 .font(.footnote)
@@ -227,7 +227,7 @@ struct AssistantPanelView: View {
                             .font(.footnote)
                             .accessibilityIdentifier("AssistantConnectApps")
                     } else {
-                        Text(L("On a Mac, Claude Desktop or ChatGPT can build in OpenShape 3D over MCP, using the "
+                        Text(L("On a Mac, Claude Desktop or ChatGPT can build in Modlr over MCP, using the "
                              + "account you already have with them. It is in the Mac app's Settings, under AI Assistant."))
                             .font(.footnote)
                             .foregroundStyle(.secondary)

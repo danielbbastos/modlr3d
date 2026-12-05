@@ -33,7 +33,6 @@ struct ProjectGalleryView: View {
     @State private var moveRequest: MoveRequest?
     @State private var didHandleLaunchHooks = false
     @State private var showArchiveImporter = false
-    @State private var showBugReport = false
     @State private var showWelcome = false
     @State private var importErrorMessage: String?
 
@@ -149,7 +148,7 @@ struct ProjectGalleryView: View {
                 guard let data = try? Data(contentsOf: url),
                       let archive = ProjectArchive.decode(data) else {
                     importErrorMessage =
-                        L("That file isn't a readable OpenShape3D archive (or was made by a newer version).")
+                        L("That file isn't a readable Modlr archive (or was made by a newer version).")
                     return
                 }
                 importArchive(archive, fallbackName: url.deletingPathExtension().lastPathComponent)
@@ -241,12 +240,6 @@ struct ProjectGalleryView: View {
                     onNewDesign: createProject
                 )
                 .onAppear { AppSettings.shared.hasSeenWelcome = true }
-            }
-            .dismissibleSheet(isPresented: $showBugReport) {
-                BugReportSheet(
-                    context: .current(documentName: nil, bodyCount: 0, featureCount: 0,
-                                      lastAction: nil),
-                    attachmentProvider: nil)
             }
             .dismissibleSheet(item: $versionsProject) { project in
                 ProjectVersionsView(project: project,
@@ -491,14 +484,6 @@ struct ProjectGalleryView: View {
                     Label("Import Project…", systemImage: "square.and.arrow.down")
                 }
                 .accessibilityIdentifier("ImportProjectButton")
-            }
-            ToolbarItem(placement: .secondaryAction) {
-                Button {
-                    showBugReport = true
-                } label: {
-                    Label("Report a Bug…", systemImage: "ladybug")
-                }
-                .accessibilityIdentifier("GalleryBugReportButton")
             }
             if !SampleDesigns.available().isEmpty {
                 ToolbarItem(placement: .secondaryAction) {

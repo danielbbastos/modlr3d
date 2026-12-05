@@ -106,7 +106,7 @@ nonisolated enum AgentMCP {
             return .reply(rpcResult(id: id, [
                 "protocolVersion": version,
                 "capabilities": ["tools": [String: Any]()],
-                "serverInfo": ["name": "openshape3d", "title": "OpenShape 3D", "version": appVersion],
+                "serverInfo": ["name": "modlr", "title": "Modlr", "version": appVersion],
                 "instructions": guide,
             ]))
         case "ping":
@@ -309,7 +309,7 @@ nonisolated enum AgentMCP {
             let stamp = DateFormatter()
             stamp.dateFormat = "yyyyMMdd-HHmmss"
             stamp.locale = Locale(identifier: "en_US_POSIX")
-            base = "openshape3d-" + stamp.string(from: now)
+            base = "modlr-" + stamp.string(from: now)
         }
         return base + "." + ext
     }

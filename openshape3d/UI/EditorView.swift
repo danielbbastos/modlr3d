@@ -211,13 +211,10 @@ struct EditorView: View {
     /// panel is open. The panel takes the Items panel's place while shown.
     @State private var assistant = AssistantSession()
     @State private var showAssistantPanel = false
-    @State private var showBugReport = false
     /// Export ▸ Open on the Web… (WebHandoffSheet).
     @State private var showWebHandoff = false
     /// Export to Slicer on iPad: the 3MF waiting in the share sheet.
     @State private var slicerShare: SlicerShare?
-    /// Set by a failure alert's "Report This…"; nil from the toolbar button.
-    @State private var bugReportDraft: BugReportDraft?
     @State private var pendingMeshImport: MeshImportProbe?
     @State private var didHandleDebugImport = false
     @State private var showSettings = false
@@ -1069,7 +1066,7 @@ struct EditorView: View {
     /// screenshot, and — where ModelIO can write USDZ — USDZ + AR Preview.
     private func exportMenu(_ viewModel: EditorViewModel) -> some View {
         Menu {
-            // Send the design to app.openshape3d.com and get a link / QR code
+            // Send the design to modlr.tachyon.pt and get a link / QR code
             // (WebHandoff.swift). Uploads only after the sheet's Send.
             Button {
                 showWebHandoff = true
@@ -2253,16 +2250,6 @@ struct EditorView: View {
                     }
                     .accessibilityIdentifier("CommandSearchButton")
 
-                    // Report a Bug: form + optional .os3d attachment of this
-                    // design, sent to Firestore (`BugReporting.swift`).
-                    Button {
-                        bugReportDraft = nil
-                        showBugReport = true
-                    } label: {
-                        ToolbarLabel(L("Report a Bug"), systemImage: "ladybug")
-                    }
-                    .accessibilityIdentifier("BugReportButton")
-
                     Button {
                         showSettings = true
                     } label: {
@@ -2301,21 +2288,6 @@ struct EditorView: View {
                     viewModel.session.save()   // rows must reflect live edits
                     return ProjectArchive.archive(from: viewModel.session.project).encoded()
                 }
-            }
-            .dismissibleSheet(isPresented: $showBugReport) {
-                BugReportSheet(
-                    context: .current(
-                        documentName: project.name,
-                        bodyCount: viewModel.session.document.bodies.count,
-                        featureCount: viewModel.session.document.features.nodes.count,
-                        lastAction: viewModel.session.undoStack.undoTitle),
-                    attachmentProvider: {
-                        viewModel.session.save()   // rows must reflect live edits
-                        guard let data = ProjectArchive
-                            .archive(from: viewModel.session.project).encoded() else { return nil }
-                        return BugAttachment(fileName: "\(project.name).os3d", data: data)
-                    },
-                    draft: bugReportDraft)
             }
     }
 
@@ -2638,20 +2610,7 @@ struct EditorView: View {
                     set: { if !$0 { viewModel.errorMessage = nil } }
                 )
             ) {
-                // Failures of the app (not of the input) offer a report on
-                // the spot, pre-filled and with the design attachable — the
-                // toolbar's bug button alone was rarely found.
-                if viewModel.errorIsReportable, let message = viewModel.errorMessage {
-                    Button("Report This…") {
-                        bugReportDraft = .failure(message)
-                        viewModel.errorMessage = nil
-                        showBugReport = true
-                    }
-                    .accessibilityIdentifier("ReportFailureButton")
-                    Button("OK", role: .cancel) { viewModel.errorMessage = nil }
-                } else {
-                    Button("OK") { viewModel.errorMessage = nil }
-                }
+                Button("OK") { viewModel.errorMessage = nil }
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }

@@ -48,6 +48,13 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 - Added `.github/scripts/check_claude_usage_failure.py` and wired `.github/workflows/claude-review.yml` so PR reviews automatically fall back to Gemini whenever `CLAUDE_CODE_OAUTH_TOKEN` is unset or Claude fails from usage/token/quota exhaustion (including zero-cost turn-1 `is_error: true` failures with empty `modelUsage`), while preserving failure status on non-usage errors.
 - Verified: Ruby YAML syntax checks passed on both workflow files, embedded Gemini `settings` JSON parsed cleanly, and 5/5 synthetic/CLI test cases passed for `check_claude_usage_failure.py`.
 
+## Mission log — 2026-12-04, Modlr rebrand and AppIcon replacement
+
+- Rebranded the app display name to `Modlr` (`INFOPLIST_KEY_CFBundleDisplayName = Modlr`) and bundle identifiers to `pt.tachyon.modlr`, `pt.tachyon.modlrTests`, and `pt.tachyon.modlrUITests` in `openshape3d.xcodeproj/project.pbxproj`.
+- Replaced `openshape3d/Assets.xcassets/AppIcon.appiconset/` with the Modlr Variant 3C Möbius **M** icon set: single-size 1024×1024 iOS Light (Default), Dark (`luminosity: dark`), and grayscale RGBA Tinted (`luminosity: tinted`) icons plus all 10 macOS Catalyst squircle sizes (`16x16`..`512x512@2x`).
+- Completed full project rebrand pass while retaining MIT license and upstream fork attribution to Laan Labs: updated all 7 OpenShape keys and 6-locale translations in `openshape3d/Localizable.xcstrings`; updated `WelcomeUITests`, `DrawingUITests`, `LiveSendUITests`, and unit tests; rebranded Keychain/agent/UTType IDs (`pt.tachyon.modlr.*`), `WebHandoff` (`modlr.tachyon.pt`), exporters (OBJ/MTL, USDZ, DXF, GLB, 3MF, FreeCAD, DrawingSheet, Renderer log), MCP bridge/extension (`Modlr.mcpb`, `integrations/claude-desktop/`, `scripts/mcp_openshape3d.py`), Firebase/simulator configs (`.firebaserc`, `firebase/*.rules`, `docs/GoogleService-Info.example.plist`, `scripts/run_sim.sh`), `scripts/l10n/glossaries/`, `README.md`, `CONTRIBUTING.md`, and active docs. Kept Xcode target/Swift module name (`openshape3d`) intact.
+- Verified: Release `arm64` simulator build succeeded (`actool` clean, `plutil` confirmed `Modlr` / `pt.tachyon.modlr`, `Modlr.mcpb` bundled); `build-for-testing` succeeded for `openshape3dTests` and `openshape3dUITests`; `openshape3dTests` passed on non-booted `iPad Air 11-inch (M2)` iOS 26.0.1 (`2401` executed, `4` skipped, `0` failures); `scripts/sync_ai_resources.py --check` up to date; `scripts/test_mcp_openshape3d.py` passed (`18` passed, `1` live skipped).
+
 ## Mission log — 2026-12-04, kernel speed step 3: valid-operand cache and multi-tool booleans
 
 - `OCCTShape` (`OCCTBridge.mm`) now carries `std::atomic<bool> _knownValid`,

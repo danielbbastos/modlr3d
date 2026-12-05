@@ -48,7 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from mcp_client import MCPClient  # noqa: E402
 
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
 W, H, FPS = 1920, 1080, 30
 
 
@@ -149,11 +149,11 @@ def take(args):
 
     touch, test, control = None, None, None
     if args.ui:
-        # The touch half: the YouTube series' remote-controlled UI test
-        # launches the app (with the agent bridge on our port) and performs
-        # the taps we post to its control server.
-        sys.path.insert(0, os.path.join(HERE, "..", "youtube_series"))
-        import common as yt
+        # The touch half: the remote-controlled UI test launches the app (with
+        # the agent bridge on our port) and performs the taps we post to its
+        # control server.
+        sys.path.insert(0, HERE)
+        import ui_control as yt
         yt.BRIDGE_PORT = str(args.port)
         yt.CONTROL_PORT = args.control_port
         yt.DD = args.derived_data or yt.DD

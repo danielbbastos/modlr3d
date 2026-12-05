@@ -13057,6 +13057,47 @@
         }
       }
     },
+    "Couldn't reach modlr.tachyon.pt (%@). Check the connection and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modlr.tachyon.pt (%@) konnte nicht erreicht werden. Überprüfe die Verbindung und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo conectar con modlr.tachyon.pt (%@). Comprueba la conexión e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre modlr.tachyon.pt (%@). Vérifiez la connexion et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modlr.tachyon.pt（%@）に接続できませんでした。接続を確認してもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modlr.tachyon.pt(%@)에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到 modlr.tachyon.pt（%@）。请检查网络连接后重试。"
+          }
+        }
+      }
+    },
     "Couldn't read \"%@\" as a distance." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29252,6 +29293,47 @@
         }
       }
     },
+    "Modlr" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        }
+      }
+    },
     "More" : {
       "localizations" : {
         "es" : {
@@ -32136,43 +32218,43 @@
         }
       }
     },
-    "Nothing passes through OpenShape 3D's servers. The key is kept in this device's keychain and is sent only to %@." : {
+    "Nothing passes through Modlr's servers. The key is kept in this device's keychain and is sent only to %@." : {
       "extractionState" : "manual",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada pasa por los servidores de OpenShape 3D. La clave se guarda en el llavero de este dispositivo y solo se envía a %@."
+            "value" : "Nada pasa por los servidores de Modlr. La clave se guarda en el llavero de este dispositivo y solo se envía a %@."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rien ne transite par les serveurs d’OpenShape 3D. La clé est conservée dans le trousseau de cet appareil et n’est envoyée qu’à %@."
+            "value" : "Rien ne transite par les serveurs de Modlr. La clé est conservée dans le trousseau de cet appareil et n’est envoyée qu’à %@."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenShape 3Dのサーバを経由する情報はありません。キーはこのデバイスのキーチェーンに保管され、%@にのみ送信されます。"
+            "value" : "Modlrのサーバを経由する情報はありません。キーはこのデバイスのキーチェーンに保管され、%@にのみ送信されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenShape 3D 서버를 거치는 데이터는 없습니다. 키는 이 기기의 키체인에 보관되며 %@에만 전송됩니다."
+            "value" : "Modlr 서버를 거치는 데이터는 없습니다. 키는 이 기기의 키체인에 보관되며 %@에만 전송됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "任何内容都不会经过 OpenShape 3D 的服务器。密钥存储在此设备的钥匙串中，且只会发送给 %@。"
+            "value" : "任何内容都不会经过 Modlr 的服务器。密钥存储在此设备的钥匙串中，且只会发送给 %@。"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nichts läuft über Server von OpenShape 3D. Der Schlüssel wird im Schlüsselbund dieses Geräts aufbewahrt und nur an %@ gesendet."
+            "value" : "Nichts läuft über Server von Modlr. Der Schlüssel wird im Schlüsselbund dieses Geräts aufbewahrt und nur an %@ gesendet."
           }
         }
       }
@@ -33315,43 +33397,43 @@
         }
       }
     },
-    "On a Mac, Claude Desktop or ChatGPT can build in OpenShape 3D over MCP, using the account you already have with them. It is in the Mac app's Settings, under AI Assistant." : {
+    "On a Mac, Claude Desktop or ChatGPT can build in Modlr over MCP, using the account you already have with them. It is in the Mac app's Settings, under AI Assistant." : {
       "extractionState" : "manual",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En un Mac, Claude Desktop o ChatGPT pueden construir en OpenShape 3D mediante MCP, con la cuenta que ya tienes con ellos. Está en los Ajustes de la app para Mac, en Asistente de IA."
+            "value" : "En un Mac, Claude Desktop o ChatGPT pueden construir en Modlr mediante MCP, con la cuenta que ya tienes con ellos. Está en los Ajustes de la app para Mac, en Asistente de IA."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sur un Mac, Claude Desktop ou ChatGPT peut modéliser dans OpenShape 3D via MCP, avec le compte que vous possédez déjà chez eux. L’option se trouve dans les Réglages de l’app Mac, sous Assistant IA."
+            "value" : "Sur un Mac, Claude Desktop ou ChatGPT peut modéliser dans Modlr via MCP, avec le compte que vous possédez déjà chez eux. L’option se trouve dans les Réglages de l’app Mac, sous Assistant IA."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Macでは、Claude DesktopやChatGPTが、すでにお持ちのアカウントを使い、MCP経由でOpenShape 3D内にモデルを作成できます。Mac版アプリの「設定」の「AIアシスタント」で設定できます。"
+            "value" : "Macでは、Claude DesktopやChatGPTが、すでにお持ちのアカウントを使い、MCP経由でModlr内にモデルを作成できます。Mac版アプリの「設定」の「AIアシスタント」で設定できます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mac에서는 Claude Desktop 또는 ChatGPT가 이미 사용 중인 계정으로 MCP를 통해 OpenShape 3D에서 모델링할 수 있습니다. Mac 앱의 설정 > AI 어시스턴트에서 켤 수 있습니다."
+            "value" : "Mac에서는 Claude Desktop 또는 ChatGPT가 이미 사용 중인 계정으로 MCP를 통해 Modlr에서 모델링할 수 있습니다. Mac 앱의 설정 > AI 어시스턴트에서 켤 수 있습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 Mac 上，Claude Desktop 或 ChatGPT 可通过 MCP 在 OpenShape 3D 中建模，使用的是你已有的相应账户。此功能位于 Mac App“设置”中的“AI 助手”下。"
+            "value" : "在 Mac 上，Claude Desktop 或 ChatGPT 可通过 MCP 在 Modlr 中建模，使用的是你已有的相应账户。此功能位于 Mac App“设置”中的“AI 助手”下。"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf einem Mac können Claude Desktop oder ChatGPT über MCP in OpenShape 3D modellieren – mit dem Account, den du dort bereits hast. Die Option befindet sich in den Einstellungen der Mac-App unter „KI-Assistent“."
+            "value" : "Auf einem Mac können Claude Desktop oder ChatGPT über MCP in Modlr modellieren – mit dem Account, den du dort bereits hast. Die Option befindet sich in den Einstellungen der Mac-App unter „KI-Assistent“."
           }
         }
       }
@@ -34083,47 +34165,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenAIのサービスが混み合っているか、問題が発生しました。しばらくしてからもう一度お試しください。"
-          }
-        }
-      }
-    },
-    "OpenShape3D" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenShape3D"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenShape3D"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenShape3D"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenShape3D"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenShape3D"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenShape3D"
           }
         }
       }
@@ -41364,43 +41405,43 @@
         }
       }
     },
-    "Saved “OpenShape 3D.mcpb” to Downloads. Double-click it, click Install, paste the pairing code (already copied), Save, then switch the extension to Enabled." : {
+    "Saved “Modlr.mcpb” to Downloads. Double-click it, click Install, paste the pairing code (already copied), Save, then switch the extension to Enabled." : {
       "extractionState" : "manual",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se guardó “OpenShape 3D.mcpb” en Descargas. Haz doble clic en él, haz clic en Instalar, pega el código de enlace (ya copiado), guarda y después activa la extensión."
+            "value" : "Se guardó “Modlr.mcpb” en Descargas. Haz doble clic en él, haz clic en Instalar, pega el código de enlace (ya copiado), guarda y después activa la extensión."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "« OpenShape 3D.mcpb » enregistré dans Téléchargements. Double-cliquez dessus, cliquez sur Installer, collez le code de jumelage (déjà copié), cliquez sur Enregistrer, puis activez l’extension."
+            "value" : "« Modlr.mcpb » enregistré dans Téléchargements. Double-cliquez dessus, cliquez sur Installer, collez le code de jumelage (déjà copié), cliquez sur Enregistrer, puis activez l’extension."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「OpenShape 3D.mcpb」を「ダウンロード」フォルダに保存しました。ダブルクリックして「インストール」をクリックし、ペアリングコード（コピー済み）をペーストして保存してから、拡張機能を「有効」に切り替えます。"
+            "value" : "「Modlr.mcpb」を「ダウンロード」フォルダに保存しました。ダブルクリックして「インストール」をクリックし、ペアリングコード（コピー済み）をペーストして保存してから、拡張機能を「有効」に切り替えます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“OpenShape 3D.mcpb”를 다운로드 폴더에 저장했습니다. 파일을 이중 클릭하고 설치(Install)를 클릭한 다음, 페어링 코드(이미 복사됨)를 붙여넣고 저장(Save)을 누른 뒤 확장 프로그램을 사용(Enabled)으로 전환하세요."
+            "value" : "“Modlr.mcpb”를 다운로드 폴더에 저장했습니다. 파일을 이중 클릭하고 설치(Install)를 클릭한 다음, 페어링 코드(이미 복사됨)를 붙여넣고 저장(Save)을 누른 뒤 확장 프로그램을 사용(Enabled)으로 전환하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已将“OpenShape 3D.mcpb”存储到“下载”文件夹。连按该文件，点按“Install”，粘贴配对码（已拷贝），点按“Save”，然后将扩展切换为“Enabled”。"
+            "value" : "已将“Modlr.mcpb”存储到“下载”文件夹。连按该文件，点按“Install”，粘贴配对码（已拷贝），点按“Save”，然后将扩展切换为“Enabled”。"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„OpenShape 3D.mcpb“ wurde im Ordner „Downloads“ gesichert. Die Datei doppelklicken, auf „Installieren“ klicken, den Kopplungscode (bereits kopiert) einsetzen, sichern und die Erweiterung dann aktivieren."
+            "value" : "„Modlr.mcpb“ wurde im Ordner „Downloads“ gesichert. Die Datei doppelklicken, auf „Installieren“ klicken, den Kopplungscode (bereits kopiert) einsetzen, sichern und die Erweiterung dann aktivieren."
           }
         }
       }
@@ -43484,42 +43525,42 @@
         }
       }
     },
-    "Send uploads this design (.os3d) to app.openshape3d.com and gives you a link." : {
+    "Send uploads this design (.os3d) to modlr.tachyon.pt and gives you a link." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enviar sube este diseño (.os3d) a app.openshape3d.com y te da un enlace."
+            "value" : "Enviar sube este diseño (.os3d) a modlr.tachyon.pt y te da un enlace."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Envoyer téléverse cette conception (.os3d) sur app.openshape3d.com et vous fournit un lien."
+            "value" : "Envoyer téléverse cette conception (.os3d) sur modlr.tachyon.pt et vous fournit un lien."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「送信」を選ぶと、このデザイン（.os3d）がapp.openshape3d.comにアップロードされ、リンクが発行されます。"
+            "value" : "「送信」を選ぶと、このデザイン（.os3d）がmodlr.tachyon.ptにアップロードされ、リンクが発行されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "보내기를 누르면 이 디자인(.os3d)이 app.openshape3d.com에 업로드되고 링크가 제공됩니다."
+            "value" : "보내기를 누르면 이 디자인(.os3d)이 modlr.tachyon.pt에 업로드되고 링크가 제공됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“发送”会将此设计（.os3d）上传到 app.openshape3d.com，并为你提供一个链接。"
+            "value" : "“发送”会将此设计（.os3d）上传到 modlr.tachyon.pt，并为你提供一个链接。"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„Senden“ lädt diesen Entwurf (.os3d) auf app.openshape3d.com hoch und liefert einen Link."
+            "value" : "„Senden“ lädt diesen Entwurf (.os3d) auf modlr.tachyon.pt hoch und liefert einen Link."
           }
         }
       }
@@ -50897,43 +50938,43 @@
         }
       }
     },
-    "That file isn't a readable OpenShape3D archive (or was made by a newer version)." : {
+    "That file isn't a readable Modlr archive (or was made by a newer version)." : {
       "extractionState" : "manual",
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ese archivo no es un archivo de OpenShape3D legible (o se creó con una versión más reciente)."
+            "value" : "Ese archivo no es un archivo de Modlr legible (o se creó con una versión más reciente)."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce fichier n’est pas une archive OpenShape3D lisible (ou a été créé par une version plus récente)."
+            "value" : "Ce fichier n’est pas une archive Modlr lisible (ou a été créé par une version plus récente)."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このファイルは読み込み可能なOpenShape3Dアーカイブではありません（または新しいバージョンで作成されています）。"
+            "value" : "このファイルは読み込み可能なModlrアーカイブではありません（または新しいバージョンで作成されています）。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "해당 파일은 읽을 수 있는 OpenShape3D 아카이브가 아니거나 더 최신 버전에서 만들어졌습니다."
+            "value" : "해당 파일은 읽을 수 있는 Modlr 아카이브가 아니거나 더 최신 버전에서 만들어졌습니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "该文件不是可读取的 OpenShape3D 归档（或由更新的版本创建）。"
+            "value" : "该文件不是可读取的 Modlr 归档（或由更新的版本创建）。"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Datei ist kein lesbares OpenShape3D-Archiv (oder wurde mit einer neueren Version erstellt)."
+            "value" : "Diese Datei ist kein lesbares Modlr-Archiv (oder wurde mit einer neueren Version erstellt)."
           }
         }
       }
@@ -53759,6 +53800,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diese Abhängigkeit würde mit vorhandenen in Konflikt stehen."
+          }
+        }
+      }
+    },
+    "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at modlr.tachyon.pt instead." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Design ist zu groß, um es im Web zu öffnen (das Limit beträgt 25 MB). Verwende stattdessen Exportieren ▸ Projektarchiv (.os3d) und öffne die Datei unter modlr.tachyon.pt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este diseño es demasiado grande para abrirlo en la web (el límite es de 25 MB). Usa Exportar ▸ Archivo de proyecto (.os3d) y abre el archivo en modlr.tachyon.pt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce modèle est trop volumineux pour être ouvert sur le Web (la limite est de 25 Mo). Utilisez Exporter ▸ Archive du projet (.os3d) et ouvrez le fichier sur modlr.tachyon.pt."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデザインは大きすぎて Web で開けません（上限は 25 MB です）。代わりに「書き出し ▸ プロジェクトアーカイブ（.os3d）」を使って、modlr.tachyon.pt でファイルを開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 디자인은 너무 커서 웹에서 열 수 없습니다(제한: 25 MB). 대신 내보내기 ▸ 프로젝트 아카이브(.os3d)를 사용하여 modlr.tachyon.pt에서 파일을 여세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设计过大，无法在网页中打开（上限为 25 MB）。请改用“导出 ▸ 项目归档 (.os3d)”并在 modlr.tachyon.pt 打开该文件。"
           }
         }
       }
@@ -57381,42 +57463,42 @@
         }
       }
     },
-    "Welcome to OpenShape 3D" : {
+    "Welcome to Modlr" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Te damos la bienvenida a OpenShape 3D"
+            "value" : "Te damos la bienvenida a Modlr"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bienvenue dans OpenShape 3D"
+            "value" : "Bienvenue dans Modlr"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenShape 3Dへようこそ"
+            "value" : "Modlrへようこそ"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenShape 3D에 오신 것을 환영합니다"
+            "value" : "Modlr에 오신 것을 환영합니다"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "欢迎使用 OpenShape 3D"
+            "value" : "欢迎使用 Modlr"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Willkommen bei OpenShape 3D"
+            "value" : "Willkommen bei Modlr"
           }
         }
       }

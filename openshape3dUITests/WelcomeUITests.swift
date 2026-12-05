@@ -36,7 +36,7 @@ final class WelcomeUITests: XCTestCase {
 
         XCTAssertTrue(app.otherElements["WelcomeView"].waitForExistence(timeout: 10),
                       "OS3D_WELCOME should open the welcome sheet on a fresh store")
-        XCTAssertTrue(app.staticTexts["Welcome to OpenShape 3D"].exists)
+        XCTAssertTrue(app.staticTexts["Welcome to Modlr"].exists)
         XCTAssertTrue(app.buttons["WelcomeNewDesignButton"].exists)
 
         let add = app.buttons["WelcomeAddSamplesButton"]

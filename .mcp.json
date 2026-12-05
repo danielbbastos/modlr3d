@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "openshape3d": {
+    "modlr": {
       "command": "python3",
       "args": ["scripts/mcp_openshape3d.py"]
     }

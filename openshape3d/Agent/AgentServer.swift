@@ -72,7 +72,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
     }
 
     /// All mutable state below is confined to this queue.
-    private let queue = DispatchQueue(label: "com.laan.labs.openshape3d.agent", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "pt.tachyon.modlr.agent", qos: .userInitiated)
     private var listener: NWListener?
     private var boundPort: UInt16?
     private var lastPort: UInt16 = 0
@@ -232,7 +232,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
             // has no network-client entitlement), which says nothing about who
             // is listening — so the bind stands.
             let mine = response == nil
-                || (reply?["app"] as? String == "openshape3d" && reply?["pid"] as? Int == pid)
+                || (reply?["app"] as? String == "modlr" && reply?["pid"] as? Int == pid)
             self?.queue.async {
                 guard let self, self.boundPort == port else { return }
                 if mine {
@@ -313,7 +313,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
             send(reply, on: connection)
             return
         }
-        // Unpaired, `/v1/health` says only "this is OpenShape 3D".
+        // Unpaired, `/v1/health` says only "this is Modlr".
         if requiredToken != nil, request.path == "/v1/health", request.headers["authorization"] == nil {
             send(AgentRouter.unpairedHealthResponse(), on: connection)
             return

@@ -45,7 +45,7 @@ final class DrawingUITests: XCTestCase {
         XCTAssertTrue(company.waitForExistence(timeout: 3), "the company field")
         XCTAssertTrue(app.textFields["DrawingTitleField_partNumber"].exists)
         company.tap()
-        company.typeText("Laan Labs\n")
+        company.typeText("Tachyon\n")
         XCTAssertTrue(preview.label.hasPrefix("Drawing at "))
         let detailed = XCTAttachment(screenshot: app.screenshot())
         detailed.name = "drawing-title-block"; detailed.lifetime = .keepAlways; add(detailed)

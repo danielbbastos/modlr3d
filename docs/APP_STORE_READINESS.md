@@ -18,7 +18,7 @@ to say about it:
   `com.apple.security.files.downloads.read-write`. Both were previously
   Debug-only or absent. Review-notes text, ready to paste:
 
-  > OpenShape 3D can optionally let an AI assistant on the same Mac (Claude
+  > Modlr can optionally let an AI assistant on the same Mac (Claude
   > Desktop, ChatGPT) build in the open design. When the user switches this on
   > in Settings, the app listens on 127.0.0.1 only, requires a per-install
   > pairing code on every request, refuses browser-originated requests, and
@@ -32,10 +32,10 @@ to say about it:
   outbound connection for this feature; what the user types goes to the
   assistant app under its own terms (the setup doc says so in "Is this safe?").
 - **What's New (1.3):** "Ask Claude for a part. Turn on Settings ▸ AI
-  Assistant, add the OpenShape 3D extension to Claude Desktop with one click,
+  Assistant, add the Modlr extension to Claude Desktop with one click,
   and describe what you want — it is modelled here and saved to Downloads,
   ready for your slicer. Mac only."
-- **Bundled:** `OpenShape3D.mcpb` (the Claude Desktop extension, 48 KB),
+- **Bundled:** `Modlr.mcpb` (the Claude Desktop extension),
   `MCPTools.json`, `ModelingGuide.md` — resources, no code. The extension is
   unsigned; Claude shows its standard "not verified by Anthropic" notice.
 - **Before archiving:** `python3 scripts/sync_ai_resources.py --check`, the
@@ -144,7 +144,7 @@ iOS 17.0 floor, display name, encryption key"). Verified by reading the
 | --- | --- | --- |
 | **BLOCKER: no `PrivacyInfo.xcprivacy`** | `openshape3d/PrivacyInfo.xcprivacy` declares `NSPrivacyTracking=false`, empty collected-data/tracking-domain arrays, and `UserDefaults` ▸ `CA92.1` | present in the archived bundle (924 B). It is picked up by the target's file-system-synchronized group — there is no `pbxproj` reference to break, but also none to protect it |
 | **`MinimumOSVersion = 26.2`** — excluded essentially the whole installed base | `MinimumOSVersion = 17.0` | shipped `Info.plist`. (The 26.2 value survives on the *test* targets only, which never ship) |
-| **No `CFBundleDisplayName`** — installed as "openshape3d" | `CFBundleDisplayName = "OpenShape 3D"` | shipped `Info.plist`. `CFBundleName` is still lowercase `openshape3d`; the display name is what the home screen and listing use |
+| **No `CFBundleDisplayName`** — installed as "openshape3d" | `CFBundleDisplayName = Modlr` | shipped `Info.plist`. `CFBundleName` is still lowercase `openshape3d`; the display name is what the home screen and listing use |
 | **No export-compliance key** — ASC asked the encryption question every upload | `ITSAppUsesNonExemptEncryption = false` | shipped `Info.plist` |
 
 Two more original findings are also closed:

@@ -4,7 +4,7 @@
 > [CLAUDE_DESKTOP_TUTORIAL.md](CLAUDE_DESKTOP_TUTORIAL.md). This page is the
 > reference: every client, the safety details, and the developer setup.
 
-> Want to type in OpenShape 3D itself, on an iPad as well as a Mac? That is
+> Want to type in Modlr itself, on an iPad as well as a Mac? That is
 > the built-in assistant, which runs on your own API key for Claude, OpenAI
 > or Gemini: [BUILT_IN_ASSISTANT.md](BUILT_IN_ASSISTANT.md). This page is
 > about connecting a separate assistant app, which needs no key. The
@@ -12,14 +12,14 @@
 
 Describe what you want in plain English — "a flowerpot I can 3D print, about
 11 cm wide, with a saucer" — and an AI assistant on your Mac models it in
-OpenShape 3D while you watch, checks that it will print, and saves an STL to
+Modlr while you watch, checks that it will print, and saves an STL to
 your Downloads folder. No CAD experience and no terminal.
 
-You need OpenShape 3D on a Mac, and Claude Desktop or the ChatGPT desktop app.
+You need Modlr on a Mac, and Claude Desktop or the ChatGPT desktop app.
 
 ## 1. Switch it on
 
-In OpenShape 3D: **Settings ▸ AI Assistant ▸ Let AI Assistants Build Here**.
+In Modlr: **Settings ▸ AI Assistant ▸ Let AI Assistants Build Here**.
 It shows *Ready for Claude and ChatGPT* and a **pairing code**. It is off until
 you turn it on, and you can turn it off again at any time.
 
@@ -28,7 +28,7 @@ you turn it on, and you can turn it off again at any time.
 **Claude Desktop** — click **Add to Claude Desktop…**. Claude comes forward
 with the extension: click **Install**, confirm, paste the pairing code (the
 button already copied it), **Save**, and switch the extension to **Enabled**.
-If nothing opens, double-click *OpenShape 3D.mcpb* in Downloads. The first
+If nothing opens, double-click *Modlr.mcpb* in Downloads. The first
 time Claude touches your design it asks, once — choose *Always allow*. (Every
 read, modelling, view and save action goes through the one `os3d` tool, because
 Claude Desktop asks per tool name; one tool, one question.)
@@ -42,7 +42,7 @@ Any other MCP client connects the same way: streamable HTTP at that address,
 
 ## 3. Ask
 
-Open or create a design in OpenShape 3D, then ask your assistant:
+Open or create a design in Modlr, then ask your assistant:
 
 > Make me a flowerpot I can 3D print: about 11 cm wide at the top and 10 cm
 > tall, with a hole in the bottom for water, and a saucer to go under it.
@@ -61,8 +61,8 @@ modelling: keep editing by hand, or ask for changes ("make it 15 cm tall").
   so far.
 - An assistant can model in the open design, look at it, and save exports
   into Downloads (never over an existing file). It cannot open other files or
-  reach anything else on your Mac through OpenShape 3D.
-- OpenShape 3D itself sends nothing anywhere. What you type to Claude or
+  reach anything else on your Mac through Modlr.
+- Modlr itself sends nothing anywhere. What you type to Claude or
   ChatGPT goes to that assistant under its own privacy terms, along with the
   dimensions and screenshots of the model it asks the app for.
 
@@ -76,13 +76,13 @@ drive it with `curl`, Claude Code skills kept locally in `.claude/skills/` (not 
 stdlib Python MCP server:
 
 ```bash
-claude mcp add openshape3d -- /usr/bin/python3 /ABSOLUTE/PATH/TO/openshape3d/scripts/mcp_openshape3d.py
+claude mcp add modlr -- /usr/bin/python3 /ABSOLUTE/PATH/TO/openshape3d/scripts/mcp_openshape3d.py
 ```
 
 Claude Code can also use the app's own endpoint:
 
 ```bash
-claude mcp add --transport http openshape3d http://127.0.0.1:8787/mcp --header "Authorization: Bearer <pairing code>"
+claude mcp add --transport http modlr http://127.0.0.1:8787/mcp --header "Authorization: Bearer <pairing code>"
 ```
 
 Where things live:
@@ -93,7 +93,7 @@ Where things live:
 | The listener and who it answers | `Agent/AgentServer.swift`, `AgentRouter.refusal` |
 | MCP in the app (`POST /mcp`) | `Agent/AgentMCP.swift`, `Agent/MCPTools.json` |
 | The modelling guide (one source) | `Agent/ModelingGuide.md` (→ the local Claude Code skill, if present) |
-| Claude Desktop extension | `integrations/claude-desktop/` → `OpenShape3D.mcpb` |
+| Claude Desktop extension | `integrations/claude-desktop/` → `Modlr.mcpb` |
 | Keep the copies identical, rebuild the extension | `python3 scripts/sync_ai_resources.py [--check]` |
 
 Tests:

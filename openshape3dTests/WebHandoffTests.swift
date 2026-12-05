@@ -46,7 +46,7 @@ final class WebHandoffTests: XCTestCase {
         let link = try await service(stub).send(design: design)
 
         XCTAssertEqual(link.code, "AB2CD3EF")
-        XCTAssertEqual(link.url.absoluteString, "https://app.openshape3d.com/?open=AB2CD3EF")
+        XCTAssertEqual(link.url.absoluteString, "https://modlr.tachyon.pt/?open=AB2CD3EF")
         XCTAssertEqual(link.expiresAt.timeIntervalSince(now), 24 * 3600, accuracy: 1)
 
         let requests = await stub.requests

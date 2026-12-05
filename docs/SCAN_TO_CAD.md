@@ -60,7 +60,7 @@ venv/bin/python analyze_scan.py /tmp/hydrant/scan.obj --out /tmp/hydrant/analysi
 # 2. a DEBUG build of the app with the bridge on, in an empty design
 UDID=$(xcrun simctl list devices available | grep -F "iPad Pro 13-inch (M5) (" | head -1 | grep -oE '[0-9A-F-]{36}')
 SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_FRESH=1 SIMCTL_CHILD_OS3D_AGENT_PORT=8947 \
-  xcrun simctl launch "$UDID" com.laan.labs.openshape3d
+  xcrun simctl launch "$UDID" pt.tachyon.modlr
 
 # 3. build it through the MCP server, grade it, export it (the cropped scan is the reference)
 venv/bin/python build_hydrant.py --scan /tmp/hydrant/analysis/scan_cropped.glb --analysis /tmp/hydrant/analysis \

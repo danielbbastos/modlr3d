@@ -1,4 +1,4 @@
-# Driving openshape3d from Claude
+# Driving Modlr from Claude
 
 A loopback HTTP channel that lets an AI assistant on the same computer inspect
 and build in the running app. Until 2026-09-17 it was DEBUG-only; it now ships,
@@ -7,7 +7,7 @@ ask Claude or ChatGPT for a part (`docs/AI_MODELING_SETUP.md`).
 
 | Client | Integration | Why |
 |---|---|---|
-| **Claude Desktop** (store users) | `integrations/claude-desktop/` → `OpenShape3D.mcpb`, handed out by Settings ▸ AI Assistant | One click to install; a stdio↔HTTP relay to the app's own `/mcp`, no dependencies |
+| **Claude Desktop** (store users) | `integrations/claude-desktop/` → `Modlr.mcpb`, handed out by Settings ▸ AI Assistant | One click to install; a stdio↔HTTP relay to the app's own `/mcp`, no dependencies |
 | **ChatGPT/Codex, any HTTP MCP client** | the app's `POST /mcp` (`AgentMCP.swift`) | An address and a bearer token; nothing to install |
 | **Claude Code** | local skills `drive-openshape3d` (run it) + `model-openshape3d` (model with it) in `.claude/skills/`, not in the repo | It has a shell, so `curl` is a complete client |
 | **Developers without a store build** | `scripts/mcp_openshape3d.py` | stdlib Python MCP server over the REST endpoints |
@@ -28,7 +28,7 @@ drift apart. The tool list (`Agent/MCPTools.json`) and the modelling guide
 - **Paired**: a channel a person opened answers only callers presenting that
   installation's pairing code (`Authorization: Bearer …`; 100 random bits,
   Keychain). `/v1/health` alone answers without it, and then says only
-  `{"app":"openshape3d","pairing":"required"}` so a client can find the port.
+  `{"app":"modlr","pairing":"required"}` so a client can find the port.
   A developer's `OS3D_AGENT=1` launch has no code — it is their own flag, on a
   build that never ships.
 - **No browsers**: any request with an `Origin` header is refused (every
@@ -68,7 +68,7 @@ nothing to forward.
 
 ```bash
 SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_FRESH=1 \
-  xcrun simctl launch 69DB84F4-607C-46F2-9089-3E8C0770B4A9 com.laan.labs.openshape3d
+  xcrun simctl launch 69DB84F4-607C-46F2-9089-3E8C0770B4A9 pt.tachyon.modlr
 ```
 
 Do not use `--console-pty &` from an agent tool call: when the call ends its
@@ -120,7 +120,7 @@ probe that blocks behind a wedged UI reports the one condition it exists to
 detect as a timeout.
 
 ```json
-{"ok":true,"protocol":1,"app":"openshape3d","port":8787,"pid":36567,
+{"ok":true,"protocol":1,"app":"modlr","port":8787,"pid":36567,
  "platform":"simulator","hasDocument":true}
 ```
 
@@ -543,7 +543,7 @@ the command having failed.
 Claude Desktop — `~/Library/Application Support/Claude/claude_desktop_config.json`:
 
 ```json
-{"mcpServers": {"openshape3d": {
+{"mcpServers": {"modlr": {
   "command": "python3",
   "args": ["/Users/jclaan/projects/ios/openshape3d/scripts/mcp_openshape3d.py"]}}}
 ```
