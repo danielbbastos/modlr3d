@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+reviews:
+  profile: "chill"
+  high_level_summary: false
+  poem: false
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!ThirdParty/**"
+    - "!docs/archive/**"
+    - "!docs/testing/**"
+    - "!docs/STATUS_AND_NEXT_STEPS.md"
+    - "!**/*.xcstrings"
+    - "!**/*.pbxproj"
+    - "!**/*.png"
+    - "!**/*.jpg"
+  path_instructions:
+    - path: "**/*.{swift,mm,m,h,hpp,cpp}"
+      instructions: |
+        This is a direct-modeling CAD app for iPad, iPhone, and Mac (Swift, SwiftUI, Metal, Euclid mesh CSG, OpenCASCADE OCCT B-rep via Obj-C++ in OCCTBridge.mm, parametric FeatureGraph).
+        Focus only on real defects and actionable issues (skip style nits and visual layout/padding/color comments):
+        1. Correctness & kernel integrity: logic errors, inverted conditions, off-by-one/boundary bugs, OCCT B-rep validity/healing/tolerance-loosening bugs, mutating shared TopoDS_Shape/TShape operands in place (missing SetNonDestructive or copy before ShapeUpgrade_UnifySameDomain), broken topological naming/ancestry (ShapeAncestry, ElementNaming), Euclid vs OCCT fallback mismatches.
+        2. Crash risk & C++/Obj-C++ safety: force unwraps (!) on nilable optionals, try!, unchecked array indexing, unguarded OCCT C++ exceptions/signals (missing OS3D_GUARDED or try/catch in OCCTBridge.mm), null TopoDS_Shape dereferences.
+        3. Architecture seams, undo & persistence: geometry bypassing KernelOps/OCCTKernel; mutations bypassing undoable DocumentCommand; editor state bypassing EditorViewModel; undo/redo, FeatureGraph replay, or SwiftData persistence breakage.
+        4. Concurrency & MainActor isolation: actor-isolation errors, non-Sendable crossings, data races between background preview and OCCT/shared caches (PreviewKernelGate, statics in OCCTBridge.mm), blocking @MainActor with heavy kernel work.
+        5. Silent failures: try? or catch blocks swallowing user-facing errors, or silently degrading an analytic B-rep body to mesh-only when OCCT owned the op and failed.
+        6. Localization & Release parity: user-facing strings bypassing L("..."); #if DEBUG-only declarations referenced unconditionally.
+    - path: "openshape3dTests/**/*.swift"
+      instructions: |
+        - Unit tests must treat geometry as pure values and must not instantiate DocumentSession or ModelContainer.
+        - Any DEBUG global switch toggled in a test must be reset in tearDown or defer.
+        - Prefer XCTUnwrap over force unwraps (!).
+    - path: ".github/workflows/*.yml"
+      instructions: |
+        - Check YAML quoting/comments, bash safety, and minimal permissions.
+        - unit-tests.yml intentionally runs on macos-15 (arm64 OCCT simulator slice) with unit tests only (no UI tests).
