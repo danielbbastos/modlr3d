@@ -8,7 +8,6 @@ simulator taps alongside the agent bridge.
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 import subprocess
-import sys
 import threading
 import time
 
@@ -68,7 +67,7 @@ class Control:
                         self.events.remove(e)
                         return e
             time.sleep(0.05)
-        sys.exit(f"timed out waiting for the test to report {prefix!r}")
+        raise TimeoutError(f"timed out waiting for the test to report {prefix!r}")
 
     def act(self, action, timeout=30):
         log(f"touch: {action}")
