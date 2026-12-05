@@ -1,0 +1,87 @@
+---
+name: crpp
+description: The house workflow for any code change in openshape3d, from brief to pull request — delegate coding to the lower-model `coder` subagent, verify (unit tests + Release build), polish with approval, sync docs, commit, run a 2-reviewer local review loop, and open the PR on `origin` (`danielbbastos/openshape3d`).
+---
+
+# Shipping a change in openshape3d
+
+Usage: `/crpp [in branch <branch-name>]`
+
+Every code change goes through these steps in order. Skipping one needs the user's say-so.
+
+## 1. Plan, branch, and brief
+
+- Read the relevant code, `docs/STATUS_AND_NEXT_STEPS.md`, and any active internal plan file in `.plans/` (such as `.plans/KERNEL_SPEED_PLAN.md`).
+- **Verify Correct Branch** before any commit operations:
+  - If `in branch <branch-name>` was passed, switch to it (creating it off `origin/main` or `main` if it does not exist).
+  - Otherwise check `git branch --show-current`: confirm it is a feature/fix/chore branch (`feat/…`, `fix/…`, or `chore/…`) matching the current task.
+  - **Never commit on `main`.** If on `main` or if the current branch does not match the task, stop and ask the user to confirm before switching or creating a branch.
+
+## 2. Code — with the `coder` subagent
+
+Delegate the implementation to the `coder` subagent (`.claude/agents/coder.md`: lower/faster model tier — `flash` in Antigravity, low-effort model in Claude Code) with a self-contained brief:
+
+- the goal and exact behavior;
+- the files, types, and functions involved, plus the chosen approach;
+- the unit tests (and benchmarks if applicable) to add or update, and what "done" looks like;
+- what it must NOT touch (`openshape3d.xcodeproj/project.pbxproj`, `openshape3d/Localizable.xcstrings`, `openshape3d.xcodeproj/xcshareddata/`, `.plans/` vs `docs/`, git commit/push).
+
+Independent pieces may go to parallel `coder` subagents as long as no two touch the same files. Do not write the bulk of the code in the main session; small fixes found during verification (Step 3) and polish (Step 4) are fine inline.
+
+## 3. Verify
+
+Never take the subagent's report on trust.
+
+- Inspect the full diff (`git diff`) against the brief.
+- Build and run the **unit test suite ONLY** (UI tests run only once per release, not per PR):
+  - `-only-testing:openshape3dTests -parallel-testing-enabled NO`
+  - `IPHONEOS_DEPLOYMENT_TARGET=26.0`
+  - Target a non-booted unique simulator by name or ID, e.g. `platform=iOS Simulator,name=iPad Air 11-inch (M2),OS=26.0.1` — never reinstall or relaunch over a booted simulator the user may be using.
+- Run a Release build check on `arm64` simulator (`ONLY_ACTIVE_ARCH=YES` — `ThirdParty/OCCT.xcframework`'s simulator slice is `arm64`-only) to verify `#if !DEBUG` / Release parity.
+
+## 4. Polish (with approval gate)
+
+Stage the intended code/test files by name (never `openshape3d.xcodeproj/project.pbxproj`, `openshape3d/Localizable.xcstrings`, `openshape3d.xcodeproj/xcshareddata/`, or `.plans/`), then review the staged Swift and Obj-C++ diff:
+
+- Check for simplification opportunities (`guard let` early returns, keypath shorthand where clearer, deduplicated validation/branching), dead code, leftover debug prints, `#if DEBUG`-only declarations leaking into Release, missing `tearDown`/`defer` resets for `DEBUG` toggles, and non-obvious "why" comments.
+- Confirm architecture seams were respected (`KernelOps`/`OCCTKernel`, `DocumentCommand`, `EditorViewModel`, pure-value unit tests).
+- **If none found**: auto-proceed to Step 5.
+- **If found**: present the findings and wait for the user's explicit approval before making changes. If approved, apply, re-run affected unit tests (and Release build if `#if DEBUG`/Obj-C++ changed), and re-stage. If declined, keep as-is and proceed.
+
+## 5. Update Docs — in the same commit
+
+Every PR that adds or changes behaviour keeps docs in sync in the same commit as the code. Check every claim against the actual code, not the plan:
+
+- `docs/STATUS_AND_NEXT_STEPS.md`: add a concise mission-log entry at the top (date, what changed, why, how it was verified, what is left) and update the next-missions line if it moved.
+- Any touched `docs/` pages (`AGENT_CONTROL.md`, `KERNEL_SPEED_PLAN.md`, `KERNEL_DEBUG_TOOLING.md`, etc.).
+- Any local internal plan doc in `.plans/` (gitignored — keep updated locally; never add or commit plans under `docs/`).
+- **Skip `docs/`** only for changes with no behaviour or structure change (pure refactor with identical behaviour, test-only, lint, version bump), and note `Docs: no change needed — <reason>` in the PR body.
+- Stage updated `docs/` files **by name**.
+
+## 6. Commit
+
+- Double-check `git diff --cached --name-only` contains only the intended files (never `openshape3d.xcodeproj/project.pbxproj`, `openshape3d/Localizable.xcstrings`, `openshape3d.xcodeproj/xcshareddata/`, or `.plans/`).
+- Commit with a concise descriptive message. **Never add AI attribution** ("Generated with Claude Code", "Co-Authored-By: Claude", etc.) to commit messages, PR descriptions, or comments.
+
+## 7. Local Code Review Loop (2 reviewers)
+
+Before pushing, review `git diff origin/main...HEAD` with two reviewers: this session plus **one freshly spawned `reviewer` subagent** (`.claude/agents/reviewer.md`, `hydrogen` on `medium` effort — `flash` in Antigravity), running in parallel with your own review.
+
+- **Agent prompt**: the diff range (`git diff origin/main...HEAD`), a one-line summary of what the change does, and (from round 2 on) the findings the user has already decided (fixed, skipped, or flagged as false positives). `✅ **Approved** - No issues found` and `No issues found` both count as clean.
+- **Each round:**
+  1. Run your own review while the `reviewer` agent runs theirs. Do not reuse reviewer agents across rounds.
+  2. Merge and de-duplicate the two lists into one, checking each finding against the code yourself. Mark any you believe is a false positive and explain why, while still showing it.
+  3. **If no new issues found**: auto-proceed to Step 8 (already-decided findings from earlier rounds do not count).
+  4. **If any issues found**: stop and present the merged findings. Let the user decide whether to fix, skip, or flag as false positives. Never auto-amend.
+  5. Apply only approved fixes (via `coder`, or inline if small), re-run affected unit tests (and Release build if `#if DEBUG`/Obj-C++ changed), commit the fixes as a **new commit** (staged by name, no AI attribution), and repeat with **one fresh** `reviewer` agent until a round raises nothing new or the user says to move on.
+
+## 8. Push and PR (only when asked)
+
+- Always push to `origin` (`danielbbastos/openshape3d`) with tracking (`git push -u origin <branch>`).
+- Open the PR against `danielbbastos/openshape3d` `main` (`gh pr create --repo danielbbastos/openshape3d --base main ...`). **Never** commit, push, or open PRs on `upstream` (`laanlabs/openshape3d`).
+- PR body: concise summary of what & why, verification (exact unit test counts, benchmark numbers if applicable, Release build), **Docs** touched (or `Docs: no change needed — <reason>`), and anything left open. No AI attribution.
+- Merge only when the user says so.
+
+## 9. Watch & auto-fix (optional)
+
+If the user asks to watch the PR for review/CI results, use the `/watch-pr` skill (`.agents/skills/watch-pr/SKILL.md`) to listen with `gh event listen`, fix real review or CI failures via `coder`, re-run unit tests, and push updates (never auto-merging).
