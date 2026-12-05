@@ -32,7 +32,7 @@ Each step stands alone. It lands as its own commit with tests, a line in
 | Measure | Step 0 | After 1 | After 2 | After 3 | After 4 |
 |---|---|---|---|---|---|
 | Full tessellation (ms) | 55.0 (16 482 tris) | 61.3 (noise) | | | |
-| Offset step, kernel / mesh (ms) | 104.9 / 11.9 | 124.2 (noise) / 10.1 | | | |
+| Offset step, kernel / mesh (ms) | 104.9 / 11.9 | 124.2 (noise) / 10.1 | | | 15.3 / 30.6 back-wall push (−0.2), 8.9 / 5.2 pull (+0.2) vs 35.9 / 31.4 & 11.4 / 52.5 `BRepOffset` |
 | 4-cylinder union (ms) | 29–30 one at a time / 10 one compound tool (warm) | | | 23–26 seq / 9.1–9.3 multi-tool (validCache ON) | |
 | Edge count / nearest-edge calls | 632 / ~632 | | 4 / 0 | | |
 
@@ -115,6 +115,19 @@ Step 2 result (2026-12-05, Mac simulator iOS 26.0.1, `KernelSpeedBenchmarks.test
 - `OCCTKernel.edgeGeometry`, `EditorViewModel` (blend preview/commit, `blendSelectedEdgeCount`, `beginBlendEdit`, `measureEdgeItem`), `FeatureGraph.evalEdgeBlend`, and `AgentBridge.execBlend` all consume `kernelEdge` directly, falling back to `nearestEdgeIndex` / midpoint matching only on older or mesh-only documents without `kernelEdgeIDs`.
 - Benchmark on `holed-block-wall-past-holes/shape.brep` (4 hole rims): `distinctEdgeCount = 4` (vs `632` raw segments), `nearestEdgeIndex` calls = `0` with IDs (vs `632` on the `kernelEdgeIDs = nil` fallback). Blend volumes match the midpoint route to `< 1e-4 mm³` across box, cylinder, and holed-block fixtures.
 - Item 5 (topological naming finding): `EdgeRef` (`Model/FeatureRefs.swift`) already persists `signature: EdgeSignature` plus `faceNames: EdgeName?` (the unordered pair of adjacent-face `ElementName`s), which survives upstream edits unlike per-shape 1-based OCCT edge indices. Therefore `EdgeRef`'s persisted schema is kept unchanged; Step 2 improves naming by reading `edge.kernelEdge` directly during minting (`EditorViewModel.mintedEdgeRefs`, `AgentBridge.execBlend`) and legacy upgrades (`FeatureGraph.evalEdgeBlend`), eliminating `nearestEdgeIndex` searches there too. Step 2 is complete.
+
+Step 4 result (2026-12-05, `iPad (A16)` simulator iOS 26.0.1, `KernelSpeedBenchmarks.testLocalPrismPushPullBenchmark`, 5 iterations after warm-up):
+- Added `OS3DLocalPrismPush` in `OCCTBridge.mm` (`BRepFeat_MakePrism` with `Modify = Standard_False` and sliding edges bound via `Add(edge, otherFace)`) for a single picked planar face whose adjacent faces along every bounding edge are planar and perpendicular.
+- Wired ahead of the `BRepOffset` candidate chain in `offsetFacesOfShape:atWorldPoints:distance:tolerance:includeTangent:deadlineSeconds:status:history:`, sharing the `acceptShape` solid-extraction, `OS3DHealAndValidate`, sign, and `keepsBody` witness checks plus an expected volume-delta guard (`localFaceArea * distance` within `max(1e-3, |expectedDelta| * 1e-3)`). When accepted, `OS3DCollectMakerHistory` harvests its face/edge history; when declined or rejected (e.g. curved/drafted neighbours, rounds on edges, or pushes past holes/through body), it resets cleanly and falls back to `BRepOffset` / `OS3DPlanarPushByCut` unchanged.
+- Added `#if DEBUG` toggle and hit counter (`debugSetOffsetLocalPrismEnabled:`, `debugOffsetLocalPrismHitCount`, `debugResetOffsetLocalPrismHitCount`) in `OCCTBridge.h`/`.mm`.
+- Reference body (`holed-block-wall-past-holes/shape.brep`): the front wall (`(2.15, 0.4, 4.1)`) borders the R0.8 cylindrical round, so `OS3DLocalPrismPush` intentionally declines it per Step 4 item 3 / Risks and falls back to `BRepOffset`. On the planar-perpendicular back wall (`(2.15, 1.1, 0.0)`):
+
+| Back-wall step (5-run avg) | `localPrism=OFF` (`BRepOffset`) | `localPrism=ON` (`BRepFeat_MakePrism`) | Volume (`mm³`) | Cache hits / misses |
+|---|---|---|---|---|
+| Push `−0.2 mm` | 35.85 ms kernel / 31.44 ms mesh | 15.29 ms kernel (~2.34× faster) / 30.64 ms mesh | 31.7780 (exact match) | 9 / 7 (both) |
+| Pull `+0.2 mm` | 11.38 ms kernel / 52.45 ms mesh | 8.86 ms kernel / 5.16 ms mesh (~4.55× faster total) | 35.5620 (exact match) | 15 / 5 ON vs 0 / 16 OFF |
+
+- Volumes match `BRepOffset` across box, stepped block, and holed-block tests (`OffsetFaceTests`); Step 4 and the 4-step kernel speed plan are complete.
 
 ---
 

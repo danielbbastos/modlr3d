@@ -76,6 +76,7 @@
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffset_MakeOffset.hxx>
+#include <BRepFeat_MakePrism.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -2168,6 +2169,8 @@ static std::vector<TopoDS_Shape> OS3DCoplanarSeams(const TopoDS_Shape &shape) {
 #if DEBUG
 static bool gOS3DBooleanUnmergedFallback = true;
 static bool gOS3DBooleanValidCache = true;
+static std::atomic<bool> gOS3DOffsetLocalPrismEnabled{true};
+static std::atomic<int64_t> gOS3DOffsetLocalPrismHits{0};
 #else
 static constexpr bool gOS3DBooleanValidCache = true;
 #endif
@@ -5025,6 +5028,83 @@ static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_
     }
 }
 
+// Fast local Push/Pull for a planar face whose neighbours are all planar and
+// perpendicular: builds only the prism delta against the local sliding faces
+// instead of running global BRepOffset over the whole solid. Uses
+// `Modify = Standard_False` so `input` is never mutated in place.
+static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
+                               const TopoDS_Face &face,
+                               double distance,
+                               std::unique_ptr<BRepFeat_MakePrism> &outPrism,
+                               double &outFaceArea) {
+    if (face.IsNull() || !std::isfinite(distance) || fabs(distance) < 1e-7) return false;
+    try {
+        BRepAdaptor_Surface surf(face, Standard_False);
+        if (surf.GetType() != GeomAbs_Plane) return false;
+
+        double u0, u1, v0, v1;
+        BRepTools::UVBounds(face, u0, u1, v0, v1);
+        gp_Pnt origin;
+        gp_Vec outward;
+        BRepGProp_Face(face).Normal((u0 + u1) / 2, (v0 + v1) / 2, origin, outward);
+        if (outward.Magnitude() < 1e-12) return false;
+        const gp_Dir n(outward);
+
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(face, props);
+        const double area = props.Mass();
+        if (!(area > 1e-12) || !std::isfinite(area)) return false;
+        outFaceArea = area;
+
+        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+        TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+        TopTools_IndexedMapOfShape seenEdges;
+        std::vector<std::pair<TopoDS_Edge, TopoDS_Face>> slidingEdges;
+
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            const TopoDS_Edge &edge = TopoDS::Edge(ex.Current());
+            if (!seenEdges.Add(edge)) continue;
+            if (BRep_Tool::Degenerated(edge)) return false;
+            if (!edgeFaces.Contains(edge)) return false;
+
+            std::vector<TopoDS_Face> distinctOthers;
+            for (TopTools_ListIteratorOfListOfShape it(edgeFaces.FindFromKey(edge)); it.More(); it.Next()) {
+                const TopoDS_Face candidate = TopoDS::Face(it.Value());
+                if (candidate.IsSame(face)) continue;
+                bool seen = false;
+                for (const TopoDS_Face &prev : distinctOthers) {
+                    if (candidate.IsSame(prev)) { seen = true; break; }
+                }
+                if (!seen) distinctOthers.push_back(candidate);
+            }
+            if (distinctOthers.size() != 1) return false;
+
+            const TopoDS_Face &otherFace = distinctOthers[0];
+            BRepAdaptor_Surface otherSurf(otherFace, Standard_False);
+            if (otherSurf.GetType() != GeomAbs_Plane) return false;
+            const gp_Dir otherN = otherSurf.Plane().Axis().Direction();
+            if (fabs(gp_Vec(n).Dot(gp_Vec(otherN))) > 1e-4) return false;
+
+            slidingEdges.emplace_back(edge, otherFace);
+        }
+        if (slidingEdges.empty()) return false;
+
+        const gp_Dir dir = distance > 0 ? n : n.Reversed();
+        const Standard_Integer fuse = distance > 0 ? 1 : 0;
+        auto prism = std::make_unique<BRepFeat_MakePrism>();
+        prism->Init(input, face, face, dir, fuse, /*Modify=*/Standard_False);
+        for (const auto &pair : slidingEdges) {
+            prism->Add(pair.first, pair.second);
+        }
+        prism->Perform(fabs(distance));
+        if (!prism->IsDone() || prism->Shape().IsNull()) return false;
+        outPrism = std::move(prism);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 static const char *OS3DOffsetErrorName(int code) {
     static const char *const names[] = {
         "NoError", "UnknownError", "BadNormalsOnGeometry", "C0Geometry",
@@ -6021,8 +6101,11 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
         const double before = OS3DVolume(input);
         Handle(BRepTools_History) splitHistory;
 
-        auto accept = [&](OS3DFaceOffsetMaker &maker) -> bool {
-            const TopoDS_Shape built = maker.Shape();
+        auto acceptShape = [&](const TopoDS_Shape &built, bool recordRejection) -> bool {
+            auto reject = [&](NSString *reason) {
+                if (recordRejection) rejected = reason;
+                return false;
+            };
             int solidCount = 0;
             TopoDS_Shape solid = OS3DExtractSingleSolid(built, solidCount);
             if (solid.IsNull()) {
@@ -6033,37 +6116,27 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                     if (mkSolid.IsDone()) solid = mkSolid.Solid();
                 }
             }
-            if (solid.IsNull()) {
-                rejected = @"the offset did not close into one solid";
-                return false;
-            }
+            if (solid.IsNull()) return reject(@"the offset did not close into one solid");
             const TopoDS_Shape checked = OS3DHealAndValidate(solid);
-            if (checked.IsNull()) {
-                rejected = @"the offset solid failed validity checking";
-                return false;
-            }
+            if (checked.IsNull()) return reject(@"the offset solid failed validity checking");
             // Along the outward normal a positive offset can only add
             // material and a negative one only remove it.
             const double after = OS3DVolume(checked);
-            if (!(after > 0)) {
-                rejected = @"the offset removed the whole body";
-                return false;
-            }
+            if (!(after > 0)) return reject(@"the offset removed the whole body");
             if (before > 0) {
                 const bool unchanged = fabs(after - before) <= before * 1e-9;
                 const bool wrongWay = distance > 0 ? (after < before) : (after > before);
                 if (unchanged || wrongWay) {
-                    rejected = @"the offset turned the faces inside out";
-                    return false;
+                    return reject(@"the offset turned the faces inside out");
                 }
             }
-            if (!keepsBody(checked)) {
-                rejected = @"the offset kept the wrong piece of the body";
-                return false;
-            }
+            if (!keepsBody(checked)) return reject(@"the offset kept the wrong piece of the body");
             result = solid;
             valid = checked;
             return true;
+        };
+        auto accept = [&](OS3DFaceOffsetMaker &maker) -> bool {
+            return acceptShape(maker.Shape(), /*recordRejection*/true);
         };
         // One deadline for the whole op: once it passes, no further attempt
         // starts (code -3).
@@ -6135,7 +6208,34 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             throughSharp = true;
             return true;
         };
-        if (includeTangent && OS3DChainRoundCollapses(input, faceMap, picked, distance, tolerance)
+        std::unique_ptr<BRepFeat_MakePrism> localPrism;
+#if DEBUG
+        const bool localPrismEnabled = gOS3DOffsetLocalPrismEnabled.load(std::memory_order_relaxed);
+#else
+        const bool localPrismEnabled = true;
+#endif
+        if (localPrismEnabled && picked.size() == 1 && !pickedFace.IsNull()) {
+            double localFaceArea = 0;
+            if (OS3DLocalPrismPush(input, pickedFace, distance, localPrism, localFaceArea)
+                && acceptShape(localPrism->Shape(), /*recordRejection*/false)) {
+                const double expectedDelta = localFaceArea * distance;
+                const double volTol = std::max(1e-3, fabs(expectedDelta) * 1e-3);
+                if (fabs((OS3DVolume(valid) - before) - expectedDelta) <= volTol) {
+#if DEBUG
+                    gOS3DOffsetLocalPrismHits.fetch_add(1, std::memory_order_relaxed);
+#endif
+                } else {
+                    result = TopoDS_Shape();
+                    valid = TopoDS_Shape();
+                    localPrism.reset();
+                }
+            } else {
+                localPrism.reset();
+            }
+        }
+        if (localPrism) {
+            // taken
+        } else if (includeTangent && OS3DChainRoundCollapses(input, faceMap, picked, distance, tolerance)
             && trySharp()) {
             // taken
         } else if (attempt(makers[0], input, faces, GeomAbs_Intersection, true)) {
@@ -6159,10 +6259,10 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 }
             }
         }
-        if (made == nullptr && !throughSharp && code != -3) trySharp();
+        if (!localPrism && made == nullptr && !throughSharp && code != -3) trySharp();
         // A flat face pushed in past what BRepOffset can follow: cut instead.
         std::unique_ptr<BRepAlgoAPI_Cut> pushCut;
-        if (made == nullptr && !throughSharp && code != -3 && !pickedFace.IsNull()) {
+        if (!localPrism && made == nullptr && !throughSharp && code != -3 && !pickedFace.IsNull()) {
             const TopoDS_Shape cutShape = OS3DPlanarPushByCut(
                 input, pickedFace, distance, tolerance, pushCut);
             if (!cutShape.IsNull()) {
@@ -6181,7 +6281,7 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 pushCut.reset();
             }
         }
-        if (made == nullptr && !pushCut && !throughSharp) {
+        if (made == nullptr && !localPrism && !pushCut && !throughSharp) {
             const bool built = rejected != nil;
             OS3DSetStatus(status,
                           built && code != -3 ? OCCTOpCodeInvalidResult : OCCTOpCodeKernelRefused,
@@ -6201,6 +6301,8 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             std::vector<OS3DHistEdge> histEdges;
             if (throughSharp) {
                 // Three makers deep: names re-resolve by geometry instead.
+            } else if (localPrism) {
+                OS3DCollectMakerHistory(*localPrism, {input}, histEdges);
             } else if (made == nullptr) {
                 OS3DCollectMakerHistory(*pushCut, {input}, histEdges);
             } else if (made == &makers[3]) {
@@ -7364,6 +7466,18 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 
 + (void)debugResetNearestEdgeIndexCallCount {
     gOS3DNearestEdgeIndexCalls.store(0, std::memory_order_relaxed);
+}
+
++ (void)debugSetOffsetLocalPrismEnabled:(BOOL)enabled {
+    gOS3DOffsetLocalPrismEnabled.store(enabled, std::memory_order_relaxed);
+}
+
++ (NSInteger)debugOffsetLocalPrismHitCount {
+    return (NSInteger)gOS3DOffsetLocalPrismHits.load(std::memory_order_relaxed);
+}
+
++ (void)debugResetOffsetLocalPrismHitCount {
+    gOS3DOffsetLocalPrismHits.store(0, std::memory_order_relaxed);
 }
 
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size {

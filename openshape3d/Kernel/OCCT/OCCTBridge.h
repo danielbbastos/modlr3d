@@ -904,6 +904,13 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// `debugResetNearestEdgeIndexCallCount`. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugNearestEdgeIndexCallCount;
 + (void)debugResetNearestEdgeIndexCallCount;
+/// Toggle the `BRepFeat_MakePrism` fast path in `offsetFacesOfShape:` (on by default),
+/// for side-by-side comparison against `BRepOffset`. DEBUG only.
++ (void)debugSetOffsetLocalPrismEnabled:(BOOL)enabled;
+/// Count of `offsetFacesOfShape:` calls that succeeded via the `BRepFeat_MakePrism`
+/// fast path since the last `debugResetOffsetLocalPrismHitCount`. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugOffsetLocalPrismHitCount;
++ (void)debugResetOffsetLocalPrismHitCount;
 #endif
 
 /// Serialize a solid to OCCT's BRep text format, so the analytic geometry can be
