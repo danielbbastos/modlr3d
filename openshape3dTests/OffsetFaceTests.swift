@@ -937,6 +937,27 @@ final class OffsetFaceTests: XCTestCase {
             XCTAssertEqual(OCCTKernel.volume(box), beforeVolume, accuracy: 1e-9)
             XCTAssertTrue(OCCTKernel.healthReport(for: box).isValid)
         }
+
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        #endif
+        let ancestryRes = try OCCTKernel.offsetFacesResultWithAncestry(
+            box, at: [topPoint], distance: 2.0, tolerance: tol, includeTangent: true).get()
+        #if DEBUG
+        XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 1)
+        #endif
+        let inputTopIndex = try XCTUnwrap(
+            OCCTKernel.faceInfo(box).first { $0.normal.y > 0.99 }?.index)
+        let movedCap = try XCTUnwrap(
+            OCCTKernel.faceInfo(ancestryRes.handle).first { $0.normal.y > 0.99 })
+        XCTAssertEqual(movedCap.centroid.y, b.max.y + 2.0, accuracy: 1e-4)
+        XCTAssertTrue(ancestryRes.ancestry.rows.contains(ShapeAncestry.Row(
+            resultFace: movedCap.index,
+            inputOrdinal: 0,
+            inputKind: .face,
+            inputSubshape: inputTopIndex,
+            relation: .modified)))
     }
 
     func testLocalPrismFastPathMatchesBRepOffsetOnSteppedBlock() throws {

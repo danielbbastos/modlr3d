@@ -39,7 +39,8 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   (`OS3DExtractSingleSolid`, `OS3DHealAndValidate`, volume sign, `keepsBody`
   witness check) plus an expected volume-delta guard (`localFaceArea * distance`),
   and collecting face/edge history through the copy via
-  `OS3DCollectMakerHistoryThroughCopy`. Faces with curved/drafted neighbours,
+  `OS3DCollectMakerHistoryThroughCopy` plus `localPrism->LastShape()` modified-cap
+  ancestry. Faces with curved/drafted neighbours,
   tangent rounds (`picked.size() > 1`), or pushes past holes/through the body
   decline or reset cleanly and fall back to `BRepOffset` / `OS3DPlanarPushByCut`
   unchanged.

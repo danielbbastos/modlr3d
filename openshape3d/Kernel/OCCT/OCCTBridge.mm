@@ -6374,6 +6374,17 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
                 // Three makers deep: names re-resolve by geometry instead.
             } else if (localPrism) {
                 OS3DCollectMakerHistoryThroughCopy(*localPrism, input, *localCopy, histEdges);
+                const Standard_Integer pickedIndex = faceMap.FindIndex(pickedFace);
+                if (pickedIndex > 0) {
+                    try {
+                        const TopTools_ListOfShape &lastFaces = localPrism->LastShape();
+                        for (TopTools_ListIteratorOfListOfShape it(lastFaces); it.More(); it.Next()) {
+                            histEdges.push_back({it.Value(), 0, 0, (int32_t)pickedIndex, 1});
+                        }
+                    } catch (...) {
+                        // No LastShape reported.
+                    }
+                }
             } else if (made == nullptr) {
                 OS3DCollectMakerHistory(*pushCut, {input}, histEdges);
             } else if (made == &makers[3]) {
