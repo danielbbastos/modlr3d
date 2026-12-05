@@ -13,7 +13,7 @@ S = os.path.dirname(os.path.abspath(__file__))
 os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 UDID = "AC2FD923-1661-435F-BF47-3E9DF30D1A16"
 WINDOW = "os3d-parity-sept7"
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
 PORT = "8921"
 BASE = f"http://127.0.0.1:{PORT}"
 POINTS = (1376, 1032)            # landscape device points

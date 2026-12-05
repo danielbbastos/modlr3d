@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = "/Users/thelodgestudio/projects/openshape3d"
 os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 UDID = "AC2FD923-1661-435F-BF47-3E9DF30D1A16"
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
 CONTROL_PORT = 8897
 BRIDGE_PORT = "8921"
 BASE = f"http://127.0.0.1:{BRIDGE_PORT}"

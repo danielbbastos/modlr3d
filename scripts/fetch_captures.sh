@@ -8,7 +8,7 @@
 # Usage: scripts/fetch_captures.sh [dest_dir]   (default ./captures)
 set -e
 xcrun --find simctl >/dev/null 2>&1 || export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-BUNDLE="com.laan.labs.openshape3d"
+BUNDLE="pt.tachyon.modlr"
 DEST="${1:-captures}"
 
 CONTAINER=$(xcrun simctl get_app_container booted "$BUNDLE" data 2>/dev/null) \

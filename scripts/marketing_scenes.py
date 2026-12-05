@@ -12,7 +12,7 @@ Launch each scene in its own titled design, e.g.
 
     SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_AGENT_PORT=8899 \
     SIMCTL_CHILD_OS3D_FRESH=1 SIMCTL_CHILD_OS3D_FRESH_NAME="Motorcycle Wheel" \
-      xcrun simctl launch <udid> com.laan.labs.openshape3d
+      xcrun simctl launch <udid> pt.tachyon.modlr
     OS3D_PORT=8899 python3 scripts/marketing_scenes.py wheel
 
 Scenes: wheel (hero, and face-on under the Export menu), plate (sketch /

@@ -377,7 +377,7 @@ def make_slides():
                   "",
                   "# launch with the bridge on, in a fresh design",
                   "$ SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_FRESH=1 \\",
-                  "    xcrun simctl launch $UDID com.laan.labs.openshape3d",
+                  "    xcrun simctl launch $UDID pt.tachyon.modlr",
                   "",
                   "$ curl -s http://127.0.0.1:8787/v1/health",
                   '✓ {"app":"openshape3d","hasDocument":true,"ok":true,',

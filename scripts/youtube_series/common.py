@@ -16,7 +16,7 @@ S = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(S))
 os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 DEVICE = os.environ.get("OS3D_VIDEO_SIM", "os3d-video")
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
 BRIDGE_PORT = os.environ.get("OS3D_TUTORIAL_BRIDGE_PORT", "8931")
 CONTROL_PORT = int(os.environ.get("OS3D_TUTORIAL_CONTROL_PORT", "8930"))
 BASE = f"http://127.0.0.1:{BRIDGE_PORT}"

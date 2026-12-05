@@ -21,7 +21,7 @@ import argparse, os, subprocess, sys, time, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "openshape3d", "Demos")
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
 PORT = os.environ.setdefault("OS3D_PORT", "8899")
 BASE = f"http://127.0.0.1:{PORT}"
 

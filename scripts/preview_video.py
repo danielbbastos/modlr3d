@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTROL_PORT = int(os.environ.get("OS3D_PREVIEW_CONTROL_PORT", "8898"))
-BUNDLE = "com.laan.labs.openshape3d"
+BUNDLE = "pt.tachyon.modlr"
 PORT = os.environ.get("OS3D_PORT", "8899")
 BASE = f"http://127.0.0.1:{PORT}"
 

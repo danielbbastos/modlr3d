@@ -32,8 +32,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PROJECT = "openshape3d"
-BUCKET = "openshape3d.firebasestorage.app"
+PROJECT = os.environ.get("BUG_REPORTS_PROJECT", "modlr")
+BUCKET = os.environ.get("BUG_REPORTS_BUCKET", f"{PROJECT}.firebasestorage.app")
 COLLECTION = "bugReports"
 FIRESTORE = f"https://firestore.googleapis.com/v1/projects/{PROJECT}/databases/(default)/documents"
 DOCUMENTS = f"{FIRESTORE}/{COLLECTION}"
@@ -214,7 +214,7 @@ def cmd_probe(_args):
                 closed = False
     if not closed:
         sys.exit("\nThe rules are NOT locked down. Deploy them:\n"
-                 "    firebase deploy --only firestore:rules,storage --project openshape3d")
+                 f"    firebase deploy --only firestore:rules,storage --project {PROJECT}")
     print("\nall clear: clients can only create reports")
 
 
