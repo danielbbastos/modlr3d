@@ -4791,6 +4791,7 @@ final class EditorViewModel {
     var blendBodyID: BodyID?
     /// Convex edges (body-LOCAL space) the user has toggled for the blend.
     var blendSelectedEdges: [SelectableEdge] = []
+    private var blendSelectionBRepID: ObjectIdentifier?
     /// The picked edges as a person counts them: a hole rim is one edge,
     /// however many segments its mesh splits it into.
     var blendSelectedEdgeCount: Int { EdgeTopology.distinctEdgeCount(blendSelectedEdges) }
@@ -4819,6 +4820,7 @@ final class EditorViewModel {
         cancelTransientPicks()
         cancelTool()
         blendSelectedEdges = []
+        blendSelectionBRepID = nil
         blendBodyID = selection.count == 1 ? selection.first : nil
         // Blend edge picking owns the viewport now. Keeping the source body
         // selected left its transform gizmo visible, and ViewportView gives
@@ -4970,6 +4972,7 @@ final class EditorViewModel {
             }
         }
         blendSelectedEdges = selected
+        blendSelectionBRepID = selected.isEmpty ? nil : source.brep.map(ObjectIdentifier.init)
 
         blendEditingFeature = id
         blendEditBodyRef = bodyRef
@@ -5045,6 +5048,7 @@ final class EditorViewModel {
         settleBlendPreviewJobs()
         blendKindOpen = false
         blendSelectedEdges = []
+        blendSelectionBRepID = nil
         blendBodyID = nil
         blendPreview = nil
         // Clearing the EDIT state here is what stops a cancelled edit leaking
@@ -5091,10 +5095,15 @@ final class EditorViewModel {
         var edgeKey: [SIMD3<Float>] = []
     }
 
+    private func blendSelectionMatchesBRep(of source: Body) -> Bool {
+        guard let brep = source.brep, let selectionBRepID = blendSelectionBRepID else { return false }
+        return ObjectIdentifier(brep) == selectionBRepID
+    }
+
     private func blendInputs(_ kind: BlendKind, source: Body) -> BlendPreviewInputs {
         func d3(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(v.x), Double(v.y), Double(v.z)) }
         let analytic = OCCTKernel.useOCCTAsSourceOfTruth && source.brep != nil
-        let edgeIndices = analytic
+        let edgeIndices = (analytic && blendSelectionMatchesBRep(of: source))
             ? EdgeTopology.uniformKernelEdgeIDs(from: blendSelectedEdges.map(\.kernelEdge))
             : nil
         return BlendPreviewInputs(
@@ -5435,6 +5444,7 @@ final class EditorViewModel {
         if blendBodyID != hit.bodyID {
             blendBodyID = hit.bodyID
             blendSelectedEdges = []
+            blendSelectionBRepID = nil
         }
         // Convert the world hit to body-local space (edges live in local space).
         let inverse = simd_inverse(body.transform.matrixFloat)
@@ -5475,6 +5485,7 @@ final class EditorViewModel {
                     blendSelectedEdges.append(edge)
                 }
             }
+            blendSelectionBRepID = blendSelectedEdges.isEmpty ? nil : body.brep.map(ObjectIdentifier.init)
             updateBlendPreview()
             return
         }
@@ -5494,6 +5505,7 @@ final class EditorViewModel {
                 blendSelectedEdges.append(edge)
             }
         }
+        blendSelectionBRepID = blendSelectedEdges.isEmpty ? nil : body.brep.map(ObjectIdentifier.init)
         updateBlendPreview()
     }
 
@@ -5576,22 +5588,11 @@ final class EditorViewModel {
         return boundary
     }
 
-    /// Deduplicates `edges` by `kernelEdge` (keeping one representative per
-    /// kernel edge, and every mesh-only segment) and mints `EdgeRef`s,
-    /// computing `edgeNames` at most once per call.
+    /// Mints `EdgeRef`s for every segment in `edges` (retaining full curved-rim
+    /// coverage for `FeatureGraph.blendFeature`), computing `edgeNames` at most
+    /// once per call and caching resolved names by `kernelEdge` when the
+    /// selection matches `source.brep`.
     private func mintedEdgeRefs(for edges: [SelectableEdge], bodyRef: BodyRef, source: Body) -> [EdgeRef] {
-        var seenKernelEdges = Set<Int>()
-        var uniqueEdges: [SelectableEdge] = []
-        uniqueEdges.reserveCapacity(edges.count)
-        for edge in edges {
-            if let id = edge.kernelEdge {
-                if seenKernelEdges.insert(id).inserted {
-                    uniqueEdges.append(edge)
-                }
-            } else {
-                uniqueEdges.append(edge)
-            }
-        }
         let edgeNames: [Int: EdgeName]
         let brepForNames: BRepHandle?
         let tolerance: Double
@@ -5607,14 +5608,26 @@ final class EditorViewModel {
             brepForNames = nil
             tolerance = 0
         }
-        return uniqueEdges.map { edge in
+        let trustKernelEdge = blendSelectionMatchesBRep(of: source)
+        var cachedNamesByKernelEdge: [Int: EdgeName?] = [:]
+        return edges.map { edge in
             let faceNames: EdgeName?
             if let brep = brepForNames {
-                let mid = edge.midpoint
-                let index = edge.kernelEdge ?? OCCTKernel.nearestEdgeIndex(
-                    brep, to: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
-                    tolerance: tolerance)
-                faceNames = index.flatMap { edgeNames[$0] }
+                if trustKernelEdge, let id = edge.kernelEdge {
+                    if let cached = cachedNamesByKernelEdge[id] {
+                        faceNames = cached
+                    } else {
+                        let resolved = edgeNames[id]
+                        cachedNamesByKernelEdge[id] = resolved
+                        faceNames = resolved
+                    }
+                } else {
+                    let mid = edge.midpoint
+                    let index = OCCTKernel.nearestEdgeIndex(
+                        brep, to: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
+                        tolerance: tolerance)
+                    faceNames = index.flatMap { edgeNames[$0] }
+                }
             } else {
                 faceNames = nil
             }
@@ -5712,6 +5725,7 @@ final class EditorViewModel {
             session.perform(replace)
         }
         blendSelectedEdges = []
+        blendSelectionBRepID = nil
         blendBodyID = nil
         blendPreview = nil
         finishBlendWithNothingSelected()

@@ -198,8 +198,10 @@ final class KernelSpeedBenchmarks: XCTestCase {
         guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
             throw XCTSkip("set OS3D_BENCH=1")
         }
+        #if DEBUG
         OCCTBridge.debugResetNearestEdgeIndexCallCount()
         defer { OCCTBridge.debugResetNearestEdgeIndexCallCount() }
+        #endif
 
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
@@ -229,7 +231,9 @@ final class KernelSpeedBenchmarks: XCTestCase {
         let uniqueIDs = Array(Set(fourRims.compactMap(\.kernelEdge))).sorted()
         let tol = OCCTKernel.matchTolerance(for: block)
 
+        #if DEBUG
         OCCTBridge.debugResetNearestEdgeIndexCallCount()
+        #endif
         _ = OCCTKernel.edgeGeometry(block, meshEdges: fourRims, tolerance: tol)
         switch OCCTKernel.filletResult(block, edgeIndices: uniqueIDs, radius: 0.05) {
         case .success: break
@@ -237,7 +241,9 @@ final class KernelSpeedBenchmarks: XCTestCase {
             XCTFail("filletResult failed for \(uniqueIDs): \(err.message)")
             throw err
         }
+        #if DEBUG
         let callsWithIDs = OCCTBridge.debugNearestEdgeIndexCallCount
+        #endif
 
         var fallbackMesh = body.render
         fallbackMesh.kernelEdgeIDs = nil
@@ -245,13 +251,20 @@ final class KernelSpeedBenchmarks: XCTestCase {
         let fallbackRims = fallbackEdges.filter { fb in
             fourRims.contains { simd_length($0.midpoint - fb.midpoint) < 1e-4 }
         }
+        #if DEBUG
         OCCTBridge.debugResetNearestEdgeIndexCallCount()
+        #endif
         _ = OCCTKernel.edgeGeometry(block, meshEdges: fallbackRims, tolerance: tol)
+        #if DEBUG
         let callsWithoutIDs = OCCTBridge.debugNearestEdgeIndexCallCount
-
         print("BENCH Step 2 (4 hole rims): distinctEdgeCount=\(distinctCount), rawSegments=\(fourRims.count), nearestEdgeCalls(withIDs)=\(callsWithIDs), nearestEdgeCalls(fallback)=\(callsWithoutIDs)")
+        #else
+        print("BENCH Step 2 (4 hole rims): distinctEdgeCount=\(distinctCount), rawSegments=\(fourRims.count)")
+        #endif
         XCTAssertEqual(distinctCount, 4)
+        #if DEBUG
         XCTAssertEqual(callsWithIDs, 0)
         XCTAssertEqual(callsWithoutIDs, fallbackRims.count)
+        #endif
     }
 }

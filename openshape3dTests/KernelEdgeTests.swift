@@ -188,8 +188,10 @@ final class KernelEdgeTests: XCTestCase {
     }
 
     func testBlendByIDsMatchesMidpointRouteAndMakesNoNearestEdgeCalls() throws {
+        #if DEBUG
         OCCTBridge.debugResetNearestEdgeIndexCallCount()
         defer { OCCTBridge.debugResetNearestEdgeIndexCallCount() }
+        #endif
 
         func d3(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(v.x), Double(v.y), Double(v.z)) }
         func requireBlend(_ result: Result<BRepHandle, OCCTOpError>, _ label: String) throws -> BRepHandle {
@@ -240,7 +242,9 @@ final class KernelEdgeTests: XCTestCase {
         let blockRimID = try XCTUnwrap(blockRim.kernelEdge)
         let blockFilletByID = try requireBlend(OCCTKernel.filletResult(blockBrep, edgeIndices: [blockRimID], radius: 0.08), "blockFilletByID")
 
+        #if DEBUG
         XCTAssertEqual(OCCTBridge.debugNearestEdgeIndexCallCount, 0)
+        #endif
 
         // Compare volumes against the midpoint-based route.
         let boxFilletByMid = try requireBlend(OCCTKernel.filletResult(boxBrep, at: [d3(boxEdge.midpoint)], radius: 2, tolerance: boxTol), "boxFilletByMid")
@@ -274,10 +278,14 @@ final class KernelEdgeTests: XCTestCase {
         XCTAssertEqual(edges.count, 12)
         XCTAssertTrue(edges.allSatisfy { $0.kernelEdge == nil })
         XCTAssertEqual(EdgeTopology.distinctEdgeCount(edges), 12)
+        #if DEBUG
         OCCTBridge.debugResetNearestEdgeIndexCallCount()
         defer { OCCTBridge.debugResetNearestEdgeIndexCallCount() }
+        #endif
         let geom = OCCTKernel.edgeGeometry(brep, meshEdges: edges, tolerance: OCCTKernel.matchTolerance(for: brep))
         XCTAssertEqual(geom.count, 12)
+        #if DEBUG
         XCTAssertEqual(OCCTBridge.debugNearestEdgeIndexCallCount, 12)
+        #endif
     }
 }
