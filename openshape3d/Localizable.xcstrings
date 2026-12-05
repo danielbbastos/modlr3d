@@ -13057,6 +13057,47 @@
         }
       }
     },
+    "Couldn't reach modlr.tachyon.pt (%@). Check the connection and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modlr.tachyon.pt (%@) konnte nicht erreicht werden. Überprüfe die Verbindung und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo conectar con modlr.tachyon.pt (%@). Comprueba la conexión e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre modlr.tachyon.pt (%@). Vérifiez la connexion et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modlr.tachyon.pt（%@）に接続できませんでした。接続を確認してもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modlr.tachyon.pt(%@)에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接到 modlr.tachyon.pt（%@）。请检查网络连接后重试。"
+          }
+        }
+      }
+    },
     "Couldn't read \"%@\" as a distance." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29252,6 +29293,47 @@
         }
       }
     },
+    "Modlr" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modlr"
+          }
+        }
+      }
+    },
     "More" : {
       "localizations" : {
         "es" : {
@@ -34083,47 +34165,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenAIのサービスが混み合っているか、問題が発生しました。しばらくしてからもう一度お試しください。"
-          }
-        }
-      }
-    },
-    "Modlr" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modlr"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modlr"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modlr"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modlr"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modlr"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modlr"
           }
         }
       }
@@ -53759,6 +53800,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diese Abhängigkeit würde mit vorhandenen in Konflikt stehen."
+          }
+        }
+      }
+    },
+    "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at modlr.tachyon.pt instead." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Design ist zu groß, um es im Web zu öffnen (das Limit beträgt 25 MB). Verwende stattdessen Exportieren ▸ Projektarchiv (.os3d) und öffne die Datei unter modlr.tachyon.pt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este diseño es demasiado grande para abrirlo en la web (el límite es de 25 MB). Usa Exportar ▸ Archivo de proyecto (.os3d) y abre el archivo en modlr.tachyon.pt."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce modèle est trop volumineux pour être ouvert sur le Web (la limite est de 25 Mo). Utilisez Exporter ▸ Archive du projet (.os3d) et ouvrez le fichier sur modlr.tachyon.pt."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデザインは大きすぎて Web で開けません（上限は 25 MB です）。代わりに「書き出し ▸ プロジェクトアーカイブ（.os3d）」を使って、modlr.tachyon.pt でファイルを開いてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 디자인은 너무 커서 웹에서 열 수 없습니다(제한: 25 MB). 대신 내보내기 ▸ 프로젝트 아카이브(.os3d)를 사용하여 modlr.tachyon.pt에서 파일을 여세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设计过大，无法在网页中打开（上限为 25 MB）。请改用“导出 ▸ 项目归档 (.os3d)”并在 modlr.tachyon.pt 打开该文件。"
           }
         }
       }

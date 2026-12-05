@@ -8,7 +8,7 @@
 // project owner's Google account (`scripts/bug_reports.py`), which reaches
 // Firestore through IAM and is not subject to these rules.
 //
-// Deploy: `firebase deploy --only firestore:rules --project modlr`
+// Deploy: `firebase deploy --only firestore:rules --project your-firebase-project-id`
 // (from the repo root; firebase.json points here).
 
 rules_version = '2';

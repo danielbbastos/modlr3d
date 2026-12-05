@@ -56,7 +56,7 @@ nonisolated enum WebHandoffError: LocalizedError, Equatable {
         case .empty:
             return "There's nothing to send — the design couldn't be saved."
         case .tooLarge:
-            return "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at modlr.tachyon.pt instead."
+            return L("This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at modlr.tachyon.pt instead.")
         case .limited:
             return "Opening designs on the web has reached its limit for now. Try again later, or use Export ▸ Project Archive (.os3d)."
         case .unavailable(let message):
@@ -64,7 +64,7 @@ nonisolated enum WebHandoffError: LocalizedError, Equatable {
         case .invalidResponse:
             return "The web app sent an answer this version doesn't understand. Try again later."
         case .network(let reason):
-            return "Couldn't reach modlr.tachyon.pt (\(reason)). Check the connection and try again."
+            return L("Couldn't reach modlr.tachyon.pt (\(reason)). Check the connection and try again.")
         }
     }
 }

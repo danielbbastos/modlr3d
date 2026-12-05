@@ -66,7 +66,7 @@ the repository as asked.
 ## One-time Firebase setup (project owner)
 
 Done on 2026-09-05: Firestore and Storage are configured for the project
-(`.firebaserc` points to `modlr`), and a report sent from the simulator landed end to end.
+(`.firebaserc` points to your configured Firebase project), and a report sent from the simulator landed end to end.
 Two probe artifacts are labeled "safe to delete": Firestore document
 `curl-probe-safe-to-delete` and Storage object
 `bugReports/curl-probe/probe.txt`.

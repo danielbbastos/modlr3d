@@ -32,8 +32,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PROJECT = os.environ.get("BUG_REPORTS_PROJECT", "modlr")
-BUCKET = os.environ.get("BUG_REPORTS_BUCKET", f"{PROJECT}.firebasestorage.app")
+PROJECT = os.environ.get("BUG_REPORTS_PROJECT", "").strip()
+BUCKET = os.environ.get("BUG_REPORTS_BUCKET", f"{PROJECT}.firebasestorage.app" if PROJECT else "")
 COLLECTION = "bugReports"
 FIRESTORE = f"https://firestore.googleapis.com/v1/projects/{PROJECT}/databases/(default)/documents"
 DOCUMENTS = f"{FIRESTORE}/{COLLECTION}"
@@ -224,6 +224,9 @@ COMMANDS = {"list": cmd_list, "show": cmd_show, "fetch": cmd_fetch,
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
         sys.exit(__doc__)
+    if not PROJECT:
+        sys.exit("BUG_REPORTS_PROJECT must be set to your Firebase project ID "
+                 "(6–30 lowercase letters, digits, or hyphens).")
     try:
         COMMANDS[sys.argv[1]](sys.argv[2:])
     except urllib.error.HTTPError as e:

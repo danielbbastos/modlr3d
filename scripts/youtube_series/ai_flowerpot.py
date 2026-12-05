@@ -22,18 +22,18 @@ SLIDES = os.path.join(TAKE_DIR, "slides")
 # ---- narration ----------------------------------------------------------------------
 
 SCRIPT = [
- {"id": "intro", "chapter": "Intro", "slide": "hero", "title": "Model by asking", "sub": "Claude or ChatGPT + OpenShape 3D",
+ {"id": "intro", "chapter": "Intro", "slide": "hero", "title": "Model by asking", "sub": "Claude or ChatGPT + Modlr",
   "lines": ["Set up the AI tools", "Test that they work", "One sentence in, a flowerpot out", "STL files ready to print"],
-  "say": "What if you could describe a part, and have it modelled for you? This flowerpot and its saucer were designed by an AI assistant driving OpenShape 3D, a free, open-source CAD app for iPad. In this video we'll set that up with Claude or ChatGPT, test that it really works, and then go from one sentence to files that are ready for a 3D printer."},
+  "say": "What if you could describe a part, and have it modelled for you? This flowerpot and its saucer were designed by an AI assistant driving Modlr, a free, open-source CAD app for iPad. In this video we'll set that up with Claude or ChatGPT, test that it really works, and then go from one sentence to files that are ready for a 3D printer."},
  {"id": "how", "chapter": "How it works", "slide": "how", "title": "How it works", "sub": "A local bridge, an MCP server, a skill",
   "lines": ["Bridge: debug builds only, this machine only", "Server: one Python file, no dependencies", "Tools: read, model, check, export", "Skill: units, axes, recipes, verify loop"],
-  "say": "Here's how it fits together. OpenShape 3D has a small control bridge built into its debug builds. It only listens on your own machine, and it's off unless you switch it on. A tiny server, one Python file with no dependencies, turns that bridge into tools an AI assistant can call over M C P, the Model Context Protocol. The assistant gets tools to read the design, run modelling operations, check the solid, and export it. It also gets a skill: a short guide that teaches it the app's conventions, like millimetres, which way is up, and how to verify its own work."},
+  "say": "Here's how it fits together. Modlr has a small control bridge built into its debug builds. It only listens on your own machine, and it's off unless you switch it on. A tiny server, one Python file with no dependencies, turns that bridge into tools an AI assistant can call over M C P, the Model Context Protocol. The assistant gets tools to read the design, run modelling operations, check the solid, and export it. It also gets a skill: a short guide that teaches it the app's conventions, like millimetres, which way is up, and how to verify its own work."},
  {"id": "setup_app", "chapter": "Setup 1: run the app", "slide": "setup_app", "title": "1 · Run the app with the bridge on", "sub": "Mac + Xcode, simulator or a USB iPad",
   "lines": ["Clone the repo and build for a simulator", "Launch with OS3D_AGENT=1", "Health check answers on port 8787"],
   "say": "Step one: run the app with the bridge on. Clone the repository from GitHub, build it for an iPad simulator, and launch it with the environment variable O S 3 D agent set to one. A quick health check should answer with the app's name, and tell you that a design is open. It works with a real iPad over U S B too; the setup guide in the repo covers that."},
  {"id": "setup_claude", "chapter": "Setup 2: Claude", "slide": "setup_claude", "title": "2 · Connect Claude", "sub": "Claude Desktop or Claude Code",
   "lines": ["Desktop: Settings › Developer › Edit Config", "Command: python3, argument: the script's path", "Claude Code: automatic inside the repo"],
-  "say": "Step two: connect your assistant. For the Claude desktop app, open Settings, Developer, Edit Config, and add the server. The command is Python, and the argument is the path to the script inside your clone. Restart Claude, and the OpenShape tools appear. If you use Claude Code, there's nothing to do: open the repository, and the server and the modelling skill are picked up automatically."},
+  "say": "Step two: connect your assistant. For the Claude desktop app, open Settings, Developer, Edit Config, and add the server. The command is Python, and the argument is the path to the script inside your clone. Restart Claude, and the Modlr tools appear. If you use Claude Code, there's nothing to do: open the repository, and the server and the modelling skill are picked up automatically."},
  {"id": "setup_chatgpt", "chapter": "Setup 3: ChatGPT", "slide": "setup_chatgpt", "title": "3 · Connect ChatGPT", "sub": "Codex, in the ChatGPT app or the CLI",
   "lines": ["Three lines in ~/.codex/config.toml", "Same server, same twelve tools", "The guide travels with the server"],
   "say": "For ChatGPT, the route is Codex, which is built into the ChatGPT desktop app, and is also a command line tool. Add these three lines to the Codex config file, and it starts the same server and sees the same twelve tools. Any other M C P client works the same way, because the modelling guide travels with the server."},
@@ -78,15 +78,15 @@ SCRIPT = [
   "say": "To print it, drop the two S T L files into your slicer. Cura, PrusaSlicer, Bambu Studio, any of them. Neither part needs supports, because the walls lean only a few degrees. For a pot that holds damp soil and sits in the sun, use P E T G or A S A rather than P L A, with three or four wall loops and about fifteen percent infill."},
  {"id": "outro", "chapter": "Wrap-up", "slide": "hero", "title": "Try it yourself", "sub": "docs/AI_MODELING_SETUP.md",
   "lines": ["Server, skill and tests are in the repo", "Free · open source · no account", "Tell us what you made"],
-  "say": "That's modelling with an AI assistant in OpenShape 3D. The setup guide, the server, the skill and the tests are all in the GitHub repository, free and open source. Try it with your own idea, and tell us in the comments what you made. Thanks for watching."},
+  "say": "That's modelling with an AI assistant in Modlr. The setup guide, the server, the skill and the tests are all in the GitHub repository, free and open source. Try it with your own idea, and tell us in the comments what you made. Thanks for watching."},
 ]
 
 VIDEO = {
  "series": "AI-assisted modelling",
- "title": "Design a 3D-Printable Flowerpot with Claude or ChatGPT | OpenShape 3D",
+ "title": "Design a 3D-Printable Flowerpot with Claude or ChatGPT | Modlr",
  "title_card": "Model by Asking", "title_sub": "A 3D-printable flowerpot with Claude or ChatGPT",
  "outro_foot": "Setup guide: docs/AI_MODELING_SETUP.md",
- "description": """Describe a part in plain English and have an AI assistant model it in a real CAD app. This tutorial connects Claude (Claude Desktop or Claude Code) or ChatGPT (Codex) to OpenShape 3D, the free, open-source CAD app for iPad, tests that the tools work, and then goes from one sentence to a flowerpot and saucer exported as STL files for a 3D printer.
+ "description": """Describe a part in plain English and have an AI assistant model it in a real CAD app. This tutorial connects Claude (Claude Desktop or Claude Code) or ChatGPT (Codex) to Modlr, the free, open-source CAD app for iPad, tests that the tools work, and then goes from one sentence to a flowerpot and saucer exported as STL files for a 3D printer.
 
 What you'll see
 • How it works: a loopback-only bridge in debug builds, a dependency-free MCP server, and a modelling skill
@@ -99,8 +99,8 @@ What you'll see
 The prompt: "Design a flowerpot I can 3D print. About 110 mm across the top and 100 mm tall, tapered sides, 3 mm walls, a drainage hole in the bottom, and a matching saucer to sit under it. Round over the rim so it's comfortable to pick up. Make it look like terracotta. Check that both parts are valid solids, then export each one as its own STL, ready for my slicer."
 
 Setup guide: https://github.com/laanlabs/openshape3d/blob/main/docs/AI_MODELING_SETUP.md""",
- "footer": "OpenShape 3D is free and open source: https://github.com/laanlabs/openshape3d\n#3dprinting #cad #claude #chatgpt #mcp #ipad",
- "tags": ["OpenShape 3D", "AI CAD", "Claude", "ChatGPT", "Codex", "MCP", "Model Context Protocol", "3D printing", "flowerpot", "STL",
+ "footer": "Modlr is free and open source: https://github.com/laanlabs/openshape3d\n#3dprinting #cad #claude #chatgpt #mcp #ipad",
+ "tags": ["Modlr", "OpenShape 3D", "AI CAD", "Claude", "ChatGPT", "Codex", "MCP", "Model Context Protocol", "3D printing", "flowerpot", "STL",
           "iPad CAD", "open source CAD", "parametric modeling", "Claude Code", "Claude Desktop", "text to CAD"],
  "thumb": "“Make me a flowerpot” → STL  ·  terracotta pot and saucer beside a chat bubble",
 }
@@ -144,7 +144,7 @@ def call_lines(call, width=40):
     if call["name"] == "os3d_state" and not call.get("volumes"):
         out.append("✓ bodies: []  sketches: 0")
     if call["name"] == "os3d_health":
-        out.append('✓ app "openshape3d", hasDocument')
+        out.append('✓ app "modlr", hasDocument')
     return out[:24]
 
 
@@ -301,7 +301,7 @@ def how_slide(path):
     d.text((90, 194), "Everything runs on your Mac. Only your chat goes to the assistant you chose.", font=font(28), fill=MUTED)
     boxes = [("You", "“Make me a flowerpot”", 300), ("Claude  ·  ChatGPT", "reads the skill, plans, calls tools", 440),
              ("mcp_openshape3d.py", "MCP server · stdlib Python · 12 tools", 600),
-             ("OpenShape 3D", "DEBUG build · OS3D_AGENT=1 · 127.0.0.1 only", 760)]
+             ("Modlr", "DEBUG build · OS3D_AGENT=1 · 127.0.0.1 only", 760)]
     labels = ["prompt", "MCP tool calls (stdio)", "HTTP on loopback"]
     for k, (head, sub, y) in enumerate(boxes):
         d.rounded_rectangle([330, y, 1110, y + 110], radius=16, fill=PANEL + (255,), outline=(56, 64, 78, 255), width=2)
@@ -366,7 +366,7 @@ def make_slides():
     P = lambda n: os.path.join(SLIDES, n + ".png")
     hero = hero_image()
     slide(P("hero"), "“Design a flowerpot", "I can 3D print.”", [
-        ("bullets", ["Modelled by an AI assistant", "in OpenShape 3D, on an iPad", "Exported as print-ready STL"])], image=hero)
+        ("bullets", ["Modelled by an AI assistant", "in Modlr, on an iPad", "Exported as print-ready STL"])], image=hero)
     how_slide(P("how"))
     slide(P("setup_app"), "1 · Run the app with the bridge on", "Terminal, in your clone of github.com/laanlabs/openshape3d", [
         ("code", ["# build for an iPad simulator",
@@ -380,7 +380,7 @@ def make_slides():
                   "    xcrun simctl launch $UDID pt.tachyon.modlr",
                   "",
                   "$ curl -s http://127.0.0.1:8787/v1/health",
-                  '✓ {"app":"openshape3d","hasDocument":true,"ok":true,',
+                  '✓ {"app":"modlr","hasDocument":true,"ok":true,',
                   '✓  "platform":"simulator","port":8787,"protocol":1}'])])
     slide(P("setup_claude"), "2 · Connect Claude", None, [
         ("label", "Claude Desktop  ·  Settings › Developer › Edit Config"),
