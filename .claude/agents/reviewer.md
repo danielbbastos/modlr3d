@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Read-only code reviewer for openshape3d (`git diff origin/main...HEAD`). Checks Swift/SwiftUI/Metal and Obj-C++/OCCT changes for correctness, kernel invariants, Release parity, architecture seams, and repo guardrails.
-model: hydrogen
+model: sonnet
 effort: medium
 ---
 
