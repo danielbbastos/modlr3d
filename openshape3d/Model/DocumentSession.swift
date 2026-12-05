@@ -1002,10 +1002,10 @@ final class DocumentSession {
         }
         guard !pending.isEmpty else { return }
         Task.detached(priority: .utility) { [weak self] in
-            var found: [(BodyID, BRepHandle, [SIMD3<Float>])] = []
+            var found: [(BodyID, BRepHandle, (segments: [SIMD3<Float>], ids: [UInt32]))] = []
             for (id, brep, render) in pending {
-                let segments = OCCTKernel.kernelEdgeSegments(from: brep, remesh: true)
-                if let matched = RenderMesh.matchingKernelEdges(segments, on: render) {
+                let data = OCCTKernel.kernelEdgeData(from: brep, remesh: true)
+                if let matched = RenderMesh.matchingKernelEdgeData(data, on: render) {
                     found.append((id, brep, matched))
                 }
             }
@@ -1018,15 +1018,16 @@ final class DocumentSession {
     /// holding the same B-rep and a mesh the edges lie on. A new revision
     /// makes the renderer upload the new lines; the eval memo is handed the
     /// updated bodies so it still matches the document.
-    private func adoptLoadKernelEdges(_ found: [(BodyID, BRepHandle, [SIMD3<Float>])]) {
+    private func adoptLoadKernelEdges(_ found: [(BodyID, BRepHandle, (segments: [SIMD3<Float>], ids: [UInt32]))]) {
         var changed = false
-        for (id, brep, segments) in found {
+        for (id, brep, data) in found {
             guard let i = document.bodies.firstIndex(where: { $0.id == id }),
                   document.bodies[i].brep === brep,
                   document.bodies[i].render.kernelEdgeSegments == nil,
-                  let matched = RenderMesh.matchingKernelEdges(segments, on: document.bodies[i].render)
+                  let matched = RenderMesh.matchingKernelEdgeData(data, on: document.bodies[i].render)
             else { continue }
-            document.bodies[i].render.kernelEdgeSegments = matched
+            document.bodies[i].render.kernelEdgeSegments = matched.segments
+            document.bodies[i].render.kernelEdgeIDs = matched.ids
             document.bodies[i].edges = FeatureEdgeExtractor.edges(from: document.bodies[i].render)
             document.bodies[i].meshRevision = document.nextRevision()
             changed = true

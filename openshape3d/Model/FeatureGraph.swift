@@ -1713,7 +1713,7 @@ nonisolated extension FeatureGraph {
         }
 
         var specs = [BlendEdgeSpec]()
-        var resolvedRefs = [(ref: EdgeRef, midpoint: SIMD3<Double>)]()
+        var resolvedRefs = [(ref: EdgeRef, midpoint: SIMD3<Double>, kernelEdge: Int?)]()
         for ref in edgeRefs {
             guard let edge = EdgeTopology.resolve(
                 ref.signature, in: available, sizeScale: scale)
@@ -1723,7 +1723,7 @@ nonisolated extension FeatureGraph {
                 normalA: d3(edge.normalA), normalB: d3(edge.normalB),
                 isConvex: edge.isConvex)
             specs.append(spec)
-            resolvedRefs.append((ref, (spec.p0 + spec.p1) * 0.5))
+            resolvedRefs.append((ref, (spec.p0 + spec.p1) * 0.5, edge.kernelEdge))
         }
         guard !specs.isEmpty else {
             state.errors[node.id] = .brokenRef("no blend edge resolved")
@@ -1760,18 +1760,25 @@ nonisolated extension FeatureGraph {
             if let names = state.kernelNames[body.id], !names.isEmpty {
                 let adjacency = OCCTKernel.edgeFaceAdjacency(brep)
                 let edgeNames = ElementNaming.edgeNames(adjacency: adjacency, names: names)
-                for (ref, midpoint) in resolvedRefs where ref.faceNames == nil {
-                    guard let index = OCCTKernel.nearestEdgeIndex(
+                for (ref, midpoint, kernelEdge) in resolvedRefs where ref.faceNames == nil {
+                    guard let index = kernelEdge ?? OCCTKernel.nearestEdgeIndex(
                             brep, to: midpoint, tolerance: tolerance),
                           let name = edgeNames[index] else { continue }
                     proposeEdgeUpgrade(node, ref: ref, faceNames: name, into: &state)
                 }
             }
-            let blended = isFillet
-                ? OCCTKernel.filletResult(brep, at: midpoints, radius: amount,
-                                          tolerance: tolerance)
-                : OCCTKernel.chamferResult(brep, at: midpoints, distance: amount,
-                                           tolerance: tolerance)
+            let blended: Result<BRepHandle, OCCTOpError>
+            if let uniqueIndices = EdgeTopology.uniformKernelEdgeIDs(from: resolvedRefs.map(\.kernelEdge)) {
+                blended = isFillet
+                    ? OCCTKernel.filletResult(brep, edgeIndices: uniqueIndices, radius: amount)
+                    : OCCTKernel.chamferResult(brep, edgeIndices: uniqueIndices, distance: amount)
+            } else {
+                blended = isFillet
+                    ? OCCTKernel.filletResult(brep, at: midpoints, radius: amount,
+                                              tolerance: tolerance)
+                    : OCCTKernel.chamferResult(brep, at: midpoints, distance: amount,
+                                               tolerance: tolerance)
+            }
             guard case let .success(blended) = blended else {
                 if case let .failure(error) = blended {
                     let verb = isFillet ? "fillet" : "chamfer"

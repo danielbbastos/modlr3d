@@ -1,4 +1,6 @@
 import XCTest
+import Euclid
+import simd
 @testable import openshape3d
 
 /// The bridge's per-face packed-mesh cache (docs/KERNEL_SPEED_PLAN.md step 1).
@@ -187,5 +189,82 @@ final class KernelSpeedBenchmarks: XCTestCase {
         print("BENCH volumes: block \(v0), results \(volumes)")
         for v in volumes { XCTAssertEqual(v, volumes[0], accuracy: 0.01) }
         XCTAssertEqual(volumes[0] - v0, 4 * Double.pi * r * r * h, accuracy: 0.01)
+    }
+
+    /// Step 2 benchmark: four hole rims on the reference holed block —
+    /// `distinctEdgeCount` vs raw segment count, and `nearestEdgeIndex` call
+    /// count with kernel edge IDs vs the nil-ID fallback.
+    func testReferenceBodyEdgeCountAndNearestEdgeCalls() throws {
+        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
+            throw XCTSkip("set OS3D_BENCH=1")
+        }
+        #if DEBUG
+        OCCTBridge.debugResetNearestEdgeIndexCallCount()
+        defer { OCCTBridge.debugResetNearestEdgeIndexCallCount() }
+        #endif
+
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        var body = Body(name: "Block", euclidMesh: .cube(size: 1), revision: 1)
+        XCTAssertTrue(body.adoptBRep(block))
+
+        let edges = EdgeTopology.selectableEdges(from: body.render)
+        let sharpCurved = edges.filter { edge in
+            edge.isConvex && simd_dot(edge.normalA, edge.normalB) < 0.5
+        }
+        let byID = Dictionary(grouping: sharpCurved.filter { $0.kernelEdge != nil }, by: { $0.kernelEdge! })
+            .filter { $0.value.count > 4 }
+        // The 4 closed circular hole rims (every vertex has degree 2).
+        let closedRims = byID.filter { _, segs in
+            var degree = [SIMD3<Int64>: Int]()
+            for seg in segs {
+                degree[EdgeTopology.weldKey(seg.start), default: 0] += 1
+                degree[EdgeTopology.weldKey(seg.end), default: 0] += 1
+            }
+            return degree.values.allSatisfy { $0 == 2 }
+        }
+        let fourRimIDs = Array(closedRims.keys).sorted()
+        let fourRims = sharpCurved.filter { $0.kernelEdge.map(fourRimIDs.contains) ?? false }
+        let distinctCount = EdgeTopology.distinctEdgeCount(fourRims)
+        let uniqueIDs = Array(Set(fourRims.compactMap(\.kernelEdge))).sorted()
+        let tol = OCCTKernel.matchTolerance(for: block)
+
+        #if DEBUG
+        OCCTBridge.debugResetNearestEdgeIndexCallCount()
+        #endif
+        _ = OCCTKernel.edgeGeometry(block, meshEdges: fourRims, tolerance: tol)
+        switch OCCTKernel.filletResult(block, edgeIndices: uniqueIDs, radius: 0.05) {
+        case .success: break
+        case let .failure(err):
+            XCTFail("filletResult failed for \(uniqueIDs): \(err.message)")
+            throw err
+        }
+        #if DEBUG
+        let callsWithIDs = OCCTBridge.debugNearestEdgeIndexCallCount
+        #endif
+
+        var fallbackMesh = body.render
+        fallbackMesh.kernelEdgeIDs = nil
+        let fallbackEdges = EdgeTopology.selectableEdges(from: fallbackMesh)
+        let fallbackRims = fallbackEdges.filter { fb in
+            fourRims.contains { simd_length($0.midpoint - fb.midpoint) < 1e-4 }
+        }
+        #if DEBUG
+        OCCTBridge.debugResetNearestEdgeIndexCallCount()
+        #endif
+        _ = OCCTKernel.edgeGeometry(block, meshEdges: fallbackRims, tolerance: tol)
+        #if DEBUG
+        let callsWithoutIDs = OCCTBridge.debugNearestEdgeIndexCallCount
+        print("BENCH Step 2 (4 hole rims): distinctEdgeCount=\(distinctCount), rawSegments=\(fourRims.count), nearestEdgeCalls(withIDs)=\(callsWithIDs), nearestEdgeCalls(fallback)=\(callsWithoutIDs)")
+        #else
+        print("BENCH Step 2 (4 hole rims): distinctEdgeCount=\(distinctCount), rawSegments=\(fourRims.count)")
+        #endif
+        XCTAssertEqual(distinctCount, 4)
+        #if DEBUG
+        XCTAssertEqual(callsWithIDs, 0)
+        XCTAssertEqual(callsWithoutIDs, fallbackRims.count)
+        #endif
     }
 }

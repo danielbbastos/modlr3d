@@ -1178,7 +1178,7 @@ final class AgentBridge {
         var signatureByEdge: [Int: EdgeSignature] = [:]
         for edge in EdgeTopology.selectableEdges(from: context.body.render) {
             let mid = edge.midpoint
-            guard let index = OCCTKernel.nearestEdgeIndex(
+            guard let index = edge.kernelEdge ?? OCCTKernel.nearestEdgeIndex(
                 context.brep,
                 to: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
                 tolerance: tolerance),

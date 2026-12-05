@@ -818,8 +818,8 @@ nonisolated enum OCCTKernel {
         }
         var segments: [Int: [SelectableEdge]] = [:]
         for edge in meshEdges {
-            guard let index = nearestEdgeIndex(handle, to: d3(edge.midpoint),
-                                               tolerance: tolerance) else { continue }
+            guard let index = edge.kernelEdge ?? nearestEdgeIndex(
+                handle, to: d3(edge.midpoint), tolerance: tolerance) else { continue }
             segments[index, default: []].append(edge)
         }
         let kernelMidpoints = edgeMidpoints(handle)
@@ -1553,23 +1553,31 @@ nonisolated enum OCCTKernel {
     /// identities to mesh-derived face groups by majority vote over this.
     /// Cheap to call after `renderMesh(from:)` — the triangulation is cached
     /// on the shape, so the mesher does not run twice.
-    /// The B-rep's edges as a line list on its render mesh (see
-    /// `RenderMesh.kernelEdgeSegments`). `remesh` tessellates a mesh-free copy
-    /// with the render deflections first, leaving `handle` untouched, so it
-    /// is safe off the main thread (a document reopened without a mesh).
-    static func kernelEdgeSegments(from handle: BRepHandle, coarse: Bool = false,
-                                   remesh: Bool = false) -> [SIMD3<Float>]? {
-        guard let data = OCCTBridge.edgeSegments(
+    /// The B-rep's edges as a line list on its render mesh (`RenderMesh.kernelEdgeSegments`)
+    /// paired with each segment's 1-based OCCT edge-map index (`RenderMesh.kernelEdgeIDs`).
+    /// `remesh` tessellates a mesh-free copy with the render deflections first,
+    /// leaving `handle` untouched, so it is safe off the main thread (a document
+    /// reopened without a mesh).
+    static func kernelEdgeData(from handle: BRepHandle, coarse: Bool = false,
+                               remesh: Bool = false) -> (segments: [SIMD3<Float>], ids: [UInt32])? {
+        guard let edgeData = OCCTBridge.edgeSegments(
             of: handle.shape,
             angularDeflection: coarse ? coarseAngularDeflection : renderAngularDeflection,
             linearDeflection: coarse ? coarseLinearDeflection : renderLinearDeflection,
             remesh: remesh) else { return nil }
-        let f = data.floatArray()
+        let f = edgeData.segments.floatArray()
+        let ids = edgeData.edgeIndices.uint32Array()
         guard f.count >= 6, f.count % 6 == 0 else { return nil }
         var out = [SIMD3<Float>](); out.reserveCapacity(f.count / 3)
         var i = 0
         while i < f.count { out.append(SIMD3<Float>(f[i], f[i + 1], f[i + 2])); i += 3 }
-        return out
+        guard ids.count * 2 == out.count else { return nil }
+        return (out, ids)
+    }
+
+    static func kernelEdgeSegments(from handle: BRepHandle, coarse: Bool = false,
+                                   remesh: Bool = false) -> [SIMD3<Float>]? {
+        kernelEdgeData(from: handle, coarse: coarse, remesh: remesh)?.segments
     }
 
     static func renderMeshFaceChannel(from handle: BRepHandle) -> [UInt32] {
@@ -1668,8 +1676,10 @@ nonisolated extension Body {
             let regions = OCCTKernel.renderMeshFaceChannel(from: handle)
             if regions.count == mesh.triangleCount { mesh.faceRegions = regions }
         }
-        mesh.kernelEdgeSegments = RenderMesh.matchingKernelEdges(
-            OCCTKernel.kernelEdgeSegments(from: handle, coarse: coarse), on: mesh)
+        let edgeData = RenderMesh.matchingKernelEdgeData(
+            OCCTKernel.kernelEdgeData(from: handle, coarse: coarse), on: mesh)
+        mesh.kernelEdgeSegments = edgeData?.segments
+        mesh.kernelEdgeIDs = edgeData?.ids
         brep = handle
         render = mesh
         edges = FeatureEdgeExtractor.edges(from: mesh)

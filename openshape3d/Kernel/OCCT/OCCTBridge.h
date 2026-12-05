@@ -47,6 +47,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSData *faceIndices;
 @end
 
+/// The B-rep's edges as line-list segments on the face triangulation, paired
+/// with each segment's 1-based `TopExp::MapShapes(shape, TopAbs_EDGE)` index.
+@interface OCCTEdgeSegments : NSObject
+@property (nonatomic, readonly) NSData *segments;     // float32 x 6 x segmentCount
+@property (nonatomic, readonly) NSData *edgeIndices;  // uint32 x segmentCount (1-based edgeMap index)
+@property (nonatomic, readonly) NSInteger segmentCount;
+@end
+
 /// What a STEP file says about one imported shape (#133).
 @interface OCCTImportedPart : NSObject
 /// The product or solid name; empty when the file gives none.
@@ -688,14 +696,15 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 + (nullable NSData *)edgeMidpointsOfShape:(OCCTShape *)shape;
 
 /// Every edge between two faces as line-list segments (6 floats each), taken
-/// from the face triangulation so each one lies on a render-mesh edge. Seams
-/// and degenerate edges are left out. With `remesh` (or when the shape has no
-/// triangulation) a mesh-free copy is tessellated with these deflections,
+/// from the face triangulation so each one lies on a render-mesh edge, along
+/// with `edgeIndices` giving each segment's 1-based edge-map index in parallel.
+/// Seams and degenerate edges are left out. With `remesh` (or when the shape has
+/// no triangulation) a mesh-free copy is tessellated with these deflections,
 /// leaving `shape` untouched. Nil when there are none or on failure.
-+ (nullable NSData *)edgeSegmentsOfShape:(OCCTShape *)shape
-                       angularDeflection:(double)angularDeflection
-                        linearDeflection:(double)linearDeflection
-                                  remesh:(BOOL)remesh;
++ (nullable OCCTEdgeSegments *)edgeSegmentsOfShape:(OCCTShape *)shape
+                                    angularDeflection:(double)angularDeflection
+                                     linearDeflection:(double)linearDeflection
+                                               remesh:(BOOL)remesh;
 
 /// The largest fillet radius the edges near `worldPoints` can actually
 /// take, found by bisection over REAL (fully checked) `BRepFilletAPI`
@@ -891,6 +900,10 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastHits;
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastMisses;
 + (void)debugClearFaceMeshCache;
+/// Number of `nearestEdgeIndexOfShape:` calls performed since the last
+/// `debugResetNearestEdgeIndexCallCount`. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugNearestEdgeIndexCallCount;
++ (void)debugResetNearestEdgeIndexCallCount;
 #endif
 
 /// Serialize a solid to OCCT's BRep text format, so the analytic geometry can be

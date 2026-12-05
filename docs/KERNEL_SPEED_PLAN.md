@@ -34,7 +34,7 @@ Each step stands alone. It lands as its own commit with tests, a line in
 | Full tessellation (ms) | 55.0 (16 482 tris) | 61.3 (noise) | | | |
 | Offset step, kernel / mesh (ms) | 104.9 / 11.9 | 124.2 (noise) / 10.1 | | | |
 | 4-cylinder union (ms) | 29–30 one at a time / 10 one compound tool (warm) | | | 23–26 seq / 9.1–9.3 multi-tool (validCache ON) | |
-| Edge count / nearest-edge calls | 632 / ~632 | | | | |
+| Edge count / nearest-edge calls | 632 / ~632 | | 4 / 0 | | |
 
 Step 1 result (2026-12-04, Mac simulator, one run each, so noisy): the
 offset step re-packs 5 of 16 faces (31 %: the moved wall plus the faces it
@@ -107,6 +107,14 @@ two warm runs, fresh cylinder handles per pass):
 Volumes match to the digit (`36.0262 mm³`): sequential booleans are ~19–21 %
 faster from valid-operand caching alone, and multi-tool booleans are ~3.2–3.4×
 faster (~70 % reduction, well past the 30 % target). Step 3 is complete.
+
+Step 2 result (2026-12-05, Mac simulator iOS 26.0.1, `KernelSpeedBenchmarks.testReferenceBodyEdgeCountAndNearestEdgeCalls`):
+- `OCCTBridge.edgeSegmentsOfShape:...` now returns `OCCTEdgeSegments` (`segments` + parallel 1-based `uint32_t` `edgeIndices`, iterated explicitly through `TopExp::MapShapes(shape, TopAbs_EDGE, edgeMap)` so IDs match `edgeFaceAdjacencyOfShape:`, `nearestEdgeIndexOfShape:`, `edgeMidpointsOfShape:`, and `OS3DBlendByIndices` by construction).
+- `RenderMesh` stores `kernelEdgeIDs: [UInt32]?` alongside `kernelEdgeSegments` (cleared together on position changes or `kernelEdgeSegments = nil`, not persisted, excluded from `==`); both `Body.adoptBRep` and `DocumentSession.scheduleLoadKernelEdges` populate them via `RenderMesh.matchingKernelEdgeData`.
+- `SelectableEdge` carries `kernelEdge: Int? = nil`, preserved through `EdgeTopology.buildSelectableEdges` and `mergeCollinear` (where `BucketKey` includes `kernelEdge` so distinct collinear B-rep edges never merge). `smoothChain` selects all segments sharing `seed.kernelEdge` and chains tangent neighbors by kernel edge; `EdgeTopology.distinctEdgeCount` counts distinct IDs (falling back to `smoothChainCount` for mesh-only edges); `uniformKernelEdgeIDs` deduplicates IDs in order for blend calls.
+- `OCCTKernel.edgeGeometry`, `EditorViewModel` (blend preview/commit, `blendSelectedEdgeCount`, `beginBlendEdit`, `measureEdgeItem`), `FeatureGraph.evalEdgeBlend`, and `AgentBridge.execBlend` all consume `kernelEdge` directly, falling back to `nearestEdgeIndex` / midpoint matching only on older or mesh-only documents without `kernelEdgeIDs`.
+- Benchmark on `holed-block-wall-past-holes/shape.brep` (4 hole rims): `distinctEdgeCount = 4` (vs `632` raw segments), `nearestEdgeIndex` calls = `0` with IDs (vs `632` on the `kernelEdgeIDs = nil` fallback). Blend volumes match the midpoint route to `< 1e-4 mm³` across box, cylinder, and holed-block fixtures.
+- Item 5 (topological naming finding): `EdgeRef` (`Model/FeatureRefs.swift`) already persists `signature: EdgeSignature` plus `faceNames: EdgeName?` (the unordered pair of adjacent-face `ElementName`s), which survives upstream edits unlike per-shape 1-based OCCT edge indices. Therefore `EdgeRef`'s persisted schema is kept unchanged; Step 2 improves naming by reading `edge.kernelEdge` directly during minting (`EditorViewModel.mintedEdgeRefs`, `AgentBridge.execBlend`) and legacy upgrades (`FeatureGraph.evalEdgeBlend`), eliminating `nearestEdgeIndex` searches there too. Step 2 is complete.
 
 ---
 

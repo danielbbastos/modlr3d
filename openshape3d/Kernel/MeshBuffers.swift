@@ -15,7 +15,7 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     var positions: [SIMD3<Float>] {
         // A new box for the new positions; copies keep theirs. Kernel edges
         // were read off the old positions, so they go too (back to creases).
-        didSet { aabbMemo = AABBMemo(); kernelEdgeSegments = nil; derivedMemo = DerivedMemo() }
+        didSet { aabbMemo = AABBMemo(); kernelEdgeSegments = nil; kernelEdgeIDs = nil; derivedMemo = DerivedMemo() }
     }
     var normals: [SIMD3<Float>]
     var indices: [UInt32] { didSet { derivedMemo = DerivedMemo() } }
@@ -37,7 +37,16 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     /// of the dihedral-angle test: a fillet's tangent edge (no crease) is an
     /// edge, and a bend between two triangles of one curved face is not.
     /// Derived from the B-rep, so it is not part of `==` and not persisted.
-    var kernelEdgeSegments: [SIMD3<Float>]? = nil { didSet { derivedMemo = DerivedMemo() } }
+    var kernelEdgeSegments: [SIMD3<Float>]? = nil {
+        didSet {
+            if kernelEdgeSegments == nil { kernelEdgeIDs = nil }
+            derivedMemo = DerivedMemo()
+        }
+    }
+    /// Parallel to `kernelEdgeSegments` (one 1-based OCCT edge-map index per
+    /// segment pair, so `kernelEdgeIDs.count * 2 == kernelEdgeSegments.count`).
+    /// Derived from the B-rep, so not part of `==` and not persisted.
+    var kernelEdgeIDs: [UInt32]? = nil { didSet { derivedMemo = DerivedMemo() } }
 
     var triangleCount: Int { indices.count / 3 }
 
