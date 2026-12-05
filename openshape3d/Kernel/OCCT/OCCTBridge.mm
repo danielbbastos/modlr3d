@@ -4529,6 +4529,40 @@ static void OS3DCollectMakerHistoryThrough(BRepBuilderAPI_MakeShape &builder,
     }
 }
 
+// OS3DCollectMakerHistory for a maker that ran on a BRepBuilderAPI_Copy of
+// `input`. Unmodified faces of the copy have new TShapes, so emit each copy
+// piece as relation 1 from `input`'s index first, then builder Modified /
+// Generated images from that piece.
+static void OS3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
+                                               const TopoDS_Shape &input,
+                                               BRepBuilderAPI_Copy &copier,
+                                               std::vector<OS3DHistEdge> &edges) {
+    const struct { TopAbs_ShapeEnum type; int32_t kind; } kinds[] = {
+        {TopAbs_FACE, 0}, {TopAbs_EDGE, 1}};
+    for (const auto &k : kinds) {
+        TopTools_IndexedMapOfShape map;
+        TopExp::MapShapes(input, k.type, map);
+        for (Standard_Integer i = 1; i <= map.Extent(); ++i) {
+            TopoDS_Shape piece;
+            try { piece = copier.ModifiedShape(map(i)); } catch (...) { continue; }
+            if (piece.IsNull()) continue;
+            edges.push_back({piece, 0, k.kind, (int32_t)i, 1});
+            for (int32_t relation : {1, 2}) {
+                try {
+                    const TopTools_ListOfShape &list = relation == 1
+                        ? builder.Modified(piece) : builder.Generated(piece);
+                    for (TopTools_ListIteratorOfListOfShape it(list);
+                         it.More(); it.Next()) {
+                        edges.push_back({it.Value(), 0, k.kind, (int32_t)i, relation});
+                    }
+                } catch (...) {
+                    // No history for this piece.
+                }
+            }
+        }
+    }
+}
+
 + (nullable OCCTShape *)shelledShape:(OCCTShape *)shape
                        atWorldPoints:(NSData *)worldPoints
                            thickness:(double)thickness
@@ -5030,12 +5064,18 @@ static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_
 
 // Fast local Push/Pull for a planar face whose neighbours are all planar and
 // perpendicular: builds only the prism delta against the local sliding faces
-// instead of running global BRepOffset over the whole solid. Uses
-// `Modify = Standard_False` so `input` is never mutated in place.
+// instead of running global BRepOffset over the whole solid.
+// `BRepFeat_MakePrism` runs `BRepFeat_Builder` (`BOPAlgo_BOP`) without
+// `SetNonDestructive(Standard_True)`, so `OS3DLocalPrismPush` runs on an
+// isolated `BRepBuilderAPI_Copy(input, /*copyGeom=*/Standard_False,
+// /*copyMesh=*/Standard_True)` copy (sharing underlying geometry and existing
+// face triangulations so `input` is never mutated even if a candidate is
+// rejected).
 static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
                                const TopoDS_Face &face,
                                double distance,
                                std::unique_ptr<BRepFeat_MakePrism> &outPrism,
+                               std::unique_ptr<BRepBuilderAPI_Copy> &outCopy,
                                double &outFaceArea) {
     if (face.IsNull() || !std::isfinite(distance) || fabs(distance) < 1e-7) return false;
     try {
@@ -5089,16 +5129,31 @@ static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
         }
         if (slidingEdges.empty()) return false;
 
+        auto copier = std::make_unique<BRepBuilderAPI_Copy>(
+            input, /*copyGeom=*/Standard_False, /*copyMesh=*/Standard_True);
+        if (!copier->IsDone() || copier->Shape().IsNull()) return false;
+        const TopoDS_Shape copiedInput = copier->Shape();
+        const TopoDS_Shape mappedFaceShape = copier->ModifiedShape(face);
+        if (mappedFaceShape.IsNull() || mappedFaceShape.ShapeType() != TopAbs_FACE) return false;
+        const TopoDS_Face copiedFace = TopoDS::Face(mappedFaceShape);
+
         const gp_Dir dir = distance > 0 ? n : n.Reversed();
         const Standard_Integer fuse = distance > 0 ? 1 : 0;
         auto prism = std::make_unique<BRepFeat_MakePrism>();
-        prism->Init(input, face, face, dir, fuse, /*Modify=*/Standard_False);
+        prism->Init(copiedInput, copiedFace, copiedFace, dir, fuse, /*Modify=*/Standard_False);
         for (const auto &pair : slidingEdges) {
-            prism->Add(pair.first, pair.second);
+            const TopoDS_Shape mappedEdge = copier->ModifiedShape(pair.first);
+            const TopoDS_Shape mappedOther = copier->ModifiedShape(pair.second);
+            if (mappedEdge.IsNull() || mappedEdge.ShapeType() != TopAbs_EDGE
+                || mappedOther.IsNull() || mappedOther.ShapeType() != TopAbs_FACE) {
+                return false;
+            }
+            prism->Add(TopoDS::Edge(mappedEdge), TopoDS::Face(mappedOther));
         }
         prism->Perform(fabs(distance));
         if (!prism->IsDone() || prism->Shape().IsNull()) return false;
         outPrism = std::move(prism);
+        outCopy = std::move(copier);
         return true;
     } catch (...) {
         return false;
@@ -6209,33 +6264,49 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             return true;
         };
         std::unique_ptr<BRepFeat_MakePrism> localPrism;
+        std::unique_ptr<BRepBuilderAPI_Copy> localCopy;
 #if DEBUG
         const bool localPrismEnabled = gOS3DOffsetLocalPrismEnabled.load(std::memory_order_relaxed);
 #else
         const bool localPrismEnabled = true;
 #endif
+        // BRepFeat_MakePrism::Perform(double) has no Message_ProgressRange
+        // overload in OCCT, so pre/post endTime checks enforce the deadline
+        // boundary (matching OS3DPlanarPushByCut).
         if (localPrismEnabled && picked.size() == 1 && !pickedFace.IsNull()) {
-            double localFaceArea = 0;
-            if (OS3DLocalPrismPush(input, pickedFace, distance, localPrism, localFaceArea)
-                && acceptShape(localPrism->Shape(), /*recordRejection*/false)) {
-                const double expectedDelta = localFaceArea * distance;
-                const double volTol = std::max(1e-3, fabs(expectedDelta) * 1e-3);
-                if (fabs((OS3DVolume(valid) - before) - expectedDelta) <= volTol) {
-#if DEBUG
-                    gOS3DOffsetLocalPrismHits.fetch_add(1, std::memory_order_relaxed);
-#endif
-                } else {
-                    result = TopoDS_Shape();
-                    valid = TopoDS_Shape();
-                    localPrism.reset();
-                }
+            if (CFAbsoluteTimeGetCurrent() >= endTime) {
+                code = -3;
             } else {
-                localPrism.reset();
+                double localFaceArea = 0;
+                if (OS3DLocalPrismPush(input, pickedFace, distance, localPrism, localCopy, localFaceArea)
+                    && acceptShape(localPrism->Shape(), /*recordRejection*/false)) {
+                    const double expectedDelta = localFaceArea * distance;
+                    const double volTol = std::max(1e-3, fabs(expectedDelta) * 1e-3);
+                    if (CFAbsoluteTimeGetCurrent() >= endTime) {
+                        result = TopoDS_Shape();
+                        valid = TopoDS_Shape();
+                        localPrism.reset();
+                        localCopy.reset();
+                        code = -3;
+                    } else if (fabs((OS3DVolume(valid) - before) - expectedDelta) <= volTol) {
+#if DEBUG
+                        gOS3DOffsetLocalPrismHits.fetch_add(1, std::memory_order_relaxed);
+#endif
+                    } else {
+                        result = TopoDS_Shape();
+                        valid = TopoDS_Shape();
+                        localPrism.reset();
+                        localCopy.reset();
+                    }
+                } else {
+                    localPrism.reset();
+                    localCopy.reset();
+                }
             }
         }
         if (localPrism) {
             // taken
-        } else if (includeTangent && OS3DChainRoundCollapses(input, faceMap, picked, distance, tolerance)
+        } else if (code != -3 && includeTangent && OS3DChainRoundCollapses(input, faceMap, picked, distance, tolerance)
             && trySharp()) {
             // taken
         } else if (attempt(makers[0], input, faces, GeomAbs_Intersection, true)) {
@@ -6302,7 +6373,7 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             if (throughSharp) {
                 // Three makers deep: names re-resolve by geometry instead.
             } else if (localPrism) {
-                OS3DCollectMakerHistory(*localPrism, {input}, histEdges);
+                OS3DCollectMakerHistoryThroughCopy(*localPrism, input, *localCopy, histEdges);
             } else if (made == nullptr) {
                 OS3DCollectMakerHistory(*pushCut, {input}, histEdges);
             } else if (made == &makers[3]) {

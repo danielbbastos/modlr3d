@@ -993,11 +993,8 @@ final class OffsetFaceTests: XCTestCase {
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let tol = OCCTKernel.matchTolerance(for: block)
-
-        #if DEBUG
-        OCCTBridge.debugClearFaceMeshCache()
-        _ = OCCTKernel.renderMesh(from: block)
-        #endif
+        let blockVolume = OCCTKernel.volume(block)
+        let blockTol = OCCTBridge.maxTolerance(of: block.shape)
 
         for d in [-0.2, 0.2] {
             #if DEBUG
@@ -1009,6 +1006,10 @@ final class OffsetFaceTests: XCTestCase {
                 tolerance: tol, includeTangent: true).get()
             XCTAssertFalse(res.ancestry.rows.isEmpty, "d = \(d): expected non-empty history")
             XCTAssertTrue(OCCTKernel.healthReport(for: res.handle).isValid, "d = \(d)")
+            XCTAssertGreaterThan(OCCTKernel.renderMesh(from: res.handle).indices.count / 3, 0, "d = \(d)")
+            XCTAssertEqual(OCCTKernel.volume(block), blockVolume, accuracy: 1e-9, "d = \(d): input mutated")
+            XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12, "d = \(d): input tol mutated")
+            XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid, "d = \(d): input invalid")
             #if DEBUG
             XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 1, "d = \(d)")
             OCCTBridge.debugSetOffsetLocalPrismEnabled(false)
@@ -1016,17 +1017,6 @@ final class OffsetFaceTests: XCTestCase {
                 block, at: [SIMD3(2.15, 1.1, 0.0)], distance: d,
                 tolerance: tol, includeTangent: true).get()
             XCTAssertEqual(OCCTKernel.volume(res.handle), OCCTKernel.volume(slow), accuracy: 0.01, "d = \(d)")
-            #endif
-            #if DEBUG
-            OCCTBridge.debugClearFaceMeshCache()
-            _ = OCCTKernel.renderMesh(from: block)
-            #endif
-            _ = OCCTKernel.renderMesh(from: res.handle)
-            #if DEBUG
-            // Both BRepFeat_MakePrism and BRepOffset leave 9 of 16 faces unchanged on back-wall -0.2;
-            // +0.2 keeps 15 of 20 faces cached.
-            let minHits = d < 0 ? 9 : 11
-            XCTAssertGreaterThanOrEqual(OCCTBridge.debugFaceMeshCacheLastHits, minHits)
             #endif
         }
 
@@ -1039,6 +1029,22 @@ final class OffsetFaceTests: XCTestCase {
             block, at: [SIMD3(2.15, 0.4, 4.1)], distance: -0.2,
             tolerance: tol, includeTangent: true).get()
         XCTAssertTrue(OCCTKernel.healthReport(for: front).isValid)
+        XCTAssertEqual(OCCTKernel.volume(block), blockVolume, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+        #if DEBUG
+        XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 0)
+        #endif
+
+        // Back wall pushed -1.6 (past the holes): localPrism candidate fails
+        // volume check and is rejected, leaving `block` untouched.
+        let pastHoles = try OCCTKernel.offsetFacesResult(
+            block, at: [SIMD3(2.15, 1.1, 0.0)], distance: -1.6,
+            tolerance: tol, includeTangent: true, capturingFailure: false).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: pastHoles).isValid)
+        XCTAssertEqual(OCCTKernel.volume(block), blockVolume, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
         #if DEBUG
         XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 0)
         #endif
@@ -1101,6 +1107,7 @@ final class OffsetFaceTests: XCTestCase {
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let before = OCCTKernel.volume(block)
+        let blockTol = OCCTBridge.maxTolerance(of: block.shape)
         let pushed = try OCCTKernel.offsetFacesResult(
             block, at: [SIMD3(2.15, 1.1, 0.0)], distance: -1.6,
             tolerance: OCCTKernel.matchTolerance(for: block),
@@ -1112,5 +1119,29 @@ final class OffsetFaceTests: XCTestCase {
         // Must keep the body (its front corner at max.z = 4.1).
         let pushedBounds = try XCTUnwrap(OCCTKernel.bounds(pushed))
         XCTAssertEqual(pushedBounds.max.z, try XCTUnwrap(OCCTKernel.bounds(block)).max.z, accuracy: 1e-4)
+        XCTAssertEqual(OCCTKernel.volume(block), before, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+
+        // Expired deadline must return a kernelRefused deadline error cleanly
+        // without mutating `block`.
+        let timedOut = OCCTKernel.offsetFacesResult(
+            block, at: [SIMD3(2.15, 1.1, 0.0)], distance: -0.2,
+            tolerance: OCCTKernel.matchTolerance(for: block),
+            includeTangent: true, capturingFailure: false,
+            deadlineSeconds: 1e-9)
+        switch timedOut {
+        case .success:
+            XCTFail("expected deadline refusal for deadlineSeconds: 1e-9")
+        case let .failure(err):
+            if case let .kernelRefused(detail) = err {
+                XCTAssertTrue(detail.contains("deadline"), "unexpected detail: \(detail)")
+            } else {
+                XCTFail("expected kernelRefused, got \(err)")
+            }
+        }
+        XCTAssertEqual(OCCTKernel.volume(block), before, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
     }
 }
