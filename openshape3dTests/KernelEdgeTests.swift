@@ -127,7 +127,157 @@ final class KernelEdgeTests: XCTestCase {
         let brep = try box()
         let b = try body(brep)
         let reloaded = try XCTUnwrap(OCCTKernel.deserialize(XCTUnwrap(OCCTKernel.serialize(brep))))
-        let segments = OCCTKernel.kernelEdgeSegments(from: reloaded, remesh: true)
-        XCTAssertNotNil(RenderMesh.matchingKernelEdges(segments, on: b.render))
+        let data = try XCTUnwrap(OCCTKernel.kernelEdgeData(from: reloaded, remesh: true))
+        XCTAssertEqual(data.ids.count * 2, data.segments.count)
+        let validIDs = Set(OCCTKernel.edgeFaceAdjacency(reloaded).map(\.edge))
+        for id in data.ids {
+            XCTAssertTrue(validIDs.contains(Int(id)))
+        }
+        XCTAssertNotNil(RenderMesh.matchingKernelEdgeData(data, on: b.render))
+    }
+
+    func testEdgeIDsAreParallelToSegmentsAndMatchAdjacency() throws {
+        let boxBrep = try box()
+        let cylBrep = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 5, height: 8), placement: .identity))
+        var filletedBox: BRepHandle?
+        for edge in 1...12 {
+            if case let .success((handle, _)) = OCCTKernel.filletResultWithAncestry(boxBrep, edgeIndices: [edge], radius: 3) {
+                filletedBox = handle; break
+            }
+        }
+        let fixtures: [(String, BRepHandle)] = [
+            ("box", boxBrep),
+            ("cylinder", cylBrep),
+            ("filletedBox", try XCTUnwrap(filletedBox)),
+        ]
+        for (label, brep) in fixtures {
+            let b = try body(brep)
+            let segments = try XCTUnwrap(b.render.kernelEdgeSegments, label)
+            let ids = try XCTUnwrap(b.render.kernelEdgeIDs, label)
+            XCTAssertEqual(ids.count * 2, segments.count, label)
+            let validIDs = Set(OCCTKernel.edgeFaceAdjacency(brep).map(\.edge))
+            let edges = EdgeTopology.selectableEdges(from: b.render)
+            XCTAssertFalse(edges.isEmpty, label)
+            for edge in edges {
+                let id = try XCTUnwrap(edge.kernelEdge, label)
+                XCTAssertTrue(validIDs.contains(id), "\(label) edge id \(id) missing from adjacency")
+            }
+        }
+    }
+
+    func testCylinderRimsGiveTwoDistinctIDsAndBoxGivesTwelve() throws {
+        let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 5, height: 8), placement: .identity))
+        let cylBody = try body(cyl)
+        let cylEdges = EdgeTopology.selectableEdges(from: cylBody.render)
+        XCTAssertGreaterThan(cylEdges.count, 2)
+        let cylIDs = Set(cylEdges.compactMap(\.kernelEdge))
+        XCTAssertEqual(cylIDs.count, 2)
+        XCTAssertEqual(EdgeTopology.distinctEdgeCount(cylEdges), 2)
+
+        let seed = try XCTUnwrap(cylEdges.first)
+        let seedID = try XCTUnwrap(seed.kernelEdge)
+        let chain = EdgeTopology.smoothChain(containing: seed, in: cylEdges)
+        let expectedCount = cylEdges.filter { $0.kernelEdge == seedID }.count
+        XCTAssertEqual(chain.count, expectedCount)
+        XCTAssertTrue(chain.allSatisfy { $0.kernelEdge == seedID })
+
+        let boxBody = try body(try box())
+        let boxEdges = EdgeTopology.selectableEdges(from: boxBody.render)
+        XCTAssertEqual(Set(boxEdges.compactMap(\.kernelEdge)).count, 12)
+        XCTAssertEqual(EdgeTopology.distinctEdgeCount(boxEdges), 12)
+    }
+
+    func testBlendByIDsMatchesMidpointRouteAndMakesNoNearestEdgeCalls() throws {
+        OCCTBridge.debugResetNearestEdgeIndexCallCount()
+        defer { OCCTBridge.debugResetNearestEdgeIndexCallCount() }
+
+        func d3(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(v.x), Double(v.y), Double(v.z)) }
+        func requireBlend(_ result: Result<BRepHandle, OCCTOpError>, _ label: String) throws -> BRepHandle {
+            switch result {
+            case let .success(h): return h
+            case let .failure(err):
+                XCTFail("\(label) failed: \(err.message)")
+                throw err
+            }
+        }
+
+        // 1. Box edge (fillet & chamfer).
+        let boxBrep = try box()
+        let boxEdges = EdgeTopology.selectableEdges(from: try body(boxBrep).render).filter(\.isConvex)
+        let boxEdge = try XCTUnwrap(boxEdges.first)
+        let boxID = try XCTUnwrap(boxEdge.kernelEdge)
+        let boxTol = OCCTKernel.matchTolerance(for: boxBrep)
+        let boxGeom = OCCTKernel.edgeGeometry(boxBrep, meshEdges: boxEdges, tolerance: boxTol)
+        XCTAssertEqual(boxGeom.count, 12)
+        let boxFilletByID = try requireBlend(OCCTKernel.filletResult(boxBrep, edgeIndices: [boxID], radius: 2), "boxFilletByID")
+        let boxChamferByID = try requireBlend(OCCTKernel.chamferResult(boxBrep, edgeIndices: [boxID], distance: 1.5), "boxChamferByID")
+
+        // 2. Cylinder rim (fillet).
+        let cylBrep = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 5, height: 8), placement: .identity))
+        let cylEdges = EdgeTopology.selectableEdges(from: try body(cylBrep).render)
+        let cylEdge = try XCTUnwrap(cylEdges.first)
+        let cylID = try XCTUnwrap(cylEdge.kernelEdge)
+        let cylTol = OCCTKernel.matchTolerance(for: cylBrep)
+        let cylGeom = OCCTKernel.edgeGeometry(cylBrep, meshEdges: cylEdges, tolerance: cylTol)
+        XCTAssertEqual(cylGeom.count, 2)
+        let cylFilletByID = try requireBlend(OCCTKernel.filletResult(cylBrep, edgeIndices: [cylID], radius: 1), "cylFilletByID")
+
+        // 3. Holed-block fixture convex rim (fillet).
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let blockBrep = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        let blockEdges = EdgeTopology.selectableEdges(from: try body(blockBrep).render)
+        let blockTol = OCCTKernel.matchTolerance(for: blockBrep)
+        let blockGeom = OCCTKernel.edgeGeometry(blockBrep, meshEdges: blockEdges, tolerance: blockTol)
+        XCTAssertFalse(blockGeom.isEmpty)
+        let blockCounts = Dictionary(grouping: blockEdges.compactMap(\.kernelEdge), by: { $0 })
+        let blockRim = try XCTUnwrap(blockEdges.first { edge in
+            edge.isConvex
+                && simd_dot(edge.normalA, edge.normalB) < 0.5
+                && (edge.kernelEdge.map { (blockCounts[$0]?.count ?? 0) > 4 } ?? false)
+        })
+        let blockRimID = try XCTUnwrap(blockRim.kernelEdge)
+        let blockFilletByID = try requireBlend(OCCTKernel.filletResult(blockBrep, edgeIndices: [blockRimID], radius: 0.08), "blockFilletByID")
+
+        XCTAssertEqual(OCCTBridge.debugNearestEdgeIndexCallCount, 0)
+
+        // Compare volumes against the midpoint-based route.
+        let boxFilletByMid = try requireBlend(OCCTKernel.filletResult(boxBrep, at: [d3(boxEdge.midpoint)], radius: 2, tolerance: boxTol), "boxFilletByMid")
+        let boxChamferByMid = try requireBlend(OCCTKernel.chamferResult(boxBrep, at: [d3(boxEdge.midpoint)], distance: 1.5, tolerance: boxTol), "boxChamferByMid")
+        let cylFilletByMid = try requireBlend(OCCTKernel.filletResult(cylBrep, at: [d3(cylEdge.midpoint)], radius: 1, tolerance: cylTol), "cylFilletByMid")
+        let blockFilletByMid = try requireBlend(OCCTKernel.filletResult(blockBrep, at: [d3(blockRim.midpoint)], radius: 0.08, tolerance: blockTol), "blockFilletByMid")
+
+        XCTAssertEqual(OCCTKernel.volume(boxFilletByID), OCCTKernel.volume(boxFilletByMid), accuracy: 1e-4)
+        XCTAssertEqual(OCCTKernel.volume(boxChamferByID), OCCTKernel.volume(boxChamferByMid), accuracy: 1e-4)
+        XCTAssertEqual(OCCTKernel.volume(cylFilletByID), OCCTKernel.volume(cylFilletByMid), accuracy: 1e-4)
+        XCTAssertEqual(OCCTKernel.volume(blockFilletByID), OCCTKernel.volume(blockFilletByMid), accuracy: 1e-4)
+    }
+
+    func testClearingSegmentsOrUpdatingPositionsClearsEdgeIDs() throws {
+        let brep = try box()
+        var render1 = try body(brep).render
+        XCTAssertNotNil(render1.kernelEdgeIDs)
+        render1.positions = render1.positions.map { $0 * 2 }
+        XCTAssertNil(render1.kernelEdgeSegments)
+        XCTAssertNil(render1.kernelEdgeIDs)
+
+        var render2 = try body(brep).render
+        XCTAssertNotNil(render2.kernelEdgeIDs)
+        render2.kernelEdgeSegments = nil
+        XCTAssertNil(render2.kernelEdgeIDs)
+
+        // Old-document fallback: kernelEdgeSegments present, kernelEdgeIDs == nil.
+        var fallback = try body(brep).render
+        fallback.kernelEdgeIDs = nil
+        let edges = EdgeTopology.selectableEdges(from: fallback)
+        XCTAssertEqual(edges.count, 12)
+        XCTAssertTrue(edges.allSatisfy { $0.kernelEdge == nil })
+        XCTAssertEqual(EdgeTopology.distinctEdgeCount(edges), 12)
+        OCCTBridge.debugResetNearestEdgeIndexCallCount()
+        defer { OCCTBridge.debugResetNearestEdgeIndexCallCount() }
+        let geom = OCCTKernel.edgeGeometry(brep, meshEdges: edges, tolerance: OCCTKernel.matchTolerance(for: brep))
+        XCTAssertEqual(geom.count, 12)
+        XCTAssertEqual(OCCTBridge.debugNearestEdgeIndexCallCount, 12)
     }
 }

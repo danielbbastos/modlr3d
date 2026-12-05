@@ -858,6 +858,26 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
 - (NSData *)faceIndices { return _faceIndices; }
 @end
 
+@implementation OCCTEdgeSegments {
+    NSData *_segments;
+    NSData *_edgeIndices;
+    NSInteger _segmentCount;
+}
+- (instancetype)initWithSegments:(NSData *)segments
+                     edgeIndices:(NSData *)edgeIndices
+                    segmentCount:(NSInteger)segmentCount {
+    if ((self = [super init])) {
+        _segments = segments;
+        _edgeIndices = edgeIndices;
+        _segmentCount = segmentCount;
+    }
+    return self;
+}
+- (NSData *)segments { return _segments; }
+- (NSData *)edgeIndices { return _edgeIndices; }
+- (NSInteger)segmentCount { return _segmentCount; }
+@end
+
 @implementation OCCTBridge
 
 + (NSString *)occtVersion {
@@ -3353,10 +3373,17 @@ static double OS3DSpanExactArea(const TopoDS_Face &face) {
     }
 }
 
+#if DEBUG
+static std::atomic<uint64_t> gOS3DNearestEdgeIndexCalls{0};
+#endif
+
 + (NSInteger)nearestEdgeIndexOfShape:(OCCTShape *)shape
                             toPointX:(double)x y:(double)y z:(double)z
                            tolerance:(double)tolerance {
     if (shape == nil || shape->_shape.IsNull()) return 0;
+#if DEBUG
+    gOS3DNearestEdgeIndexCalls.fetch_add(1, std::memory_order_relaxed);
+#endif
     try {
         TopTools_IndexedMapOfShape edgeMap;
         TopExp::MapShapes(shape->_shape, TopAbs_EDGE, edgeMap);
@@ -3392,14 +3419,25 @@ static double OS3DSpanExactArea(const TopoDS_Face &face) {
 // edge. Seam edges (one face on both sides) and degenerate edges are left
 // out: they are artefacts of the parametrisation, not edges anyone sees.
 // An edge with no polygon on the triangulation is left out too.
-static std::vector<float> OS3DEdgeSegments(const TopoDS_Shape &shape) {
-    std::vector<float> out;
+struct OS3DEdgeSegmentData {
+    std::vector<float> segments;
+    std::vector<uint32_t> edgeIndices;
+};
+
+static OS3DEdgeSegmentData OS3DEdgeSegments(const TopoDS_Shape &shape) {
+    OS3DEdgeSegmentData out;
+    // Keyed explicitly through edgeMap so the 1-based edge IDs match
+    // edgeFaceAdjacencyOfShape:, nearestEdgeIndexOfShape:, edgeMidpointsOfShape:,
+    // and OS3DBlendByIndices by construction.
+    TopTools_IndexedMapOfShape edgeMap;
+    TopExp::MapShapes(shape, TopAbs_EDGE, edgeMap);
     TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
     TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
-    for (Standard_Integer e = 1; e <= edgeFaces.Extent(); ++e) {
-        const TopoDS_Edge edge = TopoDS::Edge(edgeFaces.FindKey(e));
+    for (Standard_Integer e = 1; e <= edgeMap.Extent(); ++e) {
+        const TopoDS_Edge edge = TopoDS::Edge(edgeMap(e));
         if (BRep_Tool::Degenerated(edge)) continue;
-        const TopTools_ListOfShape &faces = edgeFaces.FindFromIndex(e);
+        if (!edgeFaces.Contains(edge)) continue;
+        const TopTools_ListOfShape &faces = edgeFaces.FindFromKey(edge);
         TopTools_IndexedMapOfShape distinct;
         for (TopTools_ListIteratorOfListOfShape it(faces); it.More(); it.Next()) distinct.Add(it.Value());
         if (distinct.Extent() < 2) continue;
@@ -3413,17 +3451,18 @@ static std::vector<float> OS3DEdgeSegments(const TopoDS_Shape &shape) {
         for (Standard_Integer i = 1; i < poly->NbNodes(); ++i) {
             const gp_Pnt a = tri->Node(poly->Node(i)).Transformed(trsf);
             const gp_Pnt b = tri->Node(poly->Node(i + 1)).Transformed(trsf);
-            out.push_back((float)a.X()); out.push_back((float)a.Y()); out.push_back((float)a.Z());
-            out.push_back((float)b.X()); out.push_back((float)b.Y()); out.push_back((float)b.Z());
+            out.segments.push_back((float)a.X()); out.segments.push_back((float)a.Y()); out.segments.push_back((float)a.Z());
+            out.segments.push_back((float)b.X()); out.segments.push_back((float)b.Y()); out.segments.push_back((float)b.Z());
+            out.edgeIndices.push_back((uint32_t)e);
         }
     }
     return out;
 }
 
-+ (nullable NSData *)edgeSegmentsOfShape:(OCCTShape *)shape
-                       angularDeflection:(double)angularDeflection
-                        linearDeflection:(double)linearDeflection
-                                  remesh:(BOOL)remesh {
++ (nullable OCCTEdgeSegments *)edgeSegmentsOfShape:(OCCTShape *)shape
+                                    angularDeflection:(double)angularDeflection
+                                     linearDeflection:(double)linearDeflection
+                                               remesh:(BOOL)remesh {
     if (shape == nil || shape->_shape.IsNull()) return nil;
     try {
         TopoDS_Shape target = shape->_shape;
@@ -3435,9 +3474,15 @@ static std::vector<float> OS3DEdgeSegments(const TopoDS_Shape &shape) {
             OCCTRenderMesh *mesh = TessellateShape(target, linearDeflection, angularDeflection);
             if (mesh.vertexCount == 0) return nil;
         }
-        const std::vector<float> out = OS3DEdgeSegments(target);
-        if (out.empty()) return nil;
-        return [NSData dataWithBytes:out.data() length:out.size() * sizeof(float)];
+        const OS3DEdgeSegmentData out = OS3DEdgeSegments(target);
+        if (out.segments.empty()) return nil;
+        NSData *segData = [NSData dataWithBytes:out.segments.data()
+                                         length:out.segments.size() * sizeof(float)];
+        NSData *idxData = [NSData dataWithBytes:out.edgeIndices.data()
+                                         length:out.edgeIndices.size() * sizeof(uint32_t)];
+        return [[OCCTEdgeSegments alloc] initWithSegments:segData
+                                              edgeIndices:idxData
+                                             segmentCount:(NSInteger)out.edgeIndices.size()];
     } catch (...) {
         return nil;
     }
@@ -7311,6 +7356,14 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 
 + (NSInteger)debugBooleanInputValidationCount {
     return (NSInteger)gOS3DBoolInputValidations.load(std::memory_order_relaxed);
+}
+
++ (NSInteger)debugNearestEdgeIndexCallCount {
+    return (NSInteger)gOS3DNearestEdgeIndexCalls.load(std::memory_order_relaxed);
+}
+
++ (void)debugResetNearestEdgeIndexCallCount {
+    gOS3DNearestEdgeIndexCalls.store(0, std::memory_order_relaxed);
 }
 
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size {

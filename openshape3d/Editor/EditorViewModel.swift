@@ -4793,7 +4793,7 @@ final class EditorViewModel {
     var blendSelectedEdges: [SelectableEdge] = []
     /// The picked edges as a person counts them: a hole rim is one edge,
     /// however many segments its mesh splits it into.
-    var blendSelectedEdgeCount: Int { EdgeTopology.smoothChainCount(blendSelectedEdges) }
+    var blendSelectedEdgeCount: Int { EdgeTopology.distinctEdgeCount(blendSelectedEdges) }
     /// The blend size (setback for chamfer, radius for fillet), in mm.
     var blendValue: Double = 1 {
         didSet { if blendValue != oldValue { updateBlendPreview() } }
@@ -4950,9 +4950,26 @@ final class EditorViewModel {
         let aabb = source.render.localAABB
         let scale = Double(simd_length(aabb.max - aabb.min))
         let available = EdgeTopology.selectableEdges(from: source.render)
-        blendSelectedEdges = refs.compactMap {
-            EdgeTopology.resolve($0.signature, in: available, sizeScale: scale)
+        var byKernelEdge = [Int: [Int]]()
+        for (i, edge) in available.enumerated() {
+            if let k = edge.kernelEdge {
+                byKernelEdge[k, default: []].append(i)
+            }
         }
+        var seenIndices = Set<Int>()
+        var selected: [SelectableEdge] = []
+        for ref in refs {
+            guard let resolved = EdgeTopology.resolve(ref.signature, in: available, sizeScale: scale)
+            else { continue }
+            if let id = resolved.kernelEdge, let group = byKernelEdge[id] {
+                for idx in group where seenIndices.insert(idx).inserted {
+                    selected.append(available[idx])
+                }
+            } else if let idx = available.firstIndex(of: resolved), seenIndices.insert(idx).inserted {
+                selected.append(resolved)
+            }
+        }
+        blendSelectedEdges = selected
 
         blendEditingFeature = id
         blendEditBodyRef = bodyRef
@@ -5063,6 +5080,9 @@ final class EditorViewModel {
         let source: Body
         /// OCCT: the picked edges' midpoints. Nil: the mesh blend, on `specs`.
         let midpoints: [SIMD3<Double>]?
+        /// OCCT: deduplicated 1-based kernel edge-map indices when all picked
+        /// segments carry a `kernelEdge`; nil falls back to `midpoints`.
+        var edgeIndices: [Int]? = nil
         let specs: [BlendEdgeSpec]
         /// What the bar says when the mesh blend refuses.
         let meshRefusal: String
@@ -5074,9 +5094,13 @@ final class EditorViewModel {
     private func blendInputs(_ kind: BlendKind, source: Body) -> BlendPreviewInputs {
         func d3(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(v.x), Double(v.y), Double(v.z)) }
         let analytic = OCCTKernel.useOCCTAsSourceOfTruth && source.brep != nil
+        let edgeIndices = analytic
+            ? EdgeTopology.uniformKernelEdgeIDs(from: blendSelectedEdges.map(\.kernelEdge))
+            : nil
         return BlendPreviewInputs(
             kind: kind, isFillet: kind == .fillet, value: blendValue, source: source,
             midpoints: analytic ? blendSelectedEdges.map { d3($0.midpoint) } : nil,
+            edgeIndices: edgeIndices,
             specs: analytic ? [] : blendSelectedEdges.map {
                 BlendEdgeSpec(
                     p0: d3($0.start), p1: d3($0.end),
@@ -5107,14 +5131,21 @@ final class EditorViewModel {
                          primitive: nil, euclidMesh: mesh, revision: revision), nil)
         }
         return PreviewKernelGate.run(ticket) { () -> (body: Body?, failure: String?) in
-            // Deflection-derived, not body-size-derived — same rule as replay
-            // (FeatureGraph.evalEdgeBlend, docs/FREECAD_PLAYBOOK.md T1).
-            let tolerance = OCCTKernel.matchTolerance(for: brep)
-            let blended = inputs.isFillet
-                ? OCCTKernel.filletResult(brep, at: midpoints, radius: inputs.value,
-                                          tolerance: tolerance)
-                : OCCTKernel.chamferResult(brep, at: midpoints, distance: inputs.value,
-                                           tolerance: tolerance)
+            let blended: Result<BRepHandle, OCCTOpError>
+            if let edgeIndices = inputs.edgeIndices {
+                blended = inputs.isFillet
+                    ? OCCTKernel.filletResult(brep, edgeIndices: edgeIndices, radius: inputs.value)
+                    : OCCTKernel.chamferResult(brep, edgeIndices: edgeIndices, distance: inputs.value)
+            } else {
+                // Deflection-derived, not body-size-derived — same rule as replay
+                // (FeatureGraph.evalEdgeBlend, docs/FREECAD_PLAYBOOK.md T1).
+                let tolerance = OCCTKernel.matchTolerance(for: brep)
+                blended = inputs.isFillet
+                    ? OCCTKernel.filletResult(brep, at: midpoints, radius: inputs.value,
+                                              tolerance: tolerance)
+                    : OCCTKernel.chamferResult(brep, at: midpoints, distance: inputs.value,
+                                               tolerance: tolerance)
+            }
             switch blended {
             case let .failure(error):
                 return (nil, error.message)
@@ -5545,16 +5576,57 @@ final class EditorViewModel {
         return boundary
     }
 
-    /// Apply the blend: build the new mesh live and record a `.chamfer`/`.fillet`
-    /// feature node so it rebuilds parametrically. The EdgeRefs pin each edge by
-    /// signature against the owning feature's body.
+    /// Deduplicates `edges` by `kernelEdge` (keeping one representative per
+    /// kernel edge, and every mesh-only segment) and mints `EdgeRef`s,
+    /// computing `edgeNames` at most once per call.
+    private func mintedEdgeRefs(for edges: [SelectableEdge], bodyRef: BodyRef, source: Body) -> [EdgeRef] {
+        var seenKernelEdges = Set<Int>()
+        var uniqueEdges: [SelectableEdge] = []
+        uniqueEdges.reserveCapacity(edges.count)
+        for edge in edges {
+            if let id = edge.kernelEdge {
+                if seenKernelEdges.insert(id).inserted {
+                    uniqueEdges.append(edge)
+                }
+            } else {
+                uniqueEdges.append(edge)
+            }
+        }
+        let edgeNames: [Int: EdgeName]
+        let brepForNames: BRepHandle?
+        let tolerance: Double
+        if let brep = source.brep,
+           session.lastNamingRevisions[source.id] == source.meshRevision,
+           let names = session.lastKernelNames[source.id], !names.isEmpty {
+            edgeNames = ElementNaming.edgeNames(
+                adjacency: OCCTKernel.edgeFaceAdjacency(brep), names: names)
+            brepForNames = brep
+            tolerance = OCCTKernel.matchTolerance(for: brep)
+        } else {
+            edgeNames = [:]
+            brepForNames = nil
+            tolerance = 0
+        }
+        return uniqueEdges.map { edge in
+            let faceNames: EdgeName?
+            if let brep = brepForNames {
+                let mid = edge.midpoint
+                let index = edge.kernelEdge ?? OCCTKernel.nearestEdgeIndex(
+                    brep, to: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
+                    tolerance: tolerance)
+                faceNames = index.flatMap { edgeNames[$0] }
+            } else {
+                faceNames = nil
+            }
+            return EdgeRef(body: bodyRef, signature: EdgeTopology.signature(of: edge),
+                           faceNames: faceNames)
+        }
+    }
+
     /// The edited blend feature as the current pick and size describe it.
     private func editedBlendKind(_ kind: BlendKind, source: Body) -> FeatureKind? {
         guard let bodyRef = blendEditBodyRef else { return nil }
-        let edgeRefs = blendSelectedEdges.map {
-            EdgeRef(body: bodyRef, signature: EdgeTopology.signature(of: $0),
-                    faceNames: mintEdgeName(body: source, edge: $0))
-        }
+        let edgeRefs = mintedEdgeRefs(for: blendSelectedEdges, bodyRef: bodyRef, source: source)
         return kind == .fillet
             ? .fillet(body: bodyRef, edges: edgeRefs, radius: Expr(value: blendValue))
             : .chamfer(body: bodyRef, edges: edgeRefs, setback: Expr(value: blendValue))
@@ -5567,6 +5639,9 @@ final class EditorViewModel {
         return index + 1 < (graph.rollbackIndex ?? graph.nodes.count)
     }
 
+    /// Apply the blend: build the new mesh live and record a `.chamfer`/`.fillet`
+    /// feature node so it rebuilds parametrically. The EdgeRefs pin each edge by
+    /// signature against the owning feature's body.
     func commitBlend() {
         // A late background preview must neither stand in for the commit
         // nor run the kernel while the commit does.
@@ -5624,10 +5699,7 @@ final class EditorViewModel {
         // only, like mirror — a seed/import body can't be replayed).
         if let owner = featureNode(owning: bodyID) {
             let bodyRef = BodyRef(producer: owner.id, bodyID: bodyID)
-            let edgeRefs = blendSelectedEdges.map {
-                EdgeRef(body: bodyRef, signature: EdgeTopology.signature(of: $0),
-                        faceNames: mintEdgeName(body: source, edge: $0))
-            }
+            let edgeRefs = mintedEdgeRefs(for: blendSelectedEdges, bodyRef: bodyRef, source: source)
             let node = FeatureNode(
                 name: kind.title,
                 kind: kind == .fillet
@@ -19617,7 +19689,8 @@ final class EditorViewModel {
         var kernelIndex: Int?
         if let brep = body.brep {
             let mid = SIMD3<Double>(nearest.midpoint)
-            kernelIndex = OCCTKernel.nearestEdgeIndex(brep, to: mid, tolerance: max(1e-3, Double(reach)))
+            kernelIndex = nearest.kernelEdge ?? OCCTKernel.nearestEdgeIndex(
+                brep, to: mid, tolerance: max(1e-3, Double(reach)))
         }
         return MeasureItem.edge(of: body, kernelIndex: kernelIndex, polyline: polyline)
     }
@@ -21202,24 +21275,6 @@ final class EditorViewModel {
         else { return nil }
         return session.lastFaceTables[body.id]?.entries
             .first { $0.triangles.contains(triangle) }?.elementName
-    }
-
-    /// The kernel-history identity of the picked mesh edge on `body` — its
-    /// adjacent-face name pair (step 4b). Same staleness guard; nil mints a
-    /// legacy signature-only ref.
-    private func mintEdgeName(body: Body, edge: SelectableEdge) -> EdgeName? {
-        guard let brep = body.brep,
-              session.lastNamingRevisions[body.id] == body.meshRevision,
-              let names = session.lastKernelNames[body.id], !names.isEmpty
-        else { return nil }
-        let mid = edge.midpoint
-        guard let index = OCCTKernel.nearestEdgeIndex(
-            brep, to: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
-            tolerance: OCCTKernel.matchTolerance(for: brep))
-        else { return nil }
-        return ElementNaming.edgeNames(
-            adjacency: OCCTKernel.edgeFaceAdjacency(brep),
-            names: names)[index]
     }
 
     /// The signed ±X/±Y/±Z box face a normal points most strongly along.
