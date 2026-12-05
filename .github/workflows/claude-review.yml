@@ -3,7 +3,8 @@
 # Needs the repository secret CLAUDE_CODE_OAUTH_TOKEN (Settings ▸ Secrets
 # and variables ▸ Actions): a long-lived token from `claude setup-token`, so
 # reviews run on a Claude Pro/Max subscription and count against its usage
-# limits instead of API billing. Without it the job skips itself.
+# limits instead of API billing. If Claude is out of usage/tokens or not
+# configured, the workflow automatically falls back to Gemini review.
 
 name: Claude review
 
@@ -28,23 +29,36 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
+    outputs:
+      fallback_to_gemini: ${{ steps.fallback.outputs.fallback }}
     env:
       HAS_KEY: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
       GIT_LFS_SKIP_SMUDGE: "1"
     steps:
-      - name: No Claude token configured
-        if: env.HAS_KEY != 'true'
-        run: echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; skipping the Claude review."
-
       - name: Check out
-        if: env.HAS_KEY == 'true'
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
           lfs: false
 
-      - name: Review with Claude
+      - name: Load review prompt
+        id: prompt
         if: env.HAS_KEY == 'true'
+        run: |
+          {
+            echo "body<<EOF_REVIEW_PROMPT"
+            echo "REPO: ${{ github.repository }}"
+            echo "PR NUMBER: ${{ github.event.pull_request.number }}"
+            echo "COMMIT SHA: ${{ github.event.pull_request.head.sha }}"
+            echo ""
+            cat .github/claude-review-prompt.md
+            echo "EOF_REVIEW_PROMPT"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Review with Claude
+        id: claude
+        if: env.HAS_KEY == 'true'
+        continue-on-error: true
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -52,26 +66,40 @@ jobs:
           # not have to be installed on the repository (comments then come
           # from github-actions rather than claude[bot]).
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          prompt: |
-            REPO: ${{ github.repository }}
-            PR NUMBER: ${{ github.event.pull_request.number }}
-
-            Review this pull request for an open-source iOS CAD app (SwiftUI,
-            a custom Metal renderer, Euclid mesh CSG, OCCT B-rep, a parametric
-            feature graph). Read docs/STATUS_AND_NEXT_STEPS.md first; it lists
-            the known gotchas.
-
-            Focus on real problems: correctness bugs, regressions in modelling
-            or sketch behaviour, undo/redo or persistence breakage, threading
-            and main-actor issues, and broken architecture rules (geometry only
-            through KernelOps, mutations only through DocumentCommand, state
-            through EditorViewModel; tests treat geometry as pure values and
-            never create a DocumentSession or ModelContainer; run tests with
-            -parallel-testing-enabled NO). Skip style nits.
-
-            Use `gh pr diff` and `gh pr view` to read the change. Put each
-            specific issue as an inline comment on its line, then one short
-            summary comment with `gh pr comment`. If you find nothing
-            significant, say so briefly.
+          prompt: ${{ steps.prompt.outputs.body }}
           claude_args: |
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --max-turns 50 --allowedTools "Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh issue view:*),Bash(gh api repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews:*)"
+
+      - name: Check whether to fall back to Gemini
+        id: fallback
+        run: |
+          if [[ "${{ env.HAS_KEY }}" != "true" ]]; then
+            echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; falling back to Gemini review."
+            echo "fallback=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ steps.claude.outcome }}" == "success" ]]; then
+            echo "fallback=false" >> "$GITHUB_OUTPUT"
+          else
+            result=$(python3 .github/scripts/check_claude_usage_failure.py "${RUNNER_TEMP}/claude-execution-output.json")
+            if [[ "$result" == "fallback=true" ]]; then
+              echo "::warning::Claude review failed due to usage/token limits; falling back to Gemini review."
+              echo "fallback=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::Claude review failed for a non-usage reason; not falling back to Gemini."
+              exit 1
+            fi
+          fi
+
+  gemini-fallback:
+    needs: review
+    if: needs.review.outputs.fallback_to_gemini == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+    uses: ./.github/workflows/gemini-review.yml
+    with:
+      pr_number: ${{ github.event.pull_request.number }}
+      head_sha: ${{ github.event.pull_request.head.sha }}
+      trigger_reason: "Claude review out of usage or unconfigured"
+    secrets: inherit
