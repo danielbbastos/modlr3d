@@ -5441,10 +5441,12 @@ final class EditorViewModel {
         // re-target the feature, which is not what "edit these edges" means.
         if editing && hit.bodyID != blendBodyID { return }
 
-        if blendBodyID != hit.bodyID {
+        if blendBodyID != hit.bodyID
+            || (!blendSelectedEdges.isEmpty && body.brep != nil && !blendSelectionMatchesBRep(of: body)) {
             blendBodyID = hit.bodyID
             blendSelectedEdges = []
             blendSelectionBRepID = nil
+            blendPreview = nil
         }
         // Convert the world hit to body-local space (edges live in local space).
         let inverse = simd_inverse(body.transform.matrixFloat)
@@ -5692,6 +5694,7 @@ final class EditorViewModel {
         // OCCT brep for analytic bodies — C4); else compute fresh.
         var after: Body
         if var preview = blendPreview, !blendPreviewHeld,
+           (source.brep == nil || blendSelectionMatchesBRep(of: source)),
            let shown = blendLastBuilt, shown.kind == kind, shown.value == blendValue {
             preview.meshRevision = 0 // assigned by the command
             after = preview
@@ -7352,6 +7355,11 @@ final class EditorViewModel {
         clearRectanglePlacement()
         clearShapeTapPlacement()
         if case .rotatingAroundAxis = mode { cancelRotateAxis() }
+        if case .pickingBlendEdges = mode {
+            blendSelectedEdges = []
+            blendSelectionBRepID = nil
+            blendPreview = nil
+        }
     }
 
     private func sanitizeAfterHistoryChange() {
