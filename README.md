@@ -382,9 +382,8 @@ Mac app, and the built-in assistant (app and web). Next:
 - Variable-radius and G2 fillets; spline trim, offset and tangent handles
 
 See `docs/MODELING_PARITY_GOALS.md` for the ordered sketch + solid modeling
-roadmap (fillet, shell, splines, STEP — with acceptance criteria),
-`docs/PARITY_SPEC.md` for the feature-by-feature status audit, and
-`docs/IMPLEMENTATION_PLAN.md` for phase sequencing.
+roadmap (fillet, shell, splines, STEP — with acceptance criteria) and
+`docs/PARITY_SPEC.md` for the feature-by-feature status audit.
 
 ## Contributing
 
