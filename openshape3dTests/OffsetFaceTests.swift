@@ -899,4 +899,270 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertEqual(target(.planar).distanceTypes, [.offset])
         XCTAssertEqual(target(.curved).distanceTypes, [.offset])
     }
+
+    // MARK: - Local prism fast path (Step 4)
+
+    func testLocalPrismFastPathMatchesBRepOffsetOnBox() throws {
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        defer {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        }
+        #endif
+
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 10, height: 10), placement: .identity))
+        let beforeVolume = OCCTKernel.volume(box)
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let topPoint = SIMD3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2)
+        let tol = OCCTKernel.matchTolerance(for: box)
+
+        for d in [-2.0, 2.0] {
+            #if DEBUG
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+            #endif
+            let fast = try OCCTKernel.offsetFacesResult(
+                box, at: [topPoint], distance: d, tolerance: tol, includeTangent: true).get()
+            #if DEBUG
+            XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 1, "d = \(d)")
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(false)
+            let slow = try OCCTKernel.offsetFacesResult(
+                box, at: [topPoint], distance: d, tolerance: tol, includeTangent: true).get()
+            XCTAssertEqual(OCCTKernel.volume(fast), OCCTKernel.volume(slow), accuracy: 1e-4, "d = \(d)")
+            #endif
+            XCTAssertTrue(OCCTKernel.healthReport(for: fast).isValid, "d = \(d)")
+            XCTAssertEqual(OCCTKernel.volume(box), beforeVolume, accuracy: 1e-9)
+            XCTAssertTrue(OCCTKernel.healthReport(for: box).isValid)
+        }
+
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        #endif
+        let ancestryRes = try OCCTKernel.offsetFacesResultWithAncestry(
+            box, at: [topPoint], distance: 2.0, tolerance: tol, includeTangent: true).get()
+        #if DEBUG
+        XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 1)
+        #endif
+        let inputTopIndex = try XCTUnwrap(
+            OCCTKernel.faceInfo(box).first { $0.normal.y > 0.99 }?.index)
+        let movedCap = try XCTUnwrap(
+            OCCTKernel.faceInfo(ancestryRes.handle).first { $0.normal.y > 0.99 })
+        XCTAssertEqual(movedCap.centroid.y, b.max.y + 2.0, accuracy: 1e-4)
+        XCTAssertTrue(ancestryRes.ancestry.rows.contains(ShapeAncestry.Row(
+            resultFace: movedCap.index,
+            inputOrdinal: 0,
+            inputKind: .face,
+            inputSubshape: inputTopIndex,
+            relation: .modified)))
+    }
+
+    func testLocalPrismFastPathMatchesBRepOffsetOnSteppedBlock() throws {
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        defer {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        }
+        #endif
+
+        let section = Profile(
+            loop: [SIMD2(0, 0), SIMD2(20, 0), SIMD2(20, 5), SIMD2(10, 5), SIMD2(10, 12), SIMD2(0, 12)],
+            kind: .polygonal, sourceEntityIDs: [])
+        let block = try XCTUnwrap(OCCTKernel.extrudeSolid(
+            outer: section, holes: [], extras: [], zMin: 0, zMax: 10,
+            origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0), normal: SIMD3(0, 0, 1)))
+        let tol = OCCTKernel.matchTolerance(for: block)
+
+        let cases: [(point: SIMD3<Double>, distance: Double, label: String)] = [
+            (SIMD3(0, 6, 5), -2.0, "back wall push"),
+            (SIMD3(15, 5, 5), 2.0, "lower shelf pull"),
+        ]
+        for c in cases {
+            #if DEBUG
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+            #endif
+            let fast = try OCCTKernel.offsetFacesResult(
+                block, at: [c.point], distance: c.distance, tolerance: tol, includeTangent: true).get()
+            #if DEBUG
+            XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 1, c.label)
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(false)
+            let slow = try OCCTKernel.offsetFacesResult(
+                block, at: [c.point], distance: c.distance, tolerance: tol, includeTangent: true).get()
+            XCTAssertEqual(OCCTKernel.volume(fast), OCCTKernel.volume(slow), accuracy: 1e-4, c.label)
+            #endif
+            XCTAssertTrue(OCCTKernel.healthReport(for: fast).isValid, c.label)
+        }
+    }
+
+    func testLocalPrismFastPathOnHoledBlockBackWallAndDeclinesFrontWall() throws {
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        defer {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        }
+        #endif
+
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let tol = OCCTKernel.matchTolerance(for: block)
+        let blockVolume = OCCTKernel.volume(block)
+        let blockTol = OCCTBridge.maxTolerance(of: block.shape)
+
+        for d in [-0.2, 0.2] {
+            #if DEBUG
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+            #endif
+            let res = try OCCTKernel.offsetFacesResultWithAncestry(
+                block, at: [SIMD3(2.15, 1.1, 0.0)], distance: d,
+                tolerance: tol, includeTangent: true).get()
+            XCTAssertFalse(res.ancestry.rows.isEmpty, "d = \(d): expected non-empty history")
+            XCTAssertTrue(OCCTKernel.healthReport(for: res.handle).isValid, "d = \(d)")
+            XCTAssertGreaterThan(OCCTKernel.renderMesh(from: res.handle).indices.count / 3, 0, "d = \(d)")
+            XCTAssertEqual(OCCTKernel.volume(block), blockVolume, accuracy: 1e-9, "d = \(d): input mutated")
+            XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12, "d = \(d): input tol mutated")
+            XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid, "d = \(d): input invalid")
+            #if DEBUG
+            XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 1, "d = \(d)")
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(false)
+            let slow = try OCCTKernel.offsetFacesResult(
+                block, at: [SIMD3(2.15, 1.1, 0.0)], distance: d,
+                tolerance: tol, includeTangent: true).get()
+            XCTAssertEqual(OCCTKernel.volume(res.handle), OCCTKernel.volume(slow), accuracy: 0.01, "d = \(d)")
+            #endif
+        }
+
+        // Front wall touches the R0.8 cylindrical round: fast path must decline.
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        #endif
+        let front = try OCCTKernel.offsetFacesResult(
+            block, at: [SIMD3(2.15, 0.4, 4.1)], distance: -0.2,
+            tolerance: tol, includeTangent: true).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: front).isValid)
+        XCTAssertEqual(OCCTKernel.volume(block), blockVolume, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+        #if DEBUG
+        XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 0)
+        #endif
+
+        // Back wall pushed -1.6 (past the holes): localPrism candidate fails
+        // volume check and is rejected, leaving `block` untouched.
+        let pastHoles = try OCCTKernel.offsetFacesResult(
+            block, at: [SIMD3(2.15, 1.1, 0.0)], distance: -1.6,
+            tolerance: tol, includeTangent: true, capturingFailure: false).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: pastHoles).isValid)
+        XCTAssertEqual(OCCTKernel.volume(block), blockVolume, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+        #if DEBUG
+        XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 0)
+        #endif
+    }
+
+    func testLocalPrismFastPathDeclinesCurvedAndDraftedNeighbours() throws {
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        defer {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        }
+        #endif
+
+        // Cylinder cap: curved side neighbour.
+        let rod = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 5, height: 10), placement: .identity))
+        let rodTol = OCCTKernel.matchTolerance(for: rod)
+        let pulledRod = try OCCTKernel.offsetFacesResult(
+            rod, at: [SIMD3(0, 10, 0)], distance: 2, tolerance: rodTol, includeTangent: true).get()
+        XCTAssertEqual(OCCTKernel.volume(pulledRod), Double.pi * 25 * 12, accuracy: 1e-2)
+        #if DEBUG
+        XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 0)
+        #endif
+
+        // Leaning prism top: 45° neighbour.
+        let prism = try leaningPrism()
+        let prismTol = OCCTKernel.matchTolerance(for: prism)
+        let pulledPrism = try OCCTKernel.offsetFacesResult(
+            prism, at: [SIMD3(15, 10, 5)], distance: 5, tolerance: prismTol, includeTangent: true).get()
+        XCTAssertEqual(OCCTKernel.volume(pulledPrism), 1875, accuracy: 1e-3)
+        #if DEBUG
+        XCTAssertEqual(OCCTBridge.debugOffsetLocalPrismHitCount, 0)
+        #endif
+    }
+
+    func testLocalPrismFastPathRejectsPushThroughBodyAndPastHoles() throws {
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        defer {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        }
+        #endif
+
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let topPoint = SIMD3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2)
+        let through = OCCTKernel.offsetFacesResult(
+            box, at: [topPoint], distance: -12, tolerance: OCCTKernel.matchTolerance(for: box),
+            includeTangent: true, capturingFailure: false)
+        if case .success = through {
+            XCTFail("pushing a 10 mm box face by -12 must fail")
+        }
+
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let before = OCCTKernel.volume(block)
+        let blockTol = OCCTBridge.maxTolerance(of: block.shape)
+        let pushed = try OCCTKernel.offsetFacesResult(
+            block, at: [SIMD3(2.15, 1.1, 0.0)], distance: -1.6,
+            tolerance: OCCTKernel.matchTolerance(for: block),
+            includeTangent: true, capturingFailure: false).get()
+        let after = OCCTKernel.volume(pushed)
+        XCTAssertGreaterThan(after, 0)
+        XCTAssertLessThan(after, before)
+        XCTAssertTrue(OCCTKernel.healthReport(for: pushed).isValid)
+        // Must keep the body (its front corner at max.z = 4.1).
+        let pushedBounds = try XCTUnwrap(OCCTKernel.bounds(pushed))
+        XCTAssertEqual(pushedBounds.max.z, try XCTUnwrap(OCCTKernel.bounds(block)).max.z, accuracy: 1e-4)
+        XCTAssertEqual(OCCTKernel.volume(block), before, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+
+        // Expired deadline must return a kernelRefused deadline error cleanly
+        // without mutating `block`.
+        let timedOut = OCCTKernel.offsetFacesResult(
+            block, at: [SIMD3(2.15, 1.1, 0.0)], distance: -0.2,
+            tolerance: OCCTKernel.matchTolerance(for: block),
+            includeTangent: true, capturingFailure: false,
+            deadlineSeconds: 1e-9)
+        switch timedOut {
+        case .success:
+            XCTFail("expected deadline refusal for deadlineSeconds: 1e-9")
+        case let .failure(err):
+            if case let .kernelRefused(detail) = err {
+                XCTAssertTrue(detail.contains("deadline"), "unexpected detail: \(detail)")
+            } else {
+                XCTFail("expected kernelRefused, got \(err)")
+            }
+        }
+        XCTAssertEqual(OCCTKernel.volume(block), before, accuracy: 1e-9)
+        XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
+        XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+    }
 }

@@ -2,7 +2,7 @@
 
 > **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
-> **Next kernel missions (2026-12-05):** Kernel speed plan (local `.plans/KERNEL_SPEED_PLAN.md`), in this order: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates — numbers in the plan), real B-rep edge IDs (step 2 done 2026-12-05: 4 hole rims read 4 edges instead of 632 segments, 0 `nearestEdgeIndex` calls vs 632 fallback; `EdgeRef` schema stays `signature` + `faceNames`), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4, next).
+> **Next kernel missions (2026-12-05):** Kernel speed plan (local `.plans/KERNEL_SPEED_PLAN.md`) — all four steps complete: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates), real B-rep edge IDs (step 2 done 2026-12-05: 4 hole rims read 4 edges instead of 632 segments, 0 `nearestEdgeIndex` calls vs 632 fallback; `EdgeRef` schema stays `signature` + `faceNames`), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4 done 2026-12-05: `BRepFeat_MakePrism` on an isolated `BRepBuilderAPI_Copy` cuts holed-block back-wall push kernel time 34.79 → 15.37 ms (~2.26× faster) and pull kernel+mesh 65.28 → 16.78 ms (~3.89× faster)).
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -23,6 +23,42 @@ Companions: `PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-05, kernel speed step 4: `BRepFeat` local Push/Pull
+
+- Added `OS3DLocalPrismPush` in `OCCTBridge.mm` running `BRepFeat_MakePrism` on an
+  isolated `BRepBuilderAPI_Copy(input, copyGeom=false, copyMesh=true)` (remapping
+  `face` and perpendicular planar sliding edges via `ModifiedShape`, preserving
+  existing triangulations while guaranteeing `input` is never mutated even if
+  rejected) for a single picked planar face whose neighbours along every bounding
+  edge are planar and perpendicular.
+- Wired it ahead of the `BRepOffset` candidate chain in
+  `offsetFacesOfShape:atWorldPoints:distance:tolerance:includeTangent:deadlineSeconds:status:history:`,
+  enforcing pre/post `endTime` deadline checks (since `BRepFeat_MakePrism::Perform(double)`
+  takes no `Message_ProgressRange`), sharing `acceptShape` validation
+  (`OS3DExtractSingleSolid`, `OS3DHealAndValidate`, volume sign, `keepsBody`
+  witness check) plus an expected volume-delta guard (`localFaceArea * distance`),
+  and collecting face/edge history through the copy via
+  `OS3DCollectMakerHistoryThroughCopy` plus `localPrism->LastShape()` modified-cap
+  ancestry. Faces with curved/drafted neighbours,
+  tangent rounds (`picked.size() > 1`), or pushes past holes/through the body
+  decline or reset cleanly and fall back to `BRepOffset` / `OS3DPlanarPushByCut`
+  unchanged.
+- Added `#if DEBUG` toggle and hit counter (`debugSetOffsetLocalPrismEnabled:`,
+  `debugOffsetLocalPrismHitCount`, `debugResetOffsetLocalPrismHitCount`) in
+  `OCCTBridge.h`/`OCCTBridge.mm`, 5 tests in `OffsetFaceTests`, and
+  `KernelSpeedBenchmarks.testLocalPrismPushPullBenchmark` in `FaceMeshCacheTests`.
+- Benchmark (`holed-block-wall-past-holes/shape.brep` back wall, 5-run alternating
+  avg after dual warmup on `iPad (A16)` iOS 26.0.1 simulator; the front wall
+  borders an R0.8 cylindrical round so it intentionally declines and falls back):
+  push `−0.2 mm` kernel `34.79 → 15.37 ms` (~2.26× faster, mesh `31.60 → 32.26 ms`),
+  pull `+0.2 mm` kernel `11.35 → 8.60 ms` & mesh `53.93 → 8.18 ms` (~3.89× faster
+  total); volumes match (`31.7780` / `35.5620 mm³`).
+- Verified: full `openshape3dTests` suite (2418 executed, 6 skipped, 0 failed),
+  targeted post-fix run (`OffsetFaceTests`, `FaceMeshCacheTests`,
+  `KernelCaptureReplayTests`, `PushPullBRepTests`: 48/48 passed), and `Release`
+  build on `arm64` simulator (`BUILD SUCCEEDED`). All 4 steps of the kernel speed
+  plan are complete.
 
 ## Mission log — 2026-12-05, kernel speed step 2: real B-rep edge IDs
 

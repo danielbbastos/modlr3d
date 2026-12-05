@@ -267,4 +267,103 @@ final class KernelSpeedBenchmarks: XCTestCase {
         XCTAssertEqual(callsWithoutIDs, fallbackRims.count)
         #endif
     }
+
+    /// Step 4 benchmark: back-wall push (-0.2) and pull (+0.2) on the reference
+    /// holed block with `BRepFeat_MakePrism` fast path OFF vs ON.
+    func testLocalPrismPushPullBenchmark() throws {
+        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
+            throw XCTSkip("set OS3D_BENCH=1")
+        }
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        defer {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+        }
+        #endif
+
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        let tol = OCCTKernel.matchTolerance(for: block)
+        let backWall = SIMD3(2.15, 1.1, 0.0)
+        func ms(_ t0: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6 }
+
+        // Warm-up both localPrism=OFF and localPrism=ON before timing.
+        for enabled in [false, true] {
+            #if DEBUG
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(enabled)
+            OCCTBridge.debugResetOffsetLocalPrismHitCount()
+            #endif
+            _ = try OCCTKernel.offsetFacesResult(
+                block, at: [backWall], distance: -0.2, tolerance: tol,
+                includeTangent: true, capturingFailure: false).get()
+        }
+
+        let iterations = 5
+        for d in [-0.2, 0.2] {
+            var offOpMs = 0.0, offMeshMs = 0.0, offVolume = 0.0
+            var onOpMs = 0.0, onMeshMs = 0.0, onVolume = 0.0
+            var offLastHits = 0, offLastMisses = 0, offPrismHits = 0
+            var onLastHits = 0, onLastMisses = 0, onPrismHits = 0
+
+            for iter in 0..<iterations {
+                let order = (iter % 2 == 0) ? [false, true] : [true, false]
+                for enabled in order {
+                    #if DEBUG
+                    OCCTBridge.debugSetOffsetLocalPrismEnabled(enabled)
+                    OCCTBridge.debugResetOffsetLocalPrismHitCount()
+                    OCCTBridge.debugClearFaceMeshCache()
+                    _ = OCCTKernel.renderMesh(from: block)
+                    #endif
+                    let t0 = DispatchTime.now()
+                    let moved = try OCCTKernel.offsetFacesResult(
+                        block, at: [backWall], distance: d, tolerance: tol,
+                        includeTangent: true, capturingFailure: false).get()
+                    let opElapsed = ms(t0)
+                    let t1 = DispatchTime.now()
+                    _ = OCCTKernel.renderMesh(from: moved)
+                    let meshElapsed = ms(t1)
+                    let vol = OCCTKernel.volume(moved)
+                    if enabled {
+                        onOpMs += opElapsed
+                        onMeshMs += meshElapsed
+                        onVolume = vol
+                        #if DEBUG
+                        onLastHits = OCCTBridge.debugFaceMeshCacheLastHits
+                        onLastMisses = OCCTBridge.debugFaceMeshCacheLastMisses
+                        onPrismHits += OCCTBridge.debugOffsetLocalPrismHitCount
+                        #endif
+                    } else {
+                        offOpMs += opElapsed
+                        offMeshMs += meshElapsed
+                        offVolume = vol
+                        #if DEBUG
+                        offLastHits = OCCTBridge.debugFaceMeshCacheLastHits
+                        offLastMisses = OCCTBridge.debugFaceMeshCacheLastMisses
+                        offPrismHits += OCCTBridge.debugOffsetLocalPrismHitCount
+                        #endif
+                    }
+                }
+            }
+
+            #if DEBUG
+            XCTAssertGreaterThan(onPrismHits, 0)
+            print(String(format: "BENCH Step 4 (d=%.1f, localPrism=OFF, order=alternating): kernel %.2f ms, mesh %.2f ms, cache %ld hits/%ld misses, prismHits=%ld, vol=%.4f",
+                         d, offOpMs / Double(iterations), offMeshMs / Double(iterations),
+                         offLastHits, offLastMisses, offPrismHits, offVolume))
+            print(String(format: "BENCH Step 4 (d=%.1f, localPrism=ON, order=alternating): kernel %.2f ms, mesh %.2f ms, cache %ld hits/%ld misses, prismHits=%ld, vol=%.4f",
+                         d, onOpMs / Double(iterations), onMeshMs / Double(iterations),
+                         onLastHits, onLastMisses, onPrismHits, onVolume))
+            #else
+            print(String(format: "BENCH Step 4 (d=%.1f, localPrism=OFF, order=alternating): kernel %.2f ms, mesh %.2f ms, vol=%.4f",
+                         d, offOpMs / Double(iterations), offMeshMs / Double(iterations), offVolume))
+            print(String(format: "BENCH Step 4 (d=%.1f, localPrism=ON, order=alternating): kernel %.2f ms, mesh %.2f ms, vol=%.4f",
+                         d, onOpMs / Double(iterations), onMeshMs / Double(iterations), onVolume))
+            #endif
+            XCTAssertEqual(offVolume, onVolume, accuracy: 0.01)
+        }
+    }
 }
