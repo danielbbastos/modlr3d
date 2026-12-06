@@ -397,6 +397,7 @@ nonisolated struct FastFaceDragPreview: Sendable {
     }
 
     func deformed(localDistance: Double) -> (render: RenderMesh, edges: FeatureEdgeSet) {
+        guard localDistance.isFinite else { return (baseRender, baseEdges) }
         let d = Float(localDistance)
         var positions = baseRender.positions
         for entry in vertexDisplacements {

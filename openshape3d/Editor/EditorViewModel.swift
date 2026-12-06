@@ -10969,7 +10969,7 @@ final class EditorViewModel {
         let local = distance / max(source.transform.scale, 1e-6)
         let deformed = fast.deformed(localDistance: local)
         context.previewRevision += 1
-        var preview = Body(
+        let preview = Body(
             id: toolPreviewID,
             name: source.name,
             transform: source.transform,
@@ -10977,7 +10977,6 @@ final class EditorViewModel {
             edges: deformed.edges,
             revision: context.previewRevision
         ).keepingAppearance(of: source)
-        preview.meshRevision = context.previewRevision
         context.preview = preview
         context.isPendingValid = true
         offsetFaceRefusal = nil

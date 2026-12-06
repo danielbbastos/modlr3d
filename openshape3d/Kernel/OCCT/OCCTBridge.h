@@ -898,7 +898,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// only.
 + (void)debugSetBooleanUnmergedFallbackEnabled:(BOOL)enabled;
 /// Switch the boolean builder's parallel mode (`SetRunParallel` ships auto-ON
-/// above 24 total input faces; OFF below) / oriented-bounding-box filtering
+/// at >= 24 total input faces; OFF below) / oriented-bounding-box filtering
 /// (ships OFF), for side-by-side comparison. DEBUG only.
 + (void)debugSetBooleanRunParallel:(BOOL)enabled;
 + (void)debugResetBooleanRunParallelToAuto;
