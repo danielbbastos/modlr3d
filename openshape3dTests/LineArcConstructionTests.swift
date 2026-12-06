@@ -279,4 +279,68 @@ final class LineArcConstructionTests: XCTestCase {
         let adjusted = try XCTUnwrap(vm.pendingArc)
         XCTAssertLessThan(adjusted.sagitta, 0, "Bulge drag along the curve should flip sagitta")
     }
+
+    func testAutomaticModeSecondShakeStaysLineEvenWithPriorBow() throws {
+        let vm = try makeViewModel()
+        startSketch(vm, tool: .line)
+        let plane = try XCTUnwrap(vm.activeSketch?.plane)
+
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(0, 0))))
+        // Initial bow promotes to arc, then an explicit shake toggles back to line.
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(5, 4)))
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
+        guard case .arc? = vm.pendingEntity else {
+            return XCTFail("Bowed stroke should enter arc mode")
+        }
+        for p in [SIMD2(14.0, 0.0), SIMD2(11.0, 0.2), SIMD2(14.5, 0.1), SIMD2(12.0, 0.3)] {
+            vm.updateSketchStroke(ray: ray(on: plane, at: p))
+        }
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(20, 0)))
+        guard case .line? = vm.pendingEntity else {
+            return XCTFail("Shake back to line must not re-trigger arc from earlier bow")
+        }
+        vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(20, 0)))
+        let entities = try XCTUnwrap(vm.activeSketch?.entities)
+        XCTAssertEqual(entities.count, 1)
+        if case .line = entities[0] {} else {
+            XCTFail("Expected committed straight line after toggling back")
+        }
+    }
+
+    func testAutomaticModeArcDoesNotSnapChordHorizontally() throws {
+        let vm = try makeViewModel()
+        let oldSettings = vm.autoConstrainSettings
+        let oldGrid = AppSettings.shared.snapToGrid
+        savedSnapGuidepoints = AppSettings.shared.snapToSketchGuidepoints
+        defer {
+            vm.autoConstrainSettings = oldSettings
+            AppSettings.shared.snapToGrid = oldGrid
+        }
+        vm.autoConstrainSettings.enabled = true
+        vm.autoConstrainSettings.pointSnap = true
+        vm.autoConstrainSettings.horizontalVertical = true
+        AppSettings.shared.snapToGrid = false
+        AppSettings.shared.snapToSketchGuidepoints = true
+
+        startSketch(vm, tool: .line)
+        let plane = try XCTUnwrap(vm.activeSketch?.plane)
+
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(0, 0))))
+        // Bow upward then finish slightly off horizontal (y = 0.25, within H angle tol)
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(5, 4)))
+        let release = SIMD2<Double>(10, 0.25)
+        vm.updateSketchStroke(ray: ray(on: plane, at: release))
+        vm.endSketchStroke(ray: ray(on: plane, at: release))
+
+        let entities = try XCTUnwrap(vm.activeSketch?.entities)
+        XCTAssertEqual(entities.count, 1)
+        guard case let .arc(_, center, radius, startAngle, endAngle) = entities[0] else {
+            return XCTFail("Expected committed arc")
+        }
+        let pA = SketchEntity.arcPoint(center: center, radius: radius, angle: startAngle)
+        let pB = SketchEntity.arcPoint(center: center, radius: radius, angle: endAngle)
+        let committedEnd = simd_length(pA - release) <= simd_length(pB - release) ? pA : pB
+        XCTAssertEqual(committedEnd.y, 0.25, accuracy: 1e-6,
+                       "Arc endpoint must not snap onto horizontal line-inference axis")
+    }
 }
