@@ -10,6 +10,7 @@
 
 import Foundation
 import simd
+import Euclid
 
 nonisolated enum ImprintKit {
 
@@ -130,7 +131,7 @@ nonisolated extension ImprintKit {
         guard !ancestries.isEmpty else { return .failure(.notOnBody) }
         var result = Body(
             id: body.id, name: body.name, transform: body.transform, primitive: nil,
-            euclidMesh: body.euclidMesh(), revision: revision)
+            euclidMesh: Euclid.Mesh([]), revision: revision)
         guard result.adoptBRep(brep, keepingFaceRegions: true) else {
             return .failure(.kernel("the split solid could not be tessellated"))
         }

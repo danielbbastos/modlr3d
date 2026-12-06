@@ -5160,12 +5160,12 @@ final class EditorViewModel {
                 return (nil, error.message)
             case let .success(handle):
                 // No Euclid copy per drag frame (it was ~250 ms on a 15k-triangle
-                // body, twice: the source's and the result's); the commit
-                // builds the one it stores.
+                // body, twice: the source's and the result's); the Euclid
+                // mirror stays lazy on demand via `euclidMesh()`.
                 var result = Body(
                     id: source.id, name: source.name, transform: source.transform,
                     primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
-                guard result.adoptBRep(handle, buildingEuclid: false) else {
+                guard result.adoptBRep(handle) else {
                     return (nil, L("the blended solid could not be meshed"))
                 }
                 return (result, nil)
@@ -5705,10 +5705,6 @@ final class EditorViewModel {
             cancelBlend()
             return
         }
-        // The preview skipped its Euclid copy; the stored body keeps one.
-        if after.brep != nil, after.euclid == nil {
-            after.euclid = EuclidBridge.euclidMesh(from: after.render)
-        }
         let replace = ReplaceBodyCommand(title: kind.title, before: source, after: after)
 
         // Record a parametric node only for a feature-owned body (else geometry
@@ -5934,7 +5930,7 @@ final class EditorViewModel {
             }
             var result = Body(
                 id: source.id, name: source.name, transform: source.transform,
-                primitive: nil, euclidMesh: source.euclidMesh(), revision: revision)
+                primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
             return result.adoptBRep(hollow) ? result : nil
         }
         let mesh = KernelOps.shell(
@@ -6188,7 +6184,7 @@ final class EditorViewModel {
             tolerance: OCCTKernel.matchTolerance(for: brep)) else { return nil }
         var result = Body(
             id: source.id, name: source.name, transform: source.transform,
-            primitive: nil, render: source.render, revision: revision)
+            primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
         guard result.adoptBRep(healed) else { return nil }
         return result
     }
@@ -6440,7 +6436,7 @@ final class EditorViewModel {
            let replaced = ReplaceFaceKit.applyBRep(to: brep, face: face, plan: plan) {
             var result = Body(
                 id: source.id, name: source.name, transform: source.transform,
-                primitive: nil, render: source.render, revision: revision)
+                primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
             guard result.adoptBRep(replaced) else {
                 return (nil, L("the replaced solid could not be built"))
             }
@@ -10076,7 +10072,7 @@ final class EditorViewModel {
                     context.previewRevision += 1
                     let outcome = inputs.flatMap {
                         Self.buildFacePreview($0, id: toolPreviewID,
-                                              revision: context.previewRevision, buildingEuclid: false)
+                                              revision: context.previewRevision, forCommit: false)
                     }
                     applyOffsetFaceOutcome(outcome, distance: distance, to: &context)
                     return
@@ -10097,7 +10093,7 @@ final class EditorViewModel {
                     context.previewRevision += 1
                     if let inputs, case let .success(exact) = Self.buildFacePreview(
                         inputs, id: toolPreviewID, revision: context.previewRevision,
-                        buildingEuclid: false) {
+                        forCommit: false) {
                         context.preview = exact
                         context.isPendingValid = true
                         context.lastBuiltDistance = distance
@@ -10686,7 +10682,7 @@ final class EditorViewModel {
                   distance: distance / max(source.transform.scale, 1e-6))
         else { return nil }
         var body = Body(id: source.id, name: source.name, transform: source.transform,
-                        primitive: nil, euclidMesh: source.euclidMesh(), revision: 0)
+                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: 0)
         return body.adoptBRep(handle) ? body : nil
     }
 
@@ -10723,12 +10719,12 @@ final class EditorViewModel {
 
     /// The kernel call behind a face preview or commit, and the mesh of its
     /// result — off the main actor during a drag, under `PreviewKernelGate`
-    /// either way. `buildingEuclid` (the commit) also builds the Euclid copy
-    /// the document stores, gives the kernel 10 s instead of the preview's
-    /// 1.5 s, and captures a refusal. A background job passes its `ticket`:
-    /// revoked before the kernel was reached, it builds nothing.
+    /// either way. `forCommit` (the commit) gives the kernel 10 s instead of
+    /// the preview's 1.5 s and captures a refusal; both leave `euclid` nil
+    /// (rebuilt lazily on demand by `euclidMesh()`). A background job passes
+    /// its `ticket`: revoked before the kernel was reached, it builds nothing.
     nonisolated static func buildFacePreview(_ inputs: FacePreviewInputs, id: BodyID,
-                                             revision: UInt64, buildingEuclid: Bool,
+                                             revision: UInt64, forCommit: Bool,
                                              ticket: PreviewKernelGate.Ticket? = nil)
         -> Result<Body, OCCTOpError> {
         let source = inputs.source
@@ -10736,18 +10732,18 @@ final class EditorViewModel {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
         return PreviewKernelGate.run(ticket) { () -> Result<Body, OCCTOpError> in
-            let deadline = buildingEuclid ? 10.0 : 1.5
+            let deadline = forCommit ? 10.0 : 1.5
             let built: Result<BRepHandle, OCCTOpError>
             var name = source.name
             switch inputs.op {
             case let .offset(points, local):
                 built = OCCTKernel.offsetFacesResult(
                     brep, at: points, distance: local, tolerance: OCCTKernel.matchTolerance(for: brep),
-                    capturingFailure: buildingEuclid, deadlineSeconds: deadline)
+                    capturingFailure: forCommit, deadlineSeconds: deadline)
             case let .reblend(points, radius):
                 built = OCCTKernel.reblendResult(
                     brep, at: points, radius: radius, tolerance: OCCTKernel.matchTolerance(for: brep),
-                    capturingFailure: buildingEuclid, deadlineSeconds: deadline)
+                    capturingFailure: forCommit, deadlineSeconds: deadline)
             case let .pushPull(face, local):
                 name = "Tool Preview"
                 built = OCCTKernel.pushPullResult(brep, face: face, render: source.render,
@@ -10757,11 +10753,11 @@ final class EditorViewModel {
             case let .success(handle):
                 var body = Body(id: id, name: name, transform: source.transform,
                                 primitive: nil,
-                                euclidMesh: buildingEuclid ? source.euclidMesh() : Euclid.Mesh([]),
+                                euclidMesh: Euclid.Mesh([]),
                                 revision: revision)
-                // A preview only draws `render`; the Euclid copy is left to
-                // build on demand (it was most of the frame).
-                guard body.adoptBRep(handle, buildingEuclid: buildingEuclid) else {
+                // `adoptBRep` leaves `euclid` nil for both preview and commit;
+                // `euclidMesh()` rebuilds it lazily on demand.
+                guard body.adoptBRep(handle) else {
                     return .failure(.invalidResult(L("the offset solid could not be meshed")))
                 }
                 return .success(body)
@@ -10855,7 +10851,7 @@ final class EditorViewModel {
         let ticket = PreviewKernelGate.ticket()
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
-                Self.buildFacePreview(request, id: id, revision: 0, buildingEuclid: false,
+                Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
                                       ticket: ticket)
             }.value
             self?.finishFacePreviewJob(job, outcome: outcome)
@@ -10950,7 +10946,7 @@ final class EditorViewModel {
                   brep, face: face, deform: deform)
         else { return nil }
         var body = Body(id: source.id, name: source.name, transform: source.transform,
-                        primitive: nil, euclidMesh: source.euclidMesh(), revision: 0)
+                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: 0)
         return body.adoptBRep(handle) ? body : nil
     }
 
@@ -11229,12 +11225,14 @@ final class EditorViewModel {
     /// The source body with its picked faces offset by `distance` (world
     /// millimetres, along the outward normal) — the one kernel call the
     /// preview and the commit share, and the one replay makes
-    /// (`FeatureGraph.evalOffsetFace`), in body-local space.
+    /// (`FeatureGraph.evalOffsetFace`), in body-local space. `forCommit`
+    /// selects the commit kernel deadline and failure capture while leaving
+    /// `euclid` lazy (`nil`).
     private func offsetFaceResult(_ context: ToolContext, distance: Double, id: BodyID,
-                                  revision: UInt64, buildingEuclid: Bool)
+                                  revision: UInt64, forCommit: Bool)
         -> Result<Body, OCCTOpError> {
         offsetFaceInputs(context, distance: distance).flatMap {
-            Self.buildFacePreview($0, id: id, revision: revision, buildingEuclid: buildingEuclid)
+            Self.buildFacePreview($0, id: id, revision: revision, forCommit: forCommit)
         }
     }
 
@@ -11289,7 +11287,7 @@ final class EditorViewModel {
         }
         let after: Body
         switch offsetFaceResult(context, distance: distance, id: source.id, revision: 0,
-                                buildingEuclid: true) {
+                                forCommit: true) {
         case let .success(body):
             after = body
         case let .failure(error):
