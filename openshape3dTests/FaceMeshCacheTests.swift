@@ -173,6 +173,57 @@ final class FaceMeshCacheTests: XCTestCase {
         XCTAssertFalse(rebuilt.polygons.isEmpty)
         XCTAssertTrue(rebuilt.isWatertight)
     }
+
+    func testCacheHitsAndByteParityAcrossLocalPrismAndBoolean() throws {
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        defer { OCCTBridge.debugSetOffsetLocalPrismEnabled(true) }
+
+        let stored = try fixture()
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        let tol = OCCTKernel.matchTolerance(for: block)
+        let backWall = SIMD3(2.15, 1.1, 0.0)
+        let top = try XCTUnwrap(OCCTKernel.bounds(block)).max.y
+        _ = OCCTKernel.renderMesh(from: block)
+
+        func verify(_ label: String, minHits: Int, prepare: (() throws -> Void)? = nil,
+                    op: () throws -> BRepHandle) throws {
+            OCCTBridge.debugClearFaceMeshCache()
+            try prepare?()
+            _ = mesh(block)
+            let result = try op()
+            let cached = mesh(result)
+            let hits = OCCTBridge.debugFaceMeshCacheLastHits
+            XCTAssertGreaterThanOrEqual(hits, minHits, "\(label): expected >= \(minHits) cache hits, got \(hits)")
+            OCCTBridge.debugClearFaceMeshCache()
+            let fresh = mesh(result)
+            assertSame(cached, fresh)
+        }
+
+        try verify("localPrism_pull", minHits: 15) {
+            try OCCTKernel.offsetFacesResult(
+                block, at: [backWall], distance: 0.2, tolerance: tol,
+                includeTangent: true, capturingFailure: false).get()
+        }
+
+        try verify("localPrism_push", minHits: 9) {
+            try OCCTKernel.offsetFacesResult(
+                block, at: [backWall], distance: -0.2, tolerance: tol,
+                includeTangent: true, capturingFailure: false).get()
+        }
+
+        var prewarmedCyl: BRepHandle?
+        try verify("boolean_union", minHits: 15, prepare: {
+            let m: [Double] = [1, 0, 0, 1.15, 0, 1, 0, top, 0, 0, 1, 1.8]
+            let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
+            let cyl = BRepHandle(try XCTUnwrap(
+                OCCTBridge.primitiveShape(ofKind: 1, a: 0.25, b: 3.0, c: 0, transform: data)))
+            _ = OCCTKernel.renderMesh(from: cyl)
+            prewarmedCyl = cyl
+        }) {
+            let cyl = try XCTUnwrap(prewarmedCyl)
+            return try OCCTKernel.booleanResultWithAncestry(block, [cyl], op: 0).get().outcome.handle
+        }
+    }
 }
 
 /// OS3D_BENCH=1 (TEST_RUNNER_OS3D_BENCH=1 for xcodebuild) prints timings.
@@ -506,5 +557,104 @@ final class KernelSpeedBenchmarks: XCTestCase {
                      iterations, eagerAvg, lazyAvg, eagerAvg / max(lazyAvg, 1e-6)))
         print(String(format: "BENCH Step 5 (FeatureGraph box+cut+fillet replay, %d iters): %.2f ms, triangles=%d, euclid=nil",
                      iterations, replayAvg, replayTriangles))
+    }
+
+    /// Step 6 audit (Phase 1): measure per-face triangulation survival and
+    /// `OS3DFaceMeshCache` hit/miss rates across offset, boolean, and fillet ops.
+    func testMeshPreservationAudit() throws {
+        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
+            throw XCTSkip("set OS3D_BENCH=1")
+        }
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        defer { OCCTBridge.debugSetOffsetLocalPrismEnabled(true) }
+
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        let tol = OCCTKernel.matchTolerance(for: block)
+        let backWall = SIMD3(2.15, 1.1, 0.0)
+        let top = try XCTUnwrap(OCCTKernel.bounds(block)).max.y
+        func ms(_ t0: DispatchTime) -> Double {
+            Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6
+        }
+
+        // Pick one straight convex outer edge of `block` for the fillet case.
+        var body = Body(name: "Block", euclidMesh: .cube(size: 1), revision: 1)
+        XCTAssertTrue(body.adoptBRep(block))
+        let filletEdge = try XCTUnwrap(
+            EdgeTopology.selectableEdges(from: body.render)
+                .first { $0.isConvex && $0.kernelEdge != nil && $0.length > 1.0 })
+        let edgeIdx = try XCTUnwrap(filletEdge.kernelEdge)
+
+        // Warm up `block`'s triangulation and `OS3DFaceMeshCache`.
+        _ = OCCTKernel.renderMesh(from: block)
+
+        func audit(_ label: String, prewarm: (() throws -> Void)? = nil, op: () throws -> BRepHandle) throws {
+            OCCTBridge.debugClearFaceMeshCache()
+            try prewarm?()
+            _ = OCCTKernel.renderMesh(from: block)
+            let result = try op()
+            let totalFaces = OCCTBridge.debugTotalFaceCount(of: result.shape)
+            let triBefore = OCCTBridge.debugTriangulatedFaceCount(of: result.shape)
+            let t0 = DispatchTime.now()
+            _ = OCCTKernel.renderMesh(from: result)
+            let meshMs = ms(t0)
+            let hits = OCCTBridge.debugFaceMeshCacheLastHits
+            let misses = OCCTBridge.debugFaceMeshCacheLastMisses
+            print(String(format: "BENCH Step 6 audit [%@]: triBefore=%ld/%ld, mesh=%.2f ms, cache=%ld hits/%ld misses",
+                         label, triBefore, totalFaces, meshMs, hits, misses))
+
+            try prewarm?()
+            _ = OCCTKernel.renderMesh(from: block)
+            let resultForBreakdown = try op()
+            let breakdown = OCCTBridge.debugMeasureTessellationBreakdown(
+                of: resultForBreakdown.shape,
+                linearDeflection: OCCTKernel.renderLinearDeflection,
+                angularDeflection: OCCTKernel.renderAngularDeflection)
+            print("BENCH Step 6 breakdown [\(label)]: \(breakdown)")
+        }
+
+        try audit("localPrism_pull") {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            return try OCCTKernel.offsetFacesResult(
+                block, at: [backWall], distance: 0.2, tolerance: tol,
+                includeTangent: true, capturingFailure: false).get()
+        }
+
+        try audit("localPrism_push") {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+            return try OCCTKernel.offsetFacesResult(
+                block, at: [backWall], distance: -0.2, tolerance: tol,
+                includeTangent: true, capturingFailure: false).get()
+        }
+
+        try audit("brepOffset_push") {
+            OCCTBridge.debugSetOffsetLocalPrismEnabled(false)
+            return try OCCTKernel.offsetFacesResult(
+                block, at: [backWall], distance: -0.2, tolerance: tol,
+                includeTangent: true, capturingFailure: false).get()
+        }
+
+        var prewarmedCyl: BRepHandle?
+        try audit("boolean_union", prewarm: {
+            let m: [Double] = [1, 0, 0, 1.15, 0, 1, 0, top, 0, 0, 1, 1.8]
+            let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
+            let cyl = BRepHandle(try XCTUnwrap(
+                OCCTBridge.primitiveShape(ofKind: 1, a: 0.25, b: 3.0, c: 0, transform: data)))
+            _ = OCCTKernel.renderMesh(from: cyl)
+            prewarmedCyl = cyl
+        }) {
+            let cyl = try XCTUnwrap(prewarmedCyl)
+            return try OCCTKernel.booleanResultWithAncestry(block, [cyl], op: 0).get().outcome.handle
+        }
+
+        try audit("fillet_r0_05") {
+            try OCCTKernel.filletResult(block, edgeIndices: [edgeIdx], radius: 0.05).get()
+        }
+        #else
+        throw XCTSkip("mesh preservation audit requires DEBUG")
+        #endif
     }
 }

@@ -2,7 +2,7 @@
 
 > **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
-> **Next kernel missions (2026-12-06):** Kernel speed plan (`.plans/KERNEL_SPEED_PLAN.md`, steps 1–4) complete; Kernel speed plan part 2 (`.plans/KERNEL_SPEED_PLAN_2.md`) step 5 (on-demand `Euclid.Mesh` mirror on commit and feature replay) done 2026-12-06 (`adoptBRep` on holed block `292.82 → 10.02 ms`, ~`29.23×` faster; `FeatureGraph` box + cut + fillet replay `63.20 ms` with `euclid == nil`). Next: Step 6 (mesh-cache & triangulation preservation audit for cut-mode push, booleans, and blends).
+> **Next kernel missions (2026-12-06):** Kernel speed plan (`.plans/KERNEL_SPEED_PLAN.md`, steps 1–4) complete; Kernel speed plan part 2 (`.plans/KERNEL_SPEED_PLAN_2.md`) step 5 (lazy `Euclid.Mesh` mirror) and step 6 (mesh-cache & triangulation preservation audit: `OS3DFaceMeshCache` hits restored `0 → 15/20` pull, `0 → 9/16` push, `0 → 16/18` boolean union; `OS3DPreMeshTori` parallelized `19.13 → 10.60 ms`, push mesh `34.57 → 28.51 ms`) done 2026-12-06. Next: Step 7 (kernel-skipping drag previews for slow fallbacks).
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -23,6 +23,53 @@ Companions: `PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-06, kernel speed part 2 step 6: mesh-cache & triangulation preservation audit
+
+- Audited triangulation survival and `OS3DFaceMeshCache` hit rates across
+  `OS3DLocalPrismPush`, `BRepOffset`, `booleanOfShape:`, and `filletedShape:` on
+  `holed-block-wall-past-holes/shape.brep` using `#if DEBUG` diagnostics
+  (`debugTotalFaceCountOfShape:`, `debugTriangulatedFaceCountOfShape:`,
+  `debugMeasureTessellationBreakdownOfShape:linearDeflection:angularDeflection:`
+  in `OCCTBridge.h`/`OCCTBridge.mm`) and `KernelSpeedBenchmarks.testMeshPreservationAudit`:
+  - `BRepMesh_IncrementalMesh` kept `100%` of existing `Poly_Triangulation`
+    handles (`remeshed=0` across all 5 ops), yet `OS3DFaceMeshCache` got `0`
+    hits on `localPrism_pull`, `localPrism_push`, and `boolean_union` because
+    `BRepBuilderAPI_Copy` allocated fresh `TopoDS_TShape*` pointers (breaking
+    the `TShape*` cache key).
+  - Cut-mode push (`localPrism_push` and `brepOffset_push`) left 2 torus round
+    faces untriangulated (`7,988` / `8,020` tris), which `OS3DPreMeshTori`
+    re-meshed sequentially (`params.InParallel = Standard_False`) in `19.13 ms`
+    / `19.36 ms`.
+- Fixed both culprits in `OCCTBridge.mm`:
+  - Added `OS3DShareMeshCopyModification` (`BRepTools_CopyModification`
+    subclass sharing existing `Poly_Triangulation`, `Poly_Polygon3D`, and
+    `Poly_PolygonOnTriangulation` handles without deep-copying meshes) via
+    `BRepTools_Modifier` in `OS3DLocalPrismPush`, `OS3DCollectMakerHistoryThroughCopy`,
+    and `booleanOfShape:` (before `ShapeUpgrade_UnifySameDomain`).
+  - Keyed `OS3DFaceMeshCache` by `(Poly_Triangulation*, Geom_Surface*, loc, surfLoc, orientation, lin, ang)`
+    instead of `TShape*` (storing `Handle(Geom_Surface)`, `Handle(Poly_Triangulation)`,
+    `loc`, and `surfLoc` — required because 1 face on the holed block has
+    `surfLoc != loc`), enabling cache hits across copied shapes while retaining
+    byte-for-byte parity.
+  - Updated `OS3DPreMeshTori` to collect untriangulated `GeomAbs_Torus` faces
+    into a `TopoDS_Compound` and run a single `BRepMesh_IncrementalMesh` pass
+    with `InParallel = torusCount > 1` and `Message_ProgressRange` deadline
+    checking.
+- Added `FaceMeshCacheTests.testCacheHitsAndByteParityAcrossLocalPrismAndBoolean`
+  verifying cache hit minimums and byte-for-byte `OCCTRenderMesh` parity
+  against uncached repacking (`debugClearFaceMeshCache()`).
+- Before → after (`iPad (A16)` iOS 26.0.1 simulator, `TEST_RUNNER_OS3D_BENCH=1`):
+  - `localPrism_pull`: `0 → 15` hits (of `20`), mesh `8.58 → 5.78 ms` (`testLocalPrismPushPullBenchmark` `8.18 → 6.44 ms`, `15` hits/`5` misses).
+  - `localPrism_push`: `0 → 9` hits (of `16`), `preTori` `19.13 → 10.60 ms`, mesh `34.57 → 28.51 ms` (`testLocalPrismPushPullBenchmark` `32.26 → 25.88 ms`).
+  - `brepOffset_push`: `9` hits (of `16`), `preTori` `19.36 → 11.81 ms`, mesh `32.77 → 26.29 ms` (`testLocalPrismPushPullBenchmark` `27.10 ms`).
+  - `boolean_union`: `0 → 16` hits (of `18`), mesh `16.05 → 14.28 ms`.
+  - `fillet_r0_05`: `12` hits (of `17`), mesh `12.19 ms`.
+- Verified: `FaceMeshCacheTests` + `testMeshPreservationAudit` +
+  `testLocalPrismPushPullBenchmark` (`9/9` passed), full `openshape3dTests`
+  suite (`2,422` executed, `8` skipped, `0` failed), and `Release` `arm64`
+  simulator build (`BUILD SUCCEEDED`). Next kernel mission is Step 7
+  (kernel-skipping drag previews for slow fallbacks).
 
 ## Mission log — 2026-12-06, kernel speed part 2 step 5: on-demand `Euclid.Mesh` mirror
 
