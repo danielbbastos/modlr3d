@@ -841,21 +841,30 @@ final class KernelSpeedBenchmarks: XCTestCase {
             XCTAssertEqual(OCCTKernel.volume(smallAcc), OCCTKernel.volume(smallMulti), accuracy: 0.01)
 
             // Measure multi-tool union under concurrent PreviewJobQueue-like load.
+            let bgBlock = try loadOrBuildReferenceHoledBlock()
             let stopFlag = OS3DAtomicFlag()
             let bgTask = Task.detached(priority: .userInitiated) {
                 while !stopFlag.isSet {
-                    _ = OCCTKernel.renderMesh(from: block)
+                    _ = OCCTKernel.renderMesh(from: bgBlock)
                     _ = OCCTKernel.offsetFacesResult(
-                        block, at: [frontPoint], distance: -0.1,
+                        bgBlock, at: [frontPoint], distance: -0.1,
                         tolerance: tol, includeTangent: true, capturingFailure: false)
                 }
             }
-            let bgTools = try makeTiltedCylinders()
-            let tBg = DispatchTime.now()
-            let multiBg = try OCCTKernel.booleanResultWithAncestry(block, bgTools, op: 0).get().outcome.handle
-            let multiBgMs = ms(tBg)
-            stopFlag.set()
-            _ = await bgTask.value
+            let multiBg: BRepHandle
+            let multiBgMs: Double
+            do {
+                let bgTools = try makeTiltedCylinders()
+                let tBg = DispatchTime.now()
+                multiBg = try OCCTKernel.booleanResultWithAncestry(block, bgTools, op: 0).get().outcome.handle
+                multiBgMs = ms(tBg)
+                stopFlag.set()
+                _ = await bgTask.value
+            } catch {
+                stopFlag.set()
+                _ = await bgTask.value
+                throw error
+            }
             XCTAssertEqual(OCCTKernel.volume(multiBg), baselineVolume, accuracy: 0.01)
 
             print(String(format: "BENCH Step 8 (parallel=%@, obb=%@): small4(seq=%.2f, multi=%.2f) | tilted6(seq=%.2f, multi=%.2f, multi+bgLoad=%.2f ms, faces=%ld, vol=%.4f)",

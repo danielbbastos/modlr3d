@@ -13,7 +13,6 @@
 //
 
 import XCTest
-import SwiftData
 import simd
 import Euclid
 @testable import openshape3d
@@ -1157,24 +1156,6 @@ final class OffsetFaceTests: XCTestCase {
 
     // MARK: - Step 7: Local-prism eligibility & fast mesh-drag preview
 
-    private nonisolated(unsafe) static var retainedViewModels: [EditorViewModel] = []
-
-    @MainActor
-    private func makeViewModel() throws -> EditorViewModel {
-        let schema = Schema([
-            Project.self, PersistedBody.self, PersistedSketch.self,
-            PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
-        ])
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-        let container = try ModelContainer(for: schema, configurations: [config])
-        let context = ModelContext(container)
-        let project = Project(name: "Offset Face Drag Test")
-        context.insert(project)
-        let vm = EditorViewModel(project: project, modelContext: context)
-        Self.retainedViewModels.append(vm)
-        return vm
-    }
-
     func testIsLocalPrismEligibleMatchesFastPathEligibility() throws {
         #if DEBUG
         OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
@@ -1290,35 +1271,29 @@ final class OffsetFaceTests: XCTestCase {
         }
     }
 
-    @MainActor
-    func testOffsetFaceFastMeshDragSettlesToExactOCCTOnRelease() throws {
-        let vm = try makeViewModel()
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
-        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
-        let sourceBody = try body(block)
-        vm.session.perform(AddBodyCommand(body: sourceBody))
+    func testFastFaceDragPreviewDeclinesConflictingAdjacentFaces() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 20, height: 20), placement: .identity))
+        let boxBody = try body(box)
 
-        vm.handle(.tap(ray: Ray(origin: SIMD3(2.15, 0.4, 10), direction: SIMD3(0, 0, -1))))
-        XCTAssertEqual(vm.toolContext?.isOffsetFace, true)
+        let topSeed = try seed(in: boxBody, near: SIMD3(0, 20, 0), normal: SIMD3(0, 1, 0))
+        let sideSeed = try seed(in: boxBody, near: SIMD3(10, 10, 0), normal: SIMD3(1, 0, 0))
+        let topTarget = try XCTUnwrap(OffsetFaceKit.target(in: boxBody.render, seedTriangle: topSeed))
+        let sideTarget = try XCTUnwrap(OffsetFaceKit.target(in: boxBody.render, seedTriangle: sideSeed))
 
-        XCTAssertTrue(vm.beginToolDrag(ray: Ray(origin: SIMD3(10, 0.4, 4.1), direction: SIMD3(-1, 0, 0))))
-        vm.setExtrudeDistance(-0.2)
+        XCTAssertNotNil(FastFaceDragPreview.make(
+            render: boxBody.render,
+            edges: boxBody.edges,
+            targets: [(triangles: topTarget.triangles, planarNormal: topTarget.normal)]
+        ))
 
-        let dragPreview = try XCTUnwrap(vm.toolContext?.preview)
-        XCTAssertNil(dragPreview.brep, "drag tick on round-bordered wall must skip OCCT and use mesh preview")
-        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
-        XCTAssertEqual(dragPreview.render.positions.count, sourceBody.render.positions.count)
-
-        vm.endToolDrag()
-
-        let settled = try XCTUnwrap(vm.toolContext?.preview)
-        let settledBrep = try XCTUnwrap(settled.brep, "release must settle to exact OCCT B-rep")
-        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
-
-        let expected = try OCCTKernel.offsetFacesResult(
-            block, at: [SIMD3(2.15, 0.4, 4.1)], distance: -0.2,
-            tolerance: OCCTKernel.matchTolerance(for: block), includeTangent: true).get()
-        XCTAssertEqual(OCCTKernel.volume(settledBrep), OCCTKernel.volume(expected), accuracy: 1e-4)
+        XCTAssertNil(FastFaceDragPreview.make(
+            render: boxBody.render,
+            edges: boxBody.edges,
+            targets: [
+                (triangles: topTarget.triangles, planarNormal: topTarget.normal),
+                (triangles: sideTarget.triangles, planarNormal: sideTarget.normal),
+            ]
+        ))
     }
 }

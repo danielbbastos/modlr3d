@@ -9862,6 +9862,7 @@ final class EditorViewModel {
                 faceDragInBackground = false
                 facePreviewIsStale = false
                 fastFaceDragPreview = nil
+                preFastDragExactPreview = nil
                 // A background preview still running belongs to the tool
                 // that just closed.
                 settleFacePreviewJobs()
@@ -10948,6 +10949,9 @@ final class EditorViewModel {
     /// Local render-mesh drag deformer used when `BRepFeat_MakePrism` declines
     /// (e.g., round-bordered, curved, or multi-face drags) so drags stay 60 fps.
     private var fastFaceDragPreview: FastFaceDragPreview?
+    /// Exact OCCT preview snapshot captured when a fast mesh drag begins,
+    /// restored on release if the release-time exact rebuild is refused.
+    private var preFastDragExactPreview: (preview: Body?, faceTriangles: [Int], lastBuiltDistance: Double?)?
 #if DEBUG
     /// Side-by-side switch to compare fast mesh-drag preview against live kernel drag.
     nonisolated(unsafe) static var debugFastMeshDragPreviewEnabled: Bool = true
@@ -12245,6 +12249,7 @@ final class EditorViewModel {
         // from the current source (not a body memoised during a prior commit).
         cachedPullWorldBody = nil
         fastFaceDragPreview = nil
+        preFastDragExactPreview = nil
         isDraggingFace = context.isFaceOperation
         faceDragInBackground = context.isFaceOperation
         // Only this drag's skipped frames count: a face tool cancelled while
@@ -12282,6 +12287,9 @@ final class EditorViewModel {
                 fastFaceDragPreview = FastFaceDragPreview.make(
                     render: source.render, edges: source.edges,
                     targets: [(triangles: face.triangles, planarNormal: normal)])
+            }
+            if fastFaceDragPreview != nil {
+                preFastDragExactPreview = (context.preview, context.previewFaceTriangles, context.lastBuiltDistance)
             }
         }
         switch context.kind {
@@ -12355,6 +12363,13 @@ final class EditorViewModel {
         // finger: drop what is in flight and settle the value let go at on
         // the spot — still as a drag, so a refusal holds the last result.
         faceDragInBackground = false
+        if fastFaceDragPreview != nil, var context = toolContext, context.isFaceOperation {
+            context.preview = preFastDragExactPreview?.preview
+            context.previewFaceTriangles = preFastDragExactPreview?.faceTriangles ?? []
+            context.lastBuiltDistance = preFastDragExactPreview?.lastBuiltDistance
+            toolContext = context
+        }
+        preFastDragExactPreview = nil
         fastFaceDragPreview = nil
         let behind = facePreviewJobs.isBehind || facePreviewIsStale
         settleFacePreviewJobs()

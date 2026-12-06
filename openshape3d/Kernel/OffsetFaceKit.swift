@@ -337,6 +337,17 @@ nonisolated struct FastFaceDragPreview: Sendable {
         var directionByKey = [SIMD3<Int64>: SIMD3<Float>]()
         var pickedTriangles = [Int]()
 
+        func recordDirection(_ key: SIMD3<Int64>, _ dir: SIMD3<Float>) -> Bool {
+            if let existing = directionByKey[key] {
+                if simd_length_squared(existing - dir) > 1e-4 {
+                    return false
+                }
+            } else {
+                directionByKey[key] = dir
+            }
+            return true
+        }
+
         for target in targets {
             pickedTriangles.append(contentsOf: target.triangles)
             if let planar = target.planarNormal {
@@ -348,7 +359,9 @@ nonisolated struct FastFaceDragPreview: Sendable {
                     for corner in 0..<3 {
                         let v = Int(render.indices[t * 3 + corner])
                         guard v < posCount else { continue }
-                        directionByKey[positionKey(render.positions[v])] = dir
+                        if !recordDirection(positionKey(render.positions[v]), dir) {
+                            return nil
+                        }
                     }
                 }
             } else {
@@ -364,7 +377,9 @@ nonisolated struct FastFaceDragPreview: Sendable {
                 for (key, sum) in accumByKey {
                     let lenSq = simd_length_squared(sum)
                     guard lenSq > 1e-12 else { continue }
-                    directionByKey[key] = sum / sqrt(lenSq)
+                    if !recordDirection(key, sum / sqrt(lenSq)) {
+                        return nil
+                    }
                 }
             }
         }
