@@ -22,30 +22,42 @@
 
 class LDOM_Comment : public LDOM_CharacterData
 {
- public:
+public:
   // ---------- PUBLIC METHODS ----------
 
-  LDOM_Comment () {}
+  LDOM_Comment() = default;
+
   // Empty constructor
 
-  LDOM_Comment (const LDOM_Comment& theOther) : LDOM_CharacterData (theOther) {}
+  LDOM_Comment(const LDOM_Comment& theOther)
+
+    = default;
+
   // Copy constructor
 
-  LDOM_Comment&         operator =      (const LDOM_NullPtr * theNull)
-           { return (LDOM_Comment&) LDOM_CharacterData::operator = (theNull); }
+  LDOM_Comment& operator=(const LDOM_NullPtr* theNull)
+  {
+    return (LDOM_Comment&)LDOM_CharacterData::operator=(theNull);
+  }
+
   // Nullify
 
-  LDOM_Comment&         operator =      (const LDOM_Comment& theOther)
-           { return (LDOM_Comment&) LDOM_CharacterData::operator = (theOther); }
+  LDOM_Comment& operator=(const LDOM_Comment& theOther)
+  {
+    return (LDOM_Comment&)LDOM_CharacterData::operator=(theOther);
+  }
+
   // Assignment
 
- protected:
+protected:
   friend class LDOM_Document;
+
   // ---------- PROTECTED METHODS ----------
 
-  LDOM_Comment                          (const LDOM_BasicText&          theText,
-                                         const Handle(LDOM_MemManager)& theDoc)
-    : LDOM_CharacterData (theText, theDoc) {}
+  LDOM_Comment(const LDOM_BasicText& theText, const occ::handle<LDOM_MemManager>& theDoc)
+      : LDOM_CharacterData(theText, theDoc)
+  {
+  }
 };
 
 #endif

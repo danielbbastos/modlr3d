@@ -1,0 +1,101 @@
+Mitcad's patch to OCCT 8.0.1, under OCCT's licence:
+SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+
+Fillets: the face of an extension rolling on its face's own surface has
+its seam out of the ball's way (mitcad#239).
+
+Past the end of a spine, where a contact leaves its face with no face
+beyond, the blend rolls on the face's own surface, unbounded (0076): a
+face is made of the whole surface within its natural bounds. On a
+cylinder, cone, sphere or torus those bounds put the surface's seam at
+parameter 0, an edge with no vertices (its other parameter runs to
+infinity on a cylinder). Where the ball, leaving the face, heads for that
+seam close by (a small convex arc whose circle starts 0.08 radians before
+the arc, after a kink from a big arc, both rounded: the blend of the small
+arc is extended back past the kink for the corner), the walk stopped on
+the seam: ChFi3d_FilCommonPoint took the vertices of an edge that has none
+(Standard_NullObject), and the faces around it were looked for in the
+shape's maps, which do not hold that face (FindFromKey).
+
+- ChFi3d_BuildPlane: where the ball leaves the face (across the end of the
+  face's parameter range nearer the point) towards a seam of the natural
+  bounds less than a quarter period away, the bounds are taken half a
+  period on (the seam opposite) and the point within them. Otherwise the
+  face is the one before: other bounds, or a point moved by a period where
+  the ball does not cross the seam, would part the extension's parameters
+  from those of the walk on the face before it.
+
+- ChFi3d_FilCommonPoint (mitcad#1986): where a walk still ends on an
+  edge without vertices (a seam of a face made of a surface's natural
+  bounds: the extension's face here, the unbounded copy of a narrow face
+  in 0531), the end is reported as a computation that cannot be made
+  (StdFail_NotDone) instead of failing on the edge's missing vertex
+  (Standard_NullObject, which the handlers narrowed to computation
+  failures rethrow), as 0531's SearchFace does for that copy's edges: a
+  step past the spine's end then ends the extension there (0651), as it
+  did before the narrowing. Only the kind of the failure changes: such an
+  end failed before too. Seen on a rounding along a wall's foot on a rod
+  past a concave arc tighter than the ball (1380,
+  geometry.fillet_three_face_corner) and on a design's rounding in
+  f3d.corpus_designs.
+
+The patch's test and its before/after proof:
+third_party/vcpkg-ports/docs/opencascade-patch-tests.md, section 0240.
+
+--- a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_2.cxx
++++ b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_2.cxx
+@@ -2042,7 +2042,36 @@ static void ChFi3d_BuildPlane(TopOpeBRepDS_DataStructure&         DStr,
+     if (aType == GeomAbs_Cylinder || aType == GeomAbs_Cone || aType == GeomAbs_Sphere
+         || aType == GeomAbs_Torus)
+     {
+-      TopoDS_Face NewF = BRepLib_MakeFace(BRep_Tool::Surface(F), Precision::Confusion());
++      // (Its seams, edges without vertices, kept out of the ball's way: where
++      // the ball, leaving the face, heads for a seam of the surface's natural
++      // bounds within a quarter period, the bounds half a period on.)
++      const occ::handle<Geom_Surface> aSurf = BRep_Tool::Surface(F);
++      double                          u1 = 0., u2 = 0., v1 = 0., v2 = 0.;
++      aSurf->Bounds(u1, u2, v1, v2);
++      double fu1 = 0., fu2 = 0., fv1 = 0., fv2 = 0.;
++      BRepTools::UVBounds(F, fu1, fu2, fv1, fv2);
++      // (Parameter w of the point on F, F's range f1 to f2 there: the ball
++      // leaves F across the nearer end.)
++      const auto awayFromSeam =
++        [](double& w, double& w1, double& w2, const double T, const double f1, const double f2) {
++          const bool   down = std::abs(w - f1) < std::abs(w - f2);
++          const double wn   = ElCLib::InPeriod(w, w1, w1 + T);
++          if ((down ? wn - w1 : w1 + T - wn) < 0.25 * T)
++          {
++            w1 += 0.5 * T;
++            w2 = w1 + T;
++            w  = ElCLib::InPeriod(w, w1, w2);
++          }
++        };
++      if (aSurf->IsUPeriodic())
++      {
++        awayFromSeam(u, u1, u2, aSurf->UPeriod(), fu1, fu2);
++      }
++      if (aSurf->IsVPeriodic())
++      {
++        awayFromSeam(v, v1, v2, aSurf->VPeriod(), fv1, fv2);
++      }
++      TopoDS_Face NewF = BRepLib_MakeFace(aSurf, u1, u2, v1, v2, Precision::Confusion());
+       if (!NewF.IsNull())
+       {
+         NewF.Orientation(F.Orientation());
+--- a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx
++++ b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx
+@@ -2527,6 +2527,14 @@ Standard_EXPORT void ChFi3d_FilCommonPoint(const BRepBlend_Extremity& SP,
+ 
+       TopoDS_Vertex V[2];
+       TopExp::Vertices(E, V[0], V[1]);
++      // An edge without vertices: a seam of a face made of a surface's
++      // natural bounds (an extension's face, 0076; a narrow face's unbounded
++      // copy, 0531). The walk cannot end on it: reported as a computation
++      // that cannot be made, not as a vertex missing.
++      if (V[0].IsNull() || V[1].IsNull())
++      {
++        throw StdFail_NotDone("ChFi3d_FilCommonPoint: the walk ends on an edge without vertices");
++      }
+ 
+       DistF = (SP.Value()).Distance(BRep_Tool::Pnt(V[0]));
+       DistL = (SP.Value()).Distance(BRep_Tool::Pnt(V[1]));

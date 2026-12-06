@@ -1,0 +1,149 @@
+Mitcad's patch to OCCT 8.0.1, under OCCT's licence:
+SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+
+Chamfers: a chamfer as wide as a ledge along a wall's line and arc
+(mitcad#263).
+
+The case: a wall standing on a ledge as wide as the chamfer, the wall's
+foot a line and a quarter arc meeting tangentially; the foot's concave
+edges chamfered, so that the chamfer's contact on the ledge runs along the
+ledge's outer edges and the ledge's top is consumed (0140).
+
+- ChFi3d_Builder_SpKP's HatchOnBoundary took a moved line as lying on the
+  face's boundary only when all its samples were ON. Along the arc, the
+  contact line runs on the ledge's outer edge and, at the junction with the
+  line, inside the face where the hatcher left the part along the edge out:
+  the arc's piece was hatched to a point. A domain is now on the boundary
+  when none of its samples is OUT and at least two are ON (or a closed line
+  lies on the boundary all round, as before).
+- ChFi3d_CutConsumedFaces accepted a consumed face's strip only when its
+  vertices were the spine's or those of the obstacle edge of its own
+  SurfData. The ledge's top lies along both pieces' obstacle edges (the
+  line's and the arc's): it kept its strip and was not consumed. The
+  vertices of every obstacle edge of the stripe's side are now accepted.
+- ChFi3d_ContactsAlongFaceEdges: a contact along a whole open edge (not a
+  part) left its ends, not on an arc, as points near the edge's vertices,
+  and the line's and the arc's pieces met at two distinct vertices. Such an
+  end within tolerance of a vertex of the edge is now that vertex.
+
+Before, the chamfer failed, or gave a shape with self-intersecting wires.
+
+The conditions (mitcad#1986) are geometric, not the case's: a hatched
+domain of a moved contact line with no sample OUT of the face and at least
+two ON its boundary (any line and any face, a chamfer or a rounding), a
+consumed face whose strip's vertices are those of any obstacle edge on the
+stripe's side (any number of pieces), and a contact along a whole open edge
+whose end lies within the 3D tolerance plus the vertex's of that edge's
+vertex. Nothing depends on the line and the arc or on the ledge's width.
+Only the sampling comes from OCCT's code as it was: seven inner samples of
+each domain, as the test that every sample be ON used.
+
+The patch's test and its before/after proof:
+third_party/vcpkg-ports/docs/opencascade-patch-tests.md, section 0148.
+
+diff --git a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx
+--- a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx
++++ b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx
+@@ -2800,6 +2800,20 @@ void ChFi3d_CutConsumedFaces(TopOpeBRepDS_DataStructure&       DStr,
+   }
+   const NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& SeqFil =
+     CorDat->SetOfSurfData()->Sequence();
++  // The obstacle edges of the stripe on each side: a face the blend
++  // consumes may lie along several of them (a ledge along a line and an arc,
++  // a SurfData on each).
++  NCollection_List<TopoDS_Shape> anObstacles[2];
++  for (int j = 1; j <= SeqFil.Length(); j++)
++  {
++    for (int ons = 1; ons <= 2; ons++)
++    {
++      if (SeqFil(j)->IsOnCurve(ons) && SeqFil(j)->IndexOfC(ons) > 0)
++      {
++        anObstacles[ons - 1].Append(DStr.Shape(SeqFil(j)->IndexOfC(ons)));
++      }
++    }
++  }
+   for (int j = 1; j <= SeqFil.Length(); j++)
+   {
+     const occ::handle<ChFiDS_SurfData>& Fd = SeqFil(j);
+@@ -2841,6 +2855,11 @@ void ChFi3d_CutConsumedFaces(TopOpeBRepDS_DataStructure&       DStr,
+         for (TopExp_Explorer ex(aCur, TopAbs_VERTEX); ex.More() && onSpine; ex.Next())
+         {
+           onSpine = hasVertex(aNear, ex.Current()) || aSpineVertices.Contains(ex.Current());
++          for (NCollection_List<TopoDS_Shape>::Iterator itO(anObstacles[ons - 1]); itO.More() && !onSpine && k == 0;
++               itO.Next())
++          {
++            onSpine = hasVertex(itO.Value(), ex.Current());
++          }
+         }
+         aStrips.Append(aCur);
+         aNears.Append(aNear);
+@@ -3358,6 +3377,28 @@ void ChFi3d_ContactsAlongFaceEdges(TopOpeBRepDS_DataStructure&       DStr,
+         Fd->ChangeIndexOfS2(DStr.AddShape(Fv));
+         Fd->SetIndexOfC2(DStr.AddShape(E));
+       }
++      if (!isPart && !TopExp::FirstVertex(E).IsSame(TopExp::LastVertex(E)))
++      {
++        // A contact along a whole open edge: its ends, not on an arc, at
++        // the edge's vertices are those vertices (where the spine's edges
++        // meet, a contact along a line and an arc of one face's boundary).
++        for (const bool isFirst : {true, false})
++        {
++          ChFiDS_CommonPoint& CP = Fd->ChangeVertex(isFirst, ons);
++          if (CP.IsOnArc() || CP.IsVertex())
++          {
++            continue;
++          }
++          for (const TopoDS_Vertex& aV : {TopExp::FirstVertex(E), TopExp::LastVertex(E)})
++          {
++            if (CP.Point().Distance(BRep_Tool::Pnt(aV)) <= Tol3d + BRep_Tool::Tolerance(aV))
++            {
++              CP.SetVertex(aV);
++              break;
++            }
++          }
++        }
++      }
+       if (TopExp::FirstVertex(E).IsSame(TopExp::LastVertex(E)))
+       {
+         // A contact along a closed edge: its ends at the edge's vertex (where
+diff --git a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_SpKP.cxx b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_SpKP.cxx
+--- a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_SpKP.cxx
++++ b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_SpKP.cxx
+@@ -738,6 +738,8 @@ static int HatchOnBoundary(Geom2dHatch_Hatcher&                    H,
+     H.ComputeDomains(iHs);
+     const int aNb = H.IsDone(iHs) ? H.NbDomains(iHs) : 0;
+     bool      onBoundary = aNb > 0;
++    int       aNbOn = 0;
++    bool      aClosedRound = false;
+     for (int i = 1; i <= aNb && onBoundary; i++)
+     {
+       const HatchGen_Domain& aDom = H.Domain(iHs, i);
+@@ -749,6 +751,7 @@ static int HatchOnBoundary(Geom2dHatch_Hatcher&                    H,
+           onBoundary =
+             I->Classify(C->Value(f + (l - f) * k / 8.), Precision::Confusion(), false) == TopAbs_ON;
+         }
++        aClosedRound = true;
+         break;
+       }
+       if (!aDom.HasFirstPoint() || !aDom.HasSecondPoint())
+@@ -762,12 +765,18 @@ static int HatchOnBoundary(Geom2dHatch_Hatcher&                    H,
+       {
+         b += C->Period(); // (a domain across the start of a closed line)
+       }
++      // (On the boundary, or inside the face where the line leaves the
++      // boundary into it: a contact along a part of a face's edge that runs
++      // on inside the face, which the hatcher left out along the edge.)
+       for (int k = 1; k < 8 && onBoundary; k++)
+       {
+-        onBoundary =
+-          I->Classify(C->Value(a + (b - a) * k / 8.), Precision::Confusion(), false) == TopAbs_ON;
++        const TopAbs_State aState =
++          I->Classify(C->Value(a + (b - a) * k / 8.), Precision::Confusion(), false);
++        onBoundary = aState != TopAbs_OUT;
++        aNbOn += aState == TopAbs_ON ? 1 : 0;
+       }
+     }
++    onBoundary = onBoundary && (aNbOn >= 2 || aClosedRound);
+     if (onBoundary)
+     {
+       H.RemHatching(iH);

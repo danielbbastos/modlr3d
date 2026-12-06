@@ -20,33 +20,35 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <XCAFPrs_IndexedDataMapOfShapeStyle.hxx>
+#include <XCAFPrs_Style.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <NCollection_IndexedDataMap.hxx>
 #include <Standard_Boolean.hxx>
 class TDF_Label;
 class TopLoc_Location;
 
-
 //! Presentation (visualiation, selection etc.) tools for
 //! DECAF documents
-class XCAFPrs 
+class XCAFPrs
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Collect styles defined for shape on label L
   //! and its components and subshapes and fills a map of
   //! shape - style correspondence
   //! The location <loc> is for internal use, it
   //! should be Null location for external call
-  Standard_EXPORT static void CollectStyleSettings (const TDF_Label& L, const TopLoc_Location& loc, XCAFPrs_IndexedDataMapOfShapeStyle& settings, const Quantity_ColorRGBA& theLayerColor = Quantity_ColorRGBA(Quantity_NOC_WHITE));
-  
-  //! Set ViewNameMode for indicate display names or not.
-  Standard_EXPORT static void SetViewNameMode (const Standard_Boolean viewNameMode);
-  
-  Standard_EXPORT static Standard_Boolean GetViewNameMode();
+  Standard_EXPORT static void CollectStyleSettings(
+    const TDF_Label&                                                                  L,
+    const TopLoc_Location&                                                            loc,
+    NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& settings,
+    const Quantity_ColorRGBA& theLayerColor = Quantity_ColorRGBA(Quantity_NOC_WHITE));
 
+  //! Set ViewNameMode for indicate display names or not.
+  Standard_EXPORT static void SetViewNameMode(const bool viewNameMode);
+
+  Standard_EXPORT static bool GetViewNameMode();
 };
 
 #endif // _XCAFPrs_HeaderFile

@@ -17,14 +17,14 @@
 #ifndef _Intf_PIType_HeaderFile
 #define _Intf_PIType_HeaderFile
 
-//! Describes the different intersection  point types for this
+//! Describes the different intersection point types for this
 //! application.
 enum Intf_PIType
 {
-Intf_EXTERNAL,
-Intf_FACE,
-Intf_EDGE,
-Intf_VERTEX
+  Intf_EXTERNAL,
+  Intf_FACE,
+  Intf_EDGE,
+  Intf_VERTEX
 };
 
 #endif // _Intf_PIType_HeaderFile

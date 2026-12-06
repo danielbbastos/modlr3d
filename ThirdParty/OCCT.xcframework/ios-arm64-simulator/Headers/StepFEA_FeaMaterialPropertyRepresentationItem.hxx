@@ -21,41 +21,16 @@
 
 #include <StepRepr_RepresentationItem.hxx>
 
-
-class StepFEA_FeaMaterialPropertyRepresentationItem;
-DEFINE_STANDARD_HANDLE(StepFEA_FeaMaterialPropertyRepresentationItem, StepRepr_RepresentationItem)
-
 //! Representation of STEP entity FeaMaterialPropertyRepresentationItem
 class StepFEA_FeaMaterialPropertyRepresentationItem : public StepRepr_RepresentationItem
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepFEA_FeaMaterialPropertyRepresentationItem();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepFEA_FeaMaterialPropertyRepresentationItem,StepRepr_RepresentationItem)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepFEA_FeaMaterialPropertyRepresentationItem,
+                          StepRepr_RepresentationItem)
 };
-
-
-
-
-
-
 
 #endif // _StepFEA_FeaMaterialPropertyRepresentationItem_HeaderFile

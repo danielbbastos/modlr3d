@@ -21,41 +21,15 @@
 
 #include <StepBasic_NamedUnit.hxx>
 
-
-class StepBasic_MassUnit;
-DEFINE_STANDARD_HANDLE(StepBasic_MassUnit, StepBasic_NamedUnit)
-
 //! Representation of STEP entity MassUnit
 class StepBasic_MassUnit : public StepBasic_NamedUnit
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepBasic_MassUnit();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepBasic_MassUnit,StepBasic_NamedUnit)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepBasic_MassUnit, StepBasic_NamedUnit)
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_MassUnit_HeaderFile

@@ -20,41 +20,16 @@
 
 #include <StepDimTol_GeometricToleranceWithDatumReference.hxx>
 
-
-class StepDimTol_AngularityTolerance;
-DEFINE_STANDARD_HANDLE(StepDimTol_AngularityTolerance, StepDimTol_GeometricToleranceWithDatumReference)
-
 //! Representation of STEP entity AngularityTolerance
 class StepDimTol_AngularityTolerance : public StepDimTol_GeometricToleranceWithDatumReference
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepDimTol_AngularityTolerance();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepDimTol_AngularityTolerance,StepDimTol_GeometricToleranceWithDatumReference)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepDimTol_AngularityTolerance,
+                          StepDimTol_GeometricToleranceWithDatumReference)
 };
-
-
-
-
-
-
 
 #endif // _StepDimTol_AngularityTolerance_HeaderFile

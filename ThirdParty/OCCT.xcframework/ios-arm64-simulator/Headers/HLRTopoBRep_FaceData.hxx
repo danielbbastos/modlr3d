@@ -21,57 +21,36 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <TopTools_ListOfShape.hxx>
+#include <TopoDS_Shape.hxx>
+#include <NCollection_List.hxx>
 
-
-//! Contains the  3 ListOfShape of  a Face  ( Internal
-//! OutLines, OutLines on restriction and IsoLines ).
-class HLRTopoBRep_FaceData 
+//! Contains the 3 ListOfShape of a Face
+//! (Internal OutLines, OutLines on restriction and IsoLines).
+class HLRTopoBRep_FaceData
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   Standard_EXPORT HLRTopoBRep_FaceData();
-  
-    const TopTools_ListOfShape& FaceIntL() const;
-  
-    const TopTools_ListOfShape& FaceOutL() const;
-  
-    const TopTools_ListOfShape& FaceIsoL() const;
-  
-    TopTools_ListOfShape& AddIntL();
-  
-    TopTools_ListOfShape& AddOutL();
-  
-    TopTools_ListOfShape& AddIsoL();
 
+  const NCollection_List<TopoDS_Shape>& FaceIntL() const;
 
+  const NCollection_List<TopoDS_Shape>& FaceOutL() const;
 
+  const NCollection_List<TopoDS_Shape>& FaceIsoL() const;
 
-protected:
+  NCollection_List<TopoDS_Shape>& AddIntL();
 
+  NCollection_List<TopoDS_Shape>& AddOutL();
 
-
-
+  NCollection_List<TopoDS_Shape>& AddIsoL();
 
 private:
-
-
-
-  TopTools_ListOfShape myIntL;
-  TopTools_ListOfShape myOutL;
-  TopTools_ListOfShape myIsoL;
-
-
+  NCollection_List<TopoDS_Shape> myIntL;
+  NCollection_List<TopoDS_Shape> myOutL;
+  NCollection_List<TopoDS_Shape> myIsoL;
 };
 
-
 #include <HLRTopoBRep_FaceData.lxx>
-
-
-
-
 
 #endif // _HLRTopoBRep_FaceData_HeaderFile

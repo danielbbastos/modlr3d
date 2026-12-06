@@ -26,47 +26,26 @@ class StepGeom_Hyperbola;
 class Geom2d_Hyperbola;
 class Geom_Hyperbola;
 
-
 //! This class implements the mapping between the class
 //! Hyperbola from Geom and the class Hyperbola from
 //! StepGeom which describes a Hyperbola from ProSTEP
-class GeomToStep_MakeHyperbola  : public GeomToStep_Root
+class GeomToStep_MakeHyperbola : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeHyperbola(const Handle(Geom2d_Hyperbola)& C,
-                                           const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT GeomToStep_MakeHyperbola(const Handle(Geom_Hyperbola)& C,
-                                           const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_Hyperbola)& Value() const;
+  Standard_EXPORT GeomToStep_MakeHyperbola(
+    const occ::handle<Geom2d_Hyperbola>& C,
+    const StepData_Factors&              theLocalFactors = StepData_Factors());
 
+  Standard_EXPORT GeomToStep_MakeHyperbola(
+    const occ::handle<Geom_Hyperbola>& C,
+    const StepData_Factors&            theLocalFactors = StepData_Factors());
 
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_Hyperbola>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_Hyperbola) theHyperbola;
-
-
+  occ::handle<StepGeom_Hyperbola> theHyperbola;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeHyperbola_HeaderFile

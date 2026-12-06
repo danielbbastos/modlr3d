@@ -16,7 +16,16 @@
 #ifndef _Graphic3d_ShaderVariable_HeaderFile
 #define _Graphic3d_ShaderVariable_HeaderFile
 
-#include <Graphic3d_Vec.hxx>
+#include <NCollection_Vec2.hxx>
+
+#include <Standard_TypeDef.hxx>
+
+#include <NCollection_Vec3.hxx>
+
+#include <NCollection_Vec4.hxx>
+
+#include <NCollection_Mat3.hxx>
+#include <NCollection_Mat4.hxx>
 #include <Standard_Transient.hxx>
 #include <TCollection_AsciiString.hxx>
 
@@ -27,59 +36,82 @@ struct Graphic3d_ValueInterface
   Standard_EXPORT virtual ~Graphic3d_ValueInterface();
 
   //! Returns unique identifier of value type.
-  virtual Standard_Size TypeID() const = 0;
+  virtual size_t TypeID() const = 0;
 
   //! Returns variable value casted to specified type.
-  template <class T> T& As();
+  template <class T>
+  T& As();
 
   //! Returns variable value casted to specified type.
-  template <class T> const T& As() const;
+  template <class T>
+  const T& As() const;
 };
 
 //! Generates unique type identifier for variable value.
-template<class T>
-struct Graphic3d_UniformValueTypeID {
+template <class T>
+struct Graphic3d_UniformValueTypeID
+{
   /* Not implemented */
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Standard_Integer> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<int>
+{
+  static const size_t ID = __LINE__;
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Standard_ShortReal> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<float>
+{
+  static const size_t ID = __LINE__;
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Graphic3d_Vec2> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Vec2<float>>
+{
+  static const size_t ID = __LINE__;
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Graphic3d_Vec3> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Vec3<float>>
+{
+  static const size_t ID = __LINE__;
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Graphic3d_Vec4> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Vec4<float>>
+{
+  static const size_t ID = __LINE__;
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Graphic3d_Vec2i> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Vec2<int>>
+{
+  static const size_t ID = __LINE__;
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Graphic3d_Vec3i> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Vec3<int>>
+{
+  static const size_t ID = __LINE__;
 };
 
-template<>
-struct Graphic3d_UniformValueTypeID<Graphic3d_Vec4i> {
-  static const Standard_Size ID = __LINE__;
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Vec4<int>>
+{
+  static const size_t ID = __LINE__;
+};
+
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Mat3<float>>
+{
+  static const size_t ID = __LINE__;
+};
+
+template <>
+struct Graphic3d_UniformValueTypeID<NCollection_Mat4<float>>
+{
+  static const size_t ID = __LINE__;
 };
 
 //! Describes specific value of custom uniform variable.
@@ -87,80 +119,83 @@ template <class T>
 struct Graphic3d_UniformValue : public Graphic3d_ValueInterface
 {
   //! Creates new variable value.
-  Graphic3d_UniformValue (const T& theValue) : Value (theValue) { }
+  Graphic3d_UniformValue(const T& theValue)
+      : Value(theValue)
+  {
+  }
 
   //! Returns unique identifier of value type.
-  virtual Standard_Size TypeID() const;
+  size_t TypeID() const override;
 
   //! Value of custom uniform variable.
   T Value;
 };
 
 //! Integer uniform value.
-typedef Graphic3d_UniformValue<Standard_Integer> Graphic3d_UniformInt;
+typedef Graphic3d_UniformValue<int> Graphic3d_UniformInt;
 
 //! Integer uniform 2D vector.
-typedef Graphic3d_UniformValue<Graphic3d_Vec2i> Graphic3d_UniformVec2i;
+typedef Graphic3d_UniformValue<NCollection_Vec2<int>> Graphic3d_UniformVec2i;
 
 //! Integer uniform 3D vector.
-typedef Graphic3d_UniformValue<Graphic3d_Vec3i> Graphic3d_UniformVec3i;
+typedef Graphic3d_UniformValue<NCollection_Vec3<int>> Graphic3d_UniformVec3i;
 
 //! Integer uniform 4D vector.
-typedef Graphic3d_UniformValue<Graphic3d_Vec4i> Graphic3d_UniformVec4i;
+typedef Graphic3d_UniformValue<NCollection_Vec4<int>> Graphic3d_UniformVec4i;
 
 //! Floating-point uniform value.
-typedef Graphic3d_UniformValue<Standard_ShortReal> Graphic3d_UniformFloat;
+typedef Graphic3d_UniformValue<float> Graphic3d_UniformFloat;
 
 //! Floating-point uniform 2D vector.
-typedef Graphic3d_UniformValue<Graphic3d_Vec2> Graphic3d_UniformVec2;
+typedef Graphic3d_UniformValue<NCollection_Vec2<float>> Graphic3d_UniformVec2;
 
 //! Floating-point uniform 3D vector.
-typedef Graphic3d_UniformValue<Graphic3d_Vec3> Graphic3d_UniformVec3;
+typedef Graphic3d_UniformValue<NCollection_Vec3<float>> Graphic3d_UniformVec3;
 
 //! Floating-point uniform 4D vector.
-typedef Graphic3d_UniformValue<Graphic3d_Vec4> Graphic3d_UniformVec4;
+typedef Graphic3d_UniformValue<NCollection_Vec4<float>> Graphic3d_UniformVec4;
+
+//! Floating-point uniform 3x3 matrix.
+typedef Graphic3d_UniformValue<NCollection_Mat3<float>> Graphic3d_UniformMat3;
+
+//! Floating-point uniform 4x4 matrix.
+typedef Graphic3d_UniformValue<NCollection_Mat4<float>> Graphic3d_UniformMat4;
 
 //! Describes custom uniform shader variable.
 class Graphic3d_ShaderVariable : public Standard_Transient
 {
 public:
-
   //! Releases resources of shader variable.
-  Standard_EXPORT virtual ~Graphic3d_ShaderVariable();
-  
+  Standard_EXPORT ~Graphic3d_ShaderVariable() override;
+
   //! Returns name of shader variable.
   Standard_EXPORT const TCollection_AsciiString& Name() const;
 
   //! Checks if the shader variable is valid or not.
-  Standard_EXPORT Standard_Boolean IsDone() const;
+  Standard_EXPORT bool IsDone() const;
 
   //! Returns interface of shader variable value.
   Standard_EXPORT Graphic3d_ValueInterface* Value();
 
   //! Creates new initialized shader variable.
-  template<class T>
-  static Graphic3d_ShaderVariable* Create (const TCollection_AsciiString& theName,
-                                           const T&                       theValue);
+  template <class T>
+  static Graphic3d_ShaderVariable* Create(const TCollection_AsciiString& theName,
+                                          const T&                       theValue);
 
 public:
-
-  DEFINE_STANDARD_RTTIEXT(Graphic3d_ShaderVariable,Standard_Transient)
+  DEFINE_STANDARD_RTTIEXT(Graphic3d_ShaderVariable, Standard_Transient)
 
 protected:
-
   //! Creates new uninitialized shader variable.
-  Standard_EXPORT Graphic3d_ShaderVariable (const TCollection_AsciiString& theName);
+  Standard_EXPORT Graphic3d_ShaderVariable(const TCollection_AsciiString& theName);
 
 protected:
-
   //! The name of uniform shader variable.
   TCollection_AsciiString myName;
 
   //! The generic value of shader variable.
   Graphic3d_ValueInterface* myValue;
 };
-
-DEFINE_STANDARD_HANDLE (Graphic3d_ShaderVariable, Standard_Transient)
 
 #include <Graphic3d_ShaderVariable.lxx>
 

@@ -16,9 +16,12 @@
 #ifndef VrmlData_Group_HeaderFile
 #define VrmlData_Group_HeaderFile
 
-#include <VrmlData_ListOfNode.hxx>
-#include <VrmlData_DataMapOfShapeAppearance.hxx>
-#include <Bnd_B3f.hxx>
+#include <NCollection_List.hxx>
+#include <VrmlData_Node.hxx>
+#include <NCollection_DataMap.hxx>
+#include <VrmlData_Appearance.hxx>
+#include <TopoDS_TShape.hxx>
+#include <Bnd_B3.hxx>
 #include <gp_Trsf.hxx>
 
 class TopoDS_Shape;
@@ -29,8 +32,8 @@ class TopoDS_Shape;
 
 class VrmlData_Group : public VrmlData_Node
 {
- public:
-  typedef VrmlData_ListOfNode::Iterator Iterator;
+public:
+  typedef NCollection_List<occ::handle<VrmlData_Node>>::Iterator Iterator;
 
   // ---------- PUBLIC METHODS ----------
 
@@ -41,9 +44,10 @@ class VrmlData_Group : public VrmlData_Node
    * @param theAlloc
    *   Allocator used for the list of children
    */
-  VrmlData_Group (const Standard_Boolean  isTransform = Standard_False) 
-    : myIsTransform     (isTransform)
-  {}
+  VrmlData_Group(const bool isTransform = false)
+      : myIsTransform(isTransform)
+  {
+  }
 
   /**
    * Constructor.
@@ -54,82 +58,74 @@ class VrmlData_Group : public VrmlData_Node
    * @param theAlloc
    *   Allocator used for the list of children
    */
-  Standard_EXPORT VrmlData_Group
-                        (const VrmlData_Scene&   theScene,
-                         const char              * theName,
-                         const Standard_Boolean  isTransform = Standard_False);
+  Standard_EXPORT VrmlData_Group(const VrmlData_Scene& theScene,
+                                 const char*           theName,
+                                 const bool            isTransform = false);
 
   /**
    *  Add one node to the Group.
    */
-  inline Handle(VrmlData_Node)&
-                AddNode         (const Handle(VrmlData_Node)& theNode)
-  { return myNodes.Append(theNode); }
+  inline occ::handle<VrmlData_Node>& AddNode(const occ::handle<VrmlData_Node>& theNode)
+  {
+    return myNodes.Append(theNode);
+  }
 
   /**
    * Remove one node from the Group.
    * @return
    *   True if the node was located and removed, False if none removed.
    */
-  Standard_EXPORT Standard_Boolean
-                RemoveNode      (const Handle(VrmlData_Node)& theNode);
+  Standard_EXPORT bool RemoveNode(const occ::handle<VrmlData_Node>& theNode);
 
   /**
    * Create iterator on nodes belonging to the Group.
    */
-  inline Iterator
-                NodeIterator    () const { return Iterator (myNodes); }    
+  inline Iterator NodeIterator() const { return Iterator(myNodes); }
 
   /**
    * Query the bounding box.
    */
-  inline const Bnd_B3f&
-                Box             () const { return myBox; }
+  inline const Bnd_B3f& Box() const { return myBox; }
 
   /**
    * Set the bounding box.
    */
-  inline void   SetBox          (const Bnd_B3f& theBox) { myBox = theBox; }
+  inline void SetBox(const Bnd_B3f& theBox) { myBox = theBox; }
 
   /**
    * Set the transformation. Returns True if the group is Transform type,
    * otherwise do nothing and return False.
    */
-  Standard_EXPORT Standard_Boolean
-                SetTransform    (const gp_Trsf& theTrsf);
+  Standard_EXPORT bool SetTransform(const gp_Trsf& theTrsf);
 
   /**
    * Query the transform value.
    * For group without transformation this always returns Identity
-   */ 
-  inline const gp_Trsf&
-                GetTransform     () const { return myTrsf; }
+   */
+  inline const gp_Trsf& GetTransform() const { return myTrsf; }
 
   /**
    * Query if the node is Transform type.
    */
-  inline Standard_Boolean
-                IsTransform     () const { return myIsTransform; }
+  inline bool IsTransform() const { return myIsTransform; }
 
   /**
    * Create a copy of this node.
    * If the parameter is null, a new copied node is created. Otherwise new node
    * is not created, but rather the given one is modified.
    */
-  Standard_EXPORT virtual Handle(VrmlData_Node)
-                Clone           (const Handle(VrmlData_Node)& theOther) const Standard_OVERRIDE;
+  Standard_EXPORT occ::handle<VrmlData_Node> Clone(
+    const occ::handle<VrmlData_Node>& theOther) const override;
 
   /**
    * Fill the Node internal data from the given input stream.
    */
-  Standard_EXPORT virtual VrmlData_ErrorStatus
-                Read            (VrmlData_InBuffer& theBuffer) Standard_OVERRIDE;
+  Standard_EXPORT VrmlData_ErrorStatus Read(VrmlData_InBuffer& theBuffer) override;
 
   /**
    * Write the Node to output stream.
    */
-  Standard_EXPORT virtual VrmlData_ErrorStatus
-                Write           (const char * thePrefix) const Standard_OVERRIDE;
+  Standard_EXPORT VrmlData_ErrorStatus Write(const char* thePrefix) const override;
 
   /**
    * Find a node by its name, inside this Group
@@ -138,43 +134,38 @@ class VrmlData_Group : public VrmlData_Node
    * @param theLocation
    *   Location of the found node with respect to this Group.
    */
-  Standard_EXPORT Handle(VrmlData_Node)
-                                FindNode (const char * theName,
-                                          gp_Trsf&     theLocation) const;
+  Standard_EXPORT occ::handle<VrmlData_Node> FindNode(const char* theName,
+                                                      gp_Trsf&    theLocation) const;
 
   /**
    * Get the shape representing the group geometry.
    */
-  Standard_EXPORT void
-                Shape           (TopoDS_Shape&                     theShape,
-                                 VrmlData_DataMapOfShapeAppearance * pMapApp);
+  Standard_EXPORT void Shape(
+    TopoDS_Shape&                                                                      theShape,
+    NCollection_DataMap<occ::handle<TopoDS_TShape>, occ::handle<VrmlData_Appearance>>* pMapApp);
 
- protected:
+protected:
   // ---------- PROTECTED METHODS ----------
 
   /**
    * Try to open a file by the given filename, using the search directories
    * list myVrmlDir of the Scene.
    */
-  Standard_EXPORT VrmlData_ErrorStatus
-                openFile        (Standard_IStream&              theStream,
-                                 const TCollection_AsciiString& theFilename);
+  Standard_EXPORT VrmlData_ErrorStatus openFile(Standard_IStream&              theStream,
+                                                const TCollection_AsciiString& theFilename);
 
- private:
+private:
   // ---------- PRIVATE FIELDS ----------
 
-  Standard_Boolean      myIsTransform;
-  VrmlData_ListOfNode   myNodes;
-  Bnd_B3f               myBox;
-  gp_Trsf               myTrsf;
+  bool                                         myIsTransform;
+  NCollection_List<occ::handle<VrmlData_Node>> myNodes;
+  Bnd_B3f                                      myBox;
+  gp_Trsf                                      myTrsf;
 
- public:
-// Declaration of CASCADE RTTI
-DEFINE_STANDARD_RTTIEXT(VrmlData_Group,VrmlData_Node)
+public:
+  // Declaration of CASCADE RTTI
+  DEFINE_STANDARD_RTTIEXT(VrmlData_Group, VrmlData_Node)
 };
 
 // Definition of HANDLE object using Standard_DefineHandle.hxx
-DEFINE_STANDARD_HANDLE (VrmlData_Group, VrmlData_Node)
-
-
 #endif

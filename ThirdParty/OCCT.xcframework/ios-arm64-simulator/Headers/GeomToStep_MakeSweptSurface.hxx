@@ -23,50 +23,27 @@
 
 #include <GeomToStep_Root.hxx>
 
-class StepData_Factors;
 class StepGeom_SweptSurface;
 class Geom_SweptSurface;
-
 
 //! This class implements the mapping between classes
 //! SweptSurface from Geom and the class SweptSurface from
 //! StepGeom which describes a SweptSurface from prostep.
 //! As SweptSurface is an abstract SweptSurface this class
 //! is an access to the sub-class required.
-class GeomToStep_MakeSweptSurface  : public GeomToStep_Root
+class GeomToStep_MakeSweptSurface : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeSweptSurface(const Handle(Geom_SweptSurface)& S,
-                                              const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_SweptSurface)& Value() const;
+  Standard_EXPORT GeomToStep_MakeSweptSurface(
+    const occ::handle<Geom_SweptSurface>& S,
+    const StepData_Factors&               theLocalFactors = StepData_Factors());
 
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_SweptSurface>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_SweptSurface) theSweptSurface;
-
-
+  occ::handle<StepGeom_SweptSurface> theSweptSurface;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeSweptSurface_HeaderFile

@@ -21,41 +21,14 @@
 
 #include <StepBasic_MeasureWithUnit.hxx>
 
-
-class StepBasic_SolidAngleMeasureWithUnit;
-DEFINE_STANDARD_HANDLE(StepBasic_SolidAngleMeasureWithUnit, StepBasic_MeasureWithUnit)
-
-
 class StepBasic_SolidAngleMeasureWithUnit : public StepBasic_MeasureWithUnit
 {
 
 public:
-
-  
   //! Returns a SolidAngleMeasureWithUnit
   Standard_EXPORT StepBasic_SolidAngleMeasureWithUnit();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepBasic_SolidAngleMeasureWithUnit,StepBasic_MeasureWithUnit)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepBasic_SolidAngleMeasureWithUnit, StepBasic_MeasureWithUnit)
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_SolidAngleMeasureWithUnit_HeaderFile

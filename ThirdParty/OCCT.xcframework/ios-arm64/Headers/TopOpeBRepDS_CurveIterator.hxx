@@ -22,59 +22,36 @@
 #include <Standard_Handle.hxx>
 
 #include <TopOpeBRepDS_InterferenceIterator.hxx>
-#include <TopOpeBRepDS_ListOfInterference.hxx>
+#include <TopOpeBRepDS_Interference.hxx>
+#include <NCollection_List.hxx>
 #include <Standard_Integer.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopAbs_State.hxx>
 class TopOpeBRepDS_Interference;
 class Geom2d_Curve;
 
-
-
-class TopOpeBRepDS_CurveIterator  : public TopOpeBRepDS_InterferenceIterator
+class TopOpeBRepDS_CurveIterator : public TopOpeBRepDS_InterferenceIterator
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  //! Creates an  iterator on the  curves on surface
+  //! Creates an iterator on the curves on surface
   //! described by the interferences in <L>.
-  Standard_EXPORT TopOpeBRepDS_CurveIterator(const TopOpeBRepDS_ListOfInterference& L);
-  
-  //! Returns  True if the Interference <I>  has a
+  Standard_EXPORT TopOpeBRepDS_CurveIterator(
+    const NCollection_List<occ::handle<TopOpeBRepDS_Interference>>& L);
+
+  //! Returns True if the Interference <I> has a
   //! GeometryType() TopOpeBRepDS_CURVE
   //! returns False else.
-  Standard_EXPORT virtual Standard_Boolean MatchInterference (const Handle(TopOpeBRepDS_Interference)& I) const Standard_OVERRIDE;
-  
+  Standard_EXPORT bool MatchInterference(
+    const occ::handle<TopOpeBRepDS_Interference>& I) const override;
+
   //! Index of the curve in the data structure.
-  Standard_EXPORT Standard_Integer Current() const;
-  
-  Standard_EXPORT TopAbs_Orientation Orientation (const TopAbs_State S) const;
-  
-  Standard_EXPORT const Handle(Geom2d_Curve)& PCurve() const;
+  Standard_EXPORT int Current() const;
 
+  Standard_EXPORT TopAbs_Orientation Orientation(const TopAbs_State S) const;
 
-
-
-protected:
-
-
-
-
-
-private:
-
-
-
-
-
+  Standard_EXPORT const occ::handle<Geom2d_Curve>& PCurve() const;
 };
-
-
-
-
-
-
 
 #endif // _TopOpeBRepDS_CurveIterator_HeaderFile

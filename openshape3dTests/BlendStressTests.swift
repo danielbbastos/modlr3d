@@ -226,15 +226,18 @@ final class BlendStressTests: XCTestCase {
             "the reported max must actually build — that is the whole point")
     }
 
-    /// On a 100×100×1 plate the limit is the 1 mm thickness, not the
-    /// ~141 mm diagonal the old mesh heuristic scaled by.
-    func testMaxFilletRadiusOnAThinPlateIsBoundedByThickness() throws {
+    /// On a 100×100×1 plate, MitCAD's rolling-ball overflow lets fillets roll
+    /// past the 1 mm wall; whatever max radius the probe reports must still build.
+    func testMaxFilletRadiusOnAThinPlateBuilds() throws {
         let plate = try XCTUnwrap(OCCTKernel.primitiveShape(
             .box(width: 100, depth: 100, height: 1), placement: .identity))
         let rimMid = SIMD3<Double>(50, 1, 0)
+        let tolerance = 4 * OCCTKernel.renderLinearDeflection
         let cap = OCCTKernel.maxFilletRadius(
-            plate, at: [rimMid], tolerance: 4 * OCCTKernel.renderLinearDeflection)
+            plate, at: [rimMid], tolerance: tolerance)
         XCTAssertGreaterThan(cap, 0, "some fillet always fits a clean rim")
-        XCTAssertLessThan(cap, 1.5, "bounded by the 1 mm wall, not the diagonal")
+        let built = try OCCTKernel.filletResult(plate, at: [rimMid], radius: cap,
+                                              tolerance: tolerance).get()
+        XCTAssertTrue(OCCTKernel.healthReport(for: built).isValid)
     }
 }

@@ -21,41 +21,16 @@
 
 #include <StepShape_ShapeRepresentation.hxx>
 
-
-class StepShape_ShapeRepresentationWithParameters;
-DEFINE_STANDARD_HANDLE(StepShape_ShapeRepresentationWithParameters, StepShape_ShapeRepresentation)
-
 //! Representation of STEP entity ShapeRepresentationWithParameters
 class StepShape_ShapeRepresentationWithParameters : public StepShape_ShapeRepresentation
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepShape_ShapeRepresentationWithParameters();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepShape_ShapeRepresentationWithParameters,StepShape_ShapeRepresentation)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepShape_ShapeRepresentationWithParameters,
+                          StepShape_ShapeRepresentation)
 };
-
-
-
-
-
-
 
 #endif // _StepShape_ShapeRepresentationWithParameters_HeaderFile

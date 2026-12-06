@@ -23,17 +23,10 @@
 #include <gp_Ax1.hxx>
 #include <Geom_Curve.hxx>
 #include <GeomAbs_Shape.hxx>
-#include <Standard_Integer.hxx>
 class gp_Lin;
-class gp_Pnt;
 class gp_Dir;
-class gp_Vec;
 class gp_Trsf;
 class Geom_Geometry;
-
-
-class Geom_Line;
-DEFINE_STANDARD_HANDLE(Geom_Line, Geom_Curve)
 
 //! Describes an infinite line.
 //! A line is defined and positioned in space with an axis
@@ -49,105 +42,93 @@ class Geom_Line : public Geom_Curve
 {
 
 public:
-
-  
-
   //! Creates a line located in 3D space with the axis placement A1.
   //! The Location of A1 is the origin of the line.
   Standard_EXPORT Geom_Line(const gp_Ax1& A1);
-  
 
   //! Creates a line from a non transient line from package gp.
   Standard_EXPORT Geom_Line(const gp_Lin& L);
-  
 
   //! Constructs a line passing through point P and parallel to vector V
   //! (P and V are, respectively, the origin and the unit
   //! vector of the positioning axis of the line).
   Standard_EXPORT Geom_Line(const gp_Pnt& P, const gp_Dir& V);
-  
 
   //! Set <me> so that <me> has the same geometric properties as L.
-  Standard_EXPORT void SetLin (const gp_Lin& L);
-  
+  Standard_EXPORT void SetLin(const gp_Lin& L);
+
   //! changes the direction of the line.
-  Standard_EXPORT void SetDirection (const gp_Dir& V);
-  
+  Standard_EXPORT void SetDirection(const gp_Dir& V);
 
   //! changes the "Location" point (origin) of the line.
-  Standard_EXPORT void SetLocation (const gp_Pnt& P);
-  
+  Standard_EXPORT void SetLocation(const gp_Pnt& P);
 
   //! changes the "Location" and a the "Direction" of <me>.
-  Standard_EXPORT void SetPosition (const gp_Ax1& A1);
-  
+  Standard_EXPORT void SetPosition(const gp_Ax1& A1);
 
   //! Returns non transient line from gp with the same geometric
   //! properties as <me>
   Standard_EXPORT gp_Lin Lin() const;
-  
+
   //! Returns the positioning axis of this line; this is also its local coordinate system.
   Standard_EXPORT const gp_Ax1& Position() const;
-  
+
   //! Changes the orientation of this line. As a result, the
   //! unit vector of the positioning axis of this line is reversed.
-  Standard_EXPORT void Reverse() Standard_OVERRIDE;
-  
+  Standard_EXPORT void Reverse() final;
+
   //! Computes the parameter on the reversed line for the
   //! point of parameter U on this line.
   //! For a line, the returned value is -U.
-  Standard_EXPORT Standard_Real ReversedParameter (const Standard_Real U) const Standard_OVERRIDE;
-  
+  Standard_EXPORT double ReversedParameter(const double U) const final;
+
   //! Returns the value of the first parameter of this
-  //! line. This is Standard_Real::RealFirst().
-  Standard_EXPORT Standard_Real FirstParameter() const Standard_OVERRIDE;
-  
+  //! line. This is double::RealFirst().
+  Standard_EXPORT double FirstParameter() const final;
+
   //! Returns the value of the last parameter of this
-  //! line. This is  Standard_Real::RealLast().
-  Standard_EXPORT Standard_Real LastParameter() const Standard_OVERRIDE;
-  
+  //! line. This is double::RealLast().
+  Standard_EXPORT double LastParameter() const final;
+
   //! returns False
-  Standard_EXPORT Standard_Boolean IsClosed() const Standard_OVERRIDE;
-  
+  Standard_EXPORT bool IsClosed() const final;
+
   //! returns False
-  Standard_EXPORT Standard_Boolean IsPeriodic() const Standard_OVERRIDE;
-  
+  Standard_EXPORT bool IsPeriodic() const final;
+
   //! Returns GeomAbs_CN, which is the global continuity of any line.
-  Standard_EXPORT GeomAbs_Shape Continuity() const Standard_OVERRIDE;
-  
+  Standard_EXPORT GeomAbs_Shape Continuity() const final;
+
   //! returns True.
   //! Raised if N < 0.
-  Standard_EXPORT Standard_Boolean IsCN (const Standard_Integer N) const Standard_OVERRIDE;
-  
-  //! Returns in P the point of parameter U.
+  Standard_EXPORT bool IsCN(const int N) const final;
+
+  //! Returns the point of parameter U.
   //! P (U) = O + U * Dir where O is the "Location" point of the
   //! line and Dir the direction of the line.
-  Standard_EXPORT void D0 (const Standard_Real U, gp_Pnt& P) const Standard_OVERRIDE;
-  
+  Standard_EXPORT gp_Pnt EvalD0(const double U) const final;
 
-  //! Returns the point P of parameter u and the first derivative V1.
-  Standard_EXPORT void D1 (const Standard_Real U, gp_Pnt& P, gp_Vec& V1) const Standard_OVERRIDE;
-  
+  //! Returns the point of parameter U and the first derivative.
+  Standard_EXPORT Geom_Curve::ResD1 EvalD1(const double U) const final;
 
-  //! Returns the point P of parameter U, the first and second
-  //! derivatives V1 and V2. V2 is a vector with null magnitude
+  //! Returns the point of parameter U, the first and second
+  //! derivatives. The second derivative is a vector with null magnitude
   //! for a line.
-  Standard_EXPORT void D2 (const Standard_Real U, gp_Pnt& P, gp_Vec& V1, gp_Vec& V2) const Standard_OVERRIDE;
-  
+  Standard_EXPORT Geom_Curve::ResD2 EvalD2(const double U) const final;
 
-  //! V2 and V3 are vectors with null magnitude for a line.
-  Standard_EXPORT void D3 (const Standard_Real U, gp_Pnt& P, gp_Vec& V1, gp_Vec& V2, gp_Vec& V3) const Standard_OVERRIDE;
-  
+  //! Returns the point of parameter U, the first, second and third
+  //! derivatives. The second and third derivatives are vectors with null magnitude for a line.
+  Standard_EXPORT Geom_Curve::ResD3 EvalD3(const double U) const final;
 
-  //! The returned vector gives the value of the derivative for the
+  //! Returns the vector corresponding to the derivative for the
   //! order of derivation N.
   //! Raised if N < 1.
-  Standard_EXPORT gp_Vec DN (const Standard_Real U, const Standard_Integer N) const Standard_OVERRIDE;
-  
+  Standard_EXPORT gp_Vec EvalDN(const double U, const int N) const final;
+
   //! Applies the transformation T to this line.
-  Standard_EXPORT void Transform (const gp_Trsf& T) Standard_OVERRIDE;
-  
-  //! Returns the  parameter on the  transformed  curve for
+  Standard_EXPORT void Transform(const gp_Trsf& T) final;
+
+  //! Returns the parameter on the transformed curve for
   //! the transform of the point of parameter U on <me>.
   //!
   //! me->Transformed(T)->Value(me->TransformedParameter(U,T))
@@ -157,10 +138,10 @@ public:
   //! me->Value(U).Transformed(T)
   //!
   //! This methods returns <U> * T.ScaleFactor()
-  Standard_EXPORT virtual Standard_Real TransformedParameter (const Standard_Real U, const gp_Trsf& T) const Standard_OVERRIDE;
-  
-  //! Returns a  coefficient to compute the parameter on
-  //! the transformed  curve  for  the transform  of the
+  Standard_EXPORT double TransformedParameter(const double U, const gp_Trsf& T) const final;
+
+  //! Returns a coefficient to compute the parameter on
+  //! the transformed curve for the transform of the
   //! point on <me>.
   //!
   //! Transformed(T)->Value(U * ParametricTransformation(T))
@@ -170,36 +151,18 @@ public:
   //! Value(U).Transformed(T)
   //!
   //! This methods returns T.ScaleFactor()
-  Standard_EXPORT virtual Standard_Real ParametricTransformation (const gp_Trsf& T) const Standard_OVERRIDE;
-  
+  Standard_EXPORT double ParametricTransformation(const gp_Trsf& T) const final;
+
   //! Creates a new object which is a copy of this line.
-  Standard_EXPORT Handle(Geom_Geometry) Copy() const Standard_OVERRIDE;
+  Standard_EXPORT occ::handle<Geom_Geometry> Copy() const final;
 
   //! Dumps the content of me into the stream
-  Standard_EXPORT virtual void DumpJson (Standard_OStream& theOStream, Standard_Integer theDepth = -1) const Standard_OVERRIDE;
+  Standard_EXPORT void DumpJson(Standard_OStream& theOStream, int theDepth = -1) const final;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(Geom_Line,Geom_Curve)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(Geom_Line, Geom_Curve)
 
 private:
-
-
   gp_Ax1 pos;
-
-
 };
-
-
-
-
-
-
 
 #endif // _Geom_Line_HeaderFile

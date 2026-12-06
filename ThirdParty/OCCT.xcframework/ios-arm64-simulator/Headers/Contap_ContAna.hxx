@@ -33,79 +33,58 @@ class gp_Lin;
 
 //! This class provides the computation of the contours
 //! for quadric surfaces.
-class Contap_ContAna 
+class Contap_ContAna
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   Standard_EXPORT Contap_ContAna();
-  
-  Standard_EXPORT void Perform (const gp_Sphere& S, const gp_Dir& D);
-  
-  Standard_EXPORT void Perform (const gp_Sphere& S, const gp_Dir& D, const Standard_Real Ang);
-  
-  Standard_EXPORT void Perform (const gp_Sphere& S, const gp_Pnt& Eye);
-  
-  Standard_EXPORT void Perform (const gp_Cylinder& C, const gp_Dir& D);
-  
-  Standard_EXPORT void Perform (const gp_Cylinder& C, const gp_Dir& D, const Standard_Real Ang);
-  
-  Standard_EXPORT void Perform (const gp_Cylinder& C, const gp_Pnt& Eye);
-  
-  Standard_EXPORT void Perform (const gp_Cone& C, const gp_Dir& D);
-  
-  Standard_EXPORT void Perform (const gp_Cone& C, const gp_Dir& D, const Standard_Real Ang);
-  
-  Standard_EXPORT void Perform (const gp_Cone& C, const gp_Pnt& Eye);
-  
-    Standard_Boolean IsDone() const;
-  
-    Standard_Integer NbContours() const;
-  
+
+  Standard_EXPORT void Perform(const gp_Sphere& S, const gp_Dir& D);
+
+  Standard_EXPORT void Perform(const gp_Sphere& S, const gp_Dir& D, const double Ang);
+
+  Standard_EXPORT void Perform(const gp_Sphere& S, const gp_Pnt& Eye);
+
+  Standard_EXPORT void Perform(const gp_Cylinder& C, const gp_Dir& D);
+
+  Standard_EXPORT void Perform(const gp_Cylinder& C, const gp_Dir& D, const double Ang);
+
+  Standard_EXPORT void Perform(const gp_Cylinder& C, const gp_Pnt& Eye);
+
+  Standard_EXPORT void Perform(const gp_Cone& C, const gp_Dir& D);
+
+  Standard_EXPORT void Perform(const gp_Cone& C, const gp_Dir& D, const double Ang);
+
+  Standard_EXPORT void Perform(const gp_Cone& C, const gp_Pnt& Eye);
+
+  bool IsDone() const;
+
+  int NbContours() const;
+
   //! Returns GeomAbs_Line or GeomAbs_Circle, when
   //! IsDone() returns True.
-    GeomAbs_CurveType TypeContour() const;
-  
-    gp_Circ Circle() const;
-  
-  Standard_EXPORT gp_Lin Line (const Standard_Integer Index) const;
+  GeomAbs_CurveType TypeContour() const;
 
+  gp_Circ Circle() const;
 
-
-
-protected:
-
-
-
-
+  Standard_EXPORT gp_Lin Line(const int Index) const;
 
 private:
-
-
-
-  Standard_Boolean done;
-  Standard_Integer nbSol;
+  bool              done;
+  int               nbSol;
   GeomAbs_CurveType typL;
-  gp_Pnt pt1;
-  gp_Pnt pt2;
-  gp_Pnt pt3;
-  gp_Pnt pt4;
-  gp_Dir dir1;
-  gp_Dir dir2;
-  gp_Dir dir3;
-  gp_Dir dir4;
-  Standard_Real prm;
-
-
+  gp_Pnt            pt1;
+  gp_Pnt            pt2;
+  gp_Pnt            pt3;
+  gp_Pnt            pt4;
+  gp_Dir            dir1;
+  gp_Dir            dir2;
+  gp_Dir            dir3;
+  gp_Dir            dir4;
+  double            prm;
 };
 
-
 #include <Contap_ContAna.lxx>
-
-
-
-
 
 #endif // _Contap_ContAna_HeaderFile

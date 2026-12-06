@@ -23,49 +23,25 @@
 #include <GccInt_Bisec.hxx>
 #include <GccInt_IType.hxx>
 
-
-class GccInt_BParab;
-DEFINE_STANDARD_HANDLE(GccInt_BParab, GccInt_Bisec)
-
 //! Describes a parabola as a bisecting curve between two
 //! 2D geometric objects (such as lines, circles or points).
 class GccInt_BParab : public GccInt_Bisec
 {
 
 public:
-
-  
   //! Constructs a bisecting curve whose geometry is the 2D parabola Parab.
   Standard_EXPORT GccInt_BParab(const gp_Parab2d& Parab);
-  
+
   //! Returns a 2D parabola which is the geometry of this bisecting curve.
-  Standard_EXPORT virtual gp_Parab2d Parabola() const Standard_OVERRIDE;
-  
+  Standard_EXPORT gp_Parab2d Parabola() const override;
+
   //! Returns GccInt_Par, which is the type of any GccInt_BParab bisecting curve.
-  Standard_EXPORT GccInt_IType ArcType() const Standard_OVERRIDE;
+  Standard_EXPORT GccInt_IType ArcType() const override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(GccInt_BParab,GccInt_Bisec)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(GccInt_BParab, GccInt_Bisec)
 
 private:
-
-
   gp_Parab2d par;
-
-
 };
-
-
-
-
-
-
 
 #endif // _GccInt_BParab_HeaderFile

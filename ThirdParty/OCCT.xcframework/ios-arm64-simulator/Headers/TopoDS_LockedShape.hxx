@@ -17,7 +17,6 @@
 #ifndef _TopoDS_LockedShape_HeaderFile
 #define _TopoDS_LockedShape_HeaderFile
 
-#include <Standard_Type.hxx>
 #include <Standard_DefineException.hxx>
 #include <Standard_SStream.hxx>
 #include <Standard_DomainError.hxx>
@@ -25,12 +24,10 @@
 //! An attempt was made to modify a geometry of Shape already
 //! shared or protected.
 
-class TopoDS_LockedShape;
-DEFINE_STANDARD_HANDLE(TopoDS_LockedShape, Standard_DomainError)
-
 #if !defined No_Exception && !defined No_TopoDS_LockedShape
-  #define TopoDS_LockedShape_Raise_if(CONDITION, MESSAGE) \
-  if (CONDITION) throw TopoDS_LockedShape(MESSAGE);
+  #define TopoDS_LockedShape_Raise_if(CONDITION, MESSAGE)                                          \
+    if (CONDITION)                                                                                 \
+      throw TopoDS_LockedShape(MESSAGE);
 #else
   #define TopoDS_LockedShape_Raise_if(CONDITION, MESSAGE)
 #endif

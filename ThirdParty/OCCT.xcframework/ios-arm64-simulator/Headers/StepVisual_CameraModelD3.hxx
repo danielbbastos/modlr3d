@@ -25,53 +25,32 @@ class StepGeom_Axis2Placement3d;
 class StepVisual_ViewVolume;
 class TCollection_HAsciiString;
 
-
-class StepVisual_CameraModelD3;
-DEFINE_STANDARD_HANDLE(StepVisual_CameraModelD3, StepVisual_CameraModel)
-
-
 class StepVisual_CameraModelD3 : public StepVisual_CameraModel
 {
 
 public:
-
-  
   //! Returns a CameraModelD3
   Standard_EXPORT StepVisual_CameraModelD3();
-  
-  Standard_EXPORT void Init (const Handle(TCollection_HAsciiString)& aName, const Handle(StepGeom_Axis2Placement3d)& aViewReferenceSystem, const Handle(StepVisual_ViewVolume)& aPerspectiveOfVolume);
-  
-  Standard_EXPORT void SetViewReferenceSystem (const Handle(StepGeom_Axis2Placement3d)& aViewReferenceSystem);
-  
-  Standard_EXPORT Handle(StepGeom_Axis2Placement3d) ViewReferenceSystem() const;
-  
-  Standard_EXPORT void SetPerspectiveOfVolume (const Handle(StepVisual_ViewVolume)& aPerspectiveOfVolume);
-  
-  Standard_EXPORT Handle(StepVisual_ViewVolume) PerspectiveOfVolume() const;
 
+  Standard_EXPORT void Init(const occ::handle<TCollection_HAsciiString>&  aName,
+                            const occ::handle<StepGeom_Axis2Placement3d>& aViewReferenceSystem,
+                            const occ::handle<StepVisual_ViewVolume>&     aPerspectiveOfVolume);
 
+  Standard_EXPORT void SetViewReferenceSystem(
+    const occ::handle<StepGeom_Axis2Placement3d>& aViewReferenceSystem);
 
+  Standard_EXPORT occ::handle<StepGeom_Axis2Placement3d> ViewReferenceSystem() const;
 
-  DEFINE_STANDARD_RTTIEXT(StepVisual_CameraModelD3,StepVisual_CameraModel)
+  Standard_EXPORT void SetPerspectiveOfVolume(
+    const occ::handle<StepVisual_ViewVolume>& aPerspectiveOfVolume);
 
-protected:
+  Standard_EXPORT occ::handle<StepVisual_ViewVolume> PerspectiveOfVolume() const;
 
-
-
+  DEFINE_STANDARD_RTTIEXT(StepVisual_CameraModelD3, StepVisual_CameraModel)
 
 private:
-
-
-  Handle(StepGeom_Axis2Placement3d) viewReferenceSystem;
-  Handle(StepVisual_ViewVolume) perspectiveOfVolume;
-
-
+  occ::handle<StepGeom_Axis2Placement3d> viewReferenceSystem;
+  occ::handle<StepVisual_ViewVolume>     perspectiveOfVolume;
 };
-
-
-
-
-
-
 
 #endif // _StepVisual_CameraModelD3_HeaderFile

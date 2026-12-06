@@ -23,19 +23,14 @@
 class BRepMesh_BoundaryParamsRangeSplitter : public BRepMesh_NURBSRangeSplitter
 {
 public:
-
   //! Constructor.
-  BRepMesh_BoundaryParamsRangeSplitter()
-  {
-  }
+  BRepMesh_BoundaryParamsRangeSplitter() = default;
 
   //! Destructor.
-  virtual ~BRepMesh_BoundaryParamsRangeSplitter()
-  {
-  }
+  ~BRepMesh_BoundaryParamsRangeSplitter() override = default;
 
   //! Registers border point.
-  virtual void AddPoint(const gp_Pnt2d& thePoint) Standard_OVERRIDE
+  void AddPoint(const gp_Pnt2d& thePoint) override
   {
     BRepMesh_NURBSRangeSplitter::AddPoint(thePoint);
     GetParametersU().Add(thePoint.X());
@@ -43,12 +38,8 @@ public:
   }
 
 protected:
-
   //! Initializes U and V parameters lists using CN continuity intervals.
-  virtual Standard_Boolean initParameters() const Standard_OVERRIDE
-  {
-    return Standard_True;
-  }
+  bool initParameters() const override { return true; }
 };
 
 #endif

@@ -25,16 +25,12 @@
 #include <Standard_OStream.hxx>
 class math_Function;
 
-
 //! This class implements the Brent method to find the root of a function
 //! located within two bounds. No knowledge of the derivative is required.
-class math_BracketedRoot 
+class math_BracketedRoot
 {
 public:
-
   DEFINE_STANDARD_ALLOC
-
-  
 
   //! The Brent method is used to find the root of the function F between
   //! the bounds Bound1 and Bound2 on the function F.
@@ -43,54 +39,40 @@ public:
   //! The solution is found when :
   //! abs(Xi - Xi-1) <= Tolerance;
   //! The maximum number of iterations allowed is given by NbIterations.
-  Standard_EXPORT math_BracketedRoot(math_Function& F, const Standard_Real Bound1, const Standard_Real Bound2, const Standard_Real Tolerance, const Standard_Integer NbIterations = 100, const Standard_Real ZEPS = 1.0e-12);
-  
+  Standard_EXPORT math_BracketedRoot(math_Function& F,
+                                     const double   Bound1,
+                                     const double   Bound2,
+                                     const double   Tolerance,
+                                     const int      NbIterations = 100,
+                                     const double   ZEPS         = 1.0e-12);
+
   //! Returns true if the computations are successful, otherwise returns false.
-    Standard_Boolean IsDone() const;
-  
+  bool IsDone() const;
+
   //! returns the value of the root.
   //! Exception NotDone is raised if the minimum was not found.
-    Standard_Real Root() const;
-  
+  double Root() const;
+
   //! returns the value of the function at the root.
   //! Exception NotDone is raised if the minimum was not found.
-    Standard_Real Value() const;
-  
+  double Value() const;
+
   //! returns the number of iterations really done during the
   //! computation of the Root.
   //! Exception NotDone is raised if the minimum was not found.
-    Standard_Integer NbIterations() const;
-  
+  int NbIterations() const;
+
   //! Prints on the stream o information on the current state
   //! of the object.
-  Standard_EXPORT void Dump (Standard_OStream& o) const;
-
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT void Dump(Standard_OStream& o) const;
 
 private:
-
-
-
-  Standard_Boolean Done;
-  Standard_Real TheRoot;
-  Standard_Real TheError;
-  Standard_Integer NbIter;
-
-
+  bool   Done;
+  double TheRoot;
+  double TheError;
+  int    NbIter;
 };
 
-
 #include <math_BracketedRoot.lxx>
-
-
-
-
 
 #endif // _math_BracketedRoot_HeaderFile

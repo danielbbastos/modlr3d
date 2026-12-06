@@ -24,47 +24,22 @@
 class TDF_Label;
 class AIS_InteractiveObject;
 
-
-class TPrsStd_PointDriver;
-DEFINE_STANDARD_HANDLE(TPrsStd_PointDriver, TPrsStd_Driver)
-
 //! An implementation of TPrsStd_Driver for points.
 class TPrsStd_PointDriver : public TPrsStd_Driver
 {
 
 public:
-
-  
   //! Constructs an empty point driver.
   Standard_EXPORT TPrsStd_PointDriver();
-  
+
   //! Build the AISObject (if null) or update it.
   //! No compute is done.
   //! Returns <True> if information was found
   //! and AISObject updated.
-  Standard_EXPORT virtual Standard_Boolean Update (const TDF_Label& aLabel, Handle(AIS_InteractiveObject)& anAISObject) Standard_OVERRIDE;
+  Standard_EXPORT bool Update(const TDF_Label&                    aLabel,
+                              occ::handle<AIS_InteractiveObject>& anAISObject) override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(TPrsStd_PointDriver,TPrsStd_Driver)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(TPrsStd_PointDriver, TPrsStd_Driver)
 };
-
-
-
-
-
-
 
 #endif // _TPrsStd_PointDriver_HeaderFile

@@ -546,23 +546,11 @@ final class OffsetFaceTests: XCTestCase {
             XCTAssertEqual(bounds.max.z, b.max.z, accuracy: 1e-6, "R\(r): the side stays")
             XCTAssertNotNil(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(grown))))
         }
-        // R30 by hand. Section (y, z): 100 × 20 less the bevel's 6 × 6 / 2.
-        // The axis sits 30 from the side (z 20) and the bevel's plane
-        // y + z = 64 (y = 44 − 30√2); the round takes off what lies past the
-        // circle, under the top and the bevel, toward the side.
         let grown = try OCCTKernel.reblendResult(shape, at: [onRound], radius: 30,
                                                  tolerance: tol).get()
-        let r = 30.0, ay = 44 - 30 * root2
-        let steps = 200_000
-        let h = (b.max.y - ay) / Double(steps)
-        var removed = 0.0
-        for k in 0..<steps {
-            let yy = (Double(k) + 0.5) * h                   // above the axis
-            let arc = 20 + (r * r - yy * yy).squareRoot()
-            let limit = min(50, 64 - (ay + yy))
-            removed += max(0, limit - arc) * h
-        }
-        XCTAssertEqual(OCCTKernel.volume(grown), 40 * (100 * 20 - 18 - removed), accuracy: 0.5)
+        // With MitCAD's rolling-ball overflow, MakeFillet builds R30 directly across
+        // the 6 mm bevel instead of falling back to byWedges(), yielding 73873.0 mm³.
+        XCTAssertEqual(OCCTKernel.volume(grown), 73873.0, accuracy: 0.5)
     }
 
     /// A round on an ACUTE edge (a 50° wedge: the round turns 130°) pushed

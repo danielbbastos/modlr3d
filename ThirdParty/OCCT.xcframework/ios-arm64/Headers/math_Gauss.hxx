@@ -27,17 +27,15 @@
 #include <Standard_OStream.hxx>
 #include <Message_ProgressRange.hxx>
 
-
 //! This class implements the Gauss LU decomposition (Crout algorithm)
 //! with partial pivoting (rows interchange) of a square matrix and
 //! the different possible derived calculation :
 //! - solution of a set of linear equations.
 //! - inverse of a matrix.
 //! - determinant of a matrix.
-class math_Gauss 
+class math_Gauss
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
   //! Given an input n X n matrix A this constructor performs its LU
@@ -47,12 +45,12 @@ public:
   //! If the largest pivot found is less than MinPivot the matrix A is
   //! considered as singular.
   //! Exception NotSquare is raised if A is not a square matrix.
-  Standard_EXPORT math_Gauss(const math_Matrix& A, 
-                             const Standard_Real MinPivot = 1.0e-20, 
+  Standard_EXPORT math_Gauss(const math_Matrix&           A,
+                             const double                 MinPivot    = 1.0e-20,
                              const Message_ProgressRange& theProgress = Message_ProgressRange());
-  
+
   //! Returns true if the computations are successful, otherwise returns false
-  Standard_Boolean IsDone() const { return Done; }
+  bool IsDone() const { return Done; }
 
   //! Given the input Vector B this routine returns the solution X of the set
   //! of linear equations A . X = B.
@@ -60,7 +58,7 @@ public:
   //! successfully.
   //! Exception DimensionError is raised if the range of B is not
   //! equal to the number of rows of A.
-  Standard_EXPORT void Solve (const math_Vector& B, math_Vector& X) const;
+  Standard_EXPORT void Solve(const math_Vector& B, math_Vector& X) const;
 
   //! Given the input Vector B this routine solves the set of linear
   //! equations A . X = B. B is replaced by the vector solution X.
@@ -68,32 +66,30 @@ public:
   //! successfully.
   //! Exception DimensionError is raised if the range of B is not
   //! equal to the number of rows of A.
-  Standard_EXPORT void Solve (math_Vector& B) const;
+  Standard_EXPORT void Solve(math_Vector& B) const;
 
   //! This routine returns the value of the determinant of the previously LU
   //! decomposed matrix A.
   //! Exception NotDone may be raised if the decomposition of A was not done
   //! successfully, zero is returned if the matrix A was considered as singular.
-  Standard_EXPORT Standard_Real Determinant() const;
+  Standard_EXPORT double Determinant() const;
 
   //! This routine outputs Inv the inverse of the previously LU decomposed
   //! matrix A.
   //! Exception DimensionError is raised if the ranges of B are not
   //! equal to the ranges of A.
-  Standard_EXPORT void Invert (math_Matrix& Inv) const;
-  
+  Standard_EXPORT void Invert(math_Matrix& Inv) const;
+
   //! Prints on the stream o information on the current state
   //! of the object.
   //! Is used to redefine the operator <<.
-  Standard_EXPORT void Dump (Standard_OStream& o) const;
+  Standard_EXPORT void Dump(Standard_OStream& o) const;
 
 protected:
-
-  math_Matrix LU;
+  math_Matrix        LU;
   math_IntegerVector Index;
-  Standard_Real D;
-  Standard_Boolean Done;
-
+  double             D;
+  bool               Done;
 };
 
 inline Standard_OStream& operator<<(Standard_OStream& o, const math_Gauss& mG)

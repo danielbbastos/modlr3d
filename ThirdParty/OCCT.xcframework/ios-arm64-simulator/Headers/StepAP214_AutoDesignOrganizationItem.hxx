@@ -27,44 +27,19 @@ class Standard_Transient;
 class StepBasic_Document;
 class StepBasic_PhysicallyModeledProductDefinition;
 
-
-
-class StepAP214_AutoDesignOrganizationItem  : public StepAP214_AutoDesignGeneralOrgItem
+class StepAP214_AutoDesignOrganizationItem : public StepAP214_AutoDesignGeneralOrgItem
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   Standard_EXPORT StepAP214_AutoDesignOrganizationItem();
-  
-  Standard_EXPORT virtual Standard_Integer CaseNum (const Handle(Standard_Transient)& ent) const Standard_OVERRIDE;
-  
-  Standard_EXPORT Handle(StepBasic_Document) Document() const;
-  
-  Standard_EXPORT Handle(StepBasic_PhysicallyModeledProductDefinition) PhysicallyModeledProductDefinition() const;
 
+  Standard_EXPORT int CaseNum(const occ::handle<Standard_Transient>& ent) const override;
 
+  Standard_EXPORT occ::handle<StepBasic_Document> Document() const;
 
-
-protected:
-
-
-
-
-
-private:
-
-
-
-
-
+  Standard_EXPORT occ::handle<StepBasic_PhysicallyModeledProductDefinition>
+                  PhysicallyModeledProductDefinition() const;
 };
-
-
-
-
-
-
 
 #endif // _StepAP214_AutoDesignOrganizationItem_HeaderFile

@@ -27,10 +27,6 @@ class Interface_Graph;
 class Interface_EntityIterator;
 class TCollection_AsciiString;
 
-
-class IGESSelect_SelectFaces;
-DEFINE_STANDARD_HANDLE(IGESSelect_SelectFaces, IFSelect_SelectExplore)
-
 //! This selection returns the faces contained in an IGES Entity
 //! or itself if it is a Face
 //! Face means :
@@ -45,38 +41,19 @@ class IGESSelect_SelectFaces : public IFSelect_SelectExplore
 {
 
 public:
-
-  
   Standard_EXPORT IGESSelect_SelectFaces();
-  
+
   //! Explores an entity, to take its faces
   //! Works recursively
-  Standard_EXPORT Standard_Boolean Explore (const Standard_Integer level, const Handle(Standard_Transient)& ent, const Interface_Graph& G, Interface_EntityIterator& explored) const Standard_OVERRIDE;
-  
+  Standard_EXPORT bool Explore(const int                              level,
+                               const occ::handle<Standard_Transient>& ent,
+                               const Interface_Graph&                 G,
+                               Interface_EntityIterator&              explored) const override;
+
   //! Returns a text defining the criterium : "Faces"
-  Standard_EXPORT TCollection_AsciiString ExploreLabel() const Standard_OVERRIDE;
+  Standard_EXPORT TCollection_AsciiString ExploreLabel() const override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(IGESSelect_SelectFaces,IFSelect_SelectExplore)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(IGESSelect_SelectFaces, IFSelect_SelectExplore)
 };
-
-
-
-
-
-
 
 #endif // _IGESSelect_SelectFaces_HeaderFile

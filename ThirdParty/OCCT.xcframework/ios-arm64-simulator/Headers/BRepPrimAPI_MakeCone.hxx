@@ -25,39 +25,42 @@
 #include <BRepPrimAPI_MakeOneAxis.hxx>
 class gp_Ax2;
 
-
 //! Describes functions to build cones or portions of cones.
 //! A MakeCone object provides a framework for:
 //! -   defining the construction of a cone,
 //! -   implementing the construction algorithm, and
 //! -   consulting the result.
-class BRepPrimAPI_MakeCone  : public BRepPrimAPI_MakeOneAxis
+class BRepPrimAPI_MakeCone : public BRepPrimAPI_MakeOneAxis
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
+  //! Make a cone.
+  //! @param[in] R1  cone bottom radius, may be null (z = 0)
+  //! @param[in] R2  cone top radius, may be null (z = H)
+  //! @param[in] H   cone height
+  Standard_EXPORT BRepPrimAPI_MakeCone(const double R1, const double R2, const double H);
 
   //! Make a cone.
-  //! @param R1 [in] cone bottom radius, may be null (z = 0)
-  //! @param R2 [in] cone top radius, may be null (z = H)
-  //! @param H  [in] cone height
-  Standard_EXPORT BRepPrimAPI_MakeCone(const Standard_Real R1, const Standard_Real R2, const Standard_Real H);
+  //! @param[in] R1     cone bottom radius, may be null (z = 0)
+  //! @param[in] R2     cone top radius, may be null (z = H)
+  //! @param[in] H      cone height
+  //! @param[in] angle  angle to create a part cone
+  Standard_EXPORT BRepPrimAPI_MakeCone(const double R1,
+                                       const double R2,
+                                       const double H,
+                                       const double angle);
 
   //! Make a cone.
-  //! @param R1    [in] cone bottom radius, may be null (z = 0)
-  //! @param R2    [in] cone top radius, may be null (z = H)
-  //! @param H     [in] cone height
-  //! @param angle [in] angle to create a part cone
-  Standard_EXPORT BRepPrimAPI_MakeCone(const Standard_Real R1, const Standard_Real R2, const Standard_Real H, const Standard_Real angle);
+  //! @param[in] axes  coordinate system for the construction of the cone
+  //! @param[in] R1    cone bottom radius, may be null (z = 0)
+  //! @param[in] R2    cone top radius, may be null (z = H)
+  //! @param[in] H     cone height
+  Standard_EXPORT BRepPrimAPI_MakeCone(const gp_Ax2& Axes,
+                                       const double  R1,
+                                       const double  R2,
+                                       const double  H);
 
-  //! Make a cone.
-  //! @param axes [in] coordinate system for the construction of the cone
-  //! @param R1   [in] cone bottom radius, may be null (z = 0)
-  //! @param R2   [in] cone top radius, may be null (z = H)
-  //! @param H    [in] cone height
-  Standard_EXPORT BRepPrimAPI_MakeCone(const gp_Ax2& Axes, const Standard_Real R1, const Standard_Real R2, const Standard_Real H);
-  
   //! Make a cone of height H radius R1 in the plane z =
   //! 0, R2 in the plane Z = H. R1 and R2 may be null.
   //! Take a section of <angle>
@@ -89,36 +92,20 @@ public:
   //! -   the half-angle at the apex of the cone, defined by
   //! R1, R2 and H, is less than Precision::Confusion()/H, or greater than
   //! (Pi/2)-Precision::Confusion()/H.f
-  Standard_EXPORT BRepPrimAPI_MakeCone(const gp_Ax2& Axes, const Standard_Real R1, const Standard_Real R2, const Standard_Real H, const Standard_Real angle);
-  
+  Standard_EXPORT BRepPrimAPI_MakeCone(const gp_Ax2& Axes,
+                                       const double  R1,
+                                       const double  R2,
+                                       const double  H,
+                                       const double  angle);
+
   //! Returns the algorithm.
-  Standard_EXPORT Standard_Address OneAxis();
-  
+  Standard_EXPORT void* OneAxis() override;
+
   //! Returns the algorithm.
   Standard_EXPORT BRepPrim_Cone& Cone();
 
-
-
-
-protected:
-
-
-
-
-
 private:
-
-
-
   BRepPrim_Cone myCone;
-
-
 };
-
-
-
-
-
-
 
 #endif // _BRepPrimAPI_MakeCone_HeaderFile

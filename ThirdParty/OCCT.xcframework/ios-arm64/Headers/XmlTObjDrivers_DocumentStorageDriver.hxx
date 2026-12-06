@@ -21,32 +21,27 @@
 #include <XmlLDrivers_DocumentStorageDriver.hxx>
 #include <XmlMDF_ADriverTable.hxx>
 
-
 //  Block of comments describing class XmlTObjDrivers_DocumentStorageDriver
 //
 
-class XmlTObjDrivers_DocumentStorageDriver :
-  public XmlLDrivers_DocumentStorageDriver
+class XmlTObjDrivers_DocumentStorageDriver : public XmlLDrivers_DocumentStorageDriver
 {
- public:
+public:
   // ---------- PUBLIC METHODS ----------
 
-  Standard_EXPORT XmlTObjDrivers_DocumentStorageDriver
-                        (const TCollection_ExtendedString& theCopyright);
+  Standard_EXPORT XmlTObjDrivers_DocumentStorageDriver(
+    const TCollection_ExtendedString& theCopyright);
   // Constructor
 
-  Standard_EXPORT virtual Handle(XmlMDF_ADriverTable) AttributeDrivers
-                        (const Handle(Message_Messenger)& theMsgDriver) Standard_OVERRIDE;
+  Standard_EXPORT occ::handle<XmlMDF_ADriverTable> AttributeDrivers(
+    const occ::handle<Message_Messenger>& theMsgDriver) override;
 
- public:
+public:
   // Declaration of CASCADE RTTI
-  DEFINE_STANDARD_RTTIEXT(XmlTObjDrivers_DocumentStorageDriver,XmlLDrivers_DocumentStorageDriver)
+  DEFINE_STANDARD_RTTIEXT(XmlTObjDrivers_DocumentStorageDriver, XmlLDrivers_DocumentStorageDriver)
 };
 
 // Definition of HANDLE object using Standard_DefineHandle.hxx
-DEFINE_STANDARD_HANDLE (XmlTObjDrivers_DocumentStorageDriver,
-                        XmlLDrivers_DocumentStorageDriver)
-
 #endif
 
 #ifdef _MSC_VER

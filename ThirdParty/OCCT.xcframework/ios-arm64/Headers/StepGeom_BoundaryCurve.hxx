@@ -22,41 +22,14 @@
 
 #include <StepGeom_CompositeCurveOnSurface.hxx>
 
-
-class StepGeom_BoundaryCurve;
-DEFINE_STANDARD_HANDLE(StepGeom_BoundaryCurve, StepGeom_CompositeCurveOnSurface)
-
-
 class StepGeom_BoundaryCurve : public StepGeom_CompositeCurveOnSurface
 {
 
 public:
-
-  
   //! Returns a BoundaryCurve
   Standard_EXPORT StepGeom_BoundaryCurve();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepGeom_BoundaryCurve,StepGeom_CompositeCurveOnSurface)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepGeom_BoundaryCurve, StepGeom_CompositeCurveOnSurface)
 };
-
-
-
-
-
-
 
 #endif // _StepGeom_BoundaryCurve_HeaderFile

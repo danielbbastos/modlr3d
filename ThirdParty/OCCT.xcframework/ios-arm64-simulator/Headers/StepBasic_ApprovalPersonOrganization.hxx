@@ -25,58 +25,37 @@
 class StepBasic_Approval;
 class StepBasic_ApprovalRole;
 
-
-class StepBasic_ApprovalPersonOrganization;
-DEFINE_STANDARD_HANDLE(StepBasic_ApprovalPersonOrganization, Standard_Transient)
-
-
 class StepBasic_ApprovalPersonOrganization : public Standard_Transient
 {
 
 public:
-
-  
   //! Returns a ApprovalPersonOrganization
   Standard_EXPORT StepBasic_ApprovalPersonOrganization();
-  
-  Standard_EXPORT void Init (const StepBasic_PersonOrganizationSelect& aPersonOrganization, const Handle(StepBasic_Approval)& aAuthorizedApproval, const Handle(StepBasic_ApprovalRole)& aRole);
-  
-  Standard_EXPORT void SetPersonOrganization (const StepBasic_PersonOrganizationSelect& aPersonOrganization);
-  
+
+  Standard_EXPORT void Init(const StepBasic_PersonOrganizationSelect&  aPersonOrganization,
+                            const occ::handle<StepBasic_Approval>&     aAuthorizedApproval,
+                            const occ::handle<StepBasic_ApprovalRole>& aRole);
+
+  Standard_EXPORT void SetPersonOrganization(
+    const StepBasic_PersonOrganizationSelect& aPersonOrganization);
+
   Standard_EXPORT StepBasic_PersonOrganizationSelect PersonOrganization() const;
-  
-  Standard_EXPORT void SetAuthorizedApproval (const Handle(StepBasic_Approval)& aAuthorizedApproval);
-  
-  Standard_EXPORT Handle(StepBasic_Approval) AuthorizedApproval() const;
-  
-  Standard_EXPORT void SetRole (const Handle(StepBasic_ApprovalRole)& aRole);
-  
-  Standard_EXPORT Handle(StepBasic_ApprovalRole) Role() const;
 
+  Standard_EXPORT void SetAuthorizedApproval(
+    const occ::handle<StepBasic_Approval>& aAuthorizedApproval);
 
+  Standard_EXPORT occ::handle<StepBasic_Approval> AuthorizedApproval() const;
 
+  Standard_EXPORT void SetRole(const occ::handle<StepBasic_ApprovalRole>& aRole);
 
-  DEFINE_STANDARD_RTTIEXT(StepBasic_ApprovalPersonOrganization,Standard_Transient)
+  Standard_EXPORT occ::handle<StepBasic_ApprovalRole> Role() const;
 
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepBasic_ApprovalPersonOrganization, Standard_Transient)
 
 private:
-
-
-  StepBasic_PersonOrganizationSelect personOrganization;
-  Handle(StepBasic_Approval) authorizedApproval;
-  Handle(StepBasic_ApprovalRole) role;
-
-
+  StepBasic_PersonOrganizationSelect  personOrganization;
+  occ::handle<StepBasic_Approval>     authorizedApproval;
+  occ::handle<StepBasic_ApprovalRole> role;
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_ApprovalPersonOrganization_HeaderFile

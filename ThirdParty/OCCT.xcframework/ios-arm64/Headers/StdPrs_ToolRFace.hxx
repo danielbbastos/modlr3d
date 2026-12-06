@@ -26,31 +26,31 @@
 class TopoDS_Edge;
 
 //! Iterator over 2D curves restricting a face (skipping internal/external edges).
-//! In addition, the algorithm skips NULL curves - IsInvalidGeometry() can be checked if this should be handled within algorithm.
-class StdPrs_ToolRFace 
+//! In addition, the algorithm skips NULL curves - IsInvalidGeometry() can be checked if this should
+//! be handled within algorithm.
+class StdPrs_ToolRFace
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
   //! Empty constructor.
   Standard_EXPORT StdPrs_ToolRFace();
 
   //! Constructor with initialization.
-  Standard_EXPORT StdPrs_ToolRFace(const Handle(BRepAdaptor_Surface)& aSurface);
-  
+  Standard_EXPORT StdPrs_ToolRFace(const occ::handle<BRepAdaptor_Surface>& aSurface);
+
   //! Return TRUE indicating that iterator looks only for oriented edges.
-  Standard_Boolean IsOriented() const { return Standard_True; }
-  
+  bool IsOriented() const { return true; }
+
   //! Move iterator to the first element.
   void Init()
   {
-    myExplorer.Init (myFace, TopAbs_EDGE);
+    myExplorer.Init(myFace, TopAbs_EDGE);
     next();
   }
 
   //! Return TRUE if iterator points to the curve.
-  Standard_Boolean More() const { return myExplorer.More(); }
+  bool More() const { return myExplorer.More(); }
 
   //! Go to the next curve in the face.
   void Next()
@@ -69,20 +69,17 @@ public:
   TopAbs_Orientation Orientation() const { return myExplorer.Current().Orientation(); }
 
   //! Return TRUE if NULL curves have been skipped.
-  Standard_Boolean IsInvalidGeometry() const { return myHasNullCurves; }
+  bool IsInvalidGeometry() const { return myHasNullCurves; }
 
 private:
-
   //! Find nearest valid item for the iterator.
   Standard_EXPORT void next();
 
 private:
-
-  TopoDS_Face myFace;
-  TopExp_Explorer myExplorer;
+  TopoDS_Face         myFace;
+  TopExp_Explorer     myExplorer;
   Geom2dAdaptor_Curve myCurve;
-  Standard_Boolean myHasNullCurves;
-
+  bool                myHasNullCurves;
 };
 
 #endif // _StdPrs_ToolRFace_HeaderFile

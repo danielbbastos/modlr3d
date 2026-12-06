@@ -17,17 +17,14 @@
 #ifndef _Standard_LicenseError_HeaderFile
 #define _Standard_LicenseError_HeaderFile
 
-#include <Standard_Type.hxx>
 #include <Standard_DefineException.hxx>
 #include <Standard_SStream.hxx>
 #include <Standard_Failure.hxx>
 
-class Standard_LicenseError;
-DEFINE_STANDARD_HANDLE(Standard_LicenseError, Standard_Failure)
-
 #if !defined No_Exception && !defined No_Standard_LicenseError
-  #define Standard_LicenseError_Raise_if(CONDITION, MESSAGE) \
-  if (CONDITION) throw Standard_LicenseError(MESSAGE);
+  #define Standard_LicenseError_Raise_if(CONDITION, MESSAGE)                                       \
+    if (CONDITION)                                                                                 \
+      throw Standard_LicenseError(MESSAGE);
 #else
   #define Standard_LicenseError_Raise_if(CONDITION, MESSAGE)
 #endif

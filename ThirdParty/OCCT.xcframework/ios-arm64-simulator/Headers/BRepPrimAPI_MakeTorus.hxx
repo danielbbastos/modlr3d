@@ -25,70 +25,81 @@
 #include <BRepPrimAPI_MakeOneAxis.hxx>
 class gp_Ax2;
 
-
 //! Describes functions to build tori or portions of tori.
 //! A MakeTorus object provides a framework for:
 //! -   defining the construction of a torus,
 //! -   implementing the construction algorithm, and
 //! -   consulting the result.
-class BRepPrimAPI_MakeTorus  : public BRepPrimAPI_MakeOneAxis
+class BRepPrimAPI_MakeTorus : public BRepPrimAPI_MakeOneAxis
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-
   //! Make a torus.
-  //! @param R1 [in] distance from the center of the pipe to the center of the torus
-  //! @param R2 [in] radius of the pipe
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const Standard_Real R1, const Standard_Real R2);
+  //! @param[in] R1  distance from the center of the pipe to the center of the torus
+  //! @param[in] R2  radius of the pipe
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const double R1, const double R2);
 
   //! Make a section of a torus.
-  //! @param R1    [in] distance from the center of the pipe to the center of the torus
-  //! @param R2    [in] radius of the pipe
-  //! @param angle [in] angle to create a torus pipe segment
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const Standard_Real R1, const Standard_Real R2, const Standard_Real angle);
-  
+  //! @param[in] R1     distance from the center of the pipe to the center of the torus
+  //! @param[in] R2     radius of the pipe
+  //! @param[in] angle  angle to create a torus pipe segment
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const double R1, const double R2, const double angle);
+
   //! Make  a torus with angles on the small circle.
-  //! @param R1     [in] distance from the center of the pipe to the center of the torus
-  //! @param R2     [in] radius of the pipe
-  //! @param angle1 [in] first  angle to create a torus ring segment
-  //! @param angle2 [in] second angle to create a torus ring segment
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const Standard_Real R1, const Standard_Real R2, const Standard_Real angle1, const Standard_Real angle2);
-  
+  //! @param[in] R1      distance from the center of the pipe to the center of the torus
+  //! @param[in] R2      radius of the pipe
+  //! @param[in] angle1  first  angle to create a torus ring segment
+  //! @param[in] angle2  second angle to create a torus ring segment
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const double R1,
+                                        const double R2,
+                                        const double angle1,
+                                        const double angle2);
+
   //! Make  a torus with angles on the small circle.
-  //! @param R1     [in] distance from the center of the pipe to the center of the torus
-  //! @param R2     [in] radius of the pipe
-  //! @param angle1 [in] first  angle to create a torus ring segment
-  //! @param angle2 [in] second angle to create a torus ring segment
-  //! @param angle  [in] angle to create a torus pipe segment
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const Standard_Real R1, const Standard_Real R2, const Standard_Real angle1, const Standard_Real angle2, const Standard_Real angle);
-  
+  //! @param[in] R1      distance from the center of the pipe to the center of the torus
+  //! @param[in] R2      radius of the pipe
+  //! @param[in] angle1  first  angle to create a torus ring segment
+  //! @param[in] angle2  second angle to create a torus ring segment
+  //! @param[in] angle   angle to create a torus pipe segment
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const double R1,
+                                        const double R2,
+                                        const double angle1,
+                                        const double angle2,
+                                        const double angle);
+
   //! Make a torus.
-  //! @param Axes [in] coordinate system for the construction of the sphere
-  //! @param R1   [in] distance from the center of the pipe to the center of the torus
-  //! @param R2   [in] radius of the pipe
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes, const Standard_Real R1, const Standard_Real R2);
-  
+  //! @param[in] Axes  coordinate system for the construction of the sphere
+  //! @param[in] R1    distance from the center of the pipe to the center of the torus
+  //! @param[in] R2    radius of the pipe
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes, const double R1, const double R2);
+
   //! Make a section of a torus.
-  //! @param Axes  [in] coordinate system for the construction of the sphere
-  //! @param R1    [in] distance from the center of the pipe to the center of the torus
-  //! @param R2    [in] radius of the pipe
-  //! @param angle [in] angle to create a torus pipe segment
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes, const Standard_Real R1, const Standard_Real R2, const Standard_Real angle);
-  
+  //! @param[in] Axes   coordinate system for the construction of the sphere
+  //! @param[in] R1     distance from the center of the pipe to the center of the torus
+  //! @param[in] R2     radius of the pipe
+  //! @param[in] angle  angle to create a torus pipe segment
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes,
+                                        const double  R1,
+                                        const double  R2,
+                                        const double  angle);
+
   //! Make a torus.
-  //! @param Axes   [in] coordinate system for the construction of the sphere
-  //! @param R1     [in] distance from the center of the pipe to the center of the torus
-  //! @param R2     [in] radius of the pipe
-  //! @param angle1 [in] first  angle to create a torus ring segment
-  //! @param angle2 [in] second angle to create a torus ring segment
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes, const Standard_Real R1, const Standard_Real R2, const Standard_Real angle1, const Standard_Real angle2);
-  
+  //! @param[in] Axes    coordinate system for the construction of the sphere
+  //! @param[in] R1      distance from the center of the pipe to the center of the torus
+  //! @param[in] R2      radius of the pipe
+  //! @param[in] angle1  first  angle to create a torus ring segment
+  //! @param[in] angle2  second angle to create a torus ring segment
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes,
+                                        const double  R1,
+                                        const double  R2,
+                                        const double  angle1,
+                                        const double  angle2);
+
   //! Make a section of a torus of radii R1 R2.
   //! For all algorithms The resulting shape is composed of
   //! -      a lateral toroidal face,
-  //! -      two conical faces (defined  by the equation v = angle1 and
+  //! -      two conical faces (defined by the equation v = angle1 and
   //! v = angle2) if the sphere is truncated in the v parametric
   //! direction (they may be cylindrical faces in some
   //! particular conditions), and in case of a portion
@@ -104,37 +115,23 @@ public:
   //! axis parallel to the Y axis and passing through the center
   //! of the reference circle gives the v parameter on the
   //! reference circle. The X axis gives the origin of the v
-  //! parameter. Near 0, as v increases, the Z coordinate decreases.
-  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes, const Standard_Real R1, const Standard_Real R2, const Standard_Real angle1, const Standard_Real angle2, const Standard_Real angle);
-  
+  //! parameter. Near 0, as v increases, the Z coordinate increases
+  //! (following the standard trigonometric convention: Z = r*sin(v)).
+  Standard_EXPORT BRepPrimAPI_MakeTorus(const gp_Ax2& Axes,
+                                        const double  R1,
+                                        const double  R2,
+                                        const double  angle1,
+                                        const double  angle2,
+                                        const double  angle);
+
   //! Returns the algorithm.
-  Standard_EXPORT Standard_Address OneAxis();
-  
+  Standard_EXPORT void* OneAxis() override;
+
   //! Returns the algorithm.
   Standard_EXPORT BRepPrim_Torus& Torus();
 
-
-
-
-protected:
-
-
-
-
-
 private:
-
-
-
   BRepPrim_Torus myTorus;
-
-
 };
-
-
-
-
-
-
 
 #endif // _BRepPrimAPI_MakeTorus_HeaderFile

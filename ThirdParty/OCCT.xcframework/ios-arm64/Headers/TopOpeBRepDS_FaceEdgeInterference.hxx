@@ -26,40 +26,19 @@
 #include <Standard_OStream.hxx>
 class TopOpeBRepDS_Transition;
 
-
-class TopOpeBRepDS_FaceEdgeInterference;
-DEFINE_STANDARD_HANDLE(TopOpeBRepDS_FaceEdgeInterference, TopOpeBRepDS_ShapeShapeInterference)
-
 //! ShapeShapeInterference
 class TopOpeBRepDS_FaceEdgeInterference : public TopOpeBRepDS_ShapeShapeInterference
 {
 
 public:
-
-  
   //! Create an interference of EDGE <G> on FACE <S>.
-  Standard_EXPORT TopOpeBRepDS_FaceEdgeInterference(const TopOpeBRepDS_Transition& T, const Standard_Integer S, const Standard_Integer G, const Standard_Boolean GIsBound, const TopOpeBRepDS_Config C);
+  Standard_EXPORT TopOpeBRepDS_FaceEdgeInterference(const TopOpeBRepDS_Transition& T,
+                                                    const int                      S,
+                                                    const int                      G,
+                                                    const bool                     GIsBound,
+                                                    const TopOpeBRepDS_Config      C);
 
-
-
-  DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_FaceEdgeInterference,TopOpeBRepDS_ShapeShapeInterference)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_FaceEdgeInterference, TopOpeBRepDS_ShapeShapeInterference)
 };
-
-
-
-
-
-
 
 #endif // _TopOpeBRepDS_FaceEdgeInterference_HeaderFile

@@ -20,41 +20,15 @@
 
 #include <StepBasic_ProductDefinitionRelationship.hxx>
 
-
-class StepRepr_ProductDefinitionUsage;
-DEFINE_STANDARD_HANDLE(StepRepr_ProductDefinitionUsage, StepBasic_ProductDefinitionRelationship)
-
 //! Representation of STEP entity ProductDefinitionUsage
 class StepRepr_ProductDefinitionUsage : public StepBasic_ProductDefinitionRelationship
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepRepr_ProductDefinitionUsage();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepRepr_ProductDefinitionUsage,StepBasic_ProductDefinitionRelationship)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepRepr_ProductDefinitionUsage, StepBasic_ProductDefinitionRelationship)
 };
-
-
-
-
-
-
 
 #endif // _StepRepr_ProductDefinitionUsage_HeaderFile

@@ -24,9 +24,6 @@
 #include <NCollection_DefineAlloc.hxx>
 #include <Standard_Transient.hxx>
 
-class IFSelect_IntParam;
-DEFINE_STANDARD_HANDLE(IFSelect_IntParam, Standard_Transient)
-
 //! This class simply allows to access an Integer value through a
 //! Handle, as a String can be (by using HString).
 //! Hence, this value can be accessed : read and modified, without
@@ -40,15 +37,14 @@ DEFINE_STANDARD_HANDLE(IFSelect_IntParam, Standard_Transient)
 //! to get its Handle.
 //! For an Integer, an IntParam can designate (by its name) a
 //! Static : each time its value is required or set, the Static
-//! is aknowledged
+//! is acknowledged
 class IFSelect_IntParam : public Standard_Transient
 {
 
 public:
-
   //! Creates an IntParam. Initial value is set to zer
   Standard_EXPORT IFSelect_IntParam();
-  
+
   //! Commands this IntParam to be bound to a Static
   //! Hence, Value will return the value if this Static if it is set
   //! Else, Value works on the locally stored value
@@ -57,29 +53,26 @@ public:
   //! Else, it is ignored
   //!
   //! If <statname> is empty, disconnects the IntParam from Static
-  Standard_EXPORT void SetStaticName (const Standard_CString statname);
-  
+  Standard_EXPORT void SetStaticName(const char* const statname);
+
   //! Returns the name of static parameter to which this IntParam
   //! is bound, empty if none
-  Standard_EXPORT Standard_CString StaticName() const;
-  
+  Standard_EXPORT const char* StaticName() const;
+
   //! Reads Integer Value of the IntParam. If a StaticName is
   //! defined and the Static is set, looks in priority the value
   //! of the static
-  Standard_EXPORT Standard_Integer Value() const;
-  
+  Standard_EXPORT int Value() const;
+
   //! Sets a new Integer Value for the IntParam. If a StaticName is
   //! defined and the Static is set, also sets the value of the static
-  Standard_EXPORT void SetValue (const Standard_Integer val);
+  Standard_EXPORT void SetValue(const int val);
 
-
-  DEFINE_STANDARD_RTTIEXT(IFSelect_IntParam,Standard_Transient)
+  DEFINE_STANDARD_RTTIEXT(IFSelect_IntParam, Standard_Transient)
 
 private:
-
-  Standard_Integer theval;
+  int                     theval;
   TCollection_AsciiString thestn;
-
 };
 
 #endif // _IFSelect_IntParam_HeaderFile

@@ -21,41 +21,14 @@
 
 #include <StepVisual_AnnotationOccurrence.hxx>
 
-
-class StepVisual_AnnotationTextOccurrence;
-DEFINE_STANDARD_HANDLE(StepVisual_AnnotationTextOccurrence, StepVisual_AnnotationOccurrence)
-
-
 class StepVisual_AnnotationTextOccurrence : public StepVisual_AnnotationOccurrence
 {
 
 public:
-
-  
   //! Returns a AnnotationTextOccurrence
   Standard_EXPORT StepVisual_AnnotationTextOccurrence();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepVisual_AnnotationTextOccurrence,StepVisual_AnnotationOccurrence)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepVisual_AnnotationTextOccurrence, StepVisual_AnnotationOccurrence)
 };
-
-
-
-
-
-
 
 #endif // _StepVisual_AnnotationTextOccurrence_HeaderFile

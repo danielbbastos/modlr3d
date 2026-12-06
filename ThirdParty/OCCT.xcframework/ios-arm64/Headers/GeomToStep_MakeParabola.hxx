@@ -25,49 +25,27 @@
 class StepGeom_Parabola;
 class Geom2d_Parabola;
 class Geom_Parabola;
-class StepData_Factors;
-
 
 //! This class implements the mapping between the class
 //! Parabola from Geom and the class Parabola from
 //! StepGeom which describes a Parabola from ProSTEP
-class GeomToStep_MakeParabola  : public GeomToStep_Root
+class GeomToStep_MakeParabola : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeParabola(const Handle(Geom2d_Parabola)& C,
-                                          const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT GeomToStep_MakeParabola(const Handle(Geom_Parabola)& C,
-                                          const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_Parabola)& Value() const;
+  Standard_EXPORT GeomToStep_MakeParabola(
+    const occ::handle<Geom2d_Parabola>& C,
+    const StepData_Factors&             theLocalFactors = StepData_Factors());
 
+  Standard_EXPORT GeomToStep_MakeParabola(
+    const occ::handle<Geom_Parabola>& C,
+    const StepData_Factors&           theLocalFactors = StepData_Factors());
 
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_Parabola>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_Parabola) theParabola;
-
-
+  occ::handle<StepGeom_Parabola> theParabola;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeParabola_HeaderFile

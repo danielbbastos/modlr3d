@@ -20,8 +20,10 @@
 #include <Adaptor3d_Curve.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <IntCurveSurface_Intersection.hxx>
-#include <TColgp_Array2OfPnt.hxx>
-#include <TColStd_Array1OfReal.hxx>
+#include <gp_Pnt.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_List.hxx>
 
 class IntCurveSurface_TheHCurveTool;
 class Adaptor3d_HSurfaceTool;
@@ -43,95 +45,224 @@ class gp_Hypr;
 class IntAna_IntConicQuad;
 class Bnd_Box;
 
-class IntCurveSurface_HInter  : public IntCurveSurface_Intersection
+class IntCurveSurface_HInter : public IntCurveSurface_Intersection
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Empty Constructor
   Standard_EXPORT IntCurveSurface_HInter();
-  
+
   //! Compute the Intersection between the curve and the
   //! surface
-  Standard_EXPORT void Perform (const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface);
-  
-  //! Compute the Intersection  between the curve  and
-  //! the surface. The   Curve is already  sampled and
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&   Curve,
+                               const occ::handle<Adaptor3d_Surface>& Surface);
+
+  //! Compute the Intersection between the curve and
+  //! the surface. The Curve is already sampled and
   //! its polygon : <Polygon> is given.
-  Standard_EXPORT void Perform (const Handle(Adaptor3d_Curve)& Curve, const IntCurveSurface_ThePolygonOfHInter& Polygon, const Handle(Adaptor3d_Surface)& Surface);
-  
-  //! Compute the Intersection  between the curve  and
-  //! the surface. The   Curve is already  sampled and
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&       Curve,
+                               const IntCurveSurface_ThePolygonOfHInter& Polygon,
+                               const occ::handle<Adaptor3d_Surface>&     Surface);
+
+  //! Compute the Intersection between the curve and
+  //! the surface. The Curve is already sampled and
   //! its polygon : <Polygon> is given. The Surface is
   //! also sampled and <Polyhedron> is given.
-  Standard_EXPORT void Perform (const Handle(Adaptor3d_Curve)& Curve, const IntCurveSurface_ThePolygonOfHInter& ThePolygon, const Handle(Adaptor3d_Surface)& Surface, const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron);
-  
-  //! Compute the Intersection  between the curve  and
-  //! the surface. The   Curve is already  sampled and
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&          Curve,
+                               const IntCurveSurface_ThePolygonOfHInter&    ThePolygon,
+                               const occ::handle<Adaptor3d_Surface>&        Surface,
+                               const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron);
+
+  //! Compute the Intersection between the curve and
+  //! the surface. The Curve is already sampled and
   //! its polygon : <Polygon> is given. The Surface is
   //! also sampled and <Polyhedron> is given.
-  Standard_EXPORT void Perform (const Handle(Adaptor3d_Curve)& Curve, const IntCurveSurface_ThePolygonOfHInter& ThePolygon, const Handle(Adaptor3d_Surface)& Surface, const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron, Bnd_BoundSortBox& BndBSB);
-  
-  //! Compute the Intersection  between the curve  and
-  //! the surface. The Surface is already  sampled and
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&          Curve,
+                               const IntCurveSurface_ThePolygonOfHInter&    ThePolygon,
+                               const occ::handle<Adaptor3d_Surface>&        Surface,
+                               const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron,
+                               Bnd_BoundSortBox&                            BndBSB);
+
+  //! Compute the Intersection between the curve and
+  //! the surface. The Surface is already sampled and
   //! its polyhedron : <Polyhedron> is given.
-  Standard_EXPORT void Perform (const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron);
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&          Curve,
+                               const occ::handle<Adaptor3d_Surface>&        Surface,
+                               const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron);
 
+  //! The polyhedra of one surface by the parameter bounds they were made for,
+  //! kept by the caller between intersections of curves with that surface.
+  class Polyhedra
+  {
+  public:
+    DEFINE_STANDARD_ALLOC
 
+    Polyhedra() = default;
+    Standard_EXPORT ~Polyhedra();
+    Polyhedra(const Polyhedra&)            = delete;
+    Polyhedra& operator=(const Polyhedra&) = delete;
 
+    //! The polyhedron kept for these bounds, or null.
+    Standard_EXPORT const IntCurveSurface_ThePolyhedronOfHInter* Find(const double U1,
+                                                                      const double V1,
+                                                                      const double U2,
+                                                                      const double V2) const;
+
+    //! Keeps the polyhedron (made with new, now owned here) for these bounds.
+    Standard_EXPORT const IntCurveSurface_ThePolyhedronOfHInter& Add(
+      const double                           U1,
+      const double                           V1,
+      const double                           U2,
+      const double                           V2,
+      IntCurveSurface_ThePolyhedronOfHInter* thePolyhedron);
+
+  private:
+    struct Entry
+    {
+      double                                 U1, V1, U2, V2;
+      IntCurveSurface_ThePolyhedronOfHInter* Polyhedron;
+    };
+
+    NCollection_List<Entry> myEntries;
+  };
+
+  //! Compute the Intersection between the curve and the surface, as
+  //! Perform(Curve, Surface) does, with the polyhedra of the surface's pieces
+  //! taken from <thePolyhedra> where made before and kept there where made
+  //! now: the same polyhedra for the same bounds, so the same intersections,
+  //! without sampling the surface again for every curve. <thePolyhedra> must
+  //! be used only with the same surface (the same geometry and location).
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&   Curve,
+                               const occ::handle<Adaptor3d_Surface>& Surface,
+                               Polyhedra&                            thePolyhedra);
 
 protected:
-
-  
   //! Compute the Intersection between the curve and the
   //! surface
-  Standard_EXPORT void Perform (const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real U0, const Standard_Real V0, const Standard_Real U1, const Standard_Real V1);
-  
-  Standard_EXPORT void InternalPerformCurveQuadric (const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface);
-  
-  Standard_EXPORT void InternalPerform (const Handle(Adaptor3d_Curve)& Curve, const IntCurveSurface_ThePolygonOfHInter& Polygon, const Handle(Adaptor3d_Surface)& Surface, const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2);
-  
-  Standard_EXPORT void InternalPerform (const Handle(Adaptor3d_Curve)& Curve, const IntCurveSurface_ThePolygonOfHInter& Polygon, const Handle(Adaptor3d_Surface)& Surface, const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2, Bnd_BoundSortBox& BSB);
-  
-  Standard_EXPORT void InternalPerform (const Handle(Adaptor3d_Curve)& Curve, const IntCurveSurface_ThePolygonOfHInter& Polygon, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2);
-  
-  Standard_EXPORT void PerformConicSurf (const gp_Lin& Line, const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2);
-  
-  Standard_EXPORT void PerformConicSurf (const gp_Circ& Circle, const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2);
-  
-  Standard_EXPORT void PerformConicSurf (const gp_Elips& Ellipse, const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2);
-  
-  Standard_EXPORT void PerformConicSurf (const gp_Parab& Parab, const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2);
-  
-  Standard_EXPORT void PerformConicSurf (const gp_Hypr& Hyper, const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real U1, const Standard_Real V1, const Standard_Real U2, const Standard_Real V2);
-  
-  Standard_EXPORT void AppendIntAna (const Handle(Adaptor3d_Curve)& Curve, const Handle(Adaptor3d_Surface)& Surface, const IntAna_IntConicQuad& InterAna);
-  
-  Standard_EXPORT void AppendPoint (const Handle(Adaptor3d_Curve)& Curve, const Standard_Real w, const Handle(Adaptor3d_Surface)& Surface, const Standard_Real u, const Standard_Real v);
-  
-  Standard_EXPORT void AppendSegment (const Handle(Adaptor3d_Curve)& Curve, const Standard_Real u0, const Standard_Real u1, const Handle(Adaptor3d_Surface)& Surface);
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&   Curve,
+                               const occ::handle<Adaptor3d_Surface>& Surface,
+                               const double                          U0,
+                               const double                          V0,
+                               const double                          U1,
+                               const double                          V1);
 
+  Standard_EXPORT void InternalPerformCurveQuadric(const occ::handle<Adaptor3d_Curve>&   Curve,
+                                                   const occ::handle<Adaptor3d_Surface>& Surface);
 
+  Standard_EXPORT void InternalPerform(const occ::handle<Adaptor3d_Curve>&          Curve,
+                                       const IntCurveSurface_ThePolygonOfHInter&    Polygon,
+                                       const occ::handle<Adaptor3d_Surface>&        Surface,
+                                       const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron,
+                                       const double                                 U1,
+                                       const double                                 V1,
+                                       const double                                 U2,
+                                       const double                                 V2);
 
+  Standard_EXPORT void InternalPerform(const occ::handle<Adaptor3d_Curve>&          Curve,
+                                       const IntCurveSurface_ThePolygonOfHInter&    Polygon,
+                                       const occ::handle<Adaptor3d_Surface>&        Surface,
+                                       const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron,
+                                       const double                                 U1,
+                                       const double                                 V1,
+                                       const double                                 U2,
+                                       const double                                 V2,
+                                       Bnd_BoundSortBox&                            BSB);
+
+  Standard_EXPORT void InternalPerform(const occ::handle<Adaptor3d_Curve>&       Curve,
+                                       const IntCurveSurface_ThePolygonOfHInter& Polygon,
+                                       const occ::handle<Adaptor3d_Surface>&     Surface,
+                                       const double                              U1,
+                                       const double                              V1,
+                                       const double                              U2,
+                                       const double                              V2);
+
+  Standard_EXPORT void PerformConicSurf(const gp_Lin&                         Line,
+                                        const occ::handle<Adaptor3d_Curve>&   Curve,
+                                        const occ::handle<Adaptor3d_Surface>& Surface,
+                                        const double                          U1,
+                                        const double                          V1,
+                                        const double                          U2,
+                                        const double                          V2);
+
+  Standard_EXPORT void PerformConicSurf(const gp_Circ&                        Circle,
+                                        const occ::handle<Adaptor3d_Curve>&   Curve,
+                                        const occ::handle<Adaptor3d_Surface>& Surface,
+                                        const double                          U1,
+                                        const double                          V1,
+                                        const double                          U2,
+                                        const double                          V2);
+
+  Standard_EXPORT void PerformConicSurf(const gp_Elips&                       Ellipse,
+                                        const occ::handle<Adaptor3d_Curve>&   Curve,
+                                        const occ::handle<Adaptor3d_Surface>& Surface,
+                                        const double                          U1,
+                                        const double                          V1,
+                                        const double                          U2,
+                                        const double                          V2);
+
+  Standard_EXPORT void PerformConicSurf(const gp_Parab&                       Parab,
+                                        const occ::handle<Adaptor3d_Curve>&   Curve,
+                                        const occ::handle<Adaptor3d_Surface>& Surface,
+                                        const double                          U1,
+                                        const double                          V1,
+                                        const double                          U2,
+                                        const double                          V2);
+
+  Standard_EXPORT void PerformConicSurf(const gp_Hypr&                        Hyper,
+                                        const occ::handle<Adaptor3d_Curve>&   Curve,
+                                        const occ::handle<Adaptor3d_Surface>& Surface,
+                                        const double                          U1,
+                                        const double                          V1,
+                                        const double                          U2,
+                                        const double                          V2);
+
+  Standard_EXPORT void AppendIntAna(const occ::handle<Adaptor3d_Curve>&   Curve,
+                                    const occ::handle<Adaptor3d_Surface>& Surface,
+                                    const IntAna_IntConicQuad&            InterAna);
+
+  Standard_EXPORT void AppendPoint(const occ::handle<Adaptor3d_Curve>&   Curve,
+                                   const double                          w,
+                                   const occ::handle<Adaptor3d_Surface>& Surface,
+                                   const double                          u,
+                                   const double                          v);
+
+  Standard_EXPORT void AppendSegment(const occ::handle<Adaptor3d_Curve>&   Curve,
+                                     const double                          u0,
+                                     const double                          u1,
+                                     const occ::handle<Adaptor3d_Surface>& Surface);
 
 private:
+  //! InternalPerform(Curve, Polygon, Surface, U1, V1, U2, V2) with the
+  //! surface's polyhedron for the bounds from <thePolyhedra>.
+  Standard_EXPORT void InternalPerform(const occ::handle<Adaptor3d_Curve>&       Curve,
+                                       const IntCurveSurface_ThePolygonOfHInter& Polygon,
+                                       const occ::handle<Adaptor3d_Surface>&     Surface,
+                                       const double                              U1,
+                                       const double                              V1,
+                                       const double                              U2,
+                                       const double                              V2,
+                                       Polyhedra&                                thePolyhedra);
 
-  
-  Standard_EXPORT void DoSurface (const Handle(Adaptor3d_Surface)& surface, const Standard_Real u0, const Standard_Real u1, const Standard_Real v0, const Standard_Real v1, TColgp_Array2OfPnt& pntsOnSurface, Bnd_Box& boxSurface, Standard_Real& gap);
-  
-  Standard_EXPORT void DoNewBounds (const Handle(Adaptor3d_Surface)& surface, const Standard_Real u0, const Standard_Real u1, const Standard_Real v0, const Standard_Real v1, const TColgp_Array2OfPnt& pntsOnSurface, const TColStd_Array1OfReal& X, const TColStd_Array1OfReal& Y, const TColStd_Array1OfReal& Z, TColStd_Array1OfReal& Bounds);
+  Standard_EXPORT void DoSurface(const occ::handle<Adaptor3d_Surface>& surface,
+                                 const double                          u0,
+                                 const double                          u1,
+                                 const double                          v0,
+                                 const double                          v1,
+                                 NCollection_Array2<gp_Pnt>&           pntsOnSurface,
+                                 Bnd_Box&                              boxSurface,
+                                 double&                               gap);
 
-
-
-
+  Standard_EXPORT void DoNewBounds(const occ::handle<Adaptor3d_Surface>& surface,
+                                   const double                          u0,
+                                   const double                          u1,
+                                   const double                          v0,
+                                   const double                          v1,
+                                   const NCollection_Array2<gp_Pnt>&     pntsOnSurface,
+                                   const NCollection_Array1<double>&     X,
+                                   const NCollection_Array1<double>&     Y,
+                                   const NCollection_Array1<double>&     Z,
+                                   NCollection_Array1<double>&           Bounds);
 };
-
-
-
-
-
-
 
 #endif // _IntCurveSurface_HInter_HeaderFile

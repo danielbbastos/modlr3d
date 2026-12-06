@@ -24,10 +24,6 @@
 #include <MoniTool_ValueType.hxx>
 class TCollection_HAsciiString;
 
-
-class Interface_TypedValue;
-DEFINE_STANDARD_HANDLE(Interface_TypedValue, MoniTool_TypedValue)
-
 //! Now strictly equivalent to TypedValue from MoniTool,
 //! except for ParamType which remains for compatibility reasons
 //!
@@ -40,15 +36,13 @@ DEFINE_STANDARD_HANDLE(Interface_TypedValue, MoniTool_TypedValue)
 //! if any) and a value. Its basic form is a string, it can be
 //! specified as integer or real or enumerative string, then
 //! queried as such.
-//! Its string content, which is a Handle(HAsciiString) can be
+//! Its string content, which is a occ::handle<HAsciiString> can be
 //! shared by other data structures, hence gives a direct on line
 //! access to its value.
 class Interface_TypedValue : public MoniTool_TypedValue
 {
 
 public:
-
-  
   //! Creates a TypedValue, with a name
   //!
   //! type gives the type of the parameter, default is free text
@@ -58,51 +52,35 @@ public:
   //!
   //! init gives an initial value. If it is not given, the
   //! TypedValue begins as "not set", its value is empty
-  Standard_EXPORT Interface_TypedValue(const Standard_CString name, const Interface_ParamType type = Interface_ParamText, const Standard_CString init = "");
-  
+  Standard_EXPORT Interface_TypedValue(const char* const         name,
+                                       const Interface_ParamType type = Interface_ParamText,
+                                       const char* const         init = "");
+
   //! Returns the type
   //! I.E. calls ValueType then makes correspondence between
   //! ParamType from Interface (which remains for compatibility
   //! reasons) and ValueType from MoniTool
   Standard_EXPORT Interface_ParamType Type() const;
-  
+
   //! Correspondence ParamType from Interface to ValueType from MoniTool
-  Standard_EXPORT static MoniTool_ValueType ParamTypeToValueType (const Interface_ParamType typ);
-  
+  Standard_EXPORT static MoniTool_ValueType ParamTypeToValueType(const Interface_ParamType typ);
+
   //! Correspondence ParamType from Interface to ValueType from MoniTool
-  Standard_EXPORT static Interface_ParamType ValueTypeToParamType (const MoniTool_ValueType typ);
+  Standard_EXPORT static Interface_ParamType ValueTypeToParamType(const MoniTool_ValueType typ);
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(Interface_TypedValue,MoniTool_TypedValue)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(Interface_TypedValue, MoniTool_TypedValue)
 
 private:
-
-
-  TCollection_AsciiString thename;
-  TCollection_AsciiString thedef;
-  TCollection_AsciiString thelabel;
-  Handle(Standard_Type) theotyp;
-  TCollection_AsciiString theunidef;
-  Handle(TColStd_HArray1OfAsciiString) theenums;
-  NCollection_DataMap<TCollection_AsciiString, Standard_Integer> theeadds;
-  TCollection_AsciiString thesatisn;
-  Handle(TCollection_HAsciiString) thehval;
-  Handle(Standard_Transient) theoval;
-
-
+  TCollection_AsciiString                                   thename;
+  TCollection_AsciiString                                   thedef;
+  TCollection_AsciiString                                   thelabel;
+  occ::handle<Standard_Type>                                theotyp;
+  TCollection_AsciiString                                   theunidef;
+  occ::handle<NCollection_HArray1<TCollection_AsciiString>> theenums;
+  NCollection_DataMap<TCollection_AsciiString, int>         theeadds;
+  TCollection_AsciiString                                   thesatisn;
+  occ::handle<TCollection_HAsciiString>                     thehval;
+  occ::handle<Standard_Transient>                           theoval;
 };
-
-
-
-
-
-
 
 #endif // _Interface_TypedValue_HeaderFile

@@ -23,58 +23,35 @@
 
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Face.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
+#include <NCollection_List.hxx>
 class TopoDS_Edge;
 
-
-
-class LocOpe_FindEdgesInFace 
+class LocOpe_FindEdgesInFace
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-    LocOpe_FindEdgesInFace();
-  
-    LocOpe_FindEdgesInFace(const TopoDS_Shape& S, const TopoDS_Face& F);
-  
-  Standard_EXPORT void Set (const TopoDS_Shape& S, const TopoDS_Face& F);
-  
-    void Init();
-  
-    Standard_Boolean More() const;
-  
-    const TopoDS_Edge& Edge() const;
-  
-    void Next();
+  LocOpe_FindEdgesInFace();
 
+  LocOpe_FindEdgesInFace(const TopoDS_Shape& S, const TopoDS_Face& F);
 
+  Standard_EXPORT void Set(const TopoDS_Shape& S, const TopoDS_Face& F);
 
+  void Init();
 
-protected:
+  bool More() const;
 
+  const TopoDS_Edge& Edge() const;
 
-
-
+  void Next();
 
 private:
-
-
-
-  TopoDS_Shape myShape;
-  TopoDS_Face myFace;
-  TopTools_ListOfShape myList;
-  TopTools_ListIteratorOfListOfShape myIt;
-
-
+  TopoDS_Shape                             myShape;
+  TopoDS_Face                              myFace;
+  NCollection_List<TopoDS_Shape>           myList;
+  NCollection_List<TopoDS_Shape>::Iterator myIt;
 };
 
-
 #include <LocOpe_FindEdgesInFace.lxx>
-
-
-
-
 
 #endif // _LocOpe_FindEdgesInFace_HeaderFile

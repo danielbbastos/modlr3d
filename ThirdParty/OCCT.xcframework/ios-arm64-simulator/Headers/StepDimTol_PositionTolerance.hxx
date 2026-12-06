@@ -20,41 +20,15 @@
 
 #include <StepDimTol_GeometricTolerance.hxx>
 
-
-class StepDimTol_PositionTolerance;
-DEFINE_STANDARD_HANDLE(StepDimTol_PositionTolerance, StepDimTol_GeometricTolerance)
-
 //! Representation of STEP entity PositionTolerance
 class StepDimTol_PositionTolerance : public StepDimTol_GeometricTolerance
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepDimTol_PositionTolerance();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepDimTol_PositionTolerance,StepDimTol_GeometricTolerance)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepDimTol_PositionTolerance, StepDimTol_GeometricTolerance)
 };
-
-
-
-
-
-
 
 #endif // _StepDimTol_PositionTolerance_HeaderFile

@@ -22,41 +22,14 @@
 
 #include <StepGeom_BSplineCurve.hxx>
 
-
-class StepGeom_UniformCurve;
-DEFINE_STANDARD_HANDLE(StepGeom_UniformCurve, StepGeom_BSplineCurve)
-
-
 class StepGeom_UniformCurve : public StepGeom_BSplineCurve
 {
 
 public:
-
-  
   //! Returns a UniformCurve
   Standard_EXPORT StepGeom_UniformCurve();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepGeom_UniformCurve,StepGeom_BSplineCurve)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepGeom_UniformCurve, StepGeom_BSplineCurve)
 };
-
-
-
-
-
-
 
 #endif // _StepGeom_UniformCurve_HeaderFile

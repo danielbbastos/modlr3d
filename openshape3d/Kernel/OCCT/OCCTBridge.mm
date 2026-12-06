@@ -42,6 +42,7 @@
 #include <BRep_Builder.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <BlendFunc_ConstRad.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
@@ -181,15 +182,15 @@
 #include <map>
 #include <array>
 #include <BRepCheck_Result.hxx>
-#include <BRepCheck_ListIteratorOfListOfStatus.hxx>
 #include <BRepCheck_Status.hxx>
+#include <NCollection_List.hxx>
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BOPAlgo_CheckResult.hxx>
 #include <BOPAlgo_ListOfCheckResult.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <TopTools_MapOfShape.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
+#include <TopTools_ListOfShape.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shell.hxx>
@@ -3077,6 +3078,20 @@ static void OS3DFillModifierHistory(OCCTShapeHistory *history,
                     finalShape, healed);
 }
 
+// MitCAD's 0075 true rolling-ball sections can trigger PerformThreeCorner
+// failures (Failure_Corner) on near-degenerate 3-way junctions; this scope
+// retries once with OCCT 8.0.1's legacy guide-plane sections
+// (9001-blendfunc-constrad-legacy-fallback.patch).
+struct OS3DLegacyBlendScope {
+    bool prev;
+    OS3DLegacyBlendScope() : prev(BlendFunc_ConstRad::LegacySectionMode()) {
+        BlendFunc_ConstRad::SetLegacySectionMode(true);
+    }
+    ~OS3DLegacyBlendScope() {
+        BlendFunc_ConstRad::SetLegacySectionMode(prev);
+    }
+};
+
 static OCCTShape *OS3DBlendEdgeSet(const TopoDS_Shape &shape,
                                    const TopTools_IndexedMapOfShape &edgeMap,
                                    const std::set<Standard_Integer> &chosen,
@@ -3103,6 +3118,41 @@ static OCCTShape *OS3DBlendEdgeSet(const TopoDS_Shape &shape,
             OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the operation exceeded the kernel deadline");
             return nil;
+        }
+        if (!mk.IsDone() && mk.Failure() == ChFi3d_Builder::Failure_Corner) {
+            OS3DLegacyBlendScope legacyScope;
+            BRepFilletAPI_MakeFillet legacyMk(shape);
+            for (Standard_Integer i : qualified) {
+                legacyMk.Add(amount, TopoDS::Edge(edgeMap(i)));
+            }
+            bool legacyThrew = false;
+            {
+                OS3DSignalScope signalScope;
+                try {
+                    OCC_CATCH_SIGNALS
+                    legacyMk.Build(progress->Start());
+                } catch (Standard_Failure &) {
+                    legacyThrew = true;
+                }
+            }
+            if (deadline->Fired()) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"the operation exceeded the kernel deadline");
+                return nil;
+            }
+            if (!legacyThrew) {
+                OCCTOpStatus *legacyStatus = [OCCTOpStatus new];
+                OCCTShape *legacyOut = OS3DFinishBlend(
+                    legacyMk, edgeMap, qualified,
+                    legacyMk.IsDone() ? legacyMk.NbFaultyContours() : -1,
+                    legacyStatus);
+                if (legacyOut != nil) {
+                    OS3DSetStatus(status, OCCTOpCodeOK, nil);
+                    OS3DFillModifierHistory(history, legacyMk, shape,
+                                            legacyOut->_shape);
+                    return legacyOut;
+                }
+            }
         }
         OCCTShape *out = OS3DFinishBlend(mk, edgeMap, qualified,
                                          mk.IsDone() ? mk.NbFaultyContours() : -1,
@@ -3681,14 +3731,47 @@ static bool OS3DBlendBuilds(const TopoDS_Shape &shape,
         if (isFillet) {
             BRepFilletAPI_MakeFillet mk(shape);
             for (Standard_Integer i : edges) mk.Add(size, TopoDS::Edge(edgeMap(i)));
-            mk.Build(progress->Start());
+            {
+                OS3DSignalScope signalScope;
+                try {
+                    OCC_CATCH_SIGNALS
+                    mk.Build(progress->Start());
+                } catch (Standard_Failure &) {
+                    return false;
+                }
+            }
             if (deadline->Fired()) return false;
+            if (!mk.IsDone() && mk.Failure() == ChFi3d_Builder::Failure_Corner) {
+                OS3DLegacyBlendScope legacyScope;
+                BRepFilletAPI_MakeFillet legacyMk(shape);
+                for (Standard_Integer i : edges) legacyMk.Add(size, TopoDS::Edge(edgeMap(i)));
+                {
+                    OS3DSignalScope signalScope;
+                    try {
+                        OCC_CATCH_SIGNALS
+                        legacyMk.Build(progress->Start());
+                    } catch (Standard_Failure &) {
+                        return false;
+                    }
+                }
+                if (deadline->Fired()) return false;
+                if (!legacyMk.IsDone() || legacyMk.NbFaultyContours() > 0) return false;
+                return OS3DBlendResultOK(legacyMk, edgeMap, edges);
+            }
             if (!mk.IsDone() || mk.NbFaultyContours() > 0) return false;
             return OS3DBlendResultOK(mk, edgeMap, edges);
         }
         BRepFilletAPI_MakeChamfer mk(shape);
         for (Standard_Integer i : edges) mk.Add(size, TopoDS::Edge(edgeMap(i)));
-        mk.Build(progress->Start());
+        {
+            OS3DSignalScope signalScope;
+            try {
+                OCC_CATCH_SIGNALS
+                mk.Build(progress->Start());
+            } catch (Standard_Failure &) {
+                return false;
+            }
+        }
         if (deadline->Fired()) return false;
         if (!mk.IsDone()) return false;
         return OS3DBlendResultOK(mk, edgeMap, edges);
@@ -7229,7 +7312,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
                 // The status a shape carries IN ITSELF.
                 const Handle(BRepCheck_Result) own = analyzer.Result(current);
                 if (!own.IsNull()) {
-                    for (BRepCheck_ListIteratorOfListOfStatus it(own->Status());
+                    for (NCollection_List<BRepCheck_Status>::Iterator it(own->Status());
                          it.More(); it.Next()) {
                         if (it.Value() == BRepCheck_NoError) continue;
                         [findings addObject:@{
@@ -7261,7 +7344,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
                         for (sub->InitContextIterator(); sub->MoreShapeInContext();
                              sub->NextShapeInContext()) {
                             if (!sub->ContextualShape().IsSame(current)) continue;
-                            for (BRepCheck_ListIteratorOfListOfStatus it(sub->StatusOnShape());
+                            for (NCollection_List<BRepCheck_Status>::Iterator it(sub->StatusOnShape());
                                  it.More(); it.Next()) {
                                 if (it.Value() == BRepCheck_NoError) continue;
                                 if (findings.count >= kOS3DMaxFindings) return;
@@ -7342,7 +7425,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
             } catch (const Standard_Failure &failure) {
                 const char *message = failure.GetMessageString();
                 report[@"bopCheckError"] = [NSString stringWithFormat:@"%s: %s",
-                    failure.DynamicType()->Name(),
+                    failure.ExceptionType(),
                     (message && message[0]) ? message : "no kernel message"];
             } catch (...) {
                 report[@"bopCheckError"] = @"the BOP check threw";
@@ -7352,7 +7435,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
         report[@"valid"] = @NO;
         const char *message = failure.GetMessageString();
         report[@"error"] = [NSString stringWithFormat:@"%s: %s",
-            failure.DynamicType()->Name(),
+            failure.ExceptionType(),
             (message && message[0]) ? message : "no kernel message"];
     } catch (...) {
         report[@"valid"] = @NO;

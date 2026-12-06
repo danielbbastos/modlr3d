@@ -21,52 +21,29 @@
 #include <Standard_DefineAlloc.hxx>
 
 #include <TopoDS_Shape.hxx>
-#include <TopTools_ListOfShape.hxx>
+#include <NCollection_List.hxx>
 
-
-
-class LocOpe_BuildShape 
+class LocOpe_BuildShape
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-    LocOpe_BuildShape();
-  
-  //! Builds shape(s) from  the list <L>.  Uses only the
+  LocOpe_BuildShape();
+
+  //! Builds shape(s) from the list <L>. Uses only the
   //! faces of <L>.
-    LocOpe_BuildShape(const TopTools_ListOfShape& L);
-  
-  //! Builds shape(s) from  the list <L>.  Uses only the
+  LocOpe_BuildShape(const NCollection_List<TopoDS_Shape>& L);
+
+  //! Builds shape(s) from the list <L>. Uses only the
   //! faces of <L>.
-  Standard_EXPORT void Perform (const TopTools_ListOfShape& L);
-  
-    const TopoDS_Shape& Shape() const;
+  Standard_EXPORT void Perform(const NCollection_List<TopoDS_Shape>& L);
 
-
-
-
-protected:
-
-
-
-
+  const TopoDS_Shape& Shape() const;
 
 private:
-
-
-
   TopoDS_Shape myRes;
-
-
 };
 
-
 #include <LocOpe_BuildShape.lxx>
-
-
-
-
 
 #endif // _LocOpe_BuildShape_HeaderFile

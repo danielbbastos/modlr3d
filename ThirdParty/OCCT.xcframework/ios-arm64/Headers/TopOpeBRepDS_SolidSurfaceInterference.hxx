@@ -25,40 +25,18 @@
 #include <Standard_OStream.hxx>
 class TopOpeBRepDS_Transition;
 
-
-class TopOpeBRepDS_SolidSurfaceInterference;
-DEFINE_STANDARD_HANDLE(TopOpeBRepDS_SolidSurfaceInterference, TopOpeBRepDS_Interference)
-
 //! Interference
 class TopOpeBRepDS_SolidSurfaceInterference : public TopOpeBRepDS_Interference
 {
 
 public:
+  Standard_EXPORT TopOpeBRepDS_SolidSurfaceInterference(const TopOpeBRepDS_Transition& Transition,
+                                                        const TopOpeBRepDS_Kind        SupportType,
+                                                        const int                      Support,
+                                                        const TopOpeBRepDS_Kind        GeometryType,
+                                                        const int                      Geometry);
 
-  
-  Standard_EXPORT TopOpeBRepDS_SolidSurfaceInterference(const TopOpeBRepDS_Transition& Transition, const TopOpeBRepDS_Kind SupportType, const Standard_Integer Support, const TopOpeBRepDS_Kind GeometryType, const Standard_Integer Geometry);
-  
-
-
-
-  DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_SolidSurfaceInterference,TopOpeBRepDS_Interference)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(TopOpeBRepDS_SolidSurfaceInterference, TopOpeBRepDS_Interference)
 };
-
-
-
-
-
-
 
 #endif // _TopOpeBRepDS_SolidSurfaceInterference_HeaderFile

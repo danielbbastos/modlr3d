@@ -17,15 +17,14 @@
 #ifndef _Standard_OutOfMemory_HeaderFile
 #define _Standard_OutOfMemory_HeaderFile
 
-#include <Standard_Type.hxx>
 #include <Standard_ProgramError.hxx>
 
-class Standard_OutOfMemory;
-DEFINE_STANDARD_HANDLE(Standard_OutOfMemory, Standard_ProgramError)
+#include <memory>
 
 #if !defined No_Exception && !defined No_Standard_OutOfMemory
-  #define Standard_OutOfMemory_Raise_if(CONDITION, MESSAGE) \
-  if (CONDITION) throw Standard_OutOfMemory(MESSAGE);
+  #define Standard_OutOfMemory_Raise_if(CONDITION, MESSAGE)                                        \
+    if (CONDITION)                                                                                 \
+      throw Standard_OutOfMemory(MESSAGE);
 #else
   #define Standard_OutOfMemory_Raise_if(CONDITION, MESSAGE)
 #endif
@@ -33,48 +32,48 @@ DEFINE_STANDARD_HANDLE(Standard_OutOfMemory, Standard_ProgramError)
 //! Standard_OutOfMemory exception is defined explicitly and not by
 //! macro DEFINE_STANDARD_EXCEPTION, to avoid necessity of dynamic
 //! memory allocations during throwing and stack unwinding:
-//! 
-//! - method NewInstance() returns static instance (singleton)
-//! - method Raise() raises copy of that singleton, resetting 
-//!   its message string
+//!
 //! - message string is stored as field, not allocated dynamically
 //!   (storable message length is limited by buffer size)
 //!
-//! The reason is that in out-of-memory condition any memory allocation can 
-//! fail, thus use of operator new for allocation of new exception instance 
+//! The reason is that in out-of-memory condition any memory allocation can
+//! fail, thus use of operator new for allocation of new exception instance
 //! is dangerous (can cause recursion until stack overflow, see #24836).
-
 class Standard_OutOfMemory : public Standard_ProgramError
 {
-  Standard_EXPORT void Throw () const Standard_OVERRIDE;
-
 public:
+  //! Constructor is kept public for backward compatibility.
+  //! @param theMessage optional error message
+  Standard_EXPORT Standard_OutOfMemory(const char* const theMessage = nullptr);
 
-  //! Constructor is kept public for backward compatibility
-  Standard_EXPORT Standard_OutOfMemory(const Standard_CString theMessage = 0);
+  //! Returns error message (implements std::exception interface).
+  Standard_EXPORT const char* what() const noexcept override;
 
-  //! Returns error message
-  Standard_EXPORT Standard_CString GetMessageString() const Standard_OVERRIDE;
-  
-  //! Sets error message
-  Standard_EXPORT void SetMessageString (const Standard_CString aMessage) Standard_OVERRIDE;
+  //! Returns the exception type name.
+  const char* ExceptionType() const noexcept override { return "Standard_OutOfMemory"; }
 
-  //! Raises exception with specified message string
-  Standard_EXPORT static void Raise(const Standard_CString theMessage = "");
+  //! Sets error message.
+  //! @param theMessage error message (can be nullptr)
+  Standard_EXPORT void SetMessageString(const char* const theMessage);
 
-  //! Raises exception with specified message string
-  Standard_EXPORT static void Raise(Standard_SStream& theMessage);
+  //! Returns how many of these exceptions the process has constructed, each
+  //! for an allocation that failed. Many algorithms catch Standard_Failure
+  //! and go on (the shape checker then reports a shape invalid): a caller
+  //! compares the count before and after a call to know whether memory ran
+  //! out inside it, on any thread.
+  Standard_EXPORT static size_t NbRaised() noexcept;
 
-  //! Returns global instance of exception
-  Standard_EXPORT static Handle(Standard_OutOfMemory) NewInstance (Standard_CString theMessage = "");
+  //! Returns how many of these exceptions this thread has constructed, with
+  //! those of the thread pool's jobs it launched and waited for
+  //! (OSD_ThreadPool::Launcher hands them over): the allocations that failed
+  //! under this thread's calls, not under another thread's.
+  Standard_EXPORT static size_t NbRaisedInThread() noexcept;
 
-  //! Returns global instance of exception
-  Standard_EXPORT static Handle(Standard_OutOfMemory) NewInstance (Standard_CString theMessage,
-                                                                   Standard_CString theStackTrace);
+  //! Adds failed allocations to this thread's count (NbRaisedInThread()):
+  //! those of jobs that other threads ran for it.
+  Standard_EXPORT static void AddRaisedInThread(const size_t theNb) noexcept;
 
-  DEFINE_STANDARD_RTTIEXT(Standard_OutOfMemory,Standard_ProgramError)
-
-protected:
+private:
   char myBuffer[1024];
 };
 

@@ -22,41 +22,14 @@
 
 #include <StepRepr_RepresentationItem.hxx>
 
-
-class StepGeom_GeometricRepresentationItem;
-DEFINE_STANDARD_HANDLE(StepGeom_GeometricRepresentationItem, StepRepr_RepresentationItem)
-
-
 class StepGeom_GeometricRepresentationItem : public StepRepr_RepresentationItem
 {
 
 public:
-
-  
   //! Returns a GeometricRepresentationItem
   Standard_EXPORT StepGeom_GeometricRepresentationItem();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepGeom_GeometricRepresentationItem,StepRepr_RepresentationItem)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepGeom_GeometricRepresentationItem, StepRepr_RepresentationItem)
 };
-
-
-
-
-
-
 
 #endif // _StepGeom_GeometricRepresentationItem_HeaderFile

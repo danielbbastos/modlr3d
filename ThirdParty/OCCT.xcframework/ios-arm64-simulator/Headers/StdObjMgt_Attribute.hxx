@@ -18,7 +18,6 @@
 #include <StdObjMgt_ReadData.hxx>
 #include <StdObjMgt_WriteData.hxx>
 
-
 //! Root class for a temporary persistent object corresponding to an attribute.
 template <class Transient>
 class StdObjMgt_Attribute : public Standard_Transient
@@ -27,39 +26,48 @@ class StdObjMgt_Attribute : public Standard_Transient
   {
   public:
     //! Create an empty transient attribute
-    virtual Handle(TDF_Attribute) CreateAttribute()
-      { return myTransient = new Transient; }
+    occ::handle<TDF_Attribute> CreateAttribute() override { return myTransient = new Transient; }
 
     //! Get transient attribute for the persistent data
-    virtual Handle(TDF_Attribute) GetAttribute() const
-      { return Handle(TDF_Attribute)(myTransient); }
+    occ::handle<TDF_Attribute> GetAttribute() const override
+    {
+      return occ::handle<TDF_Attribute>(myTransient);
+    }
 
   protected:
-    Handle(Transient) myTransient;
+    occ::handle<Transient> myTransient;
   };
 
 public:
-  class Static : public base {};
+  class Static : public base
+  {
+  };
 
   template <class DataType>
   class Simple : public Static
   {
   public:
     //! Read persistent data from a file.
-    virtual void Read (StdObjMgt_ReadData& theReadData)
-      { theReadData >> myData; }
+    void Read(StdObjMgt_ReadData& theReadData) override { theReadData >> myData; }
+
     //! Write persistent data to a file.
-    virtual void Write (StdObjMgt_WriteData& theWriteData) const
-      { theWriteData << myData; }
-    virtual void PChildren(StdObjMgt_Persistent::SequenceOfPersistent&) const { }
-    virtual Standard_CString PName() const { return "StdObjMgt_Attribute::undefined"; }
+    void Write(StdObjMgt_WriteData& theWriteData) const override { theWriteData << myData; }
+
+    void PChildren(StdObjMgt_Persistent::SequenceOfPersistent&) const override {}
+
+    const char* PName() const override { return "StdObjMgt_Attribute::undefined"; }
 
   protected:
     DataType myData;
   };
 
-  struct SingleInt : Simple<Standard_Integer> {};
-  struct SingleRef : Simple<Handle(StdObjMgt_Persistent)> {};
+  struct SingleInt : Simple<int>
+  {
+  };
+
+  struct SingleRef : Simple<occ::handle<StdObjMgt_Persistent>>
+  {
+  };
 
 private:
   template <class Persistent>
@@ -67,36 +75,42 @@ private:
   {
   public:
     //! Read persistent data from a file.
-    virtual void Read (StdObjMgt_ReadData& theReadData)
+    void Read(StdObjMgt_ReadData& theReadData) override
     {
       myPersistent = new Persistent;
-      myPersistent->Read (theReadData);
+      myPersistent->Read(theReadData);
     }
+
     //! Write persistent data to a file.
-    virtual void Write(StdObjMgt_WriteData& theWriteData) const
-      { myPersistent->Write(theWriteData); }
-    virtual void PChildren(StdObjMgt_Persistent::SequenceOfPersistent&) const { }
-    virtual Standard_CString PName() const 
-      { return myPersistent->PName(); }
+    void Write(StdObjMgt_WriteData& theWriteData) const override
+    {
+      myPersistent->Write(theWriteData);
+    }
+
+    void PChildren(StdObjMgt_Persistent::SequenceOfPersistent&) const override {}
+
+    const char* PName() const override { return myPersistent->PName(); }
 
     //! Import transient attribute from the persistent data
-    virtual void ImportAttribute()
+    void ImportAttribute() override
     {
       if (myPersistent && this->myTransient)
       {
-        myPersistent->Import (this->myTransient);
+        myPersistent->Import(this->myTransient);
         myPersistent.Nullify();
       }
     }
 
   private:
-    Handle(Persistent) myPersistent;
+    occ::handle<Persistent> myPersistent;
   };
 
 public:
   template <class Persistent>
-  static Handle(StdObjMgt_Persistent) Instantiate()
-    { return new container<Persistent>; }
+  static occ::handle<StdObjMgt_Persistent> Instantiate()
+  {
+    return new container<Persistent>;
+  }
 };
 
 #endif // _StdObjMgt_Attribute_HeaderFile

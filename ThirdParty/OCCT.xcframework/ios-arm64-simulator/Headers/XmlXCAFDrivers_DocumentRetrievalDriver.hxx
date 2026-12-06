@@ -23,42 +23,18 @@
 class XmlMDF_ADriverTable;
 class Message_Messenger;
 
-
-class XmlXCAFDrivers_DocumentRetrievalDriver;
-DEFINE_STANDARD_HANDLE(XmlXCAFDrivers_DocumentRetrievalDriver, XmlDrivers_DocumentRetrievalDriver)
-
 //! retrieval driver of a XS document
 class XmlXCAFDrivers_DocumentRetrievalDriver : public XmlDrivers_DocumentRetrievalDriver
 {
 
 public:
-
-  
   Standard_EXPORT XmlXCAFDrivers_DocumentRetrievalDriver();
-  
-  Standard_EXPORT virtual Handle(XmlMDF_ADriverTable) AttributeDrivers (const Handle(Message_Messenger)& theMsgDriver) Standard_OVERRIDE;
 
+  Standard_EXPORT occ::handle<XmlMDF_ADriverTable> AttributeDrivers(
+    const occ::handle<Message_Messenger>& theMsgDriver) override;
 
-
-
-  DEFINE_STANDARD_RTTIEXT(XmlXCAFDrivers_DocumentRetrievalDriver,XmlDrivers_DocumentRetrievalDriver)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(XmlXCAFDrivers_DocumentRetrievalDriver,
+                          XmlDrivers_DocumentRetrievalDriver)
 };
-
-
-
-
-
-
 
 #endif // _XmlXCAFDrivers_DocumentRetrievalDriver_HeaderFile

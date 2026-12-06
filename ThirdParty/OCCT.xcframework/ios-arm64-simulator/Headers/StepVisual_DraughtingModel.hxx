@@ -21,41 +21,15 @@
 
 #include <StepRepr_Representation.hxx>
 
-
-class StepVisual_DraughtingModel;
-DEFINE_STANDARD_HANDLE(StepVisual_DraughtingModel, StepRepr_Representation)
-
 //! Representation of STEP entity DraughtingModel
 class StepVisual_DraughtingModel : public StepRepr_Representation
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepVisual_DraughtingModel();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepVisual_DraughtingModel,StepRepr_Representation)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepVisual_DraughtingModel, StepRepr_Representation)
 };
-
-
-
-
-
-
 
 #endif // _StepVisual_DraughtingModel_HeaderFile

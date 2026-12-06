@@ -18,6 +18,7 @@
 #include <Standard.hxx>
 
 #include <memory>
+#include <type_traits>
 
 //! Implements allocator requirements as defined in ISO C++ Standard 2003, section 20.1.5.
 /*! The allocator uses a standard OCCT mechanism for memory
@@ -36,15 +37,14 @@ template <typename ItemType>
 class NCollection_OccAllocator
 {
 public:
-
-  typedef ItemType value_type;
-  typedef value_type* pointer;
+  typedef ItemType          value_type;
+  typedef value_type*       pointer;
   typedef const value_type* const_pointer;
-  typedef value_type& reference;
+  typedef value_type&       reference;
   typedef const value_type& const_reference;
-  typedef size_t size_type;
-  typedef ptrdiff_t difference_type;
-  typedef std::false_type propagate_on_container_move_assignment; // std::false_type
+  typedef size_t            size_type;
+  typedef ptrdiff_t         difference_type;
+  typedef std::false_type   propagate_on_container_move_assignment; // std::false_type
 
   template <typename OtherType>
   struct rebind
@@ -55,36 +55,36 @@ public:
   //! Constructor.
   //! Creates an object using the default Open CASCADE allocation mechanism, i.e., which uses
   //! Standard::Allocate() and Standard::Free() underneath.
-  NCollection_OccAllocator() :
-    myAllocator(nullptr)
-  {}
+  NCollection_OccAllocator() noexcept
+      : myAllocator(nullptr)
+  {
+  }
 
   //! Constructor.
-  NCollection_OccAllocator(const Handle(NCollection_BaseAllocator)& theAlloc) :
-    myAllocator(theAlloc)
-  {}
+  NCollection_OccAllocator(const occ::handle<NCollection_BaseAllocator>& theAlloc)
+      : myAllocator(theAlloc)
+  {
+  }
 
   //! Constructor.
-  NCollection_OccAllocator(Handle(NCollection_BaseAllocator)&& theAlloc) :
-    myAllocator(theAlloc)
-  {}
+  NCollection_OccAllocator(occ::handle<NCollection_BaseAllocator>&& theAlloc)
+      : myAllocator(theAlloc)
+  {
+  }
 
   //! Constructor.
-  NCollection_OccAllocator(const NCollection_OccAllocator& theOther) :
-    myAllocator(theOther.myAllocator)
-  {}
+  NCollection_OccAllocator(const NCollection_OccAllocator& theOther)
+
+    = default;
 
   //! Constructor.
-  NCollection_OccAllocator(NCollection_OccAllocator&& theOther) noexcept :
-    myAllocator(theOther.myAllocator)
-  {}
+  NCollection_OccAllocator(NCollection_OccAllocator&& theOther) noexcept
+      : myAllocator(theOther.myAllocator)
+  {
+  }
 
   //! Assignment operator
-  NCollection_OccAllocator& operator=(const NCollection_OccAllocator& theOther)
-  {
-    myAllocator = theOther.myAllocator;
-    return *this;
-  }
+  NCollection_OccAllocator& operator=(const NCollection_OccAllocator& theOther) = default;
 
   //! Assignment operator
   NCollection_OccAllocator& operator=(NCollection_OccAllocator&& theOther) noexcept
@@ -105,26 +105,24 @@ public:
   //! Creates an object using the default Open CASCADE allocation mechanism, i.e., which uses
   //! Standard::Allocate() and Standard::Free() underneath.
   template <typename OtherType>
-  NCollection_OccAllocator(const NCollection_OccAllocator<OtherType>& theOther) :
-    myAllocator(theOther.Allocator())
-  {}
+  NCollection_OccAllocator(const NCollection_OccAllocator<OtherType>& theOther)
+      : myAllocator(theOther.Allocator())
+  {
+  }
 
-  void SetAllocator(const Handle(NCollection_BaseAllocator)& theAlloc)
+  void SetAllocator(const occ::handle<NCollection_BaseAllocator>& theAlloc)
   {
     myAllocator = theAlloc;
   }
 
-  const Handle(NCollection_BaseAllocator)& Allocator() const
-  {
-    return myAllocator;
-  }
+  const occ::handle<NCollection_BaseAllocator>& Allocator() const noexcept { return myAllocator; }
 
   //! Allocates memory for theSize objects.
-  pointer allocate(size_type theSize, const void* = 0)
+  pointer allocate(size_type theSize, const void* = nullptr)
   {
-    return static_cast<pointer> (myAllocator.IsNull() ?
-                                 Standard::AllocateOptimal(theSize * sizeof(ItemType)) :
-                                 myAllocator->AllocateOptimal(theSize * sizeof(ItemType)));
+    return static_cast<pointer>(myAllocator.IsNull()
+                                  ? Standard::AllocateOptimal(theSize * sizeof(ItemType))
+                                  : myAllocator->AllocateOptimal(theSize * sizeof(ItemType)));
   }
 
   //! Template version of function Free(), nullifies the argument pointer
@@ -132,82 +130,77 @@ public:
   template <typename T>
   void deallocate(T* thePnt, size_type)
   {
-    myAllocator.IsNull() ?
-      Standard::Free(thePnt) :
-      myAllocator->Free(thePnt);
+    myAllocator.IsNull() ? Standard::Free(thePnt) : myAllocator->Free(thePnt);
   }
 
   //! Frees previously allocated memory.
   void deallocate(pointer thePnt, size_type)
   {
-    myAllocator.IsNull() ?
-      Standard::Free(thePnt) :
-      myAllocator->Free(thePnt);
+    typedef typename std::remove_const<value_type>::type non_const_value_type;
+    non_const_value_type* aPnt = const_cast<non_const_value_type*>(thePnt);
+    myAllocator.IsNull() ? Standard::Free(aPnt) : myAllocator->Free(aPnt);
   }
 
   //! Constructs an object.
   //! Uses placement new operator and copy constructor to construct an object.
-  template<class _Objty, class... _Types>
+  template <class _Objty, class... _Types>
   void construct(_Objty* _Ptr, _Types&&... _Args)
   {
     ::new ((void*)_Ptr) _Objty(std::forward<_Types>(_Args)...);
   }
 
   //! Returns an object address.
-  pointer address(reference theItem) const
+  template <typename Type = value_type>
+  typename std::enable_if<!std::is_const<Type>::value, pointer>::type address(
+    reference theItem) const noexcept
   {
     return &theItem;
   }
 
   //! Returns an object address.
-  const_pointer address(const_reference theItem) const
-  {
-    return &theItem;
-  }
+  const_pointer address(const_reference theItem) const noexcept { return &theItem; }
 
   //! Destroys the object.
   //! Uses the object destructor.
-  template<class _Uty>
-  void destroy(_Uty* _Ptr)
+  template <class _Uty>
+  void destroy(_Uty* _Ptr) noexcept(std::is_nothrow_destructible<_Uty>::value)
   {
-    (void)_Ptr; _Ptr->~_Uty();
+    (void)_Ptr;
+    _Ptr->~_Uty();
   }
 
   //! Estimate maximum array size
-  size_t max_size() const noexcept
-  {
-    return ((size_t)(-1) / sizeof(ItemType));
-  }
+  size_t max_size() const noexcept { return ((size_t)(-1) / sizeof(ItemType)); }
 
-  bool operator==(const NCollection_OccAllocator& theOther) const
+  bool operator==(const NCollection_OccAllocator& theOther) const noexcept
   {
     return theOther.Allocator() == myAllocator;
   }
 
-  template<class U>
-  bool operator==(const NCollection_OccAllocator<U>& theOther) const
+  template <class U>
+  bool operator==(const NCollection_OccAllocator<U>& theOther) const noexcept
   {
     return theOther.Allocator() == myAllocator;
   }
 
-  bool operator!=(const NCollection_OccAllocator& theOther) const
+  bool operator!=(const NCollection_OccAllocator& theOther) const noexcept
   {
     return theOther.Allocator() != myAllocator;
   }
 
-  template<class U>
-  bool operator!=(const NCollection_OccAllocator<U>& theOther) const
+  template <class U>
+  bool operator!=(const NCollection_OccAllocator<U>& theOther) const noexcept
   {
     return theOther.Allocator() != myAllocator;
   }
 
 private:
-
-  Handle(NCollection_BaseAllocator) myAllocator;
+  occ::handle<NCollection_BaseAllocator> myAllocator;
 };
 
-template<class U, class V>
-bool operator==(const NCollection_OccAllocator<U>& theFirst, const NCollection_OccAllocator<V>& theSecond)
+template <class U, class V>
+bool operator==(const NCollection_OccAllocator<U>& theFirst,
+                const NCollection_OccAllocator<V>& theSecond) noexcept
 {
   return theFirst.Allocator() == theSecond.Allocator();
 }

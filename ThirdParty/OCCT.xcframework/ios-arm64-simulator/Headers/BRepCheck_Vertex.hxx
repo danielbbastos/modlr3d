@@ -24,48 +24,30 @@
 class TopoDS_Vertex;
 class TopoDS_Shape;
 
-
-class BRepCheck_Vertex;
-DEFINE_STANDARD_HANDLE(BRepCheck_Vertex, BRepCheck_Result)
-
-
 class BRepCheck_Vertex : public BRepCheck_Result
 {
 
 public:
-
-  
   Standard_EXPORT BRepCheck_Vertex(const TopoDS_Vertex& V);
-  
-  Standard_EXPORT void InContext (const TopoDS_Shape& ContextShape) Standard_OVERRIDE;
-  
-  Standard_EXPORT void Minimum() Standard_OVERRIDE;
-  
-  Standard_EXPORT void Blind() Standard_OVERRIDE;
-  
-  Standard_EXPORT Standard_Real Tolerance();
 
+  Standard_EXPORT void InContext(const TopoDS_Shape& ContextShape) override;
 
+  //! As InContext(), for a context the vertex is known to be a sub-shape of:
+  //! the vertex is not searched for in it. BRepCheck_Analyzer checks every
+  //! vertex of a face in the face, and the search made faces with many edges
+  //! quadratic.
+  Standard_EXPORT void InContextOfAncestor(const TopoDS_Shape& ContextShape);
 
+  Standard_EXPORT void Minimum() override;
 
-  DEFINE_STANDARD_RTTIEXT(BRepCheck_Vertex,BRepCheck_Result)
+  Standard_EXPORT void Blind() override;
 
-protected:
+  Standard_EXPORT double Tolerance();
 
-
-
+  DEFINE_STANDARD_RTTIEXT(BRepCheck_Vertex, BRepCheck_Result)
 
 private:
-
-
-
-
+  void inContext(const TopoDS_Shape& theContext, const bool theToFind);
 };
-
-
-
-
-
-
 
 #endif // _BRepCheck_Vertex_HeaderFile
