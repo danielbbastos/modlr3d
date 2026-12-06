@@ -13,6 +13,7 @@
 //
 
 import XCTest
+import SwiftData
 import simd
 import Euclid
 @testable import openshape3d
@@ -1152,5 +1153,172 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertEqual(OCCTKernel.volume(block), before, accuracy: 1e-9)
         XCTAssertEqual(OCCTBridge.maxTolerance(of: block.shape), blockTol, accuracy: 1e-12)
         XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+    }
+
+    // MARK: - Step 7: Local-prism eligibility & fast mesh-drag preview
+
+    private nonisolated(unsafe) static var retainedViewModels: [EditorViewModel] = []
+
+    @MainActor
+    private func makeViewModel() throws -> EditorViewModel {
+        let schema = Schema([
+            Project.self, PersistedBody.self, PersistedSketch.self,
+            PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
+        ])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = ModelContext(container)
+        let project = Project(name: "Offset Face Drag Test")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retainedViewModels.append(vm)
+        return vm
+    }
+
+    func testIsLocalPrismEligibleMatchesFastPathEligibility() throws {
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        defer { OCCTBridge.debugSetOffsetLocalPrismEnabled(true) }
+        #endif
+
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let blockTol = OCCTKernel.matchTolerance(for: block)
+
+        XCTAssertTrue(OCCTKernel.isLocalPrismEligible(
+            block, at: [SIMD3(2.15, 1.1, 0.0)], tolerance: blockTol, includeTangent: true))
+        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
+            block, at: [SIMD3(2.15, 0.4, 4.1)], tolerance: blockTol, includeTangent: true))
+
+        #if DEBUG
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(false)
+        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
+            block, at: [SIMD3(2.15, 1.1, 0.0)], tolerance: blockTol, includeTangent: true))
+        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
+        #endif
+
+        let rod = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 5, height: 10), placement: .identity))
+        let rodTol = OCCTKernel.matchTolerance(for: rod)
+        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
+            rod, at: [SIMD3(5, 5, 0)], tolerance: rodTol, includeTangent: true))
+        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
+            rod, at: [SIMD3(0, 10, 0)], tolerance: rodTol, includeTangent: true))
+    }
+
+    func testFastFaceDragPreviewDeformsPlanarAndCylindricalFacesWithoutCracks() throws {
+        // 1. Planar round-bordered front wall on the holed block.
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let blockBody = try body(block)
+        let maxZ = blockBody.render.positions.map(\.z).max() ?? 4.1
+        let frontTri = try XCTUnwrap((0..<blockBody.render.triangleCount).first { t in
+            guard let tri = OffsetFaceKit.triangle(t, in: blockBody.render) else { return false }
+            return tri.normal.z > 0.99 && abs(tri.centroid.z - Double(maxZ)) < 0.05
+        })
+        let frontTarget = try XCTUnwrap(OffsetFaceKit.target(in: blockBody.render, seedTriangle: frontTri))
+        let planarPreview = try XCTUnwrap(FastFaceDragPreview.make(
+            render: blockBody.render,
+            edges: blockBody.edges,
+            targets: [(triangles: frontTarget.triangles, planarNormal: frontTarget.normal)]
+        ))
+
+        let delta: Double = -0.2
+        let deformed = planarPreview.deformed(localDistance: delta)
+        XCTAssertEqual(deformed.render.positions.count, blockBody.render.positions.count)
+        XCTAssertEqual(deformed.render.indices, blockBody.render.indices)
+        XCTAssertEqual(deformed.edges.segments.count, blockBody.edges.segments.count)
+
+        func key(_ p: SIMD3<Float>) -> SIMD3<Int64> {
+            SIMD3(
+                MeshQuantize.key64(p.x, inverseQuantum: 1e5),
+                MeshQuantize.key64(p.y, inverseQuantum: 1e5),
+                MeshQuantize.key64(p.z, inverseQuantum: 1e5)
+            )
+        }
+        var movedKeys = Set<SIMD3<Int64>>()
+        for t in frontTarget.triangles {
+            for c in 0..<3 {
+                let v = Int(blockBody.render.indices[t * 3 + c])
+                movedKeys.insert(key(blockBody.render.positions[v]))
+            }
+        }
+        for i in 0..<blockBody.render.positions.count {
+            let before = blockBody.render.positions[i]
+            let after = deformed.render.positions[i]
+            if movedKeys.contains(key(before)) {
+                XCTAssertEqual(after.x, before.x, accuracy: 1e-5)
+                XCTAssertEqual(after.y, before.y, accuracy: 1e-5)
+                XCTAssertEqual(after.z, before.z + Float(delta), accuracy: 1e-5)
+            } else {
+                XCTAssertEqual(after, before)
+            }
+        }
+        for i in 0..<blockBody.edges.segments.count {
+            let before = blockBody.edges.segments[i]
+            let after = deformed.edges.segments[i]
+            if movedKeys.contains(key(before)) {
+                XCTAssertEqual(after.z, before.z + Float(delta), accuracy: 1e-5)
+            } else {
+                XCTAssertEqual(after, before)
+            }
+        }
+
+        // 2. Cylindrical curved wall moves radially outward.
+        let rod = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 5, height: 10), placement: .identity))
+        let rodBody = try body(rod)
+        let sideTri = try XCTUnwrap((0..<rodBody.render.triangleCount).first { t in
+            guard let tri = OffsetFaceKit.triangle(t, in: rodBody.render) else { return false }
+            return abs(tri.normal.y) < 0.1
+        })
+        let sideTarget = try XCTUnwrap(OffsetFaceKit.target(in: rodBody.render, seedTriangle: sideTri))
+        let cylPreview = try XCTUnwrap(FastFaceDragPreview.make(
+            render: rodBody.render,
+            edges: rodBody.edges,
+            targets: [(triangles: sideTarget.triangles, planarNormal: nil)]
+        ))
+        let grown = cylPreview.deformed(localDistance: 1.0)
+        for t in sideTarget.triangles {
+            for c in 0..<3 {
+                let v = Int(grown.render.indices[t * 3 + c])
+                let p = grown.render.positions[v]
+                XCTAssertEqual(hypot(Double(p.x), Double(p.z)), 6.0, accuracy: 1e-3)
+            }
+        }
+    }
+
+    @MainActor
+    func testOffsetFaceFastMeshDragSettlesToExactOCCTOnRelease() throws {
+        let vm = try makeViewModel()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let sourceBody = try body(block)
+        vm.session.perform(AddBodyCommand(body: sourceBody))
+
+        vm.handle(.tap(ray: Ray(origin: SIMD3(2.15, 0.4, 10), direction: SIMD3(0, 0, -1))))
+        XCTAssertEqual(vm.toolContext?.isOffsetFace, true)
+
+        XCTAssertTrue(vm.beginToolDrag(ray: Ray(origin: SIMD3(10, 0.4, 4.1), direction: SIMD3(-1, 0, 0))))
+        vm.setExtrudeDistance(-0.2)
+
+        let dragPreview = try XCTUnwrap(vm.toolContext?.preview)
+        XCTAssertNil(dragPreview.brep, "drag tick on round-bordered wall must skip OCCT and use mesh preview")
+        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
+        XCTAssertEqual(dragPreview.render.positions.count, sourceBody.render.positions.count)
+
+        vm.endToolDrag()
+
+        let settled = try XCTUnwrap(vm.toolContext?.preview)
+        let settledBrep = try XCTUnwrap(settled.brep, "release must settle to exact OCCT B-rep")
+        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
+
+        let expected = try OCCTKernel.offsetFacesResult(
+            block, at: [SIMD3(2.15, 0.4, 4.1)], distance: -0.2,
+            tolerance: OCCTKernel.matchTolerance(for: block), includeTangent: true).get()
+        XCTAssertEqual(OCCTKernel.volume(settledBrep), OCCTKernel.volume(expected), accuracy: 1e-4)
     }
 }

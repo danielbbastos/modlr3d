@@ -506,6 +506,15 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                            tolerance:(double)tolerance
                       includeTangent:(BOOL)includeTangent;
 
+/// Returns YES when `offsetFacesOfShape:` can take the fast local
+/// `BRepFeat_MakePrism` path for the pick (single planar face whose bounding
+/// edges each meet one planar perpendicular neighbour). When NO, dragging
+/// falls back to full `BRepOffset` and can use a mesh-drag preview instead.
++ (BOOL)isLocalPrismEligibleForShape:(OCCTShape *)shape
+                       atWorldPoints:(NSData *)worldPoints
+                           tolerance:(double)tolerance
+                      includeTangent:(BOOL)includeTangent;
+
 /// Hollow a solid to a wall of `thickness`, opening the faces near
 /// `worldPoints` (`BRepOffsetAPI_MakeThickSolid`) — spec §4.4 Shell. Pass an
 /// empty `worldPoints` for a fully-enclosed hollow. Correct on CURVED walls,
@@ -888,9 +897,11 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// so a test can reach the path behind it: the loosened-heal refusal. DEBUG
 /// only.
 + (void)debugSetBooleanUnmergedFallbackEnabled:(BOOL)enabled;
-/// Switch the boolean builder's parallel mode / oriented-bounding-box
-/// filtering (both on by default), for side-by-side comparison. DEBUG only.
+/// Switch the boolean builder's parallel mode (`SetRunParallel` ships auto-ON
+/// above 24 total input faces; OFF below) / oriented-bounding-box filtering
+/// (ships OFF), for side-by-side comparison. DEBUG only.
 + (void)debugSetBooleanRunParallel:(BOOL)enabled;
++ (void)debugResetBooleanRunParallelToAuto;
 + (void)debugSetBooleanUseOBB:(BOOL)enabled;
 /// Toggle known-valid operand caching in `booleanOfShape:` (on by default),
 /// for side-by-side comparison. DEBUG only.
