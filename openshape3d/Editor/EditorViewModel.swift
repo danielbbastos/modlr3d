@@ -1918,6 +1918,16 @@ final class EditorViewModel {
                     segments: SketchTessellator.segments(for: pendings, on: sketch.plane),
                     color: releasedRectangleBaseline ? SIMD4<Float>(1.0, 0.60, 0.0, 1) : pendingColor
                 ))
+                let arcReferences = pendings.compactMap { entity -> SketchEntity? in
+                    guard case let .arc(_, center, radius, _, _) = entity, radius > 1e-6 else { return nil }
+                    return .circle(id: UUID(), center: center, radius: radius)
+                }
+                if !arcReferences.isEmpty {
+                    scene.sketchLines.append(SketchLineBatch(
+                        segments: SketchTessellator.segments(for: arcReferences, on: sketch.plane),
+                        color: SIMD4<Float>(0.45, 0.55, 0.95, 0.35)
+                    ))
+                }
             }
             // Offset Edge (spec §1.9): the picked source entities read as
             // selected, and the offset result previews in the pending colour
@@ -13828,7 +13838,7 @@ final class EditorViewModel {
             // Pointer/Pencil hover normally establishes the third-point shape.
             // A touch-only device has no hover, so the committing tap must also
             // apply its location before finalizing the arc.
-            if var arc = pendingArc, let raw = rawSketchPoint(from: ray) {
+            if var arc = pendingArc, arc.hoverFollowsPointer, let raw = rawSketchPoint(from: ray) {
                 arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
                 pendingArc = arc
             }
@@ -14869,10 +14879,51 @@ final class EditorViewModel {
         var a: SIMD2<Double>
         var b: SIMD2<Double>
         var sagitta: Double
+        var hoverFollowsPointer: Bool = true
     }
     var pendingArc: PendingArc?
     private var arcTapStart: SIMD2<Double>?
     private var adjustingArcBulge = false
+    private var arcBulgeDragOffset: Double = 0
+
+    private(set) var lineArcMode: LineArcMode = .automatic
+    var lineArcInstruction: String { lineArcMode.instruction }
+    private var strokeRawSamples: [SIMD2<Double>] = []
+    private var strokeTangentAnchor: LineArcConstruction.TangentAnchor?
+    private var automaticStrokeDrawsArc = false
+    private var lastShakeToggleSampleCount = 0
+
+    private func resetLineArcStrokeState() {
+        strokeRawSamples = []
+        strokeTangentAnchor = nil
+        automaticStrokeDrawsArc = false
+        lastShakeToggleSampleCount = 0
+        arcBulgeDragOffset = 0
+    }
+
+    private func syncLineArcMode(for tool: SketchTool?) {
+        if tool == .arc {
+            lineArcMode = .arc
+        } else if tool == .line, lineArcMode == .arc {
+            lineArcMode = .automatic
+        }
+    }
+
+    func setLineArcMode(_ newMode: LineArcMode) {
+        lineArcMode = newMode
+        guard case .sketching(let id, let currentTool) = mode,
+              currentTool == .line || currentTool == .arc else { return }
+        commitPendingArc()
+        arcTapStart = nil
+        if arcEndpointHoverPreviewActive {
+            pendingEntity = nil
+            arcEndpointHoverPreviewActive = false
+        }
+        adjustingArcBulge = false
+        clearChain()
+        resetLineArcStrokeState()
+        mode = .sketching(id, tool: newMode == .arc ? .arc : .line)
+    }
 
     var pendingArcEntity: SketchEntity? {
         guard let arc = pendingArc else { return nil }
@@ -14966,6 +15017,7 @@ final class EditorViewModel {
             arcEndpointHoverPreviewActive = false
         }
         adjustingArcBulge = false
+        resetLineArcStrokeState()
         activeGuides = []
         activeSnap = nil
         mode = .sketching(id, tool: nil)
@@ -15058,7 +15110,10 @@ final class EditorViewModel {
     /// arc's last valid shape and clears only the transient line preview.
     @discardableResult
     func updateLinePreview(ray: Ray?) -> Bool {
-        if mode.sketchTool == .arc, var arc = pendingArc,
+        if mode.sketchTool == .arc, adjustingArcBulge {
+            return false
+        }
+        if mode.sketchTool == .arc, var arc = pendingArc, arc.hoverFollowsPointer,
            let ray, let raw = rawSketchPoint(from: ray) {
             let before = arc.sagitta
             arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
@@ -15345,6 +15400,7 @@ final class EditorViewModel {
     var sketchConflictAttribution = SketchSolverBridge.ConflictAttribution()
 
     func startSketch(tool: SketchTool?) {
+        syncLineArcMode(for: tool)
         cancelSymmetryAxisPick()
         clearRectanglePlacement()
         clearShapeTapPlacement()
@@ -15352,6 +15408,7 @@ final class EditorViewModel {
         if case .sketching(let id, _) = mode {
             commitPendingArc()
             clearChain()
+            resetLineArcStrokeState()
             // Native accepts a pending numeric value when clicking another
             // tool. Explicit cancellation remains a separate action.
             finishDimensionEditOnClickAway()
@@ -15405,6 +15462,7 @@ final class EditorViewModel {
         editingDimension = nil
         commitPendingArc()
         clearChain()
+        resetLineArcStrokeState()
         // Offset picks belong to the tool, not the sketch: dropping the tool
         // drops them, so re-arming starts clean rather than resuming a pick
         // the user has visually lost track of.
@@ -15567,6 +15625,7 @@ final class EditorViewModel {
     /// a coincident plane. Continue an existing sketch through its item/outline
     /// instead; geometric coincidence alone is not document identity.
     private func beginSketch(on plane: SketchPlane, tool: SketchTool?) {
+        syncLineArcMode(for: tool)
         let sketch = Sketch(name: session.document.uniqueSketchName(), plane: plane)
         session.preview { $0.sketches.append(sketch) }
         provisionalSketch = (sketch.id, session.undoStack.undoCommands.count)
@@ -15598,6 +15657,7 @@ final class EditorViewModel {
         editingDimension = nil
         commitPendingArc()
         clearChain()
+        resetLineArcStrokeState()
         textPlacement = nil
         pendingSymbolID = nil
         pendingEntity = nil
@@ -15786,13 +15846,22 @@ final class EditorViewModel {
             return false // Insert Symbol places by taps; drags orbit.
         }
 
-        // A drag starting on the pending arc's midpoint adjusts its bulge.
-        if tool == .arc, let arc = pendingArc,
-           simd_length(raw - Self.arcBulgePoint(of: arc)) <= SnapEngine.pointTolerance {
-            adjustingArcBulge = true
-            sketchStrokeStart = nil
-            pendingEntity = nil
-            return true
+        // A drag starting on the pending arc's midpoint or curve (away from its endpoints) adjusts its bulge.
+        if tool == .arc, let arc = pendingArc {
+            let nearMidpoint = simd_length(raw - Self.arcBulgePoint(of: arc)) <= SnapEngine.pointTolerance
+            let nearEndpoint = min(simd_length(raw - arc.a), simd_length(raw - arc.b)) <= sketchSnapTolerance
+            let nearCurve = !nearEndpoint && (pendingArcEntity.map {
+                SketchHitTester.distance(from: raw, to: $0) <= max(SnapEngine.pointTolerance, 20 * worldPerPoint)
+            } ?? false)
+            if nearMidpoint || nearCurve {
+                adjustingArcBulge = true
+                pendingArc?.hoverFollowsPointer = false
+                arcBulgeDragOffset = nearMidpoint ? 0 : (arc.sagitta - Self.signedSagitta(of: raw, arc: arc))
+                sketchStrokeStart = nil
+                pendingEntity = nil
+                arcEndpointHoverPreviewActive = false
+                return true
+            }
         }
         commitPendingArc()
 
@@ -15872,6 +15941,17 @@ final class EditorViewModel {
         sketchStrokeStartRaw = strokeStartRaw
         sketchStrokeCurrent = point
         pendingEntity = nil
+        arcEndpointHoverPreviewActive = false
+        if tool == .line || tool == .arc {
+            strokeRawSamples = [strokeStartRaw]
+            automaticStrokeDrawsArc = false
+            lastShakeToggleSampleCount = 0
+            strokeTangentAnchor = activeSketch.flatMap {
+                LineArcConstruction.tangentAnchor(at: point, in: $0.entities, tolerance: sketchSnapTolerance)
+            }
+        } else {
+            resetLineArcStrokeState()
+        }
         return true
     }
 
@@ -15908,7 +15988,7 @@ final class EditorViewModel {
         guard case .sketching(_, let tool) = mode else { return }
         if adjustingArcBulge {
             guard var arc = pendingArc, let raw = rawSketchPoint(from: ray) else { return }
-            arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
+            arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc) + arcBulgeDragOffset, arc: arc)
             pendingArc = arc
             return
         }
@@ -15930,13 +16010,23 @@ final class EditorViewModel {
         guard let tool, let start = sketchStrokeStart,
               var current = sketchPoint(from: ray)
         else { return }
+        if (tool == .line || tool == .arc), let rawPoint = rawSketchPoint(from: ray) {
+            if strokeRawSamples.last.map({ simd_length(rawPoint - $0) > 1e-4 }) ?? true {
+                strokeRawSamples.append(rawPoint)
+            }
+        }
+        if tool == .line, lineArcMode == .automatic {
+            updateAutomaticLineArcDetection()
+        }
+        let inferenceTool: SketchTool = (tool == .line && lineArcMode == .automatic && automaticStrokeDrawsArc)
+            ? .arc : tool
         // Live auto-constraint inference (plan §B): snap the moving endpoint,
         // collect the guides to render, and stash the constraints to emit if
         // the stroke commits. `existing` = committed entities (the in-progress
         // entity is `pendingEntity`, not yet in the sketch).
-        if (autoConstrainSettings.enabled || (tool == .line && AppSettings.shared.snapToSketchGuidelines)), !(tool == .rect && rectangleType != .diagonal), let sketch = activeSketch {
+        if (autoConstrainSettings.enabled || (inferenceTool == .line && AppSettings.shared.snapToSketchGuidelines)), !(tool == .rect && rectangleType != .diagonal), let sketch = activeSketch {
             let result = inferSketchInput(
-                tool: tool, anchor: start, current: current,
+                tool: inferenceTool, anchor: start, current: current,
                 existing: sketch.entities, settings: effectiveAutoConstrainSettings
             )
             current = result.snappedPoint
@@ -15953,7 +16043,7 @@ final class EditorViewModel {
                 from: sketchStrokeStartRaw,
                 to: rawSketchPoint(from: ray),
                 toleranceDeg: autoConstrainSettings.angleToleranceDeg,
-                axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && tool == .line
+                axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && inferenceTool == .line
                     ? 4 * worldPerPoint : nil)
         } else {
             activeGuides = []
@@ -15963,9 +16053,70 @@ final class EditorViewModel {
         if tool == .rect, rectangleType == .threePoint {
             updateRectanglePreview(from: start, to: current)
             pendingEntity = nil
+        } else if inferenceTool == .arc {
+            let entity = resolveLineArcStrokeEntity(tool: tool, start: start, end: current)
+            if let entity, case .arc = entity, let sketch = activeSketch {
+                activeGuides = []
+                pendingInferredConstraints = inferredArcTangencies(for: entity, in: sketch)
+            }
+            pendingEntity = entity
         } else {
             pendingEntity = makeEntity(tool: tool, from: start, to: current)
         }
+    }
+
+    private func updateAutomaticLineArcDetection() {
+        let minLeg = max(0.5, 8 * worldPerPoint)
+        let sinceToggle = Array(strokeRawSamples.dropFirst(lastShakeToggleSampleCount))
+        if sinceToggle.count >= 4,
+           LineArcConstruction.detectShakeToggle(
+               samples: Array(sinceToggle.suffix(12)), minLegLength: minLeg) {
+            automaticStrokeDrawsArc.toggle()
+            lastShakeToggleSampleCount = strokeRawSamples.count
+        } else if lastShakeToggleSampleCount == 0,
+                  !automaticStrokeDrawsArc,
+                  curvedStrokePeak(for: .line) != nil {
+            automaticStrokeDrawsArc = true
+        }
+    }
+
+    private func curvedStrokePeak(for tool: SketchTool) -> SIMD2<Double>? {
+        let minChord = tool == .arc ? max(1.0, 12 * worldPerPoint) : max(2.0, 24 * worldPerPoint)
+        let minBow = tool == .arc ? max(0.5, 6 * worldPerPoint) : max(1.0, 12 * worldPerPoint)
+        return LineArcConstruction.detectCurvedStroke(
+            samples: strokeRawSamples, minChord: minChord, minBowDistance: minBow)
+    }
+
+    private func resolveLineArcStrokeEntity(
+        tool: SketchTool, start: SIMD2<Double>, end: SIMD2<Double>
+    ) -> SketchEntity? {
+        if let anchor = strokeTangentAnchor {
+            return LineArcConstruction.tangentArc(
+                id: UUID(), from: start, tangent: anchor.tangent, to: end)
+        }
+        if let peak = curvedStrokePeak(for: tool),
+           let arc = LineArcConstruction.arcFromThreePoints(
+               id: UUID(), start: start, through: peak, end: end) {
+            return arc
+        }
+        return makeEntity(tool: .arc, from: start, to: end)
+    }
+
+    private func inferredArcTangencies(
+        for entity: SketchEntity, in sketch: Sketch
+    ) -> [AutoConstraintEngine.Inferred] {
+        guard case .arc = entity else { return [] }
+        return AutoConstraintEngine.inferArcTangencies(
+            arc: entity, existing: sketch.entities, settings: effectiveAutoConstrainSettings)
+    }
+
+    private func committedArcEndpoint(id: UUID, near fallback: SIMD2<Double>) -> SIMD2<Double> {
+        guard let committed = activeSketch?.entities.first(where: { $0.id == id }),
+              case let .arc(_, center, radius, sAngle, eAngle) = committed
+        else { return fallback }
+        let aPt = SketchEntity.arcPoint(center: center, radius: radius, angle: sAngle)
+        let bPt = SketchEntity.arcPoint(center: center, radius: radius, angle: eAngle)
+        return simd_length(aPt - fallback) <= simd_length(bPt - fallback) ? aPt : bPt
     }
 
     func endSketchStroke(ray: Ray) {
@@ -15976,9 +16127,11 @@ final class EditorViewModel {
             activeSnap = nil
             activeGuides = []
             pendingInferredConstraints = []
+            resetLineArcStrokeState()
         }
         if adjustingArcBulge {
             adjustingArcBulge = false
+            arcBulgeDragOffset = 0
             return
         }
         if let drag = sketchGizmoDrag {
@@ -16010,11 +16163,13 @@ final class EditorViewModel {
               let sketch = activeSketch
         else { return }
         var end = sketchPoint(from: ray) ?? start
+        let inferenceTool: SketchTool = (tool == .line && lineArcMode == .automatic && automaticStrokeDrawsArc)
+            ? .arc : tool
         // Re-run inference at the release point so the committed geometry and
         // the emitted constraints stay consistent with the on-screen preview.
-        if (autoConstrainSettings.enabled || (tool == .line && AppSettings.shared.snapToSketchGuidelines)), !(tool == .rect && rectangleType != .diagonal) {
+        if (autoConstrainSettings.enabled || (inferenceTool == .line && AppSettings.shared.snapToSketchGuidelines)), !(tool == .rect && rectangleType != .diagonal) {
             let result = inferSketchInput(
-                tool: tool, anchor: start, current: end,
+                tool: inferenceTool, anchor: start, current: end,
                 existing: sketch.entities, settings: effectiveAutoConstrainSettings
             )
             end = result.snappedPoint
@@ -16026,12 +16181,47 @@ final class EditorViewModel {
                 from: sketchStrokeStartRaw,
                 to: rawSketchPoint(from: ray),
                 toleranceDeg: autoConstrainSettings.angleToleranceDeg,
-                axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && tool == .line
+                axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && inferenceTool == .line
                     ? 4 * worldPerPoint : nil)
         }
         if tool == .rect, rectangleType == .threePoint {
             placeThreePointRectangle(from: start, to: end, sketchID: sketchID)
             return
+        }
+        if tool == .line, lineArcMode == .automatic, automaticStrokeDrawsArc {
+            guard let entity = resolveLineArcStrokeEntity(tool: .line, start: start, end: end) else { return }
+            pendingInferredConstraints = inferredArcTangencies(for: entity, in: sketch)
+            commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
+            let committedEnd = committedArcEndpoint(id: entity.id, near: end)
+            let first = chainStart ?? start
+            if simd_length(committedEnd - first) <= 1e-9 {
+                clearChain()
+            } else {
+                chainStart = first
+                chainAnchor = committedEnd
+            }
+            return
+        }
+        if tool == .arc {
+            if strokeTangentAnchor != nil {
+                guard let entity = resolveLineArcStrokeEntity(tool: .arc, start: start, end: end) else { return }
+                pendingInferredConstraints = inferredArcTangencies(for: entity, in: sketch)
+                commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
+                arcTapStart = committedArcEndpoint(id: entity.id, near: end)
+                return
+            }
+            if let peak = curvedStrokePeak(for: .arc),
+               case let .arc(_, c, r, sa, ea)? = LineArcConstruction.arcFromThreePoints(
+                   id: UUID(), start: start, through: peak, end: end) {
+                let rawSagitta = SketchHitTester.sagitta(center: c, radius: r, startAngle: sa, endAngle: ea)
+                let arcStartPt = SketchEntity.arcPoint(center: c, radius: r, angle: sa)
+                let sameOrientation = simd_length(arcStartPt - start) <= simd_length(arcStartPt - end)
+                let sagitta = Self.clampedSagitta(
+                    sameOrientation ? rawSagitta : -rawSagitta,
+                    arc: PendingArc(a: start, b: end, sagitta: rawSagitta))
+                pendingArc = PendingArc(a: start, b: end, sagitta: sagitta, hoverFollowsPointer: false)
+                return
+            }
         }
         guard let entity = makeEntity(tool: tool, from: start, to: end) else { return }
         if tool == .arc {
