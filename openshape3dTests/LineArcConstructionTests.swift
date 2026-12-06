@@ -273,6 +273,8 @@ final class LineArcConstructionTests: XCTestCase {
         // Stationary grab away from the midpoint must preserve the existing sagitta
         let offMidpointGrab = SIMD2<Double>(1.5, 3.6)
         XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: offMidpointGrab)))
+        XCTAssertFalse(vm.updateLinePreview(ray: ray(on: plane, at: SIMD2(5, 1))),
+                       "Hover must not overwrite active bulge drag")
         vm.updateSketchStroke(ray: ray(on: plane, at: offMidpointGrab))
         XCTAssertEqual(try XCTUnwrap(vm.pendingArc).sagitta, pending.sagitta, accuracy: 1e-6)
 
@@ -281,6 +283,9 @@ final class LineArcConstructionTests: XCTestCase {
 
         let adjusted = try XCTUnwrap(vm.pendingArc)
         XCTAssertLessThan(adjusted.sagitta, 0, "Bulge drag along the curve should flip sagitta")
+        XCTAssertFalse(vm.updateLinePreview(ray: ray(on: plane, at: SIMD2(5, 9))),
+                       "Hover after bulge drag must preserve adjusted sagitta")
+        XCTAssertEqual(try XCTUnwrap(vm.pendingArc).sagitta, adjusted.sagitta, accuracy: 1e-6)
     }
 
     func testPendingArcEndpointDragCommitsAndContinuesAndModeSwitchCommits() throws {

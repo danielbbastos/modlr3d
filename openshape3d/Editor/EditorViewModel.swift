@@ -13840,7 +13840,7 @@ final class EditorViewModel {
             // Pointer/Pencil hover normally establishes the third-point shape.
             // A touch-only device has no hover, so the committing tap must also
             // apply its location before finalizing the arc.
-            if var arc = pendingArc, let raw = rawSketchPoint(from: ray) {
+            if var arc = pendingArc, arc.hoverFollowsPointer, let raw = rawSketchPoint(from: ray) {
                 arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
                 pendingArc = arc
             }
@@ -14881,6 +14881,7 @@ final class EditorViewModel {
         var a: SIMD2<Double>
         var b: SIMD2<Double>
         var sagitta: Double
+        var hoverFollowsPointer: Bool = true
     }
     var pendingArc: PendingArc?
     private var arcTapStart: SIMD2<Double>?
@@ -15111,7 +15112,10 @@ final class EditorViewModel {
     /// arc's last valid shape and clears only the transient line preview.
     @discardableResult
     func updateLinePreview(ray: Ray?) -> Bool {
-        if mode.sketchTool == .arc, var arc = pendingArc,
+        if mode.sketchTool == .arc, adjustingArcBulge {
+            return false
+        }
+        if mode.sketchTool == .arc, var arc = pendingArc, arc.hoverFollowsPointer,
            let ray, let raw = rawSketchPoint(from: ray) {
             let before = arc.sagitta
             arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
@@ -15853,6 +15857,7 @@ final class EditorViewModel {
             } ?? false)
             if nearMidpoint || nearCurve {
                 adjustingArcBulge = true
+                pendingArc?.hoverFollowsPointer = false
                 arcBulgeDragOffset = nearMidpoint ? 0 : (arc.sagitta - Self.signedSagitta(of: raw, arc: arc))
                 sketchStrokeStart = nil
                 pendingEntity = nil
@@ -16216,7 +16221,7 @@ final class EditorViewModel {
                 let sagitta = Self.clampedSagitta(
                     sameOrientation ? rawSagitta : -rawSagitta,
                     arc: PendingArc(a: start, b: end, sagitta: rawSagitta))
-                pendingArc = PendingArc(a: start, b: end, sagitta: sagitta)
+                pendingArc = PendingArc(a: start, b: end, sagitta: sagitta, hoverFollowsPointer: false)
                 return
             }
         }
