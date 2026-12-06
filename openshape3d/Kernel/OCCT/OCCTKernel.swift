@@ -1652,23 +1652,22 @@ nonisolated enum OCCTKernel {
 nonisolated extension Body {
     /// Adopt an OCCT solid as this body's SOURCE OF TRUTH.
     ///
-    /// Both the render mesh and the CSG (`euclid`) mesh are derived from the same
-    /// OCCT tessellation, so what you see and what booleans/blends actually cut
-    /// can never disagree. Ops not yet ported to OCCT keep working — they just
-    /// operate on the accurate tessellation of the analytic solid instead of a
-    /// coarse 48-gon. Returns false (leaving the body untouched) if the solid
-    /// fails to tessellate, so callers fall back to the Euclid path.
+    /// Both the render mesh and any on-demand CSG (`euclid`) mesh are derived
+    /// from the same OCCT tessellation, so what you see and what booleans/blends
+    /// actually cut can never disagree. Ops not yet ported to OCCT keep working —
+    /// they just operate on the accurate tessellation of the analytic solid
+    /// instead of a coarse 48-gon. Returns false (leaving the body untouched) if
+    /// the solid fails to tessellate, so callers fall back to the Euclid path.
     ///
     /// `keepingFaceRegions` (Imprint Edge, spec §4.17) also records which
     /// kernel face each triangle belongs to, so picking honours faces the
     /// solid's geometry alone cannot show — coplanar pieces of a split face.
-    /// `buildingEuclid: false` leaves the Euclid mesh to `euclidMesh()`, which
-    /// rebuilds it on demand: a drag preview only draws `render`, and the
-    /// conversion was most of a preview frame (≈100 ms of ≈170 ms on the
-    /// armrest plate, debug build).
+    /// By default (`buildingEuclid: false`), `adoptBRep` leaves `euclid = nil`
+    /// and `euclidMesh()` rebuilds it lazily on demand when a mesh-only op
+    /// needs it; passing `buildingEuclid: true` opts into eager construction.
     @discardableResult
     mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false,
-                            buildingEuclid: Bool = true) -> Bool {
+                            buildingEuclid: Bool = false) -> Bool {
         let m = OCCTKernel.renderMesh(from: handle, coarse: coarse)
         guard !m.positions.isEmpty, !m.indices.isEmpty else { return false }
         var mesh = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)

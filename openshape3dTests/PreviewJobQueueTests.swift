@@ -114,7 +114,7 @@ final class PreviewJobQueueTests: XCTestCase {
         let ticket = PreviewKernelGate.ticket()
         PreviewKernelGate.revokeAndDrain()
         let outcome = EditorViewModel.buildFacePreview(
-            inputs, id: BodyID(), revision: 0, buildingEuclid: false, ticket: ticket)
+            inputs, id: BodyID(), revision: 0, forCommit: false, ticket: ticket)
         XCTAssertThrowsError(try outcome.get())
     }
 
@@ -141,7 +141,7 @@ final class PreviewJobQueueTests: XCTestCase {
         let id = BodyID()
         let background = await Task.detached(priority: .userInitiated) {
             (isOnMainThread(),
-             EditorViewModel.buildFacePreview(inputs, id: id, revision: 7, buildingEuclid: false))
+             EditorViewModel.buildFacePreview(inputs, id: id, revision: 7, forCommit: false))
         }.value
         XCTAssertFalse(background.0)
         let preview = try background.1.get()
@@ -149,8 +149,9 @@ final class PreviewJobQueueTests: XCTestCase {
         XCTAssertNil(preview.euclid, "a preview frame skips the Euclid copy")
         XCTAssertGreaterThan(preview.render.triangleCount, 0)
         let committed = try EditorViewModel.buildFacePreview(
-            inputs, id: id, revision: 0, buildingEuclid: true).get()
-        XCTAssertNotNil(committed.euclid)
+            inputs, id: id, revision: 0, forCommit: true).get()
+        XCTAssertNil(committed.euclid, "an OCCT commit leaves the Euclid mirror lazy")
+        XCTAssertFalse(committed.euclidMesh().polygons.isEmpty, "euclidMesh() rebuilds on demand")
         XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(preview.brep)),
                        OCCTKernel.volume(try XCTUnwrap(committed.brep)), accuracy: 1e-6)
         // 4.3 × 2.2 × 1 mm off the 33.67 mm³ block, less the hole parts it opened.

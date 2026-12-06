@@ -2,7 +2,7 @@
 
 > **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
-> **Next kernel missions (2026-12-05):** Kernel speed plan (local `.plans/KERNEL_SPEED_PLAN.md`) — all four steps complete: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates), real B-rep edge IDs (step 2 done 2026-12-05: 4 hole rims read 4 edges instead of 632 segments, 0 `nearestEdgeIndex` calls vs 632 fallback; `EdgeRef` schema stays `signature` + `faceNames`), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4 done 2026-12-05: `BRepFeat_MakePrism` on an isolated `BRepBuilderAPI_Copy` cuts holed-block back-wall push kernel time 34.79 → 15.37 ms (~2.26× faster) and pull kernel+mesh 65.28 → 16.78 ms (~3.89× faster)).
+> **Next kernel missions (2026-12-06):** Kernel speed plan (`.plans/KERNEL_SPEED_PLAN.md`, steps 1–4) complete; Kernel speed plan part 2 (`.plans/KERNEL_SPEED_PLAN_2.md`) step 5 (on-demand `Euclid.Mesh` mirror on commit and feature replay) done 2026-12-06 (`adoptBRep` on holed block `292.82 → 10.02 ms`, ~`29.23×` faster; `FeatureGraph` box + cut + fillet replay `63.20 ms` with `euclid == nil`). Next: Step 6 (mesh-cache & triangulation preservation audit for cut-mode push, booleans, and blends).
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -23,6 +23,36 @@ Companions: `PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-06, kernel speed part 2 step 5: on-demand `Euclid.Mesh` mirror
+
+- Changed `Body.adoptBRep(_:keepingFaceRegions:coarse:buildingEuclid:)`
+  (`OCCTKernel.swift`) default from `buildingEuclid: true` to
+  `buildingEuclid: false`, leaving `euclid = nil` on OCCT commits, feature
+  replays, and STEP imports until a mesh-only op calls `body.euclidMesh()`
+  (which rebuilds lazily from `render`). Retained `buildingEuclid: true` for
+  explicit opt-in.
+- Removed the eager `EuclidBridge.euclidMesh(from: after.render)` backfill in
+  `EditorViewModel.commitBlend`, renamed `buildingEuclid` to `forCommit` on
+  `EditorViewModel.buildFacePreview` and `offsetFaceResult` (keeping the
+  10 s commit deadline and failure capture without building an eager Euclid
+  mirror), and replaced pre-`adoptBRep` `source.euclidMesh()` / `source.render`
+  / `body.euclidMesh()` / `body.render` allocations across `EditorViewModel`,
+  `ImprintKit`, and `FeatureGraph` with `Euclid.Mesh([])`.
+- Updated `Body.euclid` documentation (`GeometryTypes.swift`) and `PreviewJobQueueTests`,
+  and added `FaceMeshCacheTests.testAdoptBRepAndFeatureReplayLeaveEuclidMirrorLazy`
+  plus `KernelSpeedBenchmarks.testLazyEuclidCommitAndReplayBenchmark` (sharing a
+  `makeBoxCutFilletGraph()` helper).
+- Benchmark (`iPad (A16)` iOS 26.0.1 simulator, `TEST_RUNNER_OS3D_BENCH=1`,
+  5 iterations): `adoptBRep` on `holed-block-wall-past-holes/shape.brep` drops
+  from `292.82 ms` (`buildingEuclid: true`) to `10.02 ms` (`default false`,
+  ~`29.23×` faster); `FeatureGraph` multi-feature replay (`box + cylinder cut +
+  fillet`) runs in `63.20 ms` (`808` triangles) with `euclid == nil`.
+- Verified: full unit test suite prior to extracting `makeBoxCutFilletGraph()`
+  (`2420` executed, `7` skipped, `0` failed), post-polish `FaceMeshCacheTests` +
+  Step 5 benchmark (`7/7` passed), and `Release` `arm64` simulator build
+  (`BUILD SUCCEEDED`). Next kernel mission is Step 6 (mesh-cache &
+  triangulation preservation audit).
 
 ## Mission log — 2026-12-05, kernel speed step 4: `BRepFeat` local Push/Pull
 
