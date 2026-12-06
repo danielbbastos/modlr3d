@@ -3,6 +3,52 @@ import Euclid
 import simd
 @testable import openshape3d
 
+private func makeBoxCutFilletGraph() throws -> (graph: FeatureGraph, boxID: BodyID) {
+    let boxFeature = FeatureID()
+    let cylFeature = FeatureID()
+    let cutFeature = FeatureID()
+    let filletFeature = FeatureID()
+    let boxID = BodyID()
+    let cylID = BodyID()
+    var rev: UInt64 = 0
+    func nextRev() -> UInt64 { rev += 1; return rev }
+
+    let baseNodes = [
+        FeatureNode(id: boxFeature, name: "Box",
+                    kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                     placement: .identity),
+                    outputBodyIDs: [boxID]),
+        FeatureNode(id: cylFeature, name: "Drill",
+                    kind: .primitive(spec: .cylinder(radius: 2, height: 30),
+                                     placement: .identity),
+                    outputBodyIDs: [cylID]),
+        FeatureNode(id: cutFeature, name: "Cut",
+                    kind: .boolean(kind: .subtract,
+                                   target: BodyRef(producer: boxFeature, bodyID: boxID),
+                                   tools: [BodyRef(producer: cylFeature, bodyID: cylID)]),
+                    outputBodyIDs: []),
+    ]
+    let preFillet = FeatureGraph(nodes: baseNodes).evaluate(
+        sketches: [], planes: [], naming: SignatureNaming(), nextRevision: nextRev)
+    XCTAssertTrue(preFillet.errors.isEmpty, "box + cut failed: \(preFillet.errors)")
+    let cutBody = try XCTUnwrap(preFillet.bodies.first { $0.id == boxID })
+    let boxEdge = try XCTUnwrap(
+        EdgeTopology.selectableEdges(from: cutBody.render)
+            .first { $0.isConvex && $0.length > 9 },
+        "cut box should have a full-length convex outer edge")
+    let edgeRef = EdgeRef(
+        body: BodyRef(producer: cutFeature, bodyID: boxID),
+        signature: EdgeTopology.signature(of: boxEdge))
+
+    let graph = FeatureGraph(nodes: baseNodes + [
+        FeatureNode(id: filletFeature, name: "Fillet",
+                    kind: .fillet(body: BodyRef(producer: cutFeature, bodyID: boxID),
+                                  edges: [edgeRef], radius: Expr(value: 1.0)),
+                    outputBodyIDs: []),
+    ])
+    return (graph, boxID)
+}
+
 /// The bridge's per-face packed-mesh cache (docs/KERNEL_SPEED_PLAN.md step 1).
 final class FaceMeshCacheTests: XCTestCase {
     private func fixture() throws -> BRepHandle {
@@ -98,6 +144,34 @@ final class FaceMeshCacheTests: XCTestCase {
         let block = try fixture()
         _ = mesh(block)
         XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
+    }
+
+    func testAdoptBRepAndFeatureReplayLeaveEuclidMirrorLazy() throws {
+        let block = try fixture()
+
+        var lazyBody = Body(name: "Block", euclidMesh: Euclid.Mesh([]), revision: 1)
+        XCTAssertTrue(lazyBody.adoptBRep(block))
+        XCTAssertNil(lazyBody.euclid, "adoptBRep leaves euclid nil by default")
+        let lazyMesh = lazyBody.euclidMesh()
+        XCTAssertFalse(lazyMesh.polygons.isEmpty)
+        XCTAssertTrue(lazyMesh.isWatertight)
+
+        var eagerBody = Body(name: "Block", euclidMesh: Euclid.Mesh([]), revision: 2)
+        XCTAssertTrue(eagerBody.adoptBRep(block, buildingEuclid: true))
+        XCTAssertNotNil(eagerBody.euclid, "buildingEuclid: true opts into eager Euclid construction")
+
+        let (graph, boxID) = try makeBoxCutFilletGraph()
+        var rev: UInt64 = 0
+        func nextRev() -> UInt64 { rev += 1; return rev }
+        let result = graph.evaluate(
+            sketches: [], planes: [], naming: SignatureNaming(), nextRevision: nextRev)
+        XCTAssertTrue(result.errors.isEmpty, "multi-feature replay failed: \(result.errors)")
+        let finalBody = try XCTUnwrap(result.bodies.first { $0.id == boxID })
+        XCTAssertNotNil(finalBody.brep)
+        XCTAssertNil(finalBody.euclid, "OCCT FeatureGraph replay leaves euclid nil")
+        let rebuilt = finalBody.euclidMesh()
+        XCTAssertFalse(rebuilt.polygons.isEmpty)
+        XCTAssertTrue(rebuilt.isWatertight)
     }
 }
 
@@ -365,5 +439,72 @@ final class KernelSpeedBenchmarks: XCTestCase {
             #endif
             XCTAssertEqual(offVolume, onVolume, accuracy: 0.01)
         }
+    }
+
+    /// Step 5 benchmark: `adoptBRep` with `buildingEuclid: true` vs default
+    /// `false` on the reference holed block, plus a multi-feature `FeatureGraph`
+    /// replay (box + cylinder cut + fillet) leaving `body.euclid == nil`.
+    func testLazyEuclidCommitAndReplayBenchmark() throws {
+        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
+            throw XCTSkip("set OS3D_BENCH=1")
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        func ms(_ t0: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6 }
+
+        let (graph, boxID) = try makeBoxCutFilletGraph()
+        var rev: UInt64 = 0
+        func nextRev() -> UInt64 { rev += 1; return rev }
+
+        // Warm-up.
+        var warmEager = Body(name: "Block", euclidMesh: Euclid.Mesh([]), revision: 1)
+        XCTAssertTrue(warmEager.adoptBRep(block, buildingEuclid: true))
+        var warmLazy = Body(name: "Block", euclidMesh: Euclid.Mesh([]), revision: 2)
+        XCTAssertTrue(warmLazy.adoptBRep(block))
+        _ = graph.evaluate(sketches: [], planes: [], naming: SignatureNaming(), nextRevision: nextRev)
+
+        let iterations = 5
+        var eagerTotalMs = 0.0
+        var lazyTotalMs = 0.0
+        for iter in 0..<iterations {
+            let order = (iter % 2 == 0) ? [true, false] : [false, true]
+            for eager in order {
+                var body = Body(name: "Block", euclidMesh: Euclid.Mesh([]), revision: 1)
+                let t0 = DispatchTime.now()
+                let ok = body.adoptBRep(block, buildingEuclid: eager)
+                let elapsed = ms(t0)
+                XCTAssertTrue(ok)
+                if eager {
+                    XCTAssertNotNil(body.euclid)
+                    eagerTotalMs += elapsed
+                } else {
+                    XCTAssertNil(body.euclid)
+                    lazyTotalMs += elapsed
+                }
+            }
+        }
+
+        var replayTotalMs = 0.0
+        var replayTriangles = 0
+        for _ in 0..<iterations {
+            let t0 = DispatchTime.now()
+            let res = graph.evaluate(
+                sketches: [], planes: [], naming: SignatureNaming(), nextRevision: nextRev)
+            replayTotalMs += ms(t0)
+            XCTAssertTrue(res.errors.isEmpty)
+            let finalBody = try XCTUnwrap(res.bodies.first { $0.id == boxID })
+            XCTAssertNil(finalBody.euclid)
+            replayTriangles = finalBody.render.triangleCount
+        }
+
+        let eagerAvg = eagerTotalMs / Double(iterations)
+        let lazyAvg = lazyTotalMs / Double(iterations)
+        let replayAvg = replayTotalMs / Double(iterations)
+        print(String(format: "BENCH Step 5 (adoptBRep holed-block, %d iters): buildingEuclid=true %.2f ms, default(false) %.2f ms, speedup=%.2fx",
+                     iterations, eagerAvg, lazyAvg, eagerAvg / max(lazyAvg, 1e-6)))
+        print(String(format: "BENCH Step 5 (FeatureGraph box+cut+fillet replay, %d iters): %.2f ms, triangles=%d, euclid=nil",
+                     iterations, replayAvg, replayTriangles))
     }
 }

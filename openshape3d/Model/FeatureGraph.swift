@@ -1077,14 +1077,14 @@ nonisolated extension FeatureGraph {
 
                 // OCCT FIRST, and only fall back to Euclid if it declines.
                 //
-                // When both operands are analytic, `adoptBRep` replaces render,
-                // edges AND euclid from OCCT's tessellation — so the Euclid CSG
-                // that used to run first was computed in full and then thrown away
-                // entirely. It is not a cheap thing to throw away: for a 10 mm box
-                // minus a Ø4 cylinder the Euclid subtract takes 4,877 ms against
-                // the OCCT boolean's 1 ms, and it is why a drilled box took ~7 s to
-                // evaluate. Nothing about the resulting body changes here; only the
-                // work that produced it does.
+                // When both operands are analytic, `adoptBRep` replaces render and
+                // edges from OCCT's tessellation and leaves `euclid` lazy (`nil`)
+                // — so the Euclid CSG that used to run first was computed in full
+                // and then thrown away entirely. It is not a cheap thing to throw
+                // away: for a 10 mm box minus a Ø4 cylinder the Euclid subtract
+                // takes 4,877 ms against the OCCT boolean's 1 ms, and it is why
+                // a drilled box took ~7 s to evaluate. Nothing about the resulting
+                // body changes here; only the work that produced it does.
                 var next: Body?
                 switch OCCTKernel.composedBooleanResultWithAncestry(kind, target: operand, tool: tool) {
                 case let .success((outcome, ancestry)):
@@ -1272,7 +1272,7 @@ nonisolated extension FeatureGraph {
                brep, face: planar, render: body.render, distance: distance.value) {
             var analytic = Body(
                 id: body.id, name: body.name, transform: body.transform, primitive: nil,
-                euclidMesh: body.euclidMesh(), revision: nextRevision())
+                euclidMesh: Euclid.Mesh([]), revision: nextRevision())
             if analytic.adoptBRep(handle) { result = analytic }
         }
         if result == nil {
@@ -1317,7 +1317,7 @@ nonisolated extension FeatureGraph {
         else { return nil }
         var analytic = Body(
             id: body.id, name: body.name, transform: body.transform, primitive: nil,
-            euclidMesh: body.euclidMesh(), revision: nextRevision())
+            euclidMesh: Euclid.Mesh([]), revision: nextRevision())
         return analytic.adoptBRep(handle) ? analytic : nil
     }
 
@@ -1513,7 +1513,7 @@ nonisolated extension FeatureGraph {
                 tolerance: OCCTKernel.matchTolerance(for: brep)) {
                 var result = Body(
                     id: body.id, name: body.name, transform: body.transform, primitive: nil,
-                    euclidMesh: body.euclidMesh(), revision: nextRevision())
+                    euclidMesh: Euclid.Mesh([]), revision: nextRevision())
                 if result.adoptBRep(drafted) {
                     let newTable: FaceTable
                     if let table {
@@ -1662,7 +1662,7 @@ nonisolated extension FeatureGraph {
                 case let .success((handle, ancestry)):
                     var result = Body(
                         id: body.id, name: body.name, transform: body.transform,
-                        primitive: nil, euclidMesh: body.euclidMesh(),
+                        primitive: nil, euclidMesh: Euclid.Mesh([]),
                         revision: nextRevision())
                     guard result.adoptBRep(handle) else {
                         state.errors[node.id] = .emptyGeometry
@@ -1788,7 +1788,7 @@ nonisolated extension FeatureGraph {
             }
             var result = Body(
                 id: body.id, name: body.name, transform: body.transform, primitive: nil,
-                euclidMesh: body.euclidMesh(), revision: nextRevision())
+                euclidMesh: Euclid.Mesh([]), revision: nextRevision())
             guard result.adoptBRep(blended) else {
                 state.errors[node.id] = .emptyGeometry
                 return
@@ -1873,7 +1873,7 @@ nonisolated extension FeatureGraph {
             case let .success((hollow, ancestry)):
                 var result = Body(
                     id: body.id, name: body.name, transform: body.transform, primitive: nil,
-                    euclidMesh: body.euclidMesh(), revision: nextRevision())
+                    euclidMesh: Euclid.Mesh([]), revision: nextRevision())
                 guard result.adoptBRep(hollow) else {
                     state.errors[node.id] = .emptyGeometry
                     return
@@ -1973,7 +1973,7 @@ nonisolated extension FeatureGraph {
         }
         var result = Body(
             id: body.id, name: body.name, transform: body.transform, primitive: nil,
-            euclidMesh: body.euclidMesh(), revision: nextRevision())
+            euclidMesh: Euclid.Mesh([]), revision: nextRevision())
         guard result.adoptBRep(healed) else {
             state.errors[node.id] = .emptyGeometry
             return
@@ -2054,7 +2054,7 @@ nonisolated extension FeatureGraph {
         }
         var result = Body(
             id: body.id, name: body.name, transform: body.transform, primitive: nil,
-            euclidMesh: body.euclidMesh(), revision: nextRevision())
+            euclidMesh: Euclid.Mesh([]), revision: nextRevision())
         guard result.adoptBRep(moved) else {
             state.errors[node.id] = .emptyGeometry
             return
@@ -2121,7 +2121,7 @@ nonisolated extension FeatureGraph {
         }
         var result = Body(
             id: body.id, name: body.name, transform: body.transform, primitive: nil,
-            euclidMesh: body.euclidMesh(), revision: nextRevision())
+            euclidMesh: Euclid.Mesh([]), revision: nextRevision())
         guard result.adoptBRep(made) else {
             state.errors[node.id] = .emptyGeometry
             return
@@ -2227,7 +2227,7 @@ nonisolated extension FeatureGraph {
                 to: brep, face: planar, plan: plan) {
             result = Body(
                 id: body.id, name: body.name, transform: body.transform, primitive: nil,
-                render: body.render, revision: nextRevision())
+                euclidMesh: Euclid.Mesh([]), revision: nextRevision())
             guard result.adoptBRep(replaced) else {
                 state.errors[node.id] = .emptyGeometry
                 return

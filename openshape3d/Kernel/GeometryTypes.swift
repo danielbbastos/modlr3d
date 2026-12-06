@@ -154,8 +154,9 @@ nonisolated struct Body: Identifiable, Sendable {
     /// Materials on single faces over the body's own (spec §14), later ones
     /// winning a face two share.
     var faceMaterials: [FaceMaterial] = []
-    /// Euclid source mesh, if this body was just built/booleaned in-session.
-    /// Nil after loading from disk; use `euclidMesh()` which rebuilds on demand.
+    /// Euclid source mesh, if this body was built on a Euclid-only path.
+    /// Nil after loading from disk and on OCCT B-rep bodies adopted via
+    /// `adoptBRep`; use `euclidMesh()` which rebuilds lazily on demand.
     var euclid: Euclid.Mesh?
     /// OCCT B-rep handle when this body was built through the OCCT source-of-truth
     /// path (extrude/boolean). Persisted via `PersistedBody.brepData`; lets
