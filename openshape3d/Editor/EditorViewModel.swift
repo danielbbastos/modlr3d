@@ -10949,8 +10949,8 @@ final class EditorViewModel {
     /// Local render-mesh drag deformer used when `BRepFeat_MakePrism` declines
     /// (e.g., round-bordered, curved, or multi-face drags) so drags stay 60 fps.
     private var fastFaceDragPreview: FastFaceDragPreview?
-    /// Exact OCCT preview snapshot captured when a fast mesh drag begins,
-    /// restored on release if the release-time exact rebuild is refused.
+    /// Exact OCCT preview snapshot captured when a fast mesh drag first overwrites
+    /// `context.preview`, restored on release if the release-time exact rebuild is refused.
     private var preFastDragExactPreview: (preview: Body?, faceTriangles: [Int], lastBuiltDistance: Double?)?
 #if DEBUG
     /// Side-by-side switch to compare fast mesh-drag preview against live kernel drag.
@@ -10981,6 +10981,9 @@ final class EditorViewModel {
             edges: deformed.edges,
             revision: context.previewRevision
         ).keepingAppearance(of: source)
+        if preFastDragExactPreview == nil {
+            preFastDragExactPreview = (context.preview, context.previewFaceTriangles, context.lastBuiltDistance)
+        }
         context.preview = preview
         context.isPendingValid = true
         offsetFaceRefusal = nil
@@ -12288,9 +12291,6 @@ final class EditorViewModel {
                     render: source.render, edges: source.edges,
                     targets: [(triangles: face.triangles, planarNormal: normal)])
             }
-            if fastFaceDragPreview != nil {
-                preFastDragExactPreview = (context.preview, context.previewFaceTriangles, context.lastBuiltDistance)
-            }
         }
         switch context.kind {
         case .extrude(let distance), .offsetPlane(let distance):
@@ -12363,10 +12363,10 @@ final class EditorViewModel {
         // finger: drop what is in flight and settle the value let go at on
         // the spot — still as a drag, so a refusal holds the last result.
         faceDragInBackground = false
-        if fastFaceDragPreview != nil, var context = toolContext, context.isFaceOperation {
-            context.preview = preFastDragExactPreview?.preview
-            context.previewFaceTriangles = preFastDragExactPreview?.faceTriangles ?? []
-            context.lastBuiltDistance = preFastDragExactPreview?.lastBuiltDistance
+        if let exact = preFastDragExactPreview, var context = toolContext, context.isFaceOperation {
+            context.preview = exact.preview
+            context.previewFaceTriangles = exact.faceTriangles
+            context.lastBuiltDistance = exact.lastBuiltDistance
             toolContext = context
         }
         preFastDragExactPreview = nil

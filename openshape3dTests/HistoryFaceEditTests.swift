@@ -155,16 +155,39 @@ final class HistoryFaceEditTests: XCTestCase {
         let vm = try makeViewModel()
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
-        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let block: BRepHandle
+        let pickPoint: SIMD3<Double>
+        let pickRay: Ray
+        if let data = try? Data(contentsOf: url),
+           let raw = OCCTBridge.rawShape(fromSerialized: data) {
+            block = BRepHandle(raw)
+            pickPoint = SIMD3<Double>(2.15, 0.4, 4.1)
+            pickRay = Ray(origin: SIMD3(2.15, 0.4, 10), direction: SIMD3(0, 0, -1))
+        } else {
+            // Programmatic equivalent for physical iOS devices where #filePath fixtures are absent:
+            // [0, 4.3] × [0, 2.2] × [0, 4.1] box with an R0.8 fillet along the bottom-front edge.
+            let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+                .box(width: 4.3, depth: 4.1, height: 2.2),
+                placement: Transform3D(translation: SIMD3(2.15, 0, 2.05))))
+            block = try OCCTKernel.filletResult(
+                box, at: [SIMD3(2.15, 0.0, 4.1)], radius: 0.8,
+                tolerance: OCCTKernel.matchTolerance(for: box)).get()
+            pickPoint = SIMD3<Double>(2.15, 1.5, 4.1)
+            pickRay = Ray(origin: SIMD3(2.15, 1.5, 10), direction: SIMD3(0, 0, -1))
+            XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
+                block, at: [pickPoint], tolerance: OCCTKernel.matchTolerance(for: block),
+                includeTangent: true))
+        }
+        let dragRay = Ray(origin: SIMD3(10, Float(pickPoint.y), 4.1), direction: SIMD3(-1, 0, 0))
         var sourceBody = Body(id: BodyID(), name: "part", transform: .identity, primitive: nil,
                               euclidMesh: Euclid.Mesh([]), revision: 1)
         XCTAssertTrue(sourceBody.adoptBRep(block))
         vm.session.perform(AddBodyCommand(body: sourceBody))
 
-        vm.handle(.tap(ray: Ray(origin: SIMD3(2.15, 0.4, 10), direction: SIMD3(0, 0, -1))))
+        vm.handle(.tap(ray: pickRay))
         XCTAssertEqual(vm.toolContext?.isOffsetFace, true)
 
-        XCTAssertTrue(vm.beginToolDrag(ray: Ray(origin: SIMD3(10, 0.4, 4.1), direction: SIMD3(-1, 0, 0))))
+        XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-0.2)
 
         let dragPreview = try XCTUnwrap(vm.toolContext?.preview)
@@ -179,12 +202,12 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.toolContext?.isPendingValid, true)
 
         let expected = try OCCTKernel.offsetFacesResult(
-            block, at: [SIMD3(2.15, 0.4, 4.1)], distance: -0.2,
+            block, at: [pickPoint], distance: -0.2,
             tolerance: OCCTKernel.matchTolerance(for: block), includeTangent: true).get()
         XCTAssertEqual(OCCTKernel.volume(settledBrep), OCCTKernel.volume(expected), accuracy: 1e-4)
 
         // Dragging past OCCT's limit from a prior exact preview must not leave an approximate brep == nil mesh.
-        XCTAssertTrue(vm.beginToolDrag(ray: Ray(origin: SIMD3(10, 0.4, 4.1), direction: SIMD3(-1, 0, 0))))
+        XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-50)
         XCTAssertNil(vm.toolContext?.preview?.brep)
         vm.endToolDrag()
@@ -192,14 +215,30 @@ final class HistoryFaceEditTests: XCTestCase {
 
         // Dragging past OCCT's limit from zero (no prior exact preview) must clear the mesh preview and report refusal.
         vm.cancelTool()
-        vm.handle(.tap(ray: Ray(origin: SIMD3(2.15, 0.4, 10), direction: SIMD3(0, 0, -1))))
+        vm.handle(.tap(ray: pickRay))
         XCTAssertEqual(vm.toolContext?.isOffsetFace, true)
-        XCTAssertTrue(vm.beginToolDrag(ray: Ray(origin: SIMD3(10, 0.4, 4.1), direction: SIMD3(-1, 0, 0))))
+        XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-50)
         XCTAssertNil(vm.toolContext?.preview?.brep)
         vm.endToolDrag()
         XCTAssertNil(vm.toolContext?.preview, "release past limit with no prior exact preview clears approximate mesh")
         XCTAssertEqual(vm.toolContext?.isPendingValid, false)
         XCTAssertNotNil(vm.offsetFaceRefusal)
+
+        // Zero-distance drag from a settled exact preview must not restore the stale -0.2 preview on release.
+        vm.cancelTool()
+        vm.handle(.tap(ray: pickRay))
+        XCTAssertEqual(vm.toolContext?.isOffsetFace, true)
+        XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
+        vm.setExtrudeDistance(-0.2)
+        vm.endToolDrag()
+        XCTAssertNotNil(vm.toolContext?.preview?.brep)
+
+        XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
+        vm.setExtrudeDistance(0)
+        XCTAssertNil(vm.toolContext?.preview)
+        vm.endToolDrag()
+        XCTAssertNil(vm.toolContext?.preview, "zero-distance drag must not restore the prior exact preview")
+        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
     }
 }
