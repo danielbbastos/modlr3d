@@ -3731,13 +3731,29 @@ static bool OS3DBlendBuilds(const TopoDS_Shape &shape,
         if (isFillet) {
             BRepFilletAPI_MakeFillet mk(shape);
             for (Standard_Integer i : edges) mk.Add(size, TopoDS::Edge(edgeMap(i)));
-            mk.Build(progress->Start());
+            {
+                OS3DSignalScope signalScope;
+                try {
+                    OCC_CATCH_SIGNALS
+                    mk.Build(progress->Start());
+                } catch (Standard_Failure &) {
+                    return false;
+                }
+            }
             if (deadline->Fired()) return false;
             if (!mk.IsDone() && mk.Failure() == ChFi3d_Builder::Failure_Corner) {
                 OS3DLegacyBlendScope legacyScope;
                 BRepFilletAPI_MakeFillet legacyMk(shape);
                 for (Standard_Integer i : edges) legacyMk.Add(size, TopoDS::Edge(edgeMap(i)));
-                legacyMk.Build(progress->Start());
+                {
+                    OS3DSignalScope signalScope;
+                    try {
+                        OCC_CATCH_SIGNALS
+                        legacyMk.Build(progress->Start());
+                    } catch (Standard_Failure &) {
+                        return false;
+                    }
+                }
                 if (deadline->Fired()) return false;
                 if (!legacyMk.IsDone() || legacyMk.NbFaultyContours() > 0) return false;
                 return OS3DBlendResultOK(legacyMk, edgeMap, edges);
@@ -3747,7 +3763,15 @@ static bool OS3DBlendBuilds(const TopoDS_Shape &shape,
         }
         BRepFilletAPI_MakeChamfer mk(shape);
         for (Standard_Integer i : edges) mk.Add(size, TopoDS::Edge(edgeMap(i)));
-        mk.Build(progress->Start());
+        {
+            OS3DSignalScope signalScope;
+            try {
+                OCC_CATCH_SIGNALS
+                mk.Build(progress->Start());
+            } catch (Standard_Failure &) {
+                return false;
+            }
+        }
         if (deadline->Fired()) return false;
         if (!mk.IsDone()) return false;
         return OS3DBlendResultOK(mk, edgeMap, edges);
