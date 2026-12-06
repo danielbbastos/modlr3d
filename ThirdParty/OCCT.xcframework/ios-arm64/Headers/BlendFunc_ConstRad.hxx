@@ -110,8 +110,36 @@ public:
 
   Standard_EXPORT bool TwistOnS2() const override;
 
-  //! Inits the value of radius, and the "quadrant".
+  //! Inits the value of radius, and the "quadrant". Where a support curves round the guide
+  //! more tightly than the ball (BallBeyondSupport), the blend is walked with its sections in
+  //! the guide's normal plane, as OCCT walked every one before patch 0075.
   Standard_EXPORT void Set(const double Radius, const int Choix);
+
+  //! True where S, a cylinder, cone, sphere or torus, curves along the guide (its normal
+  //! curvature in the guide's direction at the guide's middle, where the guide lies on it)
+  //! towards the ball's centre, at Ray along minus its unit normal, with a radius of curvature
+  //! smaller than |Ray| by more than 1e-6: the centre lies beyond the support's centre of
+  //! curvature, no ball of the radius rolls on it from that side, and the rolling ball's
+  //! equations hold only for a ball holding the support's section.
+  Standard_EXPORT static bool BallBeyondSupport(const occ::handle<Adaptor3d_Surface>& S,
+                                                const double                          Ray,
+                                                const occ::handle<Adaptor3d_Curve>&   Guide);
+
+  //! Thread-local override forcing guide-normal-plane sections (OCCT 8.0.1 legacy mode),
+  //! off by default so MitCAD's true rolling-ball sections are used unless explicitly requested.
+  Standard_EXPORT static void SetLegacySectionMode(const bool theLegacy);
+  Standard_EXPORT static bool LegacySectionMode();
+
+  //! Which point of the ball's contacts the guide's normal plane holds: 0, the mid-point of
+  //! the contact points (the default); 1 or 2, the contact on S1 or on S2 itself. Where the
+  //! contact line on one surface folds over itself (its edge bends towards that surface more
+  //! tightly than the ball touches it from the edge) and the one on the other does not, the
+  //! mid-point's line can fold as well, and the mid-point's condition holds two balls that
+  //! meet there (the equations singular, the walk going over to the other); the contact that
+  //! does not fold picks one ball all along (mitcad#2228). Where that point lies on the
+  //! guide's polar axis the ball's centre is taken, as for the mid-point; the guide-plane
+  //! mode (BallBeyondSupport) has its own condition.
+  Standard_EXPORT void SetSectionOnContact(const int OnContact);
 
   //! Sets the type of section generation for the
   //! approximations.
@@ -126,6 +154,18 @@ public:
                                double&      Pdeb,
                                double&      Pfin,
                                gp_Circ&     C);
+
+  //! Where the ball of the section From, at the guide's parameter W, stays put, between two
+  //! tubes of its radius whose axes run through its centre (two earlier roundings of that
+  //! radius meeting in a mitre): in Sol the section of that ball at the guide's parameter
+  //! Param whose contacts lie in the guide's normal plane. False elsewhere. Along, when given,
+  //! is another section of that ball, whose parameters along the tubes Sol takes (so that
+  //! sections computed from different starts have the same ones).
+  Standard_EXPORT bool StillSection(const double       W,
+                                    const math_Vector& From,
+                                    const double       Param,
+                                    math_Vector&       Sol,
+                                    const math_Vector* Along = nullptr);
 
   //! Returns if the section is rational
   Standard_EXPORT bool IsRational() const override;
@@ -205,6 +245,51 @@ private:
                                      const bool         ByParam = false,
                                      const double       Param   = 0);
 
+  // The blend with its sections in the guide's normal plane (BlendFunc_ConstRad_GuidePlane.cxx:
+  // OCCT 8.0.1's own functions), for myInGuidePlane.
+  bool ComputeValuesInGuidePlane(const math_Vector& X,
+                                 const int          Order,
+                                 const bool         ByParam,
+                                 const double       Param);
+  bool IsSolutionInGuidePlane(const math_Vector& Sol, const double Tol);
+  void TangentInGuidePlane(const double U1,
+                           const double V1,
+                           const double U2,
+                           const double V2,
+                           gp_Vec&      TgFirst,
+                           gp_Vec&      TgLast,
+                           gp_Vec&      NormFirst,
+                           gp_Vec&      NormLast) const;
+  void SectionInGuidePlane(const double Param,
+                           const double U1,
+                           const double V1,
+                           const double U2,
+                           const double V2,
+                           double&      Pdeb,
+                           double&      Pfin,
+                           gp_Circ&     C);
+  void SectionInGuidePlane(const Blend_Point&            P,
+                           NCollection_Array1<gp_Pnt>&   Poles,
+                           NCollection_Array1<gp_Pnt2d>& Poles2d,
+                           NCollection_Array1<double>&   Weigths);
+  bool SectionInGuidePlane(const Blend_Point&            P,
+                           NCollection_Array1<gp_Pnt>&   Poles,
+                           NCollection_Array1<gp_Vec>&   DPoles,
+                           NCollection_Array1<gp_Pnt2d>& Poles2d,
+                           NCollection_Array1<gp_Vec2d>& DPoles2d,
+                           NCollection_Array1<double>&   Weigths,
+                           NCollection_Array1<double>&   DWeigths);
+  bool SectionInGuidePlane(const Blend_Point&            P,
+                           NCollection_Array1<gp_Pnt>&   Poles,
+                           NCollection_Array1<gp_Vec>&   DPoles,
+                           NCollection_Array1<gp_Vec>&   D2Poles,
+                           NCollection_Array1<gp_Pnt2d>& Poles2d,
+                           NCollection_Array1<gp_Vec2d>& DPoles2d,
+                           NCollection_Array1<gp_Vec2d>& D2Poles2d,
+                           NCollection_Array1<double>&   Weigths,
+                           NCollection_Array1<double>&   DWeigths,
+                           NCollection_Array1<double>&   D2Weigths);
+
   occ::handle<Adaptor3d_Surface> surf1;
   occ::handle<Adaptor3d_Surface> surf2;
   occ::handle<Adaptor3d_Curve>   curv;
@@ -274,6 +359,9 @@ private:
   double                         distmin;
   BlendFunc_SectionShape         mySShape;
   Convert_ParameterisationType   myTConv;
+  bool                           myInGuidePlane;
+  //! The weight of the contact on S1 in the section's point (SetSectionOnContact).
+  double                         mySecWeight1 = 0.5;
 };
 
 #endif // _BlendFunc_ConstRad_HeaderFile

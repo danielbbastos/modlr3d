@@ -33,6 +33,12 @@ public:
 
   Standard_EXPORT void InContext(const TopoDS_Shape& ContextShape) override;
 
+  //! As InContext(), for a context the edge is known to be a sub-shape of:
+  //! the edge is not searched for in it. BRepCheck_Analyzer checks every
+  //! edge of a face in the face, and the search made faces with many edges
+  //! quadratic.
+  Standard_EXPORT void InContextOfAncestor(const TopoDS_Shape& ContextShape);
+
   Standard_EXPORT void Minimum() override;
 
   Standard_EXPORT void Blind() override;
@@ -63,6 +69,8 @@ public:
   DEFINE_STANDARD_RTTIEXT(BRepCheck_Edge, BRepCheck_Result)
 
 private:
+  void inContext(const TopoDS_Shape& theContext, const bool theToFind);
+
   occ::handle<BRep_CurveRepresentation> myCref;
   occ::handle<Adaptor3d_Curve>          myHCurve;
   bool                                  myGctrl;

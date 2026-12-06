@@ -57,11 +57,16 @@ public:
   //! if not, it returns the number of choice of the fillet
   //! or chamfer corresponding to the orientations calculated
   //! and to the tangent to the guide line read in E.
+  //! With theAcrossTangency, where the faces meet tangentially at E (a
+  //! chamfer across the edge of a rounding, mitcad#3038), the side is the
+  //! one the faces bend away from their common tangent plane, judged at
+  //! points a little way inside each face.
   Standard_EXPORT static int ConcaveSide(const BRepAdaptor_Surface& S1,
                                          const BRepAdaptor_Surface& S2,
                                          const TopoDS_Edge&         E,
                                          TopAbs_Orientation&        Or1,
-                                         TopAbs_Orientation&        Or2);
+                                         TopAbs_Orientation&        Or2,
+                                         const bool                 theAcrossTangency = false);
 
   //! Same as ConcaveSide, but the orientations are
   //! logically deduced from the result of the call of

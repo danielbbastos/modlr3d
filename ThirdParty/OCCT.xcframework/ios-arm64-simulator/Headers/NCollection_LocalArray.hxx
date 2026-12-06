@@ -151,7 +151,11 @@ public:
         else
         {
           Standard::Free(myPtr);
-          myPtr = static_cast<theItem*>(Standard::Allocate(aNewBytes));
+          // Empty and inline while the new block is allocated: an
+          // allocation that throws leaves no freed block to free again.
+          myPtr  = inlinePtr();
+          mySize = 0;
+          myPtr  = static_cast<theItem*>(Standard::Allocate(aNewBytes));
         }
       }
       else

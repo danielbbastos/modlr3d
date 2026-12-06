@@ -20,6 +20,7 @@
 
 #include <NCollection_BaseAllocator.hxx>
 #include <NCollection_DataMap.hxx>
+#include <IntCurveSurface_HInter.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <Standard_Integer.hxx>
 #include <Precision.hxx>
@@ -85,6 +86,15 @@ public:
 
   //! Returns a reference to surface adaptor for given face
   Standard_EXPORT BRepAdaptor_Surface& SurfaceAdaptor(const TopoDS_Face& theFace);
+
+  //! Stores a shallow copy of theAdaptor as the surface adaptor of the face,
+  //! unless the face has one already. theAdaptor must be the adaptor
+  //! SurfaceAdaptor() would build, BRepAdaptor_Surface(theFace, true), and
+  //! not evaluated yet (no evaluation caches to share). Lets contexts made
+  //! for the same face share the computation of its UV bounds, which goes
+  //! through all edges of the face.
+  Standard_EXPORT void SetSurfaceAdaptor(const TopoDS_Face&         theFace,
+                                         const BRepAdaptor_Surface& theAdaptor);
 
   //! Builds and stores an Oriented Bounding Box for the shape.
   //! Returns a reference to OBB.
@@ -236,6 +246,11 @@ public:
   //! correct value for all projectors
   Standard_EXPORT void SetPOnSProjectionTolerance(const double theValue);
 
+  //! Returns the polyhedra of the face's surface kept for the intersections
+  //! of curves with it (IntCurveSurface_HInter::Perform with them).
+  Standard_EXPORT IntCurveSurface_HInter::Polyhedra& CurveSurfacePolyhedra(
+    const TopoDS_Face& theFace);
+
   DEFINE_STANDARD_RTTIEXT(IntTools_Context, Standard_Transient)
 
 protected:
@@ -256,6 +271,8 @@ protected:
   // clang-format off
   NCollection_DataMap<TopoDS_Shape, Bnd_OBB*, TopTools_ShapeMapHasher> myOBBMap; // Map of oriented bounding boxes
   // clang-format on
+  NCollection_DataMap<TopoDS_Shape, IntCurveSurface_HInter::Polyhedra*, TopTools_ShapeMapHasher>
+    myPolyhedraMap;
   int    myCreateFlag;
   double myPOnSTolerance;
 

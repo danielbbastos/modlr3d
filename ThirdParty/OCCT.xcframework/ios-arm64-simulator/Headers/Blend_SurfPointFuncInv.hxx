@@ -26,6 +26,7 @@
 #include <math_Vector.hxx>
 class math_Matrix;
 class gp_Pnt;
+class gp_Vec;
 
 //! Deferred class for a function used to compute a
 //! blending surface between a surface and a curve, using
@@ -68,6 +69,11 @@ public:
 
   //! Set the Point on which a solution has to be found.
   Standard_EXPORT virtual void Set(const gp_Pnt& P) = 0;
+
+  //! Set the tangent of the curve at the point, for the functions whose
+  //! solution is tangent to the curve there (a ball rolling on it).
+  //! Does nothing by default.
+  virtual void SetTangent(const gp_Vec& T) { (void)T; }
 
   //! Returns in the vector Tolerance the parametric tolerance
   //! for each of the 3 variables;

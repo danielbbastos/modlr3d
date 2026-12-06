@@ -23,6 +23,7 @@
 #include <gp_Pnt.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_List.hxx>
 
 class IntCurveSurface_TheHCurveTool;
 class Adaptor3d_HSurfaceTool;
@@ -89,6 +90,52 @@ public:
   Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&          Curve,
                                const occ::handle<Adaptor3d_Surface>&        Surface,
                                const IntCurveSurface_ThePolyhedronOfHInter& Polyhedron);
+
+  //! The polyhedra of one surface by the parameter bounds they were made for,
+  //! kept by the caller between intersections of curves with that surface.
+  class Polyhedra
+  {
+  public:
+    DEFINE_STANDARD_ALLOC
+
+    Polyhedra() = default;
+    Standard_EXPORT ~Polyhedra();
+    Polyhedra(const Polyhedra&)            = delete;
+    Polyhedra& operator=(const Polyhedra&) = delete;
+
+    //! The polyhedron kept for these bounds, or null.
+    Standard_EXPORT const IntCurveSurface_ThePolyhedronOfHInter* Find(const double U1,
+                                                                      const double V1,
+                                                                      const double U2,
+                                                                      const double V2) const;
+
+    //! Keeps the polyhedron (made with new, now owned here) for these bounds.
+    Standard_EXPORT const IntCurveSurface_ThePolyhedronOfHInter& Add(
+      const double                           U1,
+      const double                           V1,
+      const double                           U2,
+      const double                           V2,
+      IntCurveSurface_ThePolyhedronOfHInter* thePolyhedron);
+
+  private:
+    struct Entry
+    {
+      double                                 U1, V1, U2, V2;
+      IntCurveSurface_ThePolyhedronOfHInter* Polyhedron;
+    };
+
+    NCollection_List<Entry> myEntries;
+  };
+
+  //! Compute the Intersection between the curve and the surface, as
+  //! Perform(Curve, Surface) does, with the polyhedra of the surface's pieces
+  //! taken from <thePolyhedra> where made before and kept there where made
+  //! now: the same polyhedra for the same bounds, so the same intersections,
+  //! without sampling the surface again for every curve. <thePolyhedra> must
+  //! be used only with the same surface (the same geometry and location).
+  Standard_EXPORT void Perform(const occ::handle<Adaptor3d_Curve>&   Curve,
+                               const occ::handle<Adaptor3d_Surface>& Surface,
+                               Polyhedra&                            thePolyhedra);
 
 protected:
   //! Compute the Intersection between the curve and the
@@ -186,6 +233,17 @@ protected:
                                      const occ::handle<Adaptor3d_Surface>& Surface);
 
 private:
+  //! InternalPerform(Curve, Polygon, Surface, U1, V1, U2, V2) with the
+  //! surface's polyhedron for the bounds from <thePolyhedra>.
+  Standard_EXPORT void InternalPerform(const occ::handle<Adaptor3d_Curve>&       Curve,
+                                       const IntCurveSurface_ThePolygonOfHInter& Polygon,
+                                       const occ::handle<Adaptor3d_Surface>&     Surface,
+                                       const double                              U1,
+                                       const double                              V1,
+                                       const double                              U2,
+                                       const double                              V2,
+                                       Polyhedra&                                thePolyhedra);
+
   Standard_EXPORT void DoSurface(const occ::handle<Adaptor3d_Surface>& surface,
                                  const double                          u0,
                                  const double                          u1,

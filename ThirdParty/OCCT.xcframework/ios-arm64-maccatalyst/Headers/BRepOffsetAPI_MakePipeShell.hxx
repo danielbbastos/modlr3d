@@ -240,6 +240,13 @@ public:
   Standard_EXPORT void SetTransitionMode(
     const BRepBuilderAPI_TransitionMode Mode = BRepBuilderAPI_Transformed);
 
+  //! Sets the transition mode as above, with a corner from a turn of the
+  //! spine's tangent of theAngleMin (in radians) on: through a smaller
+  //! turn the section keeps its frame and leans by the turn. The mode
+  //! alone makes corners from 1.0e-2 rad on.
+  Standard_EXPORT void SetTransitionMode(const BRepBuilderAPI_TransitionMode Mode,
+                                         const double                        theAngleMin);
+
   //! Simulates the resulting shape by calculating its
   //! cross-sections. The spine is divided by this
   //! cross-sections into (NumberOfSection - 1) equal

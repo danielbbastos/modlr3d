@@ -2,7 +2,7 @@
   "version": 1,
   "op": "fillet",
   "date": "2026-09-05T02:10:14Z",
-  "note": "Practice sheet 4.7 clevis plate (R1B worker, 2026-09-04): an R2 fillet on the two concave semicircular arcs where the R11 lug cylinder meets the plate's side faces z = +/-40 killed the app - a SIGSEGV in ChFi3d_Builder::PerformOneCorner -> Extrema_ExtCC::Points. With OCCT's signal conversion armed around the build (OS3D_GUARDED), ChFi3d's own try block catches it and the op reports two faulty contours: partialResult(failed: 2, requested: 2). Must never take the process down.",
+  "note": "Practice sheet 4.7 clevis plate (R1B worker, 2026-09-04): an R2 fillet on the two concave semicircular arcs where the R11 lug cylinder meets the plate's side faces z = +/-40 used to SIGSEGV in ChFi3d_Builder::PerformOneCorner and fail cleanly under OS3D_GUARDED; MitCAD's OCCT 8.0.1 patchset fixes PerformOneCorner so this fillet now builds a valid solid.",
   "inputs": [
     {
       "file": "shape.brep",
@@ -34,6 +34,6 @@
     "tolerance": 1.0
   },
   "expect": {
-    "outcome": "failure"
+    "outcome": "success"
   }
 }

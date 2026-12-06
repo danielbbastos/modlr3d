@@ -87,11 +87,25 @@ public:
   //! Tol is the tolerance used in 3d space.
   Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
 
+  //! For a ball of radius Radius that rests on both restrictions (the rolling
+  //! ball, BRepBlend_RstRstConstRad): the ball tangent to the restriction
+  //! ending at the point (its tangent there given by SetTangent) and to
+  //! curve 2, the contacts' mid-point in the guide's normal plane. Without it,
+  //! both points lie in that plane. PointOnSecond: the point ends the second
+  //! restriction (curve 2 is the first one's).
+  Standard_EXPORT void SetRollingBall(const double Radius, const bool PointOnSecond);
+
+  Standard_EXPORT void SetTangent(const gp_Vec& T) override;
+
 private:
   occ::handle<Adaptor3d_Curve> curv1;
   occ::handle<Adaptor3d_Curve> curv2;
   gp_Pnt                       point;
   int                          choix;
+  bool                         rolling;
+  bool                         pointOnSecond;
+  double                       ray;
+  gp_Vec                       tangent;
 };
 
 #endif // _BRepBlend_CurvPointRadInv_HeaderFile

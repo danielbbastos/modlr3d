@@ -158,9 +158,20 @@ private:
 
   Standard_EXPORT void BuildFaceComp();
 
-  Standard_EXPORT void BuildOffsetByArc(const Message_ProgressRange& theRange);
+  //! theVanished: the faces whose offset vanishes (they get no offset);
+  //! theAcross: the faces on both sides of them (see BuildOffsetByInter).
+  Standard_EXPORT void BuildOffsetByArc(
+    const Message_ProgressRange&                                  theRange,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theVanished = nullptr,
+    const NCollection_List<TopoDS_Shape>*                         theAcross   = nullptr);
 
-  Standard_EXPORT void BuildOffsetByInter(const Message_ProgressRange& theRange);
+  //! theVanished: the faces whose offset vanishes; theAcross: the faces on
+  //! both sides of them, whose offsets are intersected instead (face A, its
+  //! edge to the vanishing faces, face B, its edge).
+  Standard_EXPORT void BuildOffsetByInter(
+    const Message_ProgressRange&                                  theRange,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theVanished = nullptr,
+    const NCollection_List<TopoDS_Shape>* theAcross = nullptr);
 
   //! Make Offset faces
   Standard_EXPORT void MakeOffsetFaces(
@@ -169,8 +180,11 @@ private:
 
   Standard_EXPORT void SelfInter(NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& Modif);
 
-  Standard_EXPORT void Intersection3D(BRepOffset_Inter3d&          Inter,
-                                      const Message_ProgressRange& theRange);
+  Standard_EXPORT void Intersection3D(
+    BRepOffset_Inter3d&                                           Inter,
+    const Message_ProgressRange&                                  theRange,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theVanished = nullptr,
+    const NCollection_List<TopoDS_Shape>* theAcross = nullptr);
 
   Standard_EXPORT void Intersection2D(
     const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& Modif,
@@ -200,7 +214,9 @@ private:
   Standard_EXPORT void MakeSolid(const Message_ProgressRange& theRange);
 
   Standard_EXPORT void ToContext(
-    NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF);
+    NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theVanished = nullptr,
+    const NCollection_List<TopoDS_Shape>*                         theAcross   = nullptr);
 
   //! Private method use to update the map face<->offset
   Standard_EXPORT void UpdateFaceOffset();
@@ -209,7 +225,10 @@ private:
   Standard_EXPORT void CorrectConicalFaces();
 
   //! Private method used to build walls for thickening the shell
-  Standard_EXPORT void MakeMissingWalls(const Message_ProgressRange& theRange);
+  //! theEdges: the free edges to build walls at (all when null).
+  Standard_EXPORT void MakeMissingWalls(
+    const Message_ProgressRange&                                  theRange,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theEdges = nullptr);
 
   //! Removes INTERNAL edges from the result
   Standard_EXPORT void RemoveInternalEdges();
@@ -222,7 +241,8 @@ private:
     NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&      theBuild,
     occ::handle<BRepAlgo_AsDes>&                                                   theAsDes,
     occ::handle<BRepAlgo_AsDes>&                                                   theAsDes2d,
-    const Message_ProgressRange&                                                   theRange);
+    const Message_ProgressRange&                                                   theRange,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theVanished = nullptr);
 
   //! Building of the splits of the offset faces for mode Complete
   //! and joint type Intersection. This method is an advanced alternative

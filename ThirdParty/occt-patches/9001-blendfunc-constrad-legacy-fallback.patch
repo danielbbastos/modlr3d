@@ -1,0 +1,131 @@
+openshape3d patch to OCCT 8.0.1 (on top of MitCAD patch 1760), under OCCT's licence:
+SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+
+BlendFunc_ConstRad / ChFi3d_Builder: expose thread-local LegacySectionMode() override
+(default false) to force OCCT 8.0.1 guide-normal-plane sections and skip MitCAD's
+OverlappingStripes / convexConcaveCrossBeforeEnd passes when a multi-contour fillet
+fails in PerformThreeCorner under MitCAD 0075's true rolling-ball equations.
+
+diff --git a/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.cxx b/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.cxx
+index 20d6ae26..d365da69 100644
+--- a/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.cxx
++++ b/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.cxx
+@@ -354,10 +354,26 @@ bool StillBall(const occ::handle<Adaptor3d_Surface>& S1,
+   D2(2 + aDir2) = b2;
+   return true;
+ }
++
++thread_local bool aLegacySectionMode = false;
+ } // namespace
+ 
+ //=================================================================================================
+ 
++void BlendFunc_ConstRad::SetLegacySectionMode(const bool theLegacy)
++{
++  aLegacySectionMode = theLegacy;
++}
++
++//=================================================================================================
++
++bool BlendFunc_ConstRad::LegacySectionMode()
++{
++  return aLegacySectionMode;
++}
++
++//=================================================================================================
++
+ BlendFunc_ConstRad::BlendFunc_ConstRad(const occ::handle<Adaptor3d_Surface>& S1,
+                                        const occ::handle<Adaptor3d_Surface>& S2,
+                                        const occ::handle<Adaptor3d_Curve>&   C)
+@@ -381,7 +397,7 @@ BlendFunc_ConstRad::BlendFunc_ConstRad(const occ::handle<Adaptor3d_Surface>& S1,
+       minang(RealLast()),
+       distmin(RealLast()),
+       mySShape(BlendFunc_Rational),
+-      myInGuidePlane(false)
++      myInGuidePlane(LegacySectionMode())
+ {
+   // Initialisation of cash control variables.
+   tval = -9.876e100;
+@@ -436,8 +452,9 @@ void BlendFunc_ConstRad::Set(const double Radius, const int Choix)
+   // the rolling ball's equations hold only for a ball holding the support's section, whose
+   // sections fold back: walked in the guide's normal plane (patch 1760). (The caches are of
+   // one mode.)
+-  const bool inGuidePlane =
+-    BallBeyondSupport(surf1, ray1, curv) || BallBeyondSupport(surf2, ray2, curv);
++  const bool inGuidePlane = LegacySectionMode()
++                            || BallBeyondSupport(surf1, ray1, curv)
++                            || BallBeyondSupport(surf2, ray2, curv);
+   if (inGuidePlane != myInGuidePlane)
+   {
+     myInGuidePlane = inGuidePlane;
+diff --git a/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.hxx b/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.hxx
+index 255fdda5..c2c797a4 100644
+--- a/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.hxx
++++ b/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRad.hxx
+@@ -125,6 +125,11 @@ public:
+                                                 const double                          Ray,
+                                                 const occ::handle<Adaptor3d_Curve>&   Guide);
+ 
++  //! Thread-local override forcing guide-normal-plane sections (OCCT 8.0.1 legacy mode),
++  //! off by default so MitCAD's true rolling-ball sections are used unless explicitly requested.
++  Standard_EXPORT static void SetLegacySectionMode(const bool theLegacy);
++  Standard_EXPORT static bool LegacySectionMode();
++
+   //! Which point of the ball's contacts the guide's normal plane holds: 0, the mid-point of
+   //! the contact points (the default); 1 or 2, the contact on S1 or on S2 itself. Where the
+   //! contact line on one surface folds over itself (its edge bends towards that surface more
+diff --git a/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRadInv.cxx b/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRadInv.cxx
+index 1b46da1a..9da843ef 100644
+--- a/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRadInv.cxx
++++ b/src/ModelingAlgorithms/TKFillet/BlendFunc/BlendFunc_ConstRadInv.cxx
+@@ -49,7 +49,7 @@ BlendFunc_ConstRadInv::BlendFunc_ConstRadInv(const occ::handle<Adaptor3d_Surface
+       ray2(0.0),
+       choix(0),
+       first(false),
+-      myInGuidePlane(false)
++      myInGuidePlane(BlendFunc_ConstRad::LegacySectionMode())
+ {
+ }
+ 
+@@ -86,8 +86,9 @@ void BlendFunc_ConstRadInv::Set(const double R, const int Choix)
+     default:
+       ray1 = ray2 = -R;
+   }
+-  // As BlendFunc_ConstRad (patch 1760).
+-  myInGuidePlane = BlendFunc_ConstRad::BallBeyondSupport(surf1, ray1, curv)
++  // As BlendFunc_ConstRad (patch 1760) + optional thread-local legacy fallback.
++  myInGuidePlane = BlendFunc_ConstRad::LegacySectionMode()
++                   || BlendFunc_ConstRad::BallBeyondSupport(surf1, ray1, curv)
+                    || BlendFunc_ConstRad::BallBeyondSupport(surf2, ray2, curv);
+ }
+ 
+diff --git a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder.cxx b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder.cxx
+index 1087d751..d111d888 100644
+--- a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder.cxx
++++ b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder.cxx
+@@ -31,6 +31,7 @@
+ #include <Blend_FuncInv.hxx>
+ #include <BRepBlend_Line.hxx>
+ #include <BRepBlend_ConstRad.hxx>
++#include <BlendFunc_ConstRad.hxx>
+ #include <BRepBlend_ConstRadInv.hxx>
+ #include <ElCLib.hxx>
+ #include <GC_MakeSegment.hxx>
+@@ -8506,7 +8507,7 @@ void ChFi3d_Builder::Compute()
+   // Stripes whose blends overlap all along on a face between their edges
+   // are computed again overflowing that face; stripes that then make the
+   // blend of another are dropped with their corners.
+-  if (done)
++  if (done && !BlendFunc_ConstRad::LegacySectionMode())
+   {
+     NCollection_List<occ::handle<ChFiDS_Stripe>> again = OverlappingStripes();
+     // Pairs where the smaller ball can roll tangent on the other rounding's
+@@ -8842,7 +8843,7 @@ void ChFi3d_Builder::Compute()
+   // are not built together: both fail as overlapping (Failure_Overlap), and
+   // the caller builds the convex one first and the concave one on its
+   // result.
+-  if (done)
++  if (done && !BlendFunc_ConstRad::LegacySectionMode())
+   {
+     // (Whether vertex V is the end of one stripe only.)
+     const auto aOneStripeAt = [this](const TopoDS_Vertex& V) {

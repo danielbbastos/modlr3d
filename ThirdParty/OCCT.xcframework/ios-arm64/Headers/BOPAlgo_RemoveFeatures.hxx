@@ -114,6 +114,12 @@
 //! to the feature should cover the feature completely, otherwise the solids will
 //! not be rebuild.
 //!
+//! Where the adjacent faces trimmed by each other do not close the gap (an
+//! adjacent face has to grow until it meets a face beyond the adjacent ones,
+//! as when a wall below a removed overhang rises to the top it meets), the
+//! feature is tried once more with the extended faces trimmed also by the
+//! faces adjacent to the adjacent faces.
+//!
 //! Here is the example of usage of the algorithm:
 //! ~~~~
 //! TopoDS_Shape aSolid = ...;              // Input shape to remove the features from
@@ -178,6 +184,10 @@ public: //! @name Setting input data for the algorithm
       myFacesToRemove.Append(it.Value());
   }
 
+  //! Limits the search extension of the faces adjacent to the gap.
+  //! A non-positive value keeps the default from the feature bounding box.
+  void SetMaximumFaceExtension(const double theLength) { myMaximumFaceExtension = theLength; }
+
   //! Returns the list of faces which have been requested for removal
   //! from the input shape.
   const NCollection_List<TopoDS_Shape>& FacesToRemove() const { return myFacesToRemove; }
@@ -227,7 +237,10 @@ protected: //! @name Protected methods performing the removal
   //! @param[in] theAdjFacesHistory  The history of the adjacent faces reconstruction;
   //! @param[in] theSolidsHistoryNeeded  Defines whether the history of solids
   //!                                    modifications should be tracked or not.
-  Standard_EXPORT void RemoveFeature(
+  //! @param[in] theReportFailure  Defines whether a failed removal gives the
+  //!                              warning (false: the caller tries again).
+  //! @return true when the feature has been removed.
+  Standard_EXPORT bool RemoveFeature(
     const TopoDS_Shape&                                                  theFeature,
     const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& theSolids,
     const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>&        theFeatureFacesMap,
@@ -237,7 +250,8 @@ protected: //! @name Protected methods performing the removal
                                      TopTools_ShapeMapHasher>&           theAdjFaces,
     const occ::handle<BRepTools_History>&                                theAdjFacesHistory,
     const bool                                                           theSolidsHistoryNeeded,
-    const Message_ProgressRange&                                         theRange);
+    const Message_ProgressRange&                                         theRange,
+    const bool                                                           theReportFailure = true);
 
   //! Updates history with the removed features
   Standard_EXPORT void UpdateHistory(const Message_ProgressRange& theRange);
@@ -257,6 +271,8 @@ protected: //! @name Fields
   // Inputs
   TopoDS_Shape                   myInputShape;    //!< Input shape
   NCollection_List<TopoDS_Shape> myFacesToRemove; //!< Faces to remove
+
+  double myMaximumFaceExtension = 0.0; //!< Optional face extension limit
 
   // Intermediate
   NCollection_List<TopoDS_Shape> myFeatures; //!< List of not connected features to remove

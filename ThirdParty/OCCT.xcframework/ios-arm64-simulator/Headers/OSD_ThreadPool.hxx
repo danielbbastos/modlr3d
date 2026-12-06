@@ -122,6 +122,7 @@ protected:
           myWakeEvent(false),
           myIdleEvent(false),
           myThreadIndex(0),
+          myNbOutOfMemory(0),
           myUsageCounter(0),
           myIsStarted(false),
           myToCatchFpe(false),
@@ -152,6 +153,7 @@ protected:
           myWakeEvent(false),
           myIdleEvent(false),
           myThreadIndex(0),
+          myNbOutOfMemory(0),
           myUsageCounter(0),
           myIsStarted(false),
           myToCatchFpe(false),
@@ -192,6 +194,9 @@ protected:
     Standard_Condition                   myWakeEvent;
     Standard_Condition                   myIdleEvent;
     int                                  myThreadIndex;
+    //! Allocations that failed in the last job (Standard_OutOfMemory), handed
+    //! over to the launching thread when it waits.
+    size_t                               myNbOutOfMemory;
     std::atomic<int>                     myUsageCounter;
     bool                                 myIsStarted;
     bool                                 myToCatchFpe;

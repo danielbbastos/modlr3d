@@ -224,6 +224,14 @@ public:
 
   Standard_EXPORT bool HasLastTgt() const;
 
+  //! The parameter from which the spine runs on along its tangent before
+  //! its start (SetFirstTgt); meaningful where HasFirstTgt.
+  Standard_EXPORT double FirstTgtParameter() const;
+
+  //! The parameter from which the spine runs on along its tangent past its
+  //! end (SetLastTgt); meaningful where HasLastTgt.
+  Standard_EXPORT double LastTgtParameter() const;
+
   //! set a parameter reference for the approx.
   Standard_EXPORT void SetReference(const double W);
 

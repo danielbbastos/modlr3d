@@ -81,6 +81,10 @@ public:
   //! edges solution are stored in <LInt1> with the
   //! orientation on <F1>, the sames edges are stored in
   //! <Lint2> with the orientation on <F2>.
+  //! <theAnalyse>, the analysis of the shape <RefEdge> belongs to, tells
+  //! the types of the edges at <RefEdge>'s ends (where the crease of
+  //! <RefFace1> and <RefFace2> flattens to tangency at an end, whether the
+  //! faces go on smoothly past it there).
   Standard_EXPORT static void Inter3D(const TopoDS_Face&              F1,
                                       const TopoDS_Face&              F2,
                                       NCollection_List<TopoDS_Shape>& LInt1,
@@ -88,7 +92,8 @@ public:
                                       const TopAbs_State              Side,
                                       const TopoDS_Edge&              RefEdge,
                                       const TopoDS_Face&              RefFace1,
-                                      const TopoDS_Face&              RefFace2);
+                                      const TopoDS_Face&              RefFace2,
+                                      const BRepOffset_Analyse*       theAnalyse = nullptr);
 
   //! Find if the edges <Edges> of the face <F2> are on
   //! the face <F1>.
@@ -142,6 +147,8 @@ public:
   //! <theLenBeforeUfirst>, <theLenAfterUlast>, <theLenBeforeVfirst>, <theLenAfterVlast>
   //! set the values of enlargement on correspondent directions.
   //! If some of them equals -1, the default value of enlargement is used.
+  //! <theContinuityUfirst>, <theContinuityUlast> set the continuity (1 to 3) at which a
+  //! B-spline or Bezier surface is extended before its first and after its last U.
   Standard_EXPORT static bool EnLargeFace(const TopoDS_Face& F,
                                           TopoDS_Face&       NF,
                                           const bool         ChangeGeom,
@@ -153,7 +160,9 @@ public:
                                           const double       theLenBeforeUfirst = -1.,
                                           const double       theLenAfterUlast   = -1.,
                                           const double       theLenBeforeVfirst = -1.,
-                                          const double       theLenAfterVlast   = -1.);
+                                          const double       theLenAfterVlast   = -1.,
+                                          const int          theContinuityUfirst = 1,
+                                          const int          theContinuityUlast  = 1);
 
   Standard_EXPORT static void ExtentFace(
     const TopoDS_Face&                                                        F,
@@ -161,7 +170,11 @@ public:
     NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>& ToBuild,
     const TopAbs_State                                                        Side,
     const double                                                              TolConf,
-    TopoDS_Face&                                                              NF);
+    TopoDS_Face&                                                              NF,
+    // theRunEdges: edges of F across faces whose offset vanishes; a run of
+    // two or more consecutive ones extended to the same face is extended as
+    // one edge, its section the image of each (mitcad#2535).
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>*             theRunEdges = nullptr);
 
   //! Via the wire explorer store in <NOnV1> for
   //! an Edge <E> of <W> his Edge neighbour on the first

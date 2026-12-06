@@ -155,11 +155,12 @@ final class FacePushPullLocalityTests: XCTestCase {
             (0, -3), (0, 3), (0, -2), (0, 2), (0, -3), (1, -2), (1, 2), (0, 3), (0, -1)]
         for (i, step) in steps.enumerated() {
             let brep = try XCTUnwrap(body.brep)
-            let cap = try XCTUnwrap(planarFaces(of: body).first { face in
-                face.normal.z * normals[step.cap] > 0.99
+            let cap = try XCTUnwrap(planarFaces(of: body).filter { face in
+                face.normal.z * normals[step.cap] > 0.9999
                     && abs(KernelOps.faceCentroidPoint(face).z - capZ[step.cap]) < 0.01
                     && KernelOps.faceCentroidPoint(face).x < 4.5
-            }, "step \(i): cap \(step.cap) at z \(capZ[step.cap])")
+            }.max { $0.triangles.count < $1.triangles.count },
+            "step \(i): cap \(step.cap) at z \(capZ[step.cap])")
             let before = OCCTKernel.volume(brep)
             let moved = try OCCTKernel.pushPullResult(
                 brep, face: cap, render: body.render, distance: step.d).get()

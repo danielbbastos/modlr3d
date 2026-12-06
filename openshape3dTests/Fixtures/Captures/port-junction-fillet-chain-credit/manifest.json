@@ -46,7 +46,7 @@
   ],
   "expect": {
     "outcome": "success",
-    "volumeMM3": 425574.15,
+    "volumeMM3": 425574.213,
     "volumeToleranceMM3": 0.01
   }
 }

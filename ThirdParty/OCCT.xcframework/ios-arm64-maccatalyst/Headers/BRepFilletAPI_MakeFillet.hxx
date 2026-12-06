@@ -26,6 +26,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <NCollection_Map.hxx>
 #include <BRepFilletAPI_LocalOperation.hxx>
+#include <BRepTools_History.hxx>
 #include <ChFi3d_FilletShape.hxx>
 #include <Standard_Real.hxx>
 #include <GeomAbs_Shape.hxx>
@@ -80,6 +81,46 @@ public:
   //! and support'faces.
   Standard_EXPORT void SetContinuity(const GeomAbs_Shape InternalContinuity,
                                      const double        AngularTolerance);
+
+  //! Makes the contours added afterwards stop at a vertex where their edge
+  //! and the next one turn by the angular tolerance (Tang of SetParams) or
+  //! more, although the faces on both sides go on tangentially there, unless
+  //! the next edge is one of theThrough (for example the edges to be
+  //! filleted). By default a contour follows such edges wherever they turn
+  //! by less than a right angle. Where a contour stops so and the faces meet
+  //! across a concave crease, the face beyond the crease cuts the fillet.
+  //! A contour also goes on into an edge of theThrough whose faces meet at
+  //! more than the angular tolerance though within the 0.1 rad that
+  //! counts as tangent otherwise.
+  Standard_EXPORT void StopChainsAtTurns(
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& theThrough);
+
+  //! With StopChainsAtTurns: the contours added afterwards also stop at an
+  //! end of an edge of theEdges where the next edge is not one of
+  //! StopChainsAtTurns' edges, although it continues the edge tangentially;
+  //! the fillet ends there, cut by the face beyond the vertex (mitcad#2972).
+  Standard_EXPORT void StopChainsAtEndsOf(
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& theEdges);
+
+  //! The vertices where StopChainsAtTurns stopped a contour. In the result
+  //! such a vertex can stay between two pieces of the edge of the face
+  //! beyond the crease, which grew up to where it cuts the fillet.
+  const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& ChainTurnStops() const
+  {
+    return myBuilder.ChainTurnStops();
+  }
+
+  //! Carries the contours of constant radius added so far on across notches
+  //! in the rims they round: where a contour ends at a notch whose edges
+  //! are not filleted and lie within the fillet's contact on the face the
+  //! notch breaks and within the fillet's diameter of the contour's end, and
+  //! the edge beyond the notch continues the contour's end
+  //! edge (its line or circle, between the same face and a face of the same
+  //! surface as the end edge's other face), that edge is added as a contour
+  //! of the same radius; the two fillets meet over the notch as one
+  //! surface, cut by the notch's faces. Returns the number of contours
+  //! added.
+  Standard_EXPORT int CarryChainsAcrossNotches();
 
   //! Adds a fillet contour in the builder (builds a
   //! contour of tangent edges).
@@ -379,9 +420,43 @@ public:
   //! ChFiDS_Error: other error different from above
   Standard_EXPORT ChFiDS_ErrorStatus StripeStatus(const int IC) const;
 
+  //! Where the computation stopped when it is not done: a contour's blend
+  //! (no start, a walk between two faces or rolling on an edge, a twisted
+  //! surface, another failure), blends of contours overlapping or crossing
+  //! on a face computed again, blends of two contours intersecting each
+  //! other, a corner, a corner built in part only, or blends that the
+  //! body could not be rebuilt with.
+  ChFi3d_Builder::FailureKind Failure() const { return myBuilder.Failure(); }
+
+  //! The contour (its index IC) the computation stopped at; 0 for none or
+  //! a corner.
+  int FailedContour() const { return myBuilder.FailedContour(); }
+
+  //! The corner the computation failed to build at faulty vertex IV (as
+  //! FaultyVertex(IV); ChFi3d_Builder::CornerKind, Corner_None out of
+  //! range), how many blends end or meet there, how many sharp edges meet
+  //! there, and the message of the exception it failed with (empty for
+  //! none).
+  ChFi3d_Builder::CornerKind FailedCorner(const int IV) const { return myBuilder.FailedCorner(IV); }
+
+  int FailedCornerBlends(const int IV) const { return myBuilder.FailedCornerBlends(IV); }
+
+  int FailedCornerEdges(const int IV) const { return myBuilder.FailedCornerEdges(IV); }
+
+  TCollection_AsciiString FailedCornerMessage(const int IV) const { return myBuilder.FailedCornerMessage(IV); }
+
 private:
+  //! Where the computation failed only at vertices where a rounding meets
+  //! the mouth of a slot whose rounded end touches the top face along a
+  //! crest line (mitcad#1204): rounds the body with the slots' slabs cut
+  //! out, then puts the slabs back, the roundings prolonged across them and
+  //! the slots' ends grown up to them. True when it built the result.
+  bool BuildOverSlotMouths();
+
   ChFi3d_FilBuilder                                      myBuilder;
   NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> myMap;
+  //! The history of BuildOverSlotMouths' result, null otherwise.
+  occ::handle<BRepTools_History> mySlotMouthHistory;
 };
 
 #endif // _BRepFilletAPI_MakeFillet_HeaderFile

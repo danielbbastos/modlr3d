@@ -24,6 +24,7 @@
 #include <math_FunctionSetWithDerivatives.hxx>
 #include <Standard_Boolean.hxx>
 #include <math_Vector.hxx>
+#include <gp_Vec.hxx>
 class math_Matrix;
 class gp_Pnt;
 
@@ -82,6 +83,10 @@ public:
   //! Returns true if Sol is a zero of the function.
   //! Tol is the tolerance used in 3d space.
   Standard_EXPORT virtual bool IsSolution(const math_Vector& Sol, const double Tol) = 0;
+
+  //! The tangent there of the restriction the point ends, for a ball that
+  //! rolls on it (tangent to it at the point). The default ignores it.
+  virtual void SetTangent(const gp_Vec& T) { (void)T; }
 };
 
 #endif // _Blend_CurvPointFuncInv_HeaderFile

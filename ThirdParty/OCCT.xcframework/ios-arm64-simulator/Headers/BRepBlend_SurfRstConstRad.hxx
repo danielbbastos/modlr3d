@@ -21,6 +21,7 @@
 #include <Adaptor3d_CurveOnSurface.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Vec.hxx>
 #include <gp_Vec2d.hxx>
 #include <BlendFunc_SectionShape.hxx>
@@ -73,6 +74,59 @@ public:
 
   Standard_EXPORT void Set(const occ::handle<Adaptor3d_Surface>& SurfRef,
                            const occ::handle<Adaptor2d_Curve2d>& RstRef);
+
+  //! The side of RstRef on which the face of SurfRef lies, in the parameters of
+  //! SurfRef: 1 on the left of the curve's direction, -1 on the right, 0 not known.
+  //! When it is known, Decroch tells whether the ball enters that face beside the
+  //! restriction (by more than the confusion tolerance); otherwise it compares the
+  //! section's tangent at the restriction with the normal of SurfRef.
+  Standard_EXPORT void SetRefSide(const int Side);
+
+  //! Holds the restriction's contact at its parameter W: the ball then pivots on
+  //! that point, its centre at the radius from it (the second equation is the
+  //! parameter's). Used where the ball reaches an end of the restriction and
+  //! must turn about it before it can roll on the next edge.
+  Standard_EXPORT bool Pin(const double W) override;
+
+  Standard_EXPORT void Unpin() override;
+
+  //! The ball's centre of the solution Sol.
+  Standard_EXPORT bool Centre(const math_Vector& Sol, gp_Pnt& C) const override;
+
+  //! The edges the ball rolls on next beyond the restriction's first and last
+  //! ends (their unit tangents there, pointing into them), where known.
+  Standard_EXPORT void SetNextEdges(const bool    HasFirst,
+                                    const gp_Vec& IntoFirst,
+                                    const bool    HasLast,
+                                    const gp_Vec& IntoLast);
+
+  Standard_EXPORT bool NextEdgeAtEnd(const bool AtLast, gp_Vec& Into) const override;
+
+  //! Whether the next edges at the first and last ends are those after a
+  //! sliver edge the ball passes over (NextEdgePassedOver).
+  Standard_EXPORT void SetNextPassedOver(const bool First, const bool Last);
+
+  Standard_EXPORT bool NextEdgePassedOver(const bool AtLast) const override;
+
+  //! The curves of those next edges (null where there is none).
+  Standard_EXPORT void SetNextCurves(const occ::handle<Adaptor3d_Curve>& First,
+                                     const occ::handle<Adaptor3d_Curve>& Last);
+
+  Standard_EXPORT bool NextCurveAtEnd(const bool                    AtLast,
+                                      occ::handle<Adaptor3d_Curve>& Curve) const override;
+
+  //! With True (the default) the blend is the rolling ball; with False both
+  //! contact points lie in the guide's normal plane (OCCT's sections).
+  Standard_EXPORT void SetRollingBall(const bool OnOff);
+
+  //! The surface is one of revolution round Axis and the restriction a circle on
+  //! that axis: the rolling ball's contact on the restriction lies in the plane
+  //! through the axis and the contact on the surface (where it is tangent to the
+  //! circle), which also holds where the ball's centre lies on the axis and
+  //! touches both along circles.
+  Standard_EXPORT void SetAxis(const gp_Ax1& Axis);
+
+  Standard_EXPORT bool IsRollingBall() const override;
 
   Standard_EXPORT void Set(const double Param) override;
 
@@ -208,6 +262,36 @@ public:
                                   double&      TolV) const override;
 
 private:
+  //! The equations of the rolling ball at X (the values, and the derivatives when D is
+  //! given); updates pts and ptrst.
+  bool RollingValues(const math_Vector& X, math_Vector& F, math_Matrix* D);
+
+  //! IsSolution, Decroch and Section of the rolling ball.
+  bool RollingIsSolution(const math_Vector& Sol, const double Tol);
+
+  bool RollingDecroch(const math_Vector& Sol, gp_Vec& NS, gp_Vec& TgS) const;
+
+  void RollingSection(const double Param,
+                      const double U,
+                      const double V,
+                      const double W,
+                      double&      Pdeb,
+                      double&      Pfin,
+                      gp_Circ&     C);
+
+  void RollingSection(const Blend_Point&            P,
+                      NCollection_Array1<gp_Pnt>&   Poles,
+                      NCollection_Array1<gp_Pnt2d>& Poles2d,
+                      NCollection_Array1<double>&   Weigths);
+
+  bool RollingSection(const Blend_Point&            P,
+                      NCollection_Array1<gp_Pnt>&   Poles,
+                      NCollection_Array1<gp_Vec>&   DPoles,
+                      NCollection_Array1<gp_Pnt2d>& Poles2d,
+                      NCollection_Array1<gp_Vec2d>& DPoles2d,
+                      NCollection_Array1<double>&   Weigths,
+                      NCollection_Array1<double>&   DWeigths);
+
   occ::handle<Adaptor3d_Surface> surf;
   occ::handle<Adaptor3d_Surface> surfrst;
   occ::handle<Adaptor2d_Curve2d> rst;
@@ -234,6 +318,16 @@ private:
   double                         theD;
   occ::handle<Adaptor3d_Surface> surfref;
   occ::handle<Adaptor2d_Curve2d> rstref;
+  int                            refside;
+  bool                           rolling;
+  bool                           hasaxis;
+  gp_Ax1                         axis;
+  bool                           pinned;
+  double                         pinW;
+  bool                           hasnext[2];
+  bool                           passednext[2];
+  gp_Vec                         intonext[2];
+  occ::handle<Adaptor3d_Curve>   nextcurve[2];
   double                         maxang;
   double                         minang;
   double                         distmin;

@@ -482,6 +482,9 @@ protected:
       const size_t aMinSize = (std::min)(theNewSize, mySize);
       if (myIsOwner)
       {
+        // The elements past a smaller size are destroyed: a reallocation
+        // that throws leaves the array at that size.
+        mySize    = (std::min)(mySize, theNewSize);
         myPointer = myAllocator.reallocate(myPointer, theNewSize);
       }
       else
@@ -497,6 +500,11 @@ protected:
       {
         myAllocator.deallocate(aPrevPtr, mySize);
       }
+      // Empty while the new block is allocated: an allocation that throws
+      // leaves no freed block to free again.
+      myPointer = nullptr;
+      mySize    = 0;
+      myIsOwner = false;
       myPointer = myAllocator.allocate(theNewSize);
       construct(0, theNewSize);
     }

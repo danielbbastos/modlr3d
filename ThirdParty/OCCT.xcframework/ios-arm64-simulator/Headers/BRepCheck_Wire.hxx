@@ -42,6 +42,20 @@ public:
   //! Closed2d until faulty is found
   Standard_EXPORT void InContext(const TopoDS_Shape& ContextShape) override;
 
+  //! As InContext(), for a face the wire is known to be a wire of, with the
+  //! seam edges of the face given (SeamEdges()): the face is not searched for
+  //! the wire, and Closed2d() does not go through all edges of the face.
+  //! BRepCheck_Analyzer checks every wire of a face, and both made faces with
+  //! many wires quadratic.
+  Standard_EXPORT void InContextOfFace(const TopoDS_Face&                    theFace,
+                                       const NCollection_List<TopoDS_Shape>& theSeamEdges);
+
+  //! Returns in theSeamEdges the seam edges of the face (oriented edges closed
+  //! on it that it contains twice) at which Closed2d() checks the 2d closure
+  //! of a wire.
+  Standard_EXPORT static void SeamEdges(const TopoDS_Face&              theFace,
+                                        NCollection_List<TopoDS_Shape>& theSeamEdges);
+
   //! checks that the wire is not empty and "connex".
   //! Called by constructor
   Standard_EXPORT void Minimum() override;
@@ -112,6 +126,12 @@ public:
   DEFINE_STANDARD_RTTIEXT(BRepCheck_Wire, BRepCheck_Result)
 
 private:
+  void inContext(const TopoDS_Shape& theContext, const NCollection_List<TopoDS_Shape>* theSeamEdges);
+
+  BRepCheck_Status closed2d(const TopoDS_Face&                    theFace,
+                            const bool                            theUpdate,
+                            const NCollection_List<TopoDS_Shape>* theSeamEdges);
+
   bool             myCdone;
   BRepCheck_Status myCstat;
   NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>

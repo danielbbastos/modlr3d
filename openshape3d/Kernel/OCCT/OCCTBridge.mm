@@ -42,6 +42,7 @@
 #include <BRep_Builder.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
+#include <BlendFunc_ConstRad.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
@@ -3077,6 +3078,20 @@ static void OS3DFillModifierHistory(OCCTShapeHistory *history,
                     finalShape, healed);
 }
 
+// MitCAD's 0075 true rolling-ball sections can trigger PerformThreeCorner
+// failures (Failure_Corner) on near-degenerate 3-way junctions; this scope
+// retries once with OCCT 8.0.1's legacy guide-plane sections
+// (9001-blendfunc-constrad-legacy-fallback.patch).
+struct OS3DLegacyBlendScope {
+    bool prev;
+    OS3DLegacyBlendScope() : prev(BlendFunc_ConstRad::LegacySectionMode()) {
+        BlendFunc_ConstRad::SetLegacySectionMode(true);
+    }
+    ~OS3DLegacyBlendScope() {
+        BlendFunc_ConstRad::SetLegacySectionMode(prev);
+    }
+};
+
 static OCCTShape *OS3DBlendEdgeSet(const TopoDS_Shape &shape,
                                    const TopTools_IndexedMapOfShape &edgeMap,
                                    const std::set<Standard_Integer> &chosen,
@@ -3103,6 +3118,44 @@ static OCCTShape *OS3DBlendEdgeSet(const TopoDS_Shape &shape,
             OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the operation exceeded the kernel deadline");
             return nil;
+        }
+        if (!mk.IsDone() && mk.Failure() == ChFi3d_Builder::Failure_Corner) {
+            OS3DLegacyBlendScope legacyScope;
+            BRepFilletAPI_MakeFillet legacyMk(shape);
+            for (Standard_Integer i : qualified) {
+                legacyMk.Add(amount, TopoDS::Edge(edgeMap(i)));
+            }
+            OS3DDeadlineProgress *legacyDeadline =
+                new OS3DDeadlineProgress(kOS3DOpDeadlineSeconds);
+            Handle(Message_ProgressIndicator) legacyProgress(legacyDeadline);
+            bool legacyThrew = false;
+            {
+                OS3DSignalScope signalScope;
+                try {
+                    OCC_CATCH_SIGNALS
+                    legacyMk.Build(legacyProgress->Start());
+                } catch (Standard_Failure &) {
+                    legacyThrew = true;
+                }
+            }
+            if (legacyDeadline->Fired()) {
+                OS3DSetStatus(status, OCCTOpCodeKernelRefused,
+                              @"the operation exceeded the kernel deadline");
+                return nil;
+            }
+            if (!legacyThrew) {
+                OCCTOpStatus *legacyStatus = [OCCTOpStatus new];
+                OCCTShape *legacyOut = OS3DFinishBlend(
+                    legacyMk, edgeMap, qualified,
+                    legacyMk.IsDone() ? legacyMk.NbFaultyContours() : -1,
+                    legacyStatus);
+                if (legacyOut != nil) {
+                    OS3DSetStatus(status, OCCTOpCodeOK, nil);
+                    OS3DFillModifierHistory(history, legacyMk, shape,
+                                            legacyOut->_shape);
+                    return legacyOut;
+                }
+            }
         }
         OCCTShape *out = OS3DFinishBlend(mk, edgeMap, qualified,
                                          mk.IsDone() ? mk.NbFaultyContours() : -1,

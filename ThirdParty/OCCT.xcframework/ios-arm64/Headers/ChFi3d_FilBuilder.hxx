@@ -68,6 +68,19 @@ public:
   //! initialisation of the constant vector the corresponding 1st edge.
   Standard_EXPORT void Add(const double Radius, const TopoDS_Edge& E);
 
+  //! Carries the contours of constant radius on across notches in the rims
+  //! they round. Where a contour ends at a vertex from which the boundary of
+  //! a face of its end edge runs through edges that no contour holds, each
+  //! within the fillet's contact distance on that face of the end edge's
+  //! line or circle and within the fillet's diameter of the vertex (a notch
+  //! shallower than the fillet's contact and narrower than its ball), to an
+  //! edge of that face on the same line or circle whose other face
+  //! lies on the surface of the end edge's other face, that edge is added
+  //! as a contour of the same radius (and so on from the contours added).
+  //! The fillet then runs on over the notch, cut by its faces, as one
+  //! surface. Returns the number of contours added.
+  Standard_EXPORT int AddAcrossNotches();
+
   //! Set the radius of the contour of index IC.
   Standard_EXPORT void SetRadius(const occ::handle<Law_Function>& C, const int IC, const int IinC);
 
@@ -357,6 +370,16 @@ protected:
                                  const occ::handle<BRepBlend_Line>&                  line);
 
   Standard_EXPORT void PerformTwoCorner(const int Index) override;
+
+  //! The corner of two blends at vertex Index that each roll on an edge
+  //! (0011's edge overflow) on one side, the two edges meeting at a vertex
+  //! of their own, and touch two faces sharing an edge through the vertex
+  //! on the other side, both at one point of that edge (the pivot): the
+  //! blends are cut by each other along their intersection from the pivot's
+  //! point to the rolled edges' common vertex (a crease). Returns false,
+  //! leaving the stripes as they were, where the corner is not of that kind
+  //! or the intersection is not found.
+  Standard_EXPORT bool PerformTwoRolledCorner(const int Index);
 
   Standard_EXPORT void PerformThreeCorner(const int Index) override;
 

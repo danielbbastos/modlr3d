@@ -66,6 +66,25 @@ public:
   Standard_EXPORT void Modified(const TopoDS_Shape& S, NCollection_List<TopoDS_Shape>& theModified);
 
 private:
+  //! Trims the faces against each other along their intersection.
+  void PerformByIntersection();
+
+  //! Trims the faces of a mitred corner where they cross the bisector
+  //! plane, each along its own crossing, and joins them along edges in
+  //! the middle of the two; false for a section that is not closed and
+  //! where the two crossings lie further apart than 5e-4 of the
+  //! section's extent.
+  bool PerformByBisectorPlane();
+
+  //! Trims the faces of a rounded corner where they reach past the
+  //! bisector plane, each along its own crossing, joins them along edges
+  //! in the middle of the two, and keeps each bound where it does not
+  //! reach the plane, for the round to turn about the corner; false for a
+  //! section that is not closed or whose bounds do not cross the plane,
+  //! and where the two crossings lie further apart than 5e-4 of the
+  //! section's extent.
+  bool PerformRoundByBisectorPlane();
+
   bool MakeFacesSec(const int        theIndex,
                     const BOPDS_PDS& theDS,
                     const int        theFaceIndex1,

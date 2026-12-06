@@ -207,6 +207,8 @@ private:
   bool                              check;
   bool                              twistflag1;
   bool                              twistflag2;
+  //! The step being tested is that of a ball that stays put (mitcad#1412).
+  bool                              stillstep;
 };
 
 #endif // _BRepBlend_Walking_HeaderFile

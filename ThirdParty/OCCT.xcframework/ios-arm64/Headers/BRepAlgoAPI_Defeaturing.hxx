@@ -131,6 +131,13 @@ public: //! @name Setting input data for the algorithm
       myFacesToRemove.Append(it.Value());
   }
 
+  //! Limits the search extension of the faces adjacent to the gap.
+  //! A non-positive value keeps the default from the feature bounding box.
+  void SetMaximumFaceExtension(const double theLength)
+  {
+    myFeatureRemovalTool.SetMaximumFaceExtension(theLength);
+  }
+
   //! Returns the list of faces which have been requested for removal
   //! from the input shape.
   const NCollection_List<TopoDS_Shape>& FacesToRemove() const { return myFacesToRemove; }

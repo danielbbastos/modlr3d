@@ -60,7 +60,10 @@ public:
   //! initializes the constant vector on all spine.
   Standard_EXPORT void SetRadius(const double Radius);
 
-  //! initializes the rule of evolution on all spine.
+  //! initializes the rule of evolution on all spine: the radius by the
+  //! spine's parameter (the abscissa from its first vertex), constant at
+  //! its end values where a guideline runs past its bounds. It replaces
+  //! the radii set at points, and a radius set at a point replaces it.
   Standard_EXPORT void SetRadius(const occ::handle<Law_Function>& C, const int IinC);
 
   //! returns true if the radius is constant
@@ -102,6 +105,7 @@ private:
 
   NCollection_Sequence<gp_XY>                 parandrad;
   NCollection_List<occ::handle<Law_Function>> laws;
+  occ::handle<Law_Function>                   userlaw;
 };
 
 #endif // _ChFiDS_FilSpine_HeaderFile

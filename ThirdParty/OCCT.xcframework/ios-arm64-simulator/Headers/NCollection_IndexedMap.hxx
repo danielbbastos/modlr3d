@@ -336,6 +336,19 @@ public:
     size_t                 newBuck;
     if (BeginResize(theExtent, newBuck, ppNewData1, ppNewData2))
     {
+      // The index array first: when its reallocation throws, the map is
+      // as it was (its nodes are moved to the new buckets only below).
+      try
+      {
+        myData2 = (NCollection_ListNode**)Standard::Reallocate(
+          myData2,
+          (newBuck + 1) * sizeof(NCollection_ListNode*));
+      }
+      catch (...)
+      {
+        Standard::Free(ppNewData1);
+        throw;
+      }
       if (myData1)
       {
         for (size_t aBucketIter = 0; aBucketIter <= NbBuckets(); ++aBucketIter)
@@ -354,11 +367,7 @@ public:
           }
         }
       }
-      EndResize(theExtent,
-                newBuck,
-                ppNewData1,
-                (NCollection_ListNode**)
-                  Standard::Reallocate(myData2, (newBuck + 1) * sizeof(NCollection_ListNode*)));
+      EndResize(theExtent, newBuck, ppNewData1, myData2);
     }
   }
 

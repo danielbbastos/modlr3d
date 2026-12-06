@@ -133,6 +133,35 @@ public:
 
   Standard_EXPORT void Set(const double Radius, const int Choix);
 
+  //! With True (the default) the blend is the rolling ball that rests on both
+  //! restrictions, each tangent to it; with False both contact points lie in
+  //! the guide's normal plane (OCCT's sections).
+  Standard_EXPORT void SetRollingBall(const bool OnOff);
+
+  Standard_EXPORT bool IsRollingBall() const;
+
+  //! The sides of the reference faces of the restrictions (their faces the
+  //! ball leaves the restrictions for), as BRepBlend_SurfRstConstRad::SetRefSide.
+  Standard_EXPORT void SetRefSides(const int Side1, const int Side2);
+
+  //! The ball's centre of the solution Sol (the rolling ball only).
+  Standard_EXPORT bool Centre(const math_Vector& Sol, gp_Pnt& C) const;
+
+  //! The ball of radius R through P1 and P2, tangent there to curves of
+  //! tangents T1 and T2: its centre C, at the radius from both, in both
+  //! curves' normal planes, on the side of Side from the chord P1P2; F the
+  //! residual of the two tangencies (zero for the ball; where the points are
+  //! too far apart for one ball, positive). Returns false where there is no
+  //! such centre (P1 and P2 coincide, or a tangent along the chord).
+  Standard_EXPORT static bool BallOnTwoCurves(const gp_Pnt& P1,
+                                              const gp_Vec& T1,
+                                              const gp_Pnt& P2,
+                                              const gp_Vec& T2,
+                                              const double  R,
+                                              const gp_Vec& Side,
+                                              gp_Pnt&       C,
+                                              double&       F);
+
   //! Sets the type of section generation for the
   //! approximations.
   Standard_EXPORT void Set(const BlendFunc_SectionShape TypeSection);
@@ -224,10 +253,24 @@ public:
                                   double&      TolV) const override;
 
 private:
+  //! The rolling ball's values: F(1) the contacts' mid-point in the guide's
+  //! normal plane, F(2) the residual of BallOnTwoCurves; its centre in C.
+  bool RollingValue(const math_Vector& X, math_Vector& F, gp_Pnt& C);
+
+  //! The rolling ball's derivatives (central differences).
+  bool RollingDerivatives(const math_Vector& X, math_Matrix& D);
+
+  //! The ball's plane (through the centre and both contacts), oriented as the
+  //! guide's plane is for the arc.
+  gp_Vec BallPlane(const gp_Pnt& C, const gp_Pnt& P1, const gp_Pnt& P2, const gp_Vec& np) const;
+
   occ::handle<Adaptor3d_Surface> surf1;
   occ::handle<Adaptor3d_Surface> surf2;
   occ::handle<Adaptor2d_Curve2d> rst1;
   occ::handle<Adaptor2d_Curve2d> rst2;
+  bool                           rolling;
+  int                            refside[2];
+  gp_Pnt                         center;
   Adaptor3d_CurveOnSurface       cons1;
   Adaptor3d_CurveOnSurface       cons2;
   occ::handle<Adaptor3d_Curve>   guide;

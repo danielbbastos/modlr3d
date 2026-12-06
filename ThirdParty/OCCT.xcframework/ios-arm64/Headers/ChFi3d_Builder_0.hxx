@@ -28,6 +28,7 @@
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_Regul.hxx>
 #include <NCollection_List.hxx>
+#include <NCollection_Sequence.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <ChFiDS_Map.hxx>
 #include <TopoDS_Face.hxx>
@@ -50,10 +51,138 @@
 #include <GeomAbs_Shape.hxx>
 #include <gp_Pnt.hxx>
 #include <NCollection_Array1.hxx>
+#include <Standard_ConstructionError.hxx>
+#include <Standard_ErrorHandler.hxx>
+#include <Standard_Failure.hxx>
+#include <Standard_NotImplemented.hxx>
+#include <StdFail_NotDone.hxx>
+
+#include <typeinfo>
 #ifdef OCCT_DEBUG
   #include <OSD_Chronometer.hxx>
 extern OSD_Chronometer simul, elspine, chemine;
 #endif
+
+//! Whether theFailure is one with which OCCT's fillet reports a computation it cannot make:
+//! a Standard_Failure thrown as such (a walk or an approximation that fails, "Failed
+//! processing"), StdFail_NotDone, Standard_ConstructionError or Standard_NotImplemented. Any
+//! other class (an index out of range, a null object, a signal caught as an exception) is a
+//! broken invariant, which a handler of the port's patches rethrows (mitcad#1986).
+inline bool ChFi3d_IsComputationFailure(const Standard_Failure& theFailure)
+{
+  return typeid(theFailure) == typeid(Standard_Failure)
+         || dynamic_cast<const StdFail_NotDone*>(&theFailure) != nullptr
+         || dynamic_cast<const Standard_ConstructionError*>(&theFailure) != nullptr
+         || dynamic_cast<const Standard_NotImplemented*>(&theFailure) != nullptr;
+}
+
+//! The value of theComputation, or theOtherwise where OCCT reports that it
+//! cannot be computed (ChFi3d_IsComputationFailure); any other failure (a
+//! broken invariant, a signal) is rethrown. For one candidate of a pass
+//! whose other candidates go on (mitcad#1986).
+template <typename Computation, typename T>
+T ChFi3d_Computed(Computation&& theComputation, const T& theOtherwise)
+{
+  try
+  {
+    OCC_CATCH_SIGNALS
+    return theComputation();
+  }
+  catch (Standard_Failure const& anException)
+  {
+    if (!ChFi3d_IsComputationFailure(anException))
+    {
+      throw;
+    }
+    return theOtherwise;
+  }
+}
+
+//! The state of some stripes before a step that changes them in place (their
+//! own fields, their SurfData and those SurfData's contents, their spines'
+//! states at the ends and error status), so that a step
+//! that fails part of the way through puts them back as they were
+//! (mitcad#1986). The data structure's curves and points the step added are
+//! left: no interference refers to them.
+class ChFi3d_StripesState
+{
+public:
+  void Save(const occ::handle<ChFiDS_Stripe>& theStripe)
+  {
+    if (theStripe.IsNull())
+    {
+      return;
+    }
+    Entry anEntry;
+    anEntry.Stripe = theStripe;
+    anEntry.Copy   = new ChFiDS_Stripe();
+    *anEntry.Copy  = *theStripe;
+    if (!theStripe->Spine().IsNull())
+    {
+      anEntry.FirstState = theStripe->Spine()->FirstStatus();
+      anEntry.LastState  = theStripe->Spine()->LastStatus();
+      anEntry.Error      = theStripe->Spine()->ErrorStatus();
+    }
+    if (!theStripe->SetOfSurfData().IsNull())
+    {
+      for (int i = 1; i <= theStripe->SetOfSurfData()->Length(); i++)
+      {
+        const occ::handle<ChFiDS_SurfData>& aData = theStripe->SetOfSurfData()->Value(i);
+        occ::handle<ChFiDS_SurfData>        aCopy = new ChFiDS_SurfData();
+        *aCopy                                    = *aData;
+        anEntry.Data.Append(aData);
+        anEntry.DataCopies.Append(aCopy);
+      }
+    }
+    myEntries.Append(anEntry);
+  }
+
+  void Restore() const
+  {
+    for (NCollection_List<Entry>::Iterator it(myEntries); it.More(); it.Next())
+    {
+      const Entry& anEntry = it.Value();
+      // (The stripe's own fields, its sequence object the one it had, which
+      // holds its own SurfData again.)
+      *anEntry.Stripe = *anEntry.Copy;
+      if (!anEntry.Stripe->Spine().IsNull())
+      {
+        anEntry.Stripe->Spine()->SetFirstStatus(anEntry.FirstState);
+        anEntry.Stripe->Spine()->SetLastStatus(anEntry.LastState);
+        anEntry.Stripe->Spine()->SetErrorStatus(anEntry.Error);
+      }
+      const occ::handle<NCollection_HSequence<occ::handle<ChFiDS_SurfData>>>& aSeq =
+        anEntry.Copy->SetOfSurfData();
+      if (aSeq.IsNull())
+      {
+        continue;
+      }
+      NCollection_Sequence<occ::handle<ChFiDS_SurfData>>& aData = aSeq->ChangeSequence();
+      aData.Clear();
+      NCollection_Sequence<occ::handle<ChFiDS_SurfData>>::Iterator itC(anEntry.DataCopies);
+      for (NCollection_Sequence<occ::handle<ChFiDS_SurfData>>::Iterator itD(anEntry.Data); itD.More();
+           itD.Next(), itC.Next())
+      {
+        *itD.Value() = *itC.Value();
+        aData.Append(itD.Value());
+      }
+    }
+  }
+
+private:
+  struct Entry
+  {
+    occ::handle<ChFiDS_Stripe>                         Stripe;
+    occ::handle<ChFiDS_Stripe>                         Copy;
+    NCollection_Sequence<occ::handle<ChFiDS_SurfData>> Data;
+    NCollection_Sequence<occ::handle<ChFiDS_SurfData>> DataCopies;
+    ChFiDS_State                                       FirstState = ChFiDS_OnSame;
+    ChFiDS_State                                       LastState  = ChFiDS_OnSame;
+    ChFiDS_ErrorStatus                                 Error      = ChFiDS_Ok;
+  };
+
+  NCollection_List<Entry> myEntries;
+};
 
 double ChFi3d_InPeriod(const double U, const double UFirst, const double ULast, const double Eps);
 
@@ -299,6 +428,12 @@ bool ChFi3d_IntTraces(const occ::handle<ChFiDS_SurfData>& fd1,
                       const bool                          Check2dDistance = false,
                       const bool                          enlarge         = false);
 
+//! Set (in the calling thread) while a chamfers' corner is computed on a
+//! face beyond their common face: ChFi3d_IsInFront then takes the corner
+//! vertex's parameters on that face, which does not hold it, from the
+//! nearest point of its surface.
+void ChFi3d_SetCornerOnFaceBeyond(const bool theOn);
+
 bool ChFi3d_IsInFront(TopOpeBRepDS_DataStructure&       DStr,
                       const occ::handle<ChFiDS_Stripe>& cd1,
                       const occ::handle<ChFiDS_Stripe>& cd2,
@@ -459,7 +594,8 @@ Standard_EXPORT void ChFi3d_PerformElSpine(occ::handle<ChFiDS_ElSpine>& HES,
                                            occ::handle<ChFiDS_Spine>&   Spine,
                                            const GeomAbs_Shape          continuity,
                                            const double                 tol,
-                                           const bool                   IsOffset = false);
+                                           const bool                   IsOffset = false,
+                                           const int                    StraightPastEnds = 0);
 
 TopoDS_Face ChFi3d_EnlargeFace(const occ::handle<ChFiDS_Spine>&        Spine,
                                const occ::handle<BRepAdaptor_Surface>& HS,
@@ -525,5 +661,200 @@ bool ChFi3d_IsPseudoSeam(const TopoDS_Edge& E, const TopoDS_Face& F);
 occ::handle<Geom_BSplineCurve> ChFi3d_ApproxByC2(const occ::handle<Geom_Curve>& C);
 
 bool ChFi3d_IsSmooth(const occ::handle<Geom_Curve>& C);
+
+//! Whether the arc of a common point, an edge of face F, bounds besides F
+//! a face that has the vertex at the end of the spine (or is an edge of
+//! that vertex): the blend meets the face at the end of the spine there.
+//! Otherwise the contact line leaves F across the arc before the end.
+bool ChFi3d_ArcEndsSpine(const ChFiDS_CommonPoint& CP,
+                         const TopoDS_Face&        F,
+                         const TopoDS_Vertex&      Bout,
+                         const ChFiDS_Map&         EFMap,
+                         const ChFiDS_Map&         VFMap);
+
+//! The faces that blends rolling on their edges (obstacles) consume
+//! entirely are dropped from the result: their other edges at the ends of
+//! those blends are cut there.
+//! An end of such a blend on the obstacle edge short of its vertex, where
+//! a blend of another stripe of theOthers ends with its contact on the
+//! consumed face reduced to that point, counts as an end at that vertex.
+void ChFi3d_CutConsumedFaces(TopOpeBRepDS_DataStructure&                         DStr,
+                             const occ::handle<ChFiDS_Stripe>&                   CorDat,
+                             const ChFiDS_Map&                                   EFMap,
+                             const NCollection_List<occ::handle<ChFiDS_Stripe>>* theOthers = nullptr);
+
+//! The faces of the edges of a closed spine that no surface data of the
+//! stripe (nor Extra, when given) lies on: the blend's contacts left them
+//! all round (an overflow onto the faces beyond), so they lie wholly between
+//! the contacts and the blend consumes them. Empty for an open spine.
+NCollection_List<TopoDS_Shape> ChFi3d_ConsumedSpineFaces(const TopOpeBRepDS_DataStructure&   DStr,
+                                                         const occ::handle<ChFiDS_Stripe>&   CorDat,
+                                                         const occ::handle<ChFiDS_SurfData>& Extra,
+                                                         const ChFiDS_Map&                   EFMap);
+
+//! A blend between two faces whose contact line on a face runs along a whole
+//! edge of that face (a face exactly as wide as the blend's contact distance)
+//! is stored as a blend on that edge: its side takes the face beyond the
+//! edge, as a blend rolling on an obstacle does, so that the face it
+//! consumes is dropped (ChFi3d_CutConsumedFaces) instead of being trimmed to
+//! nothing.
+void ChFi3d_ContactsAlongFaceEdges(TopOpeBRepDS_DataStructure&       DStr,
+                                   const occ::handle<ChFiDS_Stripe>& CorDat,
+                                   const ChFiDS_Map&                 EFMap,
+                                   const double                      Tol3d);
+
+//! Two ends of analytic blends whose contacts on one face lie on one line
+//! and whose other contacts end on edges of two faces of one surface,
+//! separated by a notch in its rim: one end's blend runs on over the notch,
+//! cut by the notch's faces, up to the other end's section, and the two
+//! ends meet there as free ends (one face where their surfaces are one).
+void ChFi3d_JoinAcrossNotches(TopOpeBRepDS_DataStructure&                         DStr,
+                              const NCollection_List<occ::handle<ChFiDS_Stripe>>& Stripes,
+                              const ChFiDS_Map&                                   EFMap,
+                              const double                                        tol3d,
+                              const double                                        tol2d);
+
+//! Moves the p-curve on its face of FI by whole periods of the face's
+//! surface where it lies wholly outside the face's parametric bounds and so
+//! comes wholly inside them (a piece of a blend along a closed spine whose
+//! contact's parameters run on past the period's end). Returns whether it
+//! moved.
+bool ChFi3d_PCurveInFacePeriod(ChFiDS_FaceInterference& FI, const TopoDS_Face& F);
+
+//! A contact (CP, at guide parameter W) that left its face F across an
+//! edge more than Tol before the spine's end WEnd (its first end if
+//! AtFirst), a convex edge whose face beyond does not hold the end vertex
+//! Vend: the ball rolls on that edge there (an obstacle, as in the middle
+//! of the rounding); no face at the end lies beyond it. With the fillet's
+//! spine Sp, only a contact within ten radii of the spine at W.
+bool ChFi3d_ObstacleBeforeEnd(const ChFiDS_CommonPoint&        CP,
+                              const TopoDS_Face&               F,
+                              const TopoDS_Vertex&             Vend,
+                              const double                     W,
+                              const double                     WEnd,
+                              const bool                       AtFirst,
+                              const double                     Tol,
+                              const ChFiDS_Map&                EFMap,
+                              const ChFiDS_Map&                VFMap,
+                              const occ::handle<ChFiDS_Spine>& Sp = occ::handle<ChFiDS_Spine>());
+
+//! Edge E of face F holds the spine's end vertex Vend and is convex at its
+//! parameter W between F and the face beyond (Fbeyond), which holds Vend
+//! too: a face at the end.
+bool ChFi3d_ConvexEdgeIntoEndFace(const TopoDS_Edge&   E,
+                                  const TopoDS_Face&   F,
+                                  const TopoDS_Vertex& Vend,
+                                  const double         W,
+                                  const ChFiDS_Map&    EFMap,
+                                  const ChFiDS_Map&    VFMap,
+                                  TopoDS_Face&         Fbeyond);
+
+//! A contact that left its face F more than Tol before the spine's end
+//! (parameters W and WEnd, at the first end when AtFirst) across a convex
+//! edge into a face at the end (ChFi3d_ConvexEdgeIntoEndFace): the ball may
+//! roll on that edge up to that face.
+bool ChFi3d_RollsOnEndEdge(const ChFiDS_CommonPoint& CP,
+                           const TopoDS_Face&        F,
+                           const TopoDS_Vertex&      Vend,
+                           const double              W,
+                           const double              WEnd,
+                           const bool                AtFirst,
+                           const double              Tol,
+                           const ChFiDS_Map&         EFMap,
+                           const ChFiDS_Map&         VFMap);
+
+//! B-spline surface S continued past both ends of one parameter by the
+//! screw motion that maps its isolines of that parameter onto each other
+//! (a thread's flank, swept along a helix; a surface of revolution), by a
+//! turn or its own length in that parameter at most: S's poles and knots
+//! over S's range, moved copies of its ends beyond. Null when S is no such
+//! sweep (within Tol).
+occ::handle<Geom_Surface> ChFi3d_ScrewContinued(const occ::handle<Geom_Surface>& S, const double Tol);
+
+//! Loads into adaptor HS the screw continuation of its surface
+//! (ChFi3d_ScrewContinued), its bounds kept, so that a walk past its face's
+//! surface follows the sweep instead of the end spans' polynomials.
+void ChFi3d_LoadScrewContinued(BRepAdaptor_Surface& HS, const double Tol);
+
+//! The cut of blend surface S by the surface of face C from P1 to P2: the
+//! arc of their intersection between those points (its lines that meet end
+//! to end), with its p-curves on S (Ps) and on C (Pc), from P1 to P2.
+bool ChFi3d_CutBetween(const occ::handle<Geom_Surface>& S,
+                       const TopoDS_Face&               C,
+                       const gp_Pnt&                    P1,
+                       const gp_Pnt&                    P2,
+                       const double                     tol3d,
+                       occ::handle<Geom_Curve>&         Cc,
+                       occ::handle<Geom2d_Curve>&       Ps,
+                       occ::handle<Geom2d_Curve>&       Pc,
+                       double&                          tolreached);
+
+//! Face F's surface around F, for a walk of radius R past F's boundary: up
+//! to its own period's ends about F in a periodic direction, else up to
+//! the surface's bounds or F's bounds widened by F's size and ten radii.
+TopoDS_Face ChFi3d_WidenedFace(const TopoDS_Face& F, const double R);
+
+//! A contact of the stripe's blend on face F that ends at a vertex V of the
+//! edge E between F and the blend's other face Fo (the blend thinner there
+//! than V's tolerance: it comes to nothing at V), on another edge of F
+//! across which a face Fn goes on tangentially from F, Fn meeting Fo along
+//! an edge from V (the spine goes on there): the contact ends on E at V as
+//! well (a vertex interference on E with the contact's transition), so that
+//! the blend cuts E from F.
+void ChFi3d_OwnEdgesAtVertices(const occ::handle<ChFiDS_Stripe>& CorDat,
+                               TopOpeBRepDS_DataStructure&       DStr,
+                               const ChFiDS_Map&                 VEMap,
+                               const ChFiDS_Map&                 EFMap);
+
+//! A rounding that vanishes at its spine's end vertex V, where its faces come
+//! tangent, whose walk stopped short of V where the contact on one face F
+//! left F across an edge E ending at V into a face Fn that goes on
+//! tangentially from F and is tangent to the blend's other face Fo along an
+//! edge from V: between Fn and Fo the ball has no width, so the rounding
+//! ends there. Whether the end of SD (its start with isFirst) is such, its
+//! contacts within Reach of V and within Width of each other.
+bool ChFi3d_ContactOntoTangentFaceAtEnd(const occ::handle<ChFiDS_SurfData>& SD,
+                                        const bool                          isFirst,
+                                        const TopoDS_Vertex&                V,
+                                        const TopOpeBRepDS_DataStructure&   DStr,
+                                        const ChFiDS_Map&                   EFMap,
+                                        const double                        Reach,
+                                        const double                        Width);
+
+//! An end made by ChFi3d_Builder::PerformPivotAtStepEnd: the blend's end
+//! section (curve Icut on surface Surf) becomes two edges once the stripes
+//! are in the data structure, I1 (from point IP to IQ1, at its parameters
+//! t1a and t1b, over the strip IFv, which it bounds with orientation OFv)
+//! and I2 (the torus's, from IQ1 on); Pc1, Pc2 their curves on Surf, PcFv
+//! I1's on the strip.
+struct ChFi3d_PivotEnd
+{
+  int                       Surf = 0, Icut = 0, I1 = 0, I2 = 0, IP = 0, IQ1 = 0, IFv = 0;
+  double                    t1a = 0., t1b = 0.;
+  occ::handle<Geom2d_Curve> Pc1, Pc2, PcFv;
+  TopAbs_Orientation        OFv = TopAbs_FORWARD;
+};
+
+//! The ends PerformPivotAtStepEnd made in the computation under way on this
+//! thread (cleared as it starts).
+NCollection_List<ChFi3d_PivotEnd>& ChFi3d_PivotEnds();
+
+//! The guide HES of a constant-radius rounding's walk between two pieces
+//! (its Previous and Next), where the spine turns towards the balls' contacts
+//! so sharply that its normal planes turn back past them (an acute concave
+//! corner where the spine turns, mitcad#1396), becomes the cubic from the
+//! centre of the ball before it to the centre of the ball after it, with the
+//! spine's tangents there: the same sections at its ends, normal planes that
+//! turn with the ball between them. Other guides are left as they are.
+void ChFi3d_UnfoldGuide(const occ::handle<ChFiDS_ElSpine>& HES,
+                        const occ::handle<ChFiDS_Spine>&   Spine,
+                        const TopOpeBRepDS_DataStructure&  DStr,
+                        const double                       Tol);
+
+//! Whether the two faces of the edge meet tangentially all along it with
+//! opposite normals, at 0 degrees, the material between them a wedge that
+//! thins to nothing (a knife edge): the normals sampled along it all within
+//! a thousandth of a radian of opposite (mitcad#1988).
+bool ChFi3d_IsKnifeEdge(const TopoDS_Edge& E, const ChFiDS_Map& EFMap);
 
 #endif

@@ -23,6 +23,9 @@
 #include <Standard_Transient.hxx>
 #include <Standard_Integer.hxx>
 
+#include <deque>
+#include <memory>
+
 class Blend_Point;
 
 class BRepBlend_Line : public Standard_Transient
@@ -105,7 +108,13 @@ public:
   DEFINE_STANDARD_RTTIEXT(BRepBlend_Line, Standard_Transient)
 
 private:
-  NCollection_Sequence<Blend_Point> seqpt;
+  // The points in their order, each at an address of its own (as in a
+  // sequence's node, so that a reference to a point stays valid while points
+  // are added or removed elsewhere), read by index in constant time: as an
+  // NCollection_Sequence, every read walked its list from the place read last,
+  // and the approximation of a long line read it by bisection at every
+  // evaluation.
+  std::deque<std::unique_ptr<Blend_Point>> seqpt;
   IntSurf_TypeTrans                 tras1;
   IntSurf_TypeTrans                 tras2;
   BRepBlend_Extremity               stp1;

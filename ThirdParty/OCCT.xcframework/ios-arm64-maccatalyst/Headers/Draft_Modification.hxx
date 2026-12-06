@@ -34,7 +34,7 @@
 #include <BRepTools_Modification.hxx>
 #include <GeomAbs_Shape.hxx>
 #include <TopAbs_Orientation.hxx>
-class gp_Dir;
+#include <gp_Dir.hxx>
 class gp_Pln;
 class Geom_Surface;
 class TopLoc_Location;
@@ -213,6 +213,10 @@ private:
   NCollection_List<TopoDS_Shape>                                                       conneF;
   NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>
     myEFMap;
+  // mitcad#3115: the pull direction the faces were added with, where they
+  // were all added with one (myPullState 1; 0: none added yet, 2: several).
+  gp_Dir myPull;
+  int    myPullState = 0;
 };
 
 #endif // _Draft_Modification_HeaderFile

@@ -22,6 +22,7 @@
 #include <ChFiDS_CommonPoint.hxx>
 #include <ChFiDS_FaceInterference.hxx>
 #include <gp_Pnt2d.hxx>
+#include <gp_Vec2d.hxx>
 #include <Standard_Real.hxx>
 #include <Standard_Integer.hxx>
 #include <TopAbs_Orientation.hxx>
@@ -149,6 +150,33 @@ public:
 
   void TwistOnS2(const bool T);
 
+  //! The contact on side OnS crosses the seam of its face inside this
+  //! piece, at parameter W of its interference (mitcad#3304): Before and
+  //! After are its points on the seam as a walk split there would end the
+  //! piece before W and start the one after it, ShiftBefore and ShiftAfter
+  //! move the p-curve on the face of the part before and after W into the
+  //! face's own period. The data structure gets the contact as two curves
+  //! meeting on the seam.
+  Standard_EXPORT void SetSeamCrossing(const int                 OnS,
+                                       const double              W,
+                                       const ChFiDS_CommonPoint& Before,
+                                       const ChFiDS_CommonPoint& After,
+                                       const gp_Vec2d&           ShiftBefore,
+                                       const gp_Vec2d&           ShiftAfter);
+
+  //! The side whose contact crosses its face's seam inside this piece, or 0.
+  Standard_EXPORT int SeamCrossingSide() const;
+
+  //! The parameter where it crosses (see SetSeamCrossing).
+  Standard_EXPORT double SeamCrossingParameter() const;
+
+  //! Its point on the seam as the part before (Before) or after it ends.
+  Standard_EXPORT const ChFiDS_CommonPoint& SeamCrossingPoint(const bool Before) const;
+
+  //! The move of the part before (Before) or after the crossing into the
+  //! face's period.
+  Standard_EXPORT const gp_Vec2d& SeamCrossingShift(const bool Before) const;
+
   DEFINE_STANDARD_RTTIEXT(ChFiDS_SurfData, Standard_Transient)
 
 private:
@@ -177,6 +205,12 @@ private:
   bool                            twistons1;
   bool                            twistons2;
   TopAbs_Orientation              orientation;
+  int                             seamCrossSide  = 0;
+  double                          seamCrossParam = 0.;
+  ChFiDS_CommonPoint              seamCrossBefore;
+  ChFiDS_CommonPoint              seamCrossAfter;
+  gp_Vec2d                        seamCrossShiftBefore;
+  gp_Vec2d                        seamCrossShiftAfter;
 };
 
 #include <ChFiDS_SurfData.lxx>

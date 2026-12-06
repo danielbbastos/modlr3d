@@ -32,6 +32,7 @@
 #include <ChFiDS_CircSection.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_HArray1.hxx>
+#include <TopoDS_Vertex.hxx>
 class TopoDS_Shape;
 class TopoDS_Edge;
 class TopoDS_Face;
@@ -53,6 +54,28 @@ public:
   //! Initializes an algorithm for computing chamfers on the shape S.
   //! The edges on which chamfers are built are defined using the Add function.
   Standard_EXPORT BRepFilletAPI_MakeChamfer(const TopoDS_Shape& S);
+
+  //! As BRepFilletAPI_MakeFillet::StopChainsAtTurns: the contours added
+  //! afterwards stop at a vertex where their edge and the next one turn by
+  //! the angular tolerance or more, unless the next edge is one of
+  //! theThrough. Where a contour stops so and the faces meet across a
+  //! concave crease, the face beyond the crease cuts the chamfer.
+  void StopChainsAtTurns(const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& theThrough)
+  {
+    myBuilder.StopChainsAtTurns(theThrough);
+  }
+
+  //! The vertices where StopChainsAtTurns stopped a contour.
+  const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>& ChainTurnStops() const
+  {
+    return myBuilder.ChainTurnStops();
+  }
+
+  //! Whether the edges added afterwards may be edges whose faces meet
+  //! tangentially (the edge between a rounding and the face it runs into):
+  //! the chamfer joins a point on either face at its distance from the
+  //! edge (ChFi3d_Builder::SetTangentEdges, mitcad#3038). Off by default.
+  void SetTangentEdges(const bool theOn) { myBuilder.SetTangentEdges(theOn); }
 
   //! Adds edge E to the table of edges used by this
   //! algorithm to build chamfers, where the parameters
@@ -290,6 +313,33 @@ public:
   Standard_EXPORT occ::handle<NCollection_HArray1<ChFiDS_CircSection>> Sect(
     const int IC,
     const int IS) const override;
+
+  //! Where the computation stopped when it is not done, as
+  //! BRepFilletAPI_MakeFillet::Failure (ChFi3d_Builder::FailureKind).
+  ChFi3d_Builder::FailureKind Failure() const { return myBuilder.Failure(); }
+
+  //! The contour (its index IC) the computation stopped at; 0 for none or
+  //! a corner.
+  int FailedContour() const { return myBuilder.FailedContour(); }
+
+  //! The number of vertices where the computation failed, and the IV'th
+  //! of them.
+  int NbFaultyVertices() const { return myBuilder.NbFaultyVertices(); }
+
+  TopoDS_Vertex FaultyVertex(const int IV) const { return myBuilder.FaultyVertex(IV); }
+
+  //! The corner the computation failed to build at faulty vertex IV (as
+  //! FaultyVertex(IV); ChFi3d_Builder::CornerKind, Corner_None out of
+  //! range), how many blends end or meet there, how many sharp edges meet
+  //! there, and the message of the exception it failed with (empty for
+  //! none).
+  ChFi3d_Builder::CornerKind FailedCorner(const int IV) const { return myBuilder.FailedCorner(IV); }
+
+  int FailedCornerBlends(const int IV) const { return myBuilder.FailedCornerBlends(IV); }
+
+  int FailedCornerEdges(const int IV) const { return myBuilder.FailedCornerEdges(IV); }
+
+  TCollection_AsciiString FailedCornerMessage(const int IV) const { return myBuilder.FailedCornerMessage(IV); }
 
 private:
   ChFi3d_ChBuilder                                       myBuilder;

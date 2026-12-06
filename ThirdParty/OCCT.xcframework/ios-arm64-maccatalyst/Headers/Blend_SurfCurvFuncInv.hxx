@@ -69,6 +69,18 @@ public:
   //! Set the Point on which a solution has to be found.
   Standard_EXPORT virtual void Set(const occ::handle<Adaptor2d_Curve2d>& Rst) = 0;
 
+  //! Holds the contact on the curve at its parameter W (a ball pivoting on that
+  //! point, see Blend_SurfRstFunction::Pin), or releases it with Unpin. Returns
+  //! false where the function does not support it (the default).
+  virtual bool Pin(const double W)
+  {
+    (void)W;
+    return false;
+  }
+
+  //! Releases the contact held by Pin.
+  virtual void Unpin() {}
+
   //! Returns in the vector Tolerance the parametric tolerance
   //! for each of the 3 variables;
   //! Tol is the tolerance used in 3d space.

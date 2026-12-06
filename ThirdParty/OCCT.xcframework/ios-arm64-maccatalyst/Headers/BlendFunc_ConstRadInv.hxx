@@ -64,6 +64,10 @@ public:
 
   Standard_EXPORT void Set(const double R, const int Choix);
 
+  //! The section's point, as BlendFunc_ConstRad::SetSectionOnContact (mitcad#2228): 0, the
+  //! mid-point of the contact points (the default); 1 or 2, the contact on S1 or on S2.
+  Standard_EXPORT void SetSectionOnContact(const int OnContact);
+
 private:
   occ::handle<Adaptor3d_Surface> surf1;
   occ::handle<Adaptor3d_Surface> surf2;
@@ -73,6 +77,14 @@ private:
   double                         ray2;
   int                            choix;
   bool                           first;
+  // Walked with the sections in the guide's normal plane (BlendFunc_ConstRad::Set, patch 1760).
+  bool myInGuidePlane;
+  // The weight of the contact on S1 in the section's point (SetSectionOnContact).
+  double mySecWeight1 = 0.5;
+
+  // OCCT 8.0.1's own equations, for myInGuidePlane (BlendFunc_ConstRad_GuidePlane.cxx).
+  bool ValueInGuidePlane(const math_Vector& X, math_Vector& F);
+  bool ValuesInGuidePlane(const math_Vector& X, math_Vector& F, math_Matrix& D);
 };
 
 #endif // _BlendFunc_ConstRadInv_HeaderFile

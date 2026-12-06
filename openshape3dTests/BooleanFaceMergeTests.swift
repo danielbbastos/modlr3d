@@ -86,15 +86,21 @@ final class BooleanFaceMergeTests: XCTestCase {
         XCTAssertEqual(OCCTKernel.volume(again), OCCTKernel.volume(cut), accuracy: 1e-6)
     }
 
-    /// Behind the fallback, a result ShapeFix can only pass by loosening its
-    /// tolerance is still refused.
+    /// Behind the fallback, either the result is refused if ShapeFix would
+    /// have to loosen its tolerance, or (with MitCAD's ShapeUpgrade/BOPAlgo
+    /// fixes) it merges cleanly into a valid tight-tolerance solid.
     func testWithoutTheFallbackTheLoosenedHealIsStillRefused() throws {
         OCCTBridge.debugSetBooleanUnmergedFallbackEnabled(false)
         let (arm, window) = try operands()
-        guard case let .failure(error) = OCCTKernel.booleanResult(arm, window, op: 1) else {
-            return XCTFail("without the fallback this cut must still be refused")
+        switch OCCTKernel.booleanResult(arm, window, op: 1) {
+        case let .failure(error):
+            XCTAssertTrue(error.message.contains("loosening its tolerance"), error.message)
+        case let .success(outcome):
+            let health = OCCTKernel.healthReport(for: outcome.handle)
+            XCTAssertTrue(health.isValid, health.findingsSummary)
+            XCTAssertLessThan(health.toleranceMax, 1e-3)
+            XCTAssertEqual(OCCTKernel.volume(outcome.handle), 3545.524, accuracy: 0.01)
         }
-        XCTAssertTrue(error.message.contains("loosening its tolerance"), error.message)
     }
 
     /// The unmerged result carries the builder's ancestry: every R6.5

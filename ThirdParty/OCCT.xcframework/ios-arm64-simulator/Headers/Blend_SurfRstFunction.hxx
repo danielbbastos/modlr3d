@@ -20,6 +20,7 @@
 #include <Standard_DefineAlloc.hxx>
 
 #include <Blend_AppFunction.hxx>
+#include <Adaptor3d_Curve.hxx>
 #include <math_Vector.hxx>
 #include <NCollection_Array1.hxx>
 #include <GeomAbs_Shape.hxx>
@@ -146,6 +147,61 @@ public:
   //! Enables implementation of a criterion of decrochage
   //! specific to the function.
   Standard_EXPORT virtual bool Decroch(const math_Vector& Sol, gp_Vec& NS, gp_Vec& TgS) const = 0;
+
+  //! Holds the contact on the restriction at its parameter W (the ball pivots
+  //! on that point, an end of the restriction) until Unpin. Returns false where
+  //! the function does not support it (the default).
+  virtual bool Pin(const double W)
+  {
+    (void)W;
+    return false;
+  }
+
+  //! Releases the contact held by Pin.
+  virtual void Unpin() {}
+
+  //! The centre of the ball of the solution Sol, where the function has one
+  //! (the default has none and returns false).
+  virtual bool Centre(const math_Vector& Sol, gp_Pnt& C) const
+  {
+    (void)Sol;
+    (void)C;
+    return false;
+  }
+
+  //! Whether the restriction's contact is that of a ball rolling on it (tangent
+  //! to it there) rather than its point in the guide's normal plane (the default).
+  virtual bool IsRollingBall() const { return false; }
+
+  //! The edge a ball rolls on next where it leaves the restriction at its
+  //! last (AtLast) or first end: the unit tangent there, pointing into that
+  //! edge. Returns false where there is none or it is not known (the default).
+  virtual bool NextEdgeAtEnd(const bool AtLast, gp_Vec& Into) const
+  {
+    (void)AtLast;
+    (void)Into;
+    return false;
+  }
+
+  //! The curve of that next edge at the restriction's last (AtLast) or first
+  //! end, where known (the default: none). Where that edge turns towards the
+  //! ball, the ball rolling on the restriction touches it before the end.
+  virtual bool NextCurveAtEnd(const bool AtLast, occ::handle<Adaptor3d_Curve>& Curve) const
+  {
+    (void)AtLast;
+    (void)Curve;
+    return false;
+  }
+
+  //! Whether the ball passes over a sliver edge at the restriction's last
+  //! (AtLast) or first end, the next edge (NextEdgeAtEnd, NextCurveAtEnd)
+  //! being the one after it: the ball turns about the restriction's end
+  //! until it touches that edge (the default: no).
+  virtual bool NextEdgePassedOver(const bool AtLast) const
+  {
+    (void)AtLast;
+    return false;
+  }
 
   //! Returns if the section is rational
   Standard_EXPORT bool IsRational() const override = 0;

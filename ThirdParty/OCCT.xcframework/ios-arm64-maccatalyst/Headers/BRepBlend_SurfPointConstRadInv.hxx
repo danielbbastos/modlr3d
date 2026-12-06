@@ -18,7 +18,9 @@
 #define _BRepBlend_SurfPointConstRadInv_HeaderFile
 
 #include <Adaptor3d_Surface.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 #include <Blend_SurfPointFuncInv.hxx>
 #include <math_Vector.hxx>
 
@@ -67,6 +69,18 @@ public:
   //! Set the Point on which a solution has to be found.
   Standard_EXPORT void Set(const gp_Pnt& P) override;
 
+  //! Set the tangent of the restriction at the point: the solution is then the
+  //! rolling ball of BRepBlend_SurfRstConstRad tangent to the restriction there
+  //! (the mid-point of the contact points in the guide's normal plane, the
+  //! centre at the radius from the point and square to the tangent). Without it
+  //! (a null vector) the point and the surface's contact lie in the guide's plane.
+  Standard_EXPORT void SetTangent(const gp_Vec& T) override;
+
+  //! The surface is one of revolution round Axis and the point on a circle on that
+  //! axis: with the tangent set, the point lies in the plane through the axis and
+  //! the surface's contact (see BRepBlend_SurfRstConstRad::SetAxis).
+  Standard_EXPORT void SetAxis(const gp_Ax1& Axis);
+
   //! Returns in the vector Tolerance the parametric tolerance
   //! for each of the 3 variables;
   //! Tol is the tolerance used in 3d space.
@@ -83,9 +97,15 @@ public:
   Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
 
 private:
+  //! The rolling ball's equations (with the tangent set).
+  bool RollingValues(const math_Vector& X, math_Vector& F, math_Matrix* D) const;
+
   occ::handle<Adaptor3d_Surface> surf;
   occ::handle<Adaptor3d_Curve>   curv;
   gp_Pnt                         point;
+  gp_Vec                         tangent;
+  bool                           hasaxis;
+  gp_Ax1                         axis;
   double                         ray;
   int                            choix;
 };

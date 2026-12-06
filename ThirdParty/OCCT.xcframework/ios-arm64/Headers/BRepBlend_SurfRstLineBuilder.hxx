@@ -17,10 +17,13 @@
 #ifndef _BRepBlend_SurfRstLineBuilder_HeaderFile
 #define _BRepBlend_SurfRstLineBuilder_HeaderFile
 
+#include <Adaptor3d_HVertex.hxx>
 #include <Adaptor3d_Surface.hxx>
 #include <math_Vector.hxx>
 #include <Blend_Point.hxx>
 #include <Blend_Status.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 #include <TopAbs_State.hxx>
 
 class BRepBlend_Line;
@@ -173,6 +176,55 @@ private:
                                    TopAbs_State&          SituOnS,
                                    bool&                  Decroch);
 
+  //! At a solution sol whose contact lies at an end of the restriction:
+  //! where the ball must turn about that point before it can roll on the
+  //! restriction (the restriction leaves the point on the far side of the
+  //! ball's centre), holds the contact there (Func.Pin) and solves the section
+  //! again; returns true when the ball pivots.
+  Standard_EXPORT bool StartPivot(Blend_SurfRstFunction& Func);
+
+  //! The ball's centre beyond the restriction's end: positive when it lies on
+  //! the side the restriction runs to, so that the ball rolls on it.
+  Standard_EXPORT double PivotSide(Blend_SurfRstFunction& Func, const math_Vector& Sol) const;
+
+  //! How far the ball of the solution Sol stays clear of the edges that
+  //! follow the restriction at its ends (Func.NextCurveAtEnd): the least of
+  //! their distances from its centre less its radius, over the points inside
+  //! those edges (negative where the ball reaches into one). Returns false
+  //! where the function gives no ball or no such edge.
+  Standard_EXPORT bool NextEdgeGap(Blend_SurfRstFunction& Func,
+                                   const math_Vector&     Sol,
+                                   double&                Gap) const;
+
+  //! Whether the contact on the surface of solution Sol lies on its face
+  //! within ten times the 3D tolerance (a turn about the restriction's end
+  //! starting on the face's edge, the contact a hair outside).
+  Standard_EXPORT bool NearlyOnSurfaceFace(const math_Vector& Sol) const;
+
+  //! How far the ball of the solution Sol stays clear of the edges after
+  //! sliver edges at the restriction's ends (Func.NextEdgePassedOver): the
+  //! least distance of their points, their ends included, from its centre
+  //! less its radius. Returns false where there is none.
+  Standard_EXPORT bool SliverGap(Blend_SurfRstFunction& Func, const math_Vector& Sol, double& Gap) const;
+
+  //! Where the ball turning about the restriction's end over a sliver edge
+  //! (Func.NextEdgePassedOver) first touches the edge after it, between the
+  //! parameters P0 (solution S0, clear of it) and the current one (reaching
+  //! into it): sets the parameter and the solution there. Returns false where
+  //! that is not found.
+  Standard_EXPORT bool FindTouchOverSliver(Blend_SurfRstFunction& Func,
+                                           const double           P0,
+                                           const math_Vector&     S0);
+
+  //! Where the ball rolling on the restriction reaches into an edge that
+  //! follows it (a concave turn: that edge turns towards the ball, which
+  //! touches it before the vertex), between the guide's parameters P0 (clear,
+  //! solution S0) and param (sol, reaching into it): the section where it
+  //! touches that edge, in param and sol. Returns false where none is found.
+  Standard_EXPORT bool FindConcaveTurn(Blend_SurfRstFunction& Func,
+                                       const double           P0,
+                                       const math_Vector&     S0);
+
   bool                             done;
   occ::handle<BRepBlend_Line>      line;
   math_Vector                      sol;
@@ -194,6 +246,18 @@ private:
   double                           sens;
   bool                             decrochdeb;
   bool                             decrochfin;
+  bool                             rolling;
+  bool                             pivot;
+  //! Whether the turn was found by PerformFirstSection, for the walk that
+  //! follows it; one found by Perform is found again by the next Perform.
+  bool                             pivotFromSection;
+  bool                             pivotLeaves;
+  double                           pivotRelease;
+  double                           pivotW;
+  gp_Pnt                           pivotPnt;
+  gp_Vec                           pivotInto;
+  bool                             pivotIsVtx;
+  occ::handle<Adaptor3d_HVertex>   pivotVtx;
 };
 
 #include <BRepBlend_SurfRstLineBuilder.lxx>

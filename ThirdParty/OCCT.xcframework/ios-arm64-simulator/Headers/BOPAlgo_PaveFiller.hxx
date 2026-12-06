@@ -577,8 +577,10 @@ protected:
   Standard_EXPORT void UpdateVerticesOfCB();
 
   //! The method looks for the additional common blocks among pairs of edges
-  //! with the same bounding vertices.
-  Standard_EXPORT void ForceInterfEE(const Message_ProgressRange& theRange);
+  //! with the same bounding vertices; with <theVertices>, only among pave
+  //! blocks bounded by at least one of these vertices.
+  Standard_EXPORT void ForceInterfEE(const Message_ProgressRange& theRange,
+                                     const NCollection_Map<int>*  theVertices = nullptr);
 
   //! The method looks for the additional edge/face common blocks
   //! among pairs of edge/face having the same vertices.

@@ -56,6 +56,23 @@ public:
   //! @param theMessage error message (can be nullptr)
   Standard_EXPORT void SetMessageString(const char* const theMessage);
 
+  //! Returns how many of these exceptions the process has constructed, each
+  //! for an allocation that failed. Many algorithms catch Standard_Failure
+  //! and go on (the shape checker then reports a shape invalid): a caller
+  //! compares the count before and after a call to know whether memory ran
+  //! out inside it, on any thread.
+  Standard_EXPORT static size_t NbRaised() noexcept;
+
+  //! Returns how many of these exceptions this thread has constructed, with
+  //! those of the thread pool's jobs it launched and waited for
+  //! (OSD_ThreadPool::Launcher hands them over): the allocations that failed
+  //! under this thread's calls, not under another thread's.
+  Standard_EXPORT static size_t NbRaisedInThread() noexcept;
+
+  //! Adds failed allocations to this thread's count (NbRaisedInThread()):
+  //! those of jobs that other threads ran for it.
+  Standard_EXPORT static void AddRaisedInThread(const size_t theNb) noexcept;
+
 private:
   char myBuffer[1024];
 };

@@ -82,6 +82,13 @@ public:
 
   Standard_EXPORT void SetPeriodic(const bool I);
 
+  //! Makes the guide run on straight past the first (theBefore) and the
+  //! last (theAfter) end of its curve: along the curve's derivative at that
+  //! end, where the curve's end span runs along the spine's straight
+  //! extension (ChFiDS_Spine::SetFirstTgt, SetLastTgt). Elsewhere it is the
+  //! curve's own continuation. Not for a periodic guide.
+  Standard_EXPORT void SetStraightPastEnds(const bool theBefore, const bool theAfter);
+
   Standard_EXPORT double Period() const override;
 
   //! Computes the point of parameter theAbsC on the curve.
@@ -145,6 +152,10 @@ public:
   Standard_EXPORT occ::handle<Geom_BSplineCurve> BSpline() const override;
 
 private:
+  //! Whether theAbsC lies on a straight continuation past an end of the
+  //! curve (SetStraightPastEnds); theEnd: that end's parameter.
+  bool IsPastStraightEnd(const double theAbsC, double& theEnd) const;
+
   GeomAdaptor_Curve            curve;
   gp_Pnt                       ptfirst;
   gp_Pnt                       ptlast;
@@ -159,6 +170,8 @@ private:
   bool                         periodic;
   double                       pfirstsav;
   double                       plastsav;
+  bool                         straightbefore;
+  bool                         straightafter;
 };
 
 #endif // _ChFiDS_ElSpine_HeaderFile

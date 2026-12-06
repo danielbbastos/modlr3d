@@ -27,6 +27,7 @@
 #include <TopoDS_Shape.hxx>
 #include <NCollection_List.hxx>
 #include <NCollection_DataMap.hxx>
+#include <NCollection_Map.hxx>
 #include <TopAbs_State.hxx>
 #include <BRepOffset_Offset.hxx>
 class BRepAlgo_AsDes;
@@ -76,7 +77,26 @@ public:
     NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            Build,
     NCollection_List<TopoDS_Shape>&                                                      Failed,
     const Message_ProgressRange&                                                         theRange,
-    const bool bIsPlanar = false);
+    const bool bIsPlanar = false,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theVanished = nullptr);
+
+  //! Intersects the offsets of the faces on both sides of faces whose offset
+  //! vanishes (theAcross: face A, its edge to the vanishing faces, face B,
+  //! its edge), as if they were neighbours. The intersection is bound in
+  //! Build to both edges.
+  Standard_EXPORT void ConnexIntAcrossVanished(
+    const NCollection_List<TopoDS_Shape>&                                                theAcross,
+    const NCollection_DataMap<TopoDS_Shape, BRepOffset_Offset, TopTools_ShapeMapHasher>& MapSF,
+    const BRepOffset_Analyse&                                                            A,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            MES,
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            Build,
+    NCollection_List<TopoDS_Shape>&                                                      Failed,
+    const TopAbs_State                                                                   theSide);
+
+  //! Intersects the offsets of the faces on both sides of faces whose offset
+  //! vanishes, joined by arcs (theAcross as for ConnexIntAcrossVanished).
+  Standard_EXPORT void ConnexIntByArcAcrossVanished(const NCollection_List<TopoDS_Shape>& theAcross,
+                                                    const BRepAlgo_Image& InitOffsetFace);
 
   //! Computes intersection with not offset faces .
   Standard_EXPORT void ContextIntByInt(
@@ -88,7 +108,9 @@ public:
     NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher>&            Build,
     NCollection_List<TopoDS_Shape>&                                                      Failed,
     const Message_ProgressRange&                                                         theRange,
-    const bool bIsPlanar = false);
+    const bool bIsPlanar = false,
+    const NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>* theVanished = nullptr,
+    const NCollection_List<TopoDS_Shape>*                         theAcross   = nullptr);
 
   //! Computes connections of the not offset faces that have to be connected by arcs
   Standard_EXPORT void ContextIntByArc(
@@ -97,7 +119,8 @@ public:
     const BRepOffset_Analyse&                                            Analyse,
     const BRepAlgo_Image&                                                InitOffsetFace,
     BRepAlgo_Image&                                                      InitOffsetEdge,
-    const Message_ProgressRange&                                         theRange);
+    const Message_ProgressRange&                                         theRange,
+    const NCollection_List<TopoDS_Shape>*                                theAcross = nullptr);
 
   //! Marks the pair of faces as already intersected
   Standard_EXPORT void SetDone(const TopoDS_Face& F1, const TopoDS_Face& F2);

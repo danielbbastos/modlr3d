@@ -1,0 +1,244 @@
+Mitcad's patch to OCCT 8.0.1, under OCCT's licence:
+SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+
+Fillets: a rounding ending on a periodic face along the line of whose seam
+an arc at the corner's vertex runs (mitcad#235).
+
+The case: a bar across a bore, its top edge rounded, ending on the bore's
+wall; the bore's seam runs up from the corner's vertex along the line of
+the bar's side edge on the wall (the edge continues the seam). The cut of
+the rounding's end on the wall runs from its contact on the bar's top to
+its contact on the bar's side, on that line; the wall it uncovers lies on
+both sides of the line from that contact up to the vertex, so the seam
+goes on down to the contact. PerformOneCorner took the cut in the period
+of the side edge's curve on the wall (0211's half period from its first
+point), a period away from the wall's domain, and nothing stood for the
+seam below the vertex: the wall's face was unorientable (its wire not
+closed in 2d), and the solid's volume came out wrong. Where the side edge
+was split off the seam keeping both curves on the wall (as a boolean join leaves
+it), the pseudo-seam code (OCC32) made the piece a seam with its curves
+the wrong way round.
+
+- ChFi3d_ArcAlongSeamLine: an arc of the face at the end, used once by it,
+  from the corner's vertex along an isoline of the face's surface that is
+  the line of a seam of the face with that vertex.
+- PerformOneCorner, a cut stored whole (not split at a seam crossing),
+  both of its points on arcs, not OnSame and not ending on or along the
+  face at the end: where one point's arc runs along the seam's line, the
+  cut's curve on the face is put in the period of the other point's arc;
+  where its end on the line then lies a period from the arc's curve, the
+  arc's part from the point to the vertex is stored as a curve on the face
+  twice, with the arc's curve the way the face uses the arc and translated
+  by the period the other way, between the vertex and the stripe's point:
+  a piece of the seam. The OCC32 pseudo-seam code leaves that arc alone.
+
+Before, the result was invalid.
+
+The patch's test and its before/after proof:
+third_party/vcpkg-ports/docs/opencascade-patch-tests.md, section 0690.
+
+--- a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_C1.cxx
++++ b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_C1.cxx
+@@ -1622,6 +1622,90 @@
+ }
+ 
+ //=======================================================================
++// function : ChFi3d_ArcAlongSeamLine
++// purpose  : Whether the arc A of the face at the end F, an edge F uses
++//            once, runs from the corner's vertex V along the line of a
++//            seam of F that also has V as a vertex (the arc continues the
++//            seam: a bar meeting a bore's wall along the line of the bore's
++//            seam). Its p-curve on F, on one side of the seam, in C on
++//            [f, l].
++//=======================================================================
++
++static bool ChFi3d_ArcAlongSeamLine(const TopoDS_Edge&         A,
++                                    const TopoDS_Face&         F,
++                                    const TopoDS_Vertex&       V,
++                                    const BRepAdaptor_Surface& S,
++                                    occ::handle<Geom2d_Curve>& C,
++                                    double&                    f,
++                                    double&                    l)
++{
++  TopoDS_Face FF = F;
++  FF.Orientation(TopAbs_FORWARD);
++  if (!S.IsUPeriodic() || BRep_Tool::Degenerated(A))
++  {
++    return false;
++  }
++  TopoDS_Vertex A1, A2;
++  TopExp::Vertices(A, A1, A2);
++  if (!V.IsSame(A1) && !V.IsSame(A2))
++  {
++    return false;
++  }
++  // (The arc as F uses it, once: an arc split off a seam may keep both
++  // p-curves; the one of its use.)
++  TopoDS_Edge AF;
++  int         uses = 0;
++  for (TopExp_Explorer ex(FF, TopAbs_EDGE); ex.More(); ex.Next())
++  {
++    if (ex.Current().IsSame(A))
++    {
++      AF = TopoDS::Edge(ex.Current());
++      uses++;
++    }
++  }
++  if (uses != 1)
++  {
++    return false;
++  }
++  C = BRep_Tool::CurveOnSurface(AF, FF, f, l);
++  if (C.IsNull())
++  {
++    return false;
++  }
++  const double u = C->Value(f).X();
++  for (int k = 1; k <= 4; k++)
++  {
++    if (std::abs(C->Value(f + (l - f) * k / 4.).X() - u) > Precision::PConfusion())
++    {
++      return false;
++    }
++  }
++  const double T = S.UPeriod();
++  for (TopExp_Explorer ex(FF, TopAbs_EDGE); ex.More(); ex.Next())
++  {
++    const TopoDS_Edge& E = TopoDS::Edge(ex.Current());
++    if (E.IsSame(A) || BRep_Tool::Degenerated(E) || !BRep_Tool::IsClosed(E, FF))
++    {
++      continue;
++    }
++    TopoDS_Vertex E1, E2;
++    TopExp::Vertices(E, E1, E2);
++    if (!V.IsSame(E1) && !V.IsSame(E2))
++    {
++      continue;
++    }
++    double                          ef = 0., el = 0.;
++    const occ::handle<Geom2d_Curve> CE = BRep_Tool::CurveOnSurface(E, FF, ef, el);
++    if (!CE.IsNull()
++        && std::abs(std::remainder(CE->Value(0.5 * (ef + el)).X() - u, T)) <= Precision::PConfusion())
++    {
++      return true;
++    }
++  }
++  return false;
++}
++
++//=======================================================================
+ // function : ChFi3d_CoplanarSplitEndFace
+ // purpose  : OnDiff end of a SurfData whose two points lie on arcs with no
+ //            face in common: the face at the end is split in two faces of
+@@ -3562,6 +3646,48 @@
+     // the curve Cc is stored in the stripe
+     // the storage in the DS is not done by FILDS.
+ 
++    // A side of the cut on an arc that runs from the corner's vertex along
++    // the line of the face's seam (ChFi3d_ArcAlongSeamLine): the cut lies
++    // in the period of the other side's arc, and where its end on that line
++    // then lies on the seam's other side, the arc's part from its point to
++    // the vertex, which the blend uncovers on both sides, becomes a piece
++    // of the seam (stored below).
++    int                       seamSide = 0;
++    occ::handle<Geom2d_Curve> seamArc2d;
++    double                    seamArcF = 0., seamArcL = 0.;
++    if (!onsame && !isEndOnFace && !isEndAlongEdge && ZSide == 0 && CV1.IsOnArc() && CV2.IsOnArc())
++    {
++      TopoDS_Face FvF = Fv;
++      FvF.Orientation(TopAbs_FORWARD);
++      for (int k = 1; k <= 2 && seamSide == 0; k++)
++      {
++        const ChFiDS_CommonPoint& CVk = k == 1 ? CV1 : CV2;
++        const ChFiDS_CommonPoint& CVo = k == 1 ? CV2 : CV1;
++        if (!ChFi3d_ArcAlongSeamLine(CVk.Arc(), Fv, Vtx, Bs, seamArc2d, seamArcF, seamArcL))
++        {
++          continue;
++        }
++        double                          of = 0., ol = 0.;
++        const occ::handle<Geom2d_Curve> aO2d = BRep_Tool::CurveOnSurface(CVo.Arc(), FvF, of, ol);
++        if (aO2d.IsNull())
++        {
++          continue;
++        }
++        const double T      = Bs.UPeriod();
++        const double aShift = T * std::round((aO2d->Value(CVo.ParameterOnArc()).X() - Pc->Value(k == 1 ? Ufin : Udeb).X()) / T);
++        if (aShift != 0.)
++        {
++          Pc = occ::down_cast<Geom2d_Curve>(Pc->Translated(gp_Vec2d(aShift, 0.)));
++        }
++        const double uCut = Pc->Value(k == 1 ? Udeb : Ufin).X();
++        const double uArc = seamArc2d->Value(seamArcF).X();
++        if (std::abs(std::abs(uCut - uArc) - T) <= 10. * tol2d)
++        {
++          seamSide = k;
++        }
++      }
++    }
++
+     TopOpeBRepDS_Curve Tc(Cc, tolreached);
+     ICurve = DStr.AddCurve(Tc);
+     occ::handle<TopOpeBRepDS_SurfaceCurveInterference> Interfc =
+@@ -3696,13 +3822,61 @@
+     }
+     // 31/01/02 akm ^^^
+     DStr.ChangeShapeInterferences(IShape).Append(Interfc);
++    if (seamSide != 0)
++    {
++      // The seam's piece along the arc from its point to the corner's
++      // vertex: on the face at the end on both sides of the seam's line,
++      // as the arc uses it on its own side and the other way on the cut's.
++      const ChFiDS_CommonPoint&     CVs = seamSide == 1 ? CV1 : CV2;
++      const TopoDS_Edge&            Es  = CVs.Arc();
++      double                        ef = 0., el = 0.;
++      const occ::handle<Geom_Curve> Cs = BRep_Tool::Curve(Es, ef, el);
++      const double                  wv = BRep_Tool::Parameter(Vtx, Es), wc = CVs.ParameterOnArc();
++      if (Cs.IsNull() || std::abs(wv - wc) <= Precision::PConfusion())
++      {
++        throw Standard_Failure("OneCorner : the point on the arc along the seam is at the vertex");
++      }
++      const double       w1 = std::min(wv, wc), w2 = std::max(wv, wc);
++      TopAbs_Orientation Os = TopAbs_FORWARD;
++      for (ex.Init(Fv.Oriented(TopAbs_FORWARD), TopAbs_EDGE); ex.More(); ex.Next())
++      {
++        if (ex.Current().IsSame(Es))
++        {
++          Os = ex.Current().Orientation();
++          break;
++        }
++      }
++      const gp_Vec2d aAcross(Pc->Value(seamSide == 1 ? Udeb : Ufin).X() - seamArc2d->Value(seamArcF).X(), 0.);
++      const occ::handle<Geom2d_Curve> aOther = occ::down_cast<Geom2d_Curve>(seamArc2d->Translated(aAcross));
++      const int                       IS =
++        DStr.AddCurve(TopOpeBRepDS_Curve(new Geom_TrimmedCurve(Cs, w1, w2),
++                                         std::max(BRep_Tool::Tolerance(Es), tolapp3d)));
++      DStr.ChangeShapeInterferences(IShape).Append(
++        ChFi3d_FilCurveInDS(IS, IShape, new Geom2d_TrimmedCurve(seamArc2d, w1, w2), Os));
++      DStr.ChangeShapeInterferences(IShape).Append(
++        ChFi3d_FilCurveInDS(IS, IShape, new Geom2d_TrimmedCurve(aOther, w1, w2), TopAbs::Reverse(Os)));
++      const int IVs = DStr.AddShape(Vtx);
++      const int IPs = stripe->IndexPoint(isfirst, seamSide);
++      if (wv < wc)
++      {
++        DStr.ChangeCurveInterferences(IS).Append(ChFi3d_FilVertexInDS(TopAbs_FORWARD, IS, IVs, w1));
++        DStr.ChangeCurveInterferences(IS).Append(
++          ChFi3d_FilPointInDS(TopAbs_REVERSED, IS, IPs, w2, CVs.IsVertex()));
++      }
++      else
++      {
++        DStr.ChangeCurveInterferences(IS).Append(
++          ChFi3d_FilPointInDS(TopAbs_FORWARD, IS, IPs, w1, CVs.IsVertex()));
++        DStr.ChangeCurveInterferences(IS).Append(ChFi3d_FilVertexInDS(TopAbs_REVERSED, IS, IVs, w2));
++      }
++    }
+     //// modified by jgv, 26.03.02 for OCC32 ////
+     ChFiDS_CommonPoint CV[2];
+     CV[0] = CV1;
+     CV[1] = CV2;
+     for (int i = 0; i < 2; i++)
+     {
+-      if (CV[i].IsOnArc() && ChFi3d_IsPseudoSeam(CV[i].Arc(), Fv))
++      if (CV[i].IsOnArc() && seamSide != i + 1 && ChFi3d_IsPseudoSeam(CV[i].Arc(), Fv))
+       {
+         gp_Pnt2d                  pfac1, PcF, PcL;
+         gp_Vec2d                  DerPc, DerHc;

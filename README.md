@@ -342,8 +342,9 @@ artifact). Build it with the checked-in recipe:
 
 ```sh
 brew install cmake                       # if you don't have it
-# OCCT 8.0.2 (tag V8_0_2) source + an iOS CMake toolchain file, then:
-OCCT_SRC=/path/to/OCCT-8_0_2 \
+# OCCT 8.0.1 (tag V8_0_1) source + an iOS CMake toolchain file (the script
+# applies ThirdParty/occt-patches/series automatically), then:
+OCCT_SRC=/path/to/OCCT-8_0_1 \
 IOS_TOOLCHAIN=/path/to/ios.toolchain.cmake \
 scripts/build_occt_ios.sh
 ```

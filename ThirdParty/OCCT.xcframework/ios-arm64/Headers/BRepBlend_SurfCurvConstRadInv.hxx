@@ -19,6 +19,7 @@
 
 #include <Adaptor3d_Surface.hxx>
 #include <Blend_SurfCurvFuncInv.hxx>
+#include <gp_Ax1.hxx>
 #include <math_Vector.hxx>
 
 class math_Matrix;
@@ -84,13 +85,39 @@ public:
   //! Tol is the tolerance used in 3d space.
   Standard_EXPORT bool IsSolution(const math_Vector& Sol, const double Tol) override;
 
+  //! With True, the solution is the rolling ball of BRepBlend_SurfRstConstRad
+  //! (the mid-point of the contact points in the guide's normal plane, the
+  //! centre at the radius along the surface's unit normal and from the curve,
+  //! square to the curve's tangent there); with False (the default) both
+  //! contact points lie in the guide's normal plane.
+  Standard_EXPORT void SetRollingBall(const bool OnOff);
+
+  //! The surface is one of revolution round Axis and the curve a circle on that
+  //! axis: with the rolling ball, the curve's contact lies in the plane through
+  //! the axis and the surface's contact (see BRepBlend_SurfRstConstRad::SetAxis).
+  Standard_EXPORT void SetAxis(const gp_Ax1& Axis);
+
+  //! With the rolling ball: holds the contact on the curve at its parameter W
+  //! (the ball pivots on that point), until Unpin.
+  Standard_EXPORT bool Pin(const double W) override;
+
+  Standard_EXPORT void Unpin() override;
+
 private:
+  //! The rolling ball's equations.
+  bool RollingValues(const math_Vector& X, math_Vector& F, math_Matrix* D) const;
+
   occ::handle<Adaptor3d_Surface> surf;
   occ::handle<Adaptor3d_Curve>   curv;
   occ::handle<Adaptor3d_Curve>   guide;
   occ::handle<Adaptor2d_Curve2d> rst;
   double                         ray;
   int                            choix;
+  bool                           rolling;
+  bool                           hasaxis;
+  gp_Ax1                         axis;
+  bool                           pinned;
+  double                         pinW;
 };
 
 #endif // _BRepBlend_SurfCurvConstRadInv_HeaderFile
