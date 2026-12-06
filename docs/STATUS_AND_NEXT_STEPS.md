@@ -46,7 +46,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   - Replaced removed `<TopTools_ListIteratorOfListOfShape.hxx>` with
     `<TopTools_ListOfShape.hxx>`.
   - Replaced `failure.DynamicType()->Name()` (`Standard_Failure` is no longer a
-    `Standard_Transient` in 8.0) with `typeid(failure).name()` (`<typeinfo>`).
+    `Standard_Transient` in 8.0) with `failure.ExceptionType()`.
 - Added LGPL compliance files: `ThirdParty/OCCT-LICENSES/LICENSE_LGPL_21.txt`,
   `ThirdParty/OCCT-LICENSES/OCCT_LGPL_EXCEPTION.txt`, and root
   `THIRD_PARTY_NOTICES.md` (static linking, source URL, MIT source + build

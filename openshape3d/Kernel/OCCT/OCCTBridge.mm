@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <csignal>
 #include <memory>
-#include <typeinfo>
 #include <OSD.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
@@ -7343,7 +7342,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
             } catch (const Standard_Failure &failure) {
                 const char *message = failure.GetMessageString();
                 report[@"bopCheckError"] = [NSString stringWithFormat:@"%s: %s",
-                    typeid(failure).name(),
+                    failure.ExceptionType(),
                     (message && message[0]) ? message : "no kernel message"];
             } catch (...) {
                 report[@"bopCheckError"] = @"the BOP check threw";
@@ -7353,7 +7352,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
         report[@"valid"] = @NO;
         const char *message = failure.GetMessageString();
         report[@"error"] = [NSString stringWithFormat:@"%s: %s",
-            typeid(failure).name(),
+            failure.ExceptionType(),
             (message && message[0]) ? message : "no kernel message"];
     } catch (...) {
         report[@"valid"] = @NO;
