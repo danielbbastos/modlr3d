@@ -22,28 +22,23 @@
 
 class SelectMgr_EntityOwner;
 
-DEFINE_STANDARD_HANDLE(StdSelect_ShapeTypeFilter, SelectMgr_Filter)
-
 //! A filter framework which allows you to define a filter for a specific shape type.
 class StdSelect_ShapeTypeFilter : public SelectMgr_Filter
 {
   DEFINE_STANDARD_RTTIEXT(StdSelect_ShapeTypeFilter, SelectMgr_Filter)
 public:
-
   //! Constructs a filter object defined by the shape type aType.
   Standard_EXPORT StdSelect_ShapeTypeFilter(const TopAbs_ShapeEnum aType);
 
   //! Returns the type of shape selected by the filter.
-  TopAbs_ShapeEnum Type() const {return myType;}
+  TopAbs_ShapeEnum Type() const { return myType; }
 
-  Standard_EXPORT virtual Standard_Boolean IsOk (const Handle(SelectMgr_EntityOwner)& anobj) const Standard_OVERRIDE;
+  Standard_EXPORT bool IsOk(const occ::handle<SelectMgr_EntityOwner>& anobj) const override;
 
-  Standard_EXPORT virtual Standard_Boolean ActsOn (const TopAbs_ShapeEnum aStandardMode) const Standard_OVERRIDE;
+  Standard_EXPORT bool ActsOn(const TopAbs_ShapeEnum aStandardMode) const override;
 
 private:
-
   TopAbs_ShapeEnum myType;
-
 };
 
 #endif // _StdSelect_ShapeTypeFilter_HeaderFile

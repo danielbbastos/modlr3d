@@ -17,7 +17,6 @@
 #ifndef _IntCurveSurface_TransitionOnCurve_HeaderFile
 #define _IntCurveSurface_TransitionOnCurve_HeaderFile
 
-
 //! \ Uo     ^        \ U1     ^
 //! \       | n       \       | n
 //! Surf  ====\======|===   ====\======|===
@@ -34,12 +33,12 @@
 //! Surf =====-----=====
 //!
 //! ( Tangent )
-//! Crb and Surf are  C1
+//! Crb and Surf are C1
 enum IntCurveSurface_TransitionOnCurve
 {
-IntCurveSurface_Tangent,
-IntCurveSurface_In,
-IntCurveSurface_Out
+  IntCurveSurface_Tangent,
+  IntCurveSurface_In,
+  IntCurveSurface_Out
 };
 
 #endif // _IntCurveSurface_TransitionOnCurve_HeaderFile

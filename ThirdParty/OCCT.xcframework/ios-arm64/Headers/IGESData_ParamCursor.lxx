@@ -13,23 +13,37 @@
 
 // IGESData_ParamCursor inline
 
-inline    Standard_Integer  IGESData_ParamCursor::Start () const
-      {  return thestart;  }
+inline int IGESData_ParamCursor::Start() const
+{
+  return thestart;
+}
 
-inline    Standard_Integer  IGESData_ParamCursor::Limit () const
-      {  return thelimit;  }
+inline int IGESData_ParamCursor::Limit() const
+{
+  return thelimit;
+}
 
-inline    Standard_Integer  IGESData_ParamCursor::Count () const 
-      {  return thecount;  }
+inline int IGESData_ParamCursor::Count() const
+{
+  return thecount;
+}
 
-inline    Standard_Integer  IGESData_ParamCursor::ItemSize () const 
-      {  return theisize;  }
+inline int IGESData_ParamCursor::ItemSize() const
+{
+  return theisize;
+}
 
-inline    Standard_Integer  IGESData_ParamCursor::TermSize () const 
-      {  return thetsize;  }
+inline int IGESData_ParamCursor::TermSize() const
+{
+  return thetsize;
+}
 
-inline    Standard_Integer  IGESData_ParamCursor::Offset () const 
-      {  return theoffst;  }
+inline int IGESData_ParamCursor::Offset() const
+{
+  return theoffst;
+}
 
-inline    Standard_Boolean  IGESData_ParamCursor::Advance() const 
-      {  return theadv;  }
+inline bool IGESData_ParamCursor::Advance() const
+{
+  return theadv;
+}

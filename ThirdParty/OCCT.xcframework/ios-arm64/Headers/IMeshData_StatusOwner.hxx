@@ -22,53 +22,33 @@
 class IMeshData_StatusOwner
 {
 public:
-
   //! Destructor.
-  virtual ~IMeshData_StatusOwner()
-  {
-  }
+  virtual ~IMeshData_StatusOwner() = default;
 
   //! Returns true in case if status is strictly equal to the given value.
-  Standard_Boolean IsEqual(const IMeshData_Status theValue) const
-  {
-    return (myStatus == theValue);
-  }
+  bool IsEqual(const IMeshData_Status theValue) const { return (myStatus == theValue); }
 
   //! Returns true in case if status is set.
-  Standard_Boolean IsSet(const IMeshData_Status theValue) const
-  {
-    return (myStatus & theValue) != 0;
-  }
+  bool IsSet(const IMeshData_Status theValue) const { return (myStatus & theValue) != 0; }
 
   //! Adds status to status flags of a face.
-  void SetStatus(const IMeshData_Status theValue)
-  {
-    myStatus |= theValue;
-  }
+  void SetStatus(const IMeshData_Status theValue) { myStatus |= theValue; }
 
   //! Adds status to status flags of a face.
-  void UnsetStatus(const IMeshData_Status theValue)
-  {
-    myStatus &= ~theValue;
-  }
+  void UnsetStatus(const IMeshData_Status theValue) { myStatus &= ~theValue; }
 
   //! Returns complete status mask.
-  Standard_Integer GetStatusMask() const
-  {
-    return myStatus;
-  }
+  int GetStatusMask() const { return myStatus; }
 
 protected:
-
   //! Constructor. Initializes default status.
   IMeshData_StatusOwner()
-    : myStatus(IMeshData_NoError)
+      : myStatus(IMeshData_NoError)
   {
   }
 
 private:
-
-  Standard_Integer myStatus;
+  int myStatus;
 };
 
 #endif

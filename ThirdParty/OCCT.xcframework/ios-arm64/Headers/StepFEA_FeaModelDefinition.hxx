@@ -21,41 +21,15 @@
 
 #include <StepRepr_ShapeAspect.hxx>
 
-
-class StepFEA_FeaModelDefinition;
-DEFINE_STANDARD_HANDLE(StepFEA_FeaModelDefinition, StepRepr_ShapeAspect)
-
 //! Representation of STEP entity FeaModelDefinition
 class StepFEA_FeaModelDefinition : public StepRepr_ShapeAspect
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepFEA_FeaModelDefinition();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepFEA_FeaModelDefinition,StepRepr_ShapeAspect)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepFEA_FeaModelDefinition, StepRepr_ShapeAspect)
 };
-
-
-
-
-
-
 
 #endif // _StepFEA_FeaModelDefinition_HeaderFile

@@ -21,10 +21,6 @@
 
 #include <IGESBasic_Group.hxx>
 
-
-class IGESBasic_OrderedGroupWithoutBackP;
-DEFINE_STANDARD_HANDLE(IGESBasic_OrderedGroupWithoutBackP, IGESBasic_Group)
-
 //! defines OrderedGroupWithoutBackP, Type <402> Form <15>
 //! in package IGESBasic
 //! Allows a collection of a set of entities to be
@@ -35,31 +31,9 @@ class IGESBasic_OrderedGroupWithoutBackP : public IGESBasic_Group
 {
 
 public:
-
-  
   Standard_EXPORT IGESBasic_OrderedGroupWithoutBackP();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(IGESBasic_OrderedGroupWithoutBackP,IGESBasic_Group)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(IGESBasic_OrderedGroupWithoutBackP, IGESBasic_Group)
 };
-
-
-
-
-
-
 
 #endif // _IGESBasic_OrderedGroupWithoutBackP_HeaderFile

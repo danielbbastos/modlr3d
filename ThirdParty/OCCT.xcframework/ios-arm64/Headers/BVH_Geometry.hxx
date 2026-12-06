@@ -24,50 +24,49 @@
 //! organized with bounding volume hierarchy (BVH).
 //! \tparam T Numeric data type
 //! \tparam N Vector dimension
-template<class T, int N>
+template <class T, int N>
 class BVH_Geometry : public BVH_ObjectSet<T, N>
 {
 public:
-
   //! Creates uninitialized BVH geometry.
   BVH_Geometry()
-  : myIsDirty (Standard_False),
-    myBVH (new BVH_Tree<T, N>()),
-    // set default builder - binned SAH split
-    myBuilder (new BVH_BinnedBuilder<T, N, BVH_Constants_NbBinsOptimal> (BVH_Constants_LeafNodeSizeSingle))
+      : myIsDirty(false),
+        myBVH(new BVH_Tree<T, N>()),
+        // set default builder - binned SAH split
+        myBuilder(new BVH_BinnedBuilder<T, N, BVH_Constants_NbBinsOptimal>(
+          BVH_Constants_LeafNodeSizeSingle))
   {
     //
   }
 
   //! Creates uninitialized BVH geometry.
-  BVH_Geometry (const opencascade::handle<BVH_Builder<T, N> >& theBuilder)
-  : myIsDirty (Standard_False),
-    myBVH (new BVH_Tree<T, N>()),
-    myBuilder (theBuilder)
+  BVH_Geometry(const opencascade::handle<BVH_Builder<T, N>>& theBuilder)
+      : myIsDirty(false),
+        myBVH(new BVH_Tree<T, N>()),
+        myBuilder(theBuilder)
   {
     //
   }
 
   //! Releases resources of BVH geometry.
-  virtual ~BVH_Geometry()
+  ~BVH_Geometry() override
   {
     myBVH.Nullify();
     myBuilder.Nullify();
   }
 
 public:
-
   //! Returns TRUE if geometry state should be updated.
-  virtual Standard_Boolean IsDirty() const { return myIsDirty; }
+  virtual bool IsDirty() const { return myIsDirty; }
 
   //! Marks geometry as outdated.
-  virtual void MarkDirty() { myIsDirty = Standard_True; }
+  virtual void MarkDirty() { myIsDirty = true; }
 
   //! Returns AABB of the given object.
   using BVH_ObjectSet<T, N>::Box;
 
   //! Returns AABB of the whole geometry.
-  virtual BVH_Box<T, N> Box() const Standard_OVERRIDE
+  BVH_Box<T, N> Box() const override
   {
     if (myIsDirty)
     {
@@ -77,7 +76,7 @@ public:
   }
 
   //! Returns BVH tree (and builds it if necessary).
-  virtual const opencascade::handle<BVH_Tree<T, N> >& BVH()
+  virtual const opencascade::handle<BVH_Tree<T, N>>& BVH()
   {
     if (myIsDirty)
     {
@@ -87,31 +86,31 @@ public:
   }
 
   //! Returns the method (builder) used to construct BVH.
-  virtual const opencascade::handle<BVH_Builder<T, N> >& Builder() const { return myBuilder; }
+  virtual const opencascade::handle<BVH_Builder<T, N>>& Builder() const { return myBuilder; }
 
   //! Sets the method (builder) used to construct BVH.
-  virtual void SetBuilder (const opencascade::handle<BVH_Builder<T, N> >& theBuilder) { myBuilder = theBuilder; }
+  virtual void SetBuilder(const opencascade::handle<BVH_Builder<T, N>>& theBuilder)
+  {
+    myBuilder = theBuilder;
+  }
 
 protected:
-
   //! Updates internal geometry state.
   virtual void Update()
   {
     if (myIsDirty)
     {
-      myBuilder->Build (this, myBVH.operator->(), Box());
-      myIsDirty = Standard_False;
+      myBuilder->Build(this, myBVH.operator->(), Box());
+      myIsDirty = false;
     }
   }
 
 protected:
-
-  Standard_Boolean                        myIsDirty; //!< Is geometry state outdated?
-  opencascade::handle<BVH_Tree<T, N> >    myBVH;     //!< Constructed hight-level BVH
-  opencascade::handle<BVH_Builder<T, N> > myBuilder; //!< Builder for hight-level BVH
+  bool                                   myIsDirty; //!< Is geometry state outdated?
+  opencascade::handle<BVH_Tree<T, N>>    myBVH;     //!< Constructed high-level BVH
+  opencascade::handle<BVH_Builder<T, N>> myBuilder; //!< Builder for high-level BVH
 
   mutable BVH_Box<T, N> myBox; //!< Cached bounding box of geometric objects
-
 };
 
 #endif // _BVH_Geometry_Header

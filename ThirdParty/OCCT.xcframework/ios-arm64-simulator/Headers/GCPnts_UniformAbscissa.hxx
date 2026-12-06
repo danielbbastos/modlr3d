@@ -18,238 +18,243 @@
 #define _GCPnts_UniformAbscissa_HeaderFile
 
 #include <StdFail_NotDone.hxx>
-#include <TColStd_HArray1OfReal.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_HArray1.hxx>
 
 class Adaptor3d_Curve;
 class Adaptor2d_Curve2d;
 
 //! This class allows to compute a uniform distribution of points
 //! on a curve (i.e. the points will all be equally distant).
-class GCPnts_UniformAbscissa 
+class GCPnts_UniformAbscissa
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
   //! creation of a indefinite UniformAbscissa
   Standard_EXPORT GCPnts_UniformAbscissa();
 
   //! Computes a uniform abscissa distribution of points on the 3D curve.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor3d_Curve& theC,
-                                          const Standard_Real theAbscissa,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor3d_Curve& theC,
+                                         const double           theAbscissa,
+                                         const double           theToler = -1);
 
   //! Computes a Uniform abscissa distribution of points on a part of the 3D Curve.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor3d_Curve& theC,
-                                          const Standard_Real theAbscissa,
-                                          const Standard_Real theU1, const Standard_Real theU2,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor3d_Curve& theC,
+                                         const double           theAbscissa,
+                                         const double           theU1,
+                                         const double           theU2,
+                                         const double           theToler = -1);
 
   //! Computes a uniform abscissa distribution of points on the 3D Curve.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor3d_Curve& theC,
-                                          const Standard_Integer theNbPoints,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor3d_Curve& theC,
+                                         const int              theNbPoints,
+                                         const double           theToler = -1);
 
   //! Computes a Uniform abscissa distribution of points on a part of the 3D Curve.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor3d_Curve& theC,
-                                          const Standard_Integer theNbPoints,
-                                          const Standard_Real theU1, const Standard_Real theU2,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor3d_Curve& theC,
+                                         const int              theNbPoints,
+                                         const double           theU1,
+                                         const double           theU2,
+                                         const double           theToler = -1);
 
   //! Initialize the algorithms with 3D curve, Abscissa, and Tolerance.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor3d_Curve& theC,
-                                   const Standard_Real theAbscissa,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve& theC,
+                                  const double           theAbscissa,
+                                  const double           theToler = -1);
 
   //! Initialize the algorithms with 3D curve, Abscissa, Tolerance, and parameter range.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor3d_Curve& theC,
-                                   const Standard_Real theAbscissa,
-                                   const Standard_Real theU1, const Standard_Real theU2,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve& theC,
+                                  const double           theAbscissa,
+                                  const double           theU1,
+                                  const double           theU2,
+                                  const double           theToler = -1);
 
   //! Initialize the algorithms with 3D curve, number of points, and Tolerance.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor3d_Curve& theC,
-                                   const Standard_Integer theNbPoints,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve& theC,
+                                  const int              theNbPoints,
+                                  const double           theToler = -1);
 
   //! Initialize the algorithms with 3D curve, number of points, Tolerance, and parameter range.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor3d_Curve& theC,
-                                   const Standard_Integer theNbPoints,
-                                   const Standard_Real theU1, const Standard_Real theU2,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor3d_Curve& theC,
+                                  const int              theNbPoints,
+                                  const double           theU1,
+                                  const double           theU2,
+                                  const double           theToler = -1);
 
 public:
-
   //! Computes a uniform abscissa distribution of points on the 2D curve.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor2d_Curve2d& theC,
-                                          const Standard_Real theAbscissa,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor2d_Curve2d& theC,
+                                         const double             theAbscissa,
+                                         const double             theToler = -1);
 
   //! Computes a Uniform abscissa distribution of points on a part of the 2D Curve.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor2d_Curve2d& theC,
-                                          const Standard_Real theAbscissa,
-                                          const Standard_Real theU1, const Standard_Real theU2,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor2d_Curve2d& theC,
+                                         const double             theAbscissa,
+                                         const double             theU1,
+                                         const double             theU2,
+                                         const double             theToler = -1);
 
   //! Computes a uniform abscissa distribution of points on the 2D Curve.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor2d_Curve2d& theC,
-                                          const Standard_Integer theNbPoints,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor2d_Curve2d& theC,
+                                         const int                theNbPoints,
+                                         const double             theToler = -1);
 
   //! Computes a Uniform abscissa distribution of points on a part of the 2D Curve.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT GCPnts_UniformAbscissa (const Adaptor2d_Curve2d& theC,
-                                          const Standard_Integer theNbPoints,
-                                          const Standard_Real theU1, const Standard_Real theU2,
-                                          const Standard_Real theToler = -1);
+  Standard_EXPORT GCPnts_UniformAbscissa(const Adaptor2d_Curve2d& theC,
+                                         const int                theNbPoints,
+                                         const double             theU1,
+                                         const double             theU2,
+                                         const double             theToler = -1);
 
   //! Initialize the algorithms with 2D curve, Abscissa, and Tolerance.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor2d_Curve2d& theC,
-                                   const Standard_Real theAbscissa,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d& theC,
+                                  const double             theAbscissa,
+                                  const double             theToler = -1);
 
   //! Initialize the algorithms with 2D curve, Abscissa, Tolerance, and parameter range.
-  //! @param theC [in] input curve
-  //! @param theAbscissa [in] abscissa (distance between two consecutive points)
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theAbscissa  abscissa (distance between two consecutive points)
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor2d_Curve2d& theC,
-                                   const Standard_Real theAbscissa,
-                                   const Standard_Real theU1, const Standard_Real theU2,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d& theC,
+                                  const double             theAbscissa,
+                                  const double             theU1,
+                                  const double             theU2,
+                                  const double             theToler = -1);
 
   //! Initialize the algorithms with 2D curve, number of points, and Tolerance.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor2d_Curve2d& theC,
-                                   const Standard_Integer theNbPoints,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d& theC,
+                                  const int                theNbPoints,
+                                  const double             theToler = -1);
 
   //! Initialize the algorithms with 2D curve, number of points, Tolerance, and parameter range.
-  //! @param theC [in] input curve
-  //! @param theNbPoints [in] defines the number of desired points
-  //! @param theU1 [in] first parameter on curve
-  //! @param theU2 [in] last  parameter on curve
-  //! @param theToler [in] used for more precise calculation of curve length
+  //! @param[in] theC  input curve
+  //! @param[in] theNbPoints  defines the number of desired points
+  //! @param[in] theU1  first parameter on curve
+  //! @param[in] theU2  last  parameter on curve
+  //! @param[in] theToler  used for more precise calculation of curve length
   //!                      (Precision::Confusion() by default)
-  Standard_EXPORT void Initialize (const Adaptor2d_Curve2d& theC,
-                                   const Standard_Integer theNbPoints,
-                                   const Standard_Real theU1, const Standard_Real theU2,
-                                   const Standard_Real theToler = -1);
+  Standard_EXPORT void Initialize(const Adaptor2d_Curve2d& theC,
+                                  const int                theNbPoints,
+                                  const double             theU1,
+                                  const double             theU2,
+                                  const double             theToler = -1);
 
-  Standard_Boolean IsDone () const
+  bool IsDone() const { return myDone; }
+
+  int NbPoints() const
   {
-    return myDone;
-  }
-  
-  Standard_Integer NbPoints () const
-  {
-    StdFail_NotDone_Raise_if (!myDone, "GCPnts_UniformAbscissa::NbPoints()");
+    StdFail_NotDone_Raise_if(!myDone, "GCPnts_UniformAbscissa::NbPoints()");
     return myNbPoints;
   }
-  
+
   //! returns the computed Parameter of index <Index>.
-  Standard_Real Parameter (const Standard_Integer Index) const
+  double Parameter(const int Index) const
   {
-    StdFail_NotDone_Raise_if (!myDone, "GCPnts_UniformAbscissa::Parameter()");
-    return myParams->Value (Index);
+    StdFail_NotDone_Raise_if(!myDone, "GCPnts_UniformAbscissa::Parameter()");
+    return myParams->Value(Index);
   }
 
   //! Returns the current abscissa, i.e. the distance between two consecutive points.
-  Standard_Real Abscissa () const
+  double Abscissa() const
   {
-    StdFail_NotDone_Raise_if (!myDone, "GCPnts_UniformAbscissa::Abscissa()");
+    StdFail_NotDone_Raise_if(!myDone, "GCPnts_UniformAbscissa::Abscissa()");
     return myAbscissa;
   }
 
 private:
+  //! Initializes algorithm.
+  template <class TheCurve>
+  void initialize(const TheCurve& theC,
+                  const double    theAbscissa,
+                  const double    theU1,
+                  const double    theU2,
+                  const double    theTol);
 
   //! Initializes algorithm.
-  template<class TheCurve>
-  void initialize (const TheCurve& theC,
-                   const Standard_Real theAbscissa,
-                   const Standard_Real theU1, const Standard_Real theU2,
-                   const Standard_Real theTol);
-
-  //! Initializes algorithm.
-  template<class TheCurve>
-  void initialize (const TheCurve& theC,
-                   const Standard_Integer theNbPoints,
-                   const Standard_Real theU1, const Standard_Real theU2,
-                   const Standard_Real theTol);
+  template <class TheCurve>
+  void initialize(const TheCurve& theC,
+                  const int       theNbPoints,
+                  const double    theU1,
+                  const double    theU2,
+                  const double    theTol);
 
 private:
-  Standard_Boolean myDone;
-  Standard_Integer myNbPoints;
-  Standard_Real myAbscissa;
-  Handle(TColStd_HArray1OfReal) myParams;
+  bool                                     myDone;
+  int                                      myNbPoints;
+  double                                   myAbscissa;
+  occ::handle<NCollection_HArray1<double>> myParams;
 };
 
 #endif // _GCPnts_UniformAbscissa_HeaderFile

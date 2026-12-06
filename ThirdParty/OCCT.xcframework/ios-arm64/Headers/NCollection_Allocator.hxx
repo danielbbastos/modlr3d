@@ -17,6 +17,7 @@
 #include <Standard.hxx>
 #include <NCollection_BaseAllocator.hxx>
 
+#include <type_traits>
 #include <utility>
 
 //! Implements allocator requirements as defined in ISO C++ Standard 2003, section 20.1.5.
@@ -36,13 +37,13 @@ template <typename ItemType>
 class NCollection_Allocator
 {
 public:
-  typedef ItemType value_type;
-  typedef value_type* pointer;
+  typedef ItemType          value_type;
+  typedef value_type*       pointer;
   typedef const value_type* const_pointer;
-  typedef value_type& reference;
+  typedef value_type&       reference;
   typedef const value_type& const_reference;
-  typedef size_t size_type;
-  typedef ptrdiff_t difference_type;
+  typedef size_t            size_type;
+  typedef ptrdiff_t         difference_type;
 
   template <typename OtherType>
   struct rebind
@@ -53,12 +54,10 @@ public:
   //! Constructor.
   //! Creates an object using the default Open CASCADE allocation mechanism, i.e., which uses
   //! Standard::Allocate() and Standard::Free() underneath.
-  NCollection_Allocator() noexcept
-  {}
+  NCollection_Allocator() noexcept = default;
 
   //! Constructor.
-  NCollection_Allocator(const Handle(NCollection_BaseAllocator)&) noexcept
-  {}
+  NCollection_Allocator(const occ::handle<NCollection_BaseAllocator>&) noexcept {}
 
   //! Assignment operator
   template <typename OtherType>
@@ -66,27 +65,28 @@ public:
   {
     return *this;
   }
+
   //! Constructor.
   //! Creates an object using the default Open CASCADE allocation mechanism, i.e., which uses
   //! Standard::Allocate() and Standard::Free() underneath.
   template <typename OtherType>
   NCollection_Allocator(const NCollection_Allocator<OtherType>&) noexcept
-  {}
+  {
+  }
 
   //! Returns an object address.
-  pointer address(reference theItem) const
+  template <typename Type = value_type>
+  typename std::enable_if<!std::is_const<Type>::value, pointer>::type address(
+    reference theItem) const noexcept
   {
     return &theItem;
   }
 
   //! Returns an object address.
-  const_pointer address(const_reference theItem) const
-  {
-    return &theItem;
-  }
+  const_pointer address(const_reference theItem) const noexcept { return &theItem; }
 
   //! Allocates memory for theSize objects.
-  pointer allocate(const size_type theSize, const void* /*hint*/ = 0) const
+  pointer allocate(const size_type theSize, const void* /*hint*/ = nullptr) const
   {
     return static_cast<pointer>(Standard::AllocateOptimal(theSize * sizeof(ItemType)));
   }
@@ -94,7 +94,8 @@ public:
   //! Frees previously allocated memory.
   void deallocate(pointer thePnt, const size_type) const
   {
-    Standard::Free(static_cast<Standard_Address>(thePnt));
+    typedef typename std::remove_const<value_type>::type non_const_value_type;
+    Standard::Free(static_cast<void*>(const_cast<non_const_value_type*>(thePnt)));
   }
 
   //! Reallocates memory for theSize objects.
@@ -105,7 +106,7 @@ public:
 
   //! Constructs an object.
   //! Uses placement new operator and copy constructor to construct an object.
-  template<class _Objty, class... _Types>
+  template <class _Objty, class... _Types>
   void construct(_Objty* _Ptr, _Types&&... _Args)
   {
     ::new ((void*)_Ptr) _Objty(std::forward<_Types>(_Args)...);
@@ -113,37 +114,31 @@ public:
 
   //! Destroys the object.
   //! Uses the object destructor.
-  void destroy(pointer thePnt)
+  void destroy(pointer thePnt) noexcept(std::is_nothrow_destructible<value_type>::value)
   {
-    (void)thePnt; thePnt->~value_type();
+    (void)thePnt;
+    thePnt->~value_type();
   }
 
-  bool operator==(const NCollection_Allocator&) const
-  {
-    return true;
-  }
+  constexpr bool operator==(const NCollection_Allocator&) const noexcept { return true; }
 
-  template<class U>
-  bool operator==(const NCollection_Allocator<U>&) const noexcept
+  template <class U>
+  constexpr bool operator==(const NCollection_Allocator<U>&) const noexcept
   {
     return true;
   }
 
-  bool operator!=(const NCollection_Allocator&) const noexcept
+  constexpr bool operator!=(const NCollection_Allocator&) const noexcept { return false; }
+
+  template <class U>
+  constexpr bool operator!=(const NCollection_Allocator<U>&) const noexcept
   {
     return false;
   }
-
-  template<class U>
-  bool operator!=(const NCollection_Allocator<U>&) const noexcept
-  {
-    return false;
-  }
-
 };
 
-template<class U, class V>
-bool operator==(const NCollection_Allocator<U>&, const NCollection_Allocator<V>&)
+template <class U, class V>
+constexpr bool operator==(const NCollection_Allocator<U>&, const NCollection_Allocator<V>&) noexcept
 {
   return true;
 }

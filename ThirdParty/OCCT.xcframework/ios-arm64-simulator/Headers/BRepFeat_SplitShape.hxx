@@ -23,8 +23,9 @@
 
 #include <LocOpe_Spliter.hxx>
 #include <BRepBuilderAPI_MakeShape.hxx>
-#include <TopTools_ListOfShape.hxx>
-#include <TopTools_SequenceOfShape.hxx>
+#include <TopoDS_Shape.hxx>
+#include <NCollection_List.hxx>
+#include <NCollection_Sequence.hxx>
 
 class LocOpe_WiresOnShape;
 class TopoDS_Shape;
@@ -32,7 +33,6 @@ class TopoDS_Wire;
 class TopoDS_Face;
 class TopoDS_Edge;
 class TopoDS_Compound;
-
 
 //! One of the most significant aspects of BRepFeat functionality is the use of local
 //! operations as opposed to global ones. In a global operation, you would first construct a
@@ -47,98 +47,78 @@ class TopoDS_Compound;
 //! face in the basis shape to be used as a part of the feature are cut out and projected to a plane
 //! outside or inside the basis shape. By rebuilding the initial shape incorporating the edges and
 //! the faces of the tool, protrusion or depression features can be constructed.
-class BRepFeat_SplitShape  : public BRepBuilderAPI_MakeShape
+class BRepFeat_SplitShape : public BRepBuilderAPI_MakeShape
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Empty constructor
-    BRepFeat_SplitShape();
-  
-  //! Creates the process  with the shape <S>.
+  BRepFeat_SplitShape();
+
+  //! Creates the process with the shape <S>.
   BRepFeat_SplitShape(const TopoDS_Shape& S);
 
   //! Add splitting edges or wires for whole initial shape
   //! without additional specification edge->face, edge->edge
   //! This method puts edge on the corresponding faces from initial shape
-  Standard_Boolean Add(const TopTools_SequenceOfShape& theEdges);
-  
+  bool Add(const NCollection_Sequence<TopoDS_Shape>& theEdges);
+
   //! Initializes the process on the shape <S>.
-    void Init (const TopoDS_Shape& S);
-  
+  void Init(const TopoDS_Shape& S);
+
   //! Set the flag of check internal intersections
   //! default value is True (to check)
-    void SetCheckInterior (const Standard_Boolean ToCheckInterior);
-  
+  void SetCheckInterior(const bool ToCheckInterior);
+
   //! Adds the wire <W> on the face <F>.
-  //! Raises NoSuchObject  if <F> does not belong to the original shape.
-    void Add (const TopoDS_Wire& W, const TopoDS_Face& F);
-  
+  //! Raises NoSuchObject if <F> does not belong to the original shape.
+  void Add(const TopoDS_Wire& W, const TopoDS_Face& F);
+
   //! Adds the edge <E> on the face <F>.
-    void Add (const TopoDS_Edge& E, const TopoDS_Face& F);
-  
+  void Add(const TopoDS_Edge& E, const TopoDS_Face& F);
+
   //! Adds the compound <Comp> on the face <F>. The
   //! compound <Comp> must consist of edges lying on the
   //! face <F>. If edges are geometrically connected,
   //! they must be connected topologically, i.e. they
   //! must share common vertices.
   //!
-  //! Raises NoSuchObject  if <F> does not belong to the original shape.
-    void Add (const TopoDS_Compound& Comp, const TopoDS_Face& F);
-  
+  //! Raises NoSuchObject if <F> does not belong to the original shape.
+  void Add(const TopoDS_Compound& Comp, const TopoDS_Face& F);
+
   //! Adds the edge <E> on the existing edge <EOn>.
-    void Add (const TopoDS_Edge& E, const TopoDS_Edge& EOn);
-  
-  //! Returns  the faces   which  are the  left of   the
+  void Add(const TopoDS_Edge& E, const TopoDS_Edge& EOn);
+
+  //! Returns the faces which are the left of the
   //! projected wires.
-  Standard_EXPORT const TopTools_ListOfShape& DirectLeft() const;
-  
+  Standard_EXPORT const NCollection_List<TopoDS_Shape>& DirectLeft() const;
+
   //! Returns the faces of the "left" part on the shape.
-  //! (It  is build   from  DirectLeft,  with  the faces
+  //! (It is build from DirectLeft, with the faces
   //! connected to this set, and so on...).
-  //! Raises NotDone if IsDone returns <Standard_False>.
-  Standard_EXPORT const TopTools_ListOfShape& Left() const;
-  
+  //! Raises NotDone if IsDone returns <false>.
+  Standard_EXPORT const NCollection_List<TopoDS_Shape>& Left() const;
+
   //! Returns the faces of the "right" part on the shape.
-  Standard_EXPORT const TopTools_ListOfShape& Right() const;
-  
+  Standard_EXPORT const NCollection_List<TopoDS_Shape>& Right() const;
+
   //! Builds the cut and the resulting faces and edges as well.
-  Standard_EXPORT void Build(const Message_ProgressRange& theRange = Message_ProgressRange()) Standard_OVERRIDE;
-  
+  Standard_EXPORT void Build(
+    const Message_ProgressRange& theRange = Message_ProgressRange()) override;
+
   //! Returns true if the shape has been deleted.
-  Standard_EXPORT virtual Standard_Boolean IsDeleted (const TopoDS_Shape& S) Standard_OVERRIDE;
-  
+  Standard_EXPORT bool IsDeleted(const TopoDS_Shape& S) override;
+
   //! Returns the list of generated Faces.
-  Standard_EXPORT const TopTools_ListOfShape& Modified (const TopoDS_Shape& F) Standard_OVERRIDE;
-
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const NCollection_List<TopoDS_Shape>& Modified(const TopoDS_Shape& F) override;
 
 private:
+  LocOpe_Spliter                   mySShape;
+  occ::handle<LocOpe_WiresOnShape> myWOnShape;
 
-
-
-  LocOpe_Spliter mySShape;
-  Handle(LocOpe_WiresOnShape) myWOnShape;
-
-  mutable TopTools_ListOfShape myRight;
-
-
+  mutable NCollection_List<TopoDS_Shape> myRight;
 };
 
-
 #include <BRepFeat_SplitShape.lxx>
-
-
-
-
 
 #endif // _BRepFeat_SplitShape_HeaderFile

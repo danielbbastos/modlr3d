@@ -17,117 +17,135 @@
 #ifndef IntCurve_IntConicConic_Tool_HeaderFile
 #define IntCurve_IntConicConic_Tool_HeaderFile
 
-
 #include <IntCurve_IntImpConicParConic.hxx>
 // #include <IntCurve_IConicPConicTool.hxx>
 #include <IntRes2d_Domain.hxx>
 #include <IntRes2d_Transition.hxx>
 #include <IntRes2d_Position.hxx>
 
-
-static Standard_Real PIpPI = M_PI + M_PI;
+static double PIpPI = M_PI + M_PI;
 
 //======================================================================
 //==========          P R O T O T Y P E S                   ============
 //======================================================================
 
 void Determine_Transition_LC(const IntRes2d_Position,
-			     gp_Vec2d&,
-			     const gp_Vec2d&,
-			     IntRes2d_Transition&,
-			     const IntRes2d_Position,
-			     gp_Vec2d&,
-			     const gp_Vec2d&,
-			     IntRes2d_Transition&,
-			     const Standard_Real);
+                             gp_Vec2d&,
+                             const gp_Vec2d&,
+                             IntRes2d_Transition&,
+                             const IntRes2d_Position,
+                             gp_Vec2d&,
+                             const gp_Vec2d&,
+                             IntRes2d_Transition&,
+                             const double);
 //======================================================================
-Standard_Real NormalizeOnCircleDomain(const Standard_Real Param,const IntRes2d_Domain& Domain);
+double NormalizeOnCircleDomain(const double Param, const IntRes2d_Domain& Domain);
+
 //=====================================================================
 //====   C l a s s e     I n t e r v a l      !! Specifique !! ========
 //=====================================================================
-class Interval {
- public:
-  Standard_Real Binf;
-  Standard_Real Bsup;
-  Standard_Boolean HasFirstBound;
-  Standard_Boolean HasLastBound;
-  Standard_Boolean IsNull;
-  
+class Interval
+{
+public:
+  double Binf;
+  double Bsup;
+  bool   HasFirstBound;
+  bool   HasLastBound;
+  bool   IsNull;
+
   Interval();
-  Interval(const Standard_Real a,const Standard_Real b);
+  Interval(const double a, const double b);
   Interval(const IntRes2d_Domain& Domain);
-  Interval( const Standard_Real a,const Standard_Boolean hf
-	   ,const Standard_Real b,const Standard_Boolean hl);
-  Standard_Real Length(); 
+  Interval(const double a, const bool hf, const double b, const bool hl);
+  double   Length();
   Interval IntersectionWithBounded(const Interval& Inter);
 };
-
-
 
 //======================================================================
 //==  C L A S S E    P E R I O D I C    I N T E R V A L  (Specifique)
 //======================================================================
-class PeriodicInterval {
- public:
-  Standard_Real Binf;
-  Standard_Real Bsup;
-  Standard_Boolean isnull;
+class PeriodicInterval
+{
+public:
+  double Binf;
+  double Bsup;
+  bool   isnull;
 
-  void SetNull()      { isnull=Standard_True; }
-  Standard_Boolean IsNull()    { return(isnull); }
+  void SetNull() { isnull = true; }
 
-  void Complement()   { if(!isnull) {
-                          Standard_Real t=Binf; Binf=Bsup; Bsup=t+PIpPI;
-			  if(Binf>PIpPI) {
-			    Binf-=PIpPI;
-			    Bsup-=PIpPI;
-			  }
-			}
-		      }
+  bool IsNull() { return (isnull); }
 
-  Standard_Real Length()       { return((isnull)? -100.0: Abs(Bsup-Binf)); }
+  void Complement()
+  {
+    if (!isnull)
+    {
+      double t = Binf;
+      Binf     = Bsup;
+      Bsup     = t + PIpPI;
+      if (Binf > PIpPI)
+      {
+        Binf -= PIpPI;
+        Bsup -= PIpPI;
+      }
+    }
+  }
 
+  double Length() { return ((isnull) ? -100.0 : std::abs(Bsup - Binf)); }
 
-  PeriodicInterval(const IntRes2d_Domain& Domain) {  
-                        isnull=Standard_False;
-                        if(Domain.HasFirstPoint())  
-			  Binf=Domain.FirstParameter();
-			else
-			  Binf=-1.0;
-			if(Domain.HasLastPoint()) 
-			  Bsup=Domain.LastParameter();
-			else
-			  Bsup=20.0;
-		      }
-  PeriodicInterval()  { isnull=Standard_True; Binf=Bsup=0.0; }
-  PeriodicInterval(const Standard_Real a,const Standard_Real b) 
-                      {
-			isnull=Standard_False;
-			Binf=a;
-			Bsup=b;
-			if((b-a) < PIpPI)
-			  this->Normalize();
-		      }
-  void SetValues(const Standard_Real a,const Standard_Real b)
-                      {
-			isnull=Standard_False;
-			Binf=a;
-			Bsup=b;
-			if((b-a) < PIpPI)
-			  this->Normalize();
-		      }
-  void Normalize() {
-                   if(!isnull) {
-		     while(Binf>PIpPI) Binf-=PIpPI;
-		     while(Binf<0.0)   Binf+=PIpPI;
-		     while(Bsup<Binf)  Bsup+=PIpPI;
-		     while(Bsup>=(Binf+PIpPI)) Bsup-=PIpPI;
-		   }
-		 }
-    
+  PeriodicInterval(const IntRes2d_Domain& Domain)
+  {
+    isnull = false;
+    if (Domain.HasFirstPoint())
+      Binf = Domain.FirstParameter();
+    else
+      Binf = -1.0;
+    if (Domain.HasLastPoint())
+      Bsup = Domain.LastParameter();
+    else
+      Bsup = 20.0;
+  }
+
+  PeriodicInterval()
+  {
+    isnull = true;
+    Binf = Bsup = 0.0;
+  }
+
+  PeriodicInterval(const double a, const double b)
+  {
+    isnull = false;
+    Binf   = a;
+    Bsup   = b;
+    if ((b - a) < PIpPI)
+      this->Normalize();
+  }
+
+  void SetValues(const double a, const double b)
+  {
+    isnull = false;
+    Binf   = a;
+    Bsup   = b;
+    if ((b - a) < PIpPI)
+      this->Normalize();
+  }
+
+  void Normalize()
+  {
+    if (!isnull)
+    {
+      while (Binf > PIpPI)
+        Binf -= PIpPI;
+      while (Binf < 0.0)
+        Binf += PIpPI;
+      while (Bsup < Binf)
+        Bsup += PIpPI;
+      while (Bsup >= (Binf + PIpPI))
+        Bsup -= PIpPI;
+    }
+  }
+
   PeriodicInterval FirstIntersection(PeriodicInterval& I1);
   PeriodicInterval SecondIntersection(PeriodicInterval& I2);
 };
-
 
 #endif

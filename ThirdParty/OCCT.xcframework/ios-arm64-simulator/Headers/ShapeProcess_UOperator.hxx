@@ -22,10 +22,6 @@
 #include <ShapeProcess_Operator.hxx>
 class ShapeProcess_Context;
 
-
-class ShapeProcess_UOperator;
-DEFINE_STANDARD_HANDLE(ShapeProcess_UOperator, ShapeProcess_Operator)
-
 //! Defines operator as container for static function
 //! OperFunc. This allows user to create new operators
 //! without creation of new classes
@@ -33,39 +29,19 @@ class ShapeProcess_UOperator : public ShapeProcess_Operator
 {
 
 public:
-
-  
   //! Creates operator with implementation defined as
   //! OperFunc (static function)
   Standard_EXPORT ShapeProcess_UOperator(const ShapeProcess_OperFunc func);
-  
+
   //! Performs operation and records changes in the context
-  Standard_EXPORT virtual Standard_Boolean Perform
-                   (const Handle(ShapeProcess_Context)& context,
-                    const Message_ProgressRange& theProgress = Message_ProgressRange()) Standard_OVERRIDE;
+  Standard_EXPORT bool Perform(
+    const occ::handle<ShapeProcess_Context>& context,
+    const Message_ProgressRange&             theProgress = Message_ProgressRange()) override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(ShapeProcess_UOperator,ShapeProcess_Operator)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(ShapeProcess_UOperator, ShapeProcess_Operator)
 
 private:
-
-
   ShapeProcess_OperFunc myFunc;
-
-
 };
-
-
-
-
-
-
 
 #endif // _ShapeProcess_UOperator_HeaderFile

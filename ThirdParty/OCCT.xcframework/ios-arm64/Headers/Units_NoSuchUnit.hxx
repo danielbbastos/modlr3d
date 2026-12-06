@@ -17,17 +17,14 @@
 #ifndef _Units_NoSuchUnit_HeaderFile
 #define _Units_NoSuchUnit_HeaderFile
 
-#include <Standard_Type.hxx>
 #include <Standard_DefineException.hxx>
 #include <Standard_SStream.hxx>
 #include <Standard_NoSuchObject.hxx>
 
-class Units_NoSuchUnit;
-DEFINE_STANDARD_HANDLE(Units_NoSuchUnit, Standard_NoSuchObject)
-
 #if !defined No_Exception && !defined No_Units_NoSuchUnit
-  #define Units_NoSuchUnit_Raise_if(CONDITION, MESSAGE) \
-  if (CONDITION) throw Units_NoSuchUnit(MESSAGE);
+  #define Units_NoSuchUnit_Raise_if(CONDITION, MESSAGE)                                            \
+    if (CONDITION)                                                                                 \
+      throw Units_NoSuchUnit(MESSAGE);
 #else
   #define Units_NoSuchUnit_Raise_if(CONDITION, MESSAGE)
 #endif

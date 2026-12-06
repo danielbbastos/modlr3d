@@ -23,10 +23,6 @@
 #include <Standard_Integer.hxx>
 #include <Standard_Transient.hxx>
 
-
-class TransferBRep_TransferResultInfo;
-DEFINE_STANDARD_HANDLE(TransferBRep_TransferResultInfo, Standard_Transient)
-
 //! Data structure for storing information on transfer result.
 //! At the moment it dispatches information for the following types:
 //! - result,
@@ -41,60 +37,41 @@ class TransferBRep_TransferResultInfo : public Standard_Transient
 {
 
 public:
-
-  
   //! Creates object with all fields nullified.
   Standard_EXPORT TransferBRep_TransferResultInfo();
-  
+
   //! Resets all the fields.
   Standard_EXPORT void Clear();
-  
-    Standard_Integer& Result();
-  
-    Standard_Integer& ResultWarning();
-  
-    Standard_Integer& ResultFail();
-  
-    Standard_Integer& ResultWarningFail();
-  
-    Standard_Integer& NoResult();
-  
-    Standard_Integer& NoResultWarning();
-  
-    Standard_Integer& NoResultFail();
-  
-    Standard_Integer& NoResultWarningFail();
 
+  int& Result();
 
+  int& ResultWarning();
 
+  int& ResultFail();
 
-  DEFINE_STANDARD_RTTIEXT(TransferBRep_TransferResultInfo,Standard_Transient)
+  int& ResultWarningFail();
 
-protected:
+  int& NoResult();
 
+  int& NoResultWarning();
 
+  int& NoResultFail();
 
+  int& NoResultWarningFail();
+
+  DEFINE_STANDARD_RTTIEXT(TransferBRep_TransferResultInfo, Standard_Transient)
 
 private:
-
-
-  Standard_Integer myR;
-  Standard_Integer myRW;
-  Standard_Integer myRF;
-  Standard_Integer myRWF;
-  Standard_Integer myNR;
-  Standard_Integer myNRW;
-  Standard_Integer myNRF;
-  Standard_Integer myNRWF;
-
-
+  int myR;
+  int myRW;
+  int myRF;
+  int myRWF;
+  int myNR;
+  int myNRW;
+  int myNRF;
+  int myNRWF;
 };
 
-
 #include <TransferBRep_TransferResultInfo.lxx>
-
-
-
-
 
 #endif // _TransferBRep_TransferResultInfo_HeaderFile

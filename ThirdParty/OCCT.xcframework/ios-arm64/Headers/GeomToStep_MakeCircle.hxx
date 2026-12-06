@@ -23,57 +23,36 @@
 
 #include <GeomToStep_Root.hxx>
 
-class StepData_Factors;
 class StepGeom_Circle;
 class gp_Circ;
 class Geom_Circle;
 class Geom2d_Circle;
 
-
 //! This class implements the mapping between classes
 //! Circle from Geom, and Circ from gp, and the class
 //! Circle from StepGeom which describes a circle from
 //! Prostep.
-class GeomToStep_MakeCircle  : public GeomToStep_Root
+class GeomToStep_MakeCircle : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeCircle(const gp_Circ& C,
-                                        const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT GeomToStep_MakeCircle(const Handle(Geom_Circle)& C,
-                                        const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT GeomToStep_MakeCircle(const Handle(Geom2d_Circle)& C,
-                                        const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_Circle)& Value() const;
+  Standard_EXPORT GeomToStep_MakeCircle(
+    const gp_Circ&          C,
+    const StepData_Factors& theLocalFactors = StepData_Factors());
 
+  Standard_EXPORT GeomToStep_MakeCircle(
+    const occ::handle<Geom_Circle>& C,
+    const StepData_Factors&         theLocalFactors = StepData_Factors());
 
+  Standard_EXPORT GeomToStep_MakeCircle(
+    const occ::handle<Geom2d_Circle>& C,
+    const StepData_Factors&           theLocalFactors = StepData_Factors());
 
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_Circle>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_Circle) theCircle;
-
-
+  occ::handle<StepGeom_Circle> theCircle;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeCircle_HeaderFile

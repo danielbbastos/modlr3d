@@ -20,15 +20,12 @@
 #include <Standard.hxx>
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
-
 #include <XSControl_Reader.hxx>
 #include <Standard_Integer.hxx>
 #include <IFSelect_PrintFail.hxx>
 #include <IFSelect_PrintCount.hxx>
-class XSControl_WorkSession;
+
 class IGESData_IGESModel;
-
-
 
 //! Reads IGES files, checks them and translates their contents into Open CASCADE models.
 //! The IGES data can be that of a whole model or that of a specific list of entities in the model.
@@ -42,15 +39,15 @@ class IGESData_IGESModel;
 //! To load a file in a model use method:
 //! reader.ReadFile("filename.igs")
 //! To check a loading file use method Check:
-//! reader.Check(failsonly); where failsonly is equal to Standard_True or
-//! Standard_False;
+//! reader.Check(failsonly); where failsonly is equal to true or
+//! false;
 //! To print the results of load:
 //! reader.PrintCheckLoad(failsonly,mode) where mode is equal to the value of
 //! enumeration IFSelect_PrintCount
 //! To transfer entities from a model the following methods can be used:
 //! for the whole model
 //! reader.TransferRoots(onlyvisible); where onlyvisible is equal to
-//! Standard_True or Standard_False;
+//! true or false;
 //! To transfer a list of entities:
 //! reader.TransferList(list);
 //! To transfer one entity
@@ -65,60 +62,50 @@ class IGESData_IGESModel;
 //! reader.TransientProcess();
 //! TopoDS_Shape shape =
 //! TransferBRep::ShapeResult(reader.TransientProcess(),ent);
-class IGESControl_Reader  : public XSControl_Reader
+class IGESControl_Reader : public XSControl_Reader
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Creates a Reader from scratch
   Standard_EXPORT IGESControl_Reader();
-  
+
   //! Creates a Reader from an already existing Session
-  Standard_EXPORT IGESControl_Reader(const Handle(XSControl_WorkSession)& WS, const Standard_Boolean scratch = Standard_True);
-  
+  Standard_EXPORT IGESControl_Reader(const occ::handle<XSControl_WorkSession>& WS,
+                                     const bool                                scratch = true);
+
   //! Set the transion of ALL Roots (if theReadOnlyVisible is False)
   //! or of Visible Roots (if theReadOnlyVisible is True)
-    void SetReadVisible (const Standard_Boolean ReadRoot);
-  
-    Standard_Boolean GetReadVisible() const;
-  
+  void SetReadVisible(const bool ReadRoot);
+
+  bool GetReadVisible() const;
+
   //! Returns the model as a IGESModel.
   //! It can then be consulted (header, product)
-  Standard_EXPORT Handle(IGESData_IGESModel) IGESModel() const;
-  
+  Standard_EXPORT occ::handle<IGESData_IGESModel> IGESModel() const;
+
   //! Determines the list of root entities from Model which are candidate for
   //! a transfer to a Shape (type of entities is PRODUCT)
   //! <theReadOnlyVisible> is taken into account to define roots
-  Standard_EXPORT virtual Standard_Integer NbRootsForTransfer() Standard_OVERRIDE;
-  
+  Standard_EXPORT int NbRootsForTransfer() override;
+
   //! Prints Statistics and check list for Transfer
-  Standard_EXPORT void PrintTransferInfo (const IFSelect_PrintFail failwarn, const IFSelect_PrintCount mode) const;
-
-
-
+  Standard_EXPORT void PrintTransferInfo(const IFSelect_PrintFail  failwarn,
+                                         const IFSelect_PrintCount mode) const;
 
 protected:
+  //! Returns default parameters for shape fixing.
+  //! @return default parameters for shape fixing.
+  Standard_EXPORT DE_ShapeFixParameters GetDefaultShapeFixParameters() const override;
 
-
-
-
+  //! Returns default flags for shape processing.
+  //! @return Default flags for shape processing.
+  Standard_EXPORT ShapeProcess::OperationsFlags GetDefaultShapeProcessFlags() const override;
 
 private:
-
-
-
-  Standard_Boolean theReadOnlyVisible;
-
-
+  bool theReadOnlyVisible;
 };
 
-
 #include <IGESControl_Reader.lxx>
-
-
-
-
 
 #endif // _IGESControl_Reader_HeaderFile

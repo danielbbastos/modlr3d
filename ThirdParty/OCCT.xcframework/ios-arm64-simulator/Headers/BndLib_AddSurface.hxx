@@ -26,13 +26,11 @@ class Bnd_Box;
 //! computes the box from a surface
 //! Functions to add a surface to a bounding box.
 //! The surface is defined from a Geom surface.
-class BndLib_AddSurface 
+class BndLib_AddSurface
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Adds to the bounding box B the surface S
   //! B is then enlarged by the tolerance value Tol.
   //! Note: depending on the type of curve, one of the following
@@ -54,15 +52,15 @@ public:
   //! -   the services provided by a surface from the package Geom
   //! -   and those required of the surface by the computation algorithm.
   //! The adapted surface is created in the following way:
-  //! Handle(Geom_Surface) mysurface = ... ;
+  //! occ::handle<Geom_Surface> mysurface = ... ;
   //! GeomAdaptor_Surface S(mysurface);
   //! The bounding box B is then enlarged by adding this surface:
   //! Bnd_Box B;
   //! // ...
-  //! Standard_Real Tol = ... ;
+  //! double Tol = ... ;
   //! AddSurface::Add ( S, Tol, B );
-  Standard_EXPORT static void Add (const Adaptor3d_Surface& S, const Standard_Real Tol, Bnd_Box& B);
-  
+  Standard_EXPORT static void Add(const Adaptor3d_Surface& S, const double Tol, Bnd_Box& B);
+
   //! Adds to the bounding box B the surface S
   //! the patch of the surface S limited in the u parametric
   //! direction by the two parameter values UMin, UMax, and
@@ -87,54 +85,33 @@ public:
   //! -   the services provided by a surface from the package Geom
   //! -   and those required of the surface by the computation algorithm.
   //! The adapted surface is created in the following way:
-  //! Handle(Geom_Surface) mysurface = ... ;
+  //! occ::handle<Geom_Surface> mysurface = ... ;
   //! GeomAdaptor_Surface S(mysurface);
   //! The bounding box B is then enlarged by adding this surface:
   //! Bnd_Box B;
   //! // ...
-  //! Standard_Real Tol = ... ;
+  //! double Tol = ... ;
   //! AddSurface::Add ( S, Tol, B );
-  Standard_EXPORT static void Add (const Adaptor3d_Surface& S, const Standard_Real UMin, const Standard_Real UMax, const Standard_Real VMin, const Standard_Real VMax, const Standard_Real Tol, Bnd_Box& B);
+  Standard_EXPORT static void Add(const Adaptor3d_Surface& S,
+                                  const double             UMin,
+                                  const double             UMax,
+                                  const double             VMin,
+                                  const double             VMax,
+                                  const double             Tol,
+                                  Bnd_Box&                 B);
 
   //! Adds the surface S to the bounding box B.
   //! This algorithm builds precise bounding box
 
-  Standard_EXPORT static void AddOptimal (const Adaptor3d_Surface& S, const Standard_Real Tol, Bnd_Box& B);
+  Standard_EXPORT static void AddOptimal(const Adaptor3d_Surface& S, const double Tol, Bnd_Box& B);
 
-  Standard_EXPORT static void AddOptimal (const Adaptor3d_Surface& S, 
-                                          const Standard_Real UMin, const Standard_Real UMax, 
-                                          const Standard_Real VMin, const Standard_Real VMax, 
-                                          const Standard_Real Tol, Bnd_Box& B);
-
-
-  //! Adds to the bounding box B the surface S
-  //! using numerical minimization algorithms
-  //! This method is used in AddOptimal for not analytical surfaces and torus.
-  //! if Tol < Precision::Confusion(), Precision::Confusion is used as computation tolerance
-    Standard_EXPORT static void AddGenSurf(const Adaptor3d_Surface& S, 
-                                           const Standard_Real UMin,
-                                           const Standard_Real UMax,
-                                           const Standard_Real VMin,
-                                           const Standard_Real VMax,
-                                           const Standard_Real Tol,
-                                           Bnd_Box& B);
-
-protected:
-
-
-
-
-
-private:
-
-
-
+  Standard_EXPORT static void AddOptimal(const Adaptor3d_Surface& S,
+                                         const double             UMin,
+                                         const double             UMax,
+                                         const double             VMin,
+                                         const double             VMax,
+                                         const double             Tol,
+                                         Bnd_Box&                 B);
 };
-
-
-
-
-
-
 
 #endif // _BndLib_AddSurface_HeaderFile

@@ -21,41 +21,15 @@
 
 #include <StepShape_ShapeRepresentation.hxx>
 
-
-class StepShape_PointRepresentation;
-DEFINE_STANDARD_HANDLE(StepShape_PointRepresentation, StepShape_ShapeRepresentation)
-
 //! Representation of STEP entity PointRepresentation
 class StepShape_PointRepresentation : public StepShape_ShapeRepresentation
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepShape_PointRepresentation();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepShape_PointRepresentation,StepShape_ShapeRepresentation)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepShape_PointRepresentation, StepShape_ShapeRepresentation)
 };
-
-
-
-
-
-
 
 #endif // _StepShape_PointRepresentation_HeaderFile

@@ -24,51 +24,33 @@
 class TCollection_HAsciiString;
 class StepRepr_ShapeAspect;
 
-
-class StepShape_AngularLocation;
-DEFINE_STANDARD_HANDLE(StepShape_AngularLocation, StepShape_DimensionalLocation)
-
 //! Representation of STEP entity AngularLocation
 class StepShape_AngularLocation : public StepShape_DimensionalLocation
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepShape_AngularLocation();
-  
+
   //! Initialize all fields (own and inherited)
-  Standard_EXPORT void Init (const Handle(TCollection_HAsciiString)& aShapeAspectRelationship_Name, const Standard_Boolean hasShapeAspectRelationship_Description, const Handle(TCollection_HAsciiString)& aShapeAspectRelationship_Description, const Handle(StepRepr_ShapeAspect)& aShapeAspectRelationship_RelatingShapeAspect, const Handle(StepRepr_ShapeAspect)& aShapeAspectRelationship_RelatedShapeAspect, const StepShape_AngleRelator aAngleSelection);
-  
+  Standard_EXPORT void Init(
+    const occ::handle<TCollection_HAsciiString>& aShapeAspectRelationship_Name,
+    const bool                                   hasShapeAspectRelationship_Description,
+    const occ::handle<TCollection_HAsciiString>& aShapeAspectRelationship_Description,
+    const occ::handle<StepRepr_ShapeAspect>&     aShapeAspectRelationship_RelatingShapeAspect,
+    const occ::handle<StepRepr_ShapeAspect>&     aShapeAspectRelationship_RelatedShapeAspect,
+    const StepShape_AngleRelator                 aAngleSelection);
+
   //! Returns field AngleSelection
   Standard_EXPORT StepShape_AngleRelator AngleSelection() const;
-  
+
   //! Set field AngleSelection
-  Standard_EXPORT void SetAngleSelection (const StepShape_AngleRelator AngleSelection);
+  Standard_EXPORT void SetAngleSelection(const StepShape_AngleRelator AngleSelection);
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepShape_AngularLocation,StepShape_DimensionalLocation)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepShape_AngularLocation, StepShape_DimensionalLocation)
 
 private:
-
-
   StepShape_AngleRelator theAngleSelection;
-
-
 };
-
-
-
-
-
-
 
 #endif // _StepShape_AngularLocation_HeaderFile

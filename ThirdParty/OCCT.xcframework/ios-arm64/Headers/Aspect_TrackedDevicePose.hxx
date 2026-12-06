@@ -27,10 +27,13 @@ struct Aspect_TrackedDevicePose
   bool    IsConnectedDevice; //!< indicates connected state
 
   //! Empty constructor.
-  Aspect_TrackedDevicePose() : IsValidPose (false), IsConnectedDevice (false) {}
+  Aspect_TrackedDevicePose()
+      : IsValidPose(false),
+        IsConnectedDevice(false)
+  {
+  }
 };
 
 //! Array of tracked poses.
-typedef NCollection_Array1<Aspect_TrackedDevicePose> Aspect_TrackedDevicePoseArray;
 
 #endif // _Aspect_TrackedDevicePose_HeaderFile

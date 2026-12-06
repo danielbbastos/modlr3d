@@ -35,18 +35,15 @@ class StepBasic_GroupAssignment;
 class StepBasic_NameAssignment;
 class StepBasic_SecurityClassificationAssignment;
 
-
 //! Representation of STEP SELECT type RoleSelect
-class StepBasic_RoleSelect  : public StepData_SelectType
+class StepBasic_RoleSelect : public StepData_SelectType
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Empty constructor
   Standard_EXPORT StepBasic_RoleSelect();
-  
+
   //! Recognizes a kind of RoleSelect select type
   //! 1 -> ActionAssignment from StepBasic
   //! 2 -> ActionRequestAssignment from StepBasic
@@ -60,62 +57,41 @@ public:
   //! 10 -> NameAssignment from StepBasic
   //! 11 -> SecurityClassificationAssignment from StepBasic
   //! 0 else
-  Standard_EXPORT Standard_Integer CaseNum (const Handle(Standard_Transient)& ent) const;
-  
+  Standard_EXPORT int CaseNum(const occ::handle<Standard_Transient>& ent) const override;
+
   //! Returns Value as ActionAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_ActionAssignment) ActionAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_ActionAssignment> ActionAssignment() const;
+
   //! Returns Value as ActionRequestAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_ActionRequestAssignment) ActionRequestAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_ActionRequestAssignment> ActionRequestAssignment() const;
+
   //! Returns Value as ApprovalAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_ApprovalAssignment) ApprovalAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_ApprovalAssignment> ApprovalAssignment() const;
+
   //! Returns Value as ApprovalDateTime (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_ApprovalDateTime) ApprovalDateTime() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_ApprovalDateTime> ApprovalDateTime() const;
+
   //! Returns Value as CertificationAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_CertificationAssignment) CertificationAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_CertificationAssignment> CertificationAssignment() const;
+
   //! Returns Value as ContractAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_ContractAssignment) ContractAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_ContractAssignment> ContractAssignment() const;
+
   //! Returns Value as DocumentReference (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_DocumentReference) DocumentReference() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_DocumentReference> DocumentReference() const;
+
   //! Returns Value as EffectivityAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_EffectivityAssignment) EffectivityAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_EffectivityAssignment> EffectivityAssignment() const;
+
   //! Returns Value as GroupAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_GroupAssignment) GroupAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_GroupAssignment> GroupAssignment() const;
+
   //! Returns Value as NameAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_NameAssignment) NameAssignment() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_NameAssignment> NameAssignment() const;
+
   //! Returns Value as SecurityClassificationAssignment (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_SecurityClassificationAssignment) SecurityClassificationAssignment() const;
-
-
-
-
-protected:
-
-
-
-
-
-private:
-
-
-
-
-
+  Standard_EXPORT occ::handle<StepBasic_SecurityClassificationAssignment>
+                  SecurityClassificationAssignment() const;
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_RoleSelect_HeaderFile

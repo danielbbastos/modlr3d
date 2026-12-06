@@ -24,10 +24,6 @@ class TDF_Label;
 class AIS_InteractiveObject;
 class Standard_GUID;
 
-
-class XCAFPrs_Driver;
-DEFINE_STANDARD_HANDLE(XCAFPrs_Driver, TPrsStd_Driver)
-
 //! Implements a driver for presentation of shapes in DECAF
 //! document. Its the only purpose is to initialize and return
 //! XCAFPrs_AISObject object on request
@@ -35,34 +31,12 @@ class XCAFPrs_Driver : public TPrsStd_Driver
 {
 
 public:
+  Standard_EXPORT bool Update(const TDF_Label& L, occ::handle<AIS_InteractiveObject>& ais) override;
 
-  
-  Standard_EXPORT virtual Standard_Boolean Update (const TDF_Label& L, Handle(AIS_InteractiveObject)& ais) Standard_OVERRIDE;
-  
   //! returns GUID of the driver
   Standard_EXPORT static const Standard_GUID& GetID();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(XCAFPrs_Driver,TPrsStd_Driver)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(XCAFPrs_Driver, TPrsStd_Driver)
 };
-
-
-
-
-
-
 
 #endif // _XCAFPrs_Driver_HeaderFile

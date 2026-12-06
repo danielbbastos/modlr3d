@@ -21,41 +21,15 @@
 
 #include <StepFEA_NodeRepresentation.hxx>
 
-
-class StepFEA_DummyNode;
-DEFINE_STANDARD_HANDLE(StepFEA_DummyNode, StepFEA_NodeRepresentation)
-
 //! Representation of STEP entity DummyNode
 class StepFEA_DummyNode : public StepFEA_NodeRepresentation
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepFEA_DummyNode();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepFEA_DummyNode,StepFEA_NodeRepresentation)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepFEA_DummyNode, StepFEA_NodeRepresentation)
 };
-
-
-
-
-
-
 
 #endif // _StepFEA_DummyNode_HeaderFile

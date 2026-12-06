@@ -22,41 +22,14 @@
 
 #include <StepVisual_PreDefinedItem.hxx>
 
-
-class StepVisual_PreDefinedCurveFont;
-DEFINE_STANDARD_HANDLE(StepVisual_PreDefinedCurveFont, StepVisual_PreDefinedItem)
-
-
 class StepVisual_PreDefinedCurveFont : public StepVisual_PreDefinedItem
 {
 
 public:
-
-  
   //! Returns a PreDefinedCurveFont
   Standard_EXPORT StepVisual_PreDefinedCurveFont();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepVisual_PreDefinedCurveFont,StepVisual_PreDefinedItem)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepVisual_PreDefinedCurveFont, StepVisual_PreDefinedItem)
 };
-
-
-
-
-
-
 
 #endif // _StepVisual_PreDefinedCurveFont_HeaderFile

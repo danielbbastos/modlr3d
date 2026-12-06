@@ -23,47 +23,24 @@
 
 #include <TopoDS_Shape.hxx>
 
-
-
-class HLRTopoBRep_VData 
+class HLRTopoBRep_VData
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-    HLRTopoBRep_VData();
-  
-  Standard_EXPORT HLRTopoBRep_VData(const Standard_Real P, const TopoDS_Shape& V);
-  
-    Standard_Real Parameter() const;
-  
-    const TopoDS_Shape& Vertex() const;
+  HLRTopoBRep_VData();
 
+  Standard_EXPORT HLRTopoBRep_VData(const double P, const TopoDS_Shape& V);
 
+  double Parameter() const;
 
-
-protected:
-
-
-
-
+  const TopoDS_Shape& Vertex() const;
 
 private:
-
-
-
-  Standard_Real myParameter;
+  double       myParameter;
   TopoDS_Shape myVertex;
-
-
 };
 
-
 #include <HLRTopoBRep_VData.lxx>
-
-
-
-
 
 #endif // _HLRTopoBRep_VData_HeaderFile

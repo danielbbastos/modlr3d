@@ -13,15 +13,13 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-// =======================================================================
-// function : GetChar
-// purpose  :
-// =======================================================================
-template<typename Type>
-Standard_Utf32Char NCollection_UtfString<Type>::GetChar (const Standard_Integer theCharIndex) const
+//=================================================================================================
+
+template <typename Type>
+char32_t NCollection_UtfString<Type>::GetChar(const int theCharIndex) const
 {
-  //Standard_ASSERT_SKIP (theCharIndex < myLength, "Out of range");
-  NCollection_UtfIterator<Type> anIter (myString);
+  // Standard_ASSERT_SKIP (theCharIndex < myLength, "Out of range");
+  NCollection_UtfIterator<Type> anIter(myString);
   for (; *anIter != 0; ++anIter)
   {
     if (anIter.Index() == theCharIndex)
@@ -32,15 +30,13 @@ Standard_Utf32Char NCollection_UtfString<Type>::GetChar (const Standard_Integer 
   return 0;
 }
 
-// =======================================================================
-// function : GetCharBuffer
-// purpose  :
-// =======================================================================
-template<typename Type>
-const Type* NCollection_UtfString<Type>::GetCharBuffer (const Standard_Integer theCharIndex) const
+//=================================================================================================
+
+template <typename Type>
+const Type* NCollection_UtfString<Type>::GetCharBuffer(const int theCharIndex) const
 {
-  //Standard_ASSERT_SKIP(theCharIndex < myLength);
-  NCollection_UtfIterator<Type> anIter (myString);
+  // Standard_ASSERT_SKIP(theCharIndex < myLength);
+  NCollection_UtfIterator<Type> anIter(myString);
   for (; *anIter != 0; ++anIter)
   {
     if (anIter.Index() == theCharIndex)
@@ -51,163 +47,142 @@ const Type* NCollection_UtfString<Type>::GetCharBuffer (const Standard_Integer t
   return NULL;
 }
 
-// =======================================================================
-// function : Clear
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-void NCollection_UtfString<Type>::Clear()
+//=================================================================================================
+
+template <typename Type>
+inline void NCollection_UtfString<Type>::Clear()
 {
-  strFree (myString);
+  strFree(myString);
   mySize   = 0;
   myLength = 0;
-  myString = strAlloc (mySize);
+  myString = strAlloc(mySize);
 }
 
-// =======================================================================
-// function : NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::NCollection_UtfString()
-: myString (strAlloc(0)),
-  mySize   (0),
-  myLength (0)
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::NCollection_UtfString()
+    : myString(strAlloc(0)),
+      mySize(0),
+      myLength(0)
 {
-  //
 }
 
-// =======================================================================
-// function : NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::NCollection_UtfString (const NCollection_UtfString& theCopy)
-: myString (strAlloc (theCopy.mySize)),
-  mySize   (theCopy.mySize),
-  myLength (theCopy.myLength)
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::NCollection_UtfString(const NCollection_UtfString& theCopy)
+    : myString(strAlloc(theCopy.mySize)),
+      mySize(theCopy.mySize),
+      myLength(theCopy.myLength)
 {
-  strCopy ((Standard_Byte* )myString, (const Standard_Byte* )theCopy.myString, mySize);
+  strCopy((uint8_t*)myString, (const uint8_t*)theCopy.myString, mySize);
 }
 
-// =======================================================================
-// function : NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::NCollection_UtfString (NCollection_UtfString&& theOther)
-: myString(theOther.myString),
-  mySize  (theOther.mySize),
-  myLength(theOther.myLength)
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::NCollection_UtfString(NCollection_UtfString&& theOther) noexcept
+    : myString(theOther.myString),
+      mySize(theOther.mySize),
+      myLength(theOther.myLength)
 {
-  theOther.myString = NULL;
+  theOther.myString = nullptr;
   theOther.mySize   = 0;
   theOther.myLength = 0;
 }
 
-// =======================================================================
-// function : NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::NCollection_UtfString (const char*            theCopyUtf8,
-                                                    const Standard_Integer theLength)
-: myString (NULL),
-  mySize   (0),
-  myLength (0)
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::NCollection_UtfString(const char* theCopyUtf8,
+                                                          const int   theLength)
+    : myString(nullptr),
+      mySize(0),
+      myLength(0)
 {
-  FromUnicode (theCopyUtf8, theLength);
+  FromUnicode(theCopyUtf8, theLength);
 }
 
-// =======================================================================
-// function : NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::NCollection_UtfString (const Standard_Utf16Char* theCopyUtf16,
-                                                    const Standard_Integer    theLength)
-: myString (NULL),
-  mySize   (0),
-  myLength (0)
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::NCollection_UtfString(const char16_t* theCopyUtf16,
+                                                          const int       theLength)
+    : myString(nullptr),
+      mySize(0),
+      myLength(0)
 {
-  FromUnicode (theCopyUtf16, theLength);
+  FromUnicode(theCopyUtf16, theLength);
 }
 
-// =======================================================================
-// function : NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::NCollection_UtfString (const Standard_Utf32Char* theCopyUtf32,
-                                                    const Standard_Integer     theLength)
-: myString (NULL),
-  mySize   (0),
-  myLength (0)
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::NCollection_UtfString(const char32_t* theCopyUtf32,
+                                                          const int       theLength)
+    : myString(nullptr),
+      mySize(0),
+      myLength(0)
 {
-  FromUnicode (theCopyUtf32, theLength);
+  FromUnicode(theCopyUtf32, theLength);
 }
 
-#if !defined(_MSC_VER) || defined(_NATIVE_WCHAR_T_DEFINED) || (defined(_MSC_VER) && _MSC_VER >= 1900)
-// =======================================================================
-// function : NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::NCollection_UtfString (const Standard_WideChar* theCopyUtfWide,
-                                                    const Standard_Integer   theLength)
-: myString (NULL),
-  mySize   (0),
-  myLength (0)
+#if !defined(_MSC_VER) || defined(_NATIVE_WCHAR_T_DEFINED)                                         \
+  || (defined(_MSC_VER) && _MSC_VER >= 1900)
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::NCollection_UtfString(const wchar_t* theCopyUtfWide,
+                                                          const int      theLength)
+    : myString(NULL),
+      mySize(0),
+      myLength(0)
 {
-  FromUnicode (theCopyUtfWide, theLength);
+  FromUnicode(theCopyUtfWide, theLength);
 }
 #endif
 
-// =======================================================================
-// function : ~NCollection_UtfString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>::~NCollection_UtfString()
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type>::~NCollection_UtfString()
 {
-  strFree (myString);
+  strFree(myString);
 }
 
-// =======================================================================
-// function : Assign
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-const NCollection_UtfString<Type>& NCollection_UtfString<Type>::Assign (const NCollection_UtfString<Type>& theOther)
+//=================================================================================================
+
+template <typename Type>
+inline const NCollection_UtfString<Type>& NCollection_UtfString<Type>::Assign(
+  const NCollection_UtfString<Type>& theOther)
 {
   if (this == &theOther)
   {
     return (*this);
   }
 
-  strFree (myString);
+  strFree(myString);
   mySize   = theOther.mySize;
   myLength = theOther.myLength;
-  myString = strAlloc (mySize);
-  strCopy ((Standard_Byte* )myString, (const Standard_Byte* )theOther.myString, mySize);
+  myString = strAlloc(mySize);
+  strCopy((uint8_t*)myString, (const uint8_t*)theOther.myString, mySize);
   return (*this);
 }
 
-// =======================================================================
-// function : Swap
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-void NCollection_UtfString<Type>::Swap (NCollection_UtfString<Type>& theOther)
+//=================================================================================================
+
+template <typename Type>
+inline void NCollection_UtfString<Type>::Swap(NCollection_UtfString<Type>& theOther) noexcept
 {
   // Note: we could use std::swap() here, but prefer to not
   // have dependency on <algorithm> header at that level
-  Type* aString = myString;
-  const Standard_Integer aSize   = mySize;
-  const Standard_Integer aLength = myLength;
-  myString = theOther.myString;
-  mySize   = theOther.mySize;
-  myLength = theOther.myLength;
+  Type*     aString = myString;
+  const int aSize   = mySize;
+  const int aLength = myLength;
+  myString          = theOther.myString;
+  mySize            = theOther.mySize;
+  myLength          = theOther.myLength;
   theOther.myString = aString;
   theOther.mySize   = aSize;
   theOther.myLength = aLength;
@@ -219,120 +194,117 @@ class NCollection_UtfStringTool
 {
 public:
   //! Empty constructor.
-  NCollection_UtfStringTool() : myWideBuffer (NULL) {}
+  NCollection_UtfStringTool()
+      : myWideBuffer(nullptr)
+  {
+  }
 
   //! Destructor for temporary resources.
   Standard_EXPORT ~NCollection_UtfStringTool();
 
   //! Convert the string from current locale into UNICODE (wide characters) using system APIs.
   //! Returned pointer will be released by this tool.
-  Standard_EXPORT wchar_t* FromLocale (const char* theString);
+  Standard_EXPORT wchar_t* FromLocale(const char* theString);
 
   //! Convert the UNICODE (wide characters) string into locale using system APIs.
-  Standard_EXPORT static bool ToLocale (const wchar_t*         theWideString,
-                                        char*                  theBuffer,
-                                        const Standard_Integer theSizeBytes);
+  Standard_EXPORT static bool ToLocale(const wchar_t* theWideString,
+                                       char*          theBuffer,
+                                       const int      theSizeBytes);
+
 private:
   wchar_t* myWideBuffer; //!< temporary variable
 };
 #endif
 
-// =======================================================================
-// function : FromLocale
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-void NCollection_UtfString<Type>::FromLocale (const char*            theString,
-                                              const Standard_Integer theLength)
+//=================================================================================================
+
+template <typename Type>
+inline void NCollection_UtfString<Type>::FromLocale(const char* theString, const int theLength)
 {
 #if defined(__ANDROID__)
   // no locales on Android
-  FromUnicode (theString, theLength);
+  FromUnicode(theString, theLength);
 #else
   NCollection_UtfStringTool aConvertor;
-  wchar_t* aWideBuffer = aConvertor.FromLocale (theString);
-  if (aWideBuffer == NULL)
+  wchar_t*                  aWideBuffer = aConvertor.FromLocale(theString);
+  if (aWideBuffer == nullptr)
   {
     Clear();
     return;
   }
-  FromUnicode (aWideBuffer, theLength);
+  FromUnicode(aWideBuffer, theLength);
 #endif
 }
 
-// =======================================================================
-// function : ToLocale
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-bool NCollection_UtfString<Type>::ToLocale (char*                  theBuffer,
-                                            const Standard_Integer theSizeBytes) const
+//=================================================================================================
+
+template <typename Type>
+inline bool NCollection_UtfString<Type>::ToLocale(char* theBuffer, const int theSizeBytes) const
 {
 #if defined(__ANDROID__)
   // no locales on Android
-  NCollection_UtfString<Standard_Utf8Char> anUtf8Copy (myString, myLength);
-  const Standard_Integer aSize = anUtf8Copy.Size() + 1;
+  NCollection_UtfString<char> anUtf8Copy(myString, myLength);
+  const int                   aSize = anUtf8Copy.Size() + 1;
   if (theSizeBytes < aSize)
   {
     return false;
   }
-  std::memcpy (theBuffer, anUtf8Copy.ToCString(), (Standard_Size )aSize);
+  std::memcpy(theBuffer, anUtf8Copy.ToCString(), (size_t)aSize);
   return true;
 #else
-  NCollection_UtfString<wchar_t> aWideCopy (myString, myLength);
-  return NCollection_UtfStringTool::ToLocale (aWideCopy.ToCString(), theBuffer, theSizeBytes);
+  NCollection_UtfString<wchar_t> aWideCopy(myString, myLength);
+  return NCollection_UtfStringTool::ToLocale(aWideCopy.ToCString(), theBuffer, theSizeBytes);
 #endif
 }
 
-// =======================================================================
-// function : operator=
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-const NCollection_UtfString<Type>& NCollection_UtfString<Type>::operator= (const char* theStringUtf8)
+//=================================================================================================
+
+template <typename Type>
+inline const NCollection_UtfString<Type>& NCollection_UtfString<Type>::operator=(
+  const char* theStringUtf8)
 {
-  FromUnicode (theStringUtf8);
+  FromUnicode(theStringUtf8);
   return (*this);
 }
 
-// =======================================================================
-// function : operator=
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-const NCollection_UtfString<Type>& NCollection_UtfString<Type>::operator= (const Standard_WideChar* theStringUtfWide)
+//=================================================================================================
+
+template <typename Type>
+inline const NCollection_UtfString<Type>& NCollection_UtfString<Type>::operator=(
+  const wchar_t* theStringUtfWide)
 {
-  FromUnicode (theStringUtfWide);
+  FromUnicode(theStringUtfWide);
   return (*this);
 }
 
-// =======================================================================
-// function : IsEqual
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-bool NCollection_UtfString<Type>::IsEqual (const NCollection_UtfString& theCompare) const
+//=================================================================================================
+
+template <typename Type>
+inline bool NCollection_UtfString<Type>::IsEqual(
+  const NCollection_UtfString& theCompare) const noexcept
 {
   return this == &theCompare
-      || strAreEqual (myString, mySize, theCompare.myString, theCompare.mySize);
+         || strAreEqual(myString, mySize, theCompare.myString, theCompare.mySize);
 }
 
 // =======================================================================
 // function : operator!=
 // purpose  :
 // =======================================================================
-template<typename Type> inline
-bool NCollection_UtfString<Type>::operator!= (const NCollection_UtfString& theCompare) const
+template <typename Type>
+inline bool NCollection_UtfString<Type>::operator!=(
+  const NCollection_UtfString& theCompare) const noexcept
 {
-  return (!NCollection_UtfString::operator== (theCompare));
+  return (!NCollection_UtfString::operator==(theCompare));
 }
 
 // =======================================================================
 // function : operator+=
 // purpose  :
 // =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type>& NCollection_UtfString<Type>::operator+= (const NCollection_UtfString<Type>& theAppend)
+template <typename Type>
+inline NCollection_UtfString<Type>& NCollection_UtfString<Type>::operator+=(
+  const NCollection_UtfString<Type>& theAppend)
 {
   if (theAppend.IsEmpty())
   {
@@ -340,25 +312,23 @@ NCollection_UtfString<Type>& NCollection_UtfString<Type>::operator+= (const NCol
   }
 
   // create new string
-  Standard_Integer aSize = mySize + theAppend.mySize;
-  Type* aString = strAlloc (aSize);
-  strCopy ((Standard_Byte* )aString,          (const Standard_Byte* )myString,           mySize);
-  strCopy ((Standard_Byte* )aString + mySize, (const Standard_Byte* )theAppend.myString, theAppend.mySize);
+  int   aSize   = mySize + theAppend.mySize;
+  Type* aString = strAlloc(aSize);
+  strCopy((uint8_t*)aString, (const uint8_t*)myString, mySize);
+  strCopy((uint8_t*)aString + mySize, (const uint8_t*)theAppend.myString, theAppend.mySize);
 
-  strFree (myString);
+  strFree(myString);
   mySize   = aSize;
   myString = aString;
   myLength += theAppend.myLength;
   return (*this);
 }
 
-// =======================================================================
-// function : SubString
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-NCollection_UtfString<Type> NCollection_UtfString<Type>::SubString (const Standard_Integer theStart,
-                                                                    const Standard_Integer theEnd) const
+//=================================================================================================
+
+template <typename Type>
+inline NCollection_UtfString<Type> NCollection_UtfString<Type>::SubString(const int theStart,
+                                                                          const int theEnd) const
 {
   if (theStart >= theEnd)
   {
@@ -368,56 +338,48 @@ NCollection_UtfString<Type> NCollection_UtfString<Type>::SubString (const Standa
   {
     if (anIter.Index() >= theStart)
     {
-      return NCollection_UtfString<Type> (anIter.BufferHere(), theEnd - theStart);
+      return NCollection_UtfString<Type>(anIter.BufferHere(), theEnd - theStart);
     }
   }
   return NCollection_UtfString<Type>();
 }
 
-// =======================================================================
-// function : ToUtf8
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-const NCollection_UtfString<Standard_Utf8Char> NCollection_UtfString<Type>::ToUtf8() const
+//=================================================================================================
+
+template <typename Type>
+inline const NCollection_UtfString<char> NCollection_UtfString<Type>::ToUtf8() const
 {
-  NCollection_UtfString<Standard_Utf8Char> aCopy;
-  aCopy.FromUnicode (myString);
+  NCollection_UtfString<char> aCopy;
+  aCopy.FromUnicode(myString);
   return aCopy;
 }
 
-// =======================================================================
-// function : ToUtf16
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-const NCollection_UtfString<Standard_Utf16Char> NCollection_UtfString<Type>::ToUtf16() const
+//=================================================================================================
+
+template <typename Type>
+inline const NCollection_UtfString<char16_t> NCollection_UtfString<Type>::ToUtf16() const
 {
-  NCollection_UtfString<Standard_Utf16Char> aCopy;
-  aCopy.FromUnicode (myString);
+  NCollection_UtfString<char16_t> aCopy;
+  aCopy.FromUnicode(myString);
   return aCopy;
 }
 
-// =======================================================================
-// function : ToUtf32
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-const NCollection_UtfString<Standard_Utf32Char> NCollection_UtfString<Type>::ToUtf32() const
+//=================================================================================================
+
+template <typename Type>
+inline const NCollection_UtfString<char32_t> NCollection_UtfString<Type>::ToUtf32() const
 {
-  NCollection_UtfString<Standard_Utf32Char> aCopy;
-  aCopy.FromUnicode (myString);
+  NCollection_UtfString<char32_t> aCopy;
+  aCopy.FromUnicode(myString);
   return aCopy;
 }
 
-// =======================================================================
-// function : ToUtfWide
-// purpose  :
-// =======================================================================
-template<typename Type> inline
-const NCollection_UtfString<Standard_WideChar> NCollection_UtfString<Type>::ToUtfWide() const
+//=================================================================================================
+
+template <typename Type>
+inline const NCollection_UtfString<wchar_t> NCollection_UtfString<Type>::ToUtfWide() const
 {
-  NCollection_UtfString<Standard_WideChar> aCopy;
-  aCopy.FromUnicode (myString);
+  NCollection_UtfString<wchar_t> aCopy;
+  aCopy.FromUnicode(myString);
   return aCopy;
 }

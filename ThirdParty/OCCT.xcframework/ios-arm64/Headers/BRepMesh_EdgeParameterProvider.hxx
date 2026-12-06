@@ -24,30 +24,28 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Extrema_LocateExtPC.hxx>
 #include <BRepAdaptor_Curve.hxx>
-#include <Adaptor3d_CurveOnSurface.hxx>
 #include <Geom2dAdaptor_Curve.hxx>
 
 class gp_Pnt;
 class TopoDS_Edge;
 class TopoDS_Face;
 
-//! Auxiliary class provides correct parameters 
+//! Auxiliary class provides correct parameters
 //! on curve regarding SameParameter flag.
-template<class ParametersCollection>
+template <class ParametersCollection>
 class BRepMesh_EdgeParameterProvider : public Standard_Transient
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
   //! Constructor. Initializes empty provider.
   BRepMesh_EdgeParameterProvider()
-  : myIsSameParam(Standard_False),
-    myFirstParam(0.0),
-    myOldFirstParam(0.0),
-    myScale(0.0),
-    myCurParam(0.0),
-    myFoundParam(0.0)
+      : myIsSameParam(false),
+        myFirstParam(0.0),
+        myOldFirstParam(0.0),
+        myScale(0.0),
+        myCurParam(0.0),
+        myFoundParam(0.0)
   {
   }
 
@@ -55,25 +53,23 @@ public:
   //! @param theEdge edge which parameters should be processed.
   //! @param theFace face the parametric values are defined for.
   //! @param theParameters parameters corresponded to discretization points.
-  BRepMesh_EdgeParameterProvider(
-    const IMeshData::IEdgeHandle& theEdge,
-    const TopAbs_Orientation      theOrientation,
-    const IMeshData::IFaceHandle& theFace,
-    const ParametersCollection&   theParameters)
+  BRepMesh_EdgeParameterProvider(const IMeshData::IEdgeHandle& theEdge,
+                                 const TopAbs_Orientation      theOrientation,
+                                 const IMeshData::IFaceHandle& theFace,
+                                 const ParametersCollection&   theParameters)
   {
     Init(theEdge, theOrientation, theFace, theParameters);
   }
 
   //! Initialized provider by the given data.
-  void Init (
-    const IMeshData::IEdgeHandle& theEdge,
-    const TopAbs_Orientation      theOrientation,
-    const IMeshData::IFaceHandle& theFace,
-    const ParametersCollection&   theParameters)
+  void Init(const IMeshData::IEdgeHandle& theEdge,
+            const TopAbs_Orientation      theOrientation,
+            const IMeshData::IFaceHandle& theFace,
+            const ParametersCollection&   theParameters)
   {
     myParameters  = theParameters;
     myIsSameParam = theEdge->GetSameParam();
-    myScale = 1.;
+    myScale       = 1.;
 
     // Extract actual parametric values
     const TopoDS_Edge aEdge = TopoDS::Edge(theEdge->GetEdge().Oriented(theOrientation));
@@ -84,32 +80,33 @@ public:
       return;
     }
 
-    myFirstParam = myCurveAdaptor.FirstParameter();
-    const Standard_Real aLastParam = myCurveAdaptor.LastParameter();
+    myFirstParam            = myCurveAdaptor.FirstParameter();
+    const double aLastParam = myCurveAdaptor.LastParameter();
 
     myFoundParam = myCurParam = myFirstParam;
 
     // Extract parameters stored in polygon
-    myOldFirstParam                   = myParameters->Value(myParameters->Lower());
-    const Standard_Real aOldLastParam = myParameters->Value(myParameters->Upper());
+    myOldFirstParam            = myParameters->Value(myParameters->Lower());
+    const double aOldLastParam = myParameters->Value(myParameters->Upper());
 
     // Calculate scale factor between actual and stored parameters
-    if ((myOldFirstParam != myFirstParam || aOldLastParam != aLastParam) &&
-        myOldFirstParam != aOldLastParam)
+    if ((myOldFirstParam != myFirstParam || aOldLastParam != aLastParam)
+        && myOldFirstParam != aOldLastParam)
     {
       myScale = (aLastParam - myFirstParam) / (aOldLastParam - myOldFirstParam);
     }
 
-    myProjector.Initialize(myCurveAdaptor, myCurveAdaptor.FirstParameter(), 
-                           myCurveAdaptor.LastParameter(),Precision::PConfusion());
+    myProjector.Initialize(myCurveAdaptor,
+                           myCurveAdaptor.FirstParameter(),
+                           myCurveAdaptor.LastParameter(),
+                           Precision::PConfusion());
   }
 
   //! Returns parameter according to SameParameter flag of the edge.
   //! If SameParameter is TRUE returns value from parameters w/o changes,
   //! elsewhere scales initial parameter and tries to determine resulting
   //! value using projection of the corresponded 3D point on PCurve.
-  Standard_Real Parameter(const Standard_Integer theIndex,
-                          const gp_Pnt&          thePoint3d) const
+  double Parameter(const int theIndex, const gp_Pnt& thePoint3d) const
   {
     if (myIsSameParam)
     {
@@ -117,22 +114,22 @@ public:
     }
 
     // Use scaled
-    const Standard_Real aParam = myParameters->Value(theIndex);
+    const double aParam = myParameters->Value(theIndex);
 
-    const Standard_Real aPrevParam = myCurParam;
-    myCurParam = myFirstParam + myScale * (aParam - myOldFirstParam);
+    const double aPrevParam = myCurParam;
+    myCurParam              = myFirstParam + myScale * (aParam - myOldFirstParam);
 
-    const Standard_Real aPrevFoundParam = myFoundParam;
+    const double aPrevFoundParam = myFoundParam;
     myFoundParam += (myCurParam - aPrevParam);
 
     myProjector.Perform(thePoint3d, myFoundParam);
     if (myProjector.IsDone())
     {
-      const Standard_Real aFoundParam = myProjector.Point().Parameter();
-      if ((aPrevFoundParam < myFoundParam && aPrevFoundParam < aFoundParam) ||
-          (aPrevFoundParam > myFoundParam && aPrevFoundParam > aFoundParam))
+      const double aFoundParam = myProjector.Point().Parameter();
+      if ((aPrevFoundParam < myFoundParam && aPrevFoundParam < aFoundParam)
+          || (aPrevFoundParam > myFoundParam && aPrevFoundParam > aFoundParam))
       {
-        // Rude protection against case when amplified parameter goes before 
+        // Rude protection against case when amplified parameter goes before
         // previous one due to period or other reason occurred in projector.
         // Using parameter returned by projector as is can produce self-intersections.
         myFoundParam = aFoundParam;
@@ -143,27 +140,26 @@ public:
   }
 
   //! Returns pcurve used to compute parameters.
-  const Handle(Adaptor2d_Curve2d)& GetPCurve() const
+  const occ::handle<Adaptor2d_Curve2d>& GetPCurve() const
   {
     return myCurveAdaptor.CurveOnSurface().GetCurve();
   }
 
 private:
+  ParametersCollection myParameters;
 
-  ParametersCollection          myParameters;
+  bool   myIsSameParam;
+  double myFirstParam;
 
-  Standard_Boolean              myIsSameParam;
-  Standard_Real                 myFirstParam;
+  double myOldFirstParam;
+  double myScale;
 
-  Standard_Real                 myOldFirstParam;
-  Standard_Real                 myScale;
+  mutable double myCurParam;
+  mutable double myFoundParam;
 
-  mutable Standard_Real         myCurParam;
-  mutable Standard_Real         myFoundParam;
+  BRepAdaptor_Curve myCurveAdaptor;
 
-  BRepAdaptor_Curve             myCurveAdaptor;
-
-  mutable Extrema_LocateExtPC   myProjector;
+  mutable Extrema_LocateExtPC myProjector;
 };
 
 #endif

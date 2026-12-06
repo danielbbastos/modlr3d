@@ -23,47 +23,21 @@
 class ShapeFix_Shape;
 class ShapeFix_EdgeProjAux;
 
-
-class ShapeAlgo_ToolContainer;
-DEFINE_STANDARD_HANDLE(ShapeAlgo_ToolContainer, Standard_Transient)
-
 //! Returns tools used by AlgoContainer
 class ShapeAlgo_ToolContainer : public Standard_Transient
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT ShapeAlgo_ToolContainer();
-  
+
   //! Returns ShapeFix_Shape
-  Standard_EXPORT virtual Handle(ShapeFix_Shape) FixShape() const;
-  
+  Standard_EXPORT virtual occ::handle<ShapeFix_Shape> FixShape() const;
+
   //! Returns ShapeFix_EdgeProjAux
-  Standard_EXPORT virtual Handle(ShapeFix_EdgeProjAux) EdgeProjAux() const;
+  Standard_EXPORT virtual occ::handle<ShapeFix_EdgeProjAux> EdgeProjAux() const;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(ShapeAlgo_ToolContainer,Standard_Transient)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(ShapeAlgo_ToolContainer, Standard_Transient)
 };
-
-
-
-
-
-
 
 #endif // _ShapeAlgo_ToolContainer_HeaderFile

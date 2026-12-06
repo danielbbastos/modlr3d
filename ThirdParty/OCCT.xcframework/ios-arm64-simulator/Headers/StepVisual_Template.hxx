@@ -22,41 +22,14 @@
 
 #include <StepRepr_Representation.hxx>
 
-
-class StepVisual_Template;
-DEFINE_STANDARD_HANDLE(StepVisual_Template, StepRepr_Representation)
-
-
 class StepVisual_Template : public StepRepr_Representation
 {
 
 public:
-
-  
   //! Returns a Template
   Standard_EXPORT StepVisual_Template();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepVisual_Template,StepRepr_Representation)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepVisual_Template, StepRepr_Representation)
 };
-
-
-
-
-
-
 
 #endif // _StepVisual_Template_HeaderFile

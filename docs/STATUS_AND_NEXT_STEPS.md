@@ -24,6 +24,43 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-06, OCCT 8.0.2 migration (Phase 1): xcframework rebuild, minimal bridge fixes & LGPL notices
+
+- Rebuilt static `ThirdParty/OCCT.xcframework` from upstream OCCT `V8_0_2`
+  (`8.0.2`) for `SIMULATORARM64` (`ios-arm64-simulator`), `OS64` (`ios-arm64`),
+  and `MAC_CATALYST_ARM64` (`ios-arm64-maccatalyst`) with 48 merged toolkits per
+  slice and flat headers under `Headers/` (preserving `openshape3d.xcodeproj`'s
+  `HEADER_SEARCH_PATHS` unchanged).
+- Updated `scripts/build_occt_ios.sh`:
+  - Doc comment pinned to git tag `V8_0_2` + `leetal/ios-cmake`.
+  - Fail-fast version check against `$OCCT_SRC/adm/cmake/version.cmake`
+    requiring `8.0.2`.
+  - Removed obsolete `-DBUILD_MODULE_DETools=OFF` (dropped in OCCT 8.0; all
+    other `BUILD_LIBRARY_TYPE=Static`, `BUILD_CPP_STANDARD=C++17`,
+    `BUILD_MODULE_*`, and `USE_*` options unchanged).
+  - Flattened `include/opencascade/` into each slice's `Headers/` directory.
+- Minimal compile fixes in `openshape3d/Kernel/OCCT/OCCTBridge.mm`:
+  - Replaced removed `<BRepCheck_ListIteratorOfListOfStatus.hxx>` /
+    `BRepCheck_ListIteratorOfListOfStatus` with `<BRepCheck_Status.hxx>`,
+    `<NCollection_List.hxx>`, and `NCollection_List<BRepCheck_Status>::Iterator`.
+  - Replaced removed `<TopTools_ListIteratorOfListOfShape.hxx>` with
+    `<TopTools_ListOfShape.hxx>`.
+  - Replaced `failure.DynamicType()->Name()` (`Standard_Failure` is no longer a
+    `Standard_Transient` in 8.0) with `typeid(failure).name()` (`<typeinfo>`).
+- Added LGPL compliance files: `ThirdParty/OCCT-LICENSES/LICENSE_LGPL_21.txt`,
+  `ThirdParty/OCCT-LICENSES/OCCT_LGPL_EXCEPTION.txt`, and root
+  `THIRD_PARTY_NOTICES.md` (static linking, source URL, MIT source + build
+  script relinking instructions).
+- **Verified**: `Release` `arm64` simulator build succeeded (`ONLY_ACTIVE_ARCH=YES`,
+  `IPHONEOS_DEPLOYMENT_TARGET=26.0`). Sequential `openshape3dTests` on `iPad
+  Air 11-inch (M2)` (iOS `26.0.1`): `2425` passed, `8` skipped, `1` failed:
+  - `FacePushPullLocalityTests/testRepeatedPushPullKeepsCarryingTheRound`
+    (push/pull op throws `openshape3d.OCCTOpError error 3`) — intentionally
+    logged and deferred to Phase 2 of the migration on `feat/occt-8.0.2`.
+- **What is left**: investigate & fix the `FacePushPullLocalityTests`
+  regression, clean up OCCT 8.0 header deprecation warnings, and build in-app
+  Acknowledgements UI (in Settings/About) in subsequent PRs onto `feat/occt-8.0.2`.
+
 ## Mission log — 2026-12-06, kernel speed part 2 step 6: mesh-cache & triangulation preservation audit
 
 - Audited triangulation survival and `OS3DFaceMeshCache` hit rates across

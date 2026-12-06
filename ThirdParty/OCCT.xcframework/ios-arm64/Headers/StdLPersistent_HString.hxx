@@ -11,7 +11,6 @@
 // Alternatively, this file may be used under the terms of Open CASCADE
 // commercial license or contractual agreement.
 
-
 #ifndef _StdLPersistent_HString_HeaderFile
 #define _StdLPersistent_HString_HeaderFile
 
@@ -21,7 +20,6 @@
 #include <TCollection_HAsciiString.hxx>
 #include <TCollection_HExtendedString.hxx>
 
-
 class StdLPersistent_HString
 {
   template <class StringClass, typename CharType>
@@ -29,40 +27,39 @@ class StdLPersistent_HString
   {
   public:
     //! Read persistent data from a file.
-    Standard_EXPORT virtual void Read (StdObjMgt_ReadData& theReadData);
+    Standard_EXPORT void Read(StdObjMgt_ReadData& theReadData) override;
     //! Write persistent data to a file.
-    Standard_EXPORT virtual void Write (StdObjMgt_WriteData& theWriteData) const;
-    virtual void PChildren(StdObjMgt_Persistent::SequenceOfPersistent&) const { }
+    Standard_EXPORT void Write(StdObjMgt_WriteData& theWriteData) const override;
+
+    void PChildren(StdObjMgt_Persistent::SequenceOfPersistent&) const override {}
 
     //! Get/create a label defined by referenced string.
-    Standard_EXPORT virtual TDF_Label Label (const Handle(TDF_Data)& theDF) const;
+    Standard_EXPORT TDF_Label Label(const occ::handle<TDF_Data>& theDF) const override;
 
     //! Get the value.
-    const Handle(StringClass)& Value() const  { return myValue; }
+    const occ::handle<StringClass>& Value() const { return myValue; }
 
   protected:
-    Handle(StringClass) myValue;
+    occ::handle<StringClass> myValue;
   };
 
 public:
-  class Ascii
-    : public instance<TCollection_HAsciiString, Standard_Character>
+  class Ascii : public instance<TCollection_HAsciiString, char>
   {
   public:
     //! Get referenced ASCII string.
-    Standard_EXPORT virtual Handle(TCollection_HAsciiString) AsciiString() const;
+    Standard_EXPORT occ::handle<TCollection_HAsciiString> AsciiString() const override;
 
-    inline Standard_CString PName() const { return "PCollection_HAsciiString"; }
+    inline const char* PName() const override { return "PCollection_HAsciiString"; }
   };
 
-  class Extended
-    : public instance<TCollection_HExtendedString, Standard_ExtCharacter>
+  class Extended : public instance<TCollection_HExtendedString, char16_t>
   {
   public:
     //! Get referenced extended string.
-    Standard_EXPORT virtual Handle(TCollection_HExtendedString) ExtString() const;
+    Standard_EXPORT occ::handle<TCollection_HExtendedString> ExtString() const override;
 
-    inline Standard_CString PName() const { return "PCollection_HExtendedString"; }
+    inline const char* PName() const override { return "PCollection_HExtendedString"; }
   };
 };
 

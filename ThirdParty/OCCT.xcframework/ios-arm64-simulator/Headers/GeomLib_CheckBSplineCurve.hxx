@@ -23,65 +23,47 @@
 
 class Geom_BSplineCurve;
 
-
-//! Checks for the end  tangents : whether or not those
+//! Checks for the end tangents : whether or not those
 //! are reversed regarding the third or n-3rd control
-class GeomLib_CheckBSplineCurve 
+class GeomLib_CheckBSplineCurve
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomLib_CheckBSplineCurve(const Handle(Geom_BSplineCurve)& Curve,
-                                            const Standard_Real Tolerance,
-                                            const Standard_Real AngularTolerance);
-  
-    Standard_Boolean IsDone() const;
-  
-  Standard_EXPORT void NeedTangentFix (Standard_Boolean& FirstFlag, Standard_Boolean& SecondFlag) const;
-  
-  Standard_EXPORT void FixTangent (const Standard_Boolean FirstFlag, const Standard_Boolean LastFlag);
-  
+  Standard_EXPORT GeomLib_CheckBSplineCurve(const occ::handle<Geom_BSplineCurve>& Curve,
+                                            const double                          Tolerance,
+                                            const double                          AngularTolerance);
+
+  bool IsDone() const;
+
+  Standard_EXPORT void NeedTangentFix(bool& FirstFlag, bool& SecondFlag) const;
+
+  Standard_EXPORT void FixTangent(const bool FirstFlag, const bool LastFlag);
+
   //! modifies the curve
   //! by fixing the first or the last tangencies
   //!
   //! if Index3D not in the Range [1,Nb3dSpaces]
   //! if the Approx is not Done
-  Standard_EXPORT Handle(Geom_BSplineCurve) FixedTangent (const Standard_Boolean FirstFlag, const Standard_Boolean LastFlag);
-
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT occ::handle<Geom_BSplineCurve> FixedTangent(const bool FirstFlag,
+                                                              const bool LastFlag);
 
 private:
+  void FixTangentOnCurve(occ::handle<Geom_BSplineCurve>& theCurve,
+                         const bool                      FirstFlag,
+                         const bool                      LastFlag);
 
-  void FixTangentOnCurve(Handle(Geom_BSplineCurve)& theCurve,
-                         const Standard_Boolean FirstFlag,
-                         const Standard_Boolean LastFlag);
+  occ::handle<Geom_BSplineCurve> myCurve;
+  bool                           myDone;
+  bool                           myFixFirstTangent;
+  bool                           myFixLastTangent;
+  double                         myAngularTolerance;
+  double                         myTolerance;
 
-
-  Handle(Geom_BSplineCurve) myCurve;
-  Standard_Boolean myDone;
-  Standard_Boolean myFixFirstTangent;
-  Standard_Boolean myFixLastTangent;
-  Standard_Real myAngularTolerance;
-  Standard_Real myTolerance;
-
-  Standard_Integer myIndSecondPole;
-  Standard_Integer myIndPrelastPole;
+  int myIndSecondPole;
+  int myIndPrelastPole;
 };
 
-
 #include <GeomLib_CheckBSplineCurve.lxx>
-
-
-
-
 
 #endif // _GeomLib_CheckBSplineCurve_HeaderFile

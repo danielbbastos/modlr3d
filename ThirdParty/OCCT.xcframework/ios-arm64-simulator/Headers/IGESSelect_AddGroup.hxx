@@ -26,49 +26,25 @@ class IGESData_IGESModel;
 class Interface_CopyTool;
 class TCollection_AsciiString;
 
-
-class IGESSelect_AddGroup;
-DEFINE_STANDARD_HANDLE(IGESSelect_AddGroup, IGESSelect_ModelModifier)
-
 //! Adds a Group to contain the entities designated by the
 //! Selection. If no Selection is given, nothing is done
 class IGESSelect_AddGroup : public IGESSelect_ModelModifier
 {
 
 public:
-
-  
   //! Creates an AddGroup
   Standard_EXPORT IGESSelect_AddGroup();
-  
+
   //! Specific action : Adds a new group
-  Standard_EXPORT void Performing (IFSelect_ContextModif& ctx, const Handle(IGESData_IGESModel)& target, Interface_CopyTool& TC) const Standard_OVERRIDE;
-  
+  Standard_EXPORT void Performing(IFSelect_ContextModif&                 ctx,
+                                  const occ::handle<IGESData_IGESModel>& target,
+                                  Interface_CopyTool&                    TC) const override;
+
   //! Returns a text which is
   //! "Add Group"
-  Standard_EXPORT TCollection_AsciiString Label() const Standard_OVERRIDE;
+  Standard_EXPORT TCollection_AsciiString Label() const override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(IGESSelect_AddGroup,IGESSelect_ModelModifier)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(IGESSelect_AddGroup, IGESSelect_ModelModifier)
 };
-
-
-
-
-
-
 
 #endif // _IGESSelect_AddGroup_HeaderFile

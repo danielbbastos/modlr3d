@@ -23,49 +23,26 @@
 
 #include <GeomToStep_Root.hxx>
 
-class StepData_Factors;
 class StepGeom_SurfaceOfRevolution;
 class Geom_SurfaceOfRevolution;
-
 
 //! This class implements the mapping between class
 //! SurfaceOfRevolution from Geom and the class
 //! SurfaceOfRevolution from StepGeom which describes a
 //! surface_of_revolution from Prostep
-class GeomToStep_MakeSurfaceOfRevolution  : public GeomToStep_Root
+class GeomToStep_MakeSurfaceOfRevolution : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeSurfaceOfRevolution(const Handle(Geom_SurfaceOfRevolution)& RevSurf,
-                                                     const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_SurfaceOfRevolution)& Value() const;
+  Standard_EXPORT GeomToStep_MakeSurfaceOfRevolution(
+    const occ::handle<Geom_SurfaceOfRevolution>& RevSurf,
+    const StepData_Factors&                      theLocalFactors = StepData_Factors());
 
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_SurfaceOfRevolution>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_SurfaceOfRevolution) theSurfaceOfRevolution;
-
-
+  occ::handle<StepGeom_SurfaceOfRevolution> theSurfaceOfRevolution;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeSurfaceOfRevolution_HeaderFile

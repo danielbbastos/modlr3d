@@ -24,68 +24,49 @@ class NCollection_Buffer : public Standard_Transient
 {
 
 public:
-
   //! Default constructor.
   //! When theData is NULL but theSize is not 0 than buffer of specified size will be allocated.
   //! @param theAlloc memory allocator
   //! @param theSize  buffer size
   //! @param theData  buffer data allocated by theAlloc
-  NCollection_Buffer (const Handle(NCollection_BaseAllocator)& theAlloc,
-                      const Standard_Size                      theSize = 0,
-                      Standard_Byte*                           theData = NULL)
-  : myData (NULL),
-    mySize (0),
-    myAllocator (theAlloc)
+  NCollection_Buffer(const occ::handle<NCollection_BaseAllocator>& theAlloc,
+                     const size_t                                  theSize = 0,
+                     uint8_t*                                      theData = nullptr)
+      : myData(nullptr),
+        mySize(0),
+        myAllocator(theAlloc)
   {
-    if (theData != NULL)
+    if (theData != nullptr)
     {
       myData = theData;
       mySize = theSize;
     }
     else
     {
-      Allocate (theSize);
+      Allocate(theSize);
     }
   }
 
   //! Destructor.
-  ~NCollection_Buffer()
-  {
-    Free();
-  }
+  ~NCollection_Buffer() override { Free(); }
 
   //! @return buffer data
-  const Standard_Byte* Data() const
-  {
-    return myData;
-  }
+  const uint8_t* Data() const noexcept { return myData; }
 
   //! @return buffer data
-  Standard_Byte* ChangeData()
-  {
-    return myData;
-  }
+  uint8_t* ChangeData() noexcept { return myData; }
 
   //! @return true if buffer is not allocated
-  bool IsEmpty() const
-  {
-    return myData == NULL;
-  }
+  bool IsEmpty() const noexcept { return myData == nullptr; }
 
   //! Return buffer length in bytes.
-  Standard_Size Size() const
-  {
-    return mySize;
-  }
+  size_t Size() const noexcept { return mySize; }
 
   //! @return buffer allocator
-  const Handle(NCollection_BaseAllocator)& Allocator() const
-  {
-    return myAllocator;
-  }
+  const occ::handle<NCollection_BaseAllocator>& Allocator() const noexcept { return myAllocator; }
 
   //! Assign new buffer allocator with de-allocation of buffer.
-  void SetAllocator (const Handle(NCollection_BaseAllocator)& theAlloc)
+  void SetAllocator(const occ::handle<NCollection_BaseAllocator>& theAlloc)
   {
     Free();
     myAllocator = theAlloc;
@@ -93,17 +74,16 @@ public:
 
   //! Allocate the buffer.
   //! @param theSize buffer length in bytes
-  bool Allocate (const Standard_Size theSize)
+  bool Allocate(const size_t theSize)
   {
     Free();
     mySize = theSize;
-    if (theSize != 0
-    || !myAllocator.IsNull())
+    if (theSize != 0 || !myAllocator.IsNull())
     {
-      myData = (Standard_Byte* )myAllocator->Allocate (theSize);
+      myData = (uint8_t*)myAllocator->Allocate(theSize);
     }
 
-    if (myData == NULL)
+    if (myData == nullptr)
     {
       mySize = 0;
       return false;
@@ -116,33 +96,28 @@ public:
   {
     if (!myAllocator.IsNull())
     {
-      myAllocator->Free (myData);
+      myAllocator->Free(myData);
     }
-    myData = NULL;
+    myData = nullptr;
     mySize = 0;
   }
 
   //! Dumps the content of me into the stream
-  virtual void DumpJson (Standard_OStream& theOStream, Standard_Integer theDepth = -1) const
+  virtual void DumpJson(Standard_OStream& theOStream, int theDepth = -1) const
   {
     (void)theDepth;
-    OCCT_DUMP_FIELD_VALUE_POINTER (theOStream, myData)
-    OCCT_DUMP_FIELD_VALUE_NUMERICAL (theOStream, mySize)
-    OCCT_DUMP_FIELD_VALUE_POINTER (theOStream, myAllocator.get())
+    OCCT_DUMP_FIELD_VALUE_POINTER(theOStream, myData)
+    OCCT_DUMP_FIELD_VALUE_NUMERICAL(theOStream, mySize)
+    OCCT_DUMP_FIELD_VALUE_POINTER(theOStream, myAllocator.get())
   }
 
 protected:
-
-  Standard_Byte*                    myData;      //!< data pointer
-  Standard_Size                     mySize;      //!< buffer length in bytes
-  Handle(NCollection_BaseAllocator) myAllocator; //!< buffer allocator
+  uint8_t*                               myData;      //!< data pointer
+  size_t                                 mySize;      //!< buffer length in bytes
+  occ::handle<NCollection_BaseAllocator> myAllocator; //!< buffer allocator
 
 public:
-
-  DEFINE_STANDARD_RTTI_INLINE(NCollection_Buffer,Standard_Transient) // Type definition
-
+  DEFINE_STANDARD_RTTI_INLINE(NCollection_Buffer, Standard_Transient) // Type definition
 };
-
-DEFINE_STANDARD_HANDLE(NCollection_Buffer, Standard_Transient)
 
 #endif // _NCollection_Buffer_HeaderFile

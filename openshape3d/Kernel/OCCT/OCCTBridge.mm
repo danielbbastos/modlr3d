@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <csignal>
 #include <memory>
+#include <typeinfo>
 #include <OSD.hxx>
 #include <Standard_ErrorHandler.hxx>
 #include <Standard_Failure.hxx>
@@ -181,15 +182,15 @@
 #include <map>
 #include <array>
 #include <BRepCheck_Result.hxx>
-#include <BRepCheck_ListIteratorOfListOfStatus.hxx>
 #include <BRepCheck_Status.hxx>
+#include <NCollection_List.hxx>
 #include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BOPAlgo_CheckResult.hxx>
 #include <BOPAlgo_ListOfCheckResult.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <TopTools_MapOfShape.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
+#include <TopTools_ListOfShape.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shell.hxx>
@@ -7229,7 +7230,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
                 // The status a shape carries IN ITSELF.
                 const Handle(BRepCheck_Result) own = analyzer.Result(current);
                 if (!own.IsNull()) {
-                    for (BRepCheck_ListIteratorOfListOfStatus it(own->Status());
+                    for (NCollection_List<BRepCheck_Status>::Iterator it(own->Status());
                          it.More(); it.Next()) {
                         if (it.Value() == BRepCheck_NoError) continue;
                         [findings addObject:@{
@@ -7261,7 +7262,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
                         for (sub->InitContextIterator(); sub->MoreShapeInContext();
                              sub->NextShapeInContext()) {
                             if (!sub->ContextualShape().IsSame(current)) continue;
-                            for (BRepCheck_ListIteratorOfListOfStatus it(sub->StatusOnShape());
+                            for (NCollection_List<BRepCheck_Status>::Iterator it(sub->StatusOnShape());
                                  it.More(); it.Next()) {
                                 if (it.Value() == BRepCheck_NoError) continue;
                                 if (findings.count >= kOS3DMaxFindings) return;
@@ -7342,7 +7343,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
             } catch (const Standard_Failure &failure) {
                 const char *message = failure.GetMessageString();
                 report[@"bopCheckError"] = [NSString stringWithFormat:@"%s: %s",
-                    failure.DynamicType()->Name(),
+                    typeid(failure).name(),
                     (message && message[0]) ? message : "no kernel message"];
             } catch (...) {
                 report[@"bopCheckError"] = @"the BOP check threw";
@@ -7352,7 +7353,7 @@ static const NSUInteger kOS3DMaxFindings = 200;
         report[@"valid"] = @NO;
         const char *message = failure.GetMessageString();
         report[@"error"] = [NSString stringWithFormat:@"%s: %s",
-            failure.DynamicType()->Name(),
+            typeid(failure).name(),
             (message && message[0]) ? message : "no kernel message"];
     } catch (...) {
         report[@"valid"] = @NO;

@@ -22,53 +22,31 @@
 #include <Standard_Handle.hxx>
 
 #include <GeomToStep_Root.hxx>
-class StepData_Factors;
 class StepGeom_Curve;
 class Geom_Curve;
 class Geom2d_Curve;
-
 
 //! This class implements the mapping between classes
 //! Curve from Geom and the class Curve from StepGeom which
 //! describes a Curve from prostep. As Curve is an
 //! abstract curve this class an access to the sub-class required.
-class GeomToStep_MakeCurve  : public GeomToStep_Root
+class GeomToStep_MakeCurve : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeCurve(const Handle(Geom_Curve)& C,
-                                       const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT GeomToStep_MakeCurve(const Handle(Geom2d_Curve)& C,
-                                       const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_Curve)& Value() const;
+  Standard_EXPORT GeomToStep_MakeCurve(
+    const occ::handle<Geom_Curve>& C,
+    const StepData_Factors&        theLocalFactors = StepData_Factors());
 
+  Standard_EXPORT GeomToStep_MakeCurve(
+    const occ::handle<Geom2d_Curve>& C,
+    const StepData_Factors&          theLocalFactors = StepData_Factors());
 
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_Curve>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_Curve) theCurve;
-
-
+  occ::handle<StepGeom_Curve> theCurve;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeCurve_HeaderFile

@@ -26,83 +26,85 @@
 //! Generalities
 //! It is not advisable to use floating number equality. Instead, the difference
 //! between numbers must be compared with a given precision, i.e. :
-//! Standard_Real x1, x2 ;
+//! double x1, x2 ;
 //! x1 = ...
 //! x2 = ...
 //! If ( x1 == x2 ) ...
 //! should not be used and must be written as indicated below:
-//! Standard_Real x1, x2 ;
-//! Standard_Real Precision = ...
+//! double x1, x2 ;
+//! double Precision = ...
 //! x1 = ...
 //! x2 = ...
 //! If ( Abs ( x1 - x2 ) < Precision ) ...
 //! Likewise, when ordering floating numbers, you must take the following into account :
-//! Standard_Real x1, x2 ;
-//! Standard_Real Precision = ...
+//! double x1, x2 ;
+//! double Precision = ...
 //! x1 = ...       ! a large number
 //! x2 = ...       ! another large number
 //! If ( x1 < x2 - Precision ) ...
 //! is incorrect when x1 and x2 are large numbers ; it is better to write :
-//! Standard_Real x1, x2 ;
-//! Standard_Real Precision = ...
+//! double x1, x2 ;
+//! double Precision = ...
 //! x1 = ...       ! a large number
 //! x2 = ...       ! another large number
 //! If ( x2 - x1 > Precision ) ...
 //! Precision in Cas.Cade
-//! Generally speaking, the precision criterion is not implicit in Cas.Cade. Low-level geometric algorithms accept
-//! precision criteria as arguments. As a rule, they should not refer directly to the precision criteria provided by the
-//! Precision package.
-//! On the other hand, high-level modeling algorithms have to provide the low-level geometric algorithms that they
-//! call, with a precision criteria. One way of doing this is to use the above precision criteria.
-//! Alternatively, the high-level algorithms can have their own system for precision management. For example, the
-//! Topology Data Structure stores precision criteria for each elementary shape (as a vertex, an edge or a face). When
-//! a new topological object is constructed, the precision criteria are taken from those provided by the Precision
-//! package, and stored in the related data structure. Later, a topological algorithm which analyses these objects will
-//! work with the values stored in the data structure. Also, if this algorithm is to build a new topological object, from
-//! these precision criteria, it will compute a new precision criterion for the new topological object, and write it into the
-//! data structure of the new topological object.
-//! The different precision criteria offered by the Precision package, cover the most common requirements of
-//! geometric algorithms, such as intersections, approximations, and so on.
-//! The choice of precision depends on the algorithm and on the geometric space. The geometric space may be :
-//! -   a "real" 2D or 3D space, where the lengths are measured in meters, millimeters, microns, inches, etc ..., or
+//! Generally speaking, the precision criterion is not implicit in Cas.Cade. Low-level geometric
+//! algorithms accept precision criteria as arguments. As a rule, they should not refer directly to
+//! the precision criteria provided by the Precision package. On the other hand, high-level modeling
+//! algorithms have to provide the low-level geometric algorithms that they call, with a precision
+//! criteria. One way of doing this is to use the above precision criteria. Alternatively, the
+//! high-level algorithms can have their own system for precision management. For example, the
+//! Topology Data Structure stores precision criteria for each elementary shape (as a vertex, an
+//! edge or a face). When a new topological object is constructed, the precision criteria are taken
+//! from those provided by the Precision package, and stored in the related data structure. Later, a
+//! topological algorithm which analyses these objects will work with the values stored in the data
+//! structure. Also, if this algorithm is to build a new topological object, from these precision
+//! criteria, it will compute a new precision criterion for the new topological object, and write it
+//! into the data structure of the new topological object. The different precision criteria offered
+//! by the Precision package, cover the most common requirements of geometric algorithms, such as
+//! intersections, approximations, and so on. The choice of precision depends on the algorithm and
+//! on the geometric space. The geometric space may be :
+//! -   a "real" 2D or 3D space, where the lengths are measured in meters, millimeters, microns,
+//! inches, etc ..., or
 //! -   a "parametric" space, 1D on a curve or 2D on a surface, where lengths have no dimension.
-//! The choice of precision criteria for real space depends on the choice of the product, as it is based on the accuracy
-//! of the machine and the unit of measurement.
-//! The choice of precision criteria for parametric space depends on both the accuracy of the machine and the
-//! dimensions of the curve or the surface, since the parametric precision criterion and the real precision criterion are
-//! linked : if the curve is defined by the equation P(t), the inequation :
-//! Abs ( t2 - t1 ) < ParametricPrecision
-//! means that the parameters t1 and t2 are considered to be equal, and the inequation :
-//! Distance ( P(t2) , P(t1) ) < RealPrecision
-//! means that the points P(t1) and P(t2) are considered to be coincident. It seems to be the same idea, and it
-//! would be wonderful if these two inequations were equivalent. Note that this is rarely the case !
-//! What is provided in this package?
-//! The Precision package provides :
-//! -   a set of real space precision criteria for the algorithms, in view of checking distances and angles,
+//! The choice of precision criteria for real space depends on the choice of the product, as it is
+//! based on the accuracy of the machine and the unit of measurement. The choice of precision
+//! criteria for parametric space depends on both the accuracy of the machine and the dimensions of
+//! the curve or the surface, since the parametric precision criterion and the real precision
+//! criterion are linked : if the curve is defined by the equation P(t), the inequation : Abs ( t2 -
+//! t1 ) < ParametricPrecision means that the parameters t1 and t2 are considered to be equal, and
+//! the inequation : Distance ( P(t2) , P(t1) ) < RealPrecision means that the points P(t1) and
+//! P(t2) are considered to be coincident. It seems to be the same idea, and it would be wonderful
+//! if these two inequations were equivalent. Note that this is rarely the case ! What is provided
+//! in this package? The Precision package provides :
+//! -   a set of real space precision criteria for the algorithms, in view of checking distances and
+//! angles,
 //! -   a set of parametric space precision criteria for the algorithms, in view of checking both :
 //! -   the equality of parameters in a parametric space,
 //! -   or the coincidence of points in the real space, by using parameter values,
-//! -   the notion of infinite value, composed of a value assumed to be infinite, and checking tests designed to verify
-//! if any value could be considered as infinite.
-//! All the provided functions are very simple. The returned values result from the adaptation of the applications
-//! developed by the Open CASCADE company to Open CASCADE algorithms. The main interest of these functions
-//! lies in that it incites engineers developing applications to ask questions on precision factors. Which one is to be
-//! used in such or such case ? Tolerance criteria are context dependent. They must first choose :
+//! -   the notion of infinite value, composed of a value assumed to be infinite, and checking tests
+//! designed to verify if any value could be considered as infinite. All the provided functions are
+//! very simple. The returned values result from the adaptation of the applications developed by the
+//! Open CASCADE company to Open CASCADE algorithms. The main interest of these functions lies in
+//! that it incites engineers developing applications to ask questions on precision factors. Which
+//! one is to be used in such or such case ? Tolerance criteria are context dependent. They must
+//! first choose :
 //! -   either to work in real space,
 //! -   or to work in parametric space,
 //! -   or to work in a combined real and parametric space.
-//! They must next decide which precision factor will give the best answer to the current problem. Within an application
-//! environment, it is crucial to master precision even though this process may take a great deal of time.
-class Precision 
+//! They must next decide which precision factor will give the best answer to the current problem.
+//! Within an application environment, it is crucial to master precision even though this process
+//! may take a great deal of time.
+class Precision
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
   //! Returns the recommended precision value
   //! when checking the equality of two angles (given in radians).
-  //! Standard_Real Angle1 = ... , Angle2 = ... ;
-  //! If ( Abs( Angle2 - Angle1 ) < Precision::Angular() ) ...
+  //! double Angle1 = ... , Angle2 = ... ;
+  //! If ( std::abs( Angle2 - Angle1 ) < Precision::Angular() ) ...
   //! The tolerance of angular equality may be used to check the parallelism of two vectors :
   //! gp_Vec V1, V2 ;
   //! V1 = ...
@@ -116,9 +118,9 @@ public:
   //! D1 = ...
   //! D2 = ...
   //! you can use :
-  //! If ( Abs( D1.D2 ) < Precision::Angular() ) ...
+  //! If ( std::abs( D1.D2 ) < Precision::Angular() ) ...
   //! (although the function IsNormal does exist).
-  static Standard_Real Angular() { return 1.e-12; }
+  static constexpr double Angular() { return 1.e-12; }
 
   //! Returns the recommended precision value when
   //! checking coincidence of two points in real space.
@@ -160,11 +162,38 @@ public:
   //! distance (1 / 10 millimeter). This distance
   //! becomes easily measurable, but only within a restricted
   //! space which contains some small objects of the complete scene.
-  static Standard_Real Confusion() { return 1.e-7; }
+  static constexpr double Confusion() { return 1.e-7; }
 
   //! Returns square of Confusion.
   //! Created for speed and convenience.
-  static Standard_Real SquareConfusion() { return Confusion() * Confusion(); }
+  static constexpr double SquareConfusion() { return Confusion() * Confusion(); }
+
+  //! Returns a precision value at machine epsilon level, used for
+  //! low-level numerical computations and floating-point comparisons.
+  //! Unlike the geometric tolerances (Confusion, Intersection, Approximation)
+  //! which are application-level values for modeling operations, this value
+  //! represents the fundamental limit of floating-point arithmetic precision.
+  //!
+  //! Typical use cases include:
+  //! -   Checking if squared magnitudes are effectively zero (e.g., vector.SquareMagnitude() <
+  //! SquareComputational())
+  //! -   Division-by-zero protection in numerical algorithms
+  //! -   Convergence criteria in iterative solvers at machine precision level
+  //! -   Detecting numerical degeneracies in low-level computations
+  //!
+  //! The computational tolerance is equal to DBL_EPSILON (approximately 2.22e-16),
+  //! which is the smallest positive value such that 1.0 + eps != 1.0 in double
+  //! precision floating-point arithmetic. This is the fundamental machine epsilon
+  //! for double (double) type.
+  //!
+  //! Note: This value should NOT be used for geometric comparisons.
+  //! Use Precision::Confusion() for comparing geometric distances,
+  //! Precision::Angular() for angles, etc.
+  static constexpr double Computational() { return RealEpsilon(); }
+
+  //! Returns square of Computational.
+  //! Created for speed and convenience when comparing squared values.
+  static constexpr double SquareComputational() { return Computational() * Computational(); }
 
   //! Returns the precision value in real space, frequently
   //! used by intersection algorithms to decide that a solution is reached.
@@ -188,7 +217,7 @@ public:
   //! The tolerance of intersection is equal to :
   //! Precision::Confusion() / 100.
   //! (that is, 1.e-9).
-  static Standard_Real Intersection() { return Confusion() * 0.01; }
+  static constexpr double Intersection() { return Confusion() * 0.01; }
 
   //! Returns the precision value in real space, frequently used
   //! by approximation algorithms.
@@ -203,14 +232,14 @@ public:
   //! (that is, 1.e-6).
   //! You may use a smaller tolerance in an approximation
   //! algorithm, but this option might be costly.
-  static Standard_Real Approximation() { return Confusion() * 10.0; }
+  static constexpr double Approximation() { return Confusion() * 10.0; }
 
-  //! Convert a real  space precision  to  a  parametric
-  //! space precision.   <T>  is the mean  value  of the
+  //! Convert a real space precision to a parametric
+  //! space precision. <T> is the mean value of the
   //! length of the tangent of the curve or the surface.
   //!
   //! Value is P / T
-  static Standard_Real Parametric (const Standard_Real P, const Standard_Real T) { return P / T; }
+  static constexpr double Parametric(const double P, const double T) { return P / T; }
 
   //! Returns a precision value in parametric space, which may be used :
   //! -   to test the coincidence of two points in the real space,
@@ -241,7 +270,7 @@ public:
   //! parameter u of this curve is ten times greater than the
   //! previous one. This shows that for two different curves,
   //! the distance between two points on the curve, resulting
-  //! from the same variation of parameter du, may vary   considerably.
+  //! from the same variation of parameter du, may vary considerably.
   //! -   Moreover, the variation of the parameter along the
   //! curve is generally not proportional to the curvilinear
   //! abscissa along the curve. So the distance between two
@@ -256,11 +285,11 @@ public:
   //! 2.Pi without impacting on the resulting point.
   //! Therefore, take great care when adjusting a parametric
   //! tolerance to your own algorithm.
-  static Standard_Real PConfusion (const Standard_Real T) { return Parametric (Confusion(), T); }
+  static constexpr double PConfusion(const double T) { return Parametric(Confusion(), T); }
 
   //! Returns square of PConfusion.
   //! Created for speed and convenience.
-  static Standard_Real SquarePConfusion() { return PConfusion() * PConfusion(); }
+  static constexpr double SquarePConfusion() { return PConfusion() * PConfusion(); }
 
   //! Returns a precision value in parametric space, which
   //! may be used by intersection algorithms, to decide that
@@ -275,7 +304,7 @@ public:
   //! segment whose length is equal to 100. (default value), or T.
   //! The parametric tolerance of intersection is equal to :
   //! -   Precision::Intersection() / 100., or Precision::Intersection() / T.
-  static Standard_Real PIntersection (const Standard_Real T) { return Parametric(Intersection(),T); }
+  static constexpr double PIntersection(const double T) { return Parametric(Intersection(), T); }
 
   //! Returns a precision value in parametric space, which may
   //! be used by approximation algorithms. The purpose of this
@@ -290,48 +319,56 @@ public:
   //! segment whose length is equal to 100. (default value), or T.
   //! The parametric tolerance of intersection is equal to :
   //! -   Precision::Approximation() / 100., or Precision::Approximation() / T.
-  static Standard_Real PApproximation (const Standard_Real T) { return Parametric(Approximation(),T); }
+  static constexpr double PApproximation(const double T) { return Parametric(Approximation(), T); }
 
-  //! Convert a real  space precision  to  a  parametric
+  //! Convert a real space precision to a parametric
   //! space precision on a default curve.
   //!
   //! Value is Parametric(P,1.e+2)
-  static Standard_Real Parametric (const Standard_Real P) { return Parametric (P, 100.0); }
+  static constexpr double Parametric(const double P) { return P * 0.01; }
 
-  //! Used  to test distances  in parametric  space on a
+  //! Used to test distances in parametric space on a
   //! default curve.
   //!
   //! This is Precision::Parametric(Precision::Confusion())
-  static Standard_Real PConfusion() { return Parametric (Confusion()); }
+  static constexpr double PConfusion() { return Confusion() * 0.01; }
 
-  //! Used for Intersections  in parametric  space  on a
+  //! Used for Intersections in parametric space on a
   //! default curve.
   //!
   //! This is Precision::Parametric(Precision::Intersection())
-  static Standard_Real PIntersection() { return Parametric (Intersection()); }
+  static constexpr double PIntersection() { return Intersection() * 0.01; }
 
-  //! Used for  Approximations  in parametric space on a
+  //! Used for Approximations in parametric space on a
   //! default curve.
   //!
   //! This is Precision::Parametric(Precision::Approximation())
-  static Standard_Real PApproximation() { return Parametric (Approximation()); }
+  static constexpr double PApproximation() { return Approximation() * 0.01; }
 
   //! Returns True if R may be considered as an infinite
-  //! number. Currently Abs(R) > 1e100
-  static Standard_Boolean IsInfinite (const Standard_Real R) { return Abs (R) >= (0.5 * Precision::Infinite()); }
+  //! number. Currently std::abs(R) > 1e100
+  static inline bool IsInfinite(const double R)
+  {
+    return std::abs(R) >= (0.5 * Precision::Infinite());
+  }
 
-  //! Returns True if R may be considered as  a positive
+  //! Returns True if R may be considered as a positive
   //! infinite number. Currently R > 1e100
-  static Standard_Boolean IsPositiveInfinite (const Standard_Real R) { return R >= (0.5 * Precision::Infinite()); }
+  static constexpr bool IsPositiveInfinite(const double R)
+  {
+    return R >= (0.5 * Precision::Infinite());
+  }
 
-  //! Returns True if R may  be considered as a negative
+  //! Returns True if R may be considered as a negative
   //! infinite number. Currently R < -1e100
-  static Standard_Boolean IsNegativeInfinite (const Standard_Real R) { return R <= -(0.5 * Precision::Infinite()); }
+  static constexpr bool IsNegativeInfinite(const double R)
+  {
+    return R <= -(0.5 * Precision::Infinite());
+  }
 
-  //! Returns a  big number that  can  be  considered as
+  //! Returns a big number that can be considered as
   //! infinite. Use -Infinite() for a negative big number.
-  static Standard_Real Infinite() { return 2.e+100; }
-
+  static constexpr double Infinite() { return 2.e+100; }
 };
 
 #endif // _Precision_HeaderFile
