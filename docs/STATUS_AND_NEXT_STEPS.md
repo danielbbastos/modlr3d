@@ -2,7 +2,7 @@
 
 > **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
-> **Next kernel missions (2026-12-06):** Kernel speed plan (`.plans/KERNEL_SPEED_PLAN.md`, steps 1–4) complete; Kernel speed plan part 2 (`.plans/KERNEL_SPEED_PLAN_2.md`) step 5 (lazy `Euclid.Mesh` mirror) and step 6 (mesh-cache & triangulation preservation audit: `OS3DFaceMeshCache` hits restored `0 → 15/20` pull, `0 → 9/16` push, `0 → 16/18` boolean union; `OS3DPreMeshTori` parallelized `19.13 → 10.60 ms`, push mesh `34.57 → 28.51 ms`) done 2026-12-06. Next: Step 7 (kernel-skipping drag previews for slow fallbacks).
+> **Next kernel missions (2026-12-06):** Kernel speed plan (`.plans/KERNEL_SPEED_PLAN.md`, steps 1–4) and Kernel speed plan part 2 (`.plans/KERNEL_SPEED_PLAN_2.md`, steps 5–8) are **complete** (`2026-12-06`). Next: fillet robustness (vertex blends, setbacks, overflow, `BRepFilletAPI` failure modes).
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -23,6 +23,18 @@ Companions: `PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-06, Kernel Speed Plan Part 2 complete (Steps 7–8): fast mesh-drag previews & iPad-tuned parallel booleans
+
+- **Step 7 — Kernel-skipping drag previews (`OffsetFaceKit.swift`, `OCCTBridge.mm`, `OCCTKernel.swift`, `EditorViewModel.swift`)**:
+  - Factored `OS3DCollectLocalPrismSlidingEdges` out of `OS3DLocalPrismPush` and exposed `OCCTBridge.isLocalPrismEligibleForShape:atWorldPoints:tolerance:includeTangent:` / `OCCTKernel.isLocalPrismEligible`.
+  - Added `FastFaceDragPreview` (`Kernel/OffsetFaceKit.swift`) to quantize picked-face vertices (`planarNormal` for planar faces, accumulated vertex normals for cylindrical/curved faces) and displace welded render vertices + `FeatureEdgeSet` endpoints in lockstep during drag ticks when `BRepFeat_MakePrism` declines (or on multi-face offsets). `endToolDrag()` clears the mesh deformer and settles directly to the exact OCCT `BRepOffset` / `OS3DPlanarPushByCut` B-rep (`DEBUG` switch `EditorViewModel.debugFastMeshDragPreviewEnabled`).
+  - Measured (`iPad (A16)` iOS 26.0.1 simulator, `OS3D_BENCH=1`, 16,480 tris): `0.008 ms/frame` (`4.00 ms` setup) vs `89.71 ms` for `OCCTKernel.offsetFacesResult` + `renderMesh`.
+- **Step 8 — Physical iPad boolean hardware sweep (`OCCTBridge.h`, `OCCTBridge.mm`, `FaceMeshCacheTests.swift`)**:
+  - Added `KernelSpeedBenchmarks.testLargeTiltedBooleanParallelAndOBBBenchmark` (6 tilted 35° cylinders, 30–35 faces) and a programmatic 4-hole block fallback (`loadOrBuildReferenceHoledBlock()`) for physical iOS devices without host `#filePath` fixtures.
+  - Measured on physical iPad (`Daniel Clays`, iOS 27.2.1, `OS3D_BENCH=1`): on a small 4-cylinder union (22 faces), `parallel=OFF, obb=OFF` was fastest (`seq 11.70 ms`, `multi 4.32 ms` vs `13.46 / 5.16 ms` parallel and `12.77 / 4.86 ms` OBB); on the 30-face tilted 6-cylinder union (`vol 38.8849 mm³`), `SetRunParallel(true)` cut `seq 131.28 → 89.50 ms` (`1.47×`), `multi 99.15 → 47.27 ms` (`2.10×`), and `multi+bgLoad 107.05 → 50.64 ms` (`2.11×`), while `SetUseOBB(true)` showed no gain (`100.02 ms` solo, `47.66 ms` with parallel).
+  - Updated `OS3DConfigureBoolean` so **`SetUseOBB` stays OFF** and **`SetRunParallel` auto-enables at `>= 24` total input faces** (`kOS3DBooleanParallelFaceThreshold = 24`, counted with early exit via `OS3DCountFacesUpTo`), with `debugResetBooleanRunParallelToAuto` under `#if DEBUG`.
+- **Verified**: physical iPad benchmarks (`2/2`), targeted `OS3D_BENCH=1` suites (`66/66`: `FaceMeshCacheTests`, `BooleanFaceMergeTests`, `KernelSpeedBenchmarks`, `OffsetFaceTests`), full `openshape3dTests` (`2,439` executed, `10` skipped, `0` failed), and `Release` `arm64` simulator build (`BUILD SUCCEEDED`).
 
 ## Mission log — 2026-12-06, OCCT 8.0.1 + MitCAD modeling patchset: 420-patch xcframework, Failure_Corner legacy fallback & green suite
 

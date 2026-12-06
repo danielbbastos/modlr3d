@@ -338,17 +338,49 @@ static NSString *OS3DCrashMessage(const char *what, const char *detail) {
     } while (0)
 
 // Every OCCT boolean takes its options from here; DEBUG setters flip them for
-// side-by-side comparison (docs/KERNEL_SPEED_PLAN.md step 3). On the
-// 4-cylinder benchmark neither changed results nor helped: OBB was ~0.3 ms
-// slower and parallel 1-6 ms slower (and would compete with the background
-// preview thread for cores). Both stay off until a larger or tilted body,
-// measured on an iPad, shows a gain.
-static bool gOS3DBooleanParallel = false;
-static bool gOS3DBooleanOBB = false;
+// side-by-side comparison (KERNEL_SPEED_PLAN.md step 3 & KERNEL_SPEED_PLAN_2.md
+// step 8). Measured on physical iPad (`Daniel Clays`, iOS 27.2.1):
+// - OBB gives no gain on small (4.86 vs 4.32 ms) or tilted (100.02 vs 99.15 ms)
+//   booleans, so `SetUseOBB` stays OFF.
+// - `SetRunParallel` adds ~0.8-1.8 ms overhead on small booleans (4.32 -> 5.16 ms),
+//   but speeds up larger/tilted booleans ~2.1x (99.15 -> 47.27 ms solo;
+//   107.05 -> 50.64 ms under background preview load). Auto-enables at >= 24
+//   total input faces.
+static constexpr int kOS3DBooleanParallelFaceThreshold = 24;
+#if DEBUG
+// -1 = auto threshold, 0 = force OFF, 1 = force ON.
+static std::atomic<int> gOS3DBooleanParallelMode{-1};
+static std::atomic<bool> gOS3DBooleanOBB{false};
+#endif
+
+static int OS3DCountFacesUpTo(const TopTools_ListOfShape &shapes, int limit) {
+    int count = 0;
+    for (TopTools_ListIteratorOfListOfShape it(shapes); it.More(); it.Next()) {
+        for (TopExp_Explorer ex(it.Value(), TopAbs_FACE); ex.More(); ex.Next()) {
+            if (++count >= limit) return count;
+        }
+    }
+    return count;
+}
+
+static bool OS3DShouldRunBooleanParallel(BRepAlgoAPI_BooleanOperation &op) {
+#if DEBUG
+    const int mode = gOS3DBooleanParallelMode.load(std::memory_order_relaxed);
+    if (mode >= 0) return mode != 0;
+#endif
+    int total = OS3DCountFacesUpTo(op.Arguments(), kOS3DBooleanParallelFaceThreshold);
+    if (total >= kOS3DBooleanParallelFaceThreshold) return true;
+    total += OS3DCountFacesUpTo(op.Tools(), kOS3DBooleanParallelFaceThreshold - total);
+    return total >= kOS3DBooleanParallelFaceThreshold;
+}
 
 static void OS3DConfigureBoolean(BRepAlgoAPI_BooleanOperation &op) {
-    op.SetRunParallel(gOS3DBooleanParallel);
-    op.SetUseOBB(gOS3DBooleanOBB);
+    op.SetRunParallel(OS3DShouldRunBooleanParallel(op) ? Standard_True : Standard_False);
+#if DEBUG
+    op.SetUseOBB(gOS3DBooleanOBB.load(std::memory_order_relaxed) ? Standard_True : Standard_False);
+#else
+    op.SetUseOBB(Standard_False);
+#endif
 }
 
 // Configures and builds `op` on argument `a` and tool `b`.
@@ -5225,13 +5257,13 @@ static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_
 // isolated `BRepTools_Modifier` copy using `OS3DShareMeshCopyModification`
 // (sharing underlying geometry and existing face triangulations by handle so
 // `input` is never mutated even if a candidate is rejected).
-static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
-                               const TopoDS_Face &face,
-                               double distance,
-                               std::unique_ptr<BRepFeat_MakePrism> &outPrism,
-                               std::unique_ptr<BRepTools_Modifier> &outCopy,
-                               double &outFaceArea) {
-    if (face.IsNull() || !std::isfinite(distance) || fabs(distance) < 1e-7) return false;
+static bool OS3DCollectLocalPrismSlidingEdges(
+    const TopoDS_Shape &input,
+    const TopoDS_Face &face,
+    gp_Dir &outNormal,
+    double &outFaceArea,
+    std::vector<std::pair<TopoDS_Edge, TopoDS_Face>> &outSlidingEdges) {
+    if (face.IsNull()) return false;
     try {
         BRepAdaptor_Surface surf(face, Standard_False);
         if (surf.GetType() != GeomAbs_Plane) return false;
@@ -5242,7 +5274,7 @@ static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
         gp_Vec outward;
         BRepGProp_Face(face).Normal((u0 + u1) / 2, (v0 + v1) / 2, origin, outward);
         if (outward.Magnitude() < 1e-12) return false;
-        const gp_Dir n(outward);
+        outNormal = gp_Dir(outward);
 
         GProp_GProps props;
         BRepGProp::SurfaceProperties(face, props);
@@ -5253,7 +5285,7 @@ static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
         TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
         TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
         TopTools_IndexedMapOfShape seenEdges;
-        std::vector<std::pair<TopoDS_Edge, TopoDS_Face>> slidingEdges;
+        outSlidingEdges.clear();
 
         for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
             const TopoDS_Edge &edge = TopoDS::Edge(ex.Current());
@@ -5277,11 +5309,29 @@ static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
             BRepAdaptor_Surface otherSurf(otherFace, Standard_False);
             if (otherSurf.GetType() != GeomAbs_Plane) return false;
             const gp_Dir otherN = otherSurf.Plane().Axis().Direction();
-            if (fabs(gp_Vec(n).Dot(gp_Vec(otherN))) > 1e-4) return false;
+            if (fabs(gp_Vec(outNormal).Dot(gp_Vec(otherN))) > 1e-4) return false;
 
-            slidingEdges.emplace_back(edge, otherFace);
+            outSlidingEdges.emplace_back(edge, otherFace);
         }
-        if (slidingEdges.empty()) return false;
+        return !outSlidingEdges.empty();
+    } catch (...) {
+        return false;
+    }
+}
+
+static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
+                               const TopoDS_Face &face,
+                               double distance,
+                               std::unique_ptr<BRepFeat_MakePrism> &outPrism,
+                               std::unique_ptr<BRepTools_Modifier> &outCopy,
+                               double &outFaceArea) {
+    if (face.IsNull() || !std::isfinite(distance) || fabs(distance) < 1e-7) return false;
+    try {
+        gp_Dir n;
+        std::vector<std::pair<TopoDS_Edge, TopoDS_Face>> slidingEdges;
+        if (!OS3DCollectLocalPrismSlidingEdges(input, face, n, outFaceArea, slidingEdges)) {
+            return false;
+        }
 
         auto copier = std::make_unique<BRepTools_Modifier>(input, new OS3DShareMeshCopyModification());
         if (!copier->IsDone()) return false;
@@ -6231,6 +6281,39 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
         [out setLength:0];
     }
     return out;
+}
+
++ (BOOL)isLocalPrismEligibleForShape:(OCCTShape *)shape
+                       atWorldPoints:(NSData *)worldPoints
+                           tolerance:(double)tolerance
+                      includeTangent:(BOOL)includeTangent {
+#if DEBUG
+    if (!gOS3DOffsetLocalPrismEnabled.load(std::memory_order_relaxed)) return NO;
+#endif
+    if (shape == nil || shape->_shape.IsNull()) return NO;
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    if (count == 0) return NO;
+    try {
+        int solids = 0;
+        TopoDS_Shape input = OS3DExtractSingleSolid(shape->_shape, solids);
+        if (input.IsNull()) input = shape->_shape;
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+        std::set<Standard_Integer> picked = OS3DNearestFaces(
+            faceMap, (const double *)worldPoints.bytes, count, tolerance);
+        if (includeTangent && !picked.empty()) {
+            picked = OS3DTangentChain(input, faceMap, picked);
+        }
+        if (picked.size() != 1) return NO;
+        const TopoDS_Face pickedFace = TopoDS::Face(faceMap(*picked.begin()));
+        gp_Dir normal;
+        double area = 0;
+        std::vector<std::pair<TopoDS_Edge, TopoDS_Face>> slidingEdges;
+        return OS3DCollectLocalPrismSlidingEdges(input, pickedFace, normal, area, slidingEdges)
+            ? YES : NO;
+    } catch (...) {
+        return NO;
+    }
 }
 
 + (nullable OCCTShape *)offsetFacesOfShape:(OCCTShape *)shape
@@ -7782,11 +7865,15 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 }
 
 + (void)debugSetBooleanRunParallel:(BOOL)enabled {
-    gOS3DBooleanParallel = enabled;
+    gOS3DBooleanParallelMode.store(enabled ? 1 : 0, std::memory_order_relaxed);
+}
+
++ (void)debugResetBooleanRunParallelToAuto {
+    gOS3DBooleanParallelMode.store(-1, std::memory_order_relaxed);
 }
 
 + (void)debugSetBooleanUseOBB:(BOOL)enabled {
-    gOS3DBooleanOBB = enabled;
+    gOS3DBooleanOBB.store(enabled, std::memory_order_relaxed);
 }
 
 + (void)debugSetBooleanValidCacheEnabled:(BOOL)enabled {

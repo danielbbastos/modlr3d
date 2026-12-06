@@ -9861,6 +9861,8 @@ final class EditorViewModel {
                 isDraggingFace = false
                 faceDragInBackground = false
                 facePreviewIsStale = false
+                fastFaceDragPreview = nil
+                preFastDragExactPreview = nil
                 // A background preview still running belongs to the tool
                 // that just closed.
                 settleFacePreviewJobs()
@@ -10070,7 +10072,15 @@ final class EditorViewModel {
                 }
                 // Offset Face previews its own kernel result: there is no
                 // mesh fallback, a refusal shows as a red arrow and a reason.
+                // When the fast local prism path declines, drag ticks deform the
+                // render mesh locally (< 2 ms) and settle to exact OCCT on release.
                 if context.isOffsetFace {
+                    if faceDragInBackground, let fast = fastFaceDragPreview,
+                       let sourceID = context.sourceBody,
+                       let source = session.document.body(with: sourceID) {
+                        applyFastFaceDragPreview(fast, source: source, distance: distance, to: &context)
+                        return
+                    }
                     let inputs = offsetFaceInputs(context, distance: distance)
                     // A drag runs the kernel in the background (latest wins);
                     // the result lands in `finishFacePreviewJob`.
@@ -10094,6 +10104,10 @@ final class EditorViewModel {
                    context.booleanOverride == .auto,
                    let sourceID = context.sourceBody,
                    let source = session.document.body(with: sourceID), source.brep != nil {
+                    if faceDragInBackground, let fast = fastFaceDragPreview {
+                        applyFastFaceDragPreview(fast, source: source, distance: distance, to: &context)
+                        return
+                    }
                     let inputs = pushPullInputs(context, source: source, distance: distance)
                     if faceDragInBackground, let inputs {
                         submitFacePreview(inputs)
@@ -10932,6 +10946,52 @@ final class EditorViewModel {
     private var isDraggingFace = false
     /// A frame was skipped: the preview lags the value until the drag ends.
     private var facePreviewIsStale = false
+    /// Local render-mesh drag deformer used when `BRepFeat_MakePrism` declines
+    /// (e.g., round-bordered, curved, or multi-face drags) so drags stay 60 fps.
+    private var fastFaceDragPreview: FastFaceDragPreview?
+    /// Exact OCCT preview snapshot captured when a fast mesh drag first overwrites
+    /// `context.preview`, restored on release if the release-time exact rebuild is refused.
+    private var preFastDragExactPreview: (preview: Body?, faceTriangles: [Int], lastBuiltDistance: Double?)?
+#if DEBUG
+    /// Side-by-side switch to compare fast mesh-drag preview against live kernel drag.
+    nonisolated(unsafe) static var debugFastMeshDragPreviewEnabled: Bool = true
+#endif
+    private static var isFastMeshDragPreviewEnabled: Bool {
+#if DEBUG
+        debugFastMeshDragPreviewEnabled
+#else
+        true
+#endif
+    }
+
+    private func applyFastFaceDragPreview(
+        _ fast: FastFaceDragPreview,
+        source: Body,
+        distance: Double,
+        to context: inout ToolContext
+    ) {
+        let local = distance / max(source.transform.scale, 1e-6)
+        let deformed = fast.deformed(localDistance: local)
+        context.previewRevision += 1
+        let preview = Body(
+            id: toolPreviewID,
+            name: source.name,
+            transform: source.transform,
+            render: deformed.render,
+            edges: deformed.edges,
+            revision: context.previewRevision
+        ).keepingAppearance(of: source)
+        if preFastDragExactPreview == nil {
+            preFastDragExactPreview = (context.preview, context.previewFaceTriangles, context.lastBuiltDistance)
+        }
+        context.preview = preview
+        context.isPendingValid = true
+        offsetFaceRefusal = nil
+        if context.isOffsetFace {
+            context.previewFaceTriangles = fast.pickedTriangles
+        }
+        facePreviewIsStale = true
+    }
     /// The last mesh push could not build its prism — told apart from a push
     /// through the whole body when the commit reports why nothing came out.
     private var facePushNotBuilt = false
@@ -12191,11 +12251,47 @@ final class EditorViewModel {
         // Start each drag with a clean cache so the first preview frame rebuilds
         // from the current source (not a body memoised during a prior commit).
         cachedPullWorldBody = nil
+        fastFaceDragPreview = nil
+        preFastDragExactPreview = nil
         isDraggingFace = context.isFaceOperation
         faceDragInBackground = context.isFaceOperation
         // Only this drag's skipped frames count: a face tool cancelled while
         // its preview lagged must not make the next drag rebuild on release.
         facePreviewIsStale = false
+        if context.isFaceOperation, Self.isFastMeshDragPreviewEnabled,
+           let sourceID = context.sourceBody,
+           let source = session.document.body(with: sourceID),
+           let brep = source.brep {
+            let tol = OCCTKernel.matchTolerance(for: brep)
+            if context.isOffsetFace && !context.reblendsFace {
+                let points = context.offsetTargets.map(\.samplePoint)
+                let eligible = context.offsetTargets.count == 1
+                    && OCCTKernel.isLocalPrismEligible(brep, at: points, tolerance: tol, includeTangent: true)
+                if !eligible {
+                    let targets: [(triangles: [Int], planarNormal: SIMD3<Double>?)] = context.offsetTargets.map { target in
+                        let normal: SIMD3<Double>? = switch target.surface {
+                        case .planar: target.normal
+                        case .cylinder, .curved: nil
+                        }
+                        return (triangles: target.triangles, planarNormal: normal)
+                    }
+                    fastFaceDragPreview = FastFaceDragPreview.make(
+                        render: source.render, edges: source.edges, targets: targets)
+                }
+            } else if !context.isOffsetFace,
+                      OCCTKernel.useOCCTAsSourceOfTruth,
+                      context.cylinderFace == nil,
+                      context.booleanOverride == .auto,
+                      let seed = context.faceTriangles.first,
+                      let face = previewFace(of: source, seed: seed),
+                      let sample = OCCTKernel.interiorPoint(of: face.triangles, in: source.render),
+                      !OCCTKernel.isLocalPrismEligible(brep, at: [sample], tolerance: tol, includeTangent: true) {
+                let normal = SIMD3<Double>(Double(face.normal.x), Double(face.normal.y), Double(face.normal.z))
+                fastFaceDragPreview = FastFaceDragPreview.make(
+                    render: source.render, edges: source.edges,
+                    targets: [(triangles: face.triangles, planarNormal: normal)])
+            }
+        }
         switch context.kind {
         case .extrude(let distance), .offsetPlane(let distance):
             let centroid = context.profile.centroid
@@ -12267,6 +12363,14 @@ final class EditorViewModel {
         // finger: drop what is in flight and settle the value let go at on
         // the spot — still as a drag, so a refusal holds the last result.
         faceDragInBackground = false
+        if let exact = preFastDragExactPreview, var context = toolContext, context.isFaceOperation {
+            context.preview = exact.preview
+            context.previewFaceTriangles = exact.faceTriangles
+            context.lastBuiltDistance = exact.lastBuiltDistance
+            toolContext = context
+        }
+        preFastDragExactPreview = nil
+        fastFaceDragPreview = nil
         let behind = facePreviewJobs.isBehind || facePreviewIsStale
         settleFacePreviewJobs()
         if behind, var context = toolContext, context.isFaceOperation {

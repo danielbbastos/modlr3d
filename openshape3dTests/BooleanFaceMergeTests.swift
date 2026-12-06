@@ -26,7 +26,7 @@ final class BooleanFaceMergeTests: XCTestCase {
 
     override func tearDown() {
         OCCTBridge.debugSetBooleanUnmergedFallbackEnabled(true)
-        OCCTBridge.debugSetBooleanRunParallel(false)  // the default
+        OCCTBridge.debugResetBooleanRunParallelToAuto()
         OCCTBridge.debugSetBooleanUseOBB(false)  // the default
         OCCTBridge.debugSetBooleanValidCacheEnabled(true)
         super.tearDown()

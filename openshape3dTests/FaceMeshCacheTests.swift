@@ -253,17 +253,38 @@ final class KernelSpeedBenchmarks: XCTestCase {
         print("BENCH offset step: kernel \(kernel) ms, mesh \(ms(t)) ms, \(m.triangleCount) triangles")
     }
 
+    private func loadOrBuildReferenceHoledBlock() throws -> BRepHandle {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        if let raw = try? Data(contentsOf: url),
+           let stored = OCCTBridge.rawShape(fromSerialized: raw),
+           let deserialized = OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(BRepHandle(stored)))) {
+            return deserialized
+        }
+        // Physical iOS devices cannot read host `#filePath` fixtures; build an
+        // equivalent 4.3 x 2.2 x 4.1 mm 4-hole solid programmatically.
+        let boxTransform: [Double] = [1, 0, 0, 2.15, 0, 1, 0, 0, 0, 0, 1, 2.05]
+        let boxData = boxTransform.withUnsafeBufferPointer { Data(buffer: $0) }
+        let box = BRepHandle(try XCTUnwrap(
+            OCCTBridge.primitiveShape(ofKind: 0, a: 4.3, b: 4.1, c: 2.2, transform: boxData)))
+        let holeSpots: [(Double, Double)] = [(0.9, 1.1), (3.4, 1.1), (0.9, 3.0), (3.4, 3.0)]
+        let holes: [BRepHandle] = try holeSpots.map { x, z in
+            let m: [Double] = [1, 0, 0, x, 0, 1, 0, -0.5, 0, 0, 1, z]
+            let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
+            return BRepHandle(try XCTUnwrap(
+                OCCTBridge.primitiveShape(ofKind: 1, a: 0.25, b: 3.5, c: 0, transform: data)))
+        }
+        return try OCCTKernel.booleanResultWithAncestry(box, holes, op: 1).get().outcome.handle
+    }
+
     /// Step 3 benchmark: four Ø0.5 × 3 cylinders standing on the block's top
-    /// (y = 2.2) on solid material between its four Ø0.8 holes, fused
+    /// (y = 2.2) on solid material between its four holes, fused
     /// sequentially vs as one multi-tool boolean, with valid cache OFF vs ON.
     func testFourCylinderUnion() throws {
         guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
             throw XCTSkip("set OS3D_BENCH=1")
         }
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
-        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
-        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        let block = try loadOrBuildReferenceHoledBlock()
         let top = try XCTUnwrap(OCCTKernel.bounds(block)).max.y
         let r = 0.25, h = 3.0
         let spots: [(Double, Double)] = [(1.15, 1.8), (3.15, 1.8), (2.15, 0.8), (2.15, 2.8)]
@@ -277,7 +298,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
         func ms(_ t0: DispatchTime) -> Double { Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6 }
         let v0 = OCCTKernel.volume(block)
         defer {
-            OCCTBridge.debugSetBooleanRunParallel(false)  // the default
+            OCCTBridge.debugResetBooleanRunParallelToAuto()
             OCCTBridge.debugSetBooleanUseOBB(false)  // the default
             OCCTBridge.debugSetBooleanValidCacheEnabled(true)
         }
@@ -657,4 +678,210 @@ final class KernelSpeedBenchmarks: XCTestCase {
         throw XCTSkip("mesh preservation audit requires DEBUG")
         #endif
     }
+
+    /// Step 7 benchmark: fast local mesh-drag preview (< 2 ms/frame) vs full
+    /// `BRepOffset` kernel + tessellation on the round-bordered front wall of
+    /// `holed-block-wall-past-holes/shape.brep`.
+    func testStep7FastMeshDragPreviewBenchmark() throws {
+        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
+            throw XCTSkip("set OS3D_BENCH=1")
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
+        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
+        var body = Body(id: BodyID(), name: "Block", transform: .identity,
+                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: 1)
+        XCTAssertTrue(body.adoptBRep(block))
+
+        let maxZ = body.render.positions.map(\.z).max() ?? 4.1
+        let frontTri = try XCTUnwrap((0..<body.render.triangleCount).first { t in
+            guard let tri = OffsetFaceKit.triangle(t, in: body.render) else { return false }
+            return tri.normal.z > 0.99 && abs(tri.centroid.z - Double(maxZ)) < 0.05
+        })
+        let target = try XCTUnwrap(OffsetFaceKit.target(in: body.render, seedTriangle: frontTri))
+        func ms(_ t0: DispatchTime) -> Double {
+            Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6
+        }
+
+        let tSetup = DispatchTime.now()
+        let fast = try XCTUnwrap(FastFaceDragPreview.make(
+            render: body.render,
+            edges: body.edges,
+            targets: [(triangles: target.triangles, planarNormal: target.normal)]
+        ))
+        let setupMs = ms(tSetup)
+
+        // Warm up once.
+        _ = fast.deformed(localDistance: -0.05)
+
+        let frames = 20
+        let tDrag = DispatchTime.now()
+        var lastTriCount = 0
+        for i in 0..<frames {
+            let deformed = fast.deformed(localDistance: -0.02 * Double(i + 1))
+            lastTriCount = deformed.render.triangleCount
+        }
+        let avgDragMs = ms(tDrag) / Double(frames)
+        XCTAssertEqual(lastTriCount, body.render.triangleCount)
+
+        let tol = OCCTKernel.matchTolerance(for: block)
+        let tKernel = DispatchTime.now()
+        let offsetHandle = try OCCTKernel.offsetFacesResult(
+            block, at: [target.samplePoint], distance: -0.2,
+            tolerance: tol, includeTangent: true, capturingFailure: false).get()
+        _ = OCCTKernel.renderMesh(from: offsetHandle)
+        let kernelAndMeshMs = ms(tKernel)
+
+        print(String(format: "BENCH Step 7 (holed-block front wall, %d tris): fastMeshDrag=%.3f ms/frame (setup=%.2f ms) vs OCCT BRepOffset kernel+mesh=%.2f ms (%.1fx faster)",
+                     lastTriCount, avgDragMs, setupMs, kernelAndMeshMs, kernelAndMeshMs / max(avgDragMs, 1e-6)))
+        XCTAssertLessThan(avgDragMs, 2.0)
+    }
+
+    /// Step 8 benchmark: larger/tilted 6-cylinder union (> 20 faces) testing all
+    /// 4 `(runParallel × useOBB)` combinations, both solo and under concurrent
+    /// background tessellation/offset contention.
+    func testLargeTiltedBooleanParallelAndOBBBenchmark() async throws {
+        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
+            throw XCTSkip("set OS3D_BENCH=1")
+        }
+        #if DEBUG
+        let block = try loadOrBuildReferenceHoledBlock()
+        let bounds = try XCTUnwrap(OCCTKernel.bounds(block))
+        let top = bounds.max.y
+        let frontPoint = SIMD3(
+            (bounds.min.x + bounds.max.x) * 0.5,
+            (bounds.min.y + bounds.max.y) * 0.5,
+            bounds.max.z)
+        let tol = OCCTKernel.matchTolerance(for: block)
+        func ms(_ t0: DispatchTime) -> Double {
+            Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6
+        }
+
+        let smallSpots: [(Double, Double)] = [(1.15, 1.8), (3.15, 1.8), (2.15, 0.8), (2.15, 2.8)]
+        func makeSmallCylinders() throws -> [BRepHandle] {
+            try smallSpots.map { x, z in
+                let m: [Double] = [1, 0, 0, x, 0, 1, 0, top, 0, 0, 1, z]
+                let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
+                return BRepHandle(try XCTUnwrap(
+                    OCCTBridge.primitiveShape(ofKind: 1, a: 0.25, b: 3.0, c: 0, transform: data)))
+            }
+        }
+
+        let spots: [(x: Double, z: Double, axis: SIMD3<Double>, angleDeg: Double)] = [
+            (0.9, 0.9, SIMD3(1, 0, 1), 35),
+            (2.15, 0.9, SIMD3(-1, 0, 1), 35),
+            (3.4, 0.9, SIMD3(1, 0, -1), 35),
+            (0.9, 2.7, SIMD3(-1, 0, -1), 35),
+            (2.15, 2.7, SIMD3(1, 0, 0.5), 35),
+            (3.4, 2.7, SIMD3(-0.5, 0, 1), 35),
+        ]
+        func makeTiltedCylinders() throws -> [BRepHandle] {
+            try spots.map { spot in
+                let q = simd_quatd(angle: spot.angleDeg * .pi / 180.0, axis: simd_normalize(spot.axis))
+                let r = simd_double3x3(q)
+                let ty = top - 0.6
+                let m: [Double] = [
+                    r.columns.0.x, r.columns.1.x, r.columns.2.x, spot.x,
+                    r.columns.0.y, r.columns.1.y, r.columns.2.y, ty,
+                    r.columns.0.z, r.columns.1.z, r.columns.2.z, spot.z,
+                ]
+                let data = m.withUnsafeBufferPointer { Data(buffer: $0) }
+                return BRepHandle(try XCTUnwrap(
+                    OCCTBridge.primitiveShape(ofKind: 1, a: 0.2, b: 3.0, c: 0, transform: data)))
+            }
+        }
+
+        defer {
+            OCCTBridge.debugResetBooleanRunParallelToAuto()
+            OCCTBridge.debugSetBooleanUseOBB(false)
+            OCCTBridge.debugSetBooleanValidCacheEnabled(true)
+        }
+
+        // Warm-up.
+        OCCTBridge.debugSetBooleanRunParallel(false)
+        OCCTBridge.debugSetBooleanUseOBB(false)
+        let warmTools = try makeTiltedCylinders()
+        let warmResult = try OCCTKernel.booleanResultWithAncestry(block, warmTools, op: 0).get().outcome.handle
+        let baselineVolume = OCCTKernel.volume(warmResult)
+        let totalFaces = OCCTBridge.debugTotalFaceCount(of: warmResult.shape)
+        XCTAssertGreaterThan(totalFaces, 20)
+
+        for (parallel, obb) in [(false, false), (true, false), (false, true), (true, true)] {
+            OCCTBridge.debugSetBooleanRunParallel(parallel)
+            OCCTBridge.debugSetBooleanUseOBB(obb)
+
+            let seqTools = try makeTiltedCylinders()
+            let tSeq = DispatchTime.now()
+            var acc = block
+            for tool in seqTools {
+                acc = try OCCTKernel.booleanResultWithAncestry(acc, tool, op: 0).get().outcome.handle
+            }
+            let seqMs = ms(tSeq)
+            XCTAssertEqual(OCCTKernel.volume(acc), baselineVolume, accuracy: 0.01)
+
+            let multiTools = try makeTiltedCylinders()
+            let tMulti = DispatchTime.now()
+            let multi = try OCCTKernel.booleanResultWithAncestry(block, multiTools, op: 0).get().outcome.handle
+            let multiMs = ms(tMulti)
+            XCTAssertEqual(OCCTKernel.volume(multi), baselineVolume, accuracy: 0.01)
+
+            let smallSeqTools = try makeSmallCylinders()
+            let tSmallSeq = DispatchTime.now()
+            var smallAcc = block
+            for tool in smallSeqTools {
+                smallAcc = try OCCTKernel.booleanResultWithAncestry(smallAcc, tool, op: 0).get().outcome.handle
+            }
+            let smallSeqMs = ms(tSmallSeq)
+
+            let smallMultiTools = try makeSmallCylinders()
+            let tSmallMulti = DispatchTime.now()
+            let smallMulti = try OCCTKernel.booleanResultWithAncestry(block, smallMultiTools, op: 0).get().outcome.handle
+            let smallMultiMs = ms(tSmallMulti)
+            XCTAssertEqual(OCCTKernel.volume(smallAcc), OCCTKernel.volume(smallMulti), accuracy: 0.01)
+
+            // Measure multi-tool union under concurrent PreviewJobQueue-like load.
+            let bgBlock = try loadOrBuildReferenceHoledBlock()
+            let stopFlag = OS3DAtomicFlag()
+            let bgTask = Task.detached(priority: .userInitiated) {
+                while !stopFlag.isSet {
+                    _ = OCCTKernel.renderMesh(from: bgBlock)
+                    _ = OCCTKernel.offsetFacesResult(
+                        bgBlock, at: [frontPoint], distance: -0.1,
+                        tolerance: tol, includeTangent: true, capturingFailure: false)
+                }
+            }
+            let multiBg: BRepHandle
+            let multiBgMs: Double
+            do {
+                let bgTools = try makeTiltedCylinders()
+                let tBg = DispatchTime.now()
+                multiBg = try OCCTKernel.booleanResultWithAncestry(block, bgTools, op: 0).get().outcome.handle
+                multiBgMs = ms(tBg)
+                stopFlag.set()
+                _ = await bgTask.value
+            } catch {
+                stopFlag.set()
+                _ = await bgTask.value
+                throw error
+            }
+            XCTAssertEqual(OCCTKernel.volume(multiBg), baselineVolume, accuracy: 0.01)
+
+            print(String(format: "BENCH Step 8 (parallel=%@, obb=%@): small4(seq=%.2f, multi=%.2f) | tilted6(seq=%.2f, multi=%.2f, multi+bgLoad=%.2f ms, faces=%ld, vol=%.4f)",
+                         parallel ? "ON " : "OFF",
+                         obb ? "ON " : "OFF",
+                         smallSeqMs, smallMultiMs,
+                         seqMs, multiMs, multiBgMs, totalFaces, OCCTKernel.volume(multi)))
+        }
+        #else
+        throw XCTSkip("Step 8 boolean benchmark requires DEBUG switches")
+        #endif
+    }
+}
+
+private final class OS3DAtomicFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    var isSet: Bool { lock.withLock { flag } }
+    func set() { lock.withLock { flag = true } }
 }
