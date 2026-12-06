@@ -25,48 +25,25 @@
 #include <StepBasic_SiUnitName.hxx>
 class StepBasic_LengthUnit;
 
-
-class StepBasic_SiUnitAndLengthUnit;
-DEFINE_STANDARD_HANDLE(StepBasic_SiUnitAndLengthUnit, StepBasic_SiUnit)
-
-
 class StepBasic_SiUnitAndLengthUnit : public StepBasic_SiUnit
 {
 
 public:
-
-  
   //! Returns a SiUnitAndLengthUnit
   Standard_EXPORT StepBasic_SiUnitAndLengthUnit();
-  
-  Standard_EXPORT void Init (const Standard_Boolean hasAprefix, const StepBasic_SiPrefix aPrefix, const StepBasic_SiUnitName aName);
-  
-  Standard_EXPORT void SetLengthUnit (const Handle(StepBasic_LengthUnit)& aLengthUnit);
-  
-  Standard_EXPORT Handle(StepBasic_LengthUnit) LengthUnit() const;
 
+  Standard_EXPORT void Init(const bool                 hasAprefix,
+                            const StepBasic_SiPrefix   aPrefix,
+                            const StepBasic_SiUnitName aName);
 
+  Standard_EXPORT void SetLengthUnit(const occ::handle<StepBasic_LengthUnit>& aLengthUnit);
 
+  Standard_EXPORT occ::handle<StepBasic_LengthUnit> LengthUnit() const;
 
-  DEFINE_STANDARD_RTTIEXT(StepBasic_SiUnitAndLengthUnit,StepBasic_SiUnit)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepBasic_SiUnitAndLengthUnit, StepBasic_SiUnit)
 
 private:
-
-
-  Handle(StepBasic_LengthUnit) lengthUnit;
-
-
+  occ::handle<StepBasic_LengthUnit> lengthUnit;
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_SiUnitAndLengthUnit_HeaderFile

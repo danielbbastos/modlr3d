@@ -21,41 +21,15 @@
 
 #include <StepFEA_NodeRepresentation.hxx>
 
-
-class StepFEA_GeometricNode;
-DEFINE_STANDARD_HANDLE(StepFEA_GeometricNode, StepFEA_NodeRepresentation)
-
 //! Representation of STEP entity GeometricNode
 class StepFEA_GeometricNode : public StepFEA_NodeRepresentation
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepFEA_GeometricNode();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepFEA_GeometricNode,StepFEA_NodeRepresentation)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepFEA_GeometricNode, StepFEA_NodeRepresentation)
 };
-
-
-
-
-
-
 
 #endif // _StepFEA_GeometricNode_HeaderFile

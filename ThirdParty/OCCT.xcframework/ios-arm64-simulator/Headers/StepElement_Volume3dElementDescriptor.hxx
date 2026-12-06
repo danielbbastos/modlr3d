@@ -18,64 +18,51 @@
 
 #include <Standard.hxx>
 
-#include <StepElement_HArray1OfVolumeElementPurposeMember.hxx>
+#include <StepElement_VolumeElementPurposeMember.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_HArray1.hxx>
 #include <StepElement_Volume3dElementShape.hxx>
 #include <StepElement_ElementDescriptor.hxx>
 #include <StepElement_ElementOrder.hxx>
 class TCollection_HAsciiString;
-
-
-class StepElement_Volume3dElementDescriptor;
-DEFINE_STANDARD_HANDLE(StepElement_Volume3dElementDescriptor, StepElement_ElementDescriptor)
 
 //! Representation of STEP entity Volume3dElementDescriptor
 class StepElement_Volume3dElementDescriptor : public StepElement_ElementDescriptor
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepElement_Volume3dElementDescriptor();
-  
+
   //! Initialize all fields (own and inherited)
-  Standard_EXPORT void Init (const StepElement_ElementOrder aElementDescriptor_TopologyOrder, const Handle(TCollection_HAsciiString)& aElementDescriptor_Description, const Handle(StepElement_HArray1OfVolumeElementPurposeMember)& aPurpose, const StepElement_Volume3dElementShape aShape);
-  
+  Standard_EXPORT void Init(
+    const StepElement_ElementOrder               aElementDescriptor_TopologyOrder,
+    const occ::handle<TCollection_HAsciiString>& aElementDescriptor_Description,
+    const occ::handle<NCollection_HArray1<occ::handle<StepElement_VolumeElementPurposeMember>>>&
+                                           aPurpose,
+    const StepElement_Volume3dElementShape aShape);
+
   //! Returns field Purpose
-  Standard_EXPORT Handle(StepElement_HArray1OfVolumeElementPurposeMember) Purpose() const;
-  
+  Standard_EXPORT occ::handle<
+    NCollection_HArray1<occ::handle<StepElement_VolumeElementPurposeMember>>>
+    Purpose() const;
+
   //! Set field Purpose
-  Standard_EXPORT void SetPurpose (const Handle(StepElement_HArray1OfVolumeElementPurposeMember)& Purpose);
-  
+  Standard_EXPORT void SetPurpose(
+    const occ::handle<NCollection_HArray1<occ::handle<StepElement_VolumeElementPurposeMember>>>&
+      Purpose);
+
   //! Returns field Shape
   Standard_EXPORT StepElement_Volume3dElementShape Shape() const;
-  
+
   //! Set field Shape
-  Standard_EXPORT void SetShape (const StepElement_Volume3dElementShape Shape);
+  Standard_EXPORT void SetShape(const StepElement_Volume3dElementShape Shape);
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepElement_Volume3dElementDescriptor,StepElement_ElementDescriptor)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepElement_Volume3dElementDescriptor, StepElement_ElementDescriptor)
 
 private:
-
-
-  Handle(StepElement_HArray1OfVolumeElementPurposeMember) thePurpose;
-  StepElement_Volume3dElementShape theShape;
-
-
+  occ::handle<NCollection_HArray1<occ::handle<StepElement_VolumeElementPurposeMember>>> thePurpose;
+  StepElement_Volume3dElementShape                                                      theShape;
 };
-
-
-
-
-
-
 
 #endif // _StepElement_Volume3dElementDescriptor_HeaderFile

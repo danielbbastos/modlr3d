@@ -22,58 +22,42 @@
 #include <Standard_Handle.hxx>
 
 #include <TopoDS_Shape.hxx>
-#include <TopTools_MapOfShape.hxx>
-#include <TopTools_DataMapOfShapeListOfShape.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <NCollection_Map.hxx>
+#include <NCollection_List.hxx>
+#include <NCollection_DataMap.hxx>
 class BRepBuilderAPI_MakeShape;
 
-
-
-class BRepBuilderAPI_Collect 
+class BRepBuilderAPI_Collect
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   Standard_EXPORT BRepBuilderAPI_Collect();
-  
-  Standard_EXPORT void Add (const TopoDS_Shape& SI, BRepBuilderAPI_MakeShape& MKS);
-  
-  Standard_EXPORT void AddGenerated (const TopoDS_Shape& S, const TopoDS_Shape& Gen);
-  
-  Standard_EXPORT void AddModif (const TopoDS_Shape& S, const TopoDS_Shape& Mod);
-  
-  Standard_EXPORT void Filter (const TopoDS_Shape& SF);
-  
-  Standard_EXPORT const TopTools_DataMapOfShapeListOfShape& Modification() const;
-  
-  Standard_EXPORT const TopTools_DataMapOfShapeListOfShape& Generated() const;
 
+  Standard_EXPORT void Add(const TopoDS_Shape& SI, BRepBuilderAPI_MakeShape& MKS);
 
+  Standard_EXPORT void AddGenerated(const TopoDS_Shape& S, const TopoDS_Shape& Gen);
 
+  Standard_EXPORT void AddModif(const TopoDS_Shape& S, const TopoDS_Shape& Mod);
 
-protected:
+  Standard_EXPORT void Filter(const TopoDS_Shape& SF);
 
+  Standard_EXPORT const NCollection_DataMap<TopoDS_Shape,
+                                            NCollection_List<TopoDS_Shape>,
+                                            TopTools_ShapeMapHasher>&
+                        Modification() const;
 
-
-
+  Standard_EXPORT const NCollection_DataMap<TopoDS_Shape,
+                                            NCollection_List<TopoDS_Shape>,
+                                            TopTools_ShapeMapHasher>&
+                        Generated() const;
 
 private:
-
-
-
-  TopoDS_Shape myInitialShape;
-  TopTools_MapOfShape myDeleted;
-  TopTools_DataMapOfShapeListOfShape myMod;
-  TopTools_DataMapOfShapeListOfShape myGen;
-
-
+  TopoDS_Shape                                           myInitialShape;
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> myDeleted;
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> myMod;
+  NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> myGen;
 };
-
-
-
-
-
-
 
 #endif // _BRepBuilderAPI_Collect_HeaderFile

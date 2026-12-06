@@ -29,7 +29,6 @@ class gp_Dir;
 class gp_Pln;
 class gp_Ax2;
 
-
 //! This class implements elementary construction algorithms for a
 //! symmetrical transformation in 3D space about a point,
 //! axis or plane. The result is a Geom_Transformation transformation.
@@ -37,55 +36,46 @@ class gp_Ax2;
 //! -   defining the construction of the transformation,
 //! -   implementing the construction algorithm, and
 //! -   consulting the result.
-class GC_MakeMirror 
+class GC_MakeMirror
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GC_MakeMirror(const gp_Pnt& Point);
-  
-  Standard_EXPORT GC_MakeMirror(const gp_Ax1& Axis);
-  
-  Standard_EXPORT GC_MakeMirror(const gp_Lin& Line);
-  
-  //! Make a symmetry transformation af axis defined by
-  //! <Point> and <Direc>.
-  Standard_EXPORT GC_MakeMirror(const gp_Pnt& Point, const gp_Dir& Direc);
-  
-  //! Make a symmetry transformation of plane <Plane>.
-  Standard_EXPORT GC_MakeMirror(const gp_Pln& Plane);
-  
-  //! Make a symmetry transformation of plane <Plane>.
-  Standard_EXPORT GC_MakeMirror(const gp_Ax2& Plane);
-  
+  //! Constructs a central symmetry about a point.
+  //! @param[in] thePoint center point
+  Standard_EXPORT GC_MakeMirror(const gp_Pnt& thePoint);
+
+  //! Constructs an axial symmetry about an axis.
+  //! @param[in] theAxis mirror axis
+  Standard_EXPORT GC_MakeMirror(const gp_Ax1& theAxis);
+
+  //! Constructs an axial symmetry about a line.
+  //! @param[in] theLine mirror line
+  Standard_EXPORT GC_MakeMirror(const gp_Lin& theLine);
+
+  //! Constructs an axial symmetry about an axis defined by point and direction.
+  //! @param[in] thePoint point on the axis
+  //! @param[in] theDirec axis direction
+  Standard_EXPORT GC_MakeMirror(const gp_Pnt& thePoint, const gp_Dir& theDirec);
+
+  //! Constructs a planar symmetry about a plane.
+  //! @param[in] thePlane mirror plane
+  Standard_EXPORT GC_MakeMirror(const gp_Pln& thePlane);
+
+  //! Constructs a planar symmetry about a plane.
+  //! @param[in] thePlane mirror plane
+  Standard_EXPORT GC_MakeMirror(const gp_Ax2& thePlane);
+
   //! Returns the constructed transformation.
-  Standard_EXPORT const Handle(Geom_Transformation)& Value() const;
-operator const Handle(Geom_Transformation)& () const { return Value(); }
+  //! @return resulting transformation
+  Standard_EXPORT const occ::handle<Geom_Transformation>& Value() const;
 
-
-
-
-protected:
-
-
-
-
+  //! Conversion operator returning the constructed object.
+  //! @return resulting object
+  operator const occ::handle<Geom_Transformation>&() const { return Value(); }
 
 private:
-
-
-
-  Handle(Geom_Transformation) TheMirror;
-
-
+  occ::handle<Geom_Transformation> TheMirror;
 };
-
-
-
-
-
-
 
 #endif // _GC_MakeMirror_HeaderFile

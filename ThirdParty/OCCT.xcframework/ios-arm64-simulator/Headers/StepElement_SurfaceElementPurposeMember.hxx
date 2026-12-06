@@ -22,54 +22,30 @@
 #include <StepData_SelectNamed.hxx>
 #include <Standard_CString.hxx>
 
-
-class StepElement_SurfaceElementPurposeMember;
-DEFINE_STANDARD_HANDLE(StepElement_SurfaceElementPurposeMember, StepData_SelectNamed)
-
-//! Representation of member for  STEP SELECT type SurfaceElementPurpose
+//! Representation of member for STEP SELECT type SurfaceElementPurpose
 class StepElement_SurfaceElementPurposeMember : public StepData_SelectNamed
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepElement_SurfaceElementPurposeMember();
-  
+
   //! Returns True if has name
-  Standard_EXPORT virtual Standard_Boolean HasName() const Standard_OVERRIDE;
-  
+  Standard_EXPORT bool HasName() const override;
+
   //! Returns set name
-  Standard_EXPORT virtual Standard_CString Name() const Standard_OVERRIDE;
-  
+  Standard_EXPORT const char* Name() const override;
+
   //! Set name
-  Standard_EXPORT virtual Standard_Boolean SetName (const Standard_CString name) Standard_OVERRIDE;
-  
+  Standard_EXPORT bool SetName(const char* const name) override;
+
   //! Tells if the name of a SelectMember matches a given one;
-  Standard_EXPORT virtual Standard_Boolean Matches (const Standard_CString name) const Standard_OVERRIDE;
+  Standard_EXPORT bool Matches(const char* const name) const override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepElement_SurfaceElementPurposeMember,StepData_SelectNamed)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepElement_SurfaceElementPurposeMember, StepData_SelectNamed)
 
 private:
-
-
-  Standard_Integer mycase;
-
-
+  int mycase;
 };
-
-
-
-
-
-
 
 #endif // _StepElement_SurfaceElementPurposeMember_HeaderFile

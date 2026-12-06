@@ -25,37 +25,30 @@
 #include <Standard_Integer.hxx>
 #include <StepDimTol_SimpleDatumReferenceModifier.hxx>
 
-class StepDimTol_SimpleDatumReferenceModifierMember;
-DEFINE_STANDARD_HANDLE(StepDimTol_SimpleDatumReferenceModifierMember, StepData_SelectInt)
 //! Defines SimpleDatumReferenceModifier as unique member of DatumReferenceModifier
 //! Works with an EnumTool
 class StepDimTol_SimpleDatumReferenceModifierMember : public StepData_SelectInt
 {
 
 public:
-  
   Standard_EXPORT StepDimTol_SimpleDatumReferenceModifierMember();
-  
-  virtual Standard_Boolean HasName() const Standard_OVERRIDE
-    {  return Standard_True;  }
 
-  virtual Standard_CString Name() const Standard_OVERRIDE
-    {  return "SIMPLE_DATUM_REFERENCE_MODIFIER";  }
+  bool HasName() const override { return true; }
 
-  virtual Standard_Boolean SetName(const Standard_CString /*theName*/) Standard_OVERRIDE
-    {  return Standard_True;  }
+  const char* Name() const override { return "SIMPLE_DATUM_REFERENCE_MODIFIER"; }
 
-  Standard_Integer Kind() const Standard_OVERRIDE
-    {return 4;}
-  
-  Standard_EXPORT virtual   Standard_CString EnumText()  const Standard_OVERRIDE;
-  
-  Standard_EXPORT virtual   void SetEnumText (const Standard_Integer theValue, const Standard_CString theText)  Standard_OVERRIDE;
-  
-  Standard_EXPORT   void SetValue (const StepDimTol_SimpleDatumReferenceModifier theValue) ;
-  
-  Standard_EXPORT   StepDimTol_SimpleDatumReferenceModifier Value()  const;
+  bool SetName(const char* const /*theName*/) override { return true; }
 
-  DEFINE_STANDARD_RTTIEXT(StepDimTol_SimpleDatumReferenceModifierMember,StepData_SelectInt)
+  int Kind() const override { return 4; }
+
+  Standard_EXPORT const char* EnumText() const override;
+
+  Standard_EXPORT void SetEnumText(const int theValue, const char* const theText) override;
+
+  Standard_EXPORT void SetValue(const StepDimTol_SimpleDatumReferenceModifier theValue);
+
+  Standard_EXPORT StepDimTol_SimpleDatumReferenceModifier Value() const;
+
+  DEFINE_STANDARD_RTTIEXT(StepDimTol_SimpleDatumReferenceModifierMember, StepData_SelectInt)
 };
 #endif // _StepDimTol_SimpleDatumReferenceModifierMember_HeaderFile

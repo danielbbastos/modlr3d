@@ -18,8 +18,8 @@
 
 #include <NCollection_List.hxx>
 
-class PrsMgr_PresentableObject; // use forward declaration since PrsMgr_PresentableObject.hxx uses PrsMgr_ListOfPresentableObjects
-typedef NCollection_List<Handle(PrsMgr_PresentableObject)> PrsMgr_ListOfPresentableObjects;
-typedef NCollection_List<Handle(PrsMgr_PresentableObject)>::Iterator PrsMgr_ListOfPresentableObjectsIter;
+// clang-format off
+class PrsMgr_PresentableObject; // use forward declaration since PrsMgr_PresentableObject.hxx uses NCollection_List<occ::handle<PrsMgr_PresentableObject>>
+// clang-format on
 
 #endif // _PrsMgr_ListOfPresentableObjects_HeaderFile

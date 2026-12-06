@@ -23,59 +23,44 @@
 class BRepMesh_UVParamRangeSplitter : public BRepMesh_DefaultRangeSplitter
 {
 public:
-
   //! Constructor.
   BRepMesh_UVParamRangeSplitter()
-    : myAllocator(new NCollection_IncAllocator(IMeshData::MEMORY_BLOCK_SIZE_HUGE)),
-      myUParams(1, myAllocator),
-      myVParams(1, myAllocator)
+      : myAllocator(new NCollection_IncAllocator(IMeshData::MEMORY_BLOCK_SIZE_HUGE)),
+        myUParams(1, myAllocator),
+        myVParams(1, myAllocator)
   {
   }
 
   //! Destructor.
-  virtual ~BRepMesh_UVParamRangeSplitter()
-  {
-  }
+  ~BRepMesh_UVParamRangeSplitter() override = default;
 
   //! Resets this splitter.
-  virtual void Reset(const IMeshData::IFaceHandle& theDFace,
-                     const IMeshTools_Parameters&  theParameters) Standard_OVERRIDE
+  void Reset(const IMeshData::IFaceHandle& theDFace,
+             const IMeshTools_Parameters&  theParameters) override
   {
     BRepMesh_DefaultRangeSplitter::Reset(theDFace, theParameters);
     myUParams.Clear();
     myVParams.Clear();
-    myAllocator->Reset(Standard_False);
+    myAllocator->Reset(false);
   }
 
 public:
   //! Returns U parameters.
-  const IMeshData::IMapOfReal& GetParametersU() const
-  {
-    return myUParams;
-  }
+  const IMeshData::IMapOfReal& GetParametersU() const { return myUParams; }
 
   //! Returns U parameters.
-  IMeshData::IMapOfReal& GetParametersU()
-  {
-    return myUParams;
-  }
+  IMeshData::IMapOfReal& GetParametersU() { return myUParams; }
 
   //! Returns V parameters.
-  const IMeshData::IMapOfReal& GetParametersV() const
-  {
-    return myVParams;
-  }
+  const IMeshData::IMapOfReal& GetParametersV() const { return myVParams; }
 
   //! Returns V parameters.
-  IMeshData::IMapOfReal& GetParametersV()
-  {
-    return myVParams;
-  }
+  IMeshData::IMapOfReal& GetParametersV() { return myVParams; }
 
 private:
-  Handle(NCollection_IncAllocator) myAllocator;
-  IMeshData::IMapOfReal            myUParams;
-  IMeshData::IMapOfReal            myVParams;
+  occ::handle<NCollection_IncAllocator> myAllocator;
+  IMeshData::IMapOfReal                 myUParams;
+  IMeshData::IMapOfReal                 myVParams;
 };
 
 #endif

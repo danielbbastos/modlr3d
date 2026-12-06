@@ -21,54 +21,32 @@
 #include <Standard_DefineAlloc.hxx>
 #include <Standard_Handle.hxx>
 
-#include <Expr_MapOfNamedUnknown.hxx>
+#include <Expr_NamedUnknown.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <Standard_Integer.hxx>
 class Expr_GeneralExpression;
 class Expr_NamedUnknown;
 
-
 //! Describes an iterator on NamedUnknowns contained
 //! in any GeneralExpression.
-class Expr_UnknownIterator 
+class Expr_UnknownIterator
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT Expr_UnknownIterator(const Handle(Expr_GeneralExpression)& exp);
-  
-  Standard_EXPORT Standard_Boolean More() const;
-  
+  Standard_EXPORT Expr_UnknownIterator(const occ::handle<Expr_GeneralExpression>& exp);
+
+  Standard_EXPORT bool More() const;
+
   Standard_EXPORT void Next();
-  
-  Standard_EXPORT Handle(Expr_NamedUnknown) Value() const;
 
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT occ::handle<Expr_NamedUnknown> Value() const;
 
 private:
+  Standard_EXPORT void Perform(const occ::handle<Expr_GeneralExpression>& exp);
 
-  
-  Standard_EXPORT void Perform (const Handle(Expr_GeneralExpression)& exp);
-
-
-  Expr_MapOfNamedUnknown myMap;
-  Standard_Integer myCurrent;
-
-
+  NCollection_IndexedMap<occ::handle<Expr_NamedUnknown>> myMap;
+  int                                                    myCurrent;
 };
-
-
-
-
-
-
 
 #endif // _Expr_UnknownIterator_HeaderFile

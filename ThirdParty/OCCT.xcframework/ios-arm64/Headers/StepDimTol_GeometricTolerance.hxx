@@ -22,88 +22,65 @@
 #include <Standard_Transient.hxx>
 #include <StepDimTol_GeometricToleranceTarget.hxx>
 class TCollection_HAsciiString;
-class StepBasic_MeasureWithUnit;
 class StepRepr_ShapeAspect;
-
-
-class StepDimTol_GeometricTolerance;
-DEFINE_STANDARD_HANDLE(StepDimTol_GeometricTolerance, Standard_Transient)
 
 //! Representation of STEP entity GeometricTolerance
 class StepDimTol_GeometricTolerance : public Standard_Transient
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepDimTol_GeometricTolerance();
-  
-  //! Initialize all fields (own and inherited) AP214
-  Standard_EXPORT void Init(const Handle(TCollection_HAsciiString)& theName, 
-                            const Handle(TCollection_HAsciiString)& theDescription, 
-                            const Handle(StepBasic_MeasureWithUnit)& theMagnitude, 
-                            const Handle(StepRepr_ShapeAspect)& theTolerancedShapeAspect);
 
-    //! Initialize all fields (own and inherited) AP242
-  Standard_EXPORT void Init(const Handle(TCollection_HAsciiString)& theName, 
-                            const Handle(TCollection_HAsciiString)& theDescription, 
-                            const Handle(StepBasic_MeasureWithUnit)& theMagnitude, 
-                            const StepDimTol_GeometricToleranceTarget& theTolerancedShapeAspect);
-  
+  //! Initialize all fields (own and inherited) AP214
+  Standard_EXPORT void Init(const occ::handle<TCollection_HAsciiString>& theName,
+                            const occ::handle<TCollection_HAsciiString>& theDescription,
+                            const occ::handle<Standard_Transient>&       theMagnitude,
+                            const occ::handle<StepRepr_ShapeAspect>&     theTolerancedShapeAspect);
+
+  //! Initialize all fields (own and inherited) AP242
+  Standard_EXPORT void Init(const occ::handle<TCollection_HAsciiString>& theName,
+                            const occ::handle<TCollection_HAsciiString>& theDescription,
+                            const occ::handle<Standard_Transient>&       theMagnitude,
+                            const StepDimTol_GeometricToleranceTarget&   theTolerancedShapeAspect);
+
   //! Returns field Name
-  Standard_EXPORT Handle(TCollection_HAsciiString) Name() const;
-  
+  Standard_EXPORT occ::handle<TCollection_HAsciiString> Name() const;
+
   //! Set field Name
-  Standard_EXPORT void SetName (const Handle(TCollection_HAsciiString)& theName);
-  
+  Standard_EXPORT void SetName(const occ::handle<TCollection_HAsciiString>& theName);
+
   //! Returns field Description
-  Standard_EXPORT Handle(TCollection_HAsciiString) Description() const;
-  
+  Standard_EXPORT occ::handle<TCollection_HAsciiString> Description() const;
+
   //! Set field Description
-  Standard_EXPORT void SetDescription (const Handle(TCollection_HAsciiString)& theDescription);
-  
+  Standard_EXPORT void SetDescription(const occ::handle<TCollection_HAsciiString>& theDescription);
+
   //! Returns field Magnitude
-  Standard_EXPORT Handle(StepBasic_MeasureWithUnit) Magnitude() const;
-  
+  Standard_EXPORT occ::handle<Standard_Transient> Magnitude() const;
+
   //! Set field Magnitude
-  Standard_EXPORT void SetMagnitude (const Handle(StepBasic_MeasureWithUnit)& theMagnitude);
-  
+  Standard_EXPORT void SetMagnitude(const occ::handle<Standard_Transient>& theMagnitude);
+
   //! Returns field TolerancedShapeAspect
   //! Note: in AP214(203) type of this attribute can be only StepRepr_ShapeAspect
   Standard_EXPORT StepDimTol_GeometricToleranceTarget TolerancedShapeAspect() const;
-  
+
   //! Set field TolerancedShapeAspect AP214
-  Standard_EXPORT void SetTolerancedShapeAspect (const Handle(StepRepr_ShapeAspect)& theTolerancedShapeAspect);
+  Standard_EXPORT void SetTolerancedShapeAspect(
+    const occ::handle<StepRepr_ShapeAspect>& theTolerancedShapeAspect);
 
   //! Set field TolerancedShapeAspect AP242
-  Standard_EXPORT void SetTolerancedShapeAspect (const StepDimTol_GeometricToleranceTarget& theTolerancedShapeAspect);
+  Standard_EXPORT void SetTolerancedShapeAspect(
+    const StepDimTol_GeometricToleranceTarget& theTolerancedShapeAspect);
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepDimTol_GeometricTolerance,Standard_Transient)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepDimTol_GeometricTolerance, Standard_Transient)
 
 private:
-
-
-  Handle(TCollection_HAsciiString) myName;
-  Handle(TCollection_HAsciiString) myDescription;
-  Handle(StepBasic_MeasureWithUnit) myMagnitude;
-  StepDimTol_GeometricToleranceTarget myTolerancedShapeAspect;
-
-
+  occ::handle<TCollection_HAsciiString> myName;
+  occ::handle<TCollection_HAsciiString> myDescription;
+  occ::handle<Standard_Transient>       myMagnitude;
+  StepDimTol_GeometricToleranceTarget   myTolerancedShapeAspect;
 };
-
-
-
-
-
-
 
 #endif // _StepDimTol_GeometricTolerance_HeaderFile

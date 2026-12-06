@@ -25,49 +25,28 @@
 #include <Standard_CString.hxx>
 #include <Standard_Boolean.hxx>
 
-
-class Units_UnitsLexicon;
-DEFINE_STANDARD_HANDLE(Units_UnitsLexicon, Units_Lexicon)
-
 //! This class defines a lexicon useful to analyse and
-//! recognize the different key  words  included  in a
-//! sentence. The  lexicon is stored  in a sequence of
+//! recognize the different key words included in a
+//! sentence. The lexicon is stored in a sequence of
 //! tokens.
 class Units_UnitsLexicon : public Units_Lexicon
 {
 
 public:
-
   //! Returns an empty instance of UnitsLexicon
   Standard_EXPORT Units_UnitsLexicon();
-  
-  //! Reads  the files  <afilename1>  and  <afilename2>   to
-  //! create     a   sequence     of    tokens   stored   in
+
+  //! Reads the files <afilename1> and <afilename2> to
+  //! create a sequence of tokens stored in
   //! <thesequenceoftokens>.
-  Standard_EXPORT void Creates (const Standard_Boolean amode = Standard_True);
+  Standard_EXPORT void Creates(const bool amode = true);
 
   //! Useful for debugging.
-    virtual void Dump() const Standard_OVERRIDE;
+  void Dump() const override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(Units_UnitsLexicon,Units_Lexicon)
-
-protected:
-
-
-
-private:
-
-
+  DEFINE_STANDARD_RTTIEXT(Units_UnitsLexicon, Units_Lexicon)
 };
 
-
 #include <Units_UnitsLexicon.lxx>
-
-
-
-
 
 #endif // _Units_UnitsLexicon_HeaderFile

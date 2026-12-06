@@ -18,56 +18,33 @@
 
 #include <Standard.hxx>
 
-#include <TDocStd_SequenceOfDocument.hxx>
+#include <TDocStd_Document.hxx>
+#include <NCollection_Sequence.hxx>
 #include <TCollection_ExtendedString.hxx>
 #include <Standard_Transient.hxx>
 #include <Standard_OStream.hxx>
-
-
-class TDocStd_ApplicationDelta;
-DEFINE_STANDARD_HANDLE(TDocStd_ApplicationDelta, Standard_Transient)
-
 
 class TDocStd_ApplicationDelta : public Standard_Transient
 {
 
 public:
-
-  
   Standard_EXPORT TDocStd_ApplicationDelta();
-  
-    TDocStd_SequenceOfDocument& GetDocuments();
-  
-    const TCollection_ExtendedString& GetName() const;
-  
-    void SetName (const TCollection_ExtendedString& theName);
-  
-  Standard_EXPORT void Dump (Standard_OStream& anOS) const;
 
+  NCollection_Sequence<occ::handle<TDocStd_Document>>& GetDocuments();
 
+  const TCollection_ExtendedString& GetName() const;
 
+  void SetName(const TCollection_ExtendedString& theName);
 
-  DEFINE_STANDARD_RTTIEXT(TDocStd_ApplicationDelta,Standard_Transient)
+  Standard_EXPORT void Dump(Standard_OStream& anOS) const;
 
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(TDocStd_ApplicationDelta, Standard_Transient)
 
 private:
-
-
-  TDocStd_SequenceOfDocument myDocuments;
-  TCollection_ExtendedString myName;
-
-
+  NCollection_Sequence<occ::handle<TDocStd_Document>> myDocuments;
+  TCollection_ExtendedString                          myName;
 };
 
-
 #include <TDocStd_ApplicationDelta.lxx>
-
-
-
-
 
 #endif // _TDocStd_ApplicationDelta_HeaderFile

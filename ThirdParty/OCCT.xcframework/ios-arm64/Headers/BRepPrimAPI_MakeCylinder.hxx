@@ -25,37 +25,35 @@
 #include <BRepPrimAPI_MakeOneAxis.hxx>
 class gp_Ax2;
 
-
-//! Describes functions to build cylinders or portions of  cylinders.
+//! Describes functions to build cylinders or portions of cylinders.
 //! A MakeCylinder object provides a framework for:
 //! -   defining the construction of a cylinder,
 //! -   implementing the construction algorithm, and
 //! -   consulting the result.
-class BRepPrimAPI_MakeCylinder  : public BRepPrimAPI_MakeOneAxis
+class BRepPrimAPI_MakeCylinder : public BRepPrimAPI_MakeOneAxis
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
   //! Make a cylinder.
-  //! @param R [in] cylinder radius
-  //! @param H [in] cylinder height
-  Standard_EXPORT BRepPrimAPI_MakeCylinder(const Standard_Real R, const Standard_Real H);
+  //! @param[in] R  cylinder radius
+  //! @param[in] H  cylinder height
+  Standard_EXPORT BRepPrimAPI_MakeCylinder(const double R, const double H);
 
   //! Make a cylinder (part cylinder).
-  //! @param R     [in] cylinder radius
-  //! @param H     [in] cylinder height
-  //! @param Angle [in] defines the missing portion of the cylinder
-  Standard_EXPORT BRepPrimAPI_MakeCylinder(const Standard_Real R, const Standard_Real H, const Standard_Real Angle);
+  //! @param[in] R      cylinder radius
+  //! @param[in] H      cylinder height
+  //! @param[in] Angle  defines the missing portion of the cylinder
+  Standard_EXPORT BRepPrimAPI_MakeCylinder(const double R, const double H, const double Angle);
 
   //! Make a cylinder of radius R and length H.
-  //! @param Axes [in] coordinate system for the construction of the cylinder
-  //! @param R    [in] cylinder radius
-  //! @param H    [in] cylinder height
-  Standard_EXPORT BRepPrimAPI_MakeCylinder(const gp_Ax2& Axes, const Standard_Real R, const Standard_Real H);
+  //! @param[in] Axes  coordinate system for the construction of the cylinder
+  //! @param[in] R     cylinder radius
+  //! @param[in] H     cylinder height
+  Standard_EXPORT BRepPrimAPI_MakeCylinder(const gp_Ax2& Axes, const double R, const double H);
 
-  //! Make a cylinder   of  radius R  and  length H with
-  //! angle  H.
+  //! Make a cylinder of radius R and length H with
+  //! angle H.
   //! Constructs
   //! -   a cylinder of radius R and height H, or
   //! -   a portion of cylinder of radius R and height H, and of
@@ -80,36 +78,19 @@ public:
   //! Exceptions Standard_DomainError if:
   //! -   R is less than or equal to Precision::Confusion(), or
   //! -   H is less than or equal to Precision::Confusion().
-  Standard_EXPORT BRepPrimAPI_MakeCylinder(const gp_Ax2& Axes, const Standard_Real R, const Standard_Real H, const Standard_Real Angle);
-  
+  Standard_EXPORT BRepPrimAPI_MakeCylinder(const gp_Ax2& Axes,
+                                           const double  R,
+                                           const double  H,
+                                           const double  Angle);
+
   //! Returns the algorithm.
-  Standard_EXPORT Standard_Address OneAxis();
-  
+  Standard_EXPORT void* OneAxis() override;
+
   //! Returns the algorithm.
   Standard_EXPORT BRepPrim_Cylinder& Cylinder();
 
-
-
-
-protected:
-
-
-
-
-
 private:
-
-
-
   BRepPrim_Cylinder myCylinder;
-
-
 };
-
-
-
-
-
-
 
 #endif // _BRepPrimAPI_MakeCylinder_HeaderFile

@@ -25,50 +25,28 @@
 class StepGeom_Conic;
 class Geom_Conic;
 class Geom2d_Conic;
-class StepData_Factors;
-
 
 //! This class implements the mapping between classes
 //! Conic from Geom and the class Conic from StepGeom
 //! which describes a Conic from prostep. As Conic is an abstract
 //! Conic this class is an access to the sub-class required.
-class GeomToStep_MakeConic  : public GeomToStep_Root
+class GeomToStep_MakeConic : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeConic(const Handle(Geom_Conic)& C,
-                                       const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT GeomToStep_MakeConic(const Handle(Geom2d_Conic)& C,
-                                       const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_Conic)& Value() const;
+  Standard_EXPORT GeomToStep_MakeConic(
+    const occ::handle<Geom_Conic>& C,
+    const StepData_Factors&        theLocalFactors = StepData_Factors());
 
+  Standard_EXPORT GeomToStep_MakeConic(
+    const occ::handle<Geom2d_Conic>& C,
+    const StepData_Factors&          theLocalFactors = StepData_Factors());
 
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_Conic>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_Conic) theConic;
-
-
+  occ::handle<StepGeom_Conic> theConic;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeConic_HeaderFile

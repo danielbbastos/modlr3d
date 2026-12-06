@@ -24,56 +24,33 @@
 #include <math_Vector.hxx>
 #include <math_FunctionWithDerivative.hxx>
 
-
-//! Polynomial  Function
-class GeomLib_PolyFunc  : public math_FunctionWithDerivative
+//! Polynomial Function
+class GeomLib_PolyFunc : public math_FunctionWithDerivative
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   Standard_EXPORT GeomLib_PolyFunc(const math_Vector& Coeffs);
-  
+
   //! computes the value <F>of the function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT virtual Standard_Boolean Value (const Standard_Real X, Standard_Real& F) Standard_OVERRIDE;
-  
+  Standard_EXPORT bool Value(const double X, double& F) override;
+
   //! computes the derivative <D> of the function
   //! for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT virtual Standard_Boolean Derivative (const Standard_Real X, Standard_Real& D) Standard_OVERRIDE;
-  
+  Standard_EXPORT bool Derivative(const double X, double& D) override;
+
   //! computes the value <F> and the derivative <D> of the
   //! function for the variable <X>.
   //! Returns True if the calculation were successfully done,
   //! False otherwise.
-  Standard_EXPORT virtual Standard_Boolean Values (const Standard_Real X, Standard_Real& F, Standard_Real& D) Standard_OVERRIDE;
-
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT bool Values(const double X, double& F, double& D) override;
 
 private:
-
-
-
   math_Vector myCoeffs;
-
-
 };
-
-
-
-
-
-
 
 #endif // _GeomLib_PolyFunc_HeaderFile

@@ -22,54 +22,30 @@
 #include <StepData_SelectNamed.hxx>
 #include <Standard_CString.hxx>
 
-
-class StepElement_VolumeElementPurposeMember;
-DEFINE_STANDARD_HANDLE(StepElement_VolumeElementPurposeMember, StepData_SelectNamed)
-
-//! Representation of member for  STEP SELECT type VolumeElementPurpose
+//! Representation of member for STEP SELECT type VolumeElementPurpose
 class StepElement_VolumeElementPurposeMember : public StepData_SelectNamed
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepElement_VolumeElementPurposeMember();
-  
+
   //! Returns True if has name
-  Standard_EXPORT virtual Standard_Boolean HasName() const Standard_OVERRIDE;
-  
+  Standard_EXPORT bool HasName() const override;
+
   //! Returns set name
-  Standard_EXPORT virtual Standard_CString Name() const Standard_OVERRIDE;
-  
+  Standard_EXPORT const char* Name() const override;
+
   //! Set name
-  Standard_EXPORT virtual Standard_Boolean SetName (const Standard_CString name) Standard_OVERRIDE;
-  
+  Standard_EXPORT bool SetName(const char* const name) override;
+
   //! Tells if the name of a SelectMember matches a given one;
-  Standard_EXPORT virtual Standard_Boolean Matches (const Standard_CString name) const Standard_OVERRIDE;
+  Standard_EXPORT bool Matches(const char* const name) const override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepElement_VolumeElementPurposeMember,StepData_SelectNamed)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepElement_VolumeElementPurposeMember, StepData_SelectNamed)
 
 private:
-
-
-  Standard_Integer mycase;
-
-
+  int mycase;
 };
-
-
-
-
-
-
 
 #endif // _StepElement_VolumeElementPurposeMember_HeaderFile

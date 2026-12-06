@@ -22,40 +22,14 @@
 
 #include <StepBasic_ProductDefinitionContext.hxx>
 
-
-class StepBasic_DesignContext;
-DEFINE_STANDARD_HANDLE(StepBasic_DesignContext, StepBasic_ProductDefinitionContext)
-
 //! class added to Schema AP214 around April 1996
 class StepBasic_DesignContext : public StepBasic_ProductDefinitionContext
 {
 
 public:
-
-  
   Standard_EXPORT StepBasic_DesignContext();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepBasic_DesignContext,StepBasic_ProductDefinitionContext)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepBasic_DesignContext, StepBasic_ProductDefinitionContext)
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_DesignContext_HeaderFile

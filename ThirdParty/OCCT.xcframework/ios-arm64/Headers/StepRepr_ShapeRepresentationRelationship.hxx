@@ -22,40 +22,14 @@
 
 #include <StepRepr_RepresentationRelationship.hxx>
 
-
-class StepRepr_ShapeRepresentationRelationship;
-DEFINE_STANDARD_HANDLE(StepRepr_ShapeRepresentationRelationship, StepRepr_RepresentationRelationship)
-
-
 class StepRepr_ShapeRepresentationRelationship : public StepRepr_RepresentationRelationship
 {
 
 public:
-
-  
   Standard_EXPORT StepRepr_ShapeRepresentationRelationship();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepRepr_ShapeRepresentationRelationship,StepRepr_RepresentationRelationship)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepRepr_ShapeRepresentationRelationship,
+                          StepRepr_RepresentationRelationship)
 };
-
-
-
-
-
-
 
 #endif // _StepRepr_ShapeRepresentationRelationship_HeaderFile

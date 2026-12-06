@@ -29,48 +29,28 @@ class StepVisual_TessellatedItem;
 class TopoDS_Solid;
 class Transfer_FinderProcess;
 
-
 //! This class implements the mapping between classes
 //! Solid from TopoDS and BrepWithVoids from
 //! StepShape. All the topology and geometry comprised
 //! into the shell or the solid are taken into account and
 //! translated.
-class TopoDSToStep_MakeBrepWithVoids  : public TopoDSToStep_Root
+class TopoDSToStep_MakeBrepWithVoids : public TopoDSToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT TopoDSToStep_MakeBrepWithVoids(const TopoDS_Solid& S,
-                                                 const Handle(Transfer_FinderProcess)& FP,
-                                                 const StepData_Factors& theLocalFactors,
-                                                 const Message_ProgressRange& theProgress = Message_ProgressRange());
-  
-  Standard_EXPORT const Handle(StepShape_BrepWithVoids)& Value() const;
-  Standard_EXPORT const Handle(StepVisual_TessellatedItem)& TessellatedValue() const;
+  Standard_EXPORT TopoDSToStep_MakeBrepWithVoids(
+    const TopoDS_Solid&                        S,
+    const occ::handle<Transfer_FinderProcess>& FP,
+    const StepData_Factors&                    theLocalFactors = StepData_Factors(),
+    const Message_ProgressRange&               theProgress     = Message_ProgressRange());
 
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepShape_BrepWithVoids>& Value() const;
+  Standard_EXPORT const occ::handle<StepVisual_TessellatedItem>& TessellatedValue() const;
 
 private:
-
-
-
-  Handle(StepShape_BrepWithVoids) theBrepWithVoids;
-  Handle(StepVisual_TessellatedItem) theTessellatedItem;
-
+  occ::handle<StepShape_BrepWithVoids>    theBrepWithVoids;
+  occ::handle<StepVisual_TessellatedItem> theTessellatedItem;
 };
-
-
-
-
-
-
 
 #endif // _TopoDSToStep_MakeBrepWithVoids_HeaderFile

@@ -25,10 +25,6 @@
 class gp_Pnt;
 class gp_Dir;
 
-
-class IGESSolid_Ellipsoid;
-DEFINE_STANDARD_HANDLE(IGESSolid_Ellipsoid, IGESData_IGESEntity)
-
 //! defines Ellipsoid, Type <168> Form Number <0>
 //! in package IGESSolid
 //! The ellipsoid is a solid bounded by the surface defined
@@ -40,10 +36,8 @@ class IGESSolid_Ellipsoid : public IGESData_IGESEntity
 {
 
 public:
-
-  
   Standard_EXPORT IGESSolid_Ellipsoid();
-  
+
   //! This method is used to set the fields of the class
   //! Ellipsoid
   //! - aSize      : Lengths in the local X,Y,Z directions
@@ -52,75 +46,60 @@ public:
   //! default (1,0,0)
   //! - anZAxis    : Unit vector defining local Z-axis
   //! default (0,0,1)
-  Standard_EXPORT void Init (const gp_XYZ& aSize, const gp_XYZ& aCenter, const gp_XYZ& anXAxis, const gp_XYZ& anZAxis);
-  
+  Standard_EXPORT void Init(const gp_XYZ& aSize,
+                            const gp_XYZ& aCenter,
+                            const gp_XYZ& anXAxis,
+                            const gp_XYZ& anZAxis);
+
   //! returns the size
   Standard_EXPORT gp_XYZ Size() const;
-  
+
   //! returns the length in the local X-direction
-  Standard_EXPORT Standard_Real XLength() const;
-  
+  Standard_EXPORT double XLength() const;
+
   //! returns the length in the local Y-direction
-  Standard_EXPORT Standard_Real YLength() const;
-  
+  Standard_EXPORT double YLength() const;
+
   //! returns the length in the local Z-direction
-  Standard_EXPORT Standard_Real ZLength() const;
-  
+  Standard_EXPORT double ZLength() const;
+
   //! returns the center of the ellipsoid
   Standard_EXPORT gp_Pnt Center() const;
-  
+
   //! returns the center of the ellipsoid after applying
   //! TransformationMatrix
   Standard_EXPORT gp_Pnt TransformedCenter() const;
-  
+
   //! returns the vector corresponding to the local X-direction
   Standard_EXPORT gp_Dir XAxis() const;
-  
+
   //! returns the vector corresponding to the local X-direction
   //! after applying TransformationMatrix
   Standard_EXPORT gp_Dir TransformedXAxis() const;
-  
+
   //! returns the vector corresponding to the local Y-direction
   //! which is got by taking cross product of ZAxis and XAxis
   Standard_EXPORT gp_Dir YAxis() const;
-  
+
   //! returns the vector corresponding to the local Y-direction
   //! (which is got by taking cross product of ZAxis and XAxis)
   //! after applying TransformationMatrix
   Standard_EXPORT gp_Dir TransformedYAxis() const;
-  
+
   //! returns the vector corresponding to the local Z-direction
   Standard_EXPORT gp_Dir ZAxis() const;
-  
+
   //! returns the vector corresponding to the local Z-direction
   //! after applying TransformationMatrix
   Standard_EXPORT gp_Dir TransformedZAxis() const;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(IGESSolid_Ellipsoid,IGESData_IGESEntity)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(IGESSolid_Ellipsoid, IGESData_IGESEntity)
 
 private:
-
-
   gp_XYZ theSize;
   gp_XYZ theCenter;
   gp_XYZ theXAxis;
   gp_XYZ theZAxis;
-
-
 };
-
-
-
-
-
-
 
 #endif // _IGESSolid_Ellipsoid_HeaderFile

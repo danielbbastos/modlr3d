@@ -21,41 +21,15 @@
 
 #include <StepShape_DimensionalLocation.hxx>
 
-
-class StepShape_DirectedDimensionalLocation;
-DEFINE_STANDARD_HANDLE(StepShape_DirectedDimensionalLocation, StepShape_DimensionalLocation)
-
 //! Representation of STEP entity DirectedDimensionalLocation
 class StepShape_DirectedDimensionalLocation : public StepShape_DimensionalLocation
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepShape_DirectedDimensionalLocation();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepShape_DirectedDimensionalLocation,StepShape_DimensionalLocation)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepShape_DirectedDimensionalLocation, StepShape_DimensionalLocation)
 };
-
-
-
-
-
-
 
 #endif // _StepShape_DirectedDimensionalLocation_HeaderFile

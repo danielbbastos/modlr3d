@@ -24,53 +24,29 @@
 class StepBasic_Date;
 class StepBasic_LocalTime;
 
-
-class StepBasic_DateAndTime;
-DEFINE_STANDARD_HANDLE(StepBasic_DateAndTime, Standard_Transient)
-
-
 class StepBasic_DateAndTime : public Standard_Transient
 {
 
 public:
-
-  
   //! Returns a DateAndTime
   Standard_EXPORT StepBasic_DateAndTime();
-  
-  Standard_EXPORT void Init (const Handle(StepBasic_Date)& aDateComponent, const Handle(StepBasic_LocalTime)& aTimeComponent);
-  
-  Standard_EXPORT void SetDateComponent (const Handle(StepBasic_Date)& aDateComponent);
-  
-  Standard_EXPORT Handle(StepBasic_Date) DateComponent() const;
-  
-  Standard_EXPORT void SetTimeComponent (const Handle(StepBasic_LocalTime)& aTimeComponent);
-  
-  Standard_EXPORT Handle(StepBasic_LocalTime) TimeComponent() const;
 
+  Standard_EXPORT void Init(const occ::handle<StepBasic_Date>&      aDateComponent,
+                            const occ::handle<StepBasic_LocalTime>& aTimeComponent);
 
+  Standard_EXPORT void SetDateComponent(const occ::handle<StepBasic_Date>& aDateComponent);
 
+  Standard_EXPORT occ::handle<StepBasic_Date> DateComponent() const;
 
-  DEFINE_STANDARD_RTTIEXT(StepBasic_DateAndTime,Standard_Transient)
+  Standard_EXPORT void SetTimeComponent(const occ::handle<StepBasic_LocalTime>& aTimeComponent);
 
-protected:
+  Standard_EXPORT occ::handle<StepBasic_LocalTime> TimeComponent() const;
 
-
-
+  DEFINE_STANDARD_RTTIEXT(StepBasic_DateAndTime, Standard_Transient)
 
 private:
-
-
-  Handle(StepBasic_Date) dateComponent;
-  Handle(StepBasic_LocalTime) timeComponent;
-
-
+  occ::handle<StepBasic_Date>      dateComponent;
+  occ::handle<StepBasic_LocalTime> timeComponent;
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_DateAndTime_HeaderFile

@@ -22,41 +22,14 @@
 
 #include <Standard_Transient.hxx>
 
-
-class StepVisual_PresentationSet;
-DEFINE_STANDARD_HANDLE(StepVisual_PresentationSet, Standard_Transient)
-
-
 class StepVisual_PresentationSet : public Standard_Transient
 {
 
 public:
-
-  
   //! Returns a PresentationSet
   Standard_EXPORT StepVisual_PresentationSet();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepVisual_PresentationSet,Standard_Transient)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepVisual_PresentationSet, Standard_Transient)
 };
-
-
-
-
-
-
 
 #endif // _StepVisual_PresentationSet_HeaderFile

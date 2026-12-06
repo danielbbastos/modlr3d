@@ -20,29 +20,36 @@
 
 class StdObjMgt_Persistent;
 
-class StdStorage_Bucket 
+class StdStorage_Bucket
 {
   friend class StdStorage_BucketIterator;
   friend class StdStorage_BucketOfPersistent;
 
   StdObjMgt_Persistent** mySpace;
-  Standard_Integer       mySpaceSize;
-  Standard_Integer       myCurrentSpace;
+  int                    mySpaceSize;
+  int                    myCurrentSpace;
 
-  void Append(StdObjMgt_Persistent *);
+  void Append(StdObjMgt_Persistent*);
 
-  StdObjMgt_Persistent* Value(const Standard_Integer theIndex) const;
+  StdObjMgt_Persistent* Value(const int theIndex) const;
 
 public:
-
-  StdStorage_Bucket() : mySpace(0L), mySpaceSize(200000), myCurrentSpace(-1)
+  StdStorage_Bucket()
+      : mySpace(nullptr),
+        mySpaceSize(200000),
+        myCurrentSpace(-1)
   {
-    mySpace = (StdObjMgt_Persistent**)Standard::Allocate(sizeof(StdObjMgt_Persistent*) * mySpaceSize);
+    mySpace =
+      (StdObjMgt_Persistent**)Standard::Allocate(sizeof(StdObjMgt_Persistent*) * mySpaceSize);
   }
 
-  StdStorage_Bucket(const Standard_Integer theSpaceSize) : mySpace(0L), mySpaceSize(theSpaceSize), myCurrentSpace(-1)
+  StdStorage_Bucket(const int theSpaceSize)
+      : mySpace(nullptr),
+        mySpaceSize(theSpaceSize),
+        myCurrentSpace(-1)
   {
-    mySpace = (StdObjMgt_Persistent**)Standard::Allocate(sizeof(StdObjMgt_Persistent*) * mySpaceSize);
+    mySpace =
+      (StdObjMgt_Persistent**)Standard::Allocate(sizeof(StdObjMgt_Persistent*) * mySpaceSize);
   }
 
   void Clear();
@@ -50,42 +57,39 @@ public:
   ~StdStorage_Bucket();
 };
 
-class StdStorage_BucketOfPersistent 
+class StdStorage_BucketOfPersistent
 {
   friend class StdStorage_BucketIterator;
   StdStorage_Bucket** myBuckets;
-  Standard_Integer    myNumberOfBucket;
-  Standard_Integer    myNumberOfBucketAllocated;
+  int                 myNumberOfBucket;
+  int                 myNumberOfBucketAllocated;
   StdStorage_Bucket*  myCurrentBucket;
-  Standard_Integer    myCurrentBucketNumber;
-  Standard_Integer    myLength;
-  Standard_Integer    myBucketSize;
+  int                 myCurrentBucketNumber;
+  int                 myLength;
+  int                 myBucketSize;
 
 public:
-  StdStorage_BucketOfPersistent(const Standard_Integer theBucketSize = 300000, const Standard_Integer theBucketNumber = 100);
+  StdStorage_BucketOfPersistent(const int theBucketSize = 300000, const int theBucketNumber = 100);
 
-  Standard_Integer Length() const
-  {
-    return myLength;
-  }
+  int Length() const { return myLength; }
 
-  void Append(const Handle(StdObjMgt_Persistent)& sp);
+  void Append(const occ::handle<StdObjMgt_Persistent>& sp);
 
-  StdObjMgt_Persistent* Value(const Standard_Integer theIndex);
+  StdObjMgt_Persistent* Value(const int theIndex);
 
   void Clear();
 
   ~StdStorage_BucketOfPersistent();
 };
 
-class StdStorage_BucketIterator 
+class StdStorage_BucketIterator
 {
-  StdStorage_BucketOfPersistent *myBucket;
-  StdStorage_Bucket             *myCurrentBucket;
-  Standard_Integer               myCurrentBucketIndex;
-  Standard_Integer               myCurrentIndex;
-  Standard_Integer               myBucketNumber;
-  Standard_Boolean               myMoreObject;
+  StdStorage_BucketOfPersistent* myBucket;
+  StdStorage_Bucket*             myCurrentBucket;
+  int                            myCurrentBucketIndex;
+  int                            myCurrentIndex;
+  int                            myBucketNumber;
+  bool                           myMoreObject;
 
 public:
   StdStorage_BucketIterator(StdStorage_BucketOfPersistent*);
@@ -95,16 +99,15 @@ public:
 
   StdObjMgt_Persistent* Value() const
   {
-    if (myCurrentBucket) {
+    if (myCurrentBucket)
+    {
       return myCurrentBucket->mySpace[myCurrentIndex];
     }
-    else return 0L;
+    else
+      return nullptr;
   }
 
-  Standard_Boolean More() const
-  {
-    return myMoreObject;
-  }
+  bool More() const { return myMoreObject; }
 
   void Next();
 };

@@ -20,58 +20,40 @@
 #include <Standard.hxx>
 #include <Standard_Type.hxx>
 
-#include <StepBasic_HArray1OfApproval.hxx>
+#include <StepBasic_Approval.hxx>
+#include <NCollection_Array1.hxx>
+#include <NCollection_HArray1.hxx>
 #include <StepBasic_SecurityClassificationAssignment.hxx>
 #include <Standard_Integer.hxx>
 class StepBasic_SecurityClassification;
 class StepBasic_Approval;
 
-
-class StepAP214_AutoDesignSecurityClassificationAssignment;
-DEFINE_STANDARD_HANDLE(StepAP214_AutoDesignSecurityClassificationAssignment, StepBasic_SecurityClassificationAssignment)
-
-
-class StepAP214_AutoDesignSecurityClassificationAssignment : public StepBasic_SecurityClassificationAssignment
+class StepAP214_AutoDesignSecurityClassificationAssignment
+    : public StepBasic_SecurityClassificationAssignment
 {
 
 public:
-
-  
   //! Returns a AutoDesignSecurityClassificationAssignment
   Standard_EXPORT StepAP214_AutoDesignSecurityClassificationAssignment();
-  
-  Standard_EXPORT void Init (const Handle(StepBasic_SecurityClassification)& aAssignedSecurityClassification, const Handle(StepBasic_HArray1OfApproval)& aItems);
-  
-  Standard_EXPORT void SetItems (const Handle(StepBasic_HArray1OfApproval)& aItems);
-  
-  Standard_EXPORT Handle(StepBasic_HArray1OfApproval) Items() const;
-  
-  Standard_EXPORT Handle(StepBasic_Approval) ItemsValue (const Standard_Integer num) const;
-  
-  Standard_EXPORT Standard_Integer NbItems() const;
 
+  Standard_EXPORT void Init(
+    const occ::handle<StepBasic_SecurityClassification>& aAssignedSecurityClassification,
+    const occ::handle<NCollection_HArray1<occ::handle<StepBasic_Approval>>>& aItems);
 
+  Standard_EXPORT void SetItems(
+    const occ::handle<NCollection_HArray1<occ::handle<StepBasic_Approval>>>& aItems);
 
+  Standard_EXPORT occ::handle<NCollection_HArray1<occ::handle<StepBasic_Approval>>> Items() const;
 
-  DEFINE_STANDARD_RTTIEXT(StepAP214_AutoDesignSecurityClassificationAssignment,StepBasic_SecurityClassificationAssignment)
+  Standard_EXPORT occ::handle<StepBasic_Approval> ItemsValue(const int num) const;
 
-protected:
+  Standard_EXPORT int NbItems() const;
 
-
-
+  DEFINE_STANDARD_RTTIEXT(StepAP214_AutoDesignSecurityClassificationAssignment,
+                          StepBasic_SecurityClassificationAssignment)
 
 private:
-
-
-  Handle(StepBasic_HArray1OfApproval) items;
-
-
+  occ::handle<NCollection_HArray1<occ::handle<StepBasic_Approval>>> items;
 };
-
-
-
-
-
-
 
 #endif // _StepAP214_AutoDesignSecurityClassificationAssignment_HeaderFile

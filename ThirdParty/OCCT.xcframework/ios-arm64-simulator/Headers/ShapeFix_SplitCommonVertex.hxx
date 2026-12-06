@@ -23,10 +23,6 @@
 #include <Standard_Integer.hxx>
 #include <ShapeFix_Root.hxx>
 
-
-class ShapeFix_SplitCommonVertex;
-DEFINE_STANDARD_HANDLE(ShapeFix_SplitCommonVertex, ShapeFix_Root)
-
 //! Two wires have common vertex - this case is valid in BRep model
 //! and isn't valid in STEP => before writing into STEP it is necessary
 //! to split this vertex (each wire must has one vertex)
@@ -34,40 +30,20 @@ class ShapeFix_SplitCommonVertex : public ShapeFix_Root
 {
 
 public:
-
-  
   Standard_EXPORT ShapeFix_SplitCommonVertex();
-  
-  Standard_EXPORT void Init (const TopoDS_Shape& S);
-  
+
+  Standard_EXPORT void Init(const TopoDS_Shape& S);
+
   Standard_EXPORT void Perform();
-  
+
   Standard_EXPORT TopoDS_Shape Shape();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(ShapeFix_SplitCommonVertex,ShapeFix_Root)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(ShapeFix_SplitCommonVertex, ShapeFix_Root)
 
 private:
-
-
   TopoDS_Shape myShape;
   TopoDS_Shape myResult;
-  Standard_Integer myStatus;
-
-
+  int          myStatus;
 };
-
-
-
-
-
-
 
 #endif // _ShapeFix_SplitCommonVertex_HeaderFile

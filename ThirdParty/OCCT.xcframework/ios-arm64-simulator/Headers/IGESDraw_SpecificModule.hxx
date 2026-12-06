@@ -25,48 +25,28 @@
 class IGESData_IGESEntity;
 class IGESData_IGESDumper;
 
-class IGESDraw_SpecificModule;
-DEFINE_STANDARD_HANDLE(IGESDraw_SpecificModule, IGESData_SpecificModule)
-
 //! Defines Services attached to IGES Entities :
 //! Dump & OwnCorrect, for IGESDraw
 class IGESDraw_SpecificModule : public IGESData_SpecificModule
 {
 
 public:
-
-  
   //! Creates a SpecificModule from IGESDraw & puts it into SpecificLib
   Standard_EXPORT IGESDraw_SpecificModule();
-  
+
   //! Specific Dump (own parameters) for IGESDraw
-  Standard_EXPORT void OwnDump (const Standard_Integer CN, const Handle(IGESData_IGESEntity)& ent, const IGESData_IGESDumper& dumper, Standard_OStream& S, const Standard_Integer own) const Standard_OVERRIDE;
-  
+  Standard_EXPORT void OwnDump(const int                               CN,
+                               const occ::handle<IGESData_IGESEntity>& ent,
+                               const IGESData_IGESDumper&              dumper,
+                               Standard_OStream&                       S,
+                               const int                               own) const override;
+
   //! Performs non-ambiguous Corrections on Entities which support
   //! them (Planar)
-  Standard_EXPORT virtual Standard_Boolean OwnCorrect (const Standard_Integer CN, const Handle(IGESData_IGESEntity)& ent) const Standard_OVERRIDE;
+  Standard_EXPORT bool OwnCorrect(const int                               CN,
+                                  const occ::handle<IGESData_IGESEntity>& ent) const override;
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(IGESDraw_SpecificModule,IGESData_SpecificModule)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(IGESDraw_SpecificModule, IGESData_SpecificModule)
 };
-
-
-
-
-
-
 
 #endif // _IGESDraw_SpecificModule_HeaderFile

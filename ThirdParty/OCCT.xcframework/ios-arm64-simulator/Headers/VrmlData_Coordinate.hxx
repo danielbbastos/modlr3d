@@ -23,23 +23,24 @@
  */
 class VrmlData_Coordinate : public VrmlData_ArrayVec3d
 {
- public:
+public:
   // ---------- PUBLIC METHODS ----------
 
   /**
    * Empty Constructor
    */
-  inline VrmlData_Coordinate () {}
+  inline VrmlData_Coordinate() = default;
 
   /**
    * Constructor
    */
-  inline VrmlData_Coordinate    (const VrmlData_Scene&  theScene,
-                                 const char             * theName,
-                                 const size_t           nPoints     = 0,
-                                 const gp_XYZ           * arrPoints = 0L)
-    : VrmlData_ArrayVec3d (theScene, theName, nPoints, arrPoints)
-  {}
+  inline VrmlData_Coordinate(const VrmlData_Scene& theScene,
+                             const char*           theName,
+                             const size_t          nPoints   = 0,
+                             const gp_XYZ*         arrPoints = nullptr)
+      : VrmlData_ArrayVec3d(theScene, theName, nPoints, arrPoints)
+  {
+  }
 
   /**
    * Query one point
@@ -48,39 +49,30 @@ class VrmlData_Coordinate : public VrmlData_ArrayVec3d
    * @return
    *   the coordinate for the index. If index irrelevant, returns (0., 0., 0.)
    */
-  inline const gp_XYZ& Coordinate (const Standard_Integer i) const
-  { return Value(i); }
+  inline const gp_XYZ& Coordinate(const int i) const { return Value(i); }
 
   /**
    * Create a copy of this node.
    * If the parameter is null, a new copied node is created. Otherwise new node
    * is not created, but rather the given one is modified.
    */
-  Standard_EXPORT virtual Handle(VrmlData_Node)
-                        Clone     (const Handle(VrmlData_Node)& theOther)const Standard_OVERRIDE;
+  Standard_EXPORT occ::handle<VrmlData_Node> Clone(
+    const occ::handle<VrmlData_Node>& theOther) const override;
 
   /**
    * Read the Node from input stream.
    */
-  Standard_EXPORT virtual VrmlData_ErrorStatus
-                        Read      (VrmlData_InBuffer& theBuffer) Standard_OVERRIDE;
+  Standard_EXPORT VrmlData_ErrorStatus Read(VrmlData_InBuffer& theBuffer) override;
 
   /**
    * Write the Node to the Scene output.
    */
-  Standard_EXPORT virtual VrmlData_ErrorStatus
-                        Write     (const char * thePrefix) const Standard_OVERRIDE;
+  Standard_EXPORT VrmlData_ErrorStatus Write(const char* thePrefix) const override;
 
- private:
-  // ---------- PRIVATE FIELDS ----------
-
- public:
-// Declaration of CASCADE RTTI
-DEFINE_STANDARD_RTTI_INLINE(VrmlData_Coordinate,VrmlData_ArrayVec3d)
+public:
+  // Declaration of CASCADE RTTI
+  DEFINE_STANDARD_RTTI_INLINE(VrmlData_Coordinate, VrmlData_ArrayVec3d)
 };
 
 // Definition of HANDLE object using Standard_DefineHandle.hxx
-DEFINE_STANDARD_HANDLE (VrmlData_Coordinate, VrmlData_ArrayVec3d)
-
-
 #endif

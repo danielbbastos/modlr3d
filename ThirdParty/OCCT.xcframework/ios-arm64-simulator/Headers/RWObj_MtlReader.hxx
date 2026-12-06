@@ -15,7 +15,8 @@
 #ifndef _RWObj_MtlReader_HeaderFile
 #define _RWObj_MtlReader_HeaderFile
 
-#include <Graphic3d_Vec3.hxx>
+#include <NCollection_Vec3.hxx>
+#include <Standard_TypeDef.hxx>
 #include <RWObj_Material.hxx>
 #include <NCollection_DataMap.hxx>
 
@@ -23,36 +24,31 @@
 class RWObj_MtlReader
 {
 public:
-
   //! Main constructor.
-  RWObj_MtlReader (NCollection_DataMap<TCollection_AsciiString, RWObj_Material>& theMaterials);
+  RWObj_MtlReader(NCollection_DataMap<TCollection_AsciiString, RWObj_Material>& theMaterials);
 
   //! Destructor.
   ~RWObj_MtlReader();
 
   //! Read the file.
-  bool Read (const TCollection_AsciiString& theFolder,
-             const TCollection_AsciiString& theFile);
+  bool Read(const TCollection_AsciiString& theFolder, const TCollection_AsciiString& theFile);
 
 private:
-
   //! Validate scalar value
-  bool validateScalar (const Standard_Real theValue);
+  bool validateScalar(const double theValue);
 
   //! Validate RGB color
-  bool validateColor (const Graphic3d_Vec3& theVec);
+  bool validateColor(const NCollection_Vec3<float>& theVec);
 
   //! Process texture path.
-  void processTexturePath (TCollection_AsciiString& theTexturePath,
-                           const TCollection_AsciiString& theFolder);
+  void processTexturePath(TCollection_AsciiString&       theTexturePath,
+                          const TCollection_AsciiString& theFolder);
 
 private:
-
-  FILE* myFile;
-  TCollection_AsciiString myPath;
+  FILE*                                                         myFile;
+  TCollection_AsciiString                                       myPath;
   NCollection_DataMap<TCollection_AsciiString, RWObj_Material>* myMaterials;
-  int myNbLines;
-
+  int                                                           myNbLines;
 };
 
 #endif // _RWObj_MtlReader_HeaderFile

@@ -27,7 +27,6 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Shape.hxx>
 
-
 enum BRepOffsetSimple_Status
 {
   BRepOffsetSimple_OK,
@@ -38,40 +37,39 @@ enum BRepOffsetSimple_Status
   BRepOffsetSimple_ErrorNonClosedShell
 };
 
-//! This class represents simple offset algorithm itself. It builds simple offset without intersection.
-//! Solid can be created using SetBuildSolidFlag method (set flag to true). By default shell will be constructed.
+//! This class represents simple offset algorithm itself. It builds simple offset without
+//! intersection. Solid can be created using SetBuildSolidFlag method (set flag to true). By default
+//! shell will be constructed.
 //!
 //! Algorithm:
-//! 1. Build source-image maps for vertices, edges and faces.BRepTools_Modification class will be used
-//!    to store this information. An image of a shared edge can be constructed from the corresponding edge
-//!    of the first iterated face.
+//! 1. Build source-image maps for vertices, edges and faces.BRepTools_Modification class will be
+//! used
+//!    to store this information. An image of a shared edge can be constructed from the
+//!    corresponding edge of the first iterated face.
 //! 2. Run BRepTools_Modifier to obtain offset shape.
 //  3. Ensure topological integrity of the output shape.
 //!
 //! Limitations:
-//! According to the algorithm nature result depends on the smoothness of input data. Smooth (G1-continuity) input shape
-//! will lead to the good result.
+//! According to the algorithm nature result depends on the smoothness of input data. Smooth
+//! (G1-continuity) input shape will lead to the good result.
 //!
-//! The possible drawback of the simple algorithm is that it leads, in general case, to tolerance increasing.
-//! The tolerances have to grow in order to cover the gaps between the neighbor faces in the output.
-//! It should be noted that the actual tolerance growth depends on the offset distance and the quality of 
-//! joints between the input faces. Anyway the good input shell (smooth connections between adjacent faces)
-//! will lead to good result.
+//! The possible drawback of the simple algorithm is that it leads, in general case, to tolerance
+//! increasing. The tolerances have to grow in order to cover the gaps between the neighbor faces in
+//! the output. It should be noted that the actual tolerance growth depends on the offset distance
+//! and the quality of joints between the input faces. Anyway the good input shell (smooth
+//! connections between adjacent faces) will lead to good result.
 class BRepOffset_MakeSimpleOffset
 {
 public:
-
-
   //! Constructor. Does nothing.
   Standard_EXPORT BRepOffset_MakeSimpleOffset();
 
   //! Constructor.
   Standard_EXPORT BRepOffset_MakeSimpleOffset(const TopoDS_Shape& theInputShape,
-                                              const Standard_Real theOffsetValue);
+                                              const double        theOffsetValue);
 
-  //! Initialies shape for modifications.
-  Standard_EXPORT void Initialize(const TopoDS_Shape& theInputShape,
-                                  const Standard_Real theOffsetValue);
+  //! Initialise shape for modifications.
+  Standard_EXPORT void Initialize(const TopoDS_Shape& theInputShape, const double theOffsetValue);
 
   //! Computes offset shape.
   Standard_EXPORT void Perform();
@@ -84,31 +82,31 @@ public:
 
   // Inline methods.
   //! Gets solid building flag.
-  Standard_Boolean GetBuildSolidFlag() const { return myIsBuildSolid; }
+  bool GetBuildSolidFlag() const { return myIsBuildSolid; }
 
   //! Sets solid building flag.
-  void SetBuildSolidFlag(const Standard_Boolean theBuildFlag) { myIsBuildSolid = theBuildFlag; }
+  void SetBuildSolidFlag(const bool theBuildFlag) { myIsBuildSolid = theBuildFlag; }
 
   //! Gets offset value.
-  Standard_Real GetOffsetValue() const { return myOffsetValue; }
+  double GetOffsetValue() const { return myOffsetValue; }
 
   //! Sets offset value.
-  void SetOffsetValue(const Standard_Real theOffsetValue) { myOffsetValue = theOffsetValue; }
+  void SetOffsetValue(const double theOffsetValue) { myOffsetValue = theOffsetValue; }
 
   //! Gets tolerance (used for handling singularities).
-  Standard_Real GetTolerance() const { return myTolerance; }
+  double GetTolerance() const { return myTolerance; }
 
   //! Sets tolerance (used for handling singularities).
-  void SetTolerance (const Standard_Real theValue) { myTolerance = theValue; }
+  void SetTolerance(const double theValue) { myTolerance = theValue; }
 
   //! Gets done state.
-  Standard_Boolean IsDone() const { return myIsDone; } 
+  bool IsDone() const { return myIsDone; }
 
   //! Returns result shape.
   const TopoDS_Shape& GetResultShape() const { return myResShape; }
 
   //! Computes max safe offset value for the given tolerance.
-  Standard_Real GetSafeOffset(const Standard_Real theExpectedToler);
+  double GetSafeOffset(const double theExpectedToler);
 
   //! Returns result shape for the given one (if exists).
   Standard_EXPORT const TopoDS_Shape Generated(const TopoDS_Shape& theShape) const;
@@ -117,7 +115,6 @@ public:
   Standard_EXPORT const TopoDS_Shape Modified(const TopoDS_Shape& theShape) const;
 
 protected:
-
   //! Computes max angle in faces junction.
   void ComputeMaxAngle();
 
@@ -125,12 +122,11 @@ protected:
   void Clear();
 
 private:
-
   //! Builds face on specified wall.
   TopoDS_Face BuildWallFace(const TopoDS_Edge& theOrigEdge);
 
   //! Builds missing walls.
-  Standard_Boolean BuildMissingWalls();
+  bool BuildMissingWalls();
 
   // Input data.
 
@@ -138,24 +134,24 @@ private:
   TopoDS_Shape myInputShape;
 
   //! Offset value.
-  Standard_Real myOffsetValue;
+  double myOffsetValue;
 
   //! Tolerance (for singularities)
-  Standard_Real myTolerance;
+  double myTolerance;
 
   //! Solid building flag. True means solid construction.
-  Standard_Boolean myIsBuildSolid;
+  bool myIsBuildSolid;
 
   // Internal data.
 
   //! Maximal angle in faces junction. This value helps to estimate result tolerance.
-  Standard_Real myMaxAngle;
+  double myMaxAngle;
 
   //! Error message.
   BRepOffsetSimple_Status myError;
 
   //! Done state.
-  Standard_Boolean myIsDone;
+  bool myIsDone;
 
   //! Map of vertex - wall edge.
   //! Used to build shared edge between adjacent wall faces.
@@ -165,13 +161,12 @@ private:
   BRepTools_Modifier myBuilder;
 
   //! Used for history support.
-  Handle(ShapeBuild_ReShape) myReShape;
+  occ::handle<ShapeBuild_ReShape> myReShape;
 
   // Output data.
 
   //! Result shape.
   TopoDS_Shape myResShape;
-
 };
 
 #endif // _BRepOffset_MakeSimpleOffset_HeaderFile

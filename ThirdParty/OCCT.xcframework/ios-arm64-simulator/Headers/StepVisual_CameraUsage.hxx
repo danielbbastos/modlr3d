@@ -22,41 +22,14 @@
 
 #include <StepRepr_RepresentationMap.hxx>
 
-
-class StepVisual_CameraUsage;
-DEFINE_STANDARD_HANDLE(StepVisual_CameraUsage, StepRepr_RepresentationMap)
-
-
 class StepVisual_CameraUsage : public StepRepr_RepresentationMap
 {
 
 public:
-
-  
   //! Returns a CameraUsage
   Standard_EXPORT StepVisual_CameraUsage();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepVisual_CameraUsage,StepRepr_RepresentationMap)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepVisual_CameraUsage, StepRepr_RepresentationMap)
 };
-
-
-
-
-
-
 
 #endif // _StepVisual_CameraUsage_HeaderFile

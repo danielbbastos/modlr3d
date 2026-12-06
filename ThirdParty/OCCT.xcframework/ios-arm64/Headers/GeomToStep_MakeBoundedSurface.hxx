@@ -23,50 +23,27 @@
 
 #include <GeomToStep_Root.hxx>
 
-class StepData_Factors;
 class StepGeom_BoundedSurface;
 class Geom_BoundedSurface;
-
 
 //! This class implements the mapping between classes
 //! BoundedSurface from Geom and the class BoundedSurface from
 //! StepGeom which describes a BoundedSurface from prostep.
 //! As BoundedSurface is an abstract BoundedSurface this class
 //! is an access to the sub-class required.
-class GeomToStep_MakeBoundedSurface  : public GeomToStep_Root
+class GeomToStep_MakeBoundedSurface : public GeomToStep_Root
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
-  Standard_EXPORT GeomToStep_MakeBoundedSurface(const Handle(Geom_BoundedSurface)& C,
-                                                const StepData_Factors& theLocalFactors);
-  
-  Standard_EXPORT const Handle(StepGeom_BoundedSurface)& Value() const;
+  Standard_EXPORT GeomToStep_MakeBoundedSurface(
+    const occ::handle<Geom_BoundedSurface>& C,
+    const StepData_Factors&                 theLocalFactors = StepData_Factors());
 
-
-
-
-protected:
-
-
-
-
+  Standard_EXPORT const occ::handle<StepGeom_BoundedSurface>& Value() const;
 
 private:
-
-
-
-  Handle(StepGeom_BoundedSurface) theBoundedSurface;
-
-
+  occ::handle<StepGeom_BoundedSurface> theBoundedSurface;
 };
-
-
-
-
-
-
 
 #endif // _GeomToStep_MakeBoundedSurface_HeaderFile

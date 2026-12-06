@@ -28,18 +28,14 @@ class StepAP214_AppliedOrganizationAssignment;
 class StepAP214_AppliedSecurityClassificationAssignment;
 class StepBasic_Approval;
 
-
-
-class StepAP214_PersonAndOrganizationItem  : public StepAP214_ApprovalItem
+class StepAP214_PersonAndOrganizationItem : public StepAP214_ApprovalItem
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Returns a PersonAndOrganizationItem SelectType
   Standard_EXPORT StepAP214_PersonAndOrganizationItem();
-  
+
   //! Recognizes a APersonAndOrganizationItem Kind Entity that is :
   //! 1 -> AppliedOrganizationAssignment
   //! 2 -> AssemblyComponentUsageSubstitute
@@ -57,35 +53,18 @@ public:
   //! 14 -> AppliedSecurityClassificationAssignment
   //! 15 -> Approval
   //! 0 else
-  Standard_EXPORT virtual Standard_Integer CaseNum (const Handle(Standard_Transient)& ent) const Standard_OVERRIDE;
-  
+  Standard_EXPORT int CaseNum(const occ::handle<Standard_Transient>& ent) const override;
+
   //! returns Value as a AppliedOrganizationAssignment (Null if another type)
-  Standard_EXPORT Handle(StepAP214_AppliedOrganizationAssignment) AppliedOrganizationAssignment() const;
+  Standard_EXPORT occ::handle<StepAP214_AppliedOrganizationAssignment>
+                  AppliedOrganizationAssignment() const;
 
   //! returns Value as a AppliedSecurityClassificationAssignment (Null if another type)
-  Standard_EXPORT Handle(StepAP214_AppliedSecurityClassificationAssignment) AppliedSecurityClassificationAssignment() const;
+  Standard_EXPORT occ::handle<StepAP214_AppliedSecurityClassificationAssignment>
+                  AppliedSecurityClassificationAssignment() const;
 
   //! returns Value as a Approval (Null if another type)
-  Standard_EXPORT Handle(StepBasic_Approval) Approval() const;
-
-protected:
-
-
-
-
-
-private:
-
-
-
-
-
+  Standard_EXPORT occ::handle<StepBasic_Approval> Approval() const;
 };
-
-
-
-
-
-
 
 #endif // _StepAP214_PersonAndOrganizationItem_HeaderFile

@@ -20,41 +20,15 @@
 
 #include <StepDimTol_GeometricTolerance.hxx>
 
-
-class StepDimTol_CylindricityTolerance;
-DEFINE_STANDARD_HANDLE(StepDimTol_CylindricityTolerance, StepDimTol_GeometricTolerance)
-
 //! Representation of STEP entity CylindricityTolerance
 class StepDimTol_CylindricityTolerance : public StepDimTol_GeometricTolerance
 {
 
 public:
-
-  
   //! Empty constructor
   Standard_EXPORT StepDimTol_CylindricityTolerance();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(StepDimTol_CylindricityTolerance,StepDimTol_GeometricTolerance)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepDimTol_CylindricityTolerance, StepDimTol_GeometricTolerance)
 };
-
-
-
-
-
-
 
 #endif // _StepDimTol_CylindricityTolerance_HeaderFile

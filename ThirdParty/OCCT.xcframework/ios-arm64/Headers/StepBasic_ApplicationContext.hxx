@@ -23,48 +23,23 @@
 #include <Standard_Transient.hxx>
 class TCollection_HAsciiString;
 
-
-class StepBasic_ApplicationContext;
-DEFINE_STANDARD_HANDLE(StepBasic_ApplicationContext, Standard_Transient)
-
-
 class StepBasic_ApplicationContext : public Standard_Transient
 {
 
 public:
-
-  
   //! Returns a ApplicationContext
   Standard_EXPORT StepBasic_ApplicationContext();
-  
-  Standard_EXPORT void Init (const Handle(TCollection_HAsciiString)& aApplication);
-  
-  Standard_EXPORT void SetApplication (const Handle(TCollection_HAsciiString)& aApplication);
-  
-  Standard_EXPORT Handle(TCollection_HAsciiString) Application() const;
 
+  Standard_EXPORT void Init(const occ::handle<TCollection_HAsciiString>& aApplication);
 
+  Standard_EXPORT void SetApplication(const occ::handle<TCollection_HAsciiString>& aApplication);
 
+  Standard_EXPORT occ::handle<TCollection_HAsciiString> Application() const;
 
-  DEFINE_STANDARD_RTTIEXT(StepBasic_ApplicationContext,Standard_Transient)
-
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(StepBasic_ApplicationContext, Standard_Transient)
 
 private:
-
-
-  Handle(TCollection_HAsciiString) application;
-
-
+  occ::handle<TCollection_HAsciiString> application;
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_ApplicationContext_HeaderFile

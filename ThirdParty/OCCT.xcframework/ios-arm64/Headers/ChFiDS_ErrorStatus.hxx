@@ -17,14 +17,14 @@
 #ifndef _ChFiDS_ErrorStatus_HeaderFile
 #define _ChFiDS_ErrorStatus_HeaderFile
 
-//! --- Purpose statuts concernant la cause de l'erreur
+//! --- Purpose status concerning the cause of the error
 enum ChFiDS_ErrorStatus
 {
-ChFiDS_Ok,
-ChFiDS_Error,
-ChFiDS_WalkingFailure,
-ChFiDS_StartsolFailure,
-ChFiDS_TwistedSurface
+  ChFiDS_Ok,
+  ChFiDS_Error,
+  ChFiDS_WalkingFailure,
+  ChFiDS_StartsolFailure,
+  ChFiDS_TwistedSurface
 };
 
 #endif // _ChFiDS_ErrorStatus_HeaderFile

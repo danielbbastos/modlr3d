@@ -10,7 +10,7 @@
 // distribution for complete text of the license and disclaimer of any warranty.
 //
 // Alternatively, this file may be used under the terms of Open CASCADE
-// commercial license or contractual agreement. 
+// commercial license or contractual agreement.
 
 #ifndef _BOPAlgo_Section_HeaderFile
 #define _BOPAlgo_Section_HeaderFile
@@ -23,8 +23,6 @@
 #include <NCollection_BaseAllocator.hxx>
 class BOPAlgo_PaveFiller;
 
-
-
 //! The algorithm to build a Section between the arguments.
 //! The Section consists of vertices and edges.
 //! The Section contains:
@@ -32,32 +30,30 @@ class BOPAlgo_PaveFiller;
 //! 2. vertices that are subjects of V/E, V/F interferences
 //! 3. new edges that are subjects of F/F interferences
 //! 4. edges that are Common Blocks
-class BOPAlgo_Section  : public BOPAlgo_Builder
+class BOPAlgo_Section : public BOPAlgo_Builder
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
   //! Empty constructor
   Standard_EXPORT BOPAlgo_Section();
-  Standard_EXPORT virtual ~BOPAlgo_Section();
+  Standard_EXPORT ~BOPAlgo_Section() override;
 
   //! Constructor with allocator
-  Standard_EXPORT BOPAlgo_Section(const Handle(NCollection_BaseAllocator)& theAllocator);
+  Standard_EXPORT BOPAlgo_Section(const occ::handle<NCollection_BaseAllocator>& theAllocator);
 
 protected:
-
   //! Checks the data before performing the operation
-  Standard_EXPORT virtual void CheckData() Standard_OVERRIDE;
+  Standard_EXPORT void CheckData() override;
 
   //! Combine the result of section operation
   Standard_EXPORT virtual void BuildSection(const Message_ProgressRange& theRange);
 
   //! Performs calculations using prepared Filler object <thePF>
-  Standard_EXPORT virtual void PerformInternal1(const BOPAlgo_PaveFiller& thePF, const Message_ProgressRange& theRange) Standard_OVERRIDE;
+  Standard_EXPORT void PerformInternal1(const BOPAlgo_PaveFiller&    thePF,
+                                        const Message_ProgressRange& theRange) override;
 
 protected:
-
   //! List of operations to be supported by the Progress Indicator.
   //! Override the whole enumeration here since the constant operations are also
   //! going to be overridden.
@@ -72,11 +68,11 @@ protected:
   };
 
   //! Filling steps for constant operations
-  Standard_EXPORT void fillPIConstants(const Standard_Real theWhole, BOPAlgo_PISteps& theSteps) const Standard_OVERRIDE;
+  Standard_EXPORT void fillPIConstants(const double     theWhole,
+                                       BOPAlgo_PISteps& theSteps) const override;
 
   //! Filling steps for all other operations
-  Standard_EXPORT void fillPISteps(BOPAlgo_PISteps& theSteps) const Standard_OVERRIDE;
-
+  Standard_EXPORT void fillPISteps(BOPAlgo_PISteps& theSteps) const override;
 };
 
 #endif // _BOPAlgo_Section_HeaderFile

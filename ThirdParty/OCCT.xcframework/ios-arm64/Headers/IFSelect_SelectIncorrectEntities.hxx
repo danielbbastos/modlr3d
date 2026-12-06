@@ -21,10 +21,6 @@
 
 #include <IFSelect_SelectFlag.hxx>
 
-
-class IFSelect_SelectIncorrectEntities;
-DEFINE_STANDARD_HANDLE(IFSelect_SelectIncorrectEntities, IFSelect_SelectFlag)
-
 //! A SelectIncorrectEntities sorts the Entities which have been
 //! noted as Incorrect in the Graph of the Session
 //! (flag "Incorrect")
@@ -34,33 +30,11 @@ class IFSelect_SelectIncorrectEntities : public IFSelect_SelectFlag
 {
 
 public:
-
-  
   //! Creates a SelectIncorrectEntities
   //! i.e. a SelectFlag("Incorrect")
   Standard_EXPORT IFSelect_SelectIncorrectEntities();
 
-
-
-
-  DEFINE_STANDARD_RTTIEXT(IFSelect_SelectIncorrectEntities,IFSelect_SelectFlag)
-
-protected:
-
-
-
-
-private:
-
-
-
-
+  DEFINE_STANDARD_RTTIEXT(IFSelect_SelectIncorrectEntities, IFSelect_SelectFlag)
 };
-
-
-
-
-
-
 
 #endif // _IFSelect_SelectIncorrectEntities_HeaderFile

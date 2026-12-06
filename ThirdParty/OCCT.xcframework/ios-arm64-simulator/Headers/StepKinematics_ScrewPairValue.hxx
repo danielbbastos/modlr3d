@@ -1,4 +1,4 @@
-// Created on : Sat May 02 12:41:16 2020 
+// Created on : Sat May 02 12:41:16 2020
 // Created by: Irina KRYLOVA
 // Generator:	Express (EXPRESS -> CASCADE/XSTEP Translator) V3.0
 // Copyright (c) Open CASCADE 2020
@@ -23,30 +23,27 @@
 #include <TCollection_HAsciiString.hxx>
 #include <StepKinematics_KinematicPair.hxx>
 
-DEFINE_STANDARD_HANDLE(StepKinematics_ScrewPairValue, StepKinematics_PairValue)
-
 //! Representation of STEP entity ScrewPairValue
 class StepKinematics_ScrewPairValue : public StepKinematics_PairValue
 {
-public :
-
+public:
   //! default constructor
   Standard_EXPORT StepKinematics_ScrewPairValue();
 
   //! Initialize all fields (own and inherited)
- Standard_EXPORT void Init(const Handle(TCollection_HAsciiString)& theRepresentationItem_Name,
-                           const Handle(StepKinematics_KinematicPair)& thePairValue_AppliesToPair,
-                           const Standard_Real theActualRotation);
+  Standard_EXPORT void Init(
+    const occ::handle<TCollection_HAsciiString>&     theRepresentationItem_Name,
+    const occ::handle<StepKinematics_KinematicPair>& thePairValue_AppliesToPair,
+    const double                                     theActualRotation);
 
   //! Returns field ActualRotation
-  Standard_EXPORT Standard_Real ActualRotation() const;
+  Standard_EXPORT double ActualRotation() const;
   //! Sets field ActualRotation
-  Standard_EXPORT void SetActualRotation (const Standard_Real theActualRotation);
+  Standard_EXPORT void SetActualRotation(const double theActualRotation);
 
-DEFINE_STANDARD_RTTIEXT(StepKinematics_ScrewPairValue, StepKinematics_PairValue)
+  DEFINE_STANDARD_RTTIEXT(StepKinematics_ScrewPairValue, StepKinematics_PairValue)
 
 private:
-  Standard_Real myActualRotation;
-
+  double myActualRotation;
 };
 #endif // _StepKinematics_ScrewPairValue_HeaderFile_

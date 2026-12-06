@@ -16,10 +16,19 @@
 # ~74MB→~140MB/arch, measured); flip both to OFF for a modeling-only build if
 # binary size ever matters more than interchange.
 #
+# Pinned to OCCT 8.0.2 — git tag V8_0_2 of https://github.com/Open-Cascade-SAS/OCCT
+# (LGPL v2.1 + OCCT exception; see THIRD_PARTY_NOTICES.md). Fetch with:
+#
+#   git clone --depth 1 --branch V8_0_2 \
+#     https://github.com/Open-Cascade-SAS/OCCT.git /path/to/OCCT-8_0_2
+#   git clone --depth 1 https://github.com/leetal/ios-cmake.git /path/to/ios-cmake
+#
+# The script refuses to run against any other OCCT version.
+#
 # Prereqs: cmake (>=3.16; tested with 4.4), Xcode with iOS SDK, an OCCT source
 # tree, and the leetal ios-cmake toolchain file. Paths are passed via env:
 #
-#   OCCT_SRC=/path/to/OCCT-7_8_1 \
+#   OCCT_SRC=/path/to/OCCT-8_0_2 \
 #   IOS_TOOLCHAIN=/path/to/ios.toolchain.cmake \
 #   WORK=/path/to/build-scratch \
 #   PLATFORMS="SIMULATORARM64 OS64" \
@@ -46,11 +55,22 @@ PLATFORMS="${PLATFORMS:-SIMULATORARM64 OS64}"
 DEPLOYMENT_TARGET="${DEPLOYMENT_TARGET:-16.0}"
 OUT_XCFRAMEWORK="$REPO_ROOT/ThirdParty/OCCT.xcframework"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
+REQUIRED_OCCT_VERSION="8.0.2"
 # Carry the slices already in OUT_XCFRAMEWORK into the new one, so a run that
 # builds a single platform ADDS to the framework instead of replacing it.
 REUSE_EXISTING_SLICES="${REUSE_EXISTING_SLICES:-0}"
 
-echo "OCCT_SRC=$OCCT_SRC"
+# Fail fast unless the source tree is exactly OCCT 8.0.2 (tag V8_0_2).
+VERSION_CMAKE="$OCCT_SRC/adm/cmake/version.cmake"
+[ -f "$VERSION_CMAKE" ] || { echo "error: $VERSION_CMAKE not found — OCCT_SRC is not an OCCT source tree" >&2; exit 1; }
+ver_part() { sed -nE "s/^set *\\( *OCC_VERSION_$1 +([0-9]+) *\\).*/\\1/p" "$VERSION_CMAKE" | head -1; }
+FOUND_OCCT_VERSION="$(ver_part MAJOR).$(ver_part MINOR).$(ver_part MAINTENANCE)"
+if [ "$FOUND_OCCT_VERSION" != "$REQUIRED_OCCT_VERSION" ]; then
+  echo "error: OCCT_SRC is OCCT $FOUND_OCCT_VERSION; this script requires $REQUIRED_OCCT_VERSION (git tag V8_0_2)" >&2
+  exit 1
+fi
+
+echo "OCCT_SRC=$OCCT_SRC (OCCT $FOUND_OCCT_VERSION)"
 echo "WORK=$WORK  PLATFORMS=$PLATFORMS  JOBS=$JOBS"
 
 mkdir -p "$WORK"
@@ -102,7 +122,6 @@ for PLAT in $PLATFORMS; do
     -DBUILD_MODULE_ApplicationFramework=ON \
     -DBUILD_MODULE_DataExchange=ON \
     -DBUILD_MODULE_Visualization=OFF \
-    -DBUILD_MODULE_DETools=OFF \
     -DBUILD_MODULE_Draw=OFF \
     -DBUILD_DOC_Overview=OFF \
     -DUSE_FREETYPE=OFF -DUSE_TK=OFF -DUSE_TCL=OFF \
@@ -117,6 +136,10 @@ for PLAT in $PLATFORMS; do
   # Merge all per-toolkit static libs into a single libOCCT.a for this slice.
   LIBDIR="$(find "$INSTALL_DIR" -name 'libTKernel.a' -exec dirname {} \; | head -1)"
   INCDIR="$(find "$INSTALL_DIR" -type d -name 'inc' -o -type d -name 'include' | head -1)"
+  # OCCT 8.0 installs headers under include/opencascade/ (7.x: include/opencascade
+  # too, but earlier slices shipped them flat). Ship them FLAT in the slice so the
+  # app's `#include <OSD.hxx>` + HEADER_SEARCH_PATHS (…/Headers) keep working.
+  if [ -d "$INCDIR/opencascade" ]; then INCDIR="$INCDIR/opencascade"; fi
   echo "==> Slice libs in: $LIBDIR"
   echo "==> Slice headers in: $INCDIR"
   MERGED="$WORK/libOCCT-$PLAT.a"

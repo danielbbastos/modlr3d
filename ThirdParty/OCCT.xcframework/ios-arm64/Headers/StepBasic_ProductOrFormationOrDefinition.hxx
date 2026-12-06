@@ -27,55 +27,31 @@ class StepBasic_Product;
 class StepBasic_ProductDefinitionFormation;
 class StepBasic_ProductDefinition;
 
-
 //! Representation of STEP SELECT type ProductOrFormationOrDefinition
-class StepBasic_ProductOrFormationOrDefinition  : public StepData_SelectType
+class StepBasic_ProductOrFormationOrDefinition : public StepData_SelectType
 {
 public:
-
   DEFINE_STANDARD_ALLOC
 
-  
   //! Empty constructor
   Standard_EXPORT StepBasic_ProductOrFormationOrDefinition();
-  
+
   //! Recognizes a kind of ProductOrFormationOrDefinition select type
   //! 1 -> Product from StepBasic
   //! 2 -> ProductDefinitionFormation from StepBasic
   //! 3 -> ProductDefinition from StepBasic
   //! 0 else
-  Standard_EXPORT Standard_Integer CaseNum (const Handle(Standard_Transient)& ent) const;
-  
+  Standard_EXPORT int CaseNum(const occ::handle<Standard_Transient>& ent) const override;
+
   //! Returns Value as Product (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_Product) Product() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_Product> Product() const;
+
   //! Returns Value as ProductDefinitionFormation (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_ProductDefinitionFormation) ProductDefinitionFormation() const;
-  
+  Standard_EXPORT occ::handle<StepBasic_ProductDefinitionFormation> ProductDefinitionFormation()
+    const;
+
   //! Returns Value as ProductDefinition (or Null if another type)
-  Standard_EXPORT Handle(StepBasic_ProductDefinition) ProductDefinition() const;
-
-
-
-
-protected:
-
-
-
-
-
-private:
-
-
-
-
-
+  Standard_EXPORT occ::handle<StepBasic_ProductDefinition> ProductDefinition() const;
 };
-
-
-
-
-
-
 
 #endif // _StepBasic_ProductOrFormationOrDefinition_HeaderFile

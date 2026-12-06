@@ -28,54 +28,32 @@
 class BRepAdaptor_Surface;
 class TopoDS_Shape;
 
-
-class TopOpeBRep_Hctxee2d;
-DEFINE_STANDARD_HANDLE(TopOpeBRep_Hctxee2d, Standard_Transient)
-
-
 class TopOpeBRep_Hctxee2d : public Standard_Transient
 {
 
 public:
-
-  
   Standard_EXPORT TopOpeBRep_Hctxee2d();
-  
-  Standard_EXPORT void SetEdges (const TopoDS_Edge& E1, const TopoDS_Edge& E2, const BRepAdaptor_Surface& BAS1, const BRepAdaptor_Surface& BAS2);
-  
-  Standard_EXPORT const TopoDS_Shape& Edge (const Standard_Integer I) const;
-  
-  Standard_EXPORT const Geom2dAdaptor_Curve& Curve (const Standard_Integer I) const;
-  
-  Standard_EXPORT const IntRes2d_Domain& Domain (const Standard_Integer I) const;
 
+  Standard_EXPORT void SetEdges(const TopoDS_Edge&         E1,
+                                const TopoDS_Edge&         E2,
+                                const BRepAdaptor_Surface& BAS1,
+                                const BRepAdaptor_Surface& BAS2);
 
+  Standard_EXPORT const TopoDS_Shape& Edge(const int I) const;
 
+  Standard_EXPORT const Geom2dAdaptor_Curve& Curve(const int I) const;
 
-  DEFINE_STANDARD_RTTIEXT(TopOpeBRep_Hctxee2d,Standard_Transient)
+  Standard_EXPORT const IntRes2d_Domain& Domain(const int I) const;
 
-protected:
-
-
-
+  DEFINE_STANDARD_RTTIEXT(TopOpeBRep_Hctxee2d, Standard_Transient)
 
 private:
-
-
-  TopoDS_Edge myEdge1;
+  TopoDS_Edge         myEdge1;
   Geom2dAdaptor_Curve myCurve1;
-  IntRes2d_Domain myDomain1;
-  TopoDS_Edge myEdge2;
+  IntRes2d_Domain     myDomain1;
+  TopoDS_Edge         myEdge2;
   Geom2dAdaptor_Curve myCurve2;
-  IntRes2d_Domain myDomain2;
-
-
+  IntRes2d_Domain     myDomain2;
 };
-
-
-
-
-
-
 
 #endif // _TopOpeBRep_Hctxee2d_HeaderFile
