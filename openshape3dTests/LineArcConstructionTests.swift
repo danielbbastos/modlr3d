@@ -204,9 +204,9 @@ final class LineArcConstructionTests: XCTestCase {
 
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(15, 5)))
         let updated = try XCTUnwrap(vm.activeSketch)
-        XCTAssertEqual(updated.entities.count, 2)
-        guard case let .arc(_, center, radius, _, _) = updated.entities[1] else {
-            return XCTFail("Expected committed arc")
+        guard updated.entities.count == 2,
+              case let .arc(_, center, radius, _, _) = updated.entities[1] else {
+            return XCTFail("Expected committed arc (count=\(updated.entities.count))")
         }
         XCTAssertEqual(simd_length(center - SIMD2(10, 5)), 0, accuracy: 1e-2)
         XCTAssertEqual(radius, 5, accuracy: 1e-2)
@@ -227,9 +227,8 @@ final class LineArcConstructionTests: XCTestCase {
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
 
         let entities = try XCTUnwrap(vm.activeSketch?.entities)
-        XCTAssertEqual(entities.count, 1)
-        guard case .line = entities[0] else {
-            return XCTFail("Expected straight line entity")
+        guard entities.count == 1, case .line = entities[0] else {
+            return XCTFail("Expected single straight line entity (count=\(entities.count))")
         }
     }
 
@@ -251,9 +250,9 @@ final class LineArcConstructionTests: XCTestCase {
             return XCTFail("Shake in automatic mode should toggle preview to arc")
         }
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(15, 5)))
-        XCTAssertEqual(vm.activeSketch?.entities.count, 2)
-        if case .arc = vm.activeSketch?.entities[1] {} else {
-            XCTFail("Expected committed arc after shake toggle")
+        let entities = try XCTUnwrap(vm.activeSketch?.entities)
+        guard entities.count == 2, case .arc = entities[1] else {
+            return XCTFail("Expected committed arc after shake toggle (count=\(entities.count))")
         }
     }
 
@@ -271,13 +270,48 @@ final class LineArcConstructionTests: XCTestCase {
         let pending = try XCTUnwrap(vm.pendingArc)
         XCTAssertGreaterThan(pending.sagitta, 4.0, "Fitted curved drag should preserve semicircle bulge instead of 45° default")
 
-        // Grabbing near the arc curve (off the exact midpoint) should adjust the bulge
-        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(1.5, 3.6))))
+        // Stationary grab away from the midpoint must preserve the existing sagitta
+        let offMidpointGrab = SIMD2<Double>(1.5, 3.6)
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: offMidpointGrab)))
+        vm.updateSketchStroke(ray: ray(on: plane, at: offMidpointGrab))
+        XCTAssertEqual(try XCTUnwrap(vm.pendingArc).sagitta, pending.sagitta, accuracy: 1e-6)
+
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(5, -3)))
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(5, -3)))
 
         let adjusted = try XCTUnwrap(vm.pendingArc)
         XCTAssertLessThan(adjusted.sagitta, 0, "Bulge drag along the curve should flip sagitta")
+    }
+
+    func testPendingArcEndpointDragCommitsAndContinuesAndModeSwitchCommits() throws {
+        let vm = try makeViewModel()
+        startSketch(vm, tool: .arc)
+        let plane = try XCTUnwrap(vm.activeSketch?.plane)
+
+        // Create a pending arc from (0, 0) to (10, 0)
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(0, 0))))
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(5, 5)))
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
+        vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
+        XCTAssertNotNil(vm.pendingArc)
+
+        // Dragging from the endpoint (10, 0) must commit the pending arc and continue with a tangent arc
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0))))
+        XCTAssertNil(vm.pendingArc)
+        XCTAssertEqual(vm.activeSketch?.entities.count, 1)
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(14, 2)))
+        vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(14, 2)))
+        XCTAssertEqual(vm.activeSketch?.entities.count, 2)
+
+        // Draw a separate non-tangent chord so pendingArc is active, then switch mode to Line
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(20, 0))))
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(24, 0)))
+        vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(24, 0)))
+        XCTAssertNotNil(vm.pendingArc)
+
+        vm.setLineArcMode(.line)
+        XCTAssertNil(vm.pendingArc)
+        XCTAssertEqual(vm.activeSketch?.entities.count, 3)
     }
 
     func testAutomaticModeSecondShakeStaysLineEvenWithPriorBow() throws {
@@ -301,9 +335,8 @@ final class LineArcConstructionTests: XCTestCase {
         }
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(20, 0)))
         let entities = try XCTUnwrap(vm.activeSketch?.entities)
-        XCTAssertEqual(entities.count, 1)
-        if case .line = entities[0] {} else {
-            XCTFail("Expected committed straight line after toggling back")
+        guard entities.count == 1, case .line = entities[0] else {
+            return XCTFail("Expected committed straight line after toggling back (count=\(entities.count))")
         }
     }
 
@@ -333,9 +366,9 @@ final class LineArcConstructionTests: XCTestCase {
         vm.endSketchStroke(ray: ray(on: plane, at: release))
 
         let entities = try XCTUnwrap(vm.activeSketch?.entities)
-        XCTAssertEqual(entities.count, 1)
-        guard case let .arc(_, center, radius, startAngle, endAngle) = entities[0] else {
-            return XCTFail("Expected committed arc")
+        guard entities.count == 1,
+              case let .arc(_, center, radius, startAngle, endAngle) = entities[0] else {
+            return XCTFail("Expected committed arc (count=\(entities.count))")
         }
         let pA = SketchEntity.arcPoint(center: center, radius: radius, angle: startAngle)
         let pB = SketchEntity.arcPoint(center: center, radius: radius, angle: endAngle)

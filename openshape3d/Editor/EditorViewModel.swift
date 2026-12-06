@@ -14885,6 +14885,7 @@ final class EditorViewModel {
     var pendingArc: PendingArc?
     private var arcTapStart: SIMD2<Double>?
     private var adjustingArcBulge = false
+    private var arcBulgeDragOffset: Double = 0
 
     private(set) var lineArcMode: LineArcMode = .automatic
     var lineArcInstruction: String { lineArcMode.instruction }
@@ -14898,6 +14899,7 @@ final class EditorViewModel {
         strokeTangentAnchor = nil
         automaticStrokeDrawsArc = false
         lastShakeToggleSampleCount = 0
+        arcBulgeDragOffset = 0
     }
 
     private func syncLineArcMode(for tool: SketchTool?) {
@@ -14912,7 +14914,7 @@ final class EditorViewModel {
         lineArcMode = newMode
         guard case .sketching(let id, let currentTool) = mode,
               currentTool == .line || currentTool == .arc else { return }
-        pendingArc = nil
+        commitPendingArc()
         arcTapStart = nil
         if arcEndpointHoverPreviewActive {
             pendingEntity = nil
@@ -15842,17 +15844,21 @@ final class EditorViewModel {
             return false // Insert Symbol places by taps; drags orbit.
         }
 
-        // A drag starting on the pending arc's curve or midpoint adjusts its bulge.
-        if tool == .arc, let arc = pendingArc,
-           simd_length(raw - Self.arcBulgePoint(of: arc)) <= SnapEngine.pointTolerance
-           || (pendingArcEntity.map {
-               SketchHitTester.distance(from: raw, to: $0) <= max(SnapEngine.pointTolerance, 20 * worldPerPoint)
-           } ?? false) {
-            adjustingArcBulge = true
-            sketchStrokeStart = nil
-            pendingEntity = nil
-            arcEndpointHoverPreviewActive = false
-            return true
+        // A drag starting on the pending arc's midpoint or curve (away from its endpoints) adjusts its bulge.
+        if tool == .arc, let arc = pendingArc {
+            let nearMidpoint = simd_length(raw - Self.arcBulgePoint(of: arc)) <= SnapEngine.pointTolerance
+            let nearEndpoint = min(simd_length(raw - arc.a), simd_length(raw - arc.b)) <= sketchSnapTolerance
+            let nearCurve = !nearEndpoint && (pendingArcEntity.map {
+                SketchHitTester.distance(from: raw, to: $0) <= max(SnapEngine.pointTolerance, 20 * worldPerPoint)
+            } ?? false)
+            if nearMidpoint || nearCurve {
+                adjustingArcBulge = true
+                arcBulgeDragOffset = nearMidpoint ? 0 : (arc.sagitta - Self.signedSagitta(of: raw, arc: arc))
+                sketchStrokeStart = nil
+                pendingEntity = nil
+                arcEndpointHoverPreviewActive = false
+                return true
+            }
         }
         commitPendingArc()
 
@@ -15979,7 +15985,7 @@ final class EditorViewModel {
         guard case .sketching(_, let tool) = mode else { return }
         if adjustingArcBulge {
             guard var arc = pendingArc, let raw = rawSketchPoint(from: ray) else { return }
-            arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
+            arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc) + arcBulgeDragOffset, arc: arc)
             pendingArc = arc
             return
         }
@@ -16122,6 +16128,7 @@ final class EditorViewModel {
         }
         if adjustingArcBulge {
             adjustingArcBulge = false
+            arcBulgeDragOffset = 0
             return
         }
         if let drag = sketchGizmoDrag {

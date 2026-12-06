@@ -47,10 +47,10 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
     (`°`) readouts in `LiveDimensionKit`.
 - Added contextual `LineArcModePicker` segmented bar and `LineArcInstruction`
   text in `EditorView.swift` when `.line` or `.arc` is active.
-- Added 11 pure-value and `EditorViewModel` tests in `LineArcConstructionTests`.
+- Added 12 pure-value and `EditorViewModel` tests in `LineArcConstructionTests`.
 - Verified: full `openshape3dTests` suite on `iPad Air 11-inch (M2)` iOS 26.0.1
   simulator (2427 executed, 6 skipped, 0 failed) and `Release` `arm64` simulator
-  build (`BUILD SUCCEEDED`), plus post-fix `LineArcConstructionTests` (11/11) and
+  build (`BUILD SUCCEEDED`), plus post-fix `LineArcConstructionTests` (12/12) and
   `ArcTapConstructionTests` (12/12) + `Release` `arm64` simulator build (`BUILD SUCCEEDED`).
 
 ## Mission log — 2026-12-05, kernel speed step 4: `BRepFeat` local Push/Pull
