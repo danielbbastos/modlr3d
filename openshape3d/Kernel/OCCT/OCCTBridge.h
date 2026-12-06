@@ -911,6 +911,13 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// fast path since the last `debugResetOffsetLocalPrismHitCount`. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugOffsetLocalPrismHitCount;
 + (void)debugResetOffsetLocalPrismHitCount;
+/// Total unique faces and faces carrying a non-null `Poly_Triangulation`
+/// on `shape` (without running `BRepMesh_IncrementalMesh`). DEBUG only.
++ (NSInteger)debugTotalFaceCountOfShape:(OCCTShape *)shape;
++ (NSInteger)debugTriangulatedFaceCountOfShape:(OCCTShape *)shape;
++ (NSString *)debugMeasureTessellationBreakdownOfShape:(OCCTShape *)shape
+                                      linearDeflection:(double)linearDeflection
+                                     angularDeflection:(double)angularDeflection;
 #endif
 
 /// Serialize a solid to OCCT's BRep text format, so the analytic geometry can be

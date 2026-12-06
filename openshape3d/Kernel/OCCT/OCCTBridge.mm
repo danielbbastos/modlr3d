@@ -36,6 +36,8 @@
 #include <string>
 
 #include <BRepTools.hxx>
+#include <BRepTools_CopyModification.hxx>
+#include <BRepTools_Modifier.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
@@ -129,6 +131,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <Poly_Triangulation.hxx>
+#include <Poly_Polygon3D.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
@@ -395,6 +398,47 @@ static TopoDS_Shape OS3DWithoutMesh(const TopoDS_Shape &shape) {
     return copy.IsDone() ? copy.Shape() : TopoDS_Shape();
 }
 
+// Copy modifier that creates fresh TShapes sharing underlying geometry AND
+// existing face/edge triangulations/polygons by handle, so isolated copies
+// never mutate the source shape while untouched faces preserve their mesh and
+// hit OS3DFaceMeshCache.
+class OS3DShareMeshCopyModification : public BRepTools_CopyModification {
+public:
+    OS3DShareMeshCopyModification()
+        : BRepTools_CopyModification(/*theCopyGeom=*/Standard_False, /*theCopyMesh=*/Standard_False) {}
+
+    Standard_Boolean NewTriangulation(const TopoDS_Face &theFace,
+                                      Handle(Poly_Triangulation) &theTri) Standard_OVERRIDE {
+        TopLoc_Location loc;
+        const Handle(Poly_Triangulation) &tri = BRep_Tool::Triangulation(theFace, loc);
+        if (tri.IsNull()) return Standard_False;
+        theTri = tri;
+        return Standard_True;
+    }
+
+    Standard_Boolean NewPolygon(const TopoDS_Edge &theEdge,
+                                Handle(Poly_Polygon3D) &thePoly) Standard_OVERRIDE {
+        TopLoc_Location loc;
+        const Handle(Poly_Polygon3D) &poly = BRep_Tool::Polygon3D(theEdge, loc);
+        if (poly.IsNull()) return Standard_False;
+        thePoly = poly;
+        return Standard_True;
+    }
+
+    Standard_Boolean NewPolygonOnTriangulation(const TopoDS_Edge &theEdge,
+                                               const TopoDS_Face &theFace,
+                                               Handle(Poly_PolygonOnTriangulation) &thePoly) Standard_OVERRIDE {
+        TopLoc_Location faceLoc;
+        const Handle(Poly_Triangulation) &tri = BRep_Tool::Triangulation(theFace, faceLoc);
+        if (tri.IsNull()) return Standard_False;
+        const Handle(Poly_PolygonOnTriangulation) &poly =
+            BRep_Tool::PolygonOnTriangulation(theEdge, tri, faceLoc);
+        if (poly.IsNull()) return Standard_False;
+        thePoly = poly;
+        return Standard_True;
+    }
+};
+
 // Whether a shape's GEOMETRY is valid. BRepCheck_Analyzer also checks the
 // triangulation a shape carries (each edge's polygon on a face triangulation
 // must lie on the edge's 3D curve within its tolerance), and here that
@@ -560,49 +604,65 @@ static const double kOS3DMeshMinSizeOfDeflection = 0.3;
 // edges' division. Only tori: the same MinSize on every face re-spaced
 // ordinary cylindrical rounds (a 1° first row along an R2 edge) and the
 // mesh-based face picking leaked into them.
-static void OS3DPreMeshTori(const TopoDS_Shape &solid, const IMeshTools_Parameters &base) {
-    IMeshTools_Parameters params = base;
-    params.MinSize = base.Deflection * kOS3DMeshMinSizeOfDeflection;
-    params.InParallel = Standard_False;
+static void OS3DPreMeshTori(const TopoDS_Shape &solid,
+                             const IMeshTools_Parameters &base,
+                             const Message_ProgressRange &progress) {
+    BRep_Builder builder;
+    TopoDS_Compound tori;
+    builder.MakeCompound(tori);
+    int torusCount = 0;
     for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
         const TopoDS_Face face = TopoDS::Face(ex.Current());
         if (BRepAdaptor_Surface(face, Standard_False).GetType() != GeomAbs_Torus) continue;
         TopLoc_Location loc;
         if (!BRep_Tool::Triangulation(face, loc).IsNull()) continue;
-        try {
-            BRepMesh_IncrementalMesh(face, params);
-        } catch (...) {
-            // The whole-solid pass meshes it the ordinary way.
-        }
+        builder.Add(tori, face);
+        ++torusCount;
+    }
+    if (torusCount == 0) return;
+    IMeshTools_Parameters params = base;
+    params.MinSize = base.Deflection * kOS3DMeshMinSizeOfDeflection;
+    params.InParallel = torusCount > 1 ? Standard_True : Standard_False;
+    try {
+        BRepMesh_IncrementalMesh(tori, params, progress);
+    } catch (...) {
+        // The whole-solid pass meshes it the ordinary way.
     }
 }
 
 // Per-face packed render data (docs/KERNEL_SPEED_PLAN.md step 1). A boolean or
-// offset result shares the TShape (and so the triangulation) of every face it
-// did not modify; repacking those faces' nodes and evaluating their surface
-// normals is the cost a drag pays for the whole body. Cache the packed
-// buffers per face: key TShape + location + orientation; an entry is used only
-// while the face still carries the very Poly_Triangulation it was packed from
-// (a face re-meshed in place misses). The entry holds Handles to the TShape
-// and triangulation so a freed address is never reused while cached. Face IDs
-// are per shape and are never cached. The deflection pair is part of the key,
-// so callers with other settings never evict the render path's entries. Only
-// the document render path (renderMeshFromShape) uses the cache: throwaway
-// shapes (cylinder previews, edge-segment remesh copies) are fresh TShapes
-// that could never hit. Bounded by face count and by bytes, because entries
-// keep whole TShapes alive; a memory warning empties it.
+// offset result shares the triangulation (either via the same TShape or via
+// OS3DShareMeshCopyModification) and Geom_Surface of every face it did not
+// modify; repacking those faces' nodes and evaluating their surface normals is
+// the cost a drag pays for the whole body. Cache the packed buffers per face:
+// key (Poly_Triangulation*, Geom_Surface*, Location, SurfLocation, Orientation, deflections)
+// lets copied shapes that share triangulation hit the cache while preserving
+// byte-for-byte identity (a face re-meshed in place misses, and faces whose
+// TFace carries an internal surface location still cache safely). The entry holds
+// Handles to the Geom_Surface and Poly_Triangulation so freed addresses are
+// never reused while cached. Face IDs are per shape and are never cached. The
+// deflection pair is part of the key, so callers with other settings never
+// evict the render path's entries. Only the document render path
+// (renderMeshFromShape) uses the cache: throwaway shapes (cylinder previews,
+// edge-segment remesh copies) have fresh triangulations that could never hit.
+// Bounded by face count and by bytes; a memory warning empties it.
 namespace {
 struct OS3DFaceMeshKey {
-    const void *tshape; size_t locHash; int orientation; double lin, ang;
+    const void *triangulation; const void *surface; size_t locHash; size_t surfLocHash;
+    int orientation; double lin, ang;
     bool operator==(const OS3DFaceMeshKey &o) const {
-        return tshape == o.tshape && locHash == o.locHash && orientation == o.orientation
+        return triangulation == o.triangulation && surface == o.surface
+            && locHash == o.locHash && surfLocHash == o.surfLocHash
+            && orientation == o.orientation
             && lin == o.lin && ang == o.ang;
     }
 };
 struct OS3DFaceMeshKeyHash {
     size_t operator()(const OS3DFaceMeshKey &k) const {
-        size_t h = std::hash<const void *>()(k.tshape);
+        size_t h = std::hash<const void *>()(k.triangulation);
+        h ^= std::hash<const void *>()(k.surface) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         h ^= k.locHash + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+        h ^= k.surfLocHash + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         h ^= std::hash<double>()(k.lin) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         h ^= std::hash<double>()(k.ang) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         return h * 31 + (size_t)k.orientation;
@@ -610,8 +670,9 @@ struct OS3DFaceMeshKeyHash {
 };
 struct OS3DFaceMeshEntry {
     OS3DFaceMeshKey key;
-    Handle(TopoDS_TShape) tshape;
+    Handle(Geom_Surface) surface;
     TopLoc_Location location;
+    TopLoc_Location surfLocation;
     Handle(Poly_Triangulation) triangulation;
     std::vector<float> positions, normals;
     std::vector<uint32_t> indices;   // face-local
@@ -620,8 +681,8 @@ struct OS3DFaceMeshEntry {
 };
 using OS3DFaceMeshList = std::list<std::shared_ptr<const OS3DFaceMeshEntry>>;
 const size_t kOS3DFaceMeshCacheCapacity = 4096;
-// Buffers + held triangulations; the TShape topology an entry keeps alive is
-// not counted, so the real footprint is somewhat larger.
+// Buffers + held triangulations; the Geom_Surface an entry keeps alive is
+// not counted, so the real footprint is slightly larger.
 const size_t kOS3DFaceMeshCacheByteBudget = 32u << 20;
 size_t gOS3DFaceMeshBytes = 0;
 std::mutex gOS3DFaceMeshMutex;
@@ -634,13 +695,18 @@ void OS3DFaceMeshClearLocked() {
 }
 
 std::shared_ptr<const OS3DFaceMeshEntry> OS3DFaceMeshLookup(
-        const OS3DFaceMeshKey &key, const TopoDS_Face &face,
-        const Handle(Poly_Triangulation) &tri) {
+        const OS3DFaceMeshKey &key, const TopLoc_Location &loc,
+        const TopLoc_Location &surfLoc,
+        const Handle(Poly_Triangulation) &tri,
+        const Handle(Geom_Surface) &surf) {
     std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
     auto it = gOS3DFaceMeshIndex.find(key);
     if (it == gOS3DFaceMeshIndex.end()) return nullptr;
     const auto &entry = *it->second;
-    if (entry->triangulation != tri || !entry->location.IsEqual(face.Location())) return nullptr;
+    if (entry->triangulation != tri || entry->surface != surf
+        || !entry->location.IsEqual(loc) || !entry->surfLocation.IsEqual(surfLoc)) {
+        return nullptr;
+    }
     gOS3DFaceMeshLRU.splice(gOS3DFaceMeshLRU.begin(), gOS3DFaceMeshLRU, it->second);
     return entry;
 }
@@ -709,7 +775,8 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     params.Angle = angularDeflection;
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
-    OS3DPreMeshTori(solid, params);
+    OS3DPreMeshTori(solid, params, progress->Start());
+    if (deadline->Fired()) return EmptyRenderMesh();
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
 
@@ -733,11 +800,14 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         TopLoc_Location loc;
         Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
         if (tri.IsNull()) continue;
+        TopLoc_Location surfLoc;
+        Handle(Geom_Surface) surf = BRep_Tool::Surface(face, surfLoc);
+        const bool cacheEligible = useCache && !surf.IsNull();
 
         const uint32_t base = (uint32_t)(positions.size() / 3);
-        const OS3DFaceMeshKey key{face.TShape().get(), face.Location().HashCode(),
+        const OS3DFaceMeshKey key{tri.get(), surf.get(), loc.HashCode(), surfLoc.HashCode(),
                                   (int)face.Orientation(), linearDeflection, angularDeflection};
-        if (auto hit = useCache ? OS3DFaceMeshLookup(key, face, tri) : nullptr) {
+        if (auto hit = cacheEligible ? OS3DFaceMeshLookup(key, loc, surfLoc, tri, surf) : nullptr) {
             ++hits;
             positions.insert(positions.end(), hit->positions.begin(), hit->positions.end());
             normals.insert(normals.end(), hit->normals.begin(), hit->normals.end());
@@ -751,7 +821,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         const gp_Trsf trsf = loc.Transformation();
         const bool reversed = (face.Orientation() == TopAbs_REVERSED);
         const bool haveUV = tri->HasUVNodes();
-        BRepAdaptor_Surface surf(face, Standard_False);
+        BRepAdaptor_Surface surfAdaptor(face, Standard_False);
 
         for (Standard_Integer i = 1; i <= tri->NbNodes(); ++i) {
             gp_Pnt p = tri->Node(i).Transformed(trsf);
@@ -763,7 +833,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             if (haveUV) {
                 gp_Pnt2d uv = tri->UVNode(i);
                 gp_Pnt sp; gp_Vec du, dv;
-                surf.D1(uv.X(), uv.Y(), sp, du, dv);
+                surfAdaptor.D1(uv.X(), uv.Y(), sp, du, dv);
                 gp_Vec cross = du.Crossed(dv);
                 if (cross.Magnitude() > 1e-12) {
                     n = cross.Normalized();
@@ -786,11 +856,12 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             faceIndices.push_back(faceIndex);
         }
 
-        if (!useCache) continue;
+        if (!cacheEligible) continue;
         auto entry = std::make_shared<OS3DFaceMeshEntry>();   // inserted after the walk
         entry->key = key;
-        entry->tshape = face.TShape();
-        entry->location = face.Location();
+        entry->surface = surf;
+        entry->location = loc;
+        entry->surfLocation = surfLoc;
         entry->triangulation = tri;
         entry->positions.assign(positions.begin() + p0, positions.end());
         entry->normals.assign(normals.begin() + p0, normals.end());
@@ -2381,8 +2452,9 @@ struct OS3DPhaseClock {
         Handle(BRepTools_History) unifyHistory;
         TopTools_DataMapOfShapeShape copied;
         TopoDS_Shape unified;
-        BRepBuilderAPI_Copy copier(built, Standard_False, Standard_True);
-        if (copier.IsDone() && !copier.Shape().IsNull()) {
+        BRepTools_Modifier copier(built, new OS3DShareMeshCopyModification());
+        const TopoDS_Shape copiedBuilt = copier.IsDone() ? copier.ModifiedShape(built) : TopoDS_Shape();
+        if (copier.IsDone() && !copiedBuilt.IsNull()) {
             TopTools_MapOfShape keep;
             for (const TopoDS_Shape &seam : seamImages) {
                 try {
@@ -2392,8 +2464,8 @@ struct OS3DPhaseClock {
                     // Not a sub-shape of the copied result: nothing to keep.
                 }
             }
-            unified = history != nil ? OS3DUnifiedWithHistory(copier.Shape(), unifyHistory, &keep)
-                                     : OS3DUnified(copier.Shape(), &keep);
+            unified = history != nil ? OS3DUnifiedWithHistory(copiedBuilt, unifyHistory, &keep)
+                                     : OS3DUnified(copiedBuilt, &keep);
             if (history != nil) {
                 for (TopExp_Explorer ex(built, TopAbs_FACE); ex.More(); ex.Next()) {
                     if (!copied.IsBound(ex.Current())) {
@@ -4529,13 +4601,13 @@ static void OS3DCollectMakerHistoryThrough(BRepBuilderAPI_MakeShape &builder,
     }
 }
 
-// OS3DCollectMakerHistory for a maker that ran on a BRepBuilderAPI_Copy of
+// OS3DCollectMakerHistory for a maker that ran on a BRepTools_Modifier copy of
 // `input`. Unmodified faces of the copy have new TShapes, so emit each copy
 // piece as relation 1 from `input`'s index first, then builder Modified /
 // Generated images from that piece.
 static void OS3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
                                                const TopoDS_Shape &input,
-                                               BRepBuilderAPI_Copy &copier,
+                                               BRepTools_Modifier &copier,
                                                std::vector<OS3DHistEdge> &edges) {
     const struct { TopAbs_ShapeEnum type; int32_t kind; } kinds[] = {
         {TopAbs_FACE, 0}, {TopAbs_EDGE, 1}};
@@ -5067,15 +5139,14 @@ static TopoDS_Shape OS3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_
 // instead of running global BRepOffset over the whole solid.
 // `BRepFeat_MakePrism` runs `BRepFeat_Builder` (`BOPAlgo_BOP`) without
 // `SetNonDestructive(Standard_True)`, so `OS3DLocalPrismPush` runs on an
-// isolated `BRepBuilderAPI_Copy(input, /*copyGeom=*/Standard_False,
-// /*copyMesh=*/Standard_True)` copy (sharing underlying geometry and existing
-// face triangulations so `input` is never mutated even if a candidate is
-// rejected).
+// isolated `BRepTools_Modifier` copy using `OS3DShareMeshCopyModification`
+// (sharing underlying geometry and existing face triangulations by handle so
+// `input` is never mutated even if a candidate is rejected).
 static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
                                const TopoDS_Face &face,
                                double distance,
                                std::unique_ptr<BRepFeat_MakePrism> &outPrism,
-                               std::unique_ptr<BRepBuilderAPI_Copy> &outCopy,
+                               std::unique_ptr<BRepTools_Modifier> &outCopy,
                                double &outFaceArea) {
     if (face.IsNull() || !std::isfinite(distance) || fabs(distance) < 1e-7) return false;
     try {
@@ -5129,10 +5200,10 @@ static bool OS3DLocalPrismPush(const TopoDS_Shape &input,
         }
         if (slidingEdges.empty()) return false;
 
-        auto copier = std::make_unique<BRepBuilderAPI_Copy>(
-            input, /*copyGeom=*/Standard_False, /*copyMesh=*/Standard_True);
-        if (!copier->IsDone() || copier->Shape().IsNull()) return false;
-        const TopoDS_Shape copiedInput = copier->Shape();
+        auto copier = std::make_unique<BRepTools_Modifier>(input, new OS3DShareMeshCopyModification());
+        if (!copier->IsDone()) return false;
+        const TopoDS_Shape copiedInput = copier->ModifiedShape(input);
+        if (copiedInput.IsNull()) return false;
         const TopoDS_Shape mappedFaceShape = copier->ModifiedShape(face);
         if (mappedFaceShape.IsNull() || mappedFaceShape.ShapeType() != TopAbs_FACE) return false;
         const TopoDS_Face copiedFace = TopoDS::Face(mappedFaceShape);
@@ -6264,7 +6335,7 @@ static bool OS3DChainRoundCollapses(const TopoDS_Shape &input,
             return true;
         };
         std::unique_ptr<BRepFeat_MakePrism> localPrism;
-        std::unique_ptr<BRepBuilderAPI_Copy> localCopy;
+        std::unique_ptr<BRepTools_Modifier> localCopy;
 #if DEBUG
         const bool localPrismEnabled = gOS3DOffsetLocalPrismEnabled.load(std::memory_order_relaxed);
 #else
@@ -7506,6 +7577,121 @@ static bool OS3DPlausibleSectionCounts(NSData *data) {
 + (void)debugClearFaceMeshCache {
     std::lock_guard<std::mutex> lock(gOS3DFaceMeshMutex);
     OS3DFaceMeshClearLocked();
+}
+
++ (NSInteger)debugTotalFaceCountOfShape:(OCCTShape *)shape {
+    if (shape == nil || shape->_shape.IsNull()) return 0;
+    TopTools_IndexedMapOfShape faceMap;
+    TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
+    return (NSInteger)faceMap.Extent();
+}
+
++ (NSInteger)debugTriangulatedFaceCountOfShape:(OCCTShape *)shape {
+    if (shape == nil || shape->_shape.IsNull()) return 0;
+    TopTools_IndexedMapOfShape faceMap;
+    TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
+    NSInteger count = 0;
+    for (Standard_Integer i = 1; i <= faceMap.Extent(); ++i) {
+        TopLoc_Location loc;
+        if (!BRep_Tool::Triangulation(TopoDS::Face(faceMap(i)), loc).IsNull()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
++ (NSString *)debugMeasureTessellationBreakdownOfShape:(OCCTShape *)shape
+                                      linearDeflection:(double)linearDeflection
+                                     angularDeflection:(double)angularDeflection {
+    if (shape == nil || shape->_shape.IsNull()) return @"nil";
+    try {
+        TopTools_IndexedMapOfShape faceMap;
+        TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
+        const Standard_Integer nFaces = faceMap.Extent();
+
+        struct FaceSnap {
+            const Poly_Triangulation *beforePtr;
+            GeomAbs_SurfaceType stype;
+        };
+        std::vector<FaceSnap> snaps((size_t)nFaces);
+        for (Standard_Integer i = 1; i <= nFaces; ++i) {
+            const TopoDS_Face face = TopoDS::Face(faceMap(i));
+            TopLoc_Location loc;
+            Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(face, loc);
+            snaps[(size_t)(i - 1)] = {
+                tri.get(),
+                BRepAdaptor_Surface(face, Standard_False).GetType()
+            };
+        }
+
+        IMeshTools_Parameters params;
+        params.Deflection = linearDeflection;
+        params.Angle = angularDeflection;
+        params.Relative = Standard_False;
+        params.InParallel = Standard_True;
+
+        const auto t0 = std::chrono::steady_clock::now();
+        OS3DPreMeshTori(shape->_shape, params, Message_ProgressRange());
+        const auto t1 = std::chrono::steady_clock::now();
+        BRepMesh_IncrementalMesh mesher(shape->_shape, params);
+        const auto t2 = std::chrono::steady_clock::now();
+
+        const double preToriMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        const double incMeshMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+
+        auto typeBucket = [](GeomAbs_SurfaceType st) -> int {
+            switch (st) {
+                case GeomAbs_Plane: return 0;
+                case GeomAbs_Cylinder: return 1;
+                case GeomAbs_Torus: return 2;
+                default: return 3;
+            }
+        };
+        const char *typeNames[4] = {"Plane", "Cyl", "Torus", "Other"};
+
+        int newCount = 0, newTris = 0, newTypes[4] = {0, 0, 0, 0};
+        int remeshCount = 0, remeshTris = 0, remeshTypes[4] = {0, 0, 0, 0};
+        int keptCount = 0, keptTris = 0;
+
+        for (Standard_Integer i = 1; i <= nFaces; ++i) {
+            const TopoDS_Face face = TopoDS::Face(faceMap(i));
+            TopLoc_Location loc;
+            Handle(Poly_Triangulation) afterTri = BRep_Tool::Triangulation(face, loc);
+            const int nTris = afterTri.IsNull() ? 0 : afterTri->NbTriangles();
+            const FaceSnap &snap = snaps[(size_t)(i - 1)];
+            if (snap.beforePtr == nullptr) {
+                ++newCount;
+                newTris += nTris;
+                ++newTypes[typeBucket(snap.stype)];
+            } else if (afterTri.get() != snap.beforePtr) {
+                ++remeshCount;
+                remeshTris += nTris;
+                ++remeshTypes[typeBucket(snap.stype)];
+            } else {
+                ++keptCount;
+                keptTris += nTris;
+            }
+        }
+
+        auto formatTypes = [&](const int counts[4]) -> std::string {
+            std::string s;
+            for (int k = 0; k < 4; ++k) {
+                if (counts[k] == 0) continue;
+                if (!s.empty()) s += ", ";
+                s += std::to_string(counts[k]) + " " + typeNames[k];
+            }
+            return s.empty() ? "none" : s;
+        };
+
+        return [NSString stringWithFormat:
+                @"preTori=%.2f ms, incMesh=%.2f ms | new=%d (%d tris: %s), remeshed=%d (%d tris: %s), kept=%d (%d tris)",
+                preToriMs, incMeshMs,
+                newCount, newTris, formatTypes(newTypes).c_str(),
+                remeshCount, remeshTris, formatTypes(remeshTypes).c_str(),
+                keptCount, keptTris];
+    } catch (...) {
+        return @"error";
+    }
 }
 
 + (void)debugSetBooleanUnmergedFallbackEnabled:(BOOL)enabled {
