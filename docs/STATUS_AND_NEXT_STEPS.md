@@ -2,7 +2,9 @@
 
 > **Current unfinished-work register:** [Sketch parity open status](archive/sketch-parity/SKETCH_PARITY_OPEN_STATUS.md). Maintained at every meaningful checkpoint; older mission logs below are historical.
 >
-> **Next kernel missions (2026-12-05):** Kernel speed plan (local `.plans/KERNEL_SPEED_PLAN.md`) — all four steps complete: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates), real B-rep edge IDs (step 2 done 2026-12-05: 4 hole rims read 4 edges instead of 632 segments, 0 `nearestEdgeIndex` calls vs 632 fallback; `EdgeRef` schema stays `signature` + `faceNames`), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4 done 2026-12-05: `BRepFeat_MakePrism` on an isolated `BRepBuilderAPI_Copy` cuts holed-block back-wall push kernel time 34.79 → 15.37 ms (~2.26× faster) and pull kernel+mesh 65.28 → 16.78 ms (~3.89× faster)).
+> **Next sketch missions (2026-12-06):** Combined sketching-tools plan (local `.plans/SKETCH_TOOLS_PLAN.md`): Milestone 1 done (`Line/Arc` sub-modes, tangent-arc chaining, shake/curved-stroke switching, full-circle reference preview). Next: Milestone 2 (post-draw arc editing), Milestone 3 (editable Control-point splines), Milestone 4 (Fit-point splines + tangent handles).
+>
+> **Completed kernel missions (2026-12-05):** Kernel speed plan (local `.plans/KERNEL_SPEED_PLAN.md`) — all four steps complete: per-face mesh cache (step 1 done 2026-12-04: unchanged faces reuse their packed buffers, 11 of 16 faces on the offset step; little time gained, since meshing new faces dominates), real B-rep edge IDs (step 2 done 2026-12-05: 4 hole rims read 4 edges instead of 632 segments, 0 `nearestEdgeIndex` calls vs 632 fallback; `EdgeRef` schema stays `signature` + `faceNames`), boolean options / valid cache / multi-tool (step 3 done 2026-12-04: parallel/OBB wired & off, `BOPAlgo_GlueShift` skipped as unsafe for penetrating ops, `_knownValid` caching cuts sequential 4-cyl union ~19–21 % and multi-tool `evalBoolean` reaches ~9.1–9.3 ms, ~3.2–3.4× faster), `BRepFeat` local Push/Pull (step 4 done 2026-12-05: `BRepFeat_MakePrism` on an isolated `BRepBuilderAPI_Copy` cuts holed-block back-wall push kernel time 34.79 → 15.37 ms (~2.26× faster) and pull kernel+mesh 65.28 → 16.78 ms (~3.89× faster)).
 
 Last updated: 2026-12-02 (fork: OFFSET FACE — a face tap opens it, see its mission log. Before that, 2026-12-01: unit suite green on Xcode 26.0.1 — 2561 passed, 0 failed. `GizmoGeometry.ringRadius` now follows the drawn arcs (`GizmoScreenLayout.ringLocal`, 0.98) instead of a stale 0.62 that the enlarged plane squares covered at 45°; `ExtrudeDistanceEntry` (from upstream) gets `nonisolated deinit {}` for gotcha 8. Tests on this Mac need `IPHONEOS_DEPLOYMENT_TARGET=26.0` on the command line: the test target asks for 26.2 and only the 26.0 simulator runtime is installed.)
 Fork, 2026-11-30: ( merged laanlabs main up to #164 — 1.5/1.6 releases, localization into six languages via `L("...")`, Blender 5 / zstd .blend import, OBJ+MTL and named/coloured STEP export, agent latency recorder, Mac sheet dismissal. Fork-only strings added since — Measure, Sketch Mirror, plane-pick prompts — are wrapped in `L()` but have no translations yet; `python3 scripts/l10n/catalog.py sync` then `missing <lang>` lists them, see `docs/LOCALIZATION.md`).
@@ -23,6 +25,32 @@ Companions: `PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-06, sketch tools milestone 1: unified `Line/Arc` & live arc drawing
+
+- Added `LineArcConstruction.swift` with `LineArcMode` (`automatic`, `line`, `arc`),
+  outward `TangentAnchor` discovery at line/arc endpoints, `tangentArc` (supporting
+  minor and major arcs > 180° and flipping smoothly to `.line` within 3° of the
+  forward tangent ray), exact 3-point circumcircle `arcFromThreePoints`, and
+  `detectShakeToggle` / `detectCurvedStroke` stroke classifiers.
+- Wired `LineArcMode` and live tangent/3-point arc strokes into `EditorViewModel`:
+  - `automatic` mode switches a stroke between line and arc on shake reversals
+    or bowed strokes, chains tangent arcs from line/arc endpoints with `.tangent`
+    inferred constraints (`AutoConstraintEngine.inferArcTangencies`), and flips
+    smoothly back to straight line across the tangent axis.
+  - `arc` mode commits tangent-anchor drags directly (chaining `arcTapStart`),
+    fits curved strokes into `pendingArc` with their actual sagitta instead of
+    a fixed 45° default, allows starting bulge drags anywhere along the pending
+    arc curve, and preserves the 3-tap Arc workflow unchanged.
+  - `EditorViewModel.scene` now emits a faint full-circle reference batch when
+    previewing a pending `.arc`, alongside live radius (`R`) and sweep angle
+    (`°`) readouts in `LiveDimensionKit`.
+- Added contextual `LineArcModePicker` segmented bar and `LineArcInstruction`
+  text in `EditorView.swift` when `.line` or `.arc` is active.
+- Added 9 pure-value and `EditorViewModel` tests in `LineArcConstructionTests`.
+- Verified: full `openshape3dTests` suite on `iPad Air 11-inch (M2)` iOS 26.0.1
+  simulator (2427 executed, 6 skipped, 0 failed) and `Release` `arm64` simulator
+  build (`BUILD SUCCEEDED`).
 
 ## Mission log — 2026-12-05, kernel speed step 4: `BRepFeat` local Push/Pull
 

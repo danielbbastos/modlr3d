@@ -1665,6 +1665,24 @@ struct EditorView: View {
                     }
                 } else if viewModel.mode.isSketching {
                     VStack(spacing: 8) {
+                        if viewModel.mode.sketchTool == .line || viewModel.mode.sketchTool == .arc {
+                            HStack(spacing: 12) {
+                                Picker("Line/Arc", selection: Binding(
+                                    get: { viewModel.lineArcMode },
+                                    set: { viewModel.setLineArcMode($0) })) {
+                                    ForEach(LineArcMode.allCases, id: \.self) { mode in
+                                        Text(mode.title).tag(mode)
+                                    }
+                                }
+                                .pickerStyle(.segmented)
+                                .fixedSize()
+                                .accessibilityIdentifier("LineArcModePicker")
+                                Text(viewModel.lineArcInstruction).font(.caption)
+                                    .accessibilityIdentifier("LineArcInstruction")
+                            }
+                            .padding(10)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        }
                         if viewModel.mode.sketchTool == .spline {
                             HStack(spacing: 12) {
                                 Picker("Spline", selection: Binding(
