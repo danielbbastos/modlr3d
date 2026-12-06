@@ -98,7 +98,8 @@ if [ "$REUSE_EXISTING_SLICES" = "1" ] && [ -d "$OUT_XCFRAMEWORK" ]; then
 fi
 
 OCCT_BUILD_SRC="$OCCT_SRC"
-if [ "$APPLY_OCCT_PATCHES" = "1" ] && [ -f "$PATCH_DIR/series" ]; then
+if [ "$APPLY_OCCT_PATCHES" = "1" ]; then
+  [ -f "$PATCH_DIR/series" ] || { echo "error: patch series not found: $PATCH_DIR/series" >&2; exit 1; }
   OCCT_BUILD_SRC="$WORK/occt-src-patched"
   echo "==> Staging clean OCCT copy at $OCCT_BUILD_SRC and applying patches from $PATCH_DIR/series"
   rm -rf "$OCCT_BUILD_SRC"

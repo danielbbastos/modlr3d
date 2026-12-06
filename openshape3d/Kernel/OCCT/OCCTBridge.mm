@@ -3125,20 +3125,17 @@ static OCCTShape *OS3DBlendEdgeSet(const TopoDS_Shape &shape,
             for (Standard_Integer i : qualified) {
                 legacyMk.Add(amount, TopoDS::Edge(edgeMap(i)));
             }
-            OS3DDeadlineProgress *legacyDeadline =
-                new OS3DDeadlineProgress(kOS3DOpDeadlineSeconds);
-            Handle(Message_ProgressIndicator) legacyProgress(legacyDeadline);
             bool legacyThrew = false;
             {
                 OS3DSignalScope signalScope;
                 try {
                     OCC_CATCH_SIGNALS
-                    legacyMk.Build(legacyProgress->Start());
+                    legacyMk.Build(progress->Start());
                 } catch (Standard_Failure &) {
                     legacyThrew = true;
                 }
             }
-            if (legacyDeadline->Fired()) {
+            if (deadline->Fired()) {
                 OS3DSetStatus(status, OCCTOpCodeKernelRefused,
                               @"the operation exceeded the kernel deadline");
                 return nil;
@@ -3736,6 +3733,15 @@ static bool OS3DBlendBuilds(const TopoDS_Shape &shape,
             for (Standard_Integer i : edges) mk.Add(size, TopoDS::Edge(edgeMap(i)));
             mk.Build(progress->Start());
             if (deadline->Fired()) return false;
+            if (!mk.IsDone() && mk.Failure() == ChFi3d_Builder::Failure_Corner) {
+                OS3DLegacyBlendScope legacyScope;
+                BRepFilletAPI_MakeFillet legacyMk(shape);
+                for (Standard_Integer i : edges) legacyMk.Add(size, TopoDS::Edge(edgeMap(i)));
+                legacyMk.Build(progress->Start());
+                if (deadline->Fired()) return false;
+                if (!legacyMk.IsDone() || legacyMk.NbFaultyContours() > 0) return false;
+                return OS3DBlendResultOK(legacyMk, edgeMap, edges);
+            }
             if (!mk.IsDone() || mk.NbFaultyContours() > 0) return false;
             return OS3DBlendResultOK(mk, edgeMap, edges);
         }

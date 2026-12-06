@@ -228,7 +228,7 @@ final class BlendStressTests: XCTestCase {
 
     /// On a 100×100×1 plate, MitCAD's rolling-ball overflow lets fillets roll
     /// past the 1 mm wall; whatever max radius the probe reports must still build.
-    func testMaxFilletRadiusOnAThinPlateIsBoundedByThickness() throws {
+    func testMaxFilletRadiusOnAThinPlateBuilds() throws {
         let plate = try XCTUnwrap(OCCTKernel.primitiveShape(
             .box(width: 100, depth: 100, height: 1), placement: .identity))
         let rimMid = SIMD3<Double>(50, 1, 0)

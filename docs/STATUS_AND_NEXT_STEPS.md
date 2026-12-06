@@ -33,15 +33,16 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   vcpkg/CMake/MSVC/Windows-OSD/OpenGL/HLR patches excluded) plus 1 local
   fallback patch (`9001-blendfunc-constrad-legacy-fallback.patch`, LGPL v2.1 +
   OCCT exception) in `ThirdParty/occt-patches/series`.
-- Wired `OS3DLegacyBlendScope` fallback in `OCCTBridge.mm` (`OS3DBlendEdgeSet`):
-  every fillet tries MitCAD's `0075` true rolling-ball sections first, and
-  retries once with `BlendFunc_ConstRad::SetLegacySectionMode(true)` (guide
-  normal plane + skipping `OverlappingStripes` / `convexConcaveCrossBeforeEnd`)
-  if `BRepFilletAPI_MakeFillet` fails at `Failure_Corner`.
+- Wired `OS3DLegacyBlendScope` fallback in `OCCTBridge.mm` (`OS3DBlendEdgeSet`
+  and `OS3DBlendBuilds`, sharing the single deadline budget): every fillet tries
+  MitCAD's `0075` true rolling-ball sections first, and retries once with
+  `BlendFunc_ConstRad::SetLegacySectionMode(true)` (guide normal plane +
+  skipping `OverlappingStripes` / `convexConcaveCrossBeforeEnd`) if
+  `BRepFilletAPI_MakeFillet` fails at `Failure_Corner`.
 - Updated `scripts/build_occt_ios.sh` (pinned to `8.0.1` / `V8_0_1`, clean-copy
   patch application from `ThirdParty/occt-patches/series`), `THIRD_PARTY_NOTICES.md`,
   `README.md`, `FacePushPullLocalityTests.swift` (tightened planar-cap selector
-  away from round facets), and 5 tests/fixtures (`clevis-lug-junction-fillet-r2`,
+  away from round facets), and 6 tests/fixtures (`clevis-lug-junction-fillet-r2`,
   `FilletChainCreditTests`, `port-junction-fillet-chain-credit`,
   `BooleanFaceMergeTests`, `BlendStressTests`, `OffsetFaceTests`) for MitCAD's
   rolling-ball precision and modeling fixes.
