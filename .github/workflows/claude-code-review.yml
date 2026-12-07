@@ -1,0 +1,67 @@
+name: Claude Code Review
+
+# Reviews every pull request with Claude and posts the result on the PR.
+#
+# Needs the repository secret CLAUDE_CODE_OAUTH_TOKEN (Settings > Secrets and
+# variables > Actions), a long-lived token from `claude setup-token`.
+#
+# The review prompt is .github/workflows/pr-review-automation.md. Its status
+# lines (✅ Approved / ⚠️ Minor Issues / 🚨 Major Issues) are what the
+# watch-pr skill reads, so keep them as they are.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  claude-review:
+    # Drafts wait; PRs from forks never see repository secrets.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write
+    env:
+      # OCCT lives in Git LFS (~550 MB); the review never needs the binaries.
+      GIT_LFS_SKIP_SMUDGE: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          lfs: false
+
+      # pr-review-automation.md is the complete, self-contained CI review prompt.
+      - name: Load CI review prompt
+        id: load-prompt
+        run: |
+          {
+            echo "prompt_content<<EOF_REVIEW_PROMPT"
+            cat .github/workflows/pr-review-automation.md
+            echo "EOF_REVIEW_PROMPT"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Claude Code Review
+        id: claude-review
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            COMMIT SHA: ${{ github.event.pull_request.head.sha }}
+
+            ${{ steps.load-prompt.outputs.prompt_content }}
+
+          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
+          claude_args: '--max-turns 50 --allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh api:*)"'
