@@ -50,8 +50,8 @@ final class ShellUITests: XCTestCase {
 
     func testShellOpenFaceRecordsHealthyFeature() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -90,7 +90,7 @@ final class ShellUITests: XCTestCase {
             "a Shell feature should be recorded")
         let errors = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryError-'"))
-        NSLog("OS3D_BUG shell errorBadges=\(errors.count)")
+        NSLog("M3D_BUG shell errorBadges=\(errors.count)")
         XCTAssertEqual(errors.count, 0, "the shell must evaluate cleanly")
         XCTAssertTrue(app.buttons["UndoButton"].isEnabled)
 
@@ -119,8 +119,8 @@ final class ShellUITests: XCTestCase {
 
     func testClosedHollowFromSelectedBody() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))

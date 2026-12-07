@@ -92,7 +92,7 @@ final class AgentBridge {
         guard let viewModel else {
             return .failure(409, "Conflict", error: "no_document",
                             message: "No document is open — the project gallery is on screen. "
-                                   + "Open or create a project first (launch with OS3D_FRESH=1 to start in a new one).")
+                                   + "Open or create a project first (launch with M3D_FRESH=1 to start in a new one).")
         }
 
         // The device's own routes (its screen, its files, its SpaceMouse):
@@ -729,7 +729,7 @@ final class AgentBridge {
     /// changes a body the view re-frames the model. A new design's camera
     /// spans about 14 mm — without this, the first real Claude Desktop run
     /// showed its owner the INSIDE of a 110 mm pot until the assistant
-    /// happened to fit the view a minute later. A developer's `OS3D_AGENT`
+    /// happened to fit the view a minute later. A developer's `M3D_AGENT`
     /// session keeps the camera where its script put it.
     var framesAssistantWork = false
 

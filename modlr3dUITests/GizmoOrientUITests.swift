@@ -18,10 +18,10 @@ final class GizmoOrientUITests: XCTestCase {
 
     func testOrientBadgeTogglesForATurnedBody() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_TURNED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_TURNED"] = "1"
         app.launch()
 
         let orient = app.buttons["OrientBadge"]
@@ -38,9 +38,9 @@ final class GizmoOrientUITests: XCTestCase {
 
     func testWorldAlignedBodyHasNoOrientBadge() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
 
         XCTAssertTrue(app.buttons["RepositionBadge"].waitForExistence(timeout: 10))

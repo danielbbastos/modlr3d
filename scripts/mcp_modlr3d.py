@@ -29,9 +29,9 @@ Register it in ~/Library/Application Support/Claude/claude_desktop_config.json:
         "command": "python3",
         "args": ["/absolute/path/to/scripts/mcp_modlr3d.py"]}}}
 
-Then launch the app with OS3D_AGENT=1 — see docs/AGENT_CONTROL.md.
+Then launch the app with M3D_AGENT=1 — see docs/AGENT_CONTROL.md.
 
-OS3D_AGENT_PORT may list several ports ("8787,8899"): the first one where
+M3D_AGENT_PORT may list several ports ("8787,8899"): the first one where
 Modlr itself answers /v1/health wins. 8787 is a popular port, and a
 stranger answering there otherwise looks exactly like a broken bridge.
 """
@@ -46,8 +46,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-HOST = os.environ.get("OS3D_AGENT_HOST", "127.0.0.1")
-PORTS = [p.strip() for p in os.environ.get("OS3D_AGENT_PORT", "8787,8899").split(",") if p.strip()]
+HOST = os.environ.get("M3D_AGENT_HOST", "127.0.0.1")
+PORTS = [p.strip() for p in os.environ.get("M3D_AGENT_PORT", "8787,8899").split(",") if p.strip()]
 TIMEOUT = 30
 EXEC_TIMEOUT = 300          # a boolean or a shell on a dense body can take minutes
 SCREENSHOT_BUDGET = 700_000  # bytes of image; ×4/3 as base64 stays under the 1 MB tool-result cap
@@ -55,7 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GUIDE_PATH = os.path.join(os.path.dirname(HERE), "modlr3d", "Agent", "ModelingGuide.md")
 # One JSON line per tool call (name, arguments, status, seconds) — how a
 # session is audited, and how the tutorial videos replay a real one.
-CALL_LOG = os.environ.get("OS3D_MCP_LOG")
+CALL_LOG = os.environ.get("M3D_MCP_LOG")
 
 _base = None
 
@@ -78,7 +78,7 @@ def base_url():
             seen.append("{} (no answer)".format(port))
     raise RuntimeError(
         "Cannot reach Modlr on port {}. The app has to be running a DEBUG build "
-        "launched with OS3D_AGENT=1 (and OS3D_AGENT_PORT when 8787 is taken). "
+        "launched with M3D_AGENT=1 (and M3D_AGENT_PORT when 8787 is taken). "
         "See docs/AI_MODELING_SETUP.md.".format(", ".join(seen)))
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -99,7 +99,7 @@ def call_app(method, path, payload=None, timeout=TIMEOUT):
 
 def call_app_headers(method, path, payload=None, timeout=TIMEOUT):
     """As call_app, with every response header: an export's overall size
-    travels as `X-OS3D-Size-MM`, the one fact the bytes cannot state."""
+    travels as `X-M3D-Size-MM`, the one fact the bytes cannot state."""
     global _base
     url = base_url() + path
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -114,7 +114,7 @@ def call_app_headers(method, path, payload=None, timeout=TIMEOUT):
     except urllib.error.URLError as error:
         _base = None            # the app may come back on another port
         raise RuntimeError(
-            "Lost Modlr at {}: {}. Relaunch the DEBUG build with OS3D_AGENT=1. "
+            "Lost Modlr at {}: {}. Relaunch the DEBUG build with M3D_AGENT=1. "
             "See docs/AI_MODELING_SETUP.md.".format(url, error.reason)
         )
 
@@ -333,10 +333,10 @@ def export(arguments):
         handle.write(data)
     report = {"ok": True, "path": path, "fileName": os.path.basename(path), "bytes": len(data),
               "format": fmt, "up": arguments.get("up") or "y", "units": "mm"}
-    if headers.get("X-OS3D-Size-MM"):
-        report["sizeMM"] = headers["X-OS3D-Size-MM"]     # width x depth x height as written
-    if headers.get("X-OS3D-Bodies"):
-        report["bodies"] = int(headers["X-OS3D-Bodies"])
+    if headers.get("X-M3D-Size-MM"):
+        report["sizeMM"] = headers["X-M3D-Size-MM"]     # width x depth x height as written
+    if headers.get("X-M3D-Bodies"):
+        report["bodies"] = int(headers["X-M3D-Bodies"])
     if fmt == "stl" and len(data) >= 84:
         # Binary STL: 80-byte header, then a uint32 triangle count.
         report["triangles"] = struct.unpack("<I", data[80:84])[0]

@@ -3,7 +3,7 @@
 //  modlr3d
 //
 //  Dense linear-algebra helpers for the 2D constraint solver. The kernels
-//  run on Accelerate's LAPACK through the C shim `OS3DLinearAlgebra` (new
+//  run on Accelerate's LAPACK through the C shim `M3DLinearAlgebra` (new
 //  interface, stable ABI); the pure-Swift routines below them are the
 //  FALLBACKS, kept because they are simple and because LAPACK can refuse
 //  (a non-convergent SVD, a non-finite input). "Tiny matrices, pure Swift"
@@ -37,7 +37,7 @@ nonisolated enum LinearAlgebra {
         var x = b
         let ok = A.withUnsafeBufferPointer { a in
             x.withUnsafeMutableBufferPointer { xb in
-                os3d_solve_spd(a.baseAddress!, Int32(n), xb.baseAddress!)
+                m3d_solve_spd(a.baseAddress!, Int32(n), xb.baseAddress!)
             }
         }
         guard ok else { return nil }
@@ -112,7 +112,7 @@ nonisolated enum LinearAlgebra {
             var s = [Double](repeating: 0, count: min(m, n))
             let ok = A.withUnsafeBufferPointer { a in
                 s.withUnsafeMutableBufferPointer { sb in
-                    os3d_singular_values(a.baseAddress!, Int32(m), Int32(n), sb.baseAddress!)
+                    m3d_singular_values(a.baseAddress!, Int32(m), Int32(n), sb.baseAddress!)
                 }
             }
             if ok { return s + [Double](repeating: 0, count: n - s.count) }
@@ -131,7 +131,7 @@ nonisolated enum LinearAlgebra {
             let ok = A.withUnsafeBufferPointer { a in
                 w.withUnsafeMutableBufferPointer { wb in
                     v.withUnsafeMutableBufferPointer { vb in
-                        os3d_symmetric_eigen(a.baseAddress!, Int32(n), wb.baseAddress!, vb.baseAddress!)
+                        m3d_symmetric_eigen(a.baseAddress!, Int32(n), wb.baseAddress!, vb.baseAddress!)
                     }
                 }
             }

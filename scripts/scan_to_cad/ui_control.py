@@ -13,10 +13,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-BRIDGE_PORT = os.environ.get("OS3D_TUTORIAL_BRIDGE_PORT", "8931")
-CONTROL_PORT = int(os.environ.get("OS3D_TUTORIAL_CONTROL_PORT", "8930"))
-DD = os.environ.get("OS3D_VIDEO_DD", os.path.join(HERE, "dd"))
-ORIENTATION = os.environ.get("OS3D_VIDEO_ORIENTATION", "landscape")
+BRIDGE_PORT = os.environ.get("M3D_TUTORIAL_BRIDGE_PORT", "8931")
+CONTROL_PORT = int(os.environ.get("M3D_TUTORIAL_CONTROL_PORT", "8930"))
+DD = os.environ.get("M3D_VIDEO_DD", os.path.join(HERE, "dd"))
+ORIENTATION = os.environ.get("M3D_VIDEO_ORIENTATION", "landscape")
 
 
 def log(message):
@@ -86,10 +86,10 @@ class Control:
 def start_test(udid, log_path, test="TutorialTakeUITests"):
     env = dict(
         os.environ,
-        TEST_RUNNER_OS3D_TUTORIAL_CONTROL_PORT=str(CONTROL_PORT),
-        TEST_RUNNER_OS3D_TUTORIAL_BRIDGE_PORT=BRIDGE_PORT,
-        TEST_RUNNER_OS3D_TAKE_ORIENTATION=ORIENTATION,
-        TEST_RUNNER_OS3D_TUTORIAL_TAKE="1",
+        TEST_RUNNER_M3D_TUTORIAL_CONTROL_PORT=str(CONTROL_PORT),
+        TEST_RUNNER_M3D_TUTORIAL_BRIDGE_PORT=BRIDGE_PORT,
+        TEST_RUNNER_M3D_TAKE_ORIENTATION=ORIENTATION,
+        TEST_RUNNER_M3D_TUTORIAL_TAKE="1",
     )
     cmdline = [
         "xcodebuild",

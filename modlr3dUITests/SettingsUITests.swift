@@ -17,7 +17,7 @@ final class SettingsUITests: XCTestCase {
 
     func testSettingsCenterTargetOpensInBothOrientations() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
         app.launch()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
@@ -51,8 +51,8 @@ final class SettingsUITests: XCTestCase {
     /// item's `accessibilityIdentifier` (gotcha 58).
     func testSettingsOpensFromToolbarAtAnyWidthInBothOrientations() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
@@ -83,8 +83,8 @@ final class SettingsUITests: XCTestCase {
 
     func testToolbarSideSwapsSketchPaletteAndConstraintRailInBothOrientations() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
 
@@ -151,7 +151,7 @@ final class SettingsUITests: XCTestCase {
             for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
                 XCUIDevice.shared.orientation = orientation
                 let app = XCUIApplication()
-                app.launchEnvironment["OS3D_FRESH"] = "1"
+                app.launchEnvironment["M3D_FRESH"] = "1"
                 app.launchArguments += ["-os3d.paletteOnRight", right ? "YES" : "NO"]
                 app.launch()
                 XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -181,8 +181,8 @@ final class SettingsUITests: XCTestCase {
 
     func testAccessibilityTextKeepsPanelsAndSketchExitReachable() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchArguments += ["-UIPreferredContentSizeCategoryName",
                                 "UICTContentSizeCategoryAccessibilityExtraExtraExtraLarge"]
         app.launch()
@@ -234,8 +234,8 @@ final class SettingsUITests: XCTestCase {
 
     func testSingleKeyActionPreferencePersistsAcrossLaunch() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
 
@@ -256,7 +256,7 @@ final class SettingsUITests: XCTestCase {
         app.terminate()
 
         let reopened = XCUIApplication()
-        reopened.launchEnvironment["OS3D_FRESH"] = "1"
+        reopened.launchEnvironment["M3D_FRESH"] = "1"
         reopened.launch()
         XCTAssertTrue(reopened.buttons["CommandSearchButton"].waitForExistence(timeout: 10))
         picker = openSingleKeyPicker(reopened)
@@ -269,8 +269,8 @@ final class SettingsUITests: XCTestCase {
 
     func testSnappingControlsPersistAcrossLaunch() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
         app.buttons["SettingsButton"].tap()
@@ -320,7 +320,7 @@ final class SettingsUITests: XCTestCase {
         app.terminate()
         // Relaunch WITHOUT the reset flag: it now also resets the app's
         // defaults, and this test is about what survives an ordinary relaunch.
-        app.launchEnvironment.removeValue(forKey: "OS3D_RESET_STORE")
+        app.launchEnvironment.removeValue(forKey: "M3D_RESET_STORE")
         app.launch()
         XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
         app.buttons["SettingsButton"].tap()
@@ -357,8 +357,8 @@ final class SettingsUITests: XCTestCase {
 
     func testUnitSwitchRelabelsInfoBarLive() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))

@@ -20,7 +20,7 @@ Companion to `STATUS_AND_NEXT_STEPS.md`.
 | S4 silent ref rebinding | ❌ open (margin check, nearest-edge OCCT matching, partial-resolution badges) |
 | S5 numerical scale-dependence | ❌ open |
 | S6 sketch edit + rebuild as separate undo steps | ✅ `performWithSketchRebuild` composes them for delete/trim/plane-change/constraint/dimension; residual: live drags (amended commands) and `lastEvalErrors` not restored on undo |
-| Ship config | ✅ PrivacyInfo.xcprivacy bundled; deployment target 17.0; display name "Modlr 3D"; ITSAppUsesNonExemptEncryption=NO; OS3D_* hooks behind `#if DEBUG`. Remaining: document types (`.os3d`/STEP in Files), real-device/archive testing |
+| Ship config | ✅ PrivacyInfo.xcprivacy bundled; deployment target 17.0; display name "Modlr 3D"; ITSAppUsesNonExemptEncryption=NO; M3D_* hooks behind `#if DEBUG`. Remaining: document types (`.os3d`/STEP in Files), real-device/archive testing |
 
 ---
 
@@ -395,7 +395,7 @@ In fillet, chamfer, shell and defeature alike, with a tolerance of 1–2% of
 the body's AABB diagonal. On an ordinary 100×100×1 mm plate that is
 1.4–2.8 mm against a 1 mm thickness, so picking the top face also opened or
 deleted the BOTTOM, and picking one rim rounded both.
-**Fixed** with a nearest-wins rule (`OS3DNearestEdges` / `OS3DNearestFaces`):
+**Fixed** with a nearest-wins rule (`M3DNearestEdges` / `M3DNearestFaces`):
 for each picked point, the single closest entity within tolerance. A
 tessellated rim still works — its many midpoints all resolve to the same
 OCCT edge. Regression test: a 100×100×1 plate filleted at the app's real
@@ -835,7 +835,7 @@ Verified 2026-08-25: no `PrivacyInfo.xcprivacy` anywhere in the tree
 (UserDefaults is a required-reason API — submission blocker);
 `IPHONEOS_DEPLOYMENT_TARGET = 26.2` (17.0 verified compiling in July);
 no `CFBundleDisplayName`; no `ITSAppUsesNonExemptEncryption`; no document
-types for `.os3d`/STEP/STL; `OS3D_*` debug hooks compiled into Release
+types for `.os3d`/STEP/STL; `M3D_*` debug hooks compiled into Release
 (ProjectGalleryView.swift:121-123, EditorViewModel.swift:8540-8643).
 
 ## What's in good shape

@@ -36,9 +36,9 @@ final class ItemsUITests: XCTestCase {
     /// with no plane picker (QA-01).
     func testPlaneRowSelectsPlaneReadsOnePlaneAndSketchStartsOnIt() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         sleep(1) // camera fit settles
@@ -76,8 +76,8 @@ final class ItemsUITests: XCTestCase {
 
     func testItemsPanelVisibilityRenameAndDelete() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         // Create a body: rect sketch + extrude.
@@ -145,9 +145,9 @@ final class ItemsUITests: XCTestCase {
     /// Hidden Bodies becomes available), and Show Hidden Bodies brings it back.
     func testInvertAndShowHiddenBodies() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["ItemsButton"].waitForExistence(timeout: 10))
         app.buttons["ItemsButton"].tap()

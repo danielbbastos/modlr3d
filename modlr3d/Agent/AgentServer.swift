@@ -10,7 +10,7 @@
 //
 //  WHO CAN TURN IT ON. A person, in Settings ▸ AI Assistant (`AIControl`): off
 //  by default, and the only start a Release build has. DEBUG builds also
-//  honour a developer's `OS3D_AGENT=1`, like the other `OS3D_*` hooks.
+//  honour a developer's `M3D_AGENT=1`, like the other `M3D_*` hooks.
 //
 //  WHO IT ANSWERS. Loopback peers only (checked in `accept`), never a browser
 //  or a rebound hostname, and — whenever a person started it — only callers
@@ -33,8 +33,8 @@
 //     does not get its full sandbox/entitlement context and `listen()` never
 //     takes effect — while NWListener still reports `.ready`. To pass the env
 //     var through `open`, set it for the session first:
-//         launchctl setenv OS3D_AGENT 1 && open path/to/modlr3d.app
-//         …then `launchctl unsetenv OS3D_AGENT` when finished.
+//         launchctl setenv M3D_AGENT 1 && open path/to/modlr3d.app
+//         …then `launchctl unsetenv M3D_AGENT` when finished.
 //
 //  2. Do not set `requiredLocalEndpoint` on listener parameters. It is meant
 //     for outbound connections; on a listener it produces the same silent
@@ -56,7 +56,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
     /// `/v1/health` and refuse rather than misread a newer app.
     static let protocolVersion = AgentRouter.protocolVersion
 
-    /// Default port; `OS3D_AGENT_PORT` overrides. Fixed-by-default means the
+    /// Default port; `M3D_AGENT_PORT` overrides. Fixed-by-default means the
     /// clients have something to talk to with no discovery file.
     static let defaultPort: UInt16 = 8787
 
@@ -78,7 +78,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
     private var lastPort: UInt16 = 0
     /// The pairing code every request must present. Non-nil for every start a
     /// PERSON made (Settings ▸ AI Assistant — the only start a Release build
-    /// has); nil only for a developer's `OS3D_AGENT=1` launch of a DEBUG build.
+    /// has); nil only for a developer's `M3D_AGENT=1` launch of a DEBUG build.
     private var requiredToken: String?
     private var status: Status = .stopped
     /// Called on the main queue with every status change (Settings shows it).
@@ -100,14 +100,14 @@ nonisolated final class AgentServer: @unchecked Sendable {
         if let onStatus { DispatchQueue.main.async { onStatus(new) } }
     }
 
-    /// The developer hook: DEBUG builds only, and only when `OS3D_AGENT` is
+    /// The developer hook: DEBUG builds only, and only when `M3D_AGENT` is
     /// set, so an ordinary debug run is unaffected. No pairing code — it is the
     /// developer's own launch flag. Returns whether it started the channel.
     @discardableResult
     func startIfRequested() -> Bool {
         #if DEBUG
-        guard ProcessInfo.processInfo.environment["OS3D_AGENT"] != nil else { return false }
-        let requested = ProcessInfo.processInfo.environment["OS3D_AGENT_PORT"].flatMap(UInt16.init)
+        guard ProcessInfo.processInfo.environment["M3D_AGENT"] != nil else { return false }
+        let requested = ProcessInfo.processInfo.environment["M3D_AGENT_PORT"].flatMap(UInt16.init)
         queue.async { [weak self] in
             guard let self, self.listener == nil else { return }
             self.requiredToken = nil
@@ -394,7 +394,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
         out.append(Data("Content-Type: \(response.contentType)\r\n".utf8))
         out.append(Data("Content-Length: \(response.body.count)\r\n".utf8))
         for (key, value) in response.info.sorted(by: { $0.key < $1.key }) {
-            out.append(Data("X-OS3D-\(key): \(value)\r\n".utf8))
+            out.append(Data("X-M3D-\(key): \(value)\r\n".utf8))
         }
         out.append(Data("Connection: close\r\n\r\n".utf8))
         out.append(response.body)

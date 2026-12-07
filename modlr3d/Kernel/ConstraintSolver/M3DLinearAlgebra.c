@@ -1,8 +1,8 @@
 //
-//  OS3DLinearAlgebra.c
+//  M3DLinearAlgebra.c
 //  modlr3d
 //
-//  See OS3DLinearAlgebra.h. The three LAPACK routines are declared here with
+//  See M3DLinearAlgebra.h. The three LAPACK routines are declared here with
 //  their Fortran ABI (32-bit integers by reference, the `_`-suffixed symbols
 //  Accelerate's libLAPACK exports) instead of including <Accelerate/…>:
 //  clang modules compile that framework header once, so a file-local
@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "OS3DLinearAlgebra.h"
+#include "M3DLinearAlgebra.h"
 
 extern void dposv_(const char *uplo, const int *n, const int *nrhs,
                    double *a, const int *lda, double *b, const int *ldb,
@@ -27,7 +27,7 @@ extern void dsyev_(const char *jobz, const char *uplo, const int *n,
                    double *a, const int *lda, double *w, double *work,
                    const int *lwork, int *info);
 
-bool os3d_solve_spd(const double *a, int n, double *b) {
+bool m3d_solve_spd(const double *a, int n, double *b) {
     if (n <= 0) return true;
     size_t bytes = sizeof(double) * (size_t)n * (size_t)n;
     double *work = malloc(bytes);
@@ -40,7 +40,7 @@ bool os3d_solve_spd(const double *a, int n, double *b) {
     return info == 0;
 }
 
-bool os3d_singular_values(const double *a_row_major, int m, int n, double *s) {
+bool m3d_singular_values(const double *a_row_major, int m, int n, double *s) {
     if (m <= 0 || n <= 0) return true;
     // The row-major m×n buffer IS the column-major n×m transpose, and a
     // matrix and its transpose share singular values.
@@ -69,7 +69,7 @@ bool os3d_singular_values(const double *a_row_major, int m, int n, double *s) {
     return info == 0;
 }
 
-bool os3d_symmetric_eigen(const double *a, int n, double *w, double *vectors) {
+bool m3d_symmetric_eigen(const double *a, int n, double *w, double *vectors) {
     if (n <= 0) return true;
     size_t bytes = sizeof(double) * (size_t)n * (size_t)n;
     memcpy(vectors, a, bytes); // dsyev overwrites with the eigenvectors (columns, column-major = rows here)

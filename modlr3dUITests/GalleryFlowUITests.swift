@@ -16,7 +16,7 @@ final class GalleryFlowUITests: XCTestCase {
 
     func testOpenDesignAndReturnToGallery() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_AUTO_OPEN"] = "1"
+        app.launchEnvironment["M3D_AUTO_OPEN"] = "1"
         app.launch()
 
         // In the editor (auto-opened).

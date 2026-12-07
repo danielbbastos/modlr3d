@@ -21,7 +21,7 @@ final class SheetDismissUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
         app.launch()
         return app
     }

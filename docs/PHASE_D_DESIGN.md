@@ -15,8 +15,8 @@ validating Euclid's material/CSG behavior against its source.
   centroid + normal + area after each rebuild). `MaterialTagNaming` (encode a
   stable tag in `Euclid.Polygon.material`) is a tranche-2 swap behind the same
   facade — it is deferred because the app's `EuclidBridge.renderMesh` and the
-  "OS3D" mesh blob currently **drop** per-polygon material, so it needs a new
-  `RenderMesh` tag channel + OS3D format v2. Geometric signatures need **zero**
+  "M3D" mesh blob currently **drop** per-polygon material, so it needs a new
+  `RenderMesh` tag channel + M3D format v2. Geometric signatures need **zero**
   mesh-format change and are the ground-truth resolver regardless.
 - **Integration is additive (Option B), not a source-of-truth rewrite.** The
   existing `DocumentCommand`/`DesignDocument`/`UndoStack` model stays intact
@@ -31,7 +31,7 @@ validating Euclid's material/CSG behavior against its source.
 
 - **Material-tag naming first:** Euclid *does* propagate `Polygon.material`
   through CSG (verified in Euclid 0.8.18 `Mesh+CSG.swift`, `Polygon+CSG.swift`),
-  but `EuclidBridge.renderMesh` reads only position+normal and `MeshBlob` (OS3D
+  but `EuclidBridge.renderMesh` reads only position+normal and `MeshBlob` (M3D
   v1) serializes only positions/normals/indices — the tag is lost at the render
   and persist boundaries. Adopting it requires a format migration; not worth the
   risk in tranche 1. Kept as a tranche-2 optimization (O(1) tag lookup) behind
@@ -117,5 +117,5 @@ its own distance. This proves topological naming end-to-end.
 `Expr.formula` + variables/expressions; reorder / insert-at / rollback
 breakpoints; recording+eval of revolve/sweep/loft/transform/mirror/pattern;
 true boolean-membership associativity; sketch-edit → auto-rebuild; `EdgeRef`
-resolution; `MaterialTagNaming` (needs RenderMesh tag channel + OS3D v2);
+resolution; `MaterialTagNaming` (needs RenderMesh tag channel + M3D v2);
 linked/instanced copies; fillet/chamfer (needs the Phase E kernel).

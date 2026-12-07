@@ -35,8 +35,8 @@ final class ExtrudeFlowUITests: XCTestCase {
 
     func testTapProfileThenExtrudeButton() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         drawRectangle(in: app)
@@ -59,8 +59,8 @@ final class ExtrudeFlowUITests: XCTestCase {
 
     func testSymmetricToggleCommitsExtrude() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         drawRectangle(in: app)
@@ -93,8 +93,8 @@ final class ExtrudeFlowUITests: XCTestCase {
 
     func testBooleanBadgeNewBodyKeepsBothBodies() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch
@@ -156,8 +156,8 @@ final class ExtrudeFlowUITests: XCTestCase {
     /// pulls the region into an extrude (that hijacked orbit drags).
     func testDragOnProfileOrbitsInsteadOfExtruding() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         drawRectangle(in: app)

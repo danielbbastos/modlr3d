@@ -174,7 +174,7 @@ def main():
         mcp.initialize()
         health = mcp.os3d("health")
         if not health.get("hasDocument"):
-            sys.exit("open a design in the app first (launch with OS3D_FRESH=1)")
+            sys.exit("open a design in the app first (launch with M3D_FRESH=1)")
         if args.reference:
             reply = mcp.os3d("document.import", {"path": os.path.abspath(args.reference),
                                                  "fileName": os.path.basename(args.reference)},

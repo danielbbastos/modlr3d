@@ -10,10 +10,10 @@ docs/APP_STORE_READINESS.md.
 
 Launch each scene in its own titled design, e.g.
 
-    SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_AGENT_PORT=8899 \
-    SIMCTL_CHILD_OS3D_FRESH=1 SIMCTL_CHILD_OS3D_FRESH_NAME="Motorcycle Wheel" \
+    SIMCTL_CHILD_M3D_AGENT=1 SIMCTL_CHILD_M3D_AGENT_PORT=8899 \
+    SIMCTL_CHILD_M3D_FRESH=1 SIMCTL_CHILD_M3D_FRESH_NAME="Motorcycle Wheel" \
       xcrun simctl launch <udid> pt.tachyon.modlr
-    OS3D_PORT=8899 python3 scripts/marketing_scenes.py wheel
+    M3D_PORT=8899 python3 scripts/marketing_scenes.py wheel
 
 Scenes: wheel (hero, and face-on under the Export menu), plate (sketch /
 extrude / history), bottle (revolve + shell). World is Y-up; the ground
@@ -23,7 +23,7 @@ coarsely to show; scaling them up does not help.)
 
 import json, os, subprocess, sys, time, urllib.error, urllib.request
 
-PORT = os.environ.get("OS3D_PORT", "8899")
+PORT = os.environ.get("M3D_PORT", "8899")
 BASE = f"http://127.0.0.1:{PORT}"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -61,7 +61,7 @@ def view(*ids):
 
 
 def rebuild(script):
-    env = dict(os.environ, OS3D_PORT=PORT)
+    env = dict(os.environ, M3D_PORT=PORT)
     out = subprocess.run([sys.executable, os.path.join(HERE, script)], env=env,
                          capture_output=True, text=True)
     if out.returncode != 0:

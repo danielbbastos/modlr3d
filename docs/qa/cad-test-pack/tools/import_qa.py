@@ -28,9 +28,9 @@ Outputs, under docs/qa/cad-test-pack/runs/<run-id>/:
   REPORT.md      the table, the failures with reproduction, the timing
   exports/       the app's STEP export per case
   inspect/       occt_inspect JSON per case
-  mcp_calls.jsonl  every MCP call (OS3D_MCP_LOG)
+  mcp_calls.jsonl  every MCP call (M3D_MCP_LOG)
 
-Needs: the app launched with OS3D_AGENT=1 (and OS3D_FRESH=1 for an empty
+Needs: the app launched with M3D_AGENT=1 (and M3D_FRESH=1 for an empty
 design), build/qa/occt_inspect compiled (tools/README.md). Python 3.9.
 """
 import argparse
@@ -66,7 +66,7 @@ DISTANCE_GATE = 0.01        # mm, sampled estimate
 
 class MCP:
     def __init__(self, port, log_path):
-        env = dict(os.environ, OS3D_AGENT_PORT=str(port), OS3D_MCP_LOG=log_path)
+        env = dict(os.environ, M3D_AGENT_PORT=str(port), M3D_MCP_LOG=log_path)
         self.p = subprocess.Popen([sys.executable, SERVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   env=env, text=True)
         self.n = 0
@@ -185,9 +185,9 @@ class Runner:
     def health(self):
         err, h = self.mcp.tool("os3d_health")
         if err or not isinstance(h, dict) or not h.get("ok"):
-            raise SystemExit("App not reachable over MCP on port %s: %s\nLaunch it with OS3D_AGENT=1 OS3D_FRESH=1 (docs/AGENT_CONTROL.md)." % (self.args.port, h))
+            raise SystemExit("App not reachable over MCP on port %s: %s\nLaunch it with M3D_AGENT=1 M3D_FRESH=1 (docs/AGENT_CONTROL.md)." % (self.args.port, h))
         if not h.get("hasDocument"):
-            raise SystemExit("The gallery is on screen — relaunch with OS3D_FRESH=1 so a design is open.")
+            raise SystemExit("The gallery is on screen — relaunch with M3D_FRESH=1 so a design is open.")
         return h
 
     def state(self):
@@ -645,7 +645,7 @@ class Runner:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", default=os.environ.get("OS3D_AGENT_PORT", "8787,8899"))
+    ap.add_argument("--port", default=os.environ.get("M3D_AGENT_PORT", "8787,8899"))
     ap.add_argument("--run-id")
     ap.add_argument("--only", help="comma-separated case id prefixes, e.g. M01,M02,NEGATIVE")
     ap.add_argument("--extra", action="append", help="a STEP file or folder of them to import against the kernel's own reading (repeatable)")

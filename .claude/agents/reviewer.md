@@ -16,7 +16,7 @@ Never modify files, stage changes, or run git commit/push. Inspect only the diff
    - Error propagation and fallbacks: failed/rejected kernel paths reset state cleanly without polluting fallback errors.
 2. **OCCT & Geometry Invariants**:
    - Non-destructive inputs: OCCT builders must never mutate input shapes in place (e.g. `Modify = Standard_False` on `BRepFeat_*`, `SetNonDestructive(true)` on booleans).
-   - Validity & topological naming: single-solid extraction, `OS3DHealAndValidate`, sign/witness/volume checks, `OS3DCollectMakerHistory` / `EdgeRef` / `TShape` sharing preserved.
+   - Validity & topological naming: single-solid extraction, `M3DHealAndValidate`, sign/witness/volume checks, `M3DCollectMakerHistory` / `EdgeRef` / `TShape` sharing preserved.
 3. **Debug vs. Release Parity**:
    - `#if DEBUG` / `#ifdef DEBUG` guards match across `.h`, `.mm`, and `.swift`; no `DEBUG`-only symbols or switches leak into Release builds.
    - Unit tests reset any `DEBUG` switches/counters in `tearDown` or `defer`.

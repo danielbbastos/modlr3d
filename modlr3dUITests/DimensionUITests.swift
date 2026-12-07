@@ -69,8 +69,8 @@ final class DimensionUITests: XCTestCase {
 
     func testOpenDimensionBlocksCubeDragUntilDismissed() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -106,8 +106,8 @@ final class DimensionUITests: XCTestCase {
 
     func testSlopedLineDimensionActionOffersAbsoluteHorizontalAndVertical() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -156,8 +156,8 @@ final class DimensionUITests: XCTestCase {
 
     func testLineDistanceTypeBadgeChangesReadoutWithoutOpeningKeypad() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         // Grid snapping (default on) moves the drawn endpoints to the 0.5 mm
         // grid — about 35 pt at this zoom — so the midpoint re-taps below
         // landed 18.7 pt off the line, past the 16 pt pick tolerance
@@ -218,8 +218,8 @@ final class DimensionUITests: XCTestCase {
 
     func testScalarArithmeticReopensAsExpressionAndUndoRestoresPriorValue() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -255,8 +255,8 @@ final class DimensionUITests: XCTestCase {
 
     func testFreshForwardAndReverseLineSizeKeepsDrawingStart() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -288,8 +288,8 @@ final class DimensionUITests: XCTestCase {
 
     func testImperialKeypadUnitKeysConvertAndUndo() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
         app.buttons["SettingsButton"].tap()
@@ -343,8 +343,8 @@ final class DimensionUITests: XCTestCase {
 
     func testLowerDimensionEditorStaysAboveSystemKeyboard() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -386,8 +386,8 @@ final class DimensionUITests: XCTestCase {
 
     func testSystemKeyboardReplacesSeedAndPreservesDraftAcrossKeypadToggle() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -459,8 +459,8 @@ final class DimensionUITests: XCTestCase {
 
     func testSketchAxisTypedMoveCancelAndUndo() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -528,8 +528,8 @@ final class DimensionUITests: XCTestCase {
 
     func testFreshCircleCenterDragMovesGeometryNotDiameterAnnotation() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -563,8 +563,8 @@ final class DimensionUITests: XCTestCase {
 
     func testConnectedCircleGlyphDoesNotInterceptCenterDrag() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         // The centre drag below is 60×30 pt; with grid snapping on the 30 pt
         // (0.22 mm) rounds back to the original row and the Y assertion
         // fails (measured 2026-09-13). Guidepoint snapping is what this
@@ -629,8 +629,8 @@ final class DimensionUITests: XCTestCase {
 
     func testFreshAlwaysRadiusReadoutStaysOverConstructionRadius() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -669,8 +669,8 @@ final class DimensionUITests: XCTestCase {
 
     func testCircularAnnotationPreferenceConvertsExistingCircleEditor() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -719,8 +719,8 @@ final class DimensionUITests: XCTestCase {
 
     func testCircleExplicitCenterMoveRemainsClearOfDiameterButton() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -752,8 +752,8 @@ final class DimensionUITests: XCTestCase {
 
     func testArcCopyRetainsExplicitTransformMode() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Arc")
@@ -801,8 +801,8 @@ final class DimensionUITests: XCTestCase {
 
     func testArcTwoTapEndpointsExposeEditableCommittedArc() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Arc")
@@ -837,8 +837,8 @@ final class DimensionUITests: XCTestCase {
 
     func testArcSweepBadgeEditAndUndoRetainRadius() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Arc")
@@ -976,8 +976,8 @@ final class DimensionUITests: XCTestCase {
 
     func testLineLengthDimensionDrivesGeometry() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -1014,8 +1014,8 @@ final class DimensionUITests: XCTestCase {
 
     func testCircleDiameterDimensionDrivesGeometry() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         app.buttons["SettingsButton"].tap()
         let annotationPicker = app.buttons["SettingsCircularAnnotations"].firstMatch
@@ -1099,8 +1099,8 @@ final class DimensionUITests: XCTestCase {
 
     func testDimensionLockActsImmediatelyAndRejectsEditedDraft() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -1163,8 +1163,8 @@ final class DimensionUITests: XCTestCase {
     /// pad commits.
     func testEdgeKeypadStaysClearOfRightHandPalette() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchArguments += ["-os3d.paletteOnRight", "YES"]
         app.launch()
         let window = app.windows.firstMatch
@@ -1201,8 +1201,8 @@ final class DimensionUITests: XCTestCase {
 
     func testNearRailCircleDiameterTargetRemainsReachable() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         // The rim re-taps are computed from the drag coordinates; grid
         // snapping moved the drawn centre ~19 pt (measured 2026-09-13), so the
         // tap fell outside the 16 pt pick tolerance. Rail clearance does not
@@ -1299,8 +1299,8 @@ final class DimensionUITests: XCTestCase {
     /// canvas and clear of the palette and rail.
     func testDenseValueReadsInFullOnCanvas() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchArguments += ["-os3d.snapToGrid", "NO"]
         app.launch()
         let window = app.windows.firstMatch
@@ -1344,8 +1344,8 @@ final class DimensionUITests: XCTestCase {
     /// lasts for the selection, a driving dimension keeps it and Undo reverts.
     func testLinearLabelDragMovesLeaderOnlyAndPersistsOnceDriving() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchArguments += ["-os3d.snapToGrid", "NO"]
         app.launch()
         let window = app.windows.firstMatch
@@ -1412,8 +1412,8 @@ final class DimensionUITests: XCTestCase {
     /// bring them back, which is what this pins.
     func testDimensionFollowsTheSelectionAfterExitingTheSketch() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchArguments += ["-os3d.alwaysShowDimensions", "NO"]
         app.launch()
         let window = app.windows.firstMatch
@@ -1463,8 +1463,8 @@ final class DimensionUITests: XCTestCase {
     /// consumes the canvas tap, so no additional drawing operation is created.
     func testDimensionClickAwayAndToolSwitchCommitDraft() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")

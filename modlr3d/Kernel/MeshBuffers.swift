@@ -3,7 +3,7 @@
 //  modlr3d
 //
 //  Flat, Metal-friendly mesh buffers plus the compact binary blob used for
-//  persistence ("OS3D" format).
+//  persistence ("M3D" format).
 //
 
 import Foundation
@@ -157,22 +157,47 @@ nonisolated enum MeshQuantize {
 }
 
 /// Compact binary serialization of a RenderMesh.
-/// Layout (little-endian): "OS3D" magic, u32 version, u32 vertexCount,
+/// Layout (little-endian): "M3D\0" magic, u32 version, u32 vertexCount,
 /// u32 indexCount, positions (f32×3 × vertexCount), normals (f32×3 × vertexCount),
 /// indices (u32 × indexCount).
 ///
+/// Blobs encoded with "M3D\0" require builds with `M3D` header support;
+/// `decode(_:)` still accepts `legacyMagic` (`0x4F533344`) for older projects.
+///
 /// A mesh with `faceRegions` appends a trailer after everything else: "FREG"
-/// then one u32 per triangle. Older builds stop reading before it, so the
-/// blob stays readable everywhere (they just lose the imprint).
+/// then one u32 per triangle. Builds with `M3D` support that predate
+/// `faceRegions` stop reading before it (they just lose the imprint).
 nonisolated enum MeshBlob {
-    static let magic: UInt32 = 0x4F533344 // "OS3D"
+    static let magic: UInt32 = 0x4D334400 // "M3D\0"
+    static let legacyMagic: UInt32 = 0x4F533344 // legacy v1 header
     /// v1: positions, normals, indices. v2 (2026-09-04) appends per-vertex
     /// texture coordinates after the indices; written only when the mesh
-    /// carries them, so every untextured body stays a v1 blob older builds
-    /// can still read.
+    /// carries them, so every untextured body stays a v1 blob that builds
+    /// with `M3D` support (predating v2) can still read.
     static let version: UInt32 = 1
     static let texturedVersion: UInt32 = 2
     static let faceRegionMagic: UInt32 = 0x46524547 // "FREG"
+
+    /// Compares two encoded `MeshBlob` payloads while treating `magic` and
+    /// `legacyMagic` as equivalent headers so upgrading a legacy header
+    /// to `M3D\0` does not count as a geometry change.
+    static func sameEncodedGeometry(_ lhs: Data, _ rhs: Data) -> Bool {
+        guard lhs.count >= 4, rhs.count >= 4, lhs.count == rhs.count else {
+            return false
+        }
+        if lhs == rhs { return true }
+        let lhsMagic = lhs.withUnsafeBytes {
+            UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self))
+        }
+        let rhsMagic = rhs.withUnsafeBytes {
+            UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 0, as: UInt32.self))
+        }
+        let isValidMagic: (UInt32) -> Bool = { $0 == magic || $0 == legacyMagic }
+        guard isValidMagic(lhsMagic), isValidMagic(rhsMagic) else {
+            return false
+        }
+        return lhs.dropFirst(4) == rhs.dropFirst(4)
+    }
 
     enum BlobError: Error {
         case badMagic
@@ -231,7 +256,7 @@ nonisolated enum MeshBlob {
         }
 
         let magicValue = try read(UInt32.self)
-        guard magicValue == magic else { throw BlobError.badMagic }
+        guard magicValue == magic || magicValue == legacyMagic else { throw BlobError.badMagic }
         let versionValue = try read(UInt32.self)
         guard versionValue == version || versionValue == texturedVersion else {
             throw BlobError.unsupportedVersion(versionValue)

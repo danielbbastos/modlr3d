@@ -29,8 +29,8 @@ final class ConstraintRailUITests: XCTestCase {
     }
     private func verifySymmetryAxisPick(circles: Bool) {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         // The operands are drawn with 62 pt drags on a 0.5 mm grid that is
         // 67.5 pt at this zoom: with grid snapping on, the first circle's
         // centre and rim snap to the same grid point (no circle), and the
@@ -91,8 +91,8 @@ final class ConstraintRailUITests: XCTestCase {
 
     private func verifyRail(perpendicular: Bool = false, midpoint: Bool = false, coincident: Bool = false) {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")

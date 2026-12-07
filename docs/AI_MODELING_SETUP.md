@@ -71,7 +71,7 @@ Details for the curious: `docs/AGENT_CONTROL.md`.
 ## For developers
 
 The same channel has a development mode: launch a DEBUG build with
-`OS3D_AGENT=1` (no pairing code; adds `/v1/capture` and `document.import`) and
+`M3D_AGENT=1` (no pairing code; adds `/v1/capture` and `document.import`) and
 drive it with `curl`, Claude Code skills kept locally in `.claude/skills/` (not in the repo), or the
 stdlib Python MCP server:
 
@@ -101,7 +101,7 @@ Tests:
 ```bash
 python3 scripts/test_mcp_modlr3d.py            # Python server: protocol, errors, export — no app needed
 python3 scripts/test_mcp_modlr3d.py --live     # + models the flowerpot on a running, empty design
-OS3D_TEST_SERVER_CMD="node integrations/claude-desktop/server/index.js" OS3D_PAIRING_CODE=<code> \
+M3D_TEST_SERVER_CMD="node integrations/claude-desktop/server/index.js" M3D_PAIRING_CODE=<code> \
   python3 scripts/test_mcp_modlr3d.py --live LiveFlowerpot   # the same, through the Claude extension and /mcp
 ```
 

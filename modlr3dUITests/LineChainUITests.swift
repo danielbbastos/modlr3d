@@ -42,8 +42,8 @@ final class LineChainUITests: XCTestCase {
 
     func testTapsChainAPolylineAndCloseThePolygon() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         useDefaultLineSnapSettings(app)
         app.launch()
         let window = app.windows.firstMatch
@@ -84,8 +84,8 @@ final class LineChainUITests: XCTestCase {
 
     func testReturnFinishesOpenChainThenEndpointStartsAClosableChain() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         useDefaultLineSnapSettings(app)
         app.launch()
         let window = app.windows.firstMatch
@@ -169,8 +169,8 @@ final class LineChainUITests: XCTestCase {
 
     func testGuideOnlyDrawingAfterSettingsDismissal() {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         useDefaultLineSnapSettings(app)
         app.launch()
         let window = app.windows.firstMatch

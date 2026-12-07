@@ -36,8 +36,8 @@ final class HistoryReorderUITests: XCTestCase {
 
     func testDragReorderTwoExtrudes() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -103,7 +103,7 @@ final class HistoryReorderUITests: XCTestCase {
         // The reorder committed and left both features healthy (no broken-ref badge).
         let errBadges = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryError-'"))
-        NSLog("OS3D_BUG reorder errorBadges=\(errBadges.count) rows=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryRow-'")).count)")
+        NSLog("M3D_BUG reorder errorBadges=\(errBadges.count) rows=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryRow-'")).count)")
         XCTAssertEqual(errBadges.count, 0, "reordering two independent extrudes must not break refs")
         XCTAssertTrue(app.buttons["UndoButton"].isEnabled)
 

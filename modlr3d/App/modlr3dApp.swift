@@ -11,7 +11,7 @@ struct modlr3dApp: App {
     init() {
         // The AI-assistant control channel: listens only if the person switched
         // it on in Settings ▸ AI Assistant (or, in DEBUG, a developer launched
-        // with OS3D_AGENT=1). Off by default — see `AgentServer`.
+        // with M3D_AGENT=1). Off by default — see `AgentServer`.
         AIControl.shared.launch()
         // Tapping a number field selects its value, so typing replaces it.
         NumericFieldAutoSelect.install()
@@ -21,7 +21,7 @@ struct modlr3dApp: App {
         #if DEBUG
         // Input-latency numbers from the first touch (`GET /v1/latency`).
         // Started once the window exists: it taps the window's touches.
-        if ProcessInfo.processInfo.environment["OS3D_LATENCY"] != nil {
+        if ProcessInfo.processInfo.environment["M3D_LATENCY"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 InteractionLatencyRecorder.shared.setRecording(true)
             }
@@ -58,10 +58,10 @@ struct modlr3dApp: App {
     }()
 
     #if DEBUG
-    /// Debug hook (`OS3D_RESET_STORE=1`): delete the SwiftData store before it
+    /// Debug hook (`M3D_RESET_STORE=1`): delete the SwiftData store before it
     /// is opened, so the app starts with ZERO projects.
     ///
-    /// This exists for the UI suite. Every test launches with `OS3D_FRESH`,
+    /// This exists for the UI suite. Every test launches with `M3D_FRESH`,
     /// which creates a new document and never removes it, so the store grew by
     /// ~95 projects per full run — it was past 400 when this was written. That
     /// is not just clutter: a bigger store slows launch and save, which shifts
@@ -73,7 +73,7 @@ struct modlr3dApp: App {
     /// set it in a shell profile or a scheme you also use for real modelling —
     /// it deletes every saved design in that simulator or device.
     static func resetStoreIfRequested(at url: URL) {
-        guard ProcessInfo.processInfo.environment["OS3D_RESET_STORE"] != nil else { return }
+        guard ProcessInfo.processInfo.environment["M3D_RESET_STORE"] != nil else { return }
         // The sidecars are `<store>-wal` / `<store>-shm` (a suffix, not a path
         // extension), and leaving them behind next to a deleted store is how
         // you get a container that opens onto half-migrated garbage.
@@ -81,7 +81,7 @@ struct modlr3dApp: App {
         for path in [base, base + "-wal", base + "-shm", base + "-journal"] {
             try? FileManager.default.removeItem(atPath: path)
         }
-        print("[OS3D] OS3D_RESET_STORE: deleted the store at \(base)")
+        print("[M3D] M3D_RESET_STORE: deleted the store at \(base)")
         // The UI suite shares one app container across launches, so a
         // preference one test flips — circular annotations, snap-to-grid,
         // the anchored-entity order, the palette side — leaks into every
@@ -94,7 +94,7 @@ struct modlr3dApp: App {
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
             UserDefaults.standard.synchronize()
-            print("[OS3D] OS3D_RESET_STORE: reset the \(domain) defaults")
+            print("[M3D] M3D_RESET_STORE: reset the \(domain) defaults")
         }
     }
     #endif
@@ -152,19 +152,19 @@ private struct ThemedRoot: View {
 /// over `devicectl device process launch --console`.
 enum OpenTiming {
     nonisolated(unsafe) static var t0: CFAbsoluteTime = 0
-    /// Quiet unless OS3D_OPEN_TIMING is set, so ordinary Debug runs and the
+    /// Quiet unless M3D_OPEN_TIMING is set, so ordinary Debug runs and the
     /// UI suite's logs stay as they were.
-    nonisolated static let enabled = ProcessInfo.processInfo.environment["OS3D_OPEN_TIMING"] != nil
+    nonisolated static let enabled = ProcessInfo.processInfo.environment["M3D_OPEN_TIMING"] != nil
     static func reset(_ label: String) {
         guard enabled else { return }
         t0 = CFAbsoluteTimeGetCurrent()
-        print("[OS3D][open]     0.0 ms  \(label)")
+        print("[M3D][open]     0.0 ms  \(label)")
     }
     static func mark(_ label: String) {
         guard enabled else { return }
         let now = CFAbsoluteTimeGetCurrent()
         if t0 == 0 { t0 = now }
-        print(String(format: "[OS3D][open] %7.1f ms  %@", (now - t0) * 1000, label))
+        print(String(format: "[M3D][open] %7.1f ms  %@", (now - t0) * 1000, label))
     }
 }
 #endif

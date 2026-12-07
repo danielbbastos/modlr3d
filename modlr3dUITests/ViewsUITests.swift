@@ -17,7 +17,7 @@ final class ViewsUITests: XCTestCase {
 
     func testFrontViewThenSketchStillWorks() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_AUTO_OPEN"] = "1"
+        app.launchEnvironment["M3D_AUTO_OPEN"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch
@@ -60,9 +60,9 @@ final class ViewsUITests: XCTestCase {
     /// and Nearest Ortho View runs from the same menu.
     func testFieldOfViewReachesOrthographic() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
         let viewsButton = app.buttons["ViewsMenu"]
         XCTAssertTrue(viewsButton.waitForExistence(timeout: 10))

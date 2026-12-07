@@ -2,7 +2,7 @@
 //  WelcomeUITests.swift
 //  modlr3dUITests
 //
-//  The welcome sheet: forced with OS3D_WELCOME on a reset store, "Add Sample
+//  The welcome sheet: forced with M3D_WELCOME on a reset store, "Add Sample
 //  Designs" fills a Demos folder whose designs open in the editor, and
 //  Gallery › Welcome… brings the sheet back.
 //
@@ -30,12 +30,12 @@ final class WelcomeUITests: XCTestCase {
 
     func testWelcomeInstallsSamplesIntoDemosFolder() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_WELCOME"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_WELCOME"] = "1"
         app.launch()
 
         XCTAssertTrue(app.otherElements["WelcomeView"].waitForExistence(timeout: 10),
-                      "OS3D_WELCOME should open the welcome sheet on a fresh store")
+                      "M3D_WELCOME should open the welcome sheet on a fresh store")
         XCTAssertTrue(app.staticTexts["Welcome to Modlr"].exists)
         XCTAssertTrue(app.buttons["WelcomeNewDesignButton"].exists)
 
@@ -74,10 +74,10 @@ final class WelcomeUITests: XCTestCase {
 
     func testWelcomeIsSuppressedUnderTheAutomationHooks() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.staticTexts["No Designs"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.otherElements["WelcomeView"].exists,
-                       "OS3D_RESET_STORE launches (every UI test) must not start under the sheet")
+                       "M3D_RESET_STORE launches (every UI test) must not start under the sheet")
     }
 }

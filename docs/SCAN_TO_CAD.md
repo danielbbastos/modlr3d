@@ -59,7 +59,7 @@ venv/bin/python analyze_scan.py /tmp/hydrant/scan.obj --out /tmp/hydrant/analysi
 
 # 2. a DEBUG build of the app with the bridge on, in an empty design
 UDID=$(xcrun simctl list devices available | grep -F "iPad Pro 13-inch (M5) (" | head -1 | grep -oE '[0-9A-F-]{36}')
-SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_FRESH=1 SIMCTL_CHILD_OS3D_AGENT_PORT=8947 \
+SIMCTL_CHILD_M3D_AGENT=1 SIMCTL_CHILD_M3D_FRESH=1 SIMCTL_CHILD_M3D_AGENT_PORT=8947 \
   xcrun simctl launch "$UDID" pt.tachyon.modlr
 
 # 3. build it through the MCP server, grade it, export it (the cropped scan is the reference)
@@ -487,7 +487,7 @@ a channel and `reel-9x16.mp4` for a phone. `reel.py corpus/ --port 8947
 the app inside the film's take UI test, one fresh session per part. An
 iPad simulator boots in portrait, and `XCUIDevice.shared.orientation`
 turns it to landscape from there — but not back: with the device in
-landscape, the take test (`OS3D_TAKE_ORIENTATION`) and the one-shot
+landscape, the take test (`M3D_TAKE_ORIENTATION`) and the one-shot
 `RotateDeviceUITests` both log "Setting device orientation to Portrait"
 and the home screen, the app and every recording stay landscape (a
 portrait pass on a landscape simulator filmed ten clips on their side —
@@ -533,7 +533,7 @@ link) and `post.txt` (a paragraph for the post, credits appended).
 exactly as Claude Desktop does — `initialize`, `notifications/initialized`,
 `tools/list`, then `tools/call` on the one `os3d` tool — and logs every call
 (`mcp_client_calls.jsonl`; the server keeps its own log through
-`OS3D_MCP_LOG`). `transcript_markdown()` writes the session up as a table.
+`M3D_MCP_LOG`). `transcript_markdown()` writes the session up as a table.
 
 The recipe, in `os3d` calls:
 

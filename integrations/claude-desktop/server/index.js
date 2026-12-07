@@ -17,9 +17,9 @@ const fs = require("fs");
 const readline = require("readline");
 
 const HOST = "127.0.0.1";
-const FIRST_PORT = parseInt(process.env.OS3D_AGENT_PORT || "8787", 10);
-const PORTS = Array.from({ length: process.env.OS3D_AGENT_PORT ? 1 : 10 }, (_, i) => FIRST_PORT + i);
-const CODE = (process.env.OS3D_PAIRING_CODE || "").trim();
+const FIRST_PORT = parseInt(process.env.M3D_AGENT_PORT || "8787", 10);
+const PORTS = Array.from({ length: process.env.M3D_AGENT_PORT ? 1 : 10 }, (_, i) => FIRST_PORT + i);
+const CODE = (process.env.M3D_PAIRING_CODE || "").trim();
 const TOOLS = JSON.parse(fs.readFileSync(path.join(__dirname, "tools.json"), "utf8")).tools;
 
 const NOT_RUNNING =

@@ -13,7 +13,7 @@
 //     6 mm killed the test runner. Verified PRE-EXISTING — it reproduces at
 //     6e589aa, before concave-edge support went in.
 //
-//  2. SILENT NO-OP — OCCT path. `OS3DNearestEdges` sampled each edge at 16
+//  2. SILENT NO-OP — OCCT path. `M3DNearestEdges` sampled each edge at 16
 //     points to decide which edge a tap meant. Ample for a straight edge;
 //     badly wrong for a circle, where on a Ø10 rim the samples sit ~2 mm apart
 //     while the match tolerance is 1% of the body diagonal (0.185 mm). Most
@@ -189,7 +189,7 @@ final class BlendStressTests: XCTestCase {
         XCTAssertNotNil(
             OCCTKernel.chamfer(brep, at: [point(edges[0])],
                                distance: 1.0, tolerance: appTolerance(body)),
-            "chamfer shares OS3DNearestEdges and had the same blind spot")
+            "chamfer shares M3DNearestEdges and had the same blind spot")
     }
 
     /// A straight edge must not have regressed: the projection replaces

@@ -2,7 +2,7 @@
 """Tests for scripts/mcp_modlr3d.py — the AI-facing tool surface.
 
     python3 scripts/test_mcp_modlr3d.py            # offline: fake bridge
-    python3 scripts/test_mcp_modlr3d.py --live     # + a real app on OS3D_AGENT_PORT
+    python3 scripts/test_mcp_modlr3d.py --live     # + a real app on M3D_AGENT_PORT
 
 Offline, the server is run as a real subprocess speaking JSON-RPC over stdio
 against a stub HTTP bridge, so what is tested is what an MCP client sees:
@@ -13,7 +13,7 @@ first port, the export file, and the call log.
 `--live` then models the tutorial flowerpot through the same tools on a
 running app and holds the result to the analytic volume (Pappus) and a
 watertight, upright STL. It needs an EMPTY open design (launch with
-OS3D_FRESH=1).
+M3D_FRESH=1).
 """
 import collections, json, math, os, shlex, struct, subprocess, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -132,8 +132,8 @@ class OfflineTests(unittest.TestCase):
         cls.stranger, cls.bridge = serve("something-else"), serve("modlr")
         cls.log = tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False).name
         # The stranger's port comes first: discovery has to walk past it.
-        cls.c = Client({"OS3D_AGENT_PORT": "{},{}".format(cls.stranger.server_port, cls.bridge.server_port),
-                        "OS3D_MCP_LOG": cls.log})
+        cls.c = Client({"M3D_AGENT_PORT": "{},{}".format(cls.stranger.server_port, cls.bridge.server_port),
+                        "M3D_MCP_LOG": cls.log})
 
     @classmethod
     def tearDownClass(cls):
@@ -270,11 +270,11 @@ class OfflineTests(unittest.TestCase):
 
 class UnreachableTests(unittest.TestCase):
     def test_no_app_is_a_readable_tool_error_not_a_crash(self):
-        c = Client({"OS3D_AGENT_PORT": "1"})
+        c = Client({"M3D_AGENT_PORT": "1"})
         try:
             result, text = c.tool("os3d_state")
             self.assertTrue(result["isError"])
-            self.assertIn("OS3D_AGENT=1", text)
+            self.assertIn("M3D_AGENT=1", text)
             self.assertEqual(c.rpc("ping")["result"], {})
         finally:
             c.close()
@@ -298,15 +298,15 @@ def pappus(points):
 @unittest.skipUnless(LIVE, "needs a running app: pass --live")
 class LiveFlowerpot(unittest.TestCase):
     def test_flowerpot_through_the_tools(self):
-        # OS3D_TEST_SERVER_CMD swaps in another stdio server for the same test —
+        # M3D_TEST_SERVER_CMD swaps in another stdio server for the same test —
         # e.g. the Claude Desktop extension's relay to the app's own /mcp:
-        #   OS3D_TEST_SERVER_CMD="node integrations/claude-desktop/server/index.js" OS3D_PAIRING_CODE=… … --live
-        c = Client({}, shlex.split(os.environ["OS3D_TEST_SERVER_CMD"]) if os.environ.get("OS3D_TEST_SERVER_CMD") else None)
+        #   M3D_TEST_SERVER_CMD="node integrations/claude-desktop/server/index.js" M3D_PAIRING_CODE=… … --live
+        c = Client({}, shlex.split(os.environ["M3D_TEST_SERVER_CMD"]) if os.environ.get("M3D_TEST_SERVER_CMD") else None)
         try:
             _, health = c.tool("os3d_health")
             self.assertTrue(health.get("hasDocument"), health)
             _, state = c.tool("os3d_state")
-            self.assertEqual(state["bodies"], [], "run --live against an empty design (OS3D_FRESH=1)")
+            self.assertEqual(state["bodies"], [], "run --live against an empty design (M3D_FRESH=1)")
 
             _, sketch = c.tool("os3d_exec", {"op": "sketch.create", "args": {
                 "name": "Pot profile", "origin": [0, 0, 0], "xAxis": [1, 0, 0], "yAxis": [0, 1, 0]}})

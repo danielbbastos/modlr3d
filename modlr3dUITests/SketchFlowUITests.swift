@@ -17,7 +17,7 @@ final class SketchFlowUITests: XCTestCase {
 
     func testDrawRectangleInSketchMode() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_AUTO_OPEN"] = "1"
+        app.launchEnvironment["M3D_AUTO_OPEN"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch

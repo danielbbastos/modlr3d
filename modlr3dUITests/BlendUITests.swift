@@ -42,8 +42,8 @@ final class BlendUITests: XCTestCase {
 
     func testChamferAnEdgeRecordsHealthyFeature() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -84,15 +84,15 @@ final class BlendUITests: XCTestCase {
             "a Chamfer feature should be recorded")
         let errors = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryError-'"))
-        NSLog("OS3D_BUG chamfer errorBadges=\(errors.count)")
+        NSLog("M3D_BUG chamfer errorBadges=\(errors.count)")
         XCTAssertEqual(errors.count, 0, "the chamfer must evaluate cleanly")
         XCTAssertTrue(app.buttons["UndoButton"].isEnabled)
     }
 
     func testFilletAnEdgeRecordsHealthyFeature() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -123,14 +123,14 @@ final class BlendUITests: XCTestCase {
             "a Fillet feature should be recorded")
         let errors = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryError-'"))
-        NSLog("OS3D_BUG fillet errorBadges=\(errors.count)")
+        NSLog("M3D_BUG fillet errorBadges=\(errors.count)")
         XCTAssertEqual(errors.count, 0, "the fillet must evaluate cleanly")
     }
 
     func testChamferTwoEdgesInOneFeature() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -177,8 +177,8 @@ final class BlendUITests: XCTestCase {
 
     func testDragArrowScrubsBlendSize() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -212,7 +212,7 @@ final class BlendUITests: XCTestCase {
         dragPullArrow(app, to: handleCenter.withOffset(CGVector(dx: 24, dy: 48)), duration: 0.3)
         sleep(1)
         let after = (field.value as? String) ?? ""
-        NSLog("OS3D_BUG blendDrag before=\(before) after=\(after)")
+        NSLog("M3D_BUG blendDrag before=\(before) after=\(after)")
         XCTAssertNotEqual(before, after, "dragging the arrow must scrub the size")
         XCTAssertGreaterThan(Double(after.replacingOccurrences(of: ",", with: ".")) ?? 0, 0,
                              "the dragged size stays positive")

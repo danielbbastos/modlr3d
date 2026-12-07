@@ -26,7 +26,7 @@ APP_PATH=$(xcodebuild -project modlr3d.xcodeproj -scheme modlr3d \
 
 xcrun simctl install "$UDID" "$APP_PATH"
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-SIMCTL_CHILD_OS3D_AUTO_OPEN=1 xcrun simctl launch "$UDID" "$BUNDLE"
+SIMCTL_CHILD_M3D_AUTO_OPEN=1 xcrun simctl launch "$UDID" "$BUNDLE"
 
 if [[ -n "$SHOT" ]]; then
   sleep 4

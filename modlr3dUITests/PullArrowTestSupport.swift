@@ -167,7 +167,7 @@ extension XCTestCase {
         }
         attempt()
         if (field.value as? String) != text {
-            NSLog("OS3D_BUG field held '\((field.value as? String) ?? "<nil>")' "
+            NSLog("M3D_BUG field held '\((field.value as? String) ?? "<nil>")' "
                   + "after typing '\(text)'; retrying")
             attempt()
         }

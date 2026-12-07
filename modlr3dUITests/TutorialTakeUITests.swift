@@ -10,7 +10,7 @@
 //  driven as a user drives it. Same remote loop as PreviewTakeUITests:
 //  post "ready", poll GET /next, act, post "done[:detail]".
 //
-//  Skipped unless TEST_RUNNER_OS3D_TUTORIAL_TAKE=1.
+//  Skipped unless TEST_RUNNER_M3D_TUTORIAL_TAKE=1.
 //
 
 import XCTest
@@ -21,22 +21,22 @@ final class TutorialTakeUITests: XCTestCase {
 
     func testRemoteControlledTutorialTake() throws {
         let env = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(env["OS3D_TUTORIAL_TAKE"] == "1",
+        try XCTSkipUnless(env["M3D_TUTORIAL_TAKE"] == "1",
                           "only runs under scripts/youtube_series/")
-        if let port = env["OS3D_TUTORIAL_CONTROL_PORT"] {
+        if let port = env["M3D_TUTORIAL_CONTROL_PORT"] {
             control = URL(string: "http://127.0.0.1:\(port)")!
         }
         continueAfterFailure = false
-        // Landscape unless the take asks for portrait (`OS3D_TAKE_ORIENTATION`,
+        // Landscape unless the take asks for portrait (`M3D_TAKE_ORIENTATION`,
         // the corpus reel's 9:16 cut); the device stays turned while this
         // test runs.
-        XCUIDevice.shared.orientation = env["OS3D_TAKE_ORIENTATION"] == "portrait" ? .portrait : .landscapeLeft
+        XCUIDevice.shared.orientation = env["M3D_TAKE_ORIENTATION"] == "portrait" ? .portrait : .landscapeLeft
 
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_WELCOME"] = "1"
-        app.launchEnvironment["OS3D_AGENT"] = "1"
-        app.launchEnvironment["OS3D_AGENT_PORT"] = env["OS3D_TUTORIAL_BRIDGE_PORT"] ?? "8931"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_WELCOME"] = "1"
+        app.launchEnvironment["M3D_AGENT"] = "1"
+        app.launchEnvironment["M3D_AGENT_PORT"] = env["M3D_TUTORIAL_BRIDGE_PORT"] ?? "8931"
         app.launchArguments += ["-os3d.snapToGrid", "YES", "-os3d.alwaysShowDimensions", "NO"]
         app.launch()
         let window = app.windows.firstMatch

@@ -20,9 +20,9 @@ final class SectionDisplayUITests: XCTestCase {
 
     func testXRayDisplayModeTogglesAndBoxStaysSelectable() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch
@@ -80,8 +80,8 @@ final class SectionDisplayUITests: XCTestCase {
 
     func testSectionViaZXTileThenFlipOffAndCancel() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch
@@ -133,8 +133,8 @@ final class SectionDisplayUITests: XCTestCase {
     /// the toggles report their state, and picking a new plane keeps them.
     func testSectionOnly2DAndEditKeepOptions() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch

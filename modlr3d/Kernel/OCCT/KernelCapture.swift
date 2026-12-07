@@ -24,7 +24,7 @@ import Foundation
 
 /// DEBUG-only. On by default in the running app; off under XCTest (the suite
 /// exercises failure paths on purpose, hundreds of times per run).
-/// `OS3D_KERNEL_CAPTURE=1` forces on, `=0` forces off.
+/// `M3D_KERNEL_CAPTURE=1` forces on, `=0` forces off.
 nonisolated enum KernelCapture {
 
     /// Tests point capture at their own temp directory. Read/written only on
@@ -38,7 +38,7 @@ nonisolated enum KernelCapture {
 
     static var isEnabled: Bool {
         if forceEnabledForTesting { return true }
-        switch ProcessInfo.processInfo.environment["OS3D_KERNEL_CAPTURE"] {
+        switch ProcessInfo.processInfo.environment["M3D_KERNEL_CAPTURE"] {
         case "0": return false
         case "1": return true
         default: return NSClassFromString("XCTestCase") == nil
@@ -76,11 +76,11 @@ nonisolated enum KernelCapture {
     /// Capture the CURRENT state on request — the "op succeeded but the
     /// geometry looks wrong" case no failure hook can see. Explicitly
     /// requested (the `/v1/capture` endpoint), so it ignores the XCTest
-    /// default and honours only an explicit `OS3D_KERNEL_CAPTURE=0`.
+    /// default and honours only an explicit `M3D_KERNEL_CAPTURE=0`.
     @discardableResult
     static func recordSnapshot(inputs: [(label: String, handle: BRepHandle)],
                                note: String) -> URL? {
-        guard ProcessInfo.processInfo.environment["OS3D_KERNEL_CAPTURE"] != "0"
+        guard ProcessInfo.processInfo.environment["M3D_KERNEL_CAPTURE"] != "0"
         else { return nil }
         return write(op: "snapshot", inputs: inputs,
                      params: ["note": note], extra: [:])
@@ -146,7 +146,7 @@ nonisolated enum KernelCapture {
                 withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
             try json.write(to: bundle.appendingPathComponent("manifest.json"))
             prune()
-            NSLog("OS3D kernel capture: %@ -> %@", op, bundle.path)
+            NSLog("M3D kernel capture: %@ -> %@", op, bundle.path)
             return bundle
         } catch {
             try? fileManager.removeItem(at: bundle)

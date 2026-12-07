@@ -3,7 +3,7 @@
 //  modlr3dTests
 //
 //  An Offset Face that takes a round through zero (OCCTBridge's
-//  OS3DOffsetChainThroughSharp) reports no face history, so the faces after
+//  M3DOffsetChainThroughSharp) reports no face history, so the faces after
 //  it are named again by geometry. A feature recorded AFTER it, on a face
 //  next to the moved chain, must still find that face on replay, and after
 //  the offset is edited, whether the edit stays on the through-sharp path or

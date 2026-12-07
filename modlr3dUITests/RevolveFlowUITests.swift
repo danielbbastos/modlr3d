@@ -18,8 +18,8 @@ final class RevolveFlowUITests: XCTestCase {
 
     func testRevolveProfileAboutSketchLine() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         // Rectangle right of center.

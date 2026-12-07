@@ -7,8 +7,8 @@ final class RectangleWorkflowUITests: XCTestCase {
     }
     private func start(gridSnap: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         if !gridSnap { app.launchArguments += ["-os3d.snapToGrid", "NO"] }
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -136,8 +136,8 @@ final class RectangleWorkflowUITests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Designs"].waitForExistence(timeout: 5))
         app.terminate()
-        app.launchEnvironment.removeValue(forKey: "OS3D_FRESH")
-        app.launchEnvironment.removeValue(forKey: "OS3D_RESET_STORE")
+        app.launchEnvironment.removeValue(forKey: "M3D_FRESH")
+        app.launchEnvironment.removeValue(forKey: "M3D_RESET_STORE")
         app.launch()
         let card = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Untitled'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5))

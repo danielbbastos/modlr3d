@@ -183,7 +183,7 @@ final class PlanarFacePickPointTests: XCTestCase {
     /// though the same shell built fine over the bridge (2026-09-16).
     func testShellToolOpenPointsHollowAHoledFace() throws {
         // 10 × 10 × 6 box (centred in X/Z, base on y = 0) with a Ø4 hole
-        // straight through along Y: the OS3D_DEBUG_SEED_HOLE shape.
+        // straight through along Y: the M3D_DEBUG_SEED_HOLE shape.
         let box = try XCTUnwrap(OCCTKernel.primitiveShape(.box(width: 10, depth: 10, height: 6), placement: .identity))
         let hole = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 2, height: 60), placement: .identity))
         let holed = try XCTUnwrap(OCCTKernel.boolean(box, hole, op: OCCTKernel.booleanOp(.subtract)))

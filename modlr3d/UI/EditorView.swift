@@ -2373,19 +2373,19 @@ struct EditorView: View {
                 }
             }
             .onAppear {
-                // DEBUG hook for the UI suite: OS3D_DEBUG_IMPORT_MESH=<path>
+                // DEBUG hook for the UI suite: M3D_DEBUG_IMPORT_MESH=<path>
                 // opens the units prompt for that file as if it had been
                 // picked — the system file picker can't be driven by XCUITest.
                 #if DEBUG
                 guard !didHandleDebugImport else { return }
                 didHandleDebugImport = true
-                // OS3D_DEBUG_REPORTABLE_FAILURE=<text> raises that failure
+                // M3D_DEBUG_REPORTABLE_FAILURE=<text> raises that failure
                 // alert, so the UI suite can reach "Report This…" without
                 // depending on which geometry happens to break the kernel.
-                if let failure = ProcessInfo.processInfo.environment["OS3D_DEBUG_REPORTABLE_FAILURE"] {
+                if let failure = ProcessInfo.processInfo.environment["M3D_DEBUG_REPORTABLE_FAILURE"] {
                     viewModel.reportFailure(failure)
                 }
-                if let path = ProcessInfo.processInfo.environment["OS3D_DEBUG_IMPORT_MESH"],
+                if let path = ProcessInfo.processInfo.environment["M3D_DEBUG_IMPORT_MESH"],
                    let data = try? Data(contentsOf: URL(fileURLWithPath: path)) {
                     pendingMeshImport = viewModel.probeMesh(
                         data: data, fileName: (path as NSString).lastPathComponent)

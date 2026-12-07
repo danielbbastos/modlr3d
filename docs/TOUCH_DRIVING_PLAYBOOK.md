@@ -82,7 +82,7 @@ behind a drawn profile.
 
 ## Scoring
 
-`OS3D_PORT=… python3 scripts/swpp/touch_record.py <id> <sheet volume>
+`M3D_PORT=… python3 scripts/swpp/touch_record.py <id> <sheet volume>
 --features "…" --note "…"` reads every visible body's B-rep volume, runs
 `/v1/check`, and appends a `mode: touch` row to `scripts/swpp/results.jsonl`
 that `report.py` marks "(by touch)".

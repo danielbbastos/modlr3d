@@ -99,7 +99,7 @@ Xcode target + in-suite XCTest (the pbxproj wiring: add the shim to an `OCCTKit`
 static-lib or the test target, link the xcframework, header search paths, a
 bridging header). Deferred from the spike on purpose — the standalone sim run
 already proves link+run; the pbxproj surgery belongs with Milestone 1 so it
-lands behind the `OS3D_BREP` flag in one reviewable step.
+lands behind the `M3D_BREP` flag in one reviewable step.
 
 ### Original spike plan (for reference)
 
@@ -190,7 +190,7 @@ the 48-gon prism with hard facet bands.
   full suite are unaffected (499 tests green).
 - Proof: `OCCTKernelTests.testCylinderRenderMeshIsFinelyTessellatedAndSmooth`
   (>150 verts, radial normals spanning >40 directions) + a live screenshot via
-  the `OS3D_DEBUG_SEED_CYLINDER` hook.
+  the `M3D_DEBUG_SEED_CYLINDER` hook.
 
 ### B-rep source of truth: extrude + boolean stay round ✅ (2026-07-22)
 
@@ -212,7 +212,7 @@ an offset cylinder → smooth outer wall + smooth concave cut). The pieces:
 
 **Deliberately scoped to circle-derived bodies** so polygonal profiles keep the
 exact Euclid path (no perturbation of existing coverage). Demo hook:
-`SIMCTL_CHILD_OS3D_DEBUG_SEED_BOOLEAN=1`.
+`SIMCTL_CHILD_M3D_DEBUG_SEED_BOOLEAN=1`.
 
 ### Primitives are analytic too ✅ (2026-07-22)
 
@@ -223,7 +223,7 @@ mesh coincide. Consequences:
 
 - A **mixed** boolean — e.g. cylinder primitive − box primitive — now composes
   analytically and renders round (verified on-device:
-  `SIMCTL_CHILD_OS3D_DEBUG_SEED_PRIMBOOL=1`).
+  `SIMCTL_CHILD_M3D_DEBUG_SEED_PRIMBOOL=1`).
 - Cylinder/sphere primitives also take the smooth OCCT render mesh; a **box
   keeps the Euclid render** (identical look, so no reason to perturb coverage).
 - Suite still 500 green.
@@ -250,11 +250,11 @@ Remaining for a full port: general (polygonal/arc/ellipse) profiles as B-rep
 source, analytic circular holes, the extrude-into-target boolean path, the
 archive format, and fillet/shell on B-rep. Those are the next milestones (M2/M3).
 
-**Still ahead — the remaining geometry-op port (behind `OS3D_BREP`):** port `KernelOps.extrude` (use
+**Still ahead — the remaining geometry-op port (behind `M3D_BREP`):** port `KernelOps.extrude` (use
 `BRepPrimAPI_MakePrism` on a `BRepBuilderAPI_MakeFace` from analytic
 `Geom_Circle`/edges — NOT the 48-gon loop) and `KernelOps.boolean`
 (`BRepAlgoAPI_Fuse/Cut/Common`). Wire `Body.brep`, `OCCTBridge.renderMesh`, and a
-feature-flag (`OS3D_BREP=1`) so the two kernels can be A/B compared. Acceptance:
+feature-flag (`M3D_BREP=1`) so the two kernels can be A/B compared. Acceptance:
 extrude a circle → render shows a smooth cylinder at high tessellation, topo
 reports one side face, boolean of two cylinders is watertight.
 
@@ -276,7 +276,7 @@ keep Euclid as the preview-speed fallback-of-the-fallback.
 
 - **PR 1 = Milestone 0 only** (xcframework + OCCTKit shim + round-trip test).
   Nothing in the app depends on it yet; it's revertible and de-risks everything.
-- Then one PR per op family behind `OS3D_BREP`, flipping the default to B-rep
+- Then one PR per op family behind `M3D_BREP`, flipping the default to B-rep
   once Milestones 1–2 are green across the existing geometry test suite.
 
 ## Open decisions (need a call before Milestone 1)

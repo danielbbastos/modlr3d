@@ -332,7 +332,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         return part
     }
 
-    /// Debug hook (OS3D_GIZMO_DEBUG=1): trace which gizmo handle a drag grabbed
+    /// Debug hook (M3D_GIZMO_DEBUG=1): trace which gizmo handle a drag grabbed
     /// and the world delta it produces, so a "that didn't move the way the
     /// handle said it would" report can be checked against the actual part.
     private func gizmoDebug(_ message: @autoclosure () -> String) {
@@ -345,7 +345,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
 
     #if DEBUG
     private static let gizmoDebugEnabled =
-        ProcessInfo.processInfo.environment["OS3D_GIZMO_DEBUG"] != nil
+        ProcessInfo.processInfo.environment["M3D_GIZMO_DEBUG"] != nil
     #endif
 
     /// Where an armed gizmo goes for a touch at `point`: the model surface

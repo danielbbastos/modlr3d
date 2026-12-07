@@ -300,7 +300,7 @@ def rotate_device(udid, derived_data, orientation, log_path):
         with open(log_path, "w") as log:
             log.write("portrait: the simulator was shut down and booted (it boots in portrait)\n")
         return
-    env = dict(os.environ, TEST_RUNNER_OS3D_ORIENTATION=orientation)
+    env = dict(os.environ, TEST_RUNNER_M3D_ORIENTATION=orientation)
     cmd = ["xcodebuild", "test", "-project", os.path.join(ROOT, "modlr3d.xcodeproj"), "-scheme", "modlr3d",
            "-destination", "platform=iOS Simulator,id=" + udid, "-derivedDataPath", derived_data,
            "-parallel-testing-enabled", "NO", "-only-testing:modlr3dUITests/RotateDeviceUITests"]

@@ -8,7 +8,7 @@
 //  600.00 mm³. A heal that merely capped the hole, or that removed the wrong
 //  face, would land on a different number.
 //
-//  `OS3D_DEBUG_SEED_HOLE` exists for this: it is the only seed with a
+//  `M3D_DEBUG_SEED_HOLE` exists for this: it is the only seed with a
 //  cylindrical face, which is the face this tool is for.
 //
 
@@ -32,9 +32,9 @@ final class DeleteFaceUITests: XCTestCase {
 
     func testDeletingAHoleWallHealsTheBoxAndUndoBringsItBack() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch

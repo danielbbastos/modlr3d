@@ -2,7 +2,7 @@
 
 Status: **STEPS 1–5a LANDED** (2026-08-31), **revolve/sweep naming LANDED**
 (2026-09-01). The sweep-family builders (`revolvedShape…`/`sweptShape…`)
-gained `history:` variants sharing one harvest (`OS3DFillSweepHistory`):
+gained `history:` variants sharing one harvest (`M3DFillSweepHistory`):
 walls Generated per profile wire edge (mapped through the copying placer's
 `ModifiedShape` because the axis/spine live in world space), caps from
 `FirstShape`/`LastShape` as relation modified, everything through the same
@@ -38,8 +38,8 @@ mirror-copy plugs).
 Previous status: **STEPS 1–5a LANDED** (2026-08-31). Step 5's modifier-op history
 shipped: fillet/chamfer (identity path), shell and delete-face now REPORT
 ancestry instead of erasing every name downstream. One generalized
-collector (`OS3DCollectMakerHistory` over any `BRepBuilderAPI_MakeShape`)
-plus `OS3DFillModifierHistory` serve all of them; `ElementNaming.
+collector (`M3DCollectMakerHistory` over any `BRepBuilderAPI_MakeShape`)
+plus `M3DFillModifierHistory` serve all of them; `ElementNaming.
 composeNames` (née `booleanNames`) gained `edgeParents`, so a blend face is
 named FOR ITS CREASE — `opFace(parents: the crease's two face names)` —
 identity, not an accident of geometry. Delete-face keeps the history OCCT
@@ -60,7 +60,7 @@ identities; delete-face heals a four-wall hole and the rewritten caps keep
 their names; extending a slab's top cap leaves the bottom cap and all four
 walls named. **Loft naming landed 2026-09-01** — `ThruSections` exposes
 `GeneratedFace(edge)` (one lateral face per section edge) and
-`FirstShape`/`LastShape` caps, so `OS3DFillLoftHistory` builds the same
+`FirstShape`/`LastShape` caps, so `M3DFillLoftHistory` builds the same
 row convention the sweep family uses and `extrudeNames` names the two caps
 plus the walls FROM THE FIRST SECTION's profile edges (`evalLoft` passes
 `sections[0].profile` as `outer`). The multi-section half stays deferred
@@ -88,7 +88,7 @@ on top of 4a: `EdgeName` (unordered adjacent-face-name pair + occurrence,
 custom order-insensitive ==/hash), `EdgeRef.faceNames` (optional, omitted
 when nil — old documents unchanged), bridge identity addressing
 (`filletedShape:edgeIndices:`/`chamferedShape:edgeIndices:` sharing ONE
-implementation with the point-matched entries via `OS3DBlendEdgeSet`, plus
+implementation with the point-matched entries via `M3DBlendEdgeSet`, plus
 `edgeFaceAdjacencyOfShape:` and `nearestEdgeIndexOfShape:` for mint-time
 pick→kernel bridging), and `evalEdgeBlend` resolving IDENTITY FIRST: when
 every ref carries a name and the input body has kernel names, blend edges
@@ -181,7 +181,7 @@ Step 1 landed as two slices, both zero-behavior-change and fully gated:
 The per-op reliability catalog mined from FreeCAD's Mapper classes (which
 OCCT history calls to trust per op, known gaps, workarounds) is preserved in
 the 2026-08-31 session research; headline rules now encoded in
-`OS3DCollectMakerHistory`/`OS3DFillHistory`: wrap every history query,
+`M3DCollectMakerHistory`/`M3DFillHistory`: wrap every history query,
 validate in-result, demote higher-level reports, treat absence as "history
 doesn't know" and fall back to signatures. Note one design correction:
 FreeCAD does NOT route history through `ShapeUpgrade_UnifySameDomain` (it

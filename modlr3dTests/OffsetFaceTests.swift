@@ -472,7 +472,7 @@ final class OffsetFaceTests: XCTestCase {
     /// (the reference app's video drags it to −150 and back out past +170). Pushed in,
     /// the side is used up and the bevel runs down to the bottom; pulled out,
     /// the growing round uses the bevel up and runs on into the top, which
-    /// a fillet can't do (OS3DConcentricRoundWedge).
+    /// a fillet can't do (M3DConcentricRoundWedge).
     func testAChamferAndRoundChainUsesUpAFaceEitherWay() throws {
         let box = try XCTUnwrap(OCCTKernel.primitiveShape(
             .box(width: 40, depth: 100, height: 20), placement: .identity))
@@ -546,11 +546,23 @@ final class OffsetFaceTests: XCTestCase {
             XCTAssertEqual(bounds.max.z, b.max.z, accuracy: 1e-6, "R\(r): the side stays")
             XCTAssertNotNil(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(grown))))
         }
+        // R30 by hand. Section (y, z): 100 × 20 less the bevel's 6 × 6 / 2.
+        // The axis sits 30 from the side (z 20) and the bevel's plane
+        // y + z = 64 (y = 44 − 30√2); the round takes off what lies past the
+        // circle, under the top and the bevel, toward the side.
         let grown = try OCCTKernel.reblendResult(shape, at: [onRound], radius: 30,
                                                  tolerance: tol).get()
-        // With MitCAD's rolling-ball overflow, MakeFillet builds R30 directly across
-        // the 6 mm bevel instead of falling back to byWedges(), yielding 73873.0 mm³.
-        XCTAssertEqual(OCCTKernel.volume(grown), 73873.0, accuracy: 0.5)
+        let r = 30.0, ay = 44 - 30 * root2
+        let steps = 200_000
+        let h = (b.max.y - ay) / Double(steps)
+        var removed = 0.0
+        for k in 0..<steps {
+            let yy = (Double(k) + 0.5) * h                   // above the axis
+            let arc = 20 + (r * r - yy * yy).squareRoot()
+            let limit = min(50, 64 - (ay + yy))
+            removed += max(0, limit - arc) * h
+        }
+        XCTAssertEqual(OCCTKernel.volume(grown), 40 * (100 * 20 - 18 - removed), accuracy: 0.5)
     }
 
     /// A round on an ACUTE edge (a 50° wedge: the round turns 130°) pushed
@@ -1154,146 +1166,101 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertTrue(OCCTKernel.healthReport(for: block).isValid)
     }
 
-    // MARK: - Step 7: Local-prism eligibility & fast mesh-drag preview
+    /// Reproduces the ~3.6 × 3.6 × 1.9 mm holed block with a 45° bevel and R0.6
+    /// fillet from the reference recordings (Video 1 vs Video 2):
+    /// - Reblending the fillet from R0.1 up to R5.3 must never jump into a 90°
+    ///   front-to-top scoop through the holes (MitCAD rolling-ball overflow).
+    /// - Offsetting the bevel, front wall, and right wall inward past the holes
+    ///   and outward must succeed cleanly.
+    func testHoledBlockWithBevelAndFilletMatchesReferenceBehaviour() throws {
+        // Box: x in [-1.8, 1.8], y in [0, 1.9], z in [-1.8, 1.8]
+        var shape = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 3.6, depth: 3.6, height: 1.9), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(shape))
 
-    func testIsLocalPrismEligibleMatchesFastPathEligibility() throws {
-        #if DEBUG
-        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
-        defer { OCCTBridge.debugSetOffsetLocalPrismEnabled(true) }
-        #endif
-
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
-        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
-        let blockTol = OCCTKernel.matchTolerance(for: block)
-
-        XCTAssertTrue(OCCTKernel.isLocalPrismEligible(
-            block, at: [SIMD3(2.15, 1.1, 0.0)], tolerance: blockTol, includeTangent: true))
-        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
-            block, at: [SIMD3(2.15, 0.4, 4.1)], tolerance: blockTol, includeTangent: true))
-
-        #if DEBUG
-        OCCTBridge.debugSetOffsetLocalPrismEnabled(false)
-        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
-            block, at: [SIMD3(2.15, 1.1, 0.0)], tolerance: blockTol, includeTangent: true))
-        OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
-        #endif
-
-        let rod = try XCTUnwrap(OCCTKernel.primitiveShape(
-            .cylinder(radius: 5, height: 10), placement: .identity))
-        let rodTol = OCCTKernel.matchTolerance(for: rod)
-        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
-            rod, at: [SIMD3(5, 5, 0)], tolerance: rodTol, includeTangent: true))
-        XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
-            rod, at: [SIMD3(0, 10, 0)], tolerance: rodTol, includeTangent: true))
-    }
-
-    func testFastFaceDragPreviewDeformsPlanarAndCylindricalFacesWithoutCracks() throws {
-        // 1. Planar round-bordered front wall on the holed block.
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
-        let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
-        let blockBody = try body(block)
-        let maxZ = blockBody.render.positions.map(\.z).max() ?? 4.1
-        let frontTri = try XCTUnwrap((0..<blockBody.render.triangleCount).first { t in
-            guard let tri = OffsetFaceKit.triangle(t, in: blockBody.render) else { return false }
-            return tri.normal.z > 0.99 && abs(tri.centroid.z - Double(maxZ)) < 0.05
-        })
-        let frontTarget = try XCTUnwrap(OffsetFaceKit.target(in: blockBody.render, seedTriangle: frontTri))
-        let planarPreview = try XCTUnwrap(FastFaceDragPreview.make(
-            render: blockBody.render,
-            edges: blockBody.edges,
-            targets: [(triangles: frontTarget.triangles, planarNormal: frontTarget.normal)]
-        ))
-
-        let delta: Double = -0.2
-        let deformed = planarPreview.deformed(localDistance: delta)
-        XCTAssertEqual(deformed.render.positions.count, blockBody.render.positions.count)
-        XCTAssertEqual(deformed.render.indices, blockBody.render.indices)
-        XCTAssertEqual(deformed.edges.segments.count, blockBody.edges.segments.count)
-
-        func key(_ p: SIMD3<Float>) -> SIMD3<Int64> {
-            SIMD3(
-                MeshQuantize.key64(p.x, inverseQuantum: 1e5),
-                MeshQuantize.key64(p.y, inverseQuantum: 1e5),
-                MeshQuantize.key64(p.z, inverseQuantum: 1e5)
-            )
+        // 4 blind holes in the top face (y = 1.9 down to 0.5) with R0.1 rim fillets.
+        for (hx, hz) in [(-0.85, -0.7), (0.85, -0.7), (-0.85, 0.7), (0.85, 0.7)] {
+            let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(
+                .cylinder(radius: 0.45, height: 1.4),
+                placement: Transform3D(translation: SIMD3(hx, 0.5, hz))))
+            shape = try OCCTKernel.booleanResult(shape, cyl, op: 1).get().handle
+            let rimEdge = SIMD3(hx + 0.45, b.max.y, hz)
+            shape = try OCCTKernel.filletResult(
+                shape, at: [rimEdge], radius: 0.1,
+                tolerance: OCCTKernel.matchTolerance(for: shape)).get()
         }
-        var movedKeys = Set<SIMD3<Int64>>()
-        for t in frontTarget.triangles {
-            for c in 0..<3 {
-                let v = Int(blockBody.render.indices[t * 3 + c])
-                movedKeys.insert(key(blockBody.render.positions[v]))
-            }
-        }
-        for i in 0..<blockBody.render.positions.count {
-            let before = blockBody.render.positions[i]
-            let after = deformed.render.positions[i]
-            if movedKeys.contains(key(before)) {
-                XCTAssertEqual(after.x, before.x, accuracy: 1e-5)
-                XCTAssertEqual(after.y, before.y, accuracy: 1e-5)
-                XCTAssertEqual(after.z, before.z + Float(delta), accuracy: 1e-5)
-            } else {
-                XCTAssertEqual(after, before)
-            }
-        }
-        for i in 0..<blockBody.edges.segments.count {
-            let before = blockBody.edges.segments[i]
-            let after = deformed.edges.segments[i]
-            if movedKeys.contains(key(before)) {
-                XCTAssertEqual(after.z, before.z + Float(delta), accuracy: 1e-5)
-            } else {
-                XCTAssertEqual(after, before)
+
+        // 45° bevel on the top-front edge (+z = 1.8, y = 1.9), then R0.6 fillet
+        // between the front vertical face and the bevel.
+        shape = try OCCTKernel.chamferResult(
+            shape, at: [SIMD3(0.0, b.max.y, b.max.z)], distance: 0.42,
+            tolerance: OCCTKernel.matchTolerance(for: shape)).get()
+        shape = try OCCTKernel.filletResult(
+            shape, at: [SIMD3(0.0, b.max.y - 0.42, b.max.z)], radius: 0.6,
+            tolerance: OCCTKernel.matchTolerance(for: shape)).get()
+
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        let root2 = 2.0.squareRoot()
+        let t = 0.6 * tan(Double.pi / 8)
+        let onFillet = SIMD3(0.0, b.max.y - 0.42 - t, b.max.z - 0.6)
+            + simd_normalize(SIMD3(0.0, 1 / root2, 1 + 1 / root2)) * 0.6
+
+        // 1. Fillet reblend across radii spanning before and past the bevel:
+        //    volume must strictly decrease (no 90° overflow jump at R2.8/R3.3).
+        var previousVolume = Double.infinity
+        for r in [0.1, 1.3, 2.0, 2.5, 2.8, 3.3, 4.4, 5.3] {
+            switch OCCTKernel.reblendResult(shape, at: [onFillet], radius: r, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("reblend R\(r) failed: \(err.message)")
+            case let .success(reblended):
+                let vol = OCCTKernel.volume(reblended)
+                XCTAssertLessThan(vol, previousVolume, "R\(r) must remove more material than smaller radius")
+                previousVolume = vol
+                let bounds = try XCTUnwrap(OCCTKernel.bounds(reblended))
+                XCTAssertEqual(bounds.max.y, b.max.y, accuracy: 1e-5, "R\(r): top stays")
+                if r <= 3.3 {
+                    XCTAssertEqual(bounds.max.z, b.max.z, accuracy: 1e-5, "R\(r): front stays")
+                } else {
+                    XCTAssertLessThanOrEqual(bounds.max.z, b.max.z + 1e-5, "R\(r): front consumed or stays")
+                }
+                XCTAssertNotNil(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(reblended))),
+                                "R\(r) reads back")
             }
         }
 
-        // 2. Cylindrical curved wall moves radially outward.
-        let rod = try XCTUnwrap(OCCTKernel.primitiveShape(
-            .cylinder(radius: 5, height: 10), placement: .identity))
-        let rodBody = try body(rod)
-        let sideTri = try XCTUnwrap((0..<rodBody.render.triangleCount).first { t in
-            guard let tri = OffsetFaceKit.triangle(t, in: rodBody.render) else { return false }
-            return abs(tri.normal.y) < 0.1
-        })
-        let sideTarget = try XCTUnwrap(OffsetFaceKit.target(in: rodBody.render, seedTriangle: sideTri))
-        let cylPreview = try XCTUnwrap(FastFaceDragPreview.make(
-            render: rodBody.render,
-            edges: rodBody.edges,
-            targets: [(triangles: sideTarget.triangles, planarNormal: nil)]
-        ))
-        let grown = cylPreview.deformed(localDistance: 1.0)
-        for t in sideTarget.triangles {
-            for c in 0..<3 {
-                let v = Int(grown.render.indices[t * 3 + c])
-                let p = grown.render.positions[v]
-                XCTAssertEqual(hypot(Double(p.x), Double(p.z)), 6.0, accuracy: 1e-3)
+        // 2. Bevel face inward (cutting holes) and outward.
+        let onBevel = SIMD3(0.0, b.max.y - 0.1, b.max.z - 0.32)
+        for d in [-0.5, -1.2, -2.1, 0.3, 1.5] {
+            switch OCCTKernel.offsetFacesResult(shape, at: [onBevel], distance: d, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("bevel offset \(d) failed: \(err.message)")
+            case let .success(moved):
+                XCTAssertGreaterThan(OCCTKernel.volume(moved), 0, "bevel offset \(d)")
             }
         }
-    }
 
-    func testFastFaceDragPreviewDeclinesConflictingAdjacentFaces() throws {
-        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
-            .box(width: 20, depth: 20, height: 20), placement: .identity))
-        let boxBody = try body(box)
+        // 3. Front vertical face inward (cutting holes) and outward.
+        let onFront = SIMD3(0.0, 0.4, b.max.z)
+        for d in [-0.5, -1.4, -2.2, -2.8, 0.5, 1.1, 2.0] {
+            switch OCCTKernel.offsetFacesResult(shape, at: [onFront], distance: d, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("front offset \(d) failed: \(err.message)")
+            case let .success(moved):
+                let bounds = try XCTUnwrap(OCCTKernel.bounds(moved))
+                XCTAssertEqual(bounds.max.z, b.max.z + d, accuracy: 1e-4, "front offset \(d)")
+            }
+        }
 
-        let topSeed = try seed(in: boxBody, near: SIMD3(0, 20, 0), normal: SIMD3(0, 1, 0))
-        let sideSeed = try seed(in: boxBody, near: SIMD3(10, 10, 0), normal: SIMD3(1, 0, 0))
-        let topTarget = try XCTUnwrap(OffsetFaceKit.target(in: boxBody.render, seedTriangle: topSeed))
-        let sideTarget = try XCTUnwrap(OffsetFaceKit.target(in: boxBody.render, seedTriangle: sideSeed))
-
-        XCTAssertNotNil(FastFaceDragPreview.make(
-            render: boxBody.render,
-            edges: boxBody.edges,
-            targets: [(triangles: topTarget.triangles, planarNormal: topTarget.normal)]
-        ))
-
-        XCTAssertNil(FastFaceDragPreview.make(
-            render: boxBody.render,
-            edges: boxBody.edges,
-            targets: [
-                (triangles: topTarget.triangles, planarNormal: topTarget.normal),
-                (triangles: sideTarget.triangles, planarNormal: sideTarget.normal),
-            ]
-        ))
+        // 4. Right vertical face inward (cutting holes) and outward.
+        let onRight = SIMD3(b.max.x, 0.6, 0.0)
+        for d in [-0.5, -1.4, -2.2, -3.2, 0.3, 1.1] {
+            switch OCCTKernel.offsetFacesResult(shape, at: [onRight], distance: d, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("right offset \(d) failed: \(err.message)")
+            case let .success(moved):
+                let bounds = try XCTUnwrap(OCCTKernel.bounds(moved))
+                XCTAssertEqual(bounds.max.x, b.max.x + d, accuracy: 1e-4, "right offset \(d)")
+            }
+        }
     }
 }

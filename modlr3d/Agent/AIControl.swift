@@ -36,7 +36,7 @@ final class AIControl {
     private(set) var status: AgentServer.Status = .stopped
     private(set) var pairingCode: String
 
-    /// True when a developer's `OS3D_AGENT=1` already opened the channel
+    /// True when a developer's `M3D_AGENT=1` already opened the channel
     /// (DEBUG only); the switch then has nothing to start.
     private var developerStarted = false
 
@@ -46,10 +46,10 @@ final class AIControl {
         #if DEBUG
         // UI tests and video takes: a known code, and the switch already on.
         let environment = ProcessInfo.processInfo.environment
-        if let fixed = environment["OS3D_AI_PAIRING_CODE"], !AgentRouter.normalizedCode(fixed).isEmpty {
+        if let fixed = environment["M3D_AI_PAIRING_CODE"], !AgentRouter.normalizedCode(fixed).isEmpty {
             pairingCode = fixed
         }
-        if environment["OS3D_AI_CONTROL"] != nil { isEnabled = environment["OS3D_AI_CONTROL"] != "0" }
+        if environment["M3D_AI_CONTROL"] != nil { isEnabled = environment["M3D_AI_CONTROL"] != "0" }
         #endif
     }
 

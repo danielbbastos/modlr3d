@@ -32,10 +32,10 @@ final class CompactWidthBarUITests: XCTestCase {
     /// Launches straight into the seeded document, matching the bug repro.
     private func launchSeeded() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
-        app.launchEnvironment["OS3D_AUTO_OPEN"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_AUTO_OPEN"] = "1"
         app.launch()
         return app
     }
@@ -76,8 +76,8 @@ final class CompactWidthBarUITests: XCTestCase {
     /// its selection; turning the tool off exposes the pills.
     func testSketchTransformControlsAreUsableAtCompactWidth() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         try skipUnlessCompact(app)
         let window = app.windows.firstMatch
@@ -109,8 +109,8 @@ final class CompactWidthBarUITests: XCTestCase {
     /// keypad clear of the palette, on screen, with the commit key reachable.
     func testEdgeKeypadIsUsableAtCompactWidth() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         try skipUnlessCompact(app)
         let window = app.windows.firstMatch

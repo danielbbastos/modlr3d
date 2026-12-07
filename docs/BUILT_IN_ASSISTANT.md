@@ -182,8 +182,8 @@ where it lives.
   shape, something that had to go back unchanged missing).
 
 DEBUG builds read three environment variables for that test:
-`OS3D_ASSISTANT_URL` (where to send requests), `OS3D_ASSISTANT_KEY` (a key
-that is not stored) and `OS3D_ASSISTANT_PROVIDER` (`anthropic`, `openai` or
+`M3D_ASSISTANT_URL` (where to send requests), `M3D_ASSISTANT_KEY` (a key
+that is not stored) and `M3D_ASSISTANT_PROVIDER` (`anthropic`, `openai` or
 `google`). Release builds ignore all three.
 
 Not covered by an automated test: a conversation with any real API. That

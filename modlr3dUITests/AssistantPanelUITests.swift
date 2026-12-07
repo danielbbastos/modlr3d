@@ -23,12 +23,12 @@ final class AssistantPanelUITests: XCTestCase {
 
     private func launch(server: StandInAPI?) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         if let server {
-            app.launchEnvironment["OS3D_ASSISTANT_URL"] = "http://127.0.0.1:\(server.port)/stand-in"
-            app.launchEnvironment["OS3D_ASSISTANT_KEY"] = "test-key-not-a-real-one"
-            app.launchEnvironment["OS3D_ASSISTANT_PROVIDER"] = server.dialect.rawValue
+            app.launchEnvironment["M3D_ASSISTANT_URL"] = "http://127.0.0.1:\(server.port)/stand-in"
+            app.launchEnvironment["M3D_ASSISTANT_KEY"] = "test-key-not-a-real-one"
+            app.launchEnvironment["M3D_ASSISTANT_PROVIDER"] = server.dialect.rawValue
         }
         app.launch()
         return app

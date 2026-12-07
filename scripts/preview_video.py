@@ -30,9 +30,9 @@ import argparse, json, os, re, signal, subprocess, sys, threading, time, urllib.
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONTROL_PORT = int(os.environ.get("OS3D_PREVIEW_CONTROL_PORT", "8898"))
+CONTROL_PORT = int(os.environ.get("M3D_PREVIEW_CONTROL_PORT", "8898"))
 BUNDLE = "pt.tachyon.modlr"
-PORT = os.environ.get("OS3D_PORT", "8899")
+PORT = os.environ.get("M3D_PORT", "8899")
 BASE = f"http://127.0.0.1:{PORT}"
 
 DEVICES = {
@@ -147,9 +147,9 @@ class Control:
 
 def start_test(dev):
     env = dict(os.environ,
-               TEST_RUNNER_OS3D_PREVIEW_TAKE="1",
-               TEST_RUNNER_OS3D_PREVIEW_CONTROL_PORT=str(CONTROL_PORT),
-               TEST_RUNNER_OS3D_PREVIEW_BRIDGE_PORT=PORT)
+               TEST_RUNNER_M3D_PREVIEW_TAKE="1",
+               TEST_RUNNER_M3D_PREVIEW_CONTROL_PORT=str(CONTROL_PORT),
+               TEST_RUNNER_M3D_PREVIEW_BRIDGE_PORT=PORT)
     log_path = os.path.join(ROOT, "marketing", "app-store", "previews", f"{dev.key}-xcodebuild.log")
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     cmd = ["xcodebuild", "test", "-project", os.path.join(ROOT, "modlr3d.xcodeproj"),

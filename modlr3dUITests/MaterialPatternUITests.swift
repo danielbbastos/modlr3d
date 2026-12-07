@@ -17,9 +17,9 @@ final class MaterialPatternUITests: XCTestCase {
 
     func testPatternedMaterialsDressTheBox() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"   // a 10 mm block with a hole
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"   // a 10 mm block with a hole
         app.launch()
 
         let visualize = app.buttons["VisualizeButton"]
@@ -62,10 +62,10 @@ final class MaterialPatternUITests: XCTestCase {
     /// sides — Apply waits for the picture.
     func testAnImageDressesTheBox() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_MATERIAL_IMAGE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_MATERIAL_IMAGE"] = "1"
         app.launch()
 
         let visualize = app.buttons["VisualizeButton"]

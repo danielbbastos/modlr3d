@@ -506,15 +506,6 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                            tolerance:(double)tolerance
                       includeTangent:(BOOL)includeTangent;
 
-/// Returns YES when `offsetFacesOfShape:` can take the fast local
-/// `BRepFeat_MakePrism` path for the pick (single planar face whose bounding
-/// edges each meet one planar perpendicular neighbour). When NO, dragging
-/// falls back to full `BRepOffset` and can use a mesh-drag preview instead.
-+ (BOOL)isLocalPrismEligibleForShape:(OCCTShape *)shape
-                       atWorldPoints:(NSData *)worldPoints
-                           tolerance:(double)tolerance
-                      includeTangent:(BOOL)includeTangent;
-
 /// Hollow a solid to a wall of `thickness`, opening the faces near
 /// `worldPoints` (`BRepOffsetAPI_MakeThickSolid`) — spec §4.4 Shell. Pass an
 /// empty `worldPoints` for a fully-enclosed hollow. Correct on CURVED walls,
@@ -890,7 +881,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// history.
 + (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings;
 + (void)debugResetBooleanPhaseTimings;
-/// Number of input-operand `OS3DIsValid` checks performed since the last
+/// Number of input-operand `M3DIsValid` checks performed since the last
 /// `debugResetBooleanPhaseTimings`. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugBooleanInputValidationCount;
 /// Turns off the boolean's fallback to its unmerged result (on by default),

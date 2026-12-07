@@ -15,7 +15,7 @@ keeping that did NOT become code.
    `OCCTKernel.*Result` failure path and writes
    `Documents/KernelCaptures/<stamp>-<op>-<id>/` (input `.brep`s +
    `manifest.json` with op, params, typed error, per-input health).
-   DEBUG-only, on by default in the app, `OS3D_KERNEL_CAPTURE=0` to disable.
+   DEBUG-only, on by default in the app, `M3D_KERNEL_CAPTURE=0` to disable.
 2. Pull it: `scripts/fetch_captures.sh` (booted simulator → `./captures`).
 3. Reproduce offline: `KernelCaptureReplay.replay(bundleAt:)` runs the bundle
    through the same kernel entry points. Same typed failure, no app, no UI.
@@ -46,7 +46,7 @@ sick", prefer it over eyeballing — `findingsSummary` is the message.
 
 | Piece | Where | Notes |
 |---|---|---|
-| Health report | `OCCTBridge.healthReportForShape:runBOPCheck:` → `ShapeHealth` | FreeCAD's Check Geometry re-derived over public OCCT APIs (playbook D1). BOP check only runs on a BRepCheck-clean shape (advisory + slow), on a copy, under the 5 s kernel deadline. Findings capped at 200. Judges the geometry, not the render mesh `adoptBRep` stores in the shape: it checks a mesh-free copy, the same as every validity gate in the bridge (`OS3DIsValid`, 2026-09-16), because BRepMesh can store a triangulation BRepCheck rejects (`invalidPolygonOnTriangulation`) on a sound solid. |
+| Health report | `OCCTBridge.healthReportForShape:runBOPCheck:` → `ShapeHealth` | FreeCAD's Check Geometry re-derived over public OCCT APIs (playbook D1). BOP check only runs on a BRepCheck-clean shape (advisory + slow), on a copy, under the 5 s kernel deadline. Findings capped at 200. Judges the geometry, not the render mesh `adoptBRep` stores in the shape: it checks a mesh-free copy, the same as every validity gate in the bridge (`M3DIsValid`, 2026-09-16), because BRepMesh can store a triangulation BRepCheck rejects (`invalidPolygonOnTriangulation`) on a sound solid. |
 | Invalid-shape factory | `OCCTBridge.debugInvalidOpenBox(withSize:)` | DEBUG-only; a box missing one face wrapped as a solid — the only way tests can exercise the findings path, since every public op validates. |
 | Failure capture | `KernelCapture` (`Kernel/OCCT/KernelCapture.swift`) | Hooked in `OCCTKernel.booleanResult/filletResult/chamferResult/shellResult/removingFacesResult`. Off under XCTest by default (the suite exercises failures on purpose); `forceEnabledForTesting` for capture tests. Keeps newest 20. |
 | Replay | `KernelCaptureReplay` | Loads inputs via `rawShapeFromSerialized:` — deadline + NaN gates but NO heal, so the op sees exactly the failing bytes (`shapeFromSerialized:` would repair or refuse them). |
@@ -99,7 +99,7 @@ named the exact frame in one step: `SignatureNaming.propagate`, quadratic
 over a tangent-fuse's sliver tessellation. One `sample` beats an afternoon of
 theory — same lesson as the gizmo-debug print, one level lower. Also learned:
 a HANG evades failure capture entirely (nothing returns), which is why
-constructive builders now run under `kOS3DOpDeadlineSeconds` and quadratic
+constructive builders now run under `kM3DOpDeadlineSeconds` and quadratic
 naming passes under `SignatureNaming.propagateBudget`.
 
 ## 4. Machine notes that bit during this pass
@@ -108,7 +108,7 @@ naming passes under `SignatureNaming.propagateBudget`.
   photogrammetry processor). The app then binds IPv6 only and `curl
   127.0.0.1:8787` answers from the WRONG server — the tell was
   `Server: BaseHTTP/Python` in `curl -v`. Launch with
-  `SIMCTL_CHILD_OS3D_AGENT_PORT=8899` and probe `lsof -nP -iTCP:8787` before
+  `SIMCTL_CHILD_M3D_AGENT_PORT=8899` and probe `lsof -nP -iTCP:8787` before
   blaming the bridge.
 - `xcode-select` pointing at CommandLineTools makes every `xcrun simctl` fail;
   scripts now fall back to `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
