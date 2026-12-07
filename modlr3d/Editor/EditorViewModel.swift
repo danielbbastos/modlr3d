@@ -12410,7 +12410,7 @@ final class EditorViewModel {
             var out = SplineConstruction.adding(end, to: design, atStart: atStart)
             if entityID == nil, let direction = startDirection, let start = design.points.first {
                 out.tangents[0] = SplineTangent(direction: direction, inLength: 0,
-                                                outLength: simd_length(end - start) / 3)
+                                                outLength: simd_length(end - start) / 3, drawn: true)
             }
             return out
         }
@@ -13230,17 +13230,32 @@ final class EditorViewModel {
     private func updateSplineDesignDrag(_ drag: inout SketchEntityDrag, design: SplineDesign,
                                         control: SketchHitTester.ControlKind, raw: SIMD2<Double>,
                                         sketch: Sketch) {
+        // A press that has not moved yet changes nothing (it would release
+        // the stroke's drawn tangent and reshape the curve on a mere touch).
+        guard drag.pushed || simd_length(raw - drag.grabPoint) > 2 * worldPerPoint else { return }
         var target = raw
+        var onGrid = (x: false, y: false)
         if case .splinePoint = control {
             let others = Sketch(plane: sketch.plane,
                                 entities: sketch.entities.filter { $0.id != drag.before.id })
-            target = SnapEngine.snap(raw, in: others, options: sketchSnapOptions,
-                                     tolerance: sketchSnapTolerance).point
+            let snap = SnapEngine.snap(raw, in: others, options: sketchSnapOptions,
+                                       tolerance: sketchSnapTolerance)
+            target = snap.point
+            if snap.kind == .grid { onGrid = (true, true) }
+        } else if AppSettings.shared.snapToGrid {
+            // A tangent knob catches grid lines one axis at a time: on a
+            // corner it sits there, near one line it slides along it.
+            let step = gridSpacingMM
+            let snapped = SIMD2(GridScale.snap(raw.x, step: step), GridScale.snap(raw.y, step: step))
+            if abs(raw.x - snapped.x) < gridCaptureWindow { target.x = snapped.x; onGrid.x = true }
+            if abs(raw.y - snapped.y) < gridCaptureWindow { target.y = snapped.y; onGrid.y = true }
         }
+        activeGuides = Self.gridGuides(through: target, onGrid: onGrid, reach: 4000 * worldPerPoint)
         let edited: SplineDesign
         if let group = drag.splineGroup, case let .splinePoint(grabbed) = control,
            design.points.indices.contains(grabbed) {
-            edited = SplineConstruction.translating(design, indices: group, by: target - design.points[grabbed])
+            edited = SplineConstruction.translating(SplineConstruction.releasingDrawnTangents(design),
+                                                    indices: group, by: target - design.points[grabbed])
         } else {
             edited = SplineConstruction.applying(control, at: target, to: design)
         }
@@ -13267,6 +13282,21 @@ final class EditorViewModel {
             drag.pushed = true
             sketchEntityDrag = drag
         }
+    }
+
+    /// The purple guides along the grid lines a dragged spline point or knob
+    /// has caught (x caught: the vertical line; y caught: the horizontal).
+    nonisolated static func gridGuides(
+        through p: SIMD2<Double>, onGrid: (x: Bool, y: Bool), reach: Double
+    ) -> [AutoConstraintEngine.Guide] {
+        var guides: [AutoConstraintEngine.Guide] = []
+        if onGrid.x {
+            guides.append(.init(kind: .vertical, a: p - SIMD2(0, reach), b: p + SIMD2(0, reach)))
+        }
+        if onGrid.y {
+            guides.append(.init(kind: .horizontal, a: p - SIMD2(reach, 0), b: p + SIMD2(reach, 0)))
+        }
+        return guides
     }
 
     /// Secondary guide lines (spline control polygons and design points, the
@@ -13359,7 +13389,8 @@ final class EditorViewModel {
             let knobs = SplineConstruction.tangentKnobs(of: design, at: index)
             let ends = [knobs.incoming, knobs.outgoing].compactMap { $0 }
             guard !ends.isEmpty else { continue }
-            let color = design.tangents[index] == nil ? Self.splineHandleAutoColor : Self.splineHandleSetColor
+            let userSet = design.tangents[index].map { $0.drawn != true } ?? false
+            let color = userSet ? Self.splineHandleSetColor : Self.splineHandleAutoColor
             let arms = ends.map { SketchEntity.line(id: UUID(), a: p, b: $0) }
             batches.append(SketchLineBatch(segments: SketchTessellator.segments(for: arms, on: plane),
                                            color: color))
@@ -13467,6 +13498,7 @@ final class EditorViewModel {
     func endModelSplineDesignDrag() {
         guard !mode.isSketching, let drag = sketchEntityDrag else { return }
         sketchEntityDrag = nil
+        activeGuides = []
         guard drag.pushed else { return }
         session.rebuildForSketchChange(drag.sketchID)
         session.save()

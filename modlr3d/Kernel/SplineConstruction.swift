@@ -300,6 +300,7 @@ nonisolated enum SplineConstruction {
         _ design: SplineDesign, index: Int, outgoing: Bool, knob: SIMD2<Double>
     ) -> SplineTangent? {
         guard var t = tangent(of: design, at: index) else { return nil }
+        t.drawn = nil
         let v = knob - design.points[index]
         let length = simd_length(v)
         guard length > 1e-9 else { return nil }
@@ -342,7 +343,7 @@ nonisolated enum SplineConstruction {
     static func applying(
         _ kind: SketchHitTester.ControlKind, at p: SIMD2<Double>, to design: SplineDesign
     ) -> SplineDesign {
-        var out = design
+        var out = releasingDrawnTangents(design)
         switch kind {
         case let .splinePoint(index) where design.points.indices.contains(index):
             out.points[index] = p
@@ -356,8 +357,13 @@ nonisolated enum SplineConstruction {
         return out
     }
 
-    /// The design with the points at `indices` moved rigidly by `delta`
-    /// (their tangent handles are relative, so they move along).
+    /// `design` without the tangents its stroke set (`SplineTangent.drawn`).
+    static func releasingDrawnTangents(_ design: SplineDesign) -> SplineDesign {
+        var out = design
+        out.tangents = design.tangents.filter { $0.value.drawn != true }
+        return out
+    }
+
     /// `design` with `point` added as its new last point, or as its new first
     /// point (`atStart`), with tangent overrides kept on the same points.
     static func adding(_ point: SIMD2<Double>, to design: SplineDesign, atStart: Bool) -> SplineDesign {
@@ -368,6 +374,8 @@ nonisolated enum SplineConstruction {
         return out
     }
 
+    /// The design with the points at `indices` moved rigidly by `delta`
+    /// (their tangent handles are relative, so they move along).
     static func translating(
         _ design: SplineDesign, indices: Set<Int>, by delta: SIMD2<Double>
     ) -> SplineDesign {
@@ -602,6 +610,11 @@ nonisolated struct SplineTangent: Codable, Equatable, Sendable {
     /// A sharp point's unit direction of travel arriving at it; nil for a
     /// smooth point, whose arms are collinear along `direction`.
     var inDirection: SIMD2<Double>? = nil
+    /// Set by the stroke that drew the spline (its start direction), not by
+    /// the user: it keeps a straight first stroke straight while drawing,
+    /// and the first point or handle edit releases it so the whole curve
+    /// responds (`SplineConstruction.applying`). Nil when the user set it.
+    var drawn: Bool? = nil
 
     var isSharp: Bool { inDirection != nil }
     var incomingDirection: SIMD2<Double> { inDirection ?? direction }

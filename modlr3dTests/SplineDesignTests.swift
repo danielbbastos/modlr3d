@@ -683,11 +683,66 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertEqual(design.points, [SIMD2(0, 0), SIMD2(10, 10)])
         let start = try XCTUnwrap(design.tangents[0])
         XCTAssertEqual(simd_length(start.direction - SIMD2(0, 1)), 0, accuracy: 1e-9)
+        XCTAssertEqual(start.drawn, true, "the stroke set it, not the user")
         // Extending from the end keeps the joint smooth and adds no override.
         stroke(vm, [SIMD2(10, 10), SIMD2(14, 6), SIMD2(20, 0)])
         let extended = try XCTUnwrap(splines(vm).first?.design)
         XCTAssertEqual(extended.points.count, 3)
         XCTAssertEqual(Set(extended.tangents.keys), [0])
+    }
+
+    /// As in the reference: the stroke's start direction holds only while
+    /// drawing; the first edit releases it, so dragging the end reshapes the
+    /// whole curve — the straight first segment included.
+    @MainActor func testFirstEditReleasesTheDrawnStartDirection() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(0, 4), SIMD2(0, 10)])
+        stroke(vm, [SIMD2(0, 10), SIMD2(10, 15)])
+        let before = try XCTUnwrap(splines(vm).first?.design)
+        XCTAssertEqual(before.tangents[0]?.drawn, true)
+        tap(vm, SIMD2(10, 15))
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, SIMD2(10, 15))))
+        vm.updateSketchStroke(ray: ray(vm, SIMD2(13, 15.1)))
+        XCTAssertEqual(Set(vm.activeGuides.map(\.kind)), [.horizontal, .vertical], "the point sits on a grid corner")
+        vm.endSketchStroke(ray: ray(vm, SIMD2(13, 15.1)))
+        XCTAssertTrue(vm.activeGuides.isEmpty)
+        let after = try XCTUnwrap(splines(vm).first?.design)
+        XCTAssertEqual(after.points.last, SIMD2(13, 15))
+        XCTAssertNil(after.tangents[0], "released")
+        let first = try XCTUnwrap(SplineConstruction.hermiteSpans(after).first)
+        XCTAssertGreaterThan(abs(CatmullRomBezier.point(first, 0.5).x), 0.1, "the first segment bends too")
+    }
+
+    func testDraggingTheDrawnHandleMakesItTheUsers() throws {
+        var design = SplineDesign(type: .fit, points: fitPoints, closed: false)
+        design.tangents[0] = SplineTangent(direction: SIMD2(1, 0), inLength: 0, outLength: 2, drawn: true)
+        let dragged = SplineConstruction.applying(.splineTangent(index: 0, outgoing: true),
+                                                  at: fitPoints[0] + SIMD2(0, 3), to: design)
+        XCTAssertEqual(dragged.tangents[0]?.drawn, nil)
+        XCTAssertEqual(dragged.tangents[0]?.direction, SIMD2(0, 1))
+        let moved = SplineConstruction.applying(.splinePoint(2), at: fitPoints[2] + SIMD2(1, 1), to: design)
+        XCTAssertNil(moved.tangents[0])
+    }
+
+    /// A tangent knob catches grid lines one axis at a time: near one line
+    /// it slides along it, with a guide on that line.
+    @MainActor func testTangentKnobSlidesAlongAGridLine() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 6)])
+        stroke(vm, [SIMD2(20, 6), SIMD2(30, 0)])
+        tap(vm, SIMD2(20, 6))
+        let design = try XCTUnwrap(splines(vm).first?.design)
+        let knob = try XCTUnwrap(SplineConstruction.tangentKnobs(of: design, at: 2).outgoing)
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, knob)))
+        let pen = SIMD2<Double>(24.47, 9.12)
+        vm.updateSketchStroke(ray: ray(vm, pen))
+        XCTAssertEqual(vm.activeGuides.map(\.kind), [.horizontal])
+        vm.endSketchStroke(ray: ray(vm, pen))
+        let edited = try XCTUnwrap(splines(vm).first?.design)
+        let moved = try XCTUnwrap(SplineConstruction.tangentKnobs(of: edited, at: 2).outgoing)
+        XCTAssertEqual(moved.x, 24.47, accuracy: 1e-6)
+        XCTAssertEqual(moved.y, 9, accuracy: 1e-6)
     }
 
     @MainActor func testBadgeTogglesThePickedInteriorPointSharp() throws {
