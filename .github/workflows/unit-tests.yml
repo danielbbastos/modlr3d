@@ -141,7 +141,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             COMPILER_INDEX_STORE_ENABLE=NO \
             | tee xcodebuild-build.log \
-            | grep -E "error:|\*\* BUILD"
+            | grep -E "error:|\*\* (TEST )?BUILD"
 
       - name: Wait for the simulator
         run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b

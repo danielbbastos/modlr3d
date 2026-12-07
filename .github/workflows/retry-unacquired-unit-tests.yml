@@ -4,9 +4,11 @@
 # minutes, and some end after 15 with "The job was not acquired by Runner of
 # type hosted even after multiple attempts" before any step ran. Those runs
 # show up as failed checks although nothing was tested. This re-runs such a
-# run, up to twice, as long as it is still for the newest commit of its
-# branch (re-running an older one would cancel the newer run through the
-# unit-tests concurrency group).
+# run once, as long as it is still for the newest commit of its branch
+# (re-running an older one would cancel the newer run through the
+# unit-tests concurrency group). Only once: a re-run requested with
+# GITHUB_TOKEN is not relied on to fire workflow_run again, and if it does,
+# the attempt check below stops a second round.
 #
 # workflow_run only fires for workflow files on the default branch, so this
 # takes effect once merged to main.
@@ -27,7 +29,7 @@ jobs:
   retry:
     if: >-
       github.event.workflow_run.conclusion != 'success' &&
-      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.run_attempt == 1 &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -43,11 +45,22 @@ jobs:
         run: |
           set -euo pipefail
 
+          if ! jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+                        --jq '.jobs[] | select(.runner_name == null or .runner_name == "") | .id'); then
+            echo "::warning::Could not list the jobs of run $RUN_ID; not re-running."
+            exit 0
+          fi
+
           unacquired=false
-          # A job's id is also its check run's id.
-          for job in $(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
-                         --jq '.jobs[] | select(.runner_name == null or .runner_name == "") | .id'); do
-            if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "was not acquired by Runner"; then
+          # A job's id is also its check run's id. The annotations are read in
+          # full before searching them, so an early-exiting grep cannot break
+          # the pipe under pipefail.
+          for job in $jobs; do
+            if ! messages=$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message'); then
+              echo "::warning::Could not read the annotations of job $job."
+              continue
+            fi
+            if grep -q "was not acquired by Runner" <<<"$messages"; then
               unacquired=true
             fi
           done
