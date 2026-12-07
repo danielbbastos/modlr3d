@@ -1240,7 +1240,8 @@ final class DocumentSession {
                 let preservesGeometry = unreadableRows.bodyPrimitive.contains(id)
                     || unreadableRows.bodyBrep.contains(id)
                 // Only faults in the stored blob for the rare preserved rows.
-                let meshUnchanged = preservesGeometry && persisted.meshData == meshData
+                let meshUnchanged = preservesGeometry
+                    && MeshBlob.sameEncodedGeometry(persisted.meshData, meshData)
 
                 persisted.name = body.name
                 persisted.transformData = transformData

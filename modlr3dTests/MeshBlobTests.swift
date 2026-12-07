@@ -66,6 +66,37 @@ final class MeshBlobTests: XCTestCase {
         XCTAssertEqual(decoded, mesh)
     }
 
+    func testSameEncodedGeometryIgnoresLegacyVsCurrentMagicHeader() {
+        let mesh = triangleMesh()
+        let currentData = MeshBlob.encode(mesh)
+        var legacyData = currentData
+        withUnsafeBytes(of: MeshBlob.legacyMagic.littleEndian) { bytes in
+            legacyData.replaceSubrange(0..<4, with: bytes)
+        }
+
+        XCTAssertTrue(MeshBlob.sameEncodedGeometry(currentData, currentData))
+        XCTAssertTrue(MeshBlob.sameEncodedGeometry(legacyData, currentData))
+        XCTAssertTrue(MeshBlob.sameEncodedGeometry(currentData, legacyData))
+
+        let otherMesh = RenderMesh(
+            positions: [SIMD3(0, 0, 0), SIMD3(2, 0, 0), SIMD3(0, 1, 0)],
+            normals: [SIMD3(0, 0, 1), SIMD3(0, 0, 1), SIMD3(0, 0, 1)],
+            indices: [0, 1, 2]
+        )
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(legacyData, MeshBlob.encode(otherMesh)))
+
+        var badMagicData = currentData
+        withUnsafeBytes(of: UInt32(0xDEADBEEF).littleEndian) { bytes in
+            badMagicData.replaceSubrange(0..<4, with: bytes)
+        }
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(badMagicData, currentData))
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(legacyData, badMagicData))
+
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(Data(), Data()))
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(Data([1, 2, 3]), Data([1, 2, 3])))
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(Data([1, 2, 3]), currentData))
+    }
+
     func testEmptyMeshRoundTrips() throws {
         let empty = RenderMesh(positions: [], normals: [], indices: [])
         let decoded = try MeshBlob.decode(MeshBlob.encode(empty))

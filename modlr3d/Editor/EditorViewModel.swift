@@ -7328,6 +7328,7 @@ final class EditorViewModel {
     /// re-apply pre-change transforms the undo/rollback just removed
     /// (2026-08-25 review, finding C3).
     private func prepareForHistoryChange() {
+        settleFacePreviewJobs()
         cancelSymmetryAxisPick()
         retainedCircleCenterReadoutID = nil
         if selectedSketchPoints.count == 1,
