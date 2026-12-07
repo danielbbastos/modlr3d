@@ -6143,7 +6143,7 @@ static TopoDS_Shape M3DOffsetChainThroughSharp(const TopoDS_Shape &input,
             return wedgesOr(@"the round can't take its new radius here");
         }
         if (deadline->Fired()) return fail(@"it took too long (the offset exceeded the kernel deadline)");
-        if (!fillet.IsDone() || fillet.Shape().IsNull()) {
+        if (!fillet.IsDone() || fillet.NbFaultyContours() > 0 || fillet.Shape().IsNull()) {
             return wedgesOr(@"the round can't take its new radius here");
         }
         if (allWedgeable && !expectedRounds.empty()
@@ -6515,7 +6515,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             Handle(Message_ProgressIndicator) progress(deadline);
             try {
                 fillet.Build(progress->Start());
-                filleted = !deadline->Fired() && fillet.IsDone() && !fillet.Shape().IsNull();
+                filleted = !deadline->Fired() && fillet.IsDone()
+                    && fillet.NbFaultyContours() == 0 && !fillet.Shape().IsNull();
             } catch (...) {
                 filleted = false;
             }
@@ -6586,39 +6587,6 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         [out setLength:0];
     }
     return out;
-}
-
-+ (BOOL)isLocalPrismEligibleForShape:(OCCTShape *)shape
-                       atWorldPoints:(NSData *)worldPoints
-                           tolerance:(double)tolerance
-                      includeTangent:(BOOL)includeTangent {
-#if DEBUG
-    if (!gM3DOffsetLocalPrismEnabled.load(std::memory_order_relaxed)) return NO;
-#endif
-    if (shape == nil || shape->_shape.IsNull()) return NO;
-    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
-    if (count == 0) return NO;
-    try {
-        int solids = 0;
-        TopoDS_Shape input = M3DExtractSingleSolid(shape->_shape, solids);
-        if (input.IsNull()) input = shape->_shape;
-        TopTools_IndexedMapOfShape faceMap;
-        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
-        std::set<Standard_Integer> picked = M3DNearestFaces(
-            faceMap, (const double *)worldPoints.bytes, count, tolerance);
-        if (includeTangent && !picked.empty()) {
-            picked = M3DTangentChain(input, faceMap, picked);
-        }
-        if (picked.size() != 1) return NO;
-        const TopoDS_Face pickedFace = TopoDS::Face(faceMap(*picked.begin()));
-        gp_Dir normal;
-        double area = 0;
-        std::vector<std::pair<TopoDS_Edge, TopoDS_Face>> slidingEdges;
-        return M3DCollectLocalPrismSlidingEdges(input, pickedFace, normal, area, slidingEdges)
-            ? YES : NO;
-    } catch (...) {
-        return NO;
-    }
 }
 
 + (nullable OCCTShape *)offsetFacesOfShape:(OCCTShape *)shape

@@ -954,18 +954,6 @@ nonisolated enum OCCTKernel {
         return .success(BRepHandle(shape))
     }
 
-    /// True when `offsetFacesResult` can take its fast `BRepFeat_MakePrism` path
-    /// for `points` (single planar face whose bounding edges each meet one
-    /// planar perpendicular neighbour). When false, dragging falls back to full
-    /// `BRepOffset` and can use a local render-mesh drag preview instead.
-    static func isLocalPrismEligible(_ handle: BRepHandle, at points: [SIMD3<Double>],
-                                     tolerance: Double, includeTangent: Bool = true) -> Bool {
-        guard !points.isEmpty else { return false }
-        return OCCTBridge.isLocalPrismEligible(
-            for: handle.shape, atWorldPoints: pack(points),
-            tolerance: tolerance, includeTangent: includeTangent)
-    }
-
     /// Push/pull one PLANAR face of an analytic body by `distance` along its
     /// outward normal and stay analytic. Pull fuses the face's own prism; push
     /// removes it — the semantics of the mesh path

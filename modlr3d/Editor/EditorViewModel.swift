@@ -10063,6 +10063,7 @@ final class EditorViewModel {
             if context.isFaceOperation {
                 context.previewReplacesSource = true
                 if abs(distance) <= 1e-4 {
+                    facePreviewJobs.discardAll()
                     context.preview = nil
                     context.isPendingValid = true
                     offsetFaceRefusal = nil
@@ -10876,7 +10877,7 @@ final class EditorViewModel {
         // Late for a tool that has since closed, changed body or switched
         // between Offset Face and push/pull: drop it.
         guard show, var context = toolContext, context.isFaceOperation,
-              case .extrude = context.kind,
+              case .extrude(let current) = context.kind, abs(current) > 1e-4,
               context.sourceBody == request.source.id,
               context.isOffsetFace == request.isOffsetFace else { return }
         context.previewRevision += 1

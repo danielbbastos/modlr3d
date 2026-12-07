@@ -679,65 +679,6 @@ final class KernelSpeedBenchmarks: XCTestCase {
         #endif
     }
 
-    /// Step 7 benchmark: fast local mesh-drag preview (< 2 ms/frame) vs full
-    /// `BRepOffset` kernel + tessellation on the round-bordered front wall of
-    /// `holed-block-wall-past-holes/shape.brep`.
-    func testStep7FastMeshDragPreviewBenchmark() throws {
-        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
-            throw XCTSkip("set M3D_BENCH=1")
-        }
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
-        let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
-        let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
-        var body = Body(id: BodyID(), name: "Block", transform: .identity,
-                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: 1)
-        XCTAssertTrue(body.adoptBRep(block))
-
-        let maxZ = body.render.positions.map(\.z).max() ?? 4.1
-        let frontTri = try XCTUnwrap((0..<body.render.triangleCount).first { t in
-            guard let tri = OffsetFaceKit.triangle(t, in: body.render) else { return false }
-            return tri.normal.z > 0.99 && abs(tri.centroid.z - Double(maxZ)) < 0.05
-        })
-        let target = try XCTUnwrap(OffsetFaceKit.target(in: body.render, seedTriangle: frontTri))
-        func ms(_ t0: DispatchTime) -> Double {
-            Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6
-        }
-
-        let tSetup = DispatchTime.now()
-        let fast = try XCTUnwrap(FastFaceDragPreview.make(
-            render: body.render,
-            edges: body.edges,
-            targets: [(triangles: target.triangles, planarNormal: target.normal)]
-        ))
-        let setupMs = ms(tSetup)
-
-        // Warm up once.
-        _ = fast.deformed(localDistance: -0.05)
-
-        let frames = 20
-        let tDrag = DispatchTime.now()
-        var lastTriCount = 0
-        for i in 0..<frames {
-            let deformed = fast.deformed(localDistance: -0.02 * Double(i + 1))
-            lastTriCount = deformed.render.triangleCount
-        }
-        let avgDragMs = ms(tDrag) / Double(frames)
-        XCTAssertEqual(lastTriCount, body.render.triangleCount)
-
-        let tol = OCCTKernel.matchTolerance(for: block)
-        let tKernel = DispatchTime.now()
-        let offsetHandle = try OCCTKernel.offsetFacesResult(
-            block, at: [target.samplePoint], distance: -0.2,
-            tolerance: tol, includeTangent: true, capturingFailure: false).get()
-        _ = OCCTKernel.renderMesh(from: offsetHandle)
-        let kernelAndMeshMs = ms(tKernel)
-
-        print(String(format: "BENCH Step 7 (holed-block front wall, %d tris): fastMeshDrag=%.3f ms/frame (setup=%.2f ms) vs OCCT BRepOffset kernel+mesh=%.2f ms (%.1fx faster)",
-                     lastTriCount, avgDragMs, setupMs, kernelAndMeshMs, kernelAndMeshMs / max(avgDragMs, 1e-6)))
-        XCTAssertLessThan(avgDragMs, 2.0)
-    }
-
     /// Step 8 benchmark: larger/tilted 6-cylinder union (> 20 faces) testing all
     /// 4 `(runParallel × useOBB)` combinations, both solo and under concurrent
     /// background tessellation/offset contention.

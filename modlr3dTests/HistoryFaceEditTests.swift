@@ -174,9 +174,6 @@ final class HistoryFaceEditTests: XCTestCase {
                 tolerance: OCCTKernel.matchTolerance(for: box)).get()
             pickPoint = SIMD3<Double>(2.15, 1.5, 4.1)
             pickRay = Ray(origin: SIMD3(2.15, 1.5, 10), direction: SIMD3(0, 0, -1))
-            XCTAssertFalse(OCCTKernel.isLocalPrismEligible(
-                block, at: [pickPoint], tolerance: OCCTKernel.matchTolerance(for: block),
-                includeTangent: true))
         }
         let dragRay = Ray(origin: SIMD3(10, Float(pickPoint.y), 4.1), direction: SIMD3(-1, 0, 0))
         var sourceBody = Body(id: BodyID(), name: "part", transform: .identity, primitive: nil,
