@@ -5,9 +5,9 @@
 //  Release check against PRODUCTION: makes a design by touch (rectangle,
 //  extrude), then presses Send on Export ▸ Open on the Web and prints the
 //  link so it can be checked on the web. Skipped unless the runner is
-//  started with TEST_RUNNER_OS3D_LIVE=1:
+//  started with TEST_RUNNER_M3D_LIVE=1:
 //
-//    TEST_RUNNER_OS3D_LIVE=1 xcodebuild test -project modlr3d.xcodeproj \
+//    TEST_RUNNER_M3D_LIVE=1 xcodebuild test -project modlr3d.xcodeproj \
 //      -scheme modlr3d -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' \
 //      -parallel-testing-enabled NO -only-testing:modlr3dUITests/LiveSendUITests
 //
@@ -17,8 +17,8 @@ import XCTest
 final class LiveSendUITests: XCTestCase {
 
     override func setUpWithError() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["OS3D_LIVE"] == "1",
-                          "Sends to production; run with TEST_RUNNER_OS3D_LIVE=1")
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["M3D_LIVE"] == "1",
+                          "Sends to production; run with TEST_RUNNER_M3D_LIVE=1")
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
     }
@@ -26,8 +26,8 @@ final class LiveSendUITests: XCTestCase {
     /// A fresh design with one extruded body, drawn by touch.
     private func makeDesign() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch

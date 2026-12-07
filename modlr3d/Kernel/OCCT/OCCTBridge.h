@@ -890,7 +890,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// history.
 + (NSDictionary<NSString *, NSNumber *> *)debugBooleanPhaseTimings;
 + (void)debugResetBooleanPhaseTimings;
-/// Number of input-operand `OS3DIsValid` checks performed since the last
+/// Number of input-operand `M3DIsValid` checks performed since the last
 /// `debugResetBooleanPhaseTimings`. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugBooleanInputValidationCount;
 /// Turns off the boolean's fallback to its unmerged result (on by default),

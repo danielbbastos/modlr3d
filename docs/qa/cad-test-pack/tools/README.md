@@ -53,7 +53,7 @@ bound.
 Launch the app with the agent (DEBUG builds only). Port 8787 is squatted on
 this Mac, hence 8899.
 
-    SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_AGENT_PORT=8899 SIMCTL_CHILD_OS3D_FRESH=1 \
+    SIMCTL_CHILD_M3D_AGENT=1 SIMCTL_CHILD_M3D_AGENT_PORT=8899 SIMCTL_CHILD_M3D_FRESH=1 \
       xcrun simctl launch <udid> pt.tachyon.modlr
 
     python3 docs/qa/cad-test-pack/tools/import_qa.py --port 8899 --run-id qa5

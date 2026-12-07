@@ -19,9 +19,9 @@ final class DeviationPreviewUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_PAIR"] = "1"   // a 20 mm box inside a 24 mm one
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_PAIR"] = "1"   // a 20 mm box inside a 24 mm one
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 20))
         return app

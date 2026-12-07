@@ -104,9 +104,9 @@ final class AssistantSession {
         // UI tests: a stand-in server on this machine, a key that is not one,
         // and the provider whose wire the stand-in speaks.
         let environment = ProcessInfo.processInfo.environment
-        if let raw = environment["OS3D_ASSISTANT_URL"], let url = URL(string: raw) { endpointOverride = url }
-        if let key = environment["OS3D_ASSISTANT_KEY"], !key.isEmpty { fixedKey = key }
-        if let named = environment["OS3D_ASSISTANT_PROVIDER"].flatMap(AssistantProvider.init(rawValue:)) { provider = named }
+        if let raw = environment["M3D_ASSISTANT_URL"], let url = URL(string: raw) { endpointOverride = url }
+        if let key = environment["M3D_ASSISTANT_KEY"], !key.isEmpty { fixedKey = key }
+        if let named = environment["M3D_ASSISTANT_PROVIDER"].flatMap(AssistantProvider.init(rawValue:)) { provider = named }
         #endif
         self.endpointOverride = endpointOverride
         self.fixedKey = fixedKey

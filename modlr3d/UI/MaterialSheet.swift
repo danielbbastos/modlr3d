@@ -183,9 +183,9 @@ struct MaterialSheet: View {
 
     private func pickImage(fromPhotos: Bool) {
         // The system pickers can't be driven by XCUITest:
-        // OS3D_DEBUG_MATERIAL_IMAGE stands the debug seed picture in.
+        // M3D_DEBUG_MATERIAL_IMAGE stands the debug seed picture in.
         #if DEBUG
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_MATERIAL_IMAGE"] != nil {
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_MATERIAL_IMAGE"] != nil {
             setImage(EditorViewModel.debugSeedImagePNG)
             return
         }

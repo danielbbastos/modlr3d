@@ -169,9 +169,9 @@ def take(args):
         mcp.initialize()
         health = mcp.os3d("health")
         if not health.get("hasDocument"):
-            sys.exit("open an empty design first (launch with OS3D_FRESH=1)")
+            sys.exit("open an empty design first (launch with M3D_FRESH=1)")
         if mcp.os3d("state")["bodies"]:
-            sys.exit("the design is not empty; relaunch with OS3D_FRESH=1")
+            sys.exit("the design is not empty; relaunch with M3D_FRESH=1")
         mcp.os3d("command.run", {"id": "view.isometric"})
         rec = Recorder(udid, os.path.join(args.out, "take.mov"))
         time.sleep(1.0)

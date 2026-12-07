@@ -22,9 +22,9 @@ final class CommandSearchUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         // Explicit results must execute even when bare letters open Search.
         app.launchArguments += ["-os3d.singleKeyAction", "commandSearch"]
         app.launch()
@@ -104,8 +104,8 @@ final class CommandSearchUITests: XCTestCase {
     // The close control invokes the same dismissal while proving state/history.
     func testClosingSearchPreservesSketchAndGeometryHistory() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")

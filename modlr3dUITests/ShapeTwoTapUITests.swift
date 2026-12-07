@@ -18,8 +18,8 @@ final class ShapeTwoTapUITests: XCTestCase {
 
     private func launchIntoGroundSketch(tool: String) -> (XCUIApplication, XCUIElement) {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))

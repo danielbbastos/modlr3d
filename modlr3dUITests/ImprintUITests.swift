@@ -20,8 +20,8 @@ final class ImprintUITests: XCTestCase {
 
     func testImprintArmsOnTheSelectedBodyAndCancels() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"   // a 4 mm box, selected
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"   // a 4 mm box, selected
         app.launch()
         XCTAssertTrue(app.staticTexts["Volume"].waitForExistence(timeout: 15), "the seeded box arrives selected")
 

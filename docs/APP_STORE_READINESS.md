@@ -79,7 +79,7 @@ to say about it:
 - **iPad / iPhone screenshots (reshot 2026-09-15):** framed, captioned App
   Store images in `marketing/app-store/<device>/` (gitignored), made in two
   steps. `scripts/marketing_scenes.py wheel|plate|bottle` builds and colours
-  each model over the DEBUG bridge (launch with `OS3D_FRESH_NAME` so the
+  each model over the DEBUG bridge (launch with `M3D_FRESH_NAME` so the
   title is a real name); the touch-only states (dimensioned sketch, push/pull
   preview, History panel, Export menu) are posed by hand on top, captured
   with `simctl io screenshot` into `marketing/raw/<device>-<slug>.png`.
@@ -149,10 +149,10 @@ iOS 17.0 floor, display name, encryption key"). Verified by reading the
 
 Two more original findings are also closed:
 
-- **§5 "Debug hooks ship in the release binary" — closed.** `OS3D_DEBUG_SEED*`,
-  `OS3D_FRESH`, `OS3D_AUTO_OPEN`, `OS3D_GIZMO_DEBUG` and the destructive
-  `OS3D_RESET_STORE` are each inside `#if DEBUG`. Confirmed empirically:
-  `strings` over the shipped binary finds **zero** `OS3D_*` symbols.
+- **§5 "Debug hooks ship in the release binary" — closed.** `M3D_DEBUG_SEED*`,
+  `M3D_FRESH`, `M3D_AUTO_OPEN`, `M3D_GIZMO_DEBUG` and the destructive
+  `M3D_RESET_STORE` are each inside `#if DEBUG`. Confirmed empirically:
+  `strings` over the shipped binary finds **zero** `M3D_*` symbols.
 - **§1b "iPhone layout is broken" — closed.** `modlr3d/UI/AdaptiveBar.swift`
   gives the bottom bars a compact-width layout (horizontally scrollable rows,
   labels at natural width); 18 call sites across `EditorView` and
@@ -220,7 +220,7 @@ assets. `marketing/` is gitignored and does not exist in this checkout.
 | **Apple Pencil** | Implemented; the Simulator cannot test it. |
 | **AR Quick Look** | Needs a device. |
 | **Performance / memory on a heavy model** | Never profiled. |
-| **Persistence across cold launch** | Testing leans on `OS3D_FRESH`, which starts empty and bypasses stored projects and any SwiftData migration path. Note `modlr3dApp.swift:43` still `fatalError`s if the `ModelContainer` fails to open — acceptable for 1.0 (no prior schema to migrate from), but it means a corrupted store is an unrecoverable launch crash. |
+| **Persistence across cold launch** | Testing leans on `M3D_FRESH`, which starts empty and bypasses stored projects and any SwiftData migration path. Note `modlr3dApp.swift:43` still `fatalError`s if the `ModelContainer` fails to open — acceptable for 1.0 (no prior schema to migrate from), but it means a corrupted store is an unrecoverable launch crash. |
 
 ## Verified good (2026-09-03)
 
@@ -263,7 +263,7 @@ xcodebuild -project modlr3d.xcodeproj -scheme modlr3d \
 
 plutil -p /tmp/modlr3d.xcarchive/Products/Applications/modlr3d.app/Info.plist
 strings   /tmp/modlr3d.xcarchive/Products/Applications/modlr3d.app/modlr3d \
-  | grep -E 'AgentServer|AgentBridge|OS3D_'        # must be empty
+  | grep -E 'AgentServer|AgentBridge|M3D_'        # must be empty
 sips -g hasAlpha modlr3d/Assets.xcassets/AppIcon.appiconset/icon-ios-1024x1024.png
 
 xcodebuild test -project modlr3d.xcodeproj -scheme modlr3d \

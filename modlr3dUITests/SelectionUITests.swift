@@ -19,9 +19,9 @@ final class SelectionUITests: XCTestCase {
 
     private func launchSeeded() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         sleep(1) // camera fit settles
@@ -43,8 +43,8 @@ final class SelectionUITests: XCTestCase {
 
     func testSketchNameSingleTapEntersSketchWithoutRenameKeyboard() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         let window = app.windows.firstMatch

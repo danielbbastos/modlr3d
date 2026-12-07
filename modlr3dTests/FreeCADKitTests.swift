@@ -7,8 +7,8 @@
 //  zip entries in the order FreeCAD reads them; a FreeCAD-1.x-style
 //  document — hidden inputs, an App::Part's placement, a PartDesign Body
 //  standing for its features, ShapeAppearance and ShapeColor colours;
-//  things that are not FreeCAD refused. With OS3D_FCSTD_SAMPLES set to a
-//  folder of real FreeCAD documents (TEST_RUNNER_OS3D_FCSTD_SAMPLES on the
+//  things that are not FreeCAD refused. With M3D_FCSTD_SAMPLES set to a
+//  folder of real FreeCAD documents (TEST_RUNNER_M3D_FCSTD_SAMPLES on the
 //  xcodebuild line), each must import.
 //
 
@@ -279,8 +279,8 @@ final class FreeCADKitTests: XCTestCase {
 
     /// Real documents saved by FreeCAD, when a folder of them is given.
     func testRealFreeCADDocumentsImport() throws {
-        guard let folder = ProcessInfo.processInfo.environment["OS3D_FCSTD_SAMPLES"], !folder.isEmpty else {
-            throw XCTSkip("set OS3D_FCSTD_SAMPLES to a folder of .FCStd files")
+        guard let folder = ProcessInfo.processInfo.environment["M3D_FCSTD_SAMPLES"], !folder.isEmpty else {
+            throw XCTSkip("set M3D_FCSTD_SAMPLES to a folder of .FCStd files")
         }
         let files = try FileManager.default.contentsOfDirectory(atPath: folder).filter { $0.hasSuffix(".FCStd") }
         XCTAssertFalse(files.isEmpty)

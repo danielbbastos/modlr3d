@@ -54,12 +54,12 @@ final class SampleDesignsTests: XCTestCase {
         XCTAssertTrue(ProjectGalleryView.wantsWelcomeAtLaunch(hasSeenWelcome: false, environment: [:]))
         XCTAssertFalse(ProjectGalleryView.wantsWelcomeAtLaunch(hasSeenWelcome: true, environment: [:]))
         // Automation hooks start under no sheet, and never mark it seen.
-        for hook in ["OS3D_FRESH", "OS3D_AUTO_OPEN", "OS3D_RESET_STORE"] {
+        for hook in ["M3D_FRESH", "M3D_AUTO_OPEN", "M3D_RESET_STORE"] {
             XCTAssertFalse(ProjectGalleryView.wantsWelcomeAtLaunch(
                 hasSeenWelcome: false, environment: [hook: "1"]), hook)
         }
         // Staging a screenshot forces it even after it was seen.
         XCTAssertTrue(ProjectGalleryView.wantsWelcomeAtLaunch(
-            hasSeenWelcome: true, environment: ["OS3D_WELCOME": "1", "OS3D_RESET_STORE": "1"]))
+            hasSeenWelcome: true, environment: ["M3D_WELCOME": "1", "M3D_RESET_STORE": "1"]))
     }
 }

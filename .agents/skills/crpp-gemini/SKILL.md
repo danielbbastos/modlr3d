@@ -70,7 +70,7 @@ Before pushing, review `git diff origin/main...HEAD` with two reviewers: this se
 
 - **Agent prompt**: include the diff range (`git diff origin/main...HEAD`), a one-line summary of what the change does, (from round 2 on) the findings already decided by the user (fixed, skipped, or flagged as false positives), and the checklist below so the reviewer is self-contained:
   1. Correctness & edge cases (nil/empty/zero/NaN, concurrency, clean fallback resets).
-  2. OCCT invariants (`Modify = Standard_False`, `SetNonDestructive(true)`, `OS3DHealAndValidate`, sign/witness/volume checks, `OS3DCollectMakerHistory`, `TShape` sharing).
+  2. OCCT invariants (`Modify = Standard_False`, `SetNonDestructive(true)`, `M3DHealAndValidate`, sign/witness/volume checks, `M3DCollectMakerHistory`, `TShape` sharing).
   3. Debug vs. Release parity (`#if DEBUG` / `#ifdef DEBUG` symmetry, `tearDown`/`defer` resets).
   4. Architecture & test seams (`KernelOps`/`OCCTKernel`, `DocumentCommand`, `EditorViewModel`, pure-value unit tests, docs match code).
   5. Simplification, dead code, debug prints, non-obvious "why" comments, and forbidden files (`project.pbxproj`, `Localizable.xcstrings`, `xcshareddata/`, `.plans/`, AI attribution).

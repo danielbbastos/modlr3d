@@ -95,7 +95,7 @@ extension AgentBridge {
             else {
                 return .failure(500, "Internal Server Error", error: "capture_failed",
                                 message: "The capture bundle could not be written "
-                                       + "(OS3D_KERNEL_CAPTURE=0 disables capture entirely).")
+                                       + "(M3D_KERNEL_CAPTURE=0 disables capture entirely).")
             }
             return .ok([
                 "path": bundle.path,

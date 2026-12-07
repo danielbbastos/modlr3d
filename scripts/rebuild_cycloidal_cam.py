@@ -15,12 +15,12 @@ Two checks, both exact in their own right:
      curve it was given;
   2. that spline's area against the TRUE cam area (½∮r² dφ, fine
      quadrature) — the sampling error of a 5° spline, reported, not hidden.
-Live DEBUG app; OS3D_PORT.
+Live DEBUG app; M3D_PORT.
 """
 
 import json, math, os, sys, urllib.request
 
-BASE = f"http://127.0.0.1:{os.environ.get('OS3D_PORT', '8899')}"
+BASE = f"http://127.0.0.1:{os.environ.get('M3D_PORT', '8899')}"
 R0, LIFT, THICK, BORE = 20.0, 10.0, 8.0, 5.0
 N = int(os.environ.get("CAM_N", 72))
 

@@ -32,10 +32,10 @@ final class LatencyRecorderUITests: XCTestCase {
 
     func testTouchesAreTimedAndStillWork() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_AGENT"] = "1"
-        app.launchEnvironment["OS3D_AGENT_PORT"] = String(port)
-        app.launchEnvironment["OS3D_LATENCY"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_AGENT"] = "1"
+        app.launchEnvironment["M3D_AGENT_PORT"] = String(port)
+        app.launchEnvironment["M3D_LATENCY"] = "1"
         app.launch()
         let settings = app.buttons["SettingsButton"]
         XCTAssertTrue(settings.waitForExistence(timeout: 20))

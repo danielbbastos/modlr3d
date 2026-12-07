@@ -150,7 +150,7 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertFalse(vm.beginReferenceEdit(box.id))
     }
 
-    func testOffsetFaceFastMeshDragSettlesToExactOCCTOnRelease() throws {
+    func testOffsetFaceBackgroundDragSettlesToExactOCCTOnRelease() throws {
         try XCTSkipUnless(OCCTKernel.useOCCTAsSourceOfTruth, "offset face is B-rep only")
         let vm = try makeViewModel()
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -189,12 +189,6 @@ final class HistoryFaceEditTests: XCTestCase {
 
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-0.2)
-
-        let dragPreview = try XCTUnwrap(vm.toolContext?.preview)
-        XCTAssertNil(dragPreview.brep, "drag tick on round-bordered wall must skip OCCT and use mesh preview")
-        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
-        XCTAssertEqual(dragPreview.render.positions.count, sourceBody.render.positions.count)
-
         vm.endToolDrag()
 
         let settled = try XCTUnwrap(vm.toolContext?.preview)
@@ -206,26 +200,27 @@ final class HistoryFaceEditTests: XCTestCase {
             tolerance: OCCTKernel.matchTolerance(for: block), includeTangent: true).get()
         XCTAssertEqual(OCCTKernel.volume(settledBrep), OCCTKernel.volume(expected), accuracy: 1e-4)
 
-        // Dragging past OCCT's limit from a prior exact preview must not leave an approximate brep == nil mesh.
+        // Dragging past OCCT's limit from a prior exact preview holds the prior exact B-rep
+        // and snaps back to the last valid distance on release.
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-50)
-        XCTAssertNil(vm.toolContext?.preview?.brep)
         vm.endToolDrag()
-        XCTAssertNotNil(vm.toolContext?.preview?.brep, "release past limit after prior exact preview restores exact B-rep")
+        XCTAssertNotNil(vm.toolContext?.preview?.brep, "release past limit after prior exact preview preserves exact B-rep")
+        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
+        XCTAssertEqual(vm.toolContext?.distance ?? 0, -0.2, accuracy: 1e-6)
 
-        // Dragging past OCCT's limit from zero (no prior exact preview) must clear the mesh preview and report refusal.
+        // Dragging past OCCT's limit from zero (no prior exact preview) must leave no preview and report refusal.
         vm.cancelTool()
         vm.handle(.tap(ray: pickRay))
         XCTAssertEqual(vm.toolContext?.isOffsetFace, true)
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-50)
-        XCTAssertNil(vm.toolContext?.preview?.brep)
         vm.endToolDrag()
-        XCTAssertNil(vm.toolContext?.preview, "release past limit with no prior exact preview clears approximate mesh")
+        XCTAssertNil(vm.toolContext?.preview, "release past limit with no prior exact preview clears preview")
         XCTAssertEqual(vm.toolContext?.isPendingValid, false)
         XCTAssertNotNil(vm.offsetFaceRefusal)
 
-        // Zero-distance drag from a settled exact preview must not restore the stale -0.2 preview on release.
+        // Zero-distance drag from a settled exact preview must clear the preview on release.
         vm.cancelTool()
         vm.handle(.tap(ray: pickRay))
         XCTAssertEqual(vm.toolContext?.isOffsetFace, true)

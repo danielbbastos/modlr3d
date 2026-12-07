@@ -21,7 +21,7 @@ drift apart. The tool list (`Agent/MCPTools.json`) and the modelling guide
 
 - **Off until a person turns it on**: Settings ▸ AI Assistant
   (`AIControl`). That switch is the only way a Release build ever listens.
-  DEBUG builds also honour a developer's `OS3D_AGENT=1`.
+  DEBUG builds also honour a developer's `M3D_AGENT=1`.
 - **Loopback only**, enforced twice: `requiredInterfaceType = .loopback` on
   the listener, plus a peer check in `accept(_:)` that drops any non-loopback
   address.
@@ -29,7 +29,7 @@ drift apart. The tool list (`Agent/MCPTools.json`) and the modelling guide
   installation's pairing code (`Authorization: Bearer …`; 100 random bits,
   Keychain). `/v1/health` alone answers without it, and then says only
   `{"app":"modlr","pairing":"required"}` so a client can find the port.
-  A developer's `OS3D_AGENT=1` launch has no code — it is their own flag, on a
+  A developer's `M3D_AGENT=1` launch has no code — it is their own flag, on a
   build that never ships.
 - **No browsers**: any request with an `Origin` header is refused (every
   cross-site request that can change something carries one), and a `Host`
@@ -67,7 +67,7 @@ The simulator shares the Mac's network stack, so the app's loopback is yours —
 nothing to forward.
 
 ```bash
-SIMCTL_CHILD_OS3D_AGENT=1 SIMCTL_CHILD_OS3D_FRESH=1 \
+SIMCTL_CHILD_M3D_AGENT=1 SIMCTL_CHILD_M3D_FRESH=1 \
   xcrun simctl launch 69DB84F4-607C-46F2-9089-3E8C0770B4A9 pt.tachyon.modlr
 ```
 
@@ -78,7 +78,7 @@ process group dies, the pty closes, and the app goes with it. A plain
 ### Mac Catalyst
 
 ```bash
-launchctl setenv OS3D_AGENT 1 && open /path/to/modlr3d.app && launchctl unsetenv OS3D_AGENT
+launchctl setenv M3D_AGENT 1 && open /path/to/modlr3d.app && launchctl unsetenv M3D_AGENT
 ```
 
 Must go through LaunchServices. Exec'ing the binary directly gives no
@@ -96,7 +96,7 @@ iproxy 8787 8787 &
 
 `usbmuxd` connects to `127.0.0.1` **on the device**, so the app's loopback-only
 posture is preserved end to end. `xcrun devicectl` has no port-forward verb. Set
-`OS3D_AGENT` in the scheme environment — there is no `SIMCTL_CHILD_` equivalent
+`M3D_AGENT` in the scheme environment — there is no `SIMCTL_CHILD_` equivalent
 for a device launch.
 
 ### Where this does not reach
@@ -110,7 +110,7 @@ Deliberately not built. Drive a USB-connected iPad from the Mac instead.
 
 ## Protocol
 
-`http://127.0.0.1:8787`, JSON unless stated. `OS3D_AGENT_PORT` overrides.
+`http://127.0.0.1:8787`, JSON unless stated. `M3D_AGENT_PORT` overrides.
 `protocol` in `/v1/health` is bumped on any incompatible response change.
 
 ### `GET /v1/health`
@@ -338,7 +338,7 @@ path; pull it with `scripts/fetch_captures.sh`, replay it with
 How long the app takes to answer a touch or a click, measured inside it
 (`Diagnostics/`). Off until asked for. `POST {"record":true}` starts it,
 `{"record":false}` stops it, `{"reset":true}` clears it (they combine);
-`GET` reads it. A Debug build launched with `OS3D_LATENCY=1` records from
+`GET` reads it. A Debug build launched with `M3D_LATENCY=1` records from
 the start.
 
 ```json

@@ -21,7 +21,7 @@ path without error.
 **Found on the way (gotcha 20):** `BRepGProp::VolumeProperties`' default
 fixed-order rule is NOT exact across B-spline knot spans — the same solid
 read 0.4–1.3% off depending only on the curve's parameterisation. The
-bridge's `OS3DVolume` now uses `VolumePropertiesGK` with `IsUseSpan`, and
+bridge's `M3DVolume` now uses `VolumePropertiesGK` with `IsUseSpan`, and
 the B-rep volume matches the closed form to twelve figures. This affects
 every B-spline-walled body (lofts, sweeps, ruled draft walls), not just
 splines.
@@ -62,7 +62,7 @@ twice, in Euclid CSG on the sketch fill and on the extrude's render mesh
   readback is exact for the wrong solid. The render mesh and the B-rep agree
   only because both are the polyline.
 - The OCCT bridge has no B-spline curve construction (only the unify
-  concat in `OS3DUnify…`).
+  concat in `M3DUnify…`).
 
 ## The one decision that matters: which curve
 

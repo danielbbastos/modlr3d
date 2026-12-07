@@ -238,7 +238,7 @@ Kernel/OCCT/  The B-rep kernel seam: `OCCTBridge` (Obj-C++, the ONLY place
               OCCT's C++ headers are included) and `OCCTKernel` (the Swift
               API the rest of the app calls). See Geometry kernels below.
 Model/        DesignDocument (value type), undoable commands, SwiftData
-              persistence with a compact binary mesh format ("OS3D").
+              persistence with a compact binary mesh format ("M3D").
 Rendering/    Custom Metal renderer: MTKView (on-demand drawing), Blinn-Phong
               "CAD look" shading with per-body material factors, procedural
               anti-aliased grid, feature edges with vertex-shader depth bias,

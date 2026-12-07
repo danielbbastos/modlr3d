@@ -31,7 +31,7 @@ nonisolated struct AgentResponse: Sendable {
     var contentType: String = "application/json"
     var body: Data
     /// Facts about a binary body that the bytes cannot say for themselves
-    /// (an export's overall size). Sent as `X-OS3D-<Key>` headers over REST and
+    /// (an export's overall size). Sent as `X-M3D-<Key>` headers over REST and
     /// folded into the tool result over MCP.
     var info: [String: String] = [:]
 
@@ -532,7 +532,7 @@ nonisolated enum AgentRouter {
     ///   code and each request must carry it as `Authorization: Bearer …`.
     ///   `/v1/health` alone answers without it — reduced to the app's name, so
     ///   a client can find the port and say "pair me" instead of "not running".
-    ///   A DEBUG launch with `OS3D_AGENT=1` passes nil: a developer's own flag.
+    ///   A DEBUG launch with `M3D_AGENT=1` passes nil: a developer's own flag.
     static func refusal(for request: AgentRequest, requiredToken: String?) -> AgentRoute? {
         if request.headers["origin"] != nil {
             return .reply(status: 403, error: "browser_refused",

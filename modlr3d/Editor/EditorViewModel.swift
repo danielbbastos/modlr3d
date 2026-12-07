@@ -9861,8 +9861,6 @@ final class EditorViewModel {
                 isDraggingFace = false
                 faceDragInBackground = false
                 facePreviewIsStale = false
-                fastFaceDragPreview = nil
-                preFastDragExactPreview = nil
                 // A background preview still running belongs to the tool
                 // that just closed.
                 settleFacePreviewJobs()
@@ -10072,15 +10070,7 @@ final class EditorViewModel {
                 }
                 // Offset Face previews its own kernel result: there is no
                 // mesh fallback, a refusal shows as a red arrow and a reason.
-                // When the fast local prism path declines, drag ticks deform the
-                // render mesh locally (< 2 ms) and settle to exact OCCT on release.
                 if context.isOffsetFace {
-                    if faceDragInBackground, let fast = fastFaceDragPreview,
-                       let sourceID = context.sourceBody,
-                       let source = session.document.body(with: sourceID) {
-                        applyFastFaceDragPreview(fast, source: source, distance: distance, to: &context)
-                        return
-                    }
                     let inputs = offsetFaceInputs(context, distance: distance)
                     // A drag runs the kernel in the background (latest wins);
                     // the result lands in `finishFacePreviewJob`.
@@ -10104,10 +10094,6 @@ final class EditorViewModel {
                    context.booleanOverride == .auto,
                    let sourceID = context.sourceBody,
                    let source = session.document.body(with: sourceID), source.brep != nil {
-                    if faceDragInBackground, let fast = fastFaceDragPreview {
-                        applyFastFaceDragPreview(fast, source: source, distance: distance, to: &context)
-                        return
-                    }
                     let inputs = pushPullInputs(context, source: source, distance: distance)
                     if faceDragInBackground, let inputs {
                         submitFacePreview(inputs)
@@ -10946,52 +10932,6 @@ final class EditorViewModel {
     private var isDraggingFace = false
     /// A frame was skipped: the preview lags the value until the drag ends.
     private var facePreviewIsStale = false
-    /// Local render-mesh drag deformer used when `BRepFeat_MakePrism` declines
-    /// (e.g., round-bordered, curved, or multi-face drags) so drags stay 60 fps.
-    private var fastFaceDragPreview: FastFaceDragPreview?
-    /// Exact OCCT preview snapshot captured when a fast mesh drag first overwrites
-    /// `context.preview`, restored on release if the release-time exact rebuild is refused.
-    private var preFastDragExactPreview: (preview: Body?, faceTriangles: [Int], lastBuiltDistance: Double?)?
-#if DEBUG
-    /// Side-by-side switch to compare fast mesh-drag preview against live kernel drag.
-    nonisolated(unsafe) static var debugFastMeshDragPreviewEnabled: Bool = true
-#endif
-    private static var isFastMeshDragPreviewEnabled: Bool {
-#if DEBUG
-        debugFastMeshDragPreviewEnabled
-#else
-        true
-#endif
-    }
-
-    private func applyFastFaceDragPreview(
-        _ fast: FastFaceDragPreview,
-        source: Body,
-        distance: Double,
-        to context: inout ToolContext
-    ) {
-        let local = distance / max(source.transform.scale, 1e-6)
-        let deformed = fast.deformed(localDistance: local)
-        context.previewRevision += 1
-        let preview = Body(
-            id: toolPreviewID,
-            name: source.name,
-            transform: source.transform,
-            render: deformed.render,
-            edges: deformed.edges,
-            revision: context.previewRevision
-        ).keepingAppearance(of: source)
-        if preFastDragExactPreview == nil {
-            preFastDragExactPreview = (context.preview, context.previewFaceTriangles, context.lastBuiltDistance)
-        }
-        context.preview = preview
-        context.isPendingValid = true
-        offsetFaceRefusal = nil
-        if context.isOffsetFace {
-            context.previewFaceTriangles = fast.pickedTriangles
-        }
-        facePreviewIsStale = true
-    }
     /// The last mesh push could not build its prism — told apart from a push
     /// through the whole body when the commit reports why nothing came out.
     private var facePushNotBuilt = false
@@ -12251,47 +12191,11 @@ final class EditorViewModel {
         // Start each drag with a clean cache so the first preview frame rebuilds
         // from the current source (not a body memoised during a prior commit).
         cachedPullWorldBody = nil
-        fastFaceDragPreview = nil
-        preFastDragExactPreview = nil
         isDraggingFace = context.isFaceOperation
         faceDragInBackground = context.isFaceOperation
         // Only this drag's skipped frames count: a face tool cancelled while
         // its preview lagged must not make the next drag rebuild on release.
         facePreviewIsStale = false
-        if context.isFaceOperation, Self.isFastMeshDragPreviewEnabled,
-           let sourceID = context.sourceBody,
-           let source = session.document.body(with: sourceID),
-           let brep = source.brep {
-            let tol = OCCTKernel.matchTolerance(for: brep)
-            if context.isOffsetFace && !context.reblendsFace {
-                let points = context.offsetTargets.map(\.samplePoint)
-                let eligible = context.offsetTargets.count == 1
-                    && OCCTKernel.isLocalPrismEligible(brep, at: points, tolerance: tol, includeTangent: true)
-                if !eligible {
-                    let targets: [(triangles: [Int], planarNormal: SIMD3<Double>?)] = context.offsetTargets.map { target in
-                        let normal: SIMD3<Double>? = switch target.surface {
-                        case .planar: target.normal
-                        case .cylinder, .curved: nil
-                        }
-                        return (triangles: target.triangles, planarNormal: normal)
-                    }
-                    fastFaceDragPreview = FastFaceDragPreview.make(
-                        render: source.render, edges: source.edges, targets: targets)
-                }
-            } else if !context.isOffsetFace,
-                      OCCTKernel.useOCCTAsSourceOfTruth,
-                      context.cylinderFace == nil,
-                      context.booleanOverride == .auto,
-                      let seed = context.faceTriangles.first,
-                      let face = previewFace(of: source, seed: seed),
-                      let sample = OCCTKernel.interiorPoint(of: face.triangles, in: source.render),
-                      !OCCTKernel.isLocalPrismEligible(brep, at: [sample], tolerance: tol, includeTangent: true) {
-                let normal = SIMD3<Double>(Double(face.normal.x), Double(face.normal.y), Double(face.normal.z))
-                fastFaceDragPreview = FastFaceDragPreview.make(
-                    render: source.render, edges: source.edges,
-                    targets: [(triangles: face.triangles, planarNormal: normal)])
-            }
-        }
         switch context.kind {
         case .extrude(let distance), .offsetPlane(let distance):
             let centroid = context.profile.centroid
@@ -12363,14 +12267,6 @@ final class EditorViewModel {
         // finger: drop what is in flight and settle the value let go at on
         // the spot — still as a drag, so a refusal holds the last result.
         faceDragInBackground = false
-        if let exact = preFastDragExactPreview, var context = toolContext, context.isFaceOperation {
-            context.preview = exact.preview
-            context.previewFaceTriangles = exact.faceTriangles
-            context.lastBuiltDistance = exact.lastBuiltDistance
-            toolContext = context
-        }
-        preFastDragExactPreview = nil
-        fastFaceDragPreview = nil
         let behind = facePreviewJobs.isBehind || facePreviewIsStale
         settleFacePreviewJobs()
         if behind, var context = toolContext, context.isFaceOperation {
@@ -21134,30 +21030,30 @@ final class EditorViewModel {
         return (lo, hi)
     }
 
-    /// 32×24 four-quadrant test PNG for the OS3D_DEBUG_SEED_IMAGE hook —
+    /// 32×24 four-quadrant test PNG for the M3D_DEBUG_SEED_IMAGE hook —
     /// generated bytes, decodable by ImageIO, tiny enough to inline.
     nonisolated static let debugSeedImagePNG = Data(base64Encoded: [
         "iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAANElEQVR42mN4VqFBEtKoeEYSYhi1",
         "YNSCUQtGLSDCAo0tUSShDydsSEKjFoxaMGrBqAVEIABHmai9SdsP8AAAAABJRU5ErkJggg==",
     ].joined()) ?? Data()
 
-    /// Debug hook (OS3D_DEBUG_SEED): seed and select a box so automated
+    /// Debug hook (M3D_DEBUG_SEED): seed and select a box so automated
     /// screenshots can exercise selection/gizmo states. Compiled out of
     /// Release — the seed paths and their assets must not ship (2026-08-25
     /// review / readiness audit §5).
     func debugSeedIfRequested() {
         #if DEBUG
-        // OS3D_DEBUG_SEED_IMAGE (plan §B10 UI tests): seed a reference image
+        // M3D_DEBUG_SEED_IMAGE (plan §B10 UI tests): seed a reference image
         // on the ground plane so the insert flow is testable without the
         // Photos/Files pickers. Left unselected — tests exercise tap-select.
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_IMAGE"] != nil,
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_IMAGE"] != nil,
            session.document.images.isEmpty {
             insertImage(data: Self.debugSeedImagePNG, on: .ground)
             selectedImageID = nil
         }
-        // OS3D_DEBUG_SEED_CYLINDER: seed a circle extrude so screenshots show the
+        // M3D_DEBUG_SEED_CYLINDER: seed a circle extrude so screenshots show the
         // OCCT B-rep render path (a true smooth cylinder). Mirrors evalExtrude.
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_CYLINDER"] != nil,
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_CYLINDER"] != nil,
            session.document.bodies.isEmpty {
             var seedDoc = session.document
             let radius = 3.0
@@ -21193,9 +21089,9 @@ final class EditorViewModel {
             return
         }
 
-        // OS3D_DEBUG_SEED_BOOLEAN: cylinder − offset cylinder, to show a BOOLEAN
+        // M3D_DEBUG_SEED_BOOLEAN: cylinder − offset cylinder, to show a BOOLEAN
         // result staying round through the OCCT source-of-truth path.
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_BOOLEAN"] != nil,
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_BOOLEAN"] != nil,
            session.document.bodies.isEmpty {
             var seedDoc = session.document
             let plane = SketchPlane.ground
@@ -21238,10 +21134,10 @@ final class EditorViewModel {
             return
         }
 
-        // OS3D_DEBUG_SEED_PAIR: a 10 mm box inside a 30 mm one, neither
+        // M3D_DEBUG_SEED_PAIR: a 10 mm box inside a 30 mm one, neither
         // selected — two bodies for Views ▸ Accuracy Report… and Views ▸
         // Deviation Preview to compare (DeviationPreviewUITests).
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_PAIR"] != nil,
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_PAIR"] != nil,
            session.document.bodies.isEmpty {
             var seedDoc = session.document
             for (name, size) in [("Outer", 30.0), ("Inner", 10.0)] {
@@ -21258,9 +21154,9 @@ final class EditorViewModel {
             return
         }
 
-        // OS3D_DEBUG_SEED_PRIMBOOL: cylinder PRIMITIVE − box PRIMITIVE, proving a
+        // M3D_DEBUG_SEED_PRIMBOOL: cylinder PRIMITIVE − box PRIMITIVE, proving a
         // MIXED boolean (both operands analytic via primitive breps) stays round.
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_PRIMBOOL"] != nil,
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_PRIMBOOL"] != nil,
            session.document.bodies.isEmpty {
             var seedDoc = session.document
             let cylSpec = PrimitiveSpec.cylinder(radius: 3, height: 5)
@@ -21284,12 +21180,12 @@ final class EditorViewModel {
             return
         }
 
-        // OS3D_DEBUG_SEED_STEP: a stepped block — a low half (y ≤ 6) and a
+        // M3D_DEBUG_SEED_STEP: a stepped block — a low half (y ≤ 6) and a
         // high half (y ≤ 12). The canonical Replace Face subject (§4.12):
         // the low step's top face and the high step's top face are PARALLEL
         // and at different heights, which is exactly the pair the tool needs
         // and which no single-box seed can offer.
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_STEP"] != nil,
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_STEP"] != nil,
            session.document.bodies.isEmpty {
             var seedDoc = session.document
             let lowSpec = PrimitiveSpec.box(width: 20, depth: 10, height: 6)
@@ -21312,10 +21208,10 @@ final class EditorViewModel {
             return
         }
 
-        // OS3D_DEBUG_SEED_HOLE: a box with a through-hole — the canonical
+        // M3D_DEBUG_SEED_HOLE: a box with a through-hole — the canonical
         // Delete Face subject (§4.16), because the face worth deleting is the
         // hole's CYLINDRICAL wall, and no other seed has one.
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_HOLE"] != nil,
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_HOLE"] != nil,
            session.document.bodies.isEmpty {
             var seedDoc = session.document
             let boxSpec = PrimitiveSpec.box(width: 10, depth: 10, height: 6)
@@ -21338,7 +21234,7 @@ final class EditorViewModel {
             return
         }
 
-        guard ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED"] != nil,
+        guard ProcessInfo.processInfo.environment["M3D_DEBUG_SEED"] != nil,
               session.document.bodies.isEmpty
         else { return }
         var document = session.document
@@ -21349,9 +21245,9 @@ final class EditorViewModel {
             euclidMesh: .primitive(.box(width: 4, depth: 4, height: 4)),
             revision: document.nextRevision()
         )
-        // OS3D_DEBUG_SEED_TURNED: the box turned 30° about Y, for the
+        // M3D_DEBUG_SEED_TURNED: the box turned 30° about Y, for the
         // gizmo's Auto-Orient (spec §5.1).
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_SEED_TURNED"] != nil {
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_TURNED"] != nil {
             body.transform.rotation = simd_quatd(angle: .pi / 6, axis: SIMD3(0, 1, 0))
         }
         // Seeded screenshots carry the default material explicitly (plan

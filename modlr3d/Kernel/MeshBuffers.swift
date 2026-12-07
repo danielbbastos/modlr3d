@@ -3,7 +3,7 @@
 //  modlr3d
 //
 //  Flat, Metal-friendly mesh buffers plus the compact binary blob used for
-//  persistence ("OS3D" format).
+//  persistence ("M3D" format).
 //
 
 import Foundation
@@ -157,7 +157,7 @@ nonisolated enum MeshQuantize {
 }
 
 /// Compact binary serialization of a RenderMesh.
-/// Layout (little-endian): "OS3D" magic, u32 version, u32 vertexCount,
+/// Layout (little-endian): "M3D\0" magic, u32 version, u32 vertexCount,
 /// u32 indexCount, positions (f32×3 × vertexCount), normals (f32×3 × vertexCount),
 /// indices (u32 × indexCount).
 ///
@@ -165,7 +165,8 @@ nonisolated enum MeshQuantize {
 /// then one u32 per triangle. Older builds stop reading before it, so the
 /// blob stays readable everywhere (they just lose the imprint).
 nonisolated enum MeshBlob {
-    static let magic: UInt32 = 0x4F533344 // "OS3D"
+    static let magic: UInt32 = 0x4D334400 // "M3D\0"
+    static let legacyMagic: UInt32 = 0x4F533344 // legacy v1 header
     /// v1: positions, normals, indices. v2 (2026-09-04) appends per-vertex
     /// texture coordinates after the indices; written only when the mesh
     /// carries them, so every untextured body stays a v1 blob older builds
@@ -231,7 +232,7 @@ nonisolated enum MeshBlob {
         }
 
         let magicValue = try read(UInt32.self)
-        guard magicValue == magic else { throw BlobError.badMagic }
+        guard magicValue == magic || magicValue == legacyMagic else { throw BlobError.badMagic }
         let versionValue = try read(UInt32.self)
         guard versionValue == version || versionValue == texturedVersion else {
             throw BlobError.unsupportedVersion(versionValue)

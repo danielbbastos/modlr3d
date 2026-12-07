@@ -18,9 +18,9 @@ final class DrawingUITests: XCTestCase {
 
     func testDrawingSheetPreviewsAndExports() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
         app.launch()
 
         XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
@@ -77,9 +77,9 @@ final class DrawingUITests: XCTestCase {
     /// drawing is kept in the design — reopening it brings them back.
     func testSectionAndDetailViewsAreSavedWithTheDrawing() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
         app.launch()
 
         func openDrawing() {
@@ -128,9 +128,9 @@ final class DrawingUITests: XCTestCase {
     /// are saved with the drawing; the extra sheet can be deleted.
     func testSheetsAreAddedSwitchedAndDeleted() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
         app.launch()
 
         func openDrawing() {
@@ -187,10 +187,10 @@ final class DrawingUITests: XCTestCase {
     /// as the default — the next design's first drawing starts with both.
     func testTitleBlockLogoFieldsAndDefault() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_DRAWING_LOGO"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_DRAWING_LOGO"] = "1"
         app.launch()
 
         func openDrawing() {
@@ -242,7 +242,7 @@ final class DrawingUITests: XCTestCase {
 
         // A new design (the settings kept): its first drawing has both.
         app.terminate()
-        app.launchEnvironment["OS3D_RESET_STORE"] = nil
+        app.launchEnvironment["M3D_RESET_STORE"] = nil
         app.launch()
         openDrawing()
         XCTAssertTrue(app.descendants(matching: .any)["DrawingPreview"].waitForExistence(timeout: 10))
@@ -263,9 +263,9 @@ final class DrawingUITests: XCTestCase {
     /// a view, the Note tool places a note; both are listed and deletable.
     func testDimensionAndNoteArePlacedOnTheSheet() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_HOLE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
         app.buttons["ExportMenu"].tap()

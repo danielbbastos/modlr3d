@@ -21,7 +21,7 @@
         "${__dirname}/server/index.js"
       ],
       "env": {
-        "OS3D_PAIRING_CODE": "${user_config.pairing_code}"
+        "M3D_PAIRING_CODE": "${user_config.pairing_code}"
       }
     }
   },

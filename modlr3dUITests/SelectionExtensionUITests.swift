@@ -45,10 +45,10 @@ final class SelectionExtensionUITests: XCTestCase {
 
     func testClickAddsToTheSelection() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_AGENT"] = "1"
-        app.launchEnvironment["OS3D_AGENT_PORT"] = port
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_AGENT"] = "1"
+        app.launchEnvironment["M3D_AGENT_PORT"] = port
         app.launchArguments += ["-os3d.selectionExtension", "click"]
         app.launch()
         XCTAssertTrue(app.buttons["UndoButton"].waitForExistence(timeout: 10))

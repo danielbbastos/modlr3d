@@ -226,11 +226,11 @@ final class FaceMeshCacheTests: XCTestCase {
     }
 }
 
-/// OS3D_BENCH=1 (TEST_RUNNER_OS3D_BENCH=1 for xcodebuild) prints timings.
+/// M3D_BENCH=1 (TEST_RUNNER_M3D_BENCH=1 for xcodebuild) prints timings.
 final class KernelSpeedBenchmarks: XCTestCase {
     func testTessellationAndOffsetStep() throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
@@ -281,8 +281,8 @@ final class KernelSpeedBenchmarks: XCTestCase {
     /// (y = 2.2) on solid material between its four holes, fused
     /// sequentially vs as one multi-tool boolean, with valid cache OFF vs ON.
     func testFourCylinderUnion() throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         let block = try loadOrBuildReferenceHoledBlock()
         let top = try XCTUnwrap(OCCTKernel.bounds(block)).max.y
@@ -341,8 +341,8 @@ final class KernelSpeedBenchmarks: XCTestCase {
     /// `distinctEdgeCount` vs raw segment count, and `nearestEdgeIndex` call
     /// count with kernel edge IDs vs the nil-ID fallback.
     func testReferenceBodyEdgeCountAndNearestEdgeCalls() throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         #if DEBUG
         OCCTBridge.debugResetNearestEdgeIndexCallCount()
@@ -417,8 +417,8 @@ final class KernelSpeedBenchmarks: XCTestCase {
     /// Step 4 benchmark: back-wall push (-0.2) and pull (+0.2) on the reference
     /// holed block with `BRepFeat_MakePrism` fast path OFF vs ON.
     func testLocalPrismPushPullBenchmark() throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         #if DEBUG
         OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
@@ -517,8 +517,8 @@ final class KernelSpeedBenchmarks: XCTestCase {
     /// `false` on the reference holed block, plus a multi-feature `FeatureGraph`
     /// replay (box + cylinder cut + fillet) leaving `body.euclid == nil`.
     func testLazyEuclidCommitAndReplayBenchmark() throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
@@ -581,10 +581,10 @@ final class KernelSpeedBenchmarks: XCTestCase {
     }
 
     /// Step 6 audit (Phase 1): measure per-face triangulation survival and
-    /// `OS3DFaceMeshCache` hit/miss rates across offset, boolean, and fillet ops.
+    /// `M3DFaceMeshCache` hit/miss rates across offset, boolean, and fillet ops.
     func testMeshPreservationAudit() throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         #if DEBUG
         OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
@@ -609,7 +609,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
                 .first { $0.isConvex && $0.kernelEdge != nil && $0.length > 1.0 })
         let edgeIdx = try XCTUnwrap(filletEdge.kernelEdge)
 
-        // Warm up `block`'s triangulation and `OS3DFaceMeshCache`.
+        // Warm up `block`'s triangulation and `M3DFaceMeshCache`.
         _ = OCCTKernel.renderMesh(from: block)
 
         func audit(_ label: String, prewarm: (() throws -> Void)? = nil, op: () throws -> BRepHandle) throws {
@@ -683,8 +683,8 @@ final class KernelSpeedBenchmarks: XCTestCase {
     /// `BRepOffset` kernel + tessellation on the round-bordered front wall of
     /// `holed-block-wall-past-holes/shape.brep`.
     func testStep7FastMeshDragPreviewBenchmark() throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
@@ -742,8 +742,8 @@ final class KernelSpeedBenchmarks: XCTestCase {
     /// 4 `(runParallel × useOBB)` combinations, both solo and under concurrent
     /// background tessellation/offset contention.
     func testLargeTiltedBooleanParallelAndOBBBenchmark() async throws {
-        guard ProcessInfo.processInfo.environment["OS3D_BENCH"] == "1" else {
-            throw XCTSkip("set OS3D_BENCH=1")
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
         }
         #if DEBUG
         let block = try loadOrBuildReferenceHoledBlock()
@@ -842,7 +842,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
 
             // Measure multi-tool union under concurrent PreviewJobQueue-like load.
             let bgBlock = try loadOrBuildReferenceHoledBlock()
-            let stopFlag = OS3DAtomicFlag()
+            let stopFlag = M3DAtomicFlag()
             let bgTask = Task.detached(priority: .userInitiated) {
                 while !stopFlag.isSet {
                     _ = OCCTKernel.renderMesh(from: bgBlock)
@@ -879,7 +879,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
     }
 }
 
-private final class OS3DAtomicFlag: @unchecked Sendable {
+private final class M3DAtomicFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var flag = false
     var isSet: Bool { lock.withLock { flag } }

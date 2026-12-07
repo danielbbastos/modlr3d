@@ -472,7 +472,7 @@ final class OffsetFaceTests: XCTestCase {
     /// (the reference app's video drags it to −150 and back out past +170). Pushed in,
     /// the side is used up and the bevel runs down to the bottom; pulled out,
     /// the growing round uses the bevel up and runs on into the top, which
-    /// a fillet can't do (OS3DConcentricRoundWedge).
+    /// a fillet can't do (M3DConcentricRoundWedge).
     func testAChamferAndRoundChainUsesUpAFaceEitherWay() throws {
         let box = try XCTUnwrap(OCCTKernel.primitiveShape(
             .box(width: 40, depth: 100, height: 20), placement: .identity))
@@ -546,11 +546,23 @@ final class OffsetFaceTests: XCTestCase {
             XCTAssertEqual(bounds.max.z, b.max.z, accuracy: 1e-6, "R\(r): the side stays")
             XCTAssertNotNil(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(grown))))
         }
+        // R30 by hand. Section (y, z): 100 × 20 less the bevel's 6 × 6 / 2.
+        // The axis sits 30 from the side (z 20) and the bevel's plane
+        // y + z = 64 (y = 44 − 30√2); the round takes off what lies past the
+        // circle, under the top and the bevel, toward the side.
         let grown = try OCCTKernel.reblendResult(shape, at: [onRound], radius: 30,
                                                  tolerance: tol).get()
-        // With MitCAD's rolling-ball overflow, MakeFillet builds R30 directly across
-        // the 6 mm bevel instead of falling back to byWedges(), yielding 73873.0 mm³.
-        XCTAssertEqual(OCCTKernel.volume(grown), 73873.0, accuracy: 0.5)
+        let r = 30.0, ay = 44 - 30 * root2
+        let steps = 200_000
+        let h = (b.max.y - ay) / Double(steps)
+        var removed = 0.0
+        for k in 0..<steps {
+            let yy = (Double(k) + 0.5) * h                   // above the axis
+            let arc = 20 + (r * r - yy * yy).squareRoot()
+            let limit = min(50, 64 - (ay + yy))
+            removed += max(0, limit - arc) * h
+        }
+        XCTAssertEqual(OCCTKernel.volume(grown), 40 * (100 * 20 - 18 - removed), accuracy: 0.5)
     }
 
     /// A round on an ACUTE edge (a 50° wedge: the round turns 130°) pushed
@@ -1295,5 +1307,103 @@ final class OffsetFaceTests: XCTestCase {
                 (triangles: sideTarget.triangles, planarNormal: sideTarget.normal),
             ]
         ))
+    }
+
+    /// Reproduces the ~3.6 × 3.6 × 1.9 mm holed block with a 45° bevel and R0.6
+    /// fillet from the reference recordings (Video 1 vs Video 2):
+    /// - Reblending the fillet from R0.1 up to R5.3 must never jump into a 90°
+    ///   front-to-top scoop through the holes (MitCAD rolling-ball overflow).
+    /// - Offsetting the bevel, front wall, and right wall inward past the holes
+    ///   and outward must succeed cleanly.
+    func testHoledBlockWithBevelAndFilletMatchesReferenceBehaviour() throws {
+        // Box: x in [-1.8, 1.8], y in [0, 1.9], z in [-1.8, 1.8]
+        var shape = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 3.6, depth: 3.6, height: 1.9), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(shape))
+
+        // 4 blind holes in the top face (y = 1.9 down to 0.5) with R0.1 rim fillets.
+        for (hx, hz) in [(-0.85, -0.7), (0.85, -0.7), (-0.85, 0.7), (0.85, 0.7)] {
+            let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(
+                .cylinder(radius: 0.45, height: 1.4),
+                placement: Transform3D(translation: SIMD3(hx, 0.5, hz))))
+            shape = try OCCTKernel.booleanResult(shape, cyl, op: 1).get().handle
+            let rimEdge = SIMD3(hx + 0.45, b.max.y, hz)
+            shape = try OCCTKernel.filletResult(
+                shape, at: [rimEdge], radius: 0.1,
+                tolerance: OCCTKernel.matchTolerance(for: shape)).get()
+        }
+
+        // 45° bevel on the top-front edge (+z = 1.8, y = 1.9), then R0.6 fillet
+        // between the front vertical face and the bevel.
+        shape = try OCCTKernel.chamferResult(
+            shape, at: [SIMD3(0.0, b.max.y, b.max.z)], distance: 0.42,
+            tolerance: OCCTKernel.matchTolerance(for: shape)).get()
+        shape = try OCCTKernel.filletResult(
+            shape, at: [SIMD3(0.0, b.max.y - 0.42, b.max.z)], radius: 0.6,
+            tolerance: OCCTKernel.matchTolerance(for: shape)).get()
+
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        let root2 = 2.0.squareRoot()
+        let t = 0.6 * tan(Double.pi / 8)
+        let onFillet = SIMD3(0.0, b.max.y - 0.42 - t, b.max.z - 0.6)
+            + simd_normalize(SIMD3(0.0, 1 / root2, 1 + 1 / root2)) * 0.6
+
+        // 1. Fillet reblend across radii spanning before and past the bevel:
+        //    volume must strictly decrease (no 90° overflow jump at R2.8/R3.3).
+        var previousVolume = Double.infinity
+        for r in [0.1, 1.3, 2.0, 2.5, 2.8, 3.3, 4.4, 5.3] {
+            switch OCCTKernel.reblendResult(shape, at: [onFillet], radius: r, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("reblend R\(r) failed: \(err.message)")
+            case let .success(reblended):
+                let vol = OCCTKernel.volume(reblended)
+                XCTAssertLessThan(vol, previousVolume, "R\(r) must remove more material than smaller radius")
+                previousVolume = vol
+                let bounds = try XCTUnwrap(OCCTKernel.bounds(reblended))
+                XCTAssertEqual(bounds.max.y, b.max.y, accuracy: 1e-5, "R\(r): top stays")
+                if r <= 3.3 {
+                    XCTAssertEqual(bounds.max.z, b.max.z, accuracy: 1e-5, "R\(r): front stays")
+                } else {
+                    XCTAssertLessThanOrEqual(bounds.max.z, b.max.z + 1e-5, "R\(r): front consumed or stays")
+                }
+                XCTAssertNotNil(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(reblended))),
+                                "R\(r) reads back")
+            }
+        }
+
+        // 2. Bevel face inward (cutting holes) and outward.
+        let onBevel = SIMD3(0.0, b.max.y - 0.1, b.max.z - 0.32)
+        for d in [-0.5, -1.2, -2.1, 0.3, 1.5] {
+            switch OCCTKernel.offsetFacesResult(shape, at: [onBevel], distance: d, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("bevel offset \(d) failed: \(err.message)")
+            case let .success(moved):
+                XCTAssertGreaterThan(OCCTKernel.volume(moved), 0, "bevel offset \(d)")
+            }
+        }
+
+        // 3. Front vertical face inward (cutting holes) and outward.
+        let onFront = SIMD3(0.0, 0.4, b.max.z)
+        for d in [-0.5, -1.4, -2.2, -2.8, 0.5, 1.1, 2.0] {
+            switch OCCTKernel.offsetFacesResult(shape, at: [onFront], distance: d, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("front offset \(d) failed: \(err.message)")
+            case let .success(moved):
+                let bounds = try XCTUnwrap(OCCTKernel.bounds(moved))
+                XCTAssertEqual(bounds.max.z, b.max.z + d, accuracy: 1e-4, "front offset \(d)")
+            }
+        }
+
+        // 4. Right vertical face inward (cutting holes) and outward.
+        let onRight = SIMD3(b.max.x, 0.6, 0.0)
+        for d in [-0.5, -1.4, -2.2, -3.2, 0.3, 1.1] {
+            switch OCCTKernel.offsetFacesResult(shape, at: [onRight], distance: d, tolerance: tol) {
+            case let .failure(err):
+                XCTFail("right offset \(d) failed: \(err.message)")
+            case let .success(moved):
+                let bounds = try XCTUnwrap(OCCTKernel.bounds(moved))
+                XCTAssertEqual(bounds.max.x, b.max.x + d, accuracy: 1e-4, "right offset \(d)")
+            }
+        }
     }
 }

@@ -24,6 +24,17 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
 
+## Mission log — 2026-12-07, Offset Face parity fixes & OS3D → M3D rename
+
+- **Offset Face drag preview & kernel parity (`EditorViewModel.swift`, `OCCTBridge.mm`, `HistoryFaceEditTests.swift`, `OffsetFaceTests.swift`)**:
+  - Removed `FastFaceDragPreview` drag interception (`fastFaceDragPreview`, `preFastDragExactPreview`, `applyFastFaceDragPreview`, `debugFastMeshDragPreviewEnabled`) from `EditorViewModel` so non-local-prism Offset Face and analytic push/pull drags run live background OCCT previews via `PreviewJobQueue` (`submitFacePreview`), keeping geometry clipped to holes/adjacent faces and showing live red refusals during drag.
+  - Added `M3DShiftedRoundAxis` and `M3DFilletMatchesExpectedCylinders` in `OCCTBridge.mm` so both `M3DOffsetChainThroughSharp` and `reblendedShape:` reject MitCAD `BRepFilletAPI_MakeFillet` rolling-ball overflow onto a third face (such as the top face past a bevel) and fall back to `byWedges()`. Restored the analytical the reference app volume assertion in `testARoundGrownPastItsBevelRunsIntoTheTop`.
+  - Added candidate validation (`extractValidOffset` + `GeomAbs_Arc`) and an outward vanishing-face fallback (`usedDroppedFaceFallback`) in `M3DOffsetChainThroughSharp`: when an intermediate planar face (such as a bevel) vanishes during an outward chain offset on a holed body, `sharp` is defeatured of that face, the remaining faces offset (via `M3DLocalPrismPush` or `M3DFaceOffsetMaker`), all result vertices are verified behind the dropped face's moved plane, and concentric rounds are re-applied via `byWedges()`.
+  - Updated `testOffsetFaceBackgroundDragSettlesToExactOCCTOnRelease` and added `testHoledBlockWithBevelAndFilletMatchesReferenceBehaviour`.
+- **`OS3D` → `M3D` rename (`186` tracked files)**:
+  - Renamed `OS3DLinearAlgebra.{h,c}` → `M3DLinearAlgebra.{h,c}` (`m3d_solve_spd`, `m3d_singular_values`, `m3d_symmetric_eigen`), updated `MeshBlob.magic` to `"M3D\0"` (`0x4D334400`) with `legacyMagic` (`0x4F533344`) backward-compatible decoding (`testLegacyMagicStillDecodes`), and replaced all `OS3D` identifiers/env-var/header prefixes across source, tests, scripts, integrations, and docs with `M3D` (`git grep -c "OS3D"` = 0 matches).
+- **Verified**: full `modlr3dTests` on `iPad Air 11-inch (M2)` iOS `26.0.1` (`2,442` executed, `10` skipped, `0` failed), `Release` `arm64` simulator build (`BUILD SUCCEEDED`), and `scripts/test_mcp_modlr3d.py` (`18 passed, 1 skipped`).
+
 ## Mission log — 2026-12-07, Full rename from openshape3d to modlr3d & Modlr 3D
 
 - **Project, targets, folders, and symbol renames**:
@@ -35,14 +46,14 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 ## Mission log — 2026-12-06, Kernel Speed Plan Part 2 complete (Steps 7–8): fast mesh-drag previews & iPad-tuned parallel booleans
 
 - **Step 7 — Kernel-skipping drag previews (`OffsetFaceKit.swift`, `OCCTBridge.mm`, `OCCTKernel.swift`, `EditorViewModel.swift`)**:
-  - Factored `OS3DCollectLocalPrismSlidingEdges` out of `OS3DLocalPrismPush` and exposed `OCCTBridge.isLocalPrismEligibleForShape:atWorldPoints:tolerance:includeTangent:` / `OCCTKernel.isLocalPrismEligible`.
-  - Added `FastFaceDragPreview` (`Kernel/OffsetFaceKit.swift`) to quantize picked-face vertices (`planarNormal` for planar faces, accumulated vertex normals for cylindrical/curved faces) and displace welded render vertices + `FeatureEdgeSet` endpoints in lockstep during drag ticks when `BRepFeat_MakePrism` declines (or on multi-face offsets). `endToolDrag()` clears the mesh deformer and settles directly to the exact OCCT `BRepOffset` / `OS3DPlanarPushByCut` B-rep (`DEBUG` switch `EditorViewModel.debugFastMeshDragPreviewEnabled`).
-  - Measured (`iPad (A16)` iOS 26.0.1 simulator, `OS3D_BENCH=1`, 16,480 tris): `0.008 ms/frame` (`4.00 ms` setup) vs `89.71 ms` for `OCCTKernel.offsetFacesResult` + `renderMesh`.
+  - Factored `M3DCollectLocalPrismSlidingEdges` out of `M3DLocalPrismPush` and exposed `OCCTBridge.isLocalPrismEligibleForShape:atWorldPoints:tolerance:includeTangent:` / `OCCTKernel.isLocalPrismEligible`.
+  - Added `FastFaceDragPreview` (`Kernel/OffsetFaceKit.swift`) to quantize picked-face vertices (`planarNormal` for planar faces, accumulated vertex normals for cylindrical/curved faces) and displace welded render vertices + `FeatureEdgeSet` endpoints in lockstep during drag ticks when `BRepFeat_MakePrism` declines (or on multi-face offsets). `endToolDrag()` clears the mesh deformer and settles directly to the exact OCCT `BRepOffset` / `M3DPlanarPushByCut` B-rep (`DEBUG` switch `EditorViewModel.debugFastMeshDragPreviewEnabled`).
+  - Measured (`iPad (A16)` iOS 26.0.1 simulator, `M3D_BENCH=1`, 16,480 tris): `0.008 ms/frame` (`4.00 ms` setup) vs `89.71 ms` for `OCCTKernel.offsetFacesResult` + `renderMesh`.
 - **Step 8 — Physical iPad boolean hardware sweep (`OCCTBridge.h`, `OCCTBridge.mm`, `FaceMeshCacheTests.swift`)**:
   - Added `KernelSpeedBenchmarks.testLargeTiltedBooleanParallelAndOBBBenchmark` (6 tilted 35° cylinders, 30–35 faces) and a programmatic 4-hole block fallback (`loadOrBuildReferenceHoledBlock()`) for physical iOS devices without host `#filePath` fixtures.
-  - Measured on physical iPad (`Daniel Clays`, iOS 27.2.1, `OS3D_BENCH=1`): on a small 4-cylinder union (22 faces), `parallel=OFF, obb=OFF` was fastest (`seq 11.70 ms`, `multi 4.32 ms` vs `13.46 / 5.16 ms` parallel and `12.77 / 4.86 ms` OBB); on the 30-face tilted 6-cylinder union (`vol 38.8849 mm³`), `SetRunParallel(true)` cut `seq 131.28 → 89.50 ms` (`1.47×`), `multi 99.15 → 47.27 ms` (`2.10×`), and `multi+bgLoad 107.05 → 50.64 ms` (`2.11×`), while `SetUseOBB(true)` showed no gain (`100.02 ms` solo, `47.66 ms` with parallel).
-  - Updated `OS3DConfigureBoolean` so **`SetUseOBB` stays OFF** and **`SetRunParallel` auto-enables at `>= 24` total input faces** (`kOS3DBooleanParallelFaceThreshold = 24`, counted with early exit via `OS3DCountFacesUpTo`), with `debugResetBooleanRunParallelToAuto` under `#if DEBUG`.
-- **Verified**: physical iPad benchmarks (`2/2`), targeted `OS3D_BENCH=1` suites (`66/66`: `FaceMeshCacheTests`, `BooleanFaceMergeTests`, `KernelSpeedBenchmarks`, `OffsetFaceTests`), full `modlr3dTests` (`2,439` executed, `10` skipped, `0` failed), and `Release` `arm64` simulator build (`BUILD SUCCEEDED`).
+  - Measured on physical iPad (`Daniel Clays`, iOS 27.2.1, `M3D_BENCH=1`): on a small 4-cylinder union (22 faces), `parallel=OFF, obb=OFF` was fastest (`seq 11.70 ms`, `multi 4.32 ms` vs `13.46 / 5.16 ms` parallel and `12.77 / 4.86 ms` OBB); on the 30-face tilted 6-cylinder union (`vol 38.8849 mm³`), `SetRunParallel(true)` cut `seq 131.28 → 89.50 ms` (`1.47×`), `multi 99.15 → 47.27 ms` (`2.10×`), and `multi+bgLoad 107.05 → 50.64 ms` (`2.11×`), while `SetUseOBB(true)` showed no gain (`100.02 ms` solo, `47.66 ms` with parallel).
+  - Updated `M3DConfigureBoolean` so **`SetUseOBB` stays OFF** and **`SetRunParallel` auto-enables at `>= 24` total input faces** (`kM3DBooleanParallelFaceThreshold = 24`, counted with early exit via `M3DCountFacesUpTo`), with `debugResetBooleanRunParallelToAuto` under `#if DEBUG`.
+- **Verified**: physical iPad benchmarks (`2/2`), targeted `M3D_BENCH=1` suites (`66/66`: `FaceMeshCacheTests`, `BooleanFaceMergeTests`, `KernelSpeedBenchmarks`, `OffsetFaceTests`), full `modlr3dTests` (`2,439` executed, `10` skipped, `0` failed), and `Release` `arm64` simulator build (`BUILD SUCCEEDED`).
 
 ## Mission log — 2026-12-06, OCCT 8.0.1 + MitCAD modeling patchset: 420-patch xcframework, Failure_Corner legacy fallback & green suite
 
@@ -53,8 +64,8 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   vcpkg/CMake/MSVC/Windows-OSD/OpenGL/HLR patches excluded) plus 1 local
   fallback patch (`9001-blendfunc-constrad-legacy-fallback.patch`, LGPL v2.1 +
   OCCT exception) in `ThirdParty/occt-patches/series`.
-- Wired `OS3DLegacyBlendScope` fallback in `OCCTBridge.mm` (`OS3DBlendEdgeSet`
-  and `OS3DBlendBuilds`, sharing the single deadline budget): every fillet tries
+- Wired `M3DLegacyBlendScope` fallback in `OCCTBridge.mm` (`M3DBlendEdgeSet`
+  and `M3DBlendBuilds`, sharing the single deadline budget): every fillet tries
   MitCAD's `0075` true rolling-ball sections first, and retries once with
   `BlendFunc_ConstRad::SetLegacySectionMode(true)` (guide normal plane +
   skipping `OverlappingStripes` / `convexConcaveCrossBeforeEnd`) if
@@ -112,40 +123,40 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 
 ## Mission log — 2026-12-06, kernel speed part 2 step 6: mesh-cache & triangulation preservation audit
 
-- Audited triangulation survival and `OS3DFaceMeshCache` hit rates across
-  `OS3DLocalPrismPush`, `BRepOffset`, `booleanOfShape:`, and `filletedShape:` on
+- Audited triangulation survival and `M3DFaceMeshCache` hit rates across
+  `M3DLocalPrismPush`, `BRepOffset`, `booleanOfShape:`, and `filletedShape:` on
   `holed-block-wall-past-holes/shape.brep` using `#if DEBUG` diagnostics
   (`debugTotalFaceCountOfShape:`, `debugTriangulatedFaceCountOfShape:`,
   `debugMeasureTessellationBreakdownOfShape:linearDeflection:angularDeflection:`
   in `OCCTBridge.h`/`OCCTBridge.mm`) and `KernelSpeedBenchmarks.testMeshPreservationAudit`:
   - `BRepMesh_IncrementalMesh` kept `100%` of existing `Poly_Triangulation`
-    handles (`remeshed=0` across all 5 ops), yet `OS3DFaceMeshCache` got `0`
+    handles (`remeshed=0` across all 5 ops), yet `M3DFaceMeshCache` got `0`
     hits on `localPrism_pull`, `localPrism_push`, and `boolean_union` because
     `BRepBuilderAPI_Copy` allocated fresh `TopoDS_TShape*` pointers (breaking
     the `TShape*` cache key).
   - Cut-mode push (`localPrism_push` and `brepOffset_push`) left 2 torus round
-    faces untriangulated (`7,988` / `8,020` tris), which `OS3DPreMeshTori`
+    faces untriangulated (`7,988` / `8,020` tris), which `M3DPreMeshTori`
     re-meshed sequentially (`params.InParallel = Standard_False`) in `19.13 ms`
     / `19.36 ms`.
 - Fixed both culprits in `OCCTBridge.mm`:
-  - Added `OS3DShareMeshCopyModification` (`BRepTools_CopyModification`
+  - Added `M3DShareMeshCopyModification` (`BRepTools_CopyModification`
     subclass sharing existing `Poly_Triangulation`, `Poly_Polygon3D`, and
     `Poly_PolygonOnTriangulation` handles without deep-copying meshes) via
-    `BRepTools_Modifier` in `OS3DLocalPrismPush`, `OS3DCollectMakerHistoryThroughCopy`,
+    `BRepTools_Modifier` in `M3DLocalPrismPush`, `M3DCollectMakerHistoryThroughCopy`,
     and `booleanOfShape:` (before `ShapeUpgrade_UnifySameDomain`).
-  - Keyed `OS3DFaceMeshCache` by `(Poly_Triangulation*, Geom_Surface*, loc, surfLoc, orientation, lin, ang)`
+  - Keyed `M3DFaceMeshCache` by `(Poly_Triangulation*, Geom_Surface*, loc, surfLoc, orientation, lin, ang)`
     instead of `TShape*` (storing `Handle(Geom_Surface)`, `Handle(Poly_Triangulation)`,
     `loc`, and `surfLoc` — required because 1 face on the holed block has
     `surfLoc != loc`), enabling cache hits across copied shapes while retaining
     byte-for-byte parity.
-  - Updated `OS3DPreMeshTori` to collect untriangulated `GeomAbs_Torus` faces
+  - Updated `M3DPreMeshTori` to collect untriangulated `GeomAbs_Torus` faces
     into a `TopoDS_Compound` and run a single `BRepMesh_IncrementalMesh` pass
     with `InParallel = torusCount > 1` and `Message_ProgressRange` deadline
     checking.
 - Added `FaceMeshCacheTests.testCacheHitsAndByteParityAcrossLocalPrismAndBoolean`
   verifying cache hit minimums and byte-for-byte `OCCTRenderMesh` parity
   against uncached repacking (`debugClearFaceMeshCache()`).
-- Before → after (`iPad (A16)` iOS 26.0.1 simulator, `TEST_RUNNER_OS3D_BENCH=1`):
+- Before → after (`iPad (A16)` iOS 26.0.1 simulator, `TEST_RUNNER_M3D_BENCH=1`):
   - `localPrism_pull`: `0 → 15` hits (of `20`), mesh `8.58 → 5.78 ms` (`testLocalPrismPushPullBenchmark` `8.18 → 6.44 ms`, `15` hits/`5` misses).
   - `localPrism_push`: `0 → 9` hits (of `16`), `preTori` `19.13 → 10.60 ms`, mesh `34.57 → 28.51 ms` (`testLocalPrismPushPullBenchmark` `32.26 → 25.88 ms`).
   - `brepOffset_push`: `9` hits (of `16`), `preTori` `19.36 → 11.81 ms`, mesh `32.77 → 26.29 ms` (`testLocalPrismPushPullBenchmark` `27.10 ms`).
@@ -176,7 +187,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   and added `FaceMeshCacheTests.testAdoptBRepAndFeatureReplayLeaveEuclidMirrorLazy`
   plus `KernelSpeedBenchmarks.testLazyEuclidCommitAndReplayBenchmark` (sharing a
   `makeBoxCutFilletGraph()` helper).
-- Benchmark (`iPad (A16)` iOS 26.0.1 simulator, `TEST_RUNNER_OS3D_BENCH=1`,
+- Benchmark (`iPad (A16)` iOS 26.0.1 simulator, `TEST_RUNNER_M3D_BENCH=1`,
   5 iterations): `adoptBRep` on `holed-block-wall-past-holes/shape.brep` drops
   from `292.82 ms` (`buildingEuclid: true`) to `10.02 ms` (`default false`,
   ~`29.23×` faster); `FeatureGraph` multi-feature replay (`box + cylinder cut +
@@ -189,7 +200,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 
 ## Mission log — 2026-12-05, kernel speed step 4: `BRepFeat` local Push/Pull
 
-- Added `OS3DLocalPrismPush` in `OCCTBridge.mm` running `BRepFeat_MakePrism` on an
+- Added `M3DLocalPrismPush` in `OCCTBridge.mm` running `BRepFeat_MakePrism` on an
   isolated `BRepBuilderAPI_Copy(input, copyGeom=false, copyMesh=true)` (remapping
   `face` and perpendicular planar sliding edges via `ModifiedShape`, preserving
   existing triangulations while guaranteeing `input` is never mutated even if
@@ -199,13 +210,13 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   `offsetFacesOfShape:atWorldPoints:distance:tolerance:includeTangent:deadlineSeconds:status:history:`,
   enforcing pre/post `endTime` deadline checks (since `BRepFeat_MakePrism::Perform(double)`
   takes no `Message_ProgressRange`), sharing `acceptShape` validation
-  (`OS3DExtractSingleSolid`, `OS3DHealAndValidate`, volume sign, `keepsBody`
+  (`M3DExtractSingleSolid`, `M3DHealAndValidate`, volume sign, `keepsBody`
   witness check) plus an expected volume-delta guard (`localFaceArea * distance`),
   and collecting face/edge history through the copy via
-  `OS3DCollectMakerHistoryThroughCopy` plus `localPrism->LastShape()` modified-cap
+  `M3DCollectMakerHistoryThroughCopy` plus `localPrism->LastShape()` modified-cap
   ancestry. Faces with curved/drafted neighbours,
   tangent rounds (`picked.size() > 1`), or pushes past holes/through the body
-  decline or reset cleanly and fall back to `BRepOffset` / `OS3DPlanarPushByCut`
+  decline or reset cleanly and fall back to `BRepOffset` / `M3DPlanarPushByCut`
   unchanged.
 - Added `#if DEBUG` toggle and hit counter (`debugSetOffsetLocalPrismEnabled:`,
   `debugOffsetLocalPrismHitCount`, `debugResetOffsetLocalPrismHitCount`) in
@@ -229,7 +240,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   `OCCTEdgeSegments` carrying both the line-list `segments` and parallel 1-based
   `uint32_t` `edgeIndices` iterated through `TopExp::MapShapes(shape, TopAbs_EDGE)`
   so IDs match `edgeFaceAdjacencyOfShape:`, `nearestEdgeIndexOfShape:`,
-  `edgeMidpointsOfShape:`, and `OS3DBlendByIndices` by construction. Added a
+  `edgeMidpointsOfShape:`, and `M3DBlendByIndices` by construction. Added a
   DEBUG-only `nearestEdgeIndex` call counter (`debugNearestEdgeIndexCallCount` /
   `debugResetNearestEdgeIndexCallCount`).
 - `RenderMesh` (`MeshBuffers.swift`) carries `kernelEdgeIDs: [UInt32]?` parallel
@@ -253,7 +264,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   survive upstream edits unlike per-shape edge indices, so its schema stays
   unchanged while minting and legacy upgrades avoid `nearestEdgeIndex`.
 - Benchmark (`KernelSpeedBenchmarks.testReferenceBodyEdgeCountAndNearestEdgeCalls`,
-  `TEST_RUNNER_OS3D_BENCH=1` on `holed-block-wall-past-holes/shape.brep`):
+  `TEST_RUNNER_M3D_BENCH=1` on `holed-block-wall-past-holes/shape.brep`):
   4 hole rims → `distinctEdgeCount = 4` (vs `632` raw segments),
   `nearestEdgeIndex` calls = `0` with IDs (vs `632` fallback).
 - Verified: full unit suite on `iPad (A16)` iOS 26.0.1 simulator (2411 executed,
@@ -296,7 +307,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 ## Mission log — 2026-12-04, kernel speed step 3: valid-operand cache and multi-tool booleans
 
 - `OCCTShape` (`OCCTBridge.mm`) now carries `std::atomic<bool> _knownValid`,
-  populated once `OS3DFiniteBounds` + `OS3DIsValid` pass (and on validated
+  populated once `M3DFiniteBounds` + `M3DIsValid` pass (and on validated
   outputs from boolean, blend, shell, offset, defeature and
   `shapeFromSerialized:`). `booleanOfShape:` skips redundant input
   `BRepCheck_Analyzer` passes on known-valid operands (DEBUG switch
@@ -333,7 +344,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 
 ## Mission log — 2026-12-05, kernel speed step 3: boolean options in one place
 
-- `OS3DConfigureBoolean` / `OS3DBuildBoolean` (OCCTBridge) now set the
+- `M3DConfigureBoolean` / `M3DBuildBoolean` (OCCTBridge) now set the
   options for every OCCT boolean (main boolean, sweep tube, hollow, push-by-
   cut, round wedges); constructor-form calls were converted. The sweep tube
   cut no longer builds twice.
@@ -355,7 +366,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   counters (`debugBooleanPhaseTimings` / `debugResetBooleanPhaseTimings`);
   no behaviour change.
 - `KernelSpeedBenchmarks.testFourCylinderUnion` (skipped unless
-  `OS3D_BENCH=1`) fuses four cylinders onto the reference block one at a
+  `M3D_BENCH=1`) fuses four cylinders onto the reference block one at a
   time and as one compound tool: 38–47 ms vs 10–11 ms, same volume.
 - Finding: the OCCT build is only ~half of a boolean; validity checks are
   ~35–40 %. A multi-circle extrude already uses one tool; the per-tool loop
@@ -372,7 +383,7 @@ and their iPad feedback:
 - **Offset (not Radius) on a round** moves the whole tangent chain and the
   round is a concentric offset of itself: convex R → R + d, and once that
   reaches 0 the round is gone and its faces meet sharp. BRepOffset can't
-  take a round through zero, so `OS3DOffsetChainThroughSharp` (OCCTBridge)
+  take a round through zero, so `M3DOffsetChainThroughSharp` (OCCTBridge)
   takes the chain's rounds off (Defeaturing), offsets the other chain faces,
   and re-rounds the restored edges at R ± d (or leaves them sharp). It runs
   first when a round would collapse, and as the fallback when BRepOffset
@@ -383,7 +394,7 @@ and their iPad feedback:
   the drag stopped): the grown round R + d can be wider than the bevel next
   to it, and BRepFilletAPI refuses; if the bevel itself is used up, the
   edge to fillet is gone. Then each round with two flat supports is re-made
-  by `OS3DConcentricRoundWedge`: same axis, radius R + d, the prism between
+  by `M3DConcentricRoundWedge`: same axis, radius R + d, the prism between
   the axis, the tangent points and the moved planes' corner, minus the
   cylinder, cut off the sharp solid (fused for a concave round). The
   cylinder runs on into whatever face it reaches (the top), as in the reference app.
@@ -416,14 +427,14 @@ and their iPad feedback:
   fillets: (a) Offset Face of the front wall past the holes kept a VALID
   1.5 mm³ piece between them and the part vanished — the offset now also
   requires the body's vertex deepest behind a flat pushed-in face to stay
-  on the result (`OS3DPushWitness`), so that candidate is turned down and
+  on the result (`M3DPushWitness`), so that candidate is turned down and
   the next one builds (fixture `holed-block-wall-past-holes`,
   `OffsetFaceTests.testAWallPushedPastHolesKeepsTheBody`); (b) the blend
   bar said "632 edges" for four rims — it counts tangent chains now
   (`EdgeTopology.smoothChainCount`); (c) OCCT's torus splitter gave each
   R0.2 fillet 10k triangles (40k of the body's 43k): `TessellateShape`
   meshes torus faces first with `MinSize` = 0.3 × linear deflection
-  (`OS3DPreMeshTori`; 16.5k, still closed) — tori only, since the same
+  (`M3DPreMeshTori`; 16.5k, still closed) — tori only, since the same
   MinSize everywhere re-spaced cylindrical rounds and broke mesh face picks;
   (d) the fillet/chamfer preview no longer builds a Euclid copy per frame
   (~250 ms each; the commit builds the stored one). Left: previews still
@@ -474,12 +485,12 @@ and their iPad feedback:
   alphabetically first DerivedData, here a stale one. Use `ls -dt`.
 - **Offset-faced bodies reopened mesh-only** ("1 shape(s) opened without
   some detail"), every Offset Face result, not only the new path. The blob
-  pre-check (`OS3DPlausibleSectionCounts`) bounded any `-`-prefixed integer
+  pre-check (`M3DPlausibleSectionCounts`) bounded any `-`-prefixed integer
   by the blob length as if it were a TShapes reference, and BRepOffset
   writes 2D lines trimmed at ±10000000. The strict bound now applies only to
   `*` tokens and to signed tokens on sub-shape list lines (ending in `*`);
   other signed integers get the loose ceiling. Round-trip asserted in
-  `OffsetFaceTests`; run the fuzz sweep (`TEST_RUNNER_OS3D_FUZZ=1`,
+  `OffsetFaceTests`; run the fuzz sweep (`TEST_RUNNER_M3D_FUZZ=1`,
   `OCCTFuzzTests`) after touching that check again.
 - **Move gizmo half size**: `Renderer.gizmoViewFraction` 0.24 → 0.12;
   origin tiles share the unit, so `PlanePicking.originTileGizmoUnits`
@@ -550,7 +561,7 @@ takes tangent faces along; Extrude is the Boolean prism. Now the same here.
   - A flat face pushed IN past what BRepOffset follows (a chamfer cutting on
     into the round beside it, which takes faces away) is cut instead, when
     the face is outermost along its normal: only the material beyond the
-    moved plane that is joined to the face goes (`OS3DPlanarPushByCut`).
+    moved plane that is joined to the face goes (`M3DPlanarPushByCut`).
     The chamfer −6 into an R9 round builds; BRepOffset threw from −4.
   - `FaceTopology.cylindricalFace` stops at kernel edges (as `smoothRegion`
     did) and fits the axis by a circle through the cross-section when the
@@ -573,19 +584,19 @@ takes tangent faces along; Extrude is the Boolean prism. Now the same here.
   out"). With adjacent-only intersection, BRepOffset reports done on an
   INVALID solid with negative volume at corners where three faces meet, and
   the op gave up at the first candidate that built. Now each candidate is
-  validated (solid, `OS3DHealAndValidate`, volume direction) before it is
+  validated (solid, `M3DHealAndValidate`, volume direction) before it is
   taken, and COMPLETE intersection (BRepOffset's `Intersection` flag) is
   tried first: the chamfered top +3 is 11658 → 14115 mm³, exactly the
   extended chamfers. A refusal moved to the bar's footer row (inline it
   pushed Apply off the bar). `testPullingTheTopOfAChamferedBoxExtendsTheChamfers`.
 - **Kernel:** `OCCTBridge offsetFacesOfShape:atWorldPoints:distance:…` runs
   `BRepOffset_MakeOffset` with a ZERO global offset and `SetOffsetOnFace` on
-  the picked faces (`OS3DFaceOffsetMaker` subclasses
+  the picked faces (`M3DFaceOffsetMaker` subclasses
   `BRepOffsetAPI_MakeOffsetShape` to reach its `myOffsetShape`, so
   Modified/Generated history still works). Intersection joins first (they
   extend/trim slanted neighbours), then arc joins, then the Shell's C0 split.
   The tangent chain is a geometric G1 test along shared edges
-  (`OS3DTangentChain`); BRepOffset propagates over tangent faces itself as
+  (`M3DTangentChain`); BRepOffset propagates over tangent faces itself as
   well. Refused when the volume moves the wrong way or not at all.
   `OCCTKernel.offsetFacesResult(WithAncestry)`, `offsetFaceCount`, capture /
   replay op `offsetFaces`.
@@ -611,7 +622,7 @@ takes tangent faces along; Extrude is the Boolean prism. Now the same here.
   it says to tap a face and reports that it did not run. Total's thickness is
   a ray cast from the tapped point straight into the solid to an antiparallel
   exit face, so a ledge elsewhere on a stepped body is not read.
-- **Verified** live on the iPad Air simulator with `OS3D_DEBUG_SEED_HOLE`:
+- **Verified** live on the iPad Air simulator with `M3D_DEBUG_SEED_HOLE`:
   tapping the hole wall opens Offset Face (Radius 2.00 in the info bar),
   typing −1 gives 430.35 mm³ (R3, exact). Unit suite 2347 passed, 0 failed
   (iPad Pro 13 M5, iOS 26.0). `OffsetFaceTests`: 45° neighbour extends
@@ -868,7 +879,7 @@ Follow-ups the same day, from testing on an iPad:
   `blendSignedSize`). Typing a size keeps the kind showing.
 - **Drag clamps for chamfers too**: `OCCTKernel.maxChamferDistance`, the
   fillet cap's bisection over real builds generalised
-  (`OS3DBlendBuilds`/`OS3DMaxBlendSize`), so the arrow stops at the largest
+  (`M3DBlendBuilds`/`M3DMaxBlendSize`), so the arrow stops at the largest
   setback instead of running into "too large for the local geometry".
 - **Ghost of the shape before the edit**, translucent and depth-biased back
   (`BodyDrawable.isGhost`) so only what it adds shows; never picked.
@@ -1539,7 +1550,7 @@ there as not rebuilt.
 - **Input-latency recorder** (`Diagnostics/`, developer builds, off until
   asked for). From an input's event time to the main thread idle, and to
   the next frame on screen, plus main-thread passes of 50 ms or more;
-  `GET` / `POST /v1/latency`, or `OS3D_LATENCY=1` at launch. The arithmetic
+  `GET` / `POST /v1/latency`, or `M3D_LATENCY=1` at launch. The arithmetic
   is a plain value (`InteractionLatencyLog`, 7 tests); the recorder taps
   touches with a recognizer that never recognizes, the main run loop with
   an observer, and each drawable's presented time. On the simulator
@@ -2146,7 +2157,7 @@ fixture.
    and is now reported as one — not the lost closed body first assumed.
 6. **IGES had a reader of its own** that kept only the shells that closed
    and ignored loose faces beside declared solids. It now goes through the
-   same collector as STEP (`OS3DCollectImportable`), ledger and sheet
+   same collector as STEP (`M3DCollectImportable`), ledger and sheet
    bodies included, and `document.import` routes `.igs`/`.iges` (and
    `.fcstd`). FreeCAD's IGES twins of the footprints read to exactly the
    STEP figures: RLF_12545 3 solids, 718.977 mm³ either way; SOT404 4 pins
@@ -2313,7 +2324,7 @@ the zip in Downloads, on the real scan (`docs/SCAN_TO_CAD.md`).
   was its top edge minus a neck radius inflated by the flared root; the
   centre is now the median height of the cap face's points.
   Follow-up the same day (code-base pass): `DeviationPreviewUITests` on a
-  two-box seed (`OS3D_DEBUG_SEED_PAIR`) — Views ▸ Deviation Preview, the
+  two-box seed (`M3D_DEBUG_SEED_PAIR`) — Views ▸ Deviation Preview, the
   legend, Done, and the sheet's row. It caught what the film's take had
   worked around: the legend's container identifier merged its children,
   so `DeviationDone` was not an element; `.accessibilityElement(children:
@@ -2473,7 +2484,7 @@ detail; this is the register to read first.
 ### Kernel cautions
 
 - **`unifiedShape:` still merges same-domain faces in place** (gotcha 61).
-  Its only caller is the `OS3D_DEBUG_SEED_STEP` seed, on a fresh fuse; any
+  Its only caller is the `M3D_DEBUG_SEED_STEP` seed, on a fresh fuse; any
   new caller on a stored body needs a copy first, as `booleanOfShape:` does.
 - **`OpsLeaveInputsUntouchedTests` does not cover the sweep's internal hole
   cut** (its operands are built inside the op) or the render mesh, which
@@ -2543,7 +2554,7 @@ app — not of the input — asks on the spot. All eight reports are closed
   so the deployed rules are unchanged.
 - The blend bar's inline refusal ("can't be built on these edges at this
   size") does not offer a report — it is a size the user can change.
-- DEBUG hook `OS3D_DEBUG_REPORTABLE_FAILURE=<text>` raises that failure at
+- DEBUG hook `M3D_DEBUG_REPORTABLE_FAILURE=<text>` raises that failure at
   editor launch, for the UI suite.
 - Tests: `BugReportingTests.testFailureDraftQuotesTheMessageAndFitsTheRules`,
   `BugReportUITests.testFailureAlertOffersAPrefilledReport` (alert → Report
@@ -2735,7 +2746,7 @@ asked once"), and a "Tool result is too large. Maximum size is 1MB" banner.
 
 ## Mission log — 2026-09-17, "ask for a part, print it" for store users: the control channel ships, switched on in Settings
 
-**Why.** The flowerpot video's setup (clone, Xcode, `OS3D_AGENT=1`, a Python
+**Why.** The flowerpot video's setup (clone, Xcode, `M3D_AGENT=1`, a Python
 script in a config file) is a developer's. The goal is someone with no CAD
 experience who installed the Mac app from the store, has Claude Desktop or
 ChatGPT, and never opens a terminal. The bridge was `#if DEBUG`, so a store
@@ -2744,7 +2755,7 @@ build could not be driven at all.
 **What landed (all uncommitted on `feat/ai-skills-flowerpot-video`).**
 - The agent code is no longer DEBUG-only. **Settings ▸ AI Assistant ▸ Let AI
   Assistants Build Here** (`AIControl`, off by default; Mac Catalyst, plus
-  DEBUG everywhere) starts the listener. `OS3D_AGENT=1` still works in DEBUG.
+  DEBUG everywhere) starts the listener. `M3D_AGENT=1` still works in DEBUG.
 - Because it ships, it is locked down (`AgentRouter.refusal`, docs/
   AGENT_CONTROL.md "Safety posture"): a user-started channel requires the
   installation's **pairing code** (100 bits, Keychain, `Authorization:
@@ -2799,7 +2810,7 @@ What those runs changed:
   (`AgentBridge.framesAssistantWork`, user-started channel only): a new
   design's camera spans ~14 mm, so the owner watched the INSIDE of a 110 mm pot
   until the assistant happened to call `view.fit`;
-- every export reply carries `sizeMM` (and `X-OS3D-Size-MM` over REST): after
+- every export reply carries `sizeMM` (and `X-M3D-Size-MM` over REST): after
   "make it 15 cm tall" the new 3MF had the same byte count as the old one,
   Claude could not confirm the height, and told the person so. With the size
   in the reply it states "110 × 110 × 150 mm";
@@ -2812,8 +2823,8 @@ loopback/pairing/off-by-default justification ready. The extension is
 unsigned, so Claude shows its standard "not verified by Anthropic" warning;
 signing it or submitting it to Anthropic's directory would remove that.
 
-**Driving the Mac build (for next time).** `launchctl setenv OS3D_AI_CONTROL 1`
-+ `OS3D_AI_PAIRING_CODE` + `OS3D_FRESH` then `open` the Debug Catalyst app.
+**Driving the Mac build (for next time).** `launchctl setenv M3D_AI_CONTROL 1`
++ `M3D_AI_PAIRING_CODE` + `M3D_FRESH` then `open` the Debug Catalyst app.
 `peekaboo click --coords` takes ABSOLUTE screen coordinates only when no
 `--app` is given (with `--app` they are window-relative, which is why earlier
 clicks "did nothing"); raise the app and check it is frontmost first — other
@@ -2854,8 +2865,8 @@ another program owns on this Mac (it then answers nonsense).
 - `scripts/mcp_modlr3d.py` 1.1: `os3d_exec`, `os3d_faces`, `os3d_edges`,
   `os3d_sketches`, `os3d_check`, `os3d_export` (writes the file, reports
   triangles), `os3d_guide`; a feature that came back `failed: true` is an
-  MCP `isError`; port discovery (`OS3D_AGENT_PORT="8787,8899"`, first port
-  where `app == "modlr3d"` answers); `OS3D_MCP_LOG` call log. Still
+  MCP `isError`; port discovery (`M3D_AGENT_PORT="8787,8899"`, first port
+  where `app == "modlr3d"` answers); `M3D_MCP_LOG` call log. Still
   stdlib-only, still Python 3.9.
 - `.claude/skills/model-modlr3d/SKILL.md` (since 2026-12-04 the source is
   `modlr3d/Agent/ModelingGuide.md`; `.claude/` is local-only) — the modelling guide (Y-up,
@@ -2925,7 +2936,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
 
 - **Why ask.** #68 found the boolean's same-domain face merge rewriting
   edges shared with its operands, so a stored body went invalid. The heal
-  (`ShapeFix_Shape` in `OS3DHealAndValidate`) also runs on results that
+  (`ShapeFix_Shape` in `M3DHealAndValidate`) also runs on results that
   share untouched faces with a stored input, after booleans, fillets,
   shells, drafts and face removal.
 - **How.** Serialize each input before and after the op and compare. The
@@ -2959,7 +2970,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   failures. No practice recipe uses an enclosed hollow.
 - Not covered: the sweep's internal hole cut (its operands are built
   inside the op) and the render mesh `TessellateShape` writes into every
-  adopted body by design (`OS3DIsValid` judges a mesh-free copy).
+  adopted body by design (`M3DIsValid` judges a mesh-free copy).
 
 ## Mission log — 2026-09-17, the boolean's face merge corrupted its operands
 
@@ -3012,7 +3023,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   tags, thumbnail text). Pipeline in **`scripts/youtube_series/`** (README
   there): `tutorial.py <name>` records, composes and writes metadata.
 - **Touches are an XCUITest** (`TutorialTakeUITests`, skipped unless
-  `TEST_RUNNER_OS3D_TUTORIAL_TAKE=1`) remote-controlled by the host over
+  `TEST_RUNNER_M3D_TUTORIAL_TAKE=1`) remote-controlled by the host over
   HTTP: palette taps by identity, viewport taps/drags by normalised window
   coordinates (world mm → screen via `GET /v1/project`), keypad entry for
   dimensions (`dimension:40@1` picks the second label), pinch, History and
@@ -3023,7 +3034,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   landscape via `XCUIDevice.orientation`, built into a private DerivedData
   so the shared simulators and the other sessions' runs are untouched. A
   fresh iPadOS 26 simulator opens apps in floating windows; there is no
-  `simctl` switch, so `VideoSimSetupUITests` (`TEST_RUNNER_OS3D_SIM_SETUP=1`)
+  `simctl` switch, so `VideoSimSetupUITests` (`TEST_RUNNER_M3D_SIM_SETUP=1`)
   drives Settings › Multitasking & Gestures › Full Screen Apps once.
 - **Touch facts learned:** the Rect and Circle tools are drags, not tap
   pairs; a rect is selected right after drawing and its two `DimensionLabel`s
@@ -3115,7 +3126,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   take the first size that builds as the lower end, the size above it as
   the upper end, then bisect as before. All of those extra builds share
   one kernel deadline (5 s), because the probe runs on the main thread;
-  `OS3DFilletBuilds` takes the remaining time as its deadline. The chain
+  `M3DFilletBuilds` takes the remaining time as its deadline. The chain
   now reports 7.773 mm in 0.36 s (0 on main), and R7.773 builds.
 - **Checked.** `FilletChainCreditTests.testTheRadiusProbeLooksPastAFailedTinySize`
   (still fails at R0.05, the probe reports at least 5, and the reported
@@ -3125,16 +3136,16 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
 ## Mission log — 2026-09-16, fillets OCCT built were refused per edge; 13.3 passes, 18.5A/B get their full R5 sets
 
 - **The bridge refused fillets OCCT had built.** After a fillet builds,
-  `OS3DFinishBlend` requires each requested edge to report generated faces
+  `M3DFinishBlend` requires each requested edge to report generated faces
   (`Generated()`), in case an edge was quietly dropped. ChFi3d credits a
   tangent chain's blend faces to some of its edges only. On 18.5A's port
   junctions, 6 of 22 edges generate nothing. Offline, the build had no
   faulty contour, the result was valid (425 574.150 mm³), and every one
   of the 22 edges was gone from the result. The app refused it as "6 of
   22 edges can't take this size", and the port/body chain alone as "2 of
-  5". The drag-clamp probe (`OS3DFilletBuilds`) ran the same check, so it
+  5". The drag-clamp probe (`M3DFilletBuilds`) ran the same check, so it
   found no radius at all for such a chain.
-- **Fix.** `OS3DEdgeBlended`: an edge is blended if it generated faces,
+- **Fix.** `M3DEdgeBlended`: an edge is blended if it generated faces,
   or if it is gone from the result with no modified image. A dropped edge
   is still in the result, and an edge a neighbouring blend only trimmed
   has a modified image, so both are still refused. The finish path (fillet
@@ -3176,8 +3187,8 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   Designs** and **Start a Blank Design**. Page-sized on the iPad (the form
   sheet was too short and opened scrolled to its end; iOS 17 keeps the
   form), actions pinned with `safeAreaInset` so the way in is on screen
-  on a phone without scrolling. DEBUG hooks: `OS3D_WELCOME` forces it;
-  `OS3D_FRESH` / `OS3D_AUTO_OPEN` / `OS3D_RESET_STORE` suppress it without
+  on a phone without scrolling. DEBUG hooks: `M3D_WELCOME` forces it;
+  `M3D_FRESH` / `M3D_AUTO_OPEN` / `M3D_RESET_STORE` suppress it without
   marking it seen, so every existing UI test still starts where it did.
 - **Sample designs** (`Model/SampleDesigns.swift`, `modlr3d/Demos/`):
   four `.os3d` archives — Motorcycle Wheel, Mounting Plate, Glass Bottle,
@@ -3194,7 +3205,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   the first card. The four archives add ~8.7 MB to the bundle.
 - **App preview videos**: `scripts/preview_video.py iphone|ipad`. The taps
   are an XCUITest (`PreviewTakeUITests`, skipped unless the runner has
-  `OS3D_PREVIEW_TAKE=1`) that the script remote-controls over a small
+  `M3D_PREVIEW_TAKE=1`) that the script remote-controls over a small
   HTTP loop, so they land by element identity; camera and modelling go
   over the bridge; `simctl io recordVideo` records at native size and
   ffmpeg encodes to the sizes App Store Connect accepts — **886 × 1920 for
@@ -3207,7 +3218,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   overlapping, a phone tap silently landed on another session's iPhone
   and my window could not be moved or raised (peekaboo refuses window
   mutation; System Events -10006). Hence the XCUITest driver. (2) Two
-  simulators launched with `OS3D_AGENT_PORT=8899` share the Mac loopback:
+  simulators launched with `M3D_AGENT_PORT=8899` share the Mac loopback:
   the second app never binds, and `/v1/state` answers for the other
   device — terminate the other instance first. (3) The phone simulator
   can be rotated or force-quit by another session's Simulator menu use;
@@ -3217,7 +3228,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
 - Tests: `SampleDesignsTests` (archives decode with bodies, history and
   breps; the install/welcome decisions), `WelcomeUITests` (forced sheet →
   Demos folder → a sample opens; idempotent re-add; Welcome… reopens;
-  suppressed under `OS3D_RESET_STORE`).
+  suppressed under `M3D_RESET_STORE`).
 
 ## Mission log — 2026-09-16, shells over fillets: split at C0 knots; 18.23's refusals traced
 
@@ -3231,7 +3242,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   at the flange, neck top and pipe end. A plain T-pipe's junction fillet
   has no C0 knot and always shelled.
 - **Fix (`shelledShape:`).** When the arc-join offset fails with
-  C0Geometry, `OS3DSplitAtC0` splits the body at its C0 knots
+  C0Geometry, `M3DSplitAtC0` splits the body at its C0 knots
   (`ShapeUpgrade_ShapeDivideContinuity`, C1 criteria, no point moves) and
   the offset runs again with arc joins on the split copy. Intersection
   joins on the split body build but do not heal, so they are not retried.
@@ -3240,7 +3251,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   face and dropped all ancestry (`truncatedByHeal`, no "same" rows), so
   `BRepLib::SameRange` now sets the flags in place, only on edges the
   offset made. Ancestry is composed through the split
-  (`OS3DCollectMakerHistoryThrough`): pieces of a split face are "modified"
+  (`M3DCollectMakerHistoryThrough`): pieces of a split face are "modified"
   from it, and everything the offset made of a piece is credited to the
   source face. The enclosed hollow (no openings: offset the whole solid,
   cut the copy out) gets the same split. Every other shell takes the old
@@ -3408,7 +3419,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   next cut ("the target solid is invalid"). A kernel test pins it: meshing
   the TARGET is harmless, meshing the RESULT makes it "invalid" (2×2 table,
   same volume in all four).
-- **What changed.** `OS3DIsValid` in `OCCTBridge.mm`: when a shape fails the
+- **What changed.** `M3DIsValid` in `OCCTBridge.mm`: when a shape fails the
   analyzer and carries a triangulation, it is judged again as a mesh-free
   copy (`BRepBuilderAPI_Copy` sharing its geometry). Every gate goes through
   it: the post-op heal-and-validate, the boolean operand gate, the fillet
@@ -3792,7 +3803,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   path: run this test on an iPhone or the iPad mini after touching the
   toolbar.
 - **Switch probe, iPhone 17 Pro: nothing to probe.**
-  `SheetDetentTapUITests.testSettingsGridSwitch` (`TEST_RUNNER_OS3D_SHEET_PROBE=1`)
+  `SheetDetentTapUITests.testSettingsGridSwitch` (`TEST_RUNNER_M3D_SHEET_PROBE=1`)
   skipped. At the medium stop the form spans 415–866 pt, and the Grid row
   is not on screen (its row is not in the hierarchy yet). Grid is the
   first switch in Settings, so no switch shows at medium on this phone,
@@ -3919,7 +3930,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   286 243.6 removed), the app's Shell is refused: "the shelled solid failed
   validity checking". The app built at `9ece43d` (2026-09-05, which
   contains the commit that wrote the note) gives identical numbers and the
-  same refusal. The validity check (`OS3DHealAndValidate`) and the rule
+  same refusal. The validity check (`M3DHealAndValidate`) and the rule
   that a B-rep body whose OCCT shell fails errors instead of falling back
   to the mesh inset both date from 2026-08-31 (`069be64`), before the note,
   and `OCCTBridge.mm` is unchanged since 2026-09-05. So no committed build
@@ -4062,7 +4073,7 @@ removing its detents. The question here: which of the other detented sheets
 drop taps at their medium stop?
 
 - **Probe.** `SheetDetentTapUITests` (new, opt-in:
-  `TEST_RUNNER_OS3D_SHEET_PROBE=1`, about 35 min for the class at two
+  `TEST_RUNNER_M3D_SHEET_PROBE=1`, about 35 min for the class at two
   iterations). Each test opens one sheet at its medium stop without
   swiping. It then taps one control, the lowest visible one unless the
   table notes otherwise, 15 times at a fixed window point. It records
@@ -4103,7 +4114,7 @@ drop taps at their medium stop?
   else) but are left out.
 - **#40 holds.** On `ad9f1b0` (main with #40) the constraint sheet opens
   full height, with no grabber, and lost 0 of 30 taps on the Grid switch
-  and 0 of 30 on the top switch. Without `TEST_RUNNER_OS3D_SHEET_PROBE`
+  and 0 of 30 on the top switch. Without `TEST_RUNNER_M3D_SHEET_PROBE`
   the probe's 11 tests all skip (0 failures, about 1 s), so it adds no time
   to the regular UI suite — confirmed on `os3d-test`: 11 executed, 11
   skipped, 0 failures in 0.7 s.
@@ -4262,7 +4273,7 @@ drop taps at their medium stop?
   thread** (7b80282). Measured on Jason's iPad: 130 ms to load, then 5.7 s in
   `refreshEvalErrors()` replaying every feature for badges on every open;
   the replay runs detached now and only its error map is adopted. DEBUG
-  `OpenTiming` marks print with `OS3D_OPEN_TIMING=1`
+  `OpenTiming` marks print with `M3D_OPEN_TIMING=1`
   (`testing/perf-open-path-2026-09-13.md`).
 - **iPad session feedback (2026-09-14):** plane picker tiles sized to the
   screen (3004c48); rotation ring typed entry with the app keypad and lit
@@ -4335,7 +4346,7 @@ drop taps at their medium stop?
   20×10×16 by touch → one blue body, 6700 mm³; undo → blue + grey; redo →
   blue.
 - **Gotchas added:** UI tests share the app's UserDefaults across launches
-  (`OS3D_RESET_STORE` now resets them too); grid snapping captures small
+  (`M3D_RESET_STORE` now resets them too); grid snapping captures small
   test drags (launch with `-os3d.snapToGrid NO` where the recipe is
   sub-grid); a locked iPad denies every launch and hangs `xctrace`.
 
@@ -4735,7 +4746,7 @@ ViewsUITests, BugHuntUITests). Attribution, established by experiment:
 The first attempt at that second row was WRONG and worth remembering: flipping the
 code default to `false` changed nothing, because `AppSettings` reads
 `object(forKey:)` and the earlier full run had already persisted
-`alwaysShowDimensions = true` into the simulator's UserDefaults. `OS3D_RESET_STORE`
+`alwaysShowDimensions = true` into the simulator's UserDefaults. `M3D_RESET_STORE`
 clears the SwiftData store, NOT UserDefaults — **`xcrun simctl uninstall` is the
 only reliable way to test a defaults-backed setting's default.**
 
@@ -4898,7 +4909,7 @@ are **still not published**. Do that before the build reaches anyone else.
   keep the archive's name. `/v1/exec document.import` takes `units`
   ("mm"|"cm"|"m"|"in"|"ft") or a numeric `unitScale`; absent → detected.
 - **Testing the prompt without a file picker:** DEBUG env
-  `OS3D_DEBUG_IMPORT_MESH=<path>` opens the prompt for that file on launch
+  `M3D_DEBUG_IMPORT_MESH=<path>` opens the prompt for that file on launch
   (`MeshUnitPromptUITests` writes a 4.7-unit OBJ to its temp dir, picks
   Centimetres, and reads 47.00 × 47.00 × 47.00 mm off the info bar).
   Verified by touch with the LiDAR scan zip: Metres detected, sizes
@@ -5223,7 +5234,7 @@ are **still not published**. Do that before the build reaches anyone else.
   tessellated rim takes the whole tangent chain, and every segment mints the
   SAME `EdgeName` — so the resolved indices repeat and `edgeParents`, keyed
   by edge index, trapped on the second copy. The kernel had always deduped
-  (`std::set` in `OS3DBlendByIndices`); only the Swift naming step assumed
+  (`std::set` in `M3DBlendByIndices`); only the Swift naming step assumed
   one ref per edge. Fix: dedupe the resolved indices, preserving pick order,
   and drive both the kernel call and the name composition from that.
   `ElementNamingTests.testRepeatedRefsForOneCreaseBlendItOnce` pins it (one
@@ -5510,7 +5521,7 @@ are **still not published**. Do that before the build reaches anyone else.
   by the entity, draft falling back to the polygon path. Pinned pole for
   pole against the kernel and by exact volume (closed form, 1e-6). **And a
   finding: `BRepGProp`'s default volume rule is inexact on B-spline
-  geometry** (0.4–1.3% depending on parameterisation alone); `OS3DVolume`
+  geometry** (0.4–1.3% depending on parameterisation alone); `M3DVolume`
   now uses Gauss–Kronrod per knot span and matches to twelve figures —
   gotcha 20. 1166/1166. **Slice 2 landed too:** blends on the spline wall
   build or refuse typed across every edge and radius, a rim fillet adds a
@@ -5695,7 +5706,7 @@ are **still not published**. Do that before the build reaches anyone else.
   identical to the draft-extrude run). Running it alongside another
   session's UI suite on the same Mac shut the simulator down twice under
   the app (SimRenderServer trap, no app crash) — the run that counts was
-  on a second booted iPad with `OS3D_AGENT_PORT=8901`, `OS3D_PORT=8901`.
+  on a second booted iPad with `M3D_AGENT_PORT=8901`, `M3D_PORT=8901`.
   1183/1183 (1 fuzz test skipped by design).
 - Two app deaths mid-exec during this pass did NOT reproduce under
   controlled repeats (fresh doc ×2, then the heavy doc, all monitored):
@@ -5808,7 +5819,7 @@ plane sections, exact face areas, holed-sweep naming, CSG-free render meshes):
   (`solveOutcome` = the LM solve + the analysis, 1,700 ms at 150 lines):
   the solver's dense kernels — the Cholesky per LM attempt, the Jacobi SVD
   for DOF after every solve, the Jacobi eigen for the null space — now run
-  on Accelerate's LAPACK through a C shim (`OS3DLinearAlgebra.c`, Fortran
+  on Accelerate's LAPACK through a C shim (`M3DLinearAlgebra.c`, Fortran
   ABI prototypes declared locally because clang modules ignore a file-local
   `ACCELERATE_NEW_LAPACK`), the analysis Jacobian uses the constraints'
   `variableIndices` instead of re-evaluating every constraint per variable,
@@ -5836,7 +5847,7 @@ Earlier that day: **1170 unit tests in ~20s** (draft/taper incl.
 arc profiles and non-tangent joints, spline profiles with exact B-spline walls, B-rep volume readback, memoised replay, rebuild planner all added on 2026-09-01/02; the
 previous line follows) — **(2026-09-01): 1115 unit tests in ~17s** (1 skipped:
 the on-demand `OCCTFuzzTests` hostile-input sweep, run with
-`TEST_RUNNER_OS3D_FUZZ=1`). Earlier this session: 1086 → the naming
+`TEST_RUNNER_M3D_FUZZ=1`). Earlier this session: 1086 → the naming
 completions, real-part regressions, exec expansion, and conflict-diagnosis
 work added the rest. Historical: 1013 after the FreeCAD-hardening tranches,
 920 on 2026-08-30 (down from ~100 s once booleans stopped running both
@@ -5882,13 +5893,13 @@ runs above:
 |---|---|---|
 | wall clock | ~42m | 78m with ⌘A firing Select All — and still green |
 | `animations complete notification not received` | 0 | each one is a 60s idle-wait timeout |
-| `OS3D_BUG field held` | 0 | the field-clear self-heal is not having to paper over anything |
+| `M3D_BUG field held` | 0 | the field-clear self-heal is not having to paper over anything |
 | projects in the store | 1, before and after | it used to climb ~95 per run |
 
 **The four long-serial-run flakes are fixed** (2026-08-28) — see "Flaky UI
 tests: what they actually were" below. They were bad tests, not bad app code,
 with one exception that was a real accessibility bug. Runs now also start from
-an empty store (`OS3D_RESET_STORE`), so the suite no longer degrades as it goes.
+an empty store (`M3D_RESET_STORE`), so the suite no longer degrades as it goes.
 
 Historical counts appear in the dated sections below — those are snapshots,
 not the baseline.
@@ -6097,7 +6108,7 @@ lives in `GizmoScreenLayout` (the one source of truth for where handles are)
   `ExtrudeGizmoOverlay`): live distance while dragging a handle, and tapping
   an arrow opens an inline field (Enter commits, ✕ cancels). The old
   bottom-bar `axisMoveBar` was removed — one input, where the user is looking.
-- **Debug hook:** `OS3D_GIZMO_DEBUG=1` prints the grabbed part and each world
+- **Debug hook:** `M3D_GIZMO_DEBUG=1` prints the grabbed part and each world
   delta (`ViewportView.gizmoDebug`, DEBUG-only, flag read once). It is what
   turned "doesn't lock to the plane" into the ring-band finding in minutes —
   reach for it before theorising about gizmo reports.
@@ -6240,7 +6251,7 @@ Notes:
 - UI-test helpers in `modlr3dUITests/PullArrowTestSupport.swift`:
   `startSketchTool(app,"Rect")`, `tapPaletteTool(app, group:"Modify", id:/label:)`
   (opens the flyout only if the tool isn't already hittable), `dragPullArrow`.
-  Fresh-document launch: `app.launchEnvironment["OS3D_FRESH"] = "1"`.
+  Fresh-document launch: `app.launchEnvironment["M3D_FRESH"] = "1"`.
 - Verification hooks: `SelectionInfoBar` rows (Volume/Bounds/Area/Edges…),
   History ids `HistoryRow-<name>` / `HistoryError-<name>` /
   `HistorySuppress-<name>` / `HistoryDistanceField`, Items `ItemRow-*`, error
@@ -6250,27 +6261,27 @@ Notes:
 
 | Var | What it does |
 |---|---|
-| `OS3D_FRESH` | Open a brand-new document instead of the gallery/last file |
-| `OS3D_FRESH_NAME` | With `OS3D_FRESH`: title that document (staged screenshots show "Motorcycle Wheel", not "Untitled 64") |
-| `OS3D_AUTO_OPEN` | Open the most recent document straight away |
-| `OS3D_DEBUG_SEED` | Seed a 4 mm box, **selected** (`.editingPrimitive`) — the fastest way to a live move gizmo |
-| `OS3D_DEBUG_SEED_CYLINDER` | Circle extrude via OCCT (a TRUE smooth cylinder), `brep` and all — it calls `adoptBRep` exactly like `evalExtrude` |
-| `OS3D_DEBUG_SEED_BOOLEAN` | Cylinder − cylinder, staying round through the brep path |
-| `OS3D_DEBUG_SEED_HOLE` | 10×10×6 box with a Ø4 through-hole (524.60 mm³ B-rep-exact; the mesh read 524.62 before 2026-09-02) — the only seed with a CYLINDRICAL face, so the one Delete Face needs |
-| `OS3D_DEBUG_SEED_STEP` | Stepped block, low half to y=6 and high half to y=12 (1800 mm³) — two PARALLEL faces at different heights, which is the pair Replace Face needs and no single-box seed can offer |
-| `OS3D_DEBUG_SEED_PRIMBOOL` | Cylinder primitive − box primitive (mixed analytic boolean) |
-| `OS3D_DEBUG_SEED_IMAGE` | Reference image on the ground plane, left unselected |
-| `OS3D_GIZMO_DEBUG` | Print the gizmo part each drag grabs, its world delta, and the rotation pill's live value |
-| `OS3D_DEBUG_IMPORT_MESH=<path>` | Open the Import Units prompt for that mesh file once the editor appears (the UI suite's stand-in for the file picker). |
-| `OS3D_RESET_STORE` | **Destructive.** Delete the SwiftData store before it opens — the app starts with zero projects. Every UI test sets it (see below); do not put it in a shell profile or a scheme you also model in. |
-| `OS3D_AGENT` / `OS3D_AGENT_PORT` | Loopback control channel for driving the app from Claude (`Agent/`). Health, command catalog, editor state (incl. per-feature `evalErrors`), `POST /v1/command`, `POST /v1/exec`, `GET /v1/check` (geometry health), `POST /v1/capture` (repro snapshot), and a PNG of the viewport. Clients: the local `drive-modlr3d` skill (Claude Code, via curl) and `scripts/mcp_modlr3d.py` (Claude Desktop). Protocol: **`docs/AGENT_CONTROL.md`**. NOTE: another local service may squat port 8787 (it did on this machine) — the app then binds IPv6 only and curl answers from the wrong server; launch with `OS3D_AGENT_PORT=8899`. |
-| `OS3D_KERNEL_CAPTURE` | Failing kernel ops auto-dump their inputs + params as replayable bundles to `Documents/KernelCaptures` (`=0` disables; default ON in the app, OFF under XCTest). Pull with `scripts/fetch_captures.sh`; promote to `modlr3dTests/Fixtures/Captures`. **`docs/KERNEL_DEBUG_TOOLING.md`** is the workflow. |
+| `M3D_FRESH` | Open a brand-new document instead of the gallery/last file |
+| `M3D_FRESH_NAME` | With `M3D_FRESH`: title that document (staged screenshots show "Motorcycle Wheel", not "Untitled 64") |
+| `M3D_AUTO_OPEN` | Open the most recent document straight away |
+| `M3D_DEBUG_SEED` | Seed a 4 mm box, **selected** (`.editingPrimitive`) — the fastest way to a live move gizmo |
+| `M3D_DEBUG_SEED_CYLINDER` | Circle extrude via OCCT (a TRUE smooth cylinder), `brep` and all — it calls `adoptBRep` exactly like `evalExtrude` |
+| `M3D_DEBUG_SEED_BOOLEAN` | Cylinder − cylinder, staying round through the brep path |
+| `M3D_DEBUG_SEED_HOLE` | 10×10×6 box with a Ø4 through-hole (524.60 mm³ B-rep-exact; the mesh read 524.62 before 2026-09-02) — the only seed with a CYLINDRICAL face, so the one Delete Face needs |
+| `M3D_DEBUG_SEED_STEP` | Stepped block, low half to y=6 and high half to y=12 (1800 mm³) — two PARALLEL faces at different heights, which is the pair Replace Face needs and no single-box seed can offer |
+| `M3D_DEBUG_SEED_PRIMBOOL` | Cylinder primitive − box primitive (mixed analytic boolean) |
+| `M3D_DEBUG_SEED_IMAGE` | Reference image on the ground plane, left unselected |
+| `M3D_GIZMO_DEBUG` | Print the gizmo part each drag grabs, its world delta, and the rotation pill's live value |
+| `M3D_DEBUG_IMPORT_MESH=<path>` | Open the Import Units prompt for that mesh file once the editor appears (the UI suite's stand-in for the file picker). |
+| `M3D_RESET_STORE` | **Destructive.** Delete the SwiftData store before it opens — the app starts with zero projects. Every UI test sets it (see below); do not put it in a shell profile or a scheme you also model in. |
+| `M3D_AGENT` / `M3D_AGENT_PORT` | Loopback control channel for driving the app from Claude (`Agent/`). Health, command catalog, editor state (incl. per-feature `evalErrors`), `POST /v1/command`, `POST /v1/exec`, `GET /v1/check` (geometry health), `POST /v1/capture` (repro snapshot), and a PNG of the viewport. Clients: the local `drive-modlr3d` skill (Claude Code, via curl) and `scripts/mcp_modlr3d.py` (Claude Desktop). Protocol: **`docs/AGENT_CONTROL.md`**. NOTE: another local service may squat port 8787 (it did on this machine) — the app then binds IPv6 only and curl answers from the wrong server; launch with `M3D_AGENT_PORT=8899`. |
+| `M3D_KERNEL_CAPTURE` | Failing kernel ops auto-dump their inputs + params as replayable bundles to `Documents/KernelCaptures` (`=0` disables; default ON in the app, OFF under XCTest). Pull with `scripts/fetch_captures.sh`; promote to `modlr3dTests/Fixtures/Captures`. **`docs/KERNEL_DEBUG_TOOLING.md`** is the workflow. |
 
 To read `print()` output from a hook, launch through a console pty:
 
 ```
-SIMCTL_CHILD_OS3D_FRESH=1 SIMCTL_CHILD_OS3D_DEBUG_SEED=1 \
-SIMCTL_CHILD_OS3D_GIZMO_DEBUG=1 \
+SIMCTL_CHILD_M3D_FRESH=1 SIMCTL_CHILD_M3D_DEBUG_SEED=1 \
+SIMCTL_CHILD_M3D_GIZMO_DEBUG=1 \
 xcrun simctl launch --console-pty 69DB84F4-607C-46F2-9089-3E8C0770B4A9 \
   com.laan.labs.modlr3d > /tmp/os3d.log 2>&1 &
 ```
@@ -6291,13 +6302,13 @@ Four tests failed only inside the 40-minute serial run and passed in isolation.
 None of them was a race in the app. Three were bad tests, one was a real
 accessibility bug, and the long run was only ever the thing that exposed them.
 
-- **The store grows all run.** Every test launches with `OS3D_FRESH`, which
+- **The store grows all run.** Every test launches with `M3D_FRESH`, which
   creates a document and never removes it — the store was at **541 projects**,
   climbing ~95 per full run. A bigger store slows launch and save, which shifts
   focus and gesture timing. That is the mechanism behind "only in the long
   run": the FaceFlow bug below went from a rare flake to 3-in-5 IN ISOLATION
-  once the store had filled up. `OS3D_RESET_STORE` (wired into all 66
-  `OS3D_FRESH` launch sites) pins it at 1 project. Costs one 83s wipe the first
+  once the store had filled up. `M3D_RESET_STORE` (wired into all 66
+  `M3D_FRESH` launch sites) pins it at 1 project. Costs one 83s wipe the first
   time; per-test timing is unchanged.
 
 - **Numeric fields arrive PRE-FILLED, and nothing was clearing them.** The
@@ -6493,9 +6504,9 @@ first differing frame is the one you want.
     `/v1/exec` session in flight dies with "remote end closed connection
     without response" — no crash report, no `[agent]` log line, nothing to
     debug. Never run the suite (even `run_in_background`) while driving the
-    live app; sequence them, and relaunch with `SIMCTL_CHILD_OS3D_AGENT=1`
-    afterwards. Also: `OS3D_AGENT_PORT` alone does nothing — the listener
-    is gated on `OS3D_AGENT` being set at all.
+    live app; sequence them, and relaunch with `SIMCTL_CHILD_M3D_AGENT=1`
+    afterwards. Also: `M3D_AGENT_PORT` alone does nothing — the listener
+    is gated on `M3D_AGENT` being set at all.
 
 18. **`seedPoint` selects ONE profile region.** Two circles in one sketch
     under a single seed extrude (or cut) only the seeded one, silently. Cut
@@ -6522,7 +6533,7 @@ first differing frame is the one you want.
     analytic faces but not across a B-spline's knot spans: a spline-walled
     extrude read 0.4% high with one parameterisation of the SAME curve and
     1.3% high with another, and the `Eps` "adaptive" overload read 0.3% low.
-    `OS3DVolume` (the source of `MeasureKit.volume(of:)`, the info bar and
+    `M3DVolume` (the source of `MeasureKit.volume(of:)`, the info bar and
     `/v1/state.volumeMM3`) now uses `VolumePropertiesGK(…, Eps 1e-7,
     IsUseSpan: true)` — Gauss–Kronrod per span — and matches closed forms to
     twelve figures. It costs ~2 s across the 1166-test suite. Anything that
@@ -6575,7 +6586,7 @@ first differing frame is the one you want.
     for volumes, itself: an untrimmed iso-rectangular face (every wall of an
     extrude or revolve, any unpierced B-spline face) is integrated per KNOT
     SPAN with 10-point Gauss–Legendre on |∂S/∂u × ∂S/∂v|
-    (`OS3DSpanExactArea`, knots from the surface, its extrusion basis curve,
+    (`M3DSpanExactArea`, knots from the surface, its extrusion basis curve,
     or its revolution basis curve); planes take the adaptive rule; only a
     trimmed curved face is left to the default. Face areas are identity
     signatures. `testClosedSplineExtrudesToOneSmoothWall` pins wall and caps
@@ -6648,7 +6659,7 @@ first differing frame is the one you want.
     sketch before it ships (`SketchDefinitionCacheTests` keeps the 0.2 s
     bound). Two corollaries from the same evening: (a) "tiny matrices,
     pure Swift" stopped being true — the solver's Cholesky/SVD/eigen are
-    LAPACK now (`OS3DLinearAlgebra.c`), 16–50× on a 600-variable system;
+    LAPACK now (`M3DLinearAlgebra.c`), 16–50× on a 600-variable system;
     (b) `#include <Accelerate/Accelerate.h>` in a .c file with a local
     `#define ACCELERATE_NEW_LAPACK` does NOT select the new interface —
     clang modules build the framework header once, without your macro
@@ -6724,7 +6735,7 @@ first differing frame is the one you want.
     multiplicity; the geometry is tangent-continuous but the knot
     structure says C0, and `BRepOffset` refused every wall with
     `C0Geometry` — no revolved or extruded spline body could be shelled,
-    smooth vase included. `OS3DSplineEdge` now spaces the knots by the
+    smooth vase included. `M3DSplineEdge` now spaces the knots by the
     centripetal parameters the tangents were derived with (parametric
     C1) and lowers each joint's multiplicity; a joint that stays C0 (an
     OPEN spline's straight end spans meet the curve at a corner) becomes
@@ -6885,7 +6896,7 @@ first differing frame is the one you want.
     unwound stack) dangling, and the next kernel call segfaults in
     `Standard_ErrorHandler::FindHandler`. Use OCCT's own conversion:
     `#define OCC_CONVERT_SIGNALS`, `OSD::SetSignal`, `OCC_CATCH_SIGNALS`
-    inside the try — that is what `OS3D_GUARDED` in `OCCTBridge.mm` does,
+    inside the try — that is what `M3D_GUARDED` in `OCCTBridge.mm` does,
     and it restores the previous signal actions on the way out so Swift
     traps elsewhere still crash the way they always did.
 
@@ -6908,7 +6919,7 @@ first differing frame is the one you want.
     in the same sheets lost none, and so did the switches in one-stop
     `[.medium]` sheets. Put switches in a sheet that opens full height (no
     detents, as #40 did) or has a single stop. Re-measure with
-    `SheetDetentTapUITests` (`TEST_RUNNER_OS3D_SHEET_PROBE=1`). When
+    `SheetDetentTapUITests` (`TEST_RUNNER_M3D_SHEET_PROBE=1`). When
     probing a medium sheet from a UI test, tap window coordinates: an
     element tap can scroll, a scroll expands the sheet, and an expanded
     sheet hides the bug. **Measured on iPads only:** on the iPhone 17 Pro
@@ -6936,7 +6947,7 @@ first differing frame is the one you want.
     A blend over several support faces comes back as a B-spline face with
     C0 knots, and `BRepOffset` fails any shell or offset of that body with
     `C0Geometry` before it tries a join. Both shell branches split at
-    those knots and retry (`OS3DSplitAtC0`). Anything new that offsets a
+    those knots and retry (`M3DSplitAtC0`). Anything new that offsets a
     filleted body (a thicken, an offset face) needs the same split. Do not repair
     the split body's SameRange flags with `ShapeFix`: it rebuilds every
     face and the ancestry goes with them.
@@ -6944,7 +6955,7 @@ first differing frame is the one you want.
 60. **`Generated()` is not a per-edge success signal for a fillet**
     (2026-09-16). ChFi3d credits a tangent chain's blend faces to some of
     its edges only; a blended edge can generate nothing. Ask
-    `OS3DEdgeBlended` instead (generated faces, or gone from the result with
+    `M3DEdgeBlended` instead (generated faces, or gone from the result with
     no modified image). Anything new that judges a blend per edge (history,
     element naming, a partial-result report) must not count on each edge
     naming its own faces.
@@ -6956,7 +6967,7 @@ first differing frame is the one you want.
     operands, so merging it in place can corrupt a stored body. Merge a
     copy (`BRepBuilderAPI_Copy`, topology only) and check the merged
     result, as `booleanOfShape:` does. The public `unifiedShape:` still
-    merges in place; its only caller is the `OS3D_DEBUG_SEED_STEP` seed, on
+    merges in place; its only caller is the `M3D_DEBUG_SEED_STEP` seed, on
     a fresh fuse that nothing else holds. Any new caller on a stored body
     needs a copy first. A plain `BRepAlgoAPI_Cut(a, b)` is destructive by
     default and writes pcurves onto its operands; use the builder with
@@ -6975,7 +6986,7 @@ first differing frame is the one you want.
     exception** (2026-11-26). `AssistantPanelUITests` runs its stand-in API on
     `http://127.0.0.1:<port>` inside the test runner; the app under test
     reaches it with no `NSAllowsLocalNetworking`. The DEBUG-only
-    `OS3D_ASSISTANT_URL` / `OS3D_ASSISTANT_KEY` environment variables are how
+    `M3D_ASSISTANT_URL` / `M3D_ASSISTANT_KEY` environment variables are how
     the test points the app at it; Release builds ignore both.
 64. **On the Mac, a sheet with a toolbar button does not close from SwiftUI**
     (2026-11-26, macOS 26.2, #117). Three things together: the sheet's
@@ -7204,7 +7215,7 @@ Three things worth knowing before touching it:
   `ImportPickerUITests` guards the first, and fails if a second `.fileImporter`
   is ever added back.
 
-`OS3D_DEBUG_SEED_CYLINDER` was also fixed in the same pass: it built a smooth
+`M3D_DEBUG_SEED_CYLINDER` was also fixed in the same pass: it built a smooth
 render mesh via `cylinderRenderMesh` and never called `adoptBRep`, so the
 seeded body LOOKED like a real extrude while carrying no `brep` at all. It now
 mirrors `evalExtrude` properly. A debug seed that behaves differently from the
@@ -7241,7 +7252,7 @@ feature-owned body so it replays.
   surrounding faces can't heal that" and Apply stays off, because §4.16 is
   explicit that some deletions legitimately leave a sheet body.
 
-Verified on numbers, not screenshots: the `OS3D_DEBUG_SEED_HOLE` body is a
+Verified on numbers, not screenshots: the `M3D_DEBUG_SEED_HOLE` body is a
 10 × 10 × 6 box with a Ø4 through-hole, 524.60 mm³ (B-rep-exact; the faceted mesh read 524.62 before 2026-09-02). Deleting the hole's wall
 takes it to **600.00 mm³ — exactly the full box** — and one undo puts it back.
 `DeleteFaceUITests` asserts both numbers; `DeleteFaceKitTests` proves the same
@@ -7283,7 +7294,7 @@ side is ambiguous, Apply.
   .replaceRefusalText` is shared by replay and the live tool so both say it the
   same way.
 
-Verified on numbers: `OS3D_DEBUG_SEED_STEP` is a stepped block (low half to
+Verified on numbers: `M3D_DEBUG_SEED_STEP` is a stepped block (low half to
 y = 6, high half to y = 12) at 1800 mm³. Replacing the low step's top onto the
 high step's plane gives **2400.00 mm³, bounds 20 × 12 × 10** — one solid box —
 and undo restores the step. `ReplaceFaceUITests` asserts that and the
@@ -7550,7 +7561,7 @@ over-radius crash), and a boolean against one went faceted. Pattern and mirror
 were fixed first (they are placements, so a pattern copy just shares the
 source's handle); these three needed real construction.
 
-All three build on the SAME profile face an extrude does — `OS3DProfileFace`,
+All three build on the SAME profile face an extrude does — `M3DProfileFace`,
 factored out of `extrudedShapeWithOuterLoop:` — so a circle revolved is a real
 torus rather than 48 flat strips. Sharing that face is the point: a circle that
 stayed round when extruded and went faceted when revolved would be exactly the
@@ -7664,11 +7675,11 @@ OCCTKernelTests` proves it in-suite (extruded circle = 1 analytic cylinder);
 **A circle extrude now renders as a TRUE smooth cylinder** (OCCT analytic
 tessellation + surface normals), visually confirmed on-device — behind
 `OCCTKernel.renderCircleExtrudesWithOCCT`, Euclid still owns CSG. Seed a demo
-with `SIMCTL_CHILD_OS3D_FRESH=1 SIMCTL_CHILD_OS3D_DEBUG_SEED_CYLINDER=1`.
+with `SIMCTL_CHILD_M3D_FRESH=1 SIMCTL_CHILD_M3D_DEBUG_SEED_CYLINDER=1`.
 **OCCT is now the source of truth for circle extrude + boolean:** `Body.brep`
 (`BRepHandle`) carries the analytic solid; `evalBoolean` composes breps
 (`BRepAlgoAPI_Fuse/Cut/Common`) and renders smooth — so a cylinder MINUS a
-cylinder stays round (verified on-device: `SIMCTL_CHILD_OS3D_DEBUG_SEED_BOOLEAN=1`).
+cylinder stays round (verified on-device: `SIMCTL_CHILD_M3D_DEBUG_SEED_BOOLEAN=1`).
 Euclid still computes CSG → suite 500 green. Repro: `scripts/run_occt_spike.sh`.
 
 **Since then (verified in the code 2026-08-28), the rest of that "next" list

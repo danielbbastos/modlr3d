@@ -495,10 +495,10 @@ struct DrawingSheetView: View {
     }
 
     private func pickLogo(fromPhotos: Bool) {
-        // The system pickers can't be driven by XCUITest: OS3D_DEBUG_DRAWING_LOGO
+        // The system pickers can't be driven by XCUITest: M3D_DEBUG_DRAWING_LOGO
         // stands the debug seed picture in for the pick.
         #if DEBUG
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_DRAWING_LOGO"] != nil {
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_DRAWING_LOGO"] != nil {
             setLogo(EditorViewModel.debugSeedImagePNG)
             return
         }

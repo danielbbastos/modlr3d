@@ -17,9 +17,9 @@ final class StartWithUITests: XCTestCase {
     func testLastOpenedDesignReopensAtLaunch() throws {
         // 1. A clean store and a new design: opening it records it as last.
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_FRESH_NAME"] = "Start With Part"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_FRESH_NAME"] = "Start With Part"
         app.launch()
         XCTAssertTrue(app.buttons["UndoButton"].waitForExistence(timeout: 10), "the editor is open")
         app.terminate()

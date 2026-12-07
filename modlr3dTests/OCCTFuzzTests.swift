@@ -2,17 +2,17 @@
 //  OCCTFuzzTests.swift
 //  modlr3dTests — deserialize robustness harness. Promoted from
 //  docs/occt-fuzz-harness.swift.txt (NEXT §4 item 4) so the compiler keeps
-//  it honest; the sweep itself runs only when OS3D_FUZZ=1 is set (it takes
+//  it honest; the sweep itself runs only when M3D_FUZZ=1 is set (it takes
 //  minutes and journals to /private/tmp — not a per-commit gate cost):
 //
-//    TEST_RUNNER_OS3D_FUZZ=1 xcodebuild test … \
+//    TEST_RUNNER_M3D_FUZZ=1 xcodebuild test … \
 //      -only-testing:modlr3dTests/OCCTFuzzTests
 //
 //  (xcodebuild forwards TEST_RUNNER_-prefixed variables into the test host,
 //  minus the prefix. The skip message names the switch.)
 //
 //  The sweep CLOSED the count-*, ref-*, numeric-*, and nul-* crash/hang
-//  families (deserialize now pre-gates them: OS3DPlausibleSectionCounts,
+//  families (deserialize now pre-gates them: M3DPlausibleSectionCounts,
 //  pinned in OCCTSerializationPinTests). It skips a documented KNOWN-OPEN set
 //  it cannot pre-gate — truncated valid prefixes and one 200k-vertex resource
 //  case (see the `knownOpen` block) — logging the count so the cap is never
@@ -30,7 +30,7 @@
 //  file with an fsync BEFORE the call and a second line AFTER it, so a crash
 //  leaves an unmatched `CASE` line naming exactly what killed the process; the
 //  next run resumes past it. Point the journal somewhere readable with
-//  `OS3D_FUZZ_LOG`, otherwise it lands in the test host's tmp (the path is
+//  `M3D_FUZZ_LOG`, otherwise it lands in the test host's tmp (the path is
 //  printed to stderr on the first line of the run).
 //
 
@@ -144,7 +144,7 @@ final class OCCTFuzzTests: XCTestCase {
     // MARK: Journal / resume plumbing
 
     private static func journalURL() -> URL {
-        if let p = ProcessInfo.processInfo.environment["OS3D_FUZZ_LOG"], !p.isEmpty {
+        if let p = ProcessInfo.processInfo.environment["M3D_FUZZ_LOG"], !p.isEmpty {
             return URL(fileURLWithPath: p)
         }
         // Try a host-visible path first; fall back to the sandboxed tmp dir.
@@ -416,8 +416,8 @@ final class OCCTFuzzTests: XCTestCase {
         // Compiled always (so API drift breaks the build, not the doc file);
         // run on demand — the sweep costs minutes, not a per-commit gate.
         try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["OS3D_FUZZ"] != nil,
-            "hostile-input sweep runs only with TEST_RUNNER_OS3D_FUZZ=1")
+            ProcessInfo.processInfo.environment["M3D_FUZZ"] != nil,
+            "hostile-input sweep runs only with TEST_RUNNER_M3D_FUZZ=1")
         let journalURL = Self.journalURL()
         guard let journal = FuzzJournal(url: journalURL) else {
             return XCTFail("could not open the fuzz journal at \(journalURL.path)")
@@ -468,7 +468,7 @@ final class OCCTFuzzTests: XCTestCase {
         //                  resource pressure, not corruption; a genuine model
         //                  this large is out of scope for the load path.
         // (The count-*, ref-*, numeric-*, nul-*, and flip-*={00,FF} families
-        // this harness found ARE closed — see OS3DPlausibleSectionCounts and
+        // this harness found ARE closed — see M3DPlausibleSectionCounts and
         // its pins in OCCTSerializationPinTests.)
         func isKnownOpen(_ name: String) -> Bool {
             name.hasPrefix("truncate-")

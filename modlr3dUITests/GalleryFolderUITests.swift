@@ -32,11 +32,11 @@ final class GalleryFolderUITests: XCTestCase {
 
     func testCreateOpenMoveAndDeleteFolder() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
-        // OS3D_FRESH opens a new design ("Untitled") at the root; go back.
+        // M3D_FRESH opens a new design ("Untitled") at the root; go back.
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         app.buttons["Designs"].firstMatch.tap()
         XCTAssertTrue(app.buttons["NewFolderButton"].waitForExistence(timeout: 5))

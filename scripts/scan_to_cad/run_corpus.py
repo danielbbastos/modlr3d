@@ -7,7 +7,7 @@
 `analysis/` from `analyze_scan.py` and a `spec.json` (label, colour — a
 list, or "scan" for the scan's own colour — the same file `demo_video.py
 --spec` reads). For each part this relaunches the
-app in an empty design (`OS3D_FRESH=1`, the agent bridge on `--port`),
+app in an empty design (`M3D_FRESH=1`, the agent bridge on `--port`),
 waits for the bridge, runs `build_hydrant.py` into `<part>/run/`, then
 `report.py`, and writes `corpus/results.json` — one row per part with the
 app's own numbers (overlap, mean deviation, valid solid, calls), or the
@@ -42,7 +42,7 @@ def relaunch(udid, port):
     for bundle_id in (BUNDLE, LEGACY_BUNDLE):
         subprocess.run(["xcrun", "simctl", "terminate", udid, bundle_id], capture_output=True)
     time.sleep(1.0)
-    env = dict(os.environ, SIMCTL_CHILD_OS3D_AGENT="1", SIMCTL_CHILD_OS3D_FRESH="1", SIMCTL_CHILD_OS3D_AGENT_PORT=str(port))
+    env = dict(os.environ, SIMCTL_CHILD_M3D_AGENT="1", SIMCTL_CHILD_M3D_FRESH="1", SIMCTL_CHILD_M3D_AGENT_PORT=str(port))
     launched = subprocess.run(["xcrun", "simctl", "launch", udid, BUNDLE], env=env, check=True, capture_output=True, text=True)
     tail = launched.stdout.strip().rsplit(":", 1)[-1].strip()
     if not tail.isdigit():

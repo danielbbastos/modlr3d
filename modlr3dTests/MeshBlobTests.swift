@@ -2,7 +2,7 @@
 //  MeshBlobTests.swift
 //  modlr3dTests
 //
-//  The OS3D mesh blob is UNTRUSTED INPUT: it arrives inside .os3d project
+//  The M3D mesh blob is UNTRUSTED INPUT: it arrives inside .os3d project
 //  archives that users share. Decoding validated byte lengths but not index
 //  VALUES, so a corrupt or hostile file trapped on the first hit-test
 //  (`positions[index]`) — and the vertex weld keys trapped on any coordinate
@@ -53,6 +53,16 @@ final class MeshBlobTests: XCTestCase {
     func testEncodeDecodeRoundTripsExactly() throws {
         let mesh = triangleMesh()
         let decoded = try MeshBlob.decode(MeshBlob.encode(mesh))
+        XCTAssertEqual(decoded, mesh)
+    }
+
+    func testLegacyMagicStillDecodes() throws {
+        let mesh = triangleMesh()
+        var legacyData = MeshBlob.encode(mesh)
+        withUnsafeBytes(of: MeshBlob.legacyMagic.littleEndian) { bytes in
+            legacyData.replaceSubrange(0..<4, with: bytes)
+        }
+        let decoded = try MeshBlob.decode(legacyData)
         XCTAssertEqual(decoded, mesh)
     }
 

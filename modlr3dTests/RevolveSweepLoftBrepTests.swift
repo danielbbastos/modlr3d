@@ -10,7 +10,7 @@
 //  over-radius crash), and a boolean against one went faceted.
 //
 //  These build on the exact profile wires the extrude path uses — the same
-//  `OS3DProfileFace` in the bridge — so a circle revolved is a torus rather
+//  `M3DProfileFace` in the bridge — so a circle revolved is a torus rather
 //  than 48 flat strips. That shared face is the point: a circle that stayed
 //  round when extruded and went faceted when revolved would be exactly the
 //  quiet inconsistency this work exists to remove.

@@ -186,7 +186,7 @@ struct VisualizationPanelView: View {
     private func addDecal(fromPhotos: Bool) {
         #if DEBUG
         // The UI suite cannot drive the system pickers: a test image instead.
-        if ProcessInfo.processInfo.environment["OS3D_DEBUG_DECAL"] != nil {
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_DECAL"] != nil {
             viewModel.beginDecal(name: L("Test Decal"), image: EditorViewModel.debugSeedImagePNG, aspect: 0.75)
             return
         }

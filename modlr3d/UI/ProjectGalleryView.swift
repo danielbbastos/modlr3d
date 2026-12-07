@@ -184,11 +184,11 @@ struct ProjectGalleryView: View {
                 // DEBUG only: test/screenshot hooks must not ship in the
                 // release binary (2026-08-25 review / readiness audit §5).
                 #if DEBUG
-                if ProcessInfo.processInfo.environment["OS3D_FRESH"] != nil {
-                    // always a clean design (test isolation); OS3D_FRESH_NAME
+                if ProcessInfo.processInfo.environment["M3D_FRESH"] != nil {
+                    // always a clean design (test isolation); M3D_FRESH_NAME
                     // titles it, so a staged screenshot is not "Untitled 64"
-                    createProject(named: ProcessInfo.processInfo.environment["OS3D_FRESH_NAME"])
-                } else if ProcessInfo.processInfo.environment["OS3D_AUTO_OPEN"] != nil {
+                    createProject(named: ProcessInfo.processInfo.environment["M3D_FRESH_NAME"])
+                } else if ProcessInfo.processInfo.environment["M3D_AUTO_OPEN"] != nil {
                     if let first = projects.first {
                         path.append(first.persistentModelID)
                     } else {
@@ -796,16 +796,16 @@ struct ProjectGalleryView: View {
 
 extension ProjectGalleryView {
     /// Whether the welcome sheet opens on this launch. Once per install,
-    /// unless a DEBUG hook decides: `OS3D_WELCOME` forces it (staging a
-    /// screenshot or preview), and the test/automation hooks (`OS3D_FRESH`,
-    /// `OS3D_AUTO_OPEN`, `OS3D_RESET_STORE`) suppress it, since every UI
+    /// unless a DEBUG hook decides: `M3D_WELCOME` forces it (staging a
+    /// screenshot or preview), and the test/automation hooks (`M3D_FRESH`,
+    /// `M3D_AUTO_OPEN`, `M3D_RESET_STORE`) suppress it, since every UI
     /// test resets the defaults and would otherwise start under the sheet.
     /// Suppressing never marks it seen, so a real first launch still gets it.
     static func wantsWelcomeAtLaunch(hasSeenWelcome: Bool,
                                      environment: [String: String]) -> Bool {
         #if DEBUG
-        if environment["OS3D_WELCOME"] != nil { return true }
-        for hook in ["OS3D_FRESH", "OS3D_AUTO_OPEN", "OS3D_RESET_STORE"]
+        if environment["M3D_WELCOME"] != nil { return true }
+        for hook in ["M3D_FRESH", "M3D_AUTO_OPEN", "M3D_RESET_STORE"]
         where environment[hook] != nil { return false }
         #endif
         return !hasSeenWelcome
@@ -818,7 +818,7 @@ extension ProjectGalleryView {
         var hookActive = false
         #if DEBUG
         let environment = ProcessInfo.processInfo.environment
-        hookActive = ["OS3D_FRESH", "OS3D_AUTO_OPEN", "OS3D_RESET_STORE"].contains { environment[$0] != nil }
+        hookActive = ["M3D_FRESH", "M3D_AUTO_OPEN", "M3D_RESET_STORE"].contains { environment[$0] != nil }
         #endif
         let settings = AppSettings.shared
         let last = settings.lastOpenedDesign.flatMap { date in projects.first { $0.createdAt == date } }

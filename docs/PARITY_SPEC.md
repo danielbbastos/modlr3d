@@ -794,7 +794,7 @@ intersection joins, arc joins and a C0 split as fallbacks), so slanted
 neighbours extend or trim, a hole's or boss's wall changes its radius, and a
 fillet's radius changes with it. Other curved faces (cone, sphere, torus,
 B-spline) offset too, but only on a body without history (see Gaps). No Boolean. Tangent faces join the offset
-automatically (`OS3DTangentChain`, a geometric G1 test along shared edges).
+automatically (`M3DTangentChain`, a geometric G1 test along shared edges).
 Distance types (`OffsetFaceKit.DistanceType`): Offset (default; the only one
 for several faces), Total (to the nearest antiparallel face behind a flat
 face), Radius / Diameter (cylindrical faces). Shift / multi-select taps add
@@ -1936,7 +1936,7 @@ shapes, are counted in an "Imported 9 of 10 objects" notice. One undo
 step; the camera frames what arrived. Checked against FreeCAD's own
 examples (EngineBlock 10 bodies, AssemblyExample 13 linked parts placed,
 PartDesignExample, draft_test_objects; `FreeCADKitTests` with
-OS3D_FCSTD_SAMPLES, `scripts/freecad-smoke.mjs` with FCSTD_SAMPLES). A
+M3D_FCSTD_SAMPLES, `scripts/freecad-smoke.mjs` with FCSTD_SAMPLES). A
 part too big to mesh at render quality inside the mesher's deadline (the
 EngineBlock's block in the browser) now arrives at a coarser tessellation
 instead of being dropped — STEP and IGES too. Also fixed: zip entries
@@ -2620,7 +2620,7 @@ Offset Face, and the boolean tools.
 **Status:** 🟡 partial — numeric fields exist for extrude distance, revolve
 angle, offset-plane distance, exact gizmo-arrow moves ("Move X/Y/Z"), scale
 factor, and polygon side count (`NumericInputBar`); the primitive W/D/H
-fields remain DEAD UI outside the `OS3D_DEBUG_SEED` hook. The
+fields remain DEAD UI outside the `M3D_DEBUG_SEED` hook. The
 commit-on-empty-tap convention is unified: tapping empty grid commits both
 profile extrudes and nonzero face pulls (§4.1). The validity-feedback layer
 is seeded: the pull arrow renders RED when the pending extrude/revolve

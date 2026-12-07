@@ -609,7 +609,7 @@ xcodebuild test -scheme modlr3d \
   -resultBundlePath /tmp/modlr3d-qa-ui.xcresult
 ```
 
-Use a new result-bundle path each run. Do not run `OS3D_RESET_STORE` or equivalent fresh-state hooks in persistence tests. These commands are developer instructions; they were not executed as part of document preparation. The fixture generator's separate checks do not constitute an app test run.
+Use a new result-bundle path each run. Do not run `M3D_RESET_STORE` or equivalent fresh-state hooks in persistence tests. These commands are developer instructions; they were not executed as part of document preparation. The fixture generator's separate checks do not constitute an app test run.
 
 <!-- PAGEBREAK -->
 

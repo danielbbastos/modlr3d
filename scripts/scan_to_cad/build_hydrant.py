@@ -1261,7 +1261,7 @@ def build(args):
         print("   server", mcp.server_info, "tools", mcp.tool_names())
         health = mcp.os3d("health", note="is the app there, is a design open")
         if not health.get("hasDocument"):
-            sys.exit("open a design in the app first (launch with OS3D_FRESH=1)")
+            sys.exit("open a design in the app first (launch with M3D_FRESH=1)")
         state = mcp.os3d("state", note="what is in the design before we start")
         if state["bodies"]:
             print("   note: the design already holds", len(state["bodies"]), "bodies")

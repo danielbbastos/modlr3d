@@ -3,7 +3,7 @@
 //  modlr3dUITests
 //
 //  Insert Image (plan §B10, spec §6.3): a seeded reference image
-//  (OS3D_DEBUG_SEED_IMAGE) lists in the Items Manager, tap-selects in the
+//  (M3D_DEBUG_SEED_IMAGE) lists in the Items Manager, tap-selects in the
 //  viewport to show the image bar (opacity slider + size field), and deletes.
 //
 
@@ -18,9 +18,9 @@ final class ImageUITests: XCTestCase {
 
     private func launchWithSeededImage() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_IMAGE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_IMAGE"] = "1"
         app.launch()
         return app
     }

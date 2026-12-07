@@ -26,15 +26,15 @@ final class BugHuntUITests: XCTestCase {
         let infoTexts = app.staticTexts.allElementsBoundByIndex
             .map { $0.label }
             .filter { $0.contains("mm") }
-        NSLog("OS3D_BUG [\(tag)] readouts=\(infoTexts)")
+        NSLog("M3D_BUG [\(tag)] readouts=\(infoTexts)")
     }
 
     // MARK: - Base build: rectangle with a circular hole, extruded
 
     func testBuildRectWithHoleExtrude() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -95,7 +95,7 @@ final class BugHuntUITests: XCTestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryRow-'"))
         let errorBadges = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryError-'"))
-        NSLog("OS3D_BUG history rows=\(historyRows.count) errorBadges=\(errorBadges.count)")
+        NSLog("M3D_BUG history rows=\(historyRows.count) errorBadges=\(errorBadges.count)")
         shot("06-history")
         XCTAssertEqual(errorBadges.count, 0, "Extrude feature should not have an error badge")
     }
@@ -113,8 +113,8 @@ final class BugHuntUITests: XCTestCase {
 
     func testCircleAloneDraws() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -128,8 +128,8 @@ final class BugHuntUITests: XCTestCase {
 
     func testCircleInsideRect() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -156,8 +156,8 @@ final class BugHuntUITests: XCTestCase {
 
     func testSketchOnFaceBossAndEditBase() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -178,16 +178,16 @@ final class BugHuntUITests: XCTestCase {
         typeExtrudeHeight(app); sleep(1)
         app.buttons["ViewsMenu"].tap(); app.buttons["Isometric"].tap(); sleep(2)
         logReadouts(app, "base-body"); shot("f01-base-body")
-        NSLog("OS3D_BUG features-after-base=\(bodyCount())")
+        NSLog("M3D_BUG features-after-base=\(bodyCount())")
 
         // Select the top face and sketch a smaller rectangle on it.
         p(0.85, 0.85).tap(); sleep(1)
         p(0.5, 0.33).tap() // top face in iso view
         sleep(1)
-        NSLog("OS3D_BUG faceSelected=\(app.staticTexts["Face selected — drag it to push or pull"].exists)")
+        NSLog("M3D_BUG faceSelected=\(app.staticTexts["Face selected — drag it to push or pull"].exists)")
         shot("f02-top-face-selected")
         startSketchTool(app, "Rect")
-        NSLog("OS3D_BUG sketchingOnFace=\(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Sketching'")).firstMatch.label)")
+        NSLog("M3D_BUG sketchingOnFace=\(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Sketching'")).firstMatch.label)")
         sleep(2)
         p(0.44, 0.30).press(forDuration: 0.15, thenDragTo: p(0.56, 0.42))
         shot("f03-boss-sketch-on-face")
@@ -198,10 +198,10 @@ final class BugHuntUITests: XCTestCase {
         if app.staticTexts["Extrude"].waitForExistence(timeout: 5) {
             typeExtrudeHeight(app); sleep(1)
         } else {
-            NSLog("OS3D_BUG boss-extrude-not-armed")
+            NSLog("M3D_BUG boss-extrude-not-armed")
         }
         logReadouts(app, "after-boss"); shot("f04-boss-extruded")
-        NSLog("OS3D_BUG features-after-boss=\(bodyCount())")
+        NSLog("M3D_BUG features-after-boss=\(bodyCount())")
 
         // Edit the BASE extrude distance in History → the boss should ride up.
         app.buttons["HistoryButton"].firstMatch.tap(); sleep(1)
@@ -209,7 +209,7 @@ final class BugHuntUITests: XCTestCase {
         // on distance change is covered by the pure feature-graph unit tests).
         let errBadges = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryError-'")).count
-        NSLog("OS3D_BUG history-errors=\(errBadges)")
+        NSLog("M3D_BUG history-errors=\(errBadges)")
         shot("f05-history")
         XCTAssertEqual(errBadges, 0, "Base + boss features should both be healthy")
     }

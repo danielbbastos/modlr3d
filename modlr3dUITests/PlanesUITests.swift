@@ -26,8 +26,8 @@ final class PlanesUITests: XCTestCase {
 
     func testPlanePickersAppearAndGroundTapStartsSketch() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch
@@ -58,8 +58,8 @@ final class PlanesUITests: XCTestCase {
 
     func testWorldTileTapStartsSketchOnThatPlane() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
         let window = app.windows.firstMatch
@@ -80,8 +80,8 @@ final class PlanesUITests: XCTestCase {
 
     func testCoplanarNewSketchAndNamedContinuationStaySeparate() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
@@ -121,9 +121,9 @@ final class PlanesUITests: XCTestCase {
     /// the sketch (QA-01, the reference app sketches on planar faces only).
     func testPlanePickerRefusesCurvedWallAndAcceptsCap() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_CYLINDER"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_CYLINDER"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         sleep(1) // camera fit settles
@@ -152,8 +152,8 @@ final class PlanesUITests: XCTestCase {
     /// Help article, "Touch and pen": Sketch shows the three rectangles.
     func testSketchButtonShowsThePlaneRectangles() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         app.buttons["SketchGroup"].tap()
@@ -163,8 +163,8 @@ final class PlanesUITests: XCTestCase {
     /// Help article, "Touch and pen": double-tap the grid starts sketching.
     func testFingerDoubleTapOnGridStartsSketching() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).doubleTap()
@@ -174,9 +174,9 @@ final class PlanesUITests: XCTestCase {
     /// Help article: double-tap a planar surface starts sketching on it.
     func testFingerDoubleTapOnFaceStartsSketching() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED_STEP"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_STEP"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         sleep(2) // camera fit settles
@@ -189,8 +189,8 @@ final class PlanesUITests: XCTestCase {
     /// keeps it and offers Look at Sketch, which returns head-on.
     func testNamedViewsWhileSketchingKeepOrEndTheSketch() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
@@ -237,9 +237,9 @@ final class PlanesUITests: XCTestCase {
 
     func testSketchOnFaceThenExtrudeNewBody() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         sleep(1) // camera fit settles

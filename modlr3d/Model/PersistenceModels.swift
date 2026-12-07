@@ -113,7 +113,7 @@ final class PersistedBody {
     var transformData: Data = Data()
     /// JSON-encoded PrimitiveSpec, nil once the body is baked (extruded/booleaned).
     var primitiveData: Data?
-    /// Compact binary mesh blob ("OS3D" format) — exactly the RenderMesh buffers.
+    /// Compact binary mesh blob ("M3D" format) — exactly the RenderMesh buffers.
     @Attribute(.externalStorage) var meshData: Data = Data()
     /// Items Manager visibility (spec §11). Defaulted so pre-A8 stores migrate.
     var isHidden: Bool = false

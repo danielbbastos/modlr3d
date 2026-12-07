@@ -10,7 +10,7 @@
 //
 //      xcodebuild test … -only-testing:modlr3dUITests/RotateDeviceUITests
 //
-//  `TEST_RUNNER_OS3D_ORIENTATION=portrait` turns it back.
+//  `TEST_RUNNER_M3D_ORIENTATION=portrait` turns it back.
 //
 
 import XCTest
@@ -18,10 +18,10 @@ import XCTest
 final class RotateDeviceUITests: XCTestCase {
 
     func testRotateTheDevice() {
-        let wanted = ProcessInfo.processInfo.environment["OS3D_ORIENTATION"] ?? "landscape"
+        let wanted = ProcessInfo.processInfo.environment["M3D_ORIENTATION"] ?? "landscape"
         XCUIDevice.shared.orientation = wanted == "portrait" ? .portrait : .landscapeLeft
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
         app.launch()
         // Give the window a moment to lay out on its side before the runner
         // tears the app down.

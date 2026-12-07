@@ -11,8 +11,8 @@
 //  posts "ready", then polls GET /next for an action name, performs it,
 //  posts "done", and stops at "finish".
 //
-//  Skipped unless the runner has OS3D_PREVIEW_TAKE=1 (pass it as
-//  TEST_RUNNER_OS3D_PREVIEW_TAKE=1 to xcodebuild), so the ordinary suite
+//  Skipped unless the runner has M3D_PREVIEW_TAKE=1 (pass it as
+//  TEST_RUNNER_M3D_PREVIEW_TAKE=1 to xcodebuild), so the ordinary suite
 //  never waits on a host that is not there.
 //
 
@@ -24,19 +24,19 @@ final class PreviewTakeUITests: XCTestCase {
 
     func testRemoteControlledTake() throws {
         let env = ProcessInfo.processInfo.environment
-        try XCTSkipUnless(env["OS3D_PREVIEW_TAKE"] == "1",
+        try XCTSkipUnless(env["M3D_PREVIEW_TAKE"] == "1",
                           "only runs under scripts/preview_video.py")
-        if let port = env["OS3D_PREVIEW_CONTROL_PORT"] {
+        if let port = env["M3D_PREVIEW_CONTROL_PORT"] {
             control = URL(string: "http://127.0.0.1:\(port)")!
         }
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
 
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_WELCOME"] = "1"
-        app.launchEnvironment["OS3D_AGENT"] = "1"
-        app.launchEnvironment["OS3D_AGENT_PORT"] = env["OS3D_PREVIEW_BRIDGE_PORT"] ?? "8899"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_WELCOME"] = "1"
+        app.launchEnvironment["M3D_AGENT"] = "1"
+        app.launchEnvironment["M3D_AGENT_PORT"] = env["M3D_PREVIEW_BRIDGE_PORT"] ?? "8899"
         app.launch()
         XCTAssertTrue(app.buttons["WelcomeAddSamplesButton"].waitForExistence(timeout: 20),
                       "the take opens on the welcome sheet")

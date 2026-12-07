@@ -41,11 +41,11 @@ class MCPClient:
     def __init__(self, port=None, log_dir=None, server=SERVER, python=sys.executable):
         env = dict(os.environ)
         if port:
-            env["OS3D_AGENT_PORT"] = str(port)
+            env["M3D_AGENT_PORT"] = str(port)
         self.log_dir = log_dir
         if log_dir:
             os.makedirs(log_dir, exist_ok=True)
-            env["OS3D_MCP_LOG"] = os.path.join(log_dir, "mcp_server_calls.jsonl")
+            env["M3D_MCP_LOG"] = os.path.join(log_dir, "mcp_server_calls.jsonl")
         self.process = subprocess.Popen([python, server], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         env=env, text=True, bufsize=1)
         self.n = 0

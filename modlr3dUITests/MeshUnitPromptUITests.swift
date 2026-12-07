@@ -5,7 +5,7 @@
 //  The Import Units prompt: opens for a mesh file, preselects the detected
 //  unit, previews the size under another unit, and imports at that scale.
 //  The system file picker can't be driven, so the DEBUG hook
-//  OS3D_DEBUG_IMPORT_MESH stands in for "the user picked this file".
+//  M3D_DEBUG_IMPORT_MESH stands in for "the user picked this file".
 //
 
 import XCTest
@@ -39,9 +39,9 @@ final class MeshUnitPromptUITests: XCTestCase {
         try Data(obj.utf8).write(to: url)
 
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_IMPORT_MESH"] = url.path
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_IMPORT_MESH"] = url.path
         app.launch()
 
         XCTAssertTrue(app.navigationBars["Import Units"].waitForExistence(timeout: 15),

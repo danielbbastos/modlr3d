@@ -4,7 +4,7 @@
 //
 //  Visualize ▸ Decals (spec §14): Add Decal waits for a tap, the tap puts
 //  the image on the box, the decal is listed with its sliders, and Remove
-//  takes it off. OS3D_DEBUG_DECAL stands in a test image for the picker.
+//  takes it off. M3D_DEBUG_DECAL stands in a test image for the picker.
 //
 
 import XCTest
@@ -17,10 +17,10 @@ final class DecalUITests: XCTestCase {
 
     func testADecalIsPlacedResizedAndRemoved() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        app.launchEnvironment["OS3D_DEBUG_SEED"] = "1"   // a box
-        app.launchEnvironment["OS3D_DEBUG_DECAL"] = "1"
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED"] = "1"   // a box
+        app.launchEnvironment["M3D_DEBUG_DECAL"] = "1"
         app.launch()
 
         let visualize = app.buttons["VisualizeButton"]

@@ -6,7 +6,7 @@
 //  nothing is installed and the one check in the draw loop is a `Bool`.
 //
 //  Switch it on with `POST /v1/latency {"record": true}` over the developer
-//  channel, or launch a Debug build with `OS3D_LATENCY=1`; read it with
+//  channel, or launch a Debug build with `M3D_LATENCY=1`; read it with
 //  `GET /v1/latency`. Three taps into the app while it records:
 //
 //    • inputs: a gesture recognizer on every window that never recognizes

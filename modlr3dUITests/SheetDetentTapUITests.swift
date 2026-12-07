@@ -14,7 +14,7 @@
 //  tree from before it (de2f65f) they are the positive controls that show
 //  the probe catches lost taps. Run it on purpose:
 //
-//      TEST_RUNNER_OS3D_SHEET_PROBE=1 xcodebuild test … \
+//      TEST_RUNNER_M3D_SHEET_PROBE=1 xcodebuild test … \
 //          -only-testing:modlr3dUITests/SheetDetentTapUITests
 //
 //  Each trial prints `SHEETPROBE <sheet> trial i/15 took|LOST`; findings are
@@ -28,8 +28,8 @@ final class SheetDetentTapUITests: XCTestCase {
     private static let trials = 15
 
     override func setUpWithError() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["OS3D_SHEET_PROBE"] == "1",
-                          "diagnostic probe; set TEST_RUNNER_OS3D_SHEET_PROBE=1 to run it")
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["M3D_SHEET_PROBE"] == "1",
+                          "diagnostic probe; set TEST_RUNNER_M3D_SHEET_PROBE=1 to run it")
         continueAfterFailure = true
         XCUIDevice.shared.orientation = .portrait
     }
@@ -38,9 +38,9 @@ final class SheetDetentTapUITests: XCTestCase {
 
     private func launch(seeded: Bool) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["OS3D_FRESH"] = "1"
-        app.launchEnvironment["OS3D_RESET_STORE"] = "1"
-        if seeded { app.launchEnvironment["OS3D_DEBUG_SEED"] = "1" }
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        if seeded { app.launchEnvironment["M3D_DEBUG_SEED"] = "1" }
         app.launch()
         return app
     }

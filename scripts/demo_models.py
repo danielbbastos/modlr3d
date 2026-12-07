@@ -10,8 +10,8 @@ keeps the feature history, so a sample opens fully editable.
     scripts/demo_models.py [--udid UDID] [--app PATH] [wheel|plate|bottle|cam …]
 
 Needs a DEBUG build installed on the simulator (`xcodebuild build …` then
-`simctl install`); the script launches it once per sample with OS3D_FRESH and
-OS3D_AGENT on port 8899, and terminates it afterwards. Re-run after a change
+`simctl install`); the script launches it once per sample with M3D_FRESH and
+M3D_AGENT on port 8899, and terminates it afterwards. Re-run after a change
 to the archive format, and check the volumes it prints against the recipes'
 own expectations (rebuild_*.py) before committing the new files.
 """
@@ -22,11 +22,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "modlr3d", "Demos")
 BUNDLE = "pt.tachyon.modlr"
-PORT = os.environ.setdefault("OS3D_PORT", "8899")
+PORT = os.environ.setdefault("M3D_PORT", "8899")
 BASE = f"http://127.0.0.1:{PORT}"
 
 sys.path.insert(0, HERE)
-import marketing_scenes as scenes  # noqa: E402  (reads OS3D_PORT at import)
+import marketing_scenes as scenes  # noqa: E402  (reads M3D_PORT at import)
 
 # id (file name) -> (design name, scene)
 SAMPLES = {
@@ -76,8 +76,8 @@ def fetch(path):
 
 def bake(key, udid):
     name, scene = SAMPLES[key]
-    env = dict(os.environ, SIMCTL_CHILD_OS3D_AGENT="1", SIMCTL_CHILD_OS3D_AGENT_PORT=PORT,
-               SIMCTL_CHILD_OS3D_FRESH="1", SIMCTL_CHILD_OS3D_FRESH_NAME=name)
+    env = dict(os.environ, SIMCTL_CHILD_M3D_AGENT="1", SIMCTL_CHILD_M3D_AGENT_PORT=PORT,
+               SIMCTL_CHILD_M3D_FRESH="1", SIMCTL_CHILD_M3D_FRESH_NAME=name)
     subprocess.run(["xcrun", "simctl", "terminate", udid, BUNDLE], capture_output=True)
     simctl("launch", udid, BUNDLE, env=env)
     wait_health()

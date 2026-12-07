@@ -1,5 +1,5 @@
 //
-//  OS3DLinearAlgebra.h
+//  M3DLinearAlgebra.h
 //  modlr3d
 //
 //  Dense linear-algebra kernels for the 2D constraint solver, on Accelerate's
@@ -12,8 +12,8 @@
 //  column-major, and for the SVD is handled by passing the transpose.
 //
 
-#ifndef OS3DLinearAlgebra_h
-#define OS3DLinearAlgebra_h
+#ifndef M3DLinearAlgebra_h
+#define M3DLinearAlgebra_h
 
 #include <stdbool.h>
 
@@ -24,20 +24,20 @@ extern "C" {
 /// Solve `A x = b` for a symmetric positive-definite `A` (n×n, full storage)
 /// by Cholesky (`dposv`). `b` (length n) is overwritten with `x`. Returns
 /// false — and leaves `b` unspecified — when `A` is not positive-definite.
-bool os3d_solve_spd(const double *a, int n, double *b);
+bool m3d_solve_spd(const double *a, int n, double *b);
 
 /// Singular values of an m×n ROW-MAJOR matrix, descending, into `s`
 /// (length min(m, n)) via `dgesdd`. Returns false if the SVD failed to
 /// converge (`s` unspecified).
-bool os3d_singular_values(const double *a_row_major, int m, int n, double *s);
+bool m3d_singular_values(const double *a_row_major, int m, int n, double *s);
 
 /// Eigen-decomposition of a symmetric n×n matrix (`dsyev`). On success `w`
 /// (length n) holds the eigenvalues ASCENDING and `vectors` (n×n) holds the
 /// eigenvectors as ROWS: `vectors[k*n + j]` is component j of eigenvector k.
-bool os3d_symmetric_eigen(const double *a, int n, double *w, double *vectors);
+bool m3d_symmetric_eigen(const double *a, int n, double *w, double *vectors);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* OS3DLinearAlgebra_h */
+#endif /* M3DLinearAlgebra_h */
