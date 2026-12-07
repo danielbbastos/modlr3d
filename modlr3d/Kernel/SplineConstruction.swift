@@ -4,8 +4,8 @@
 //
 //  Sketch ▸ Spline (spec §1.4): the two ways the tool places a spline.
 //
-//  * **Fit** — the curve passes through every tapped point; the tapped points
-//    ARE the entity's points (`SketchEntity.spline` interpolates them).
+//  * **Fit** — the curve passes through every placed point: a smooth
+//    interpolating cubic (`hermiteSpans`), committed densely sampled.
 //  * **Control** — the tapped points are a control polygon the curve is
 //    pulled toward but (except at an open spline's ends) does not touch: a
 //    cubic B-spline, clamped at the ends when open, periodic when closed.
@@ -102,8 +102,8 @@ nonisolated enum SplineConstruction {
         if points.count == 2 {
             return .line(id: id, a: points[0], b: points[1])
         }
-        let fit = type == .fit ? points : fitPoints(control: points, closed: closed)
-        return .spline(id: id, points: fit, closed: closed)
+        return .spline(id: id, points: bake(SplineDesign(type: type, points: points, closed: closed)),
+                       closed: closed)
     }
 
     // MARK: - Evaluation
@@ -149,15 +149,14 @@ nonisolated enum SplineConstruction {
     // MARK: - Designs
 
     /// The curve an entity stores for `design`: the B-spline's fit points for
-    /// a control polygon, the design points themselves for a plain fit
-    /// spline, and a dense sampling of the Hermite curve when any fit point
-    /// carries a tangent override.
+    /// a control polygon; for a fit spline, a dense sampling of its
+    /// interpolating cubic (`hermiteSpans`).
     static func bake(_ design: SplineDesign) -> [SIMD2<Double>] {
         switch design.type {
         case .control:
             return fitPoints(control: design.points, closed: design.closed)
         case .fit:
-            guard design.points.count >= 2, !design.tangents.isEmpty else { return design.points }
+            guard design.points.count >= 2 else { return design.points }
             let spans = hermiteSpans(design)
             let perSpan = 24
             var out: [SIMD2<Double>] = []
@@ -180,42 +179,100 @@ nonisolated enum SplineConstruction {
         }
     }
 
-    /// The Bézier spans of a fit design: the Catmull–Rom spans with the
-    /// handles of every overridden point replaced by its tangent arms.
+    /// The Bézier spans of a fit design: the interpolating cubic through its
+    /// points (chord-length parameters), curvature-continuous at every point
+    /// without a tangent override, with zero curvature at an open spline's
+    /// free ends (a "natural" end). An overridden point's arms are its
+    /// handle, exactly. Two points and no override give a straight line; a
+    /// start override alone bends it toward that direction.
     static func hermiteSpans(_ design: SplineDesign) -> [CatmullRomBezier.Span] {
         let points = design.points
         let n = points.count
-        var spans = CatmullRomBezier.spans(points, closed: design.closed)
-        for k in spans.indices {
-            let a = k, b = (k + 1) % n
-            if let t = design.tangents[a] { spans[k].p1 = points[a] + t.direction * t.outLength }
-            if let t = design.tangents[b] { spans[k].p2 = points[b] - t.direction * t.inLength }
+        guard n >= 2 else { return [] }
+        let closed = design.closed && n >= 3
+        let spanCount = closed ? n : n - 1
+        let h = (0..<spanCount).map { simd_length(points[($0 + 1) % n] - points[$0]) }
+        guard h.allSatisfy({ $0 > 1e-12 }) else { return CatmullRomBezier.spans(points, closed: closed) }
+        func prevSpan(_ i: Int) -> Int? { i > 0 ? i - 1 : (closed ? n - 1 : nil) }
+        func nextSpan(_ i: Int) -> Int? { i < spanCount ? i : nil }
+        // Derivatives an override fixes (per unit of chord-length parameter).
+        func fixedOut(_ i: Int) -> SIMD2<Double>? {
+            guard let t = design.tangents[i], let k = nextSpan(i) else { return nil }
+            return t.direction * (3 * t.outLength / h[k])
         }
-        return spans
+        func fixedIn(_ i: Int) -> SIMD2<Double>? {
+            guard let t = design.tangents[i], let k = prevSpan(i) else { return nil }
+            return t.direction * (3 * t.inLength / h[k])
+        }
+        let free = (0..<n).filter { design.tangents[$0] == nil }
+        var column: [Int: Int] = [:]
+        for (c, i) in free.enumerated() { column[i] = c }
+        let m = free.count
+        var a = [[Double]](repeating: [Double](repeating: 0, count: m), count: m)
+        var rhs = [SIMD2<Double>](repeating: .zero, count: m)
+        for (row, i) in free.enumerated() {
+            let ps = prevSpan(i), ns = nextSpan(i)
+            a[row][row] = (ps.map { 2 / h[$0] } ?? 0) + (ns.map { 2 / h[$0] } ?? 0)
+            if let k = ps {
+                let j = (i - 1 + n) % n
+                rhs[row] += 3 * (points[i] - points[j]) / (h[k] * h[k])
+                if let c = column[j] { a[row][c] += 1 / h[k] } else { rhs[row] -= fixedOut(j)! / h[k] }
+            }
+            if let k = ns {
+                let j = (i + 1) % n
+                rhs[row] += 3 * (points[j] - points[i]) / (h[k] * h[k])
+                if let c = column[j] { a[row][c] += 1 / h[k] } else { rhs[row] -= fixedIn(j)! / h[k] }
+            }
+        }
+        guard let solved = solve(a, rhs) else { return CatmullRomBezier.spans(points, closed: closed) }
+        func outDerivative(_ i: Int) -> SIMD2<Double> { column[i].map { solved[$0] } ?? fixedOut(i)! }
+        func inDerivative(_ i: Int) -> SIMD2<Double> { column[i].map { solved[$0] } ?? fixedIn(i)! }
+        return (0..<spanCount).map { k in
+            let b = (k + 1) % n
+            return CatmullRomBezier.Span(p0: points[k], p1: points[k] + outDerivative(k) * (h[k] / 3),
+                                         p2: points[b] - inDerivative(b) * (h[k] / 3), p3: points[b])
+        }
+    }
+
+    /// Gaussian elimination with partial pivoting, two right-hand sides.
+    private static func solve(_ matrix: [[Double]], _ rhs: [SIMD2<Double>]) -> [SIMD2<Double>]? {
+        var a = matrix, b = rhs
+        let n = b.count
+        for col in 0..<n {
+            guard let pivot = (col..<n).max(by: { abs(a[$0][col]) < abs(a[$1][col]) }),
+                  abs(a[pivot][col]) > 1e-15 else { return nil }
+            a.swapAt(col, pivot); b.swapAt(col, pivot)
+            for r in (col + 1)..<max(col + 1, n) {
+                let f = a[r][col] / a[col][col]
+                guard f != 0 else { continue }
+                for c in col..<n { a[r][c] -= f * a[col][c] }
+                b[r] -= f * b[col]
+            }
+        }
+        var x = [SIMD2<Double>](repeating: .zero, count: n)
+        for r in stride(from: n - 1, through: 0, by: -1) {
+            var sum = b[r]
+            for c in (r + 1)..<max(r + 1, n) { sum -= a[r][c] * x[c] }
+            x[r] = sum / a[r][r]
+        }
+        return x
     }
 
     /// The tangent handle shown at fit point `index`: its override, or the
-    /// Catmull–Rom derivative direction with arms a third of each chord.
+    /// curve's own arms there (the spans' inner Bézier handles).
     static func tangent(of design: SplineDesign, at index: Int) -> SplineTangent? {
         let points = design.points
         let n = points.count
         guard design.type == .fit, n >= 2, points.indices.contains(index) else { return nil }
         if let t = design.tangents[index] { return t }
-        let spans = CatmullRomBezier.spans(points, closed: design.closed)
-        var direction = SIMD2<Double>(0, 0)
-        if index < spans.count { direction = spans[index].p1 - spans[index].p0 }
-        if simd_length(direction) < 1e-12 {
-            let previous = design.closed ? (index - 1 + spans.count) % spans.count : index - 1
-            if spans.indices.contains(previous) { direction = spans[previous].p3 - spans[previous].p2 }
-        }
-        guard simd_length(direction) > 1e-12 else { return nil }
-        func chord(_ j: Int) -> Double {
-            let k = design.closed ? (j + n) % n : j
-            guard points.indices.contains(k) else { return 0 }
-            return simd_length(points[k] - points[index]) / 3
-        }
+        let spans = hermiteSpans(design)
+        let previous = design.closed ? (index - 1 + spans.count) % spans.count : index - 1
+        let outArm = index < spans.count ? spans[index].p1 - spans[index].p0 : nil
+        let inArm = spans.indices.contains(previous) ? spans[previous].p3 - spans[previous].p2 : nil
+        guard let direction = [outArm, inArm].compactMap({ $0 }).first(where: { simd_length($0) > 1e-12 })
+        else { return nil }
         return SplineTangent(direction: simd_normalize(direction),
-                             inLength: chord(index - 1), outLength: chord(index + 1))
+                             inLength: inArm.map(simd_length) ?? 0, outLength: outArm.map(simd_length) ?? 0)
     }
 
     /// Whether fit point `index` shows an incoming / outgoing knob (an open
@@ -276,6 +333,16 @@ nonisolated enum SplineConstruction {
 
     /// The design with the points at `indices` moved rigidly by `delta`
     /// (their tangent handles are relative, so they move along).
+    /// `design` with `point` added as its new last point, or as its new first
+    /// point (`atStart`), with tangent overrides kept on the same points.
+    static func adding(_ point: SIMD2<Double>, to design: SplineDesign, atStart: Bool) -> SplineDesign {
+        var out = design
+        guard atStart else { out.points.append(point); return out }
+        out.points.insert(point, at: 0)
+        out.tangents = Dictionary(uniqueKeysWithValues: design.tangents.map { ($0.key + 1, $0.value) })
+        return out
+    }
+
     static func translating(
         _ design: SplineDesign, indices: Set<Int>, by delta: SIMD2<Double>
     ) -> SplineDesign {

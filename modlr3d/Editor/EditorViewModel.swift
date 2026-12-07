@@ -12448,9 +12448,10 @@ final class EditorViewModel {
 
     /// A pencil stroke with Spline armed draws ONE segment: only its end
     /// follows the pen, and on lift that end becomes one new design point,
-    /// committed at once (one undo step per segment). A stroke from the end
-    /// point of an open spline of the current type extends that spline; any
-    /// other stroke starts a new one.
+    /// committed at once (one undo step per segment). A stroke from either
+    /// end point of an open spline of the current type extends that spline
+    /// from that end (unless the end is picked: then it drags); any other
+    /// stroke starts a new one.
     private struct SplineStroke {
         /// The spline being extended (nil: a new spline).
         var entityID: UUID?
@@ -12459,36 +12460,57 @@ final class EditorViewModel {
         /// The stored design entry (the undo `before` of an extension).
         var storedDesign: SplineDesign?
         var startRaw: SIMD2<Double>
+        /// Extends from the spline's first point (new points go in front).
+        var atStart = false
+        /// A new Fit spline's start direction: the way the pen first headed,
+        /// once it left the start (the curve leaves its first point along
+        /// it, so a straight stroke stays straight and a tilted one bends).
+        var startDirection: SIMD2<Double>?
+        /// The design index of the end the stroke started on.
+        var endIndex: Int { atStart ? 0 : design.points.count - 1 }
+
+        /// The design with the stroke ended at `end`.
+        func design(endingAt end: SIMD2<Double>) -> SplineDesign {
+            var out = SplineConstruction.adding(end, to: design, atStart: atStart)
+            if entityID == nil, let direction = startDirection, let start = design.points.first {
+                out.tangents[0] = SplineTangent(direction: direction, inLength: 0,
+                                                outLength: simd_length(end - start) / 3)
+            }
+            return out
+        }
     }
     private var splineStroke: SplineStroke?
     /// Design points of the spline being drawn (stroke or taps), for the
     /// preview's vertex dots and Control mode's dashed polygon.
     private var splinePreviewPoints: [SIMD2<Double>] = []
 
-    /// The open spline of the current type whose END point is under `raw`
-    /// (the nearest design control), which a Spline stroke extends.
+    /// The open spline of the current type whose first or last point is
+    /// under `raw` (the nearest design control) and not picked, which a
+    /// Spline stroke extends. A picked end is dragged instead.
     private func splineExtensionTarget(
         at raw: SIMD2<Double>, in sketch: Sketch
-    ) -> (entity: SketchEntity, design: SplineDesign)? {
+    ) -> (entity: SketchEntity, design: SplineDesign, atStart: Bool)? {
         guard mode.sketchTool == .spline, !hasPendingSpline,
               let hit = splineDesignControl(at: raw, in: sketch),
               case let .splinePoint(index) = hit.kind,
               !hit.design.closed, hit.design.type == splineType,
-              hit.design.points.count >= 2, index == hit.design.points.count - 1
+              hit.design.points.count >= 2,
+              index == 0 || index == hit.design.points.count - 1,
+              !selectedSplinePoints.contains(.init(entityID: hit.entity.id, index: index))
         else { return nil }
-        return (hit.entity, hit.design)
+        return (hit.entity, hit.design, index == 0)
     }
 
     /// Starts a Spline stroke; returns the point it draws from.
     private func beginSplineStroke(at point: SIMD2<Double>, raw: SIMD2<Double>) -> SIMD2<Double> {
         splineStroke = nil
-        if let sketch = activeSketch, let target = splineExtensionTarget(at: raw, in: sketch),
-           let last = target.design.points.last {
-            splineStroke = SplineStroke(entityID: target.entity.id, design: target.design,
-                                        storedDesign: sketch.splineDesigns[target.entity.id],
-                                        startRaw: raw)
+        if let sketch = activeSketch, let target = splineExtensionTarget(at: raw, in: sketch) {
+            let stroke = SplineStroke(entityID: target.entity.id, design: target.design,
+                                      storedDesign: sketch.splineDesigns[target.entity.id],
+                                      startRaw: raw, atStart: target.atStart)
+            splineStroke = stroke
             refreshSplineStrokePreview(pen: nil)
-            return last
+            return stroke.design.points[stroke.endIndex]
         }
         splineStroke = SplineStroke(
             entityID: nil, design: SplineDesign(type: splineType, points: [point], closed: false),
@@ -12497,15 +12519,22 @@ final class EditorViewModel {
         return point
     }
 
-    private func updateSplineStroke(pen: SIMD2<Double>) {
+    private func updateSplineStroke(pen: SIMD2<Double>, raw: SIMD2<Double>?) {
+        if var stroke = splineStroke, stroke.entityID == nil, stroke.design.type == .fit,
+           stroke.startDirection == nil, let raw {
+            let heading = raw - stroke.startRaw
+            if simd_length(heading) > 12 * worldPerPoint {
+                stroke.startDirection = simd_normalize(heading)
+                splineStroke = stroke
+            }
+        }
         refreshSplineStrokePreview(pen: pen)
     }
 
     /// The live segment: the spline through the design points plus the pen.
     private func refreshSplineStrokePreview(pen: SIMD2<Double>?) {
         guard let stroke = splineStroke else { return }
-        var design = stroke.design
-        if let pen { design.points.append(pen) }
+        let design = pen.map(stroke.design(endingAt:)) ?? stroke.design
         splinePreviewPoints = design.points
         pendingEntity = design.points.count >= 2
             ? .spline(id: splinePreviewID, points: SplineConstruction.bake(design), closed: false)
@@ -12516,33 +12545,39 @@ final class EditorViewModel {
                                  sketchID: SketchID, in sketch: Sketch) {
         guard let stroke = splineStroke else { return }
         // Commit the end the live preview showed (same snap), when it showed one.
+        let previewEnd = stroke.atStart ? splinePreviewPoints.first : splinePreviewPoints.last
         let end = splinePreviewPoints.count == stroke.design.points.count + 1
-            ? splinePreviewPoints.last ?? releaseEnd : releaseEnd
+            ? previewEnd ?? releaseEnd : releaseEnd
         splineStroke = nil
         splinePreviewPoints = []
         let tolerance = sketchSnapTolerance
         // A press on a spline's end that barely moved is a tap: select that
         // point (a fit point shows its tangent handle).
         if let id = stroke.entityID, simd_length((raw ?? end) - stroke.startRaw) < tolerance {
-            selectedSplinePoints = [.init(entityID: id, index: stroke.design.points.count - 1)]
+            selectedSplinePoints = [.init(entityID: id, index: stroke.endIndex)]
             return
         }
-        guard let first = stroke.design.points.first, let last = stroke.design.points.last,
-              simd_length(end - last) > tolerance else { return }
+        // `from` is the end drawn from, `other` the opposite end (landing on
+        // it closes the spline).
+        let points = stroke.design.points
+        guard let from = points.indices.contains(stroke.endIndex) ? points[stroke.endIndex] : nil,
+              let other = stroke.atStart ? points.last : points.first,
+              simd_length(end - from) > tolerance else { return }
         var design = stroke.design
-        if stroke.entityID != nil, design.points.count >= 3, simd_length(end - first) <= tolerance {
+        if stroke.entityID != nil, design.points.count >= 3, simd_length(end - other) <= tolerance {
             design.closed = true
         } else {
-            design.points.append(end)
+            design = stroke.design(endingAt: end)
         }
-        let points = SplineConstruction.bake(design)
+        let baked = SplineConstruction.bake(design)
         if let id = stroke.entityID {
             guard let before = sketch.entities.first(where: { $0.id == id }) else { return }
-            // Extending makes the old end interior (`.endpointB` now names the
+            // Extending makes the old end interior (its role now names the
             // new end); closing leaves no ends at all. References to those
             // ends go in the same undo step, or the next solve would pull the
             // spline back.
-            let staleRoles: Set<PointRole> = design.closed ? [.endpointA, .endpointB] : [.endpointB]
+            let staleRoles: Set<PointRole> = design.closed ? [.endpointA, .endpointB]
+                : stroke.atStart ? [.endpointA] : [.endpointB]
             let isStale: (ConstraintRef) -> Bool = { $0.entityID == id && staleRoles.contains($0.role) }
             var commands: [DocumentCommand] = []
             let keptConstraints = sketch.constraints.filter { !$0.refs.contains(where: isStale) }
@@ -12561,7 +12596,7 @@ final class EditorViewModel {
             }
             commands.append(UpdateSketchEntityCommand(
                 sketchID: sketchID, before: before,
-                after: .spline(id: id, points: points, closed: design.closed),
+                after: .spline(id: id, points: baked, closed: design.closed),
                 splineDesignChange: .init(before: stroke.storedDesign, after: design),
                 title: L("Edit Spline")))
             session.perform(commands.count == 1
@@ -12573,7 +12608,7 @@ final class EditorViewModel {
         // profile and build it as a straight span), so it keeps its design
         // and the next stroke can extend it.
         pendingInferredConstraints = []
-        commitDrawnEntity(.spline(id: UUID(), points: points, closed: false),
+        commitDrawnEntity(.spline(id: UUID(), points: baked, closed: false),
                           sketchID: sketchID, in: sketch, splineDesign: design)
     }
 
@@ -13242,8 +13277,8 @@ final class EditorViewModel {
         return true
     }
 
-    /// Press on a spline's design point or tangent knob: drag it. The end
-    /// point of a spline the armed Spline tool extends is left to the stroke.
+    /// Press on a spline's design point or tangent knob: drag it. An unpicked
+    /// end of a spline the armed Spline tool extends is left to the stroke.
     private func beginSplineDesignDrag(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
         guard let hit = splineDesignControl(at: raw, in: sketch),
               splineExtensionTarget(at: raw, in: sketch) == nil else { return false }
@@ -13310,10 +13345,17 @@ final class EditorViewModel {
         }
     }
 
-    /// Control polygons and design-point dots: a neutral grey, apart from
-    /// the curve's own colour.
+    /// Secondary guide lines (spline control polygons and design points, the
+    /// dotted axis behind a fillet / pull handle): a muted grey that reads
+    /// without competing with the geometry itself.
+    nonisolated static func secondaryLineColor(darkCanvas: Bool) -> SIMD4<Float> {
+        darkCanvas ? SIMD4(0.60, 0.62, 0.68, 0.75) : SIMD4(0.42, 0.43, 0.47, 0.75)
+    }
+
+    /// Control polygons and design-point dots: the secondary line grey,
+    /// apart from the curve's own colour.
     nonisolated static func splineConstructionColor(darkCanvas: Bool) -> SIMD4<Float> {
-        darkCanvas ? SIMD4(0.75, 0.75, 0.78, 0.9) : SIMD4(0.40, 0.40, 0.44, 0.9)
+        secondaryLineColor(darkCanvas: darkCanvas)
     }
 
     /// The committed curve a stroke is extending: faint and grey-ish.
@@ -16527,7 +16569,7 @@ final class EditorViewModel {
         else { return }
         if tool == .spline {
             sketchStrokeCurrent = current
-            updateSplineStroke(pen: current)
+            updateSplineStroke(pen: current, raw: rawSketchPoint(from: ray))
             return
         }
         if (tool == .line || tool == .arc), let rawPoint = rawSketchPoint(from: ray) {

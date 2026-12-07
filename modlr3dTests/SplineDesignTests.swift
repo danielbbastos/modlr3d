@@ -43,8 +43,52 @@ final class SplineDesignTests: XCTestCase {
 
     // MARK: Baking
 
-    func testFitDesignWithoutTangentsBakesToItsPoints() {
-        XCTAssertEqual(SplineConstruction.bake(SplineDesign(type: .fit, points: fitPoints, closed: false)), fitPoints)
+    func testFitDesignBakePassesThroughItsPoints() {
+        for closed in [false, true] {
+            let baked = SplineConstruction.bake(SplineDesign(type: .fit, points: fitPoints, closed: closed))
+            for p in fitPoints {
+                XCTAssertTrue(baked.contains { simd_length($0 - p) < 1e-9 }, "closed=\(closed)")
+            }
+        }
+    }
+
+    func testTwoPointFitIsStraightUntilItsStartHasADirection() throws {
+        let a = SIMD2<Double>(0, 0), b = SIMD2<Double>(10, 0)
+        var design = SplineDesign(type: .fit, points: [a, b], closed: false)
+        XCTAssertTrue(SplineConstruction.bake(design).allSatisfy { abs($0.y) < 1e-9 })
+        // A start direction along the chord keeps it straight.
+        design.tangents[0] = SplineTangent(direction: SIMD2(1, 0), inLength: 0, outLength: 10.0 / 3)
+        XCTAssertTrue(SplineConstruction.bake(design).allSatisfy { abs($0.y) < 1e-9 })
+        // Tilted: it leaves along the direction and bends to the end, with
+        // no curvature there (a natural end).
+        let tilt = simd_normalize(SIMD2<Double>(1, 1))
+        design.tangents[0] = SplineTangent(direction: tilt, inLength: 0, outLength: 10.0 / 3)
+        let span = try XCTUnwrap(SplineConstruction.hermiteSpans(design).first)
+        XCTAssertEqual(simd_length(simd_normalize(span.p1 - span.p0) - tilt), 0, accuracy: 1e-12)
+        XCTAssertEqual(simd_length(span.p1 - 2 * span.p2 + span.p3), 0, accuracy: 1e-9)
+        XCTAssertGreaterThan(SplineConstruction.bake(design).map(\.y).max()!, 1)
+    }
+
+    func testFitSplineIsCurvatureContinuousWithNaturalEnds() {
+        for closed in [false, true] {
+            let spans = SplineConstruction.hermiteSpans(SplineDesign(type: .fit, points: fitPoints, closed: closed))
+            let h = spans.map { simd_length($0.p3 - $0.p0) }
+            let joints = closed ? Array(spans.indices) : Array(spans.indices.dropLast())
+            for k in joints {
+                let next = (k + 1) % spans.count
+                // Derivatives and second derivatives per unit chord length.
+                let d0 = 3 * (spans[k].p3 - spans[k].p2) / h[k]
+                let d1 = 3 * (spans[next].p1 - spans[next].p0) / h[next]
+                XCTAssertEqual(simd_length(d0 - d1), 0, accuracy: 1e-9, "closed=\(closed)")
+                let c0 = 6 * (spans[k].p1 - 2 * spans[k].p2 + spans[k].p3) / (h[k] * h[k])
+                let c1 = 6 * (spans[next].p0 - 2 * spans[next].p1 + spans[next].p2) / (h[next] * h[next])
+                XCTAssertEqual(simd_length(c0 - c1), 0, accuracy: 1e-9, "closed=\(closed)")
+            }
+            if !closed, let first = spans.first, let last = spans.last {
+                XCTAssertEqual(simd_length(first.p0 - 2 * first.p1 + first.p2), 0, accuracy: 1e-9)
+                XCTAssertEqual(simd_length(last.p1 - 2 * last.p2 + last.p3), 0, accuracy: 1e-9)
+            }
+        }
     }
 
     func testControlDesignBakesToBSplineFitPoints() {
@@ -75,14 +119,20 @@ final class SplineDesignTests: XCTestCase {
 
     // MARK: Tangent handles
 
-    func testDefaultTangentFollowsCatmullRomWithThirdChordArms() throws {
+    func testDefaultTangentIsTheCurvesOwnArms() throws {
         let design = SplineDesign(type: .fit, points: fitPoints, closed: false)
         let t = try XCTUnwrap(SplineConstruction.tangent(of: design, at: 1))
-        let span = CatmullRomBezier.spans(fitPoints, closed: false)[1]
-        let expected = simd_normalize(span.p1 - span.p0)
+        let spans = SplineConstruction.hermiteSpans(design)
+        let expected = simd_normalize(spans[1].p1 - spans[1].p0)
         XCTAssertEqual(simd_length(t.direction - expected), 0, accuracy: 1e-12)
-        XCTAssertEqual(t.inLength, simd_length(fitPoints[1] - fitPoints[0]) / 3, accuracy: 1e-12)
-        XCTAssertEqual(t.outLength, simd_length(fitPoints[2] - fitPoints[1]) / 3, accuracy: 1e-12)
+        XCTAssertEqual(t.inLength, simd_length(spans[0].p3 - spans[0].p2), accuracy: 1e-12)
+        XCTAssertEqual(t.outLength, simd_length(spans[1].p1 - spans[1].p0), accuracy: 1e-12)
+        // Pinning that handle as an override leaves the curve as it was.
+        var pinned = design
+        pinned.tangents[1] = t
+        for (a, b) in zip(SplineConstruction.bake(pinned), SplineConstruction.bake(design)) {
+            XCTAssertEqual(simd_length(a - b), 0, accuracy: 1e-9)
+        }
         let knobs = SplineConstruction.tangentKnobs(of: design, at: 0)
         XCTAssertNil(knobs.incoming, "An open spline's start has one arm")
         XCTAssertNotNil(knobs.outgoing)
@@ -177,7 +227,8 @@ final class SplineDesignTests: XCTestCase {
     func testSketchSplineDesignIgnoresMissingOrStaleEntries() {
         let id = UUID()
         let design = SplineDesign(type: .fit, points: fitPoints, closed: false)
-        var sketch = Sketch(plane: .ground, entities: [.spline(id: id, points: fitPoints, closed: false)],
+        var sketch = Sketch(plane: .ground,
+                            entities: [.spline(id: id, points: SplineConstruction.bake(design), closed: false)],
                             splineDesigns: [id: design])
         XCTAssertEqual(sketch.splineDesign(for: id), design)
         sketch.entities = [.line(id: id, a: .zero, b: SIMD2(1, 0))]
@@ -331,7 +382,9 @@ final class SplineDesignTests: XCTestCase {
         guard case let .spline(_, points, _)? = vm.pendingEntity else {
             return XCTFail("expected a live spline preview")
         }
-        XCTAssertEqual(points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+        var expected = try XCTUnwrap(splines(vm).first?.design)
+        expected.points.append(SIMD2(20, 5))
+        XCTAssertEqual(points, SplineConstruction.bake(expected))
         vm.endSketchStroke(ray: ray(vm, SIMD2(20, 5)))
     }
 
@@ -355,6 +408,50 @@ final class SplineDesignTests: XCTestCase {
         vm.redo()
         XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
         XCTAssertNil(vm.pendingEntity)
+    }
+
+    @MainActor func testStrokeFromUnpickedFirstPointExtendsAtTheStart() throws {
+        let vm = try makeViewModel(type: .control)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 5)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        stroke(vm, [SIMD2(0, 0), SIMD2(-5, 3), SIMD2(-10, 5)])
+        let all = splines(vm)
+        XCTAssertEqual(all.map(\.id), [id])
+        XCTAssertEqual(all[0].design?.points, [SIMD2(-10, 5), SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+        vm.undo()
+        XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+    }
+
+    @MainActor func testPickedEndPointsDragInsteadOfExtending() throws {
+        let vm = try makeViewModel(type: .control)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 5)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        tap(vm, SIMD2(20, 5))
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 2)])
+        stroke(vm, [SIMD2(20, 5), SIMD2(25, 10)])
+        XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(25, 10)])
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 2)])
+
+        tap(vm, SIMD2(0, 0))
+        tap(vm, SIMD2(25, 10))
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 0)])
+        stroke(vm, [SIMD2(0, 0), SIMD2(-5, -5)])
+        XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(-5, -5), SIMD2(10, 0), SIMD2(25, 10)])
+        XCTAssertEqual(splines(vm).count, 1)
+    }
+
+    func testAddingAtStartShiftsTangentOverrides() {
+        let tangent = SplineTangent(direction: SIMD2(1, 0), inLength: 1, outLength: 2)
+        let design = SplineDesign(type: .fit, points: [SIMD2(0, 0), SIMD2(1, 0)], closed: false,
+                                  tangents: [1: tangent])
+        let front = SplineConstruction.adding(SIMD2(-1, 0), to: design, atStart: true)
+        XCTAssertEqual(front.points, [SIMD2(-1, 0), SIMD2(0, 0), SIMD2(1, 0)])
+        XCTAssertEqual(front.tangents, [2: tangent])
+        let back = SplineConstruction.adding(SIMD2(2, 0), to: design, atStart: false)
+        XCTAssertEqual(back.points.last, SIMD2(2, 0))
+        XCTAssertEqual(back.tangents, [1: tangent])
     }
 
     @MainActor func testStrokeElsewhereStartsNewSpline() throws {
@@ -526,6 +623,40 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertEqual(picks, [Pick(entityID: b, index: 1)])
     }
 
+    @MainActor func testStraightFitStrokeStaysStraight() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(4, 0), SIMD2(12, 0)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        guard case let .spline(_, points, _)? = vm.activeSketch?.entities.first(where: { $0.id == id }) else {
+            return XCTFail("expected a spline")
+        }
+        XCTAssertTrue(points.allSatisfy { abs($0.y) < 1e-9 })
+    }
+
+    @MainActor func testTiltedFitStrokeLeavesAlongItsInitialDirection() throws {
+        let vm = try makeViewModel(type: .fit)
+        // Heads straight up first, then sweeps over to the right.
+        stroke(vm, [SIMD2(0, 0), SIMD2(0, 3), SIMD2(4, 9), SIMD2(10, 10)])
+        let design = try XCTUnwrap(splines(vm).first?.design)
+        XCTAssertEqual(design.points, [SIMD2(0, 0), SIMD2(10, 10)])
+        let start = try XCTUnwrap(design.tangents[0])
+        XCTAssertEqual(simd_length(start.direction - SIMD2(0, 1)), 0, accuracy: 1e-9)
+        // Extending from the end keeps the joint smooth and adds no override.
+        stroke(vm, [SIMD2(10, 10), SIMD2(14, 6), SIMD2(20, 0)])
+        let extended = try XCTUnwrap(splines(vm).first?.design)
+        XCTAssertEqual(extended.points.count, 3)
+        XCTAssertEqual(Set(extended.tangents.keys), [0])
+    }
+
+    func testSecondaryLinesShareOneMutedColour() {
+        for dark in [false, true] {
+            let c = EditorViewModel.secondaryLineColor(darkCanvas: dark)
+            XCTAssertEqual(EditorViewModel.splineConstructionColor(darkCanvas: dark), c)
+            XCTAssertLessThan(c.w, 0.9, "muted, not full strength")
+        }
+        XCTAssertLessThan(EditorViewModel.secondaryLineColor(darkCanvas: true).x, 0.7, "not bright white")
+    }
+
     func testConstructionAndGhostColoursAreGreyAndApartFromCurveColours() {
         for dark in [false, true] {
             let construction = EditorViewModel.splineConstructionColor(darkCanvas: dark)
@@ -554,13 +685,14 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 0), .init(entityID: id, index: 1)])
         tap(vm, SIMD2(0, 0))
         XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 1)])
-        // A stroke on another point keeps the pick (it becomes that point).
-        stroke(vm, [SIMD2(0, 0), SIMD2(0, 3)])
-        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 0)])
+        // A stroke on a picked point drags it and keeps the pick.
+        stroke(vm, [SIMD2(10, 0), SIMD2(10, 3)])
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 1)])
+        XCTAssertEqual(splines(vm).first?.design?.points[1], SIMD2(10, 3))
         // A new drawing stroke drops it.
         stroke(vm, [SIMD2(0, 40), SIMD2(10, 40)])
         XCTAssertTrue(vm.selectedSplinePoints.isEmpty)
-        tap(vm, SIMD2(10, 0))
+        tap(vm, SIMD2(10, 3))
         XCTAssertFalse(vm.selectedSplinePoints.isEmpty)
         tap(vm, SIMD2(-30, -30))
         XCTAssertTrue(vm.selectedSplinePoints.isEmpty)
