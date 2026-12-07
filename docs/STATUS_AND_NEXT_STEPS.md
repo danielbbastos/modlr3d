@@ -2494,7 +2494,7 @@ WebAssembly). Same flow as OpenPlan3D's "Open in OpenPlan3D":
   Browser, Share Link, Copy Link, and when the link expires.
 - **`App/WebHandoff.swift`**: `WebHandoffService` (actor) POSTs the session's
   `.os3d` (`ProjectArchive.encoded()`, after `session.save()`) to
-  `https://app.modlr3d.com/api/handoffs` as `application/octet-stream`.
+  `https://modlr.tachyon.pt/api/handoffs` as `application/octet-stream`.
   201 → `{code, expiresAt}`, validated strictly (8 symbols from the server's
   alphabet, expiry 1 min–24 h ahead). 413/429/503 map to messages pointing at
   Export ▸ Project Archive (.os3d). No automatic retry (an uncertain failure
