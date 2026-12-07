@@ -2,45 +2,19 @@
 //  SplineDesignTests.swift
 //  modlr3dTests
 //
-//  Editable splines: stroke simplification, the `Sketch.splineDesigns` side
+//  Editable splines: Spline tool strokes (one segment per stroke), the `Sketch.splineDesigns` side
 //  table, baking tangent handles into fit points, the tangent knob drag, and
 //  keeping a design in step with its entity.
 //
 
 import XCTest
+import SwiftData
 import simd
 @testable import modlr3d
 
 final class SplineDesignTests: XCTestCase {
 
     private let fitPoints: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(10, 6), SIMD2(20, -2), SIMD2(32, 4)]
-
-    // MARK: Stroke simplification
-
-    func testSimplifyStrokeKeepsEndsAndShape() {
-        let samples = (0...200).map { i -> SIMD2<Double> in
-            let a = Double(i) / 200 * .pi / 2
-            return SIMD2(20 * cos(a), 20 * sin(a))
-        }
-        let tolerance = 0.3
-        let reduced = SplineConstruction.simplifyStroke(samples, tolerance: tolerance)
-        XCTAssertEqual(reduced.first, samples.first)
-        XCTAssertEqual(reduced.last, samples.last)
-        XCTAssertGreaterThanOrEqual(reduced.count, 3)
-        XCTAssertLessThan(reduced.count, 20)
-        for p in samples {
-            let d = zip(reduced, reduced.dropFirst()).map {
-                SketchHitTester.distanceToSegment(p, a: $0.0, b: $0.1)
-            }.min()!
-            XCTAssertLessThanOrEqual(d, tolerance + 1e-9)
-        }
-    }
-
-    func testSimplifyStraightStrokeIsTwoPoints() {
-        let samples = (0...50).map { SIMD2<Double>(Double($0), 0) }
-        XCTAssertEqual(SplineConstruction.simplifyStroke(samples, tolerance: 0.3),
-                       [SIMD2(0, 0), SIMD2(50, 0)])
-    }
 
     // MARK: Codable
 
@@ -289,5 +263,141 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertEqual(document.sketches[0].splineDesign(for: id), edited)
         command.revert(in: &document)
         XCTAssertEqual(document.sketches[0].splineDesign(for: id), design)
+    }
+
+    // MARK: Spline tool strokes (view model)
+
+    @MainActor private static var retained: [EditorViewModel] = []
+
+    @MainActor private func makeViewModel(type: SplineType) throws -> EditorViewModel {
+        let schema = Schema([Project.self, PersistedBody.self, PersistedSketch.self,
+                             PersistedPlane.self, PersistedImage.self, PersistedSymbol.self])
+        let container = try ModelContainer(for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "Spline strokes")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retained.append(vm)
+        let savedSettings = vm.autoConstrainSettings
+        addTeardownBlock { @MainActor in vm.autoConstrainSettings = savedSettings }
+        vm.autoConstrainSettings.enabled = false
+        vm.startSketch(tool: .spline)
+        vm.handle(.tap(ray: Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))))
+        vm.setSplineType(type)
+        return vm
+    }
+
+    @MainActor private func ray(_ vm: EditorViewModel, _ point: SIMD2<Double>) -> Ray {
+        let plane = vm.activeSketch!.plane
+        return Ray(origin: SIMD3<Float>(plane.toWorld(point) + plane.normal * 10),
+                   direction: SIMD3<Float>(-plane.normal))
+    }
+
+    /// One pencil stroke through `path` (first point = press, last = lift).
+    @MainActor private func stroke(_ vm: EditorViewModel, _ path: [SIMD2<Double>]) {
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, path[0])))
+        for p in path.dropFirst() { vm.updateSketchStroke(ray: ray(vm, p)) }
+        vm.endSketchStroke(ray: ray(vm, path.last!))
+    }
+
+    @MainActor private func splines(_ vm: EditorViewModel) -> [(id: UUID, design: SplineDesign?)] {
+        let sketch = vm.activeSketch!
+        return sketch.entities.compactMap { entity in
+            guard case let .spline(id, _, _) = entity else { return nil }
+            return (id, sketch.splineDesign(for: id))
+        }
+    }
+
+    @MainActor func testFitStrokeAddsExactlyOnePointAndCommitsOnLift() throws {
+        let vm = try makeViewModel(type: .fit)
+        // A wiggly freehand path still adds one point: its end.
+        stroke(vm, [SIMD2(0, 0), SIMD2(3, 4), SIMD2(6, -3), SIMD2(9, 5), SIMD2(12, 0)])
+        XCTAssertFalse(vm.hasPendingSpline)
+        XCTAssertNil(vm.pendingEntity)
+        let all = splines(vm)
+        XCTAssertEqual(all.count, 1)
+        let design = try XCTUnwrap(all.first?.design)
+        XCTAssertEqual(design.type, .fit)
+        XCTAssertEqual(design.points, [SIMD2(0, 0), SIMD2(12, 0)])
+    }
+
+    @MainActor func testFitStrokePreviewIsTheSplineThroughThePen() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, SIMD2(10, 0))))
+        vm.updateSketchStroke(ray: ray(vm, SIMD2(13, 7)))
+        vm.updateSketchStroke(ray: ray(vm, SIMD2(20, 5)))
+        guard case let .spline(_, points, _)? = vm.pendingEntity else {
+            return XCTFail("expected a live spline preview")
+        }
+        XCTAssertEqual(points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+        vm.endSketchStroke(ray: ray(vm, SIMD2(20, 5)))
+    }
+
+    @MainActor func testStrokeFromEndExtendsSameSplineWithOneUndoStepEach() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        stroke(vm, [SIMD2(10, 0), SIMD2(15, 3), SIMD2(20, 5)])
+        stroke(vm, [SIMD2(20, 5), SIMD2(30, 0)])
+        var all = splines(vm)
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all[0].id, id)
+        XCTAssertEqual(all[0].design?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5), SIMD2(30, 0)])
+
+        vm.undo()
+        all = splines(vm)
+        XCTAssertEqual(all.map(\.id), [id])
+        XCTAssertEqual(all[0].design?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+        vm.undo()
+        XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(0, 0), SIMD2(10, 0)])
+        vm.redo()
+        XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+        XCTAssertNil(vm.pendingEntity)
+    }
+
+    @MainActor func testStrokeElsewhereStartsNewSpline() throws {
+        let vm = try makeViewModel(type: .control)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(0, 20), SIMD2(10, 20)])
+        let all = splines(vm)
+        XCTAssertEqual(all.count, 2)
+        XCTAssertEqual(Set(all.compactMap { $0.design?.points.count }), [2])
+        XCTAssertTrue(all.allSatisfy { $0.design?.type == .control })
+    }
+
+    @MainActor func testStrokeEndingOnFirstPointCloses() throws {
+        let vm = try makeViewModel(type: .control)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(10, 10)])
+        stroke(vm, [SIMD2(10, 10), SIMD2(0, 10)])
+        stroke(vm, [SIMD2(0, 10), SIMD2(0, 0)])
+        let all = splines(vm)
+        XCTAssertEqual(all.count, 1)
+        let design = try XCTUnwrap(all[0].design)
+        XCTAssertTrue(design.closed)
+        XCTAssertEqual(design.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(10, 10), SIMD2(0, 10)])
+    }
+
+    @MainActor func testPressOnUnselectedSplinePointDragsIt() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 5)])
+        vm.selectedSketchEntityIDs = []
+        // The middle point is not the end: the press drags it.
+        stroke(vm, [SIMD2(10, 0), SIMD2(10, 4), SIMD2(10, 8)])
+        let all = splines(vm)
+        XCTAssertEqual(all.count, 1)
+        XCTAssertEqual(all[0].design?.points, [SIMD2(0, 0), SIMD2(10, 8), SIMD2(20, 5)])
+    }
+
+    @MainActor func testPressOnEndWithoutMovingSelectsThePoint() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        stroke(vm, [SIMD2(10, 0), SIMD2(10, 0)])
+        XCTAssertEqual(splines(vm).first?.design?.points.count, 2)
+        XCTAssertEqual(vm.selectedSplinePoint, .init(entityID: id, index: 1))
     }
 }

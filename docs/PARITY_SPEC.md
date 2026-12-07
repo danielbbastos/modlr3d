@@ -187,20 +187,23 @@ closes it into a profile, Escape drops it, Delete takes back the last point.
 Control Point is a cubic B-spline (clamped open, periodic closed) and is
 stored as the fit points that reproduce it within 0.1 mm
 (`SplineConstruction`, `SplineConstructionTests`, `SplineUITests`).
-**Stroke drawing and editing (2026-12-07):** the pen draws splines as well as
-taps. Control Point: each stroke is one leg of the control polygon (dashed
-polygon + live B-spline). Fit Point: a freehand stroke is reduced to a few fit
-points (Douglas–Peucker). A stroke starting on the last point continues the
-same spline, ending on the first point closes it, starting elsewhere commits
-it; switching tool, switching Fit/Control or leaving the sketch commits
-rather than drops it. The
+**Stroke drawing and editing (2026-12-07):** the pen draws one segment per
+stroke, as in the reference: only the segment's end follows the pen, and on
+lift it becomes ONE new design point (a control-polygon vertex, or a fit point
+— the curve between points is the spline, not the freehand path) and the
+spline is committed at once (one undo step per segment). A stroke starting on
+the end point of an open spline of the current type extends it, ending on its
+first point closes it, starting elsewhere begins a new spline (a 2-point
+`.spline` until extended). Taps in empty space still place points; switching
+tool, Fit/Control or leaving the sketch commits rather than drops them. The
 hint shows the mode's instruction throughout. Each spline keeps its design in
 `Sketch.splineDesigns` (side table, legacy documents decode empty): the
 placed fit points or control polygon plus per-fit-point tangent overrides;
 the entity's `points` stay the baked curve every consumer reads
-(`SplineConstruction.bake`, within 0.1 mm of the Hermite curve). Selected
-splines show their design points (and control polygon); a selected fit
-point shows a two-arm tangent handle. Dragging a design point, control
+(`SplineConstruction.bake`, within 0.1 mm of the Hermite curve). Every
+spline with a design shows its points (and control polygon) while sketching;
+pressing a point drags it and tapping a fit point shows its two-arm tangent
+handle, with no need to select the spline first. Dragging a design point, control
 vertex or tangent knob re-bakes the curve as one undoable edit. A design
 follows its entity when the solver moves an end or the whole curve is
 moved/rotated/scaled/mirrored, and is dropped on any other change

@@ -146,34 +146,6 @@ nonisolated enum SplineConstruction {
         return d[p]
     }
 
-    // MARK: - Stroke drawing
-
-    /// Reduces a freehand stroke to a few fit points (Douglas–Peucker): the
-    /// first and last samples always survive, and every dropped sample lies
-    /// within `tolerance` of the polyline through the kept ones.
-    static func simplifyStroke(_ samples: [SIMD2<Double>], tolerance: Double) -> [SIMD2<Double>] {
-        guard samples.count > 2 else { return samples }
-        var keep = [Bool](repeating: false, count: samples.count)
-        keep[0] = true
-        keep[samples.count - 1] = true
-        var stack = [(0, samples.count - 1)]
-        while let (lo, hi) = stack.popLast() {
-            guard hi > lo + 1 else { continue }
-            var worst = -1.0
-            var index = lo
-            for i in (lo + 1)..<hi {
-                let d = SketchHitTester.distanceToSegment(samples[i], a: samples[lo], b: samples[hi])
-                if d > worst { worst = d; index = i }
-            }
-            if worst > tolerance {
-                keep[index] = true
-                stack.append((lo, index))
-                stack.append((index, hi))
-            }
-        }
-        return samples.indices.filter { keep[$0] }.map { samples[$0] }
-    }
-
     // MARK: - Designs
 
     /// The curve an entity stores for `design`: the B-spline's fit points for
