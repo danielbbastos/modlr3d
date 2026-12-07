@@ -1270,6 +1270,31 @@ static bool M3DBezierChainEdge(const double *intervals, const double *xy, NSUInt
     return true;
 }
 
+/// An exact chain's pieces between its corners: the interior knots still at
+/// full multiplicity once `M3DBezierChainEdge` removed the smooth ones.
+/// (`GeomConvert::C0BSplineToArrayOfC1BSplineCurve` leaves a closed chain
+/// whole, so its wall would be one face creased along the corner.)
+static Handle(TColGeom_HArray1OfBSplineCurve) M3DSplitAtCorners(const Handle(Geom_BSplineCurve) &bs) {
+    std::vector<double> cuts{bs->FirstParameter()};
+    for (Standard_Integer k = 2; k < bs->NbKnots(); ++k) {
+        if (bs->Multiplicity(k) >= bs->Degree()) cuts.push_back(bs->Knot(k));
+    }
+    cuts.push_back(bs->LastParameter());
+    if (cuts.size() < 3) return nullptr;
+    Handle(TColGeom_HArray1OfBSplineCurve) pieces =
+        new TColGeom_HArray1OfBSplineCurve(1, (Standard_Integer)cuts.size() - 1);
+    for (size_t k = 0; k + 1 < cuts.size(); ++k) {
+        Handle(Geom_BSplineCurve) piece = Handle(Geom_BSplineCurve)::DownCast(bs->Copy());
+        try {
+            piece->Segment(cuts[k], cuts[k + 1]);
+        } catch (...) {
+            return nullptr;
+        }
+        pieces->SetValue((Standard_Integer)k + 1, piece);
+    }
+    return pieces;
+}
+
 /// Records are walked by KIND (see `packSegments`): a line or arc is 7
 /// doubles, a spline is `kind, count, count x,y pairs` and becomes ONE edge.
 static TopoDS_Wire SegWire(NSData *segs, double z) {
@@ -1328,9 +1353,13 @@ static TopoDS_Wire SegWire(NSData *segs, double z) {
             bool split = false;
             if (!bs.IsNull()) {
                 Handle(TColGeom_HArray1OfBSplineCurve) pieces;
-                try {
-                    GeomConvert::C0BSplineToArrayOfC1BSplineCurve(bs, pieces, 1.0e-7);
-                } catch (...) { pieces.Nullify(); }
+                if (exact) {
+                    pieces = M3DSplitAtCorners(bs);
+                } else {
+                    try {
+                        GeomConvert::C0BSplineToArrayOfC1BSplineCurve(bs, pieces, 1.0e-7);
+                    } catch (...) { pieces.Nullify(); }
+                }
                 if (!pieces.IsNull() && pieces->Length() > 1) {
                     for (Standard_Integer k = pieces->Lower(); k <= pieces->Upper(); ++k) {
                         const Handle(Geom_BSplineCurve) &piece = pieces->Value(k);

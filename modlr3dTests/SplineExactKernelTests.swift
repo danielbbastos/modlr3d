@@ -126,6 +126,29 @@ final class SplineExactKernelTests: XCTestCase {
         }
     }
 
+    /// A closed Fit spline with a sharp point — at its first point (the
+    /// curve's own seam) or mid-curve — walls with one face per side of the
+    /// corner, never one face creased along it, so its edges fillet.
+    func testClosedSplineWithASharpPointWallsAtTheCornerAndFillets() throws {
+        for index in [0, 2] {
+            let smooth = SplineDesign(type: .fit, points: ring, closed: true)
+            var design = try XCTUnwrap(SplineConstruction.togglingSharp(smooth, at: index))
+            design = SplineConstruction.applying(.splineTangent(index: index, outgoing: false),
+                                                 at: ring[index] + SIMD2(4, 4), to: design)
+            XCTAssertEqual(SplineConstruction.exactCurve(design)?.corners, 1)
+            let id = UUID()
+            let brep = try extrude(sketch(design, id: id, sketchID: SketchID()), spline: id)
+            XCTAssertEqual(OCCTKernel.faceTypeCounts(brep).other, 2, "sharp point \(index): a wall each side")
+            var filleted = 0
+            for edge in 1...6 {
+                if case .success = OCCTKernel.filletResultWithAncestry(brep, edgeIndices: [edge], radius: 1) {
+                    filleted += 1
+                }
+            }
+            XCTAssertEqual(filleted, 5, "sharp point \(index): rims and the corner fillet (the tangent seam has nothing to round)")
+        }
+    }
+
     func testProfileLoopSamplesADenseBakeLightly() {
         let baked = SplineConstruction.bake(SplineDesign(type: .fit, points: ring, closed: true))
         XCTAssertGreaterThan(baked.count, 100)

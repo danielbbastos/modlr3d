@@ -396,8 +396,20 @@ nonisolated enum SplineConstruction {
         switch design.type {
         case .fit:
             guard design.points.count >= 2 else { return nil }
-            let spans = hermiteSpans(design)
+            var spans = hermiteSpans(design)
             guard !spans.isEmpty else { return nil }
+            // A closed curve starts at a smooth point: a corner at the seam
+            // would sit inside one edge (start meets end at an angle), so the
+            // wall would be a single face creased along its seam — which
+            // fillets and offsets refuse. Elsewhere a corner splits edges.
+            func smoothJoint(_ k: Int) -> Bool {
+                let previous = spans[(k + spans.count - 1) % spans.count]
+                return isSmoothJoint(previous.p3 - previous.p2, spans[k].p1 - spans[k].p0)
+            }
+            if design.closed, spans.count > 1, !smoothJoint(0),
+               let start = spans.indices.first(where: smoothJoint) {
+                spans = Array(spans[start...] + spans[..<start])
+            }
             // Knot intervals chosen so every smooth joint is parametric C1
             // (the arms' length ratio); a sharp joint keeps its chord.
             var intervals: [Double] = []
@@ -407,12 +419,8 @@ nonisolated enum SplineConstruction {
                 guard k > 0 else { intervals.append(chord); continue }
                 let inArm = spans[k - 1].p3 - spans[k - 1].p2
                 let outArm = span.p1 - span.p0
-                let li = simd_length(inArm), lo = simd_length(outArm)
-                let smooth = li > 1e-12 && lo > 1e-12
-                    && abs(inArm.x * outArm.y - inArm.y * outArm.x) <= 1e-9 * li * lo
-                    && simd_dot(inArm, outArm) > 0
-                if smooth {
-                    intervals.append(intervals[k - 1] * lo / li)
+                if isSmoothJoint(inArm, outArm) {
+                    intervals.append(intervals[k - 1] * simd_length(outArm) / simd_length(inArm))
                 } else {
                     intervals.append(chord)
                     corners += 1
@@ -441,6 +449,15 @@ nonisolated enum SplineConstruction {
                                     intervals: Array(repeating: 1, count: spans.count),
                                     closed: design.closed, corners: 0)
         }
+    }
+
+    /// Whether a joint's incoming and outgoing arms are collinear and point
+    /// the same way (a smooth joint; otherwise a corner).
+    private static func isSmoothJoint(_ inArm: SIMD2<Double>, _ outArm: SIMD2<Double>) -> Bool {
+        let li = simd_length(inArm), lo = simd_length(outArm)
+        return li > 1e-12 && lo > 1e-12
+            && abs(inArm.x * outArm.y - inArm.y * outArm.x) <= 1e-9 * li * lo
+            && simd_dot(inArm, outArm) > 0
     }
 
     /// The cubic Bézier of a polynomial curve of degree ≤ 3 on [0, 1], from
