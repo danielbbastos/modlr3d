@@ -1934,6 +1934,13 @@ final class EditorViewModel {
             // handle (line + knob dots) of its selected point.
             for (entity, design) in editableSplineDesigns(in: sketch) {
                 let knobRadius = 4 * worldPerPoint
+                if let baked = sketch.splineDesignWithBake(for: entity.id), baked.stale {
+                    // The solver moved an end: show the curve the next edit commits.
+                    let curve = SketchEntity.spline(id: UUID(), points: baked.baked, closed: design.closed)
+                    scene.sketchLines.append(SketchLineBatch(
+                        segments: SketchTessellator.segments(for: [curve], on: sketch.plane),
+                        color: selectedColor))
+                }
                 var dots: [SketchEntity] = design.points.map {
                     .circle(id: UUID(), center: $0, radius: knobRadius)
                 }
@@ -7429,6 +7436,7 @@ final class EditorViewModel {
         clearChain()
         sketchEntityDrag = nil
         sketchGizmoDrag = nil
+        selectedSplinePoint = nil
         let liveEntityIDs = Set(session.document.sketches.flatMap { $0.entities.map(\.id) })
         selectedSketchEntityIDs = selectedSketchEntityIDs.intersection(liveEntityIDs)
         selectedSketchPoints = selectedSketchPoints.filter { liveEntityIDs.contains($0.entityID) }
@@ -12347,6 +12355,8 @@ final class EditorViewModel {
 
     func setSplineType(_ type: SplineType) {
         guard splineType != type else { return }
+        // Points placed so far mean what the old type made of them.
+        commitPendingSpline()
         splineType = type
         refreshSplinePreview()
     }
@@ -12483,17 +12493,22 @@ final class EditorViewModel {
                 finishSpline(closed: true)
                 return
             }
-            if let last = splinePlacedPoints.last, simd_length(end - last) > 1e-9 {
-                splinePlacedPoints.append(end)
-            }
+            // Ending on the first point of a too-short polygon adds nothing
+            // (no [a, b, a]); nor does ending on the last placed point.
+            if closes { return }
+            splinePlacedPoints += SplineConstruction.droppingNearDuplicates(
+                [end], after: splinePlacedPoints.last, tolerance: sketchSnapTolerance)
             return
         }
         if splineStrokeSamples.last.map({ simd_length(end - $0) > 1e-4 }) ?? true {
             splineStrokeSamples.append(end)
         }
-        var added = Array(strokeFitPoints().dropFirst())
+        var added = SplineConstruction.droppingNearDuplicates(
+            Array(strokeFitPoints().dropFirst()), after: splineStrokeBase.last, tolerance: sketchSnapTolerance)
         if closes, splineStrokeBase.count + added.count >= 4 {
-            added.removeLast()
+            if let last = added.last, let first, simd_length(last - first) <= sketchSnapTolerance {
+                added.removeLast()
+            }
             splinePlacedPoints = splineStrokeBase + added
             finishSpline(closed: true)
             return
@@ -12987,6 +13002,9 @@ final class EditorViewModel {
         didSet {
             reconcileSketchSelectionOrder(added: selectedSketchEntityIDs.subtracting(oldValue))
             retainedCircleCenterReadoutID = nil
+            if let picked = selectedSplinePoint, !selectedSketchEntityIDs.contains(picked.entityID) {
+                selectedSplinePoint = nil
+            }
             if oldValue != selectedSketchEntityIDs {
                 itemSelectedSketchID = nil
                 retainedSketchTransform = nil
@@ -13142,8 +13160,16 @@ final class EditorViewModel {
         let edited = SplineConstruction.applying(control, at: target, to: design)
         let after = SketchEntity.spline(id: drag.before.id, points: SplineConstruction.bake(edited),
                                         closed: edited.closed)
-        guard after != sketch.entities.first(where: { $0.id == drag.before.id })
-            || sketch.splineDesigns[drag.before.id] != edited else { return }
+        // Before the first push, compare with the reconciled design the drag
+        // started from (not the raw stored one, which a move/rotate or a
+        // solver-moved end leaves behind): a press without movement pushes
+        // nothing. Afterwards, skip frames that change nothing.
+        if drag.pushed {
+            guard after != sketch.entities.first(where: { $0.id == drag.before.id })
+                || sketch.splineDesigns[drag.before.id] != edited else { return }
+        } else {
+            guard edited != design else { return }
+        }
         let command = UpdateSketchEntityCommand(
             sketchID: drag.sketchID, before: drag.before, after: after,
             splineDesignChange: .init(before: drag.storedSplineDesign, after: edited))
@@ -15631,6 +15657,7 @@ final class EditorViewModel {
         clearShapeTapPlacement()
         commitPendingSpline()
         clearSplinePlacement()
+        selectedSplinePoint = nil
         if case .sketching(let id, _) = mode {
             commitPendingArc()
             clearChain()
@@ -15882,6 +15909,7 @@ final class EditorViewModel {
         clearShapeTapPlacement()
         commitPendingSpline()
         clearSplinePlacement()
+        selectedSplinePoint = nil
         editingDimension = nil
         commitPendingArc()
         clearChain()

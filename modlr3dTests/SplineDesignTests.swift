@@ -210,6 +210,49 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertNil(sketch.splineDesign(for: id))
     }
 
+    func testSolverMovedEndExposesTheBakeTheNextEditCommits() throws {
+        let id = UUID()
+        let design = SplineDesign(type: .control, points: fitPoints, closed: false)
+        var entityPoints = SplineConstruction.bake(design)
+        // As the solver would: weld the last end elsewhere, interior untouched.
+        entityPoints[entityPoints.count - 1] += SIMD2(1, 2)
+        let sketch = Sketch(plane: .ground, entities: [.spline(id: id, points: entityPoints, closed: false)],
+                            splineDesigns: [id: design])
+        let shown = try XCTUnwrap(sketch.splineDesignWithBake(for: id))
+        XCTAssertTrue(shown.stale)
+        XCTAssertEqual(shown.design, sketch.splineDesign(for: id))
+        XCTAssertEqual(shown.baked, SplineConstruction.bake(shown.design))
+        XCTAssertEqual(shown.baked.first, entityPoints.first)
+        XCTAssertLessThan(simd_length(shown.baked.last! - entityPoints.last!), 1e-9)
+        // A zero-movement edit leaves the design as shown: nothing to push,
+        // and the curve it would commit is the one already drawn.
+        let last = shown.design.points.count - 1
+        let edited = SplineConstruction.applying(.splinePoint(last), at: shown.design.points[last], to: shown.design)
+        XCTAssertEqual(edited, shown.design)
+        XCTAssertEqual(SplineConstruction.bake(edited), shown.baked)
+    }
+
+    func testInStepDesignIsNotStale() throws {
+        let id = UUID()
+        let design = SplineDesign(type: .fit, points: fitPoints, closed: false)
+        let sketch = Sketch(plane: .ground,
+                            entities: [.spline(id: id, points: SplineConstruction.bake(design), closed: false)],
+                            splineDesigns: [id: design])
+        XCTAssertFalse(try XCTUnwrap(sketch.splineDesignWithBake(for: id)).stale)
+    }
+
+    // MARK: Stroke points
+
+    func testDroppingNearDuplicatesKeepsFarStrokeEnd() {
+        let pts: [SIMD2<Double>] = [SIMD2(0.05, 0), SIMD2(2, 0), SIMD2(2.05, 0), SIMD2(5, 0)]
+        XCTAssertEqual(SplineConstruction.droppingNearDuplicates(pts, after: .zero, tolerance: 0.1),
+                       [SIMD2(2, 0), SIMD2(5, 0)])
+        XCTAssertEqual(SplineConstruction.droppingNearDuplicates([SIMD2(5.05, 0)], after: SIMD2(5, 0), tolerance: 0.1),
+                       [])
+        XCTAssertEqual(SplineConstruction.droppingNearDuplicates([SIMD2(1, 0)], after: nil, tolerance: 0.1),
+                       [SIMD2(1, 0)])
+    }
+
     // MARK: Commands
 
     func testAddAndRemoveCommandsCarryTheDesign() {

@@ -302,14 +302,32 @@ nonisolated enum SplineConstruction {
         return out
     }
 
+    /// `points` without any point within `tolerance` of the one kept before
+    /// it (starting from `anchor`, the last point already placed).
+    static func droppingNearDuplicates(
+        _ points: [SIMD2<Double>], after anchor: SIMD2<Double>?, tolerance: Double
+    ) -> [SIMD2<Double>] {
+        var out: [SIMD2<Double>] = []
+        var previous = anchor
+        for p in points where previous.map({ simd_length(p - $0) > tolerance }) ?? true {
+            out.append(p)
+            previous = p
+        }
+        return out
+    }
+
     // MARK: - Keeping a design in step with its entity
 
     /// The design that matches `entityPoints`, or nil when the entity changed
     /// in a way the design cannot follow. An unchanged entity keeps the
     /// design; a similarity transform of the whole curve (move, rotate,
-    /// scale, mirror) transforms it; moved end points (the solver welding an
-    /// end) move the design's end points. The caller re-bakes the entity from
-    /// the returned design when it differs.
+    /// scale, mirror) transforms it; moved end points with an unchanged
+    /// interior (the solver welding an end) move the design's end points.
+    /// In that last case `bake(result)` no longer equals `entityPoints`
+    /// (the ends' neighbourhood re-shapes); callers that show or edit the
+    /// design use `Sketch.splineDesignWithBake(for:)` so the curve they draw
+    /// is the one the next edit will commit, and the first design edit
+    /// replaces the entity with the bake.
     static func reconcile(
         _ design: SplineDesign, entityPoints: [SIMD2<Double>], closed: Bool
     ) -> SplineDesign? {
@@ -399,5 +417,17 @@ nonisolated extension Sketch {
               case let .spline(_, points, closed) = entity
         else { return nil }
         return SplineConstruction.reconcile(design, entityPoints: points, closed: closed)
+    }
+
+    /// `splineDesign(for:)` with its bake, and whether that bake differs from
+    /// the stored entity curve (the solver moved an end; see `reconcile`).
+    func splineDesignWithBake(for id: UUID) -> (design: SplineDesign, baked: [SIMD2<Double>], stale: Bool)? {
+        guard let design = splineDesign(for: id),
+              case let .spline(_, points, _)? = entities.first(where: { $0.id == id })
+        else { return nil }
+        let baked = SplineConstruction.bake(design)
+        let stale = baked.count != points.count
+            || zip(baked, points).contains { simd_length($0 - $1) > 1e-6 }
+        return (design, baked, stale)
     }
 }

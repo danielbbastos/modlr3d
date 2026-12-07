@@ -192,7 +192,8 @@ taps. Control Point: each stroke is one leg of the control polygon (dashed
 polygon + live B-spline). Fit Point: a freehand stroke is reduced to a few fit
 points (Douglas–Peucker). A stroke starting on the last point continues the
 same spline, ending on the first point closes it, starting elsewhere commits
-it; switching tool or leaving the sketch commits rather than drops it. The
+it; switching tool, switching Fit/Control or leaving the sketch commits
+rather than drops it. The
 hint shows the mode's instruction throughout. Each spline keeps its design in
 `Sketch.splineDesigns` (side table, legacy documents decode empty): the
 placed fit points or control polygon plus per-fit-point tangent overrides;
