@@ -566,6 +566,17 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertTrue(vm.selectedSplinePoints.isEmpty)
     }
 
+    @MainActor func testPicksOfARemovedSplineAreDropped() throws {
+        let vm = try makeViewModel(type: .control)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        tap(vm, SIMD2(0, 0))
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 0)])
+        vm.session.perform(RemoveSketchEntitiesCommand(ids: [id], sketch: vm.activeSketch!))
+        XCTAssertTrue(vm.selectedSplinePoints.isEmpty, "a pick must not outlive its spline")
+        XCTAssertNil(vm.selectedSplinePoint)
+    }
+
     @MainActor func testDraggingAPickedPointMovesAllPickedPointsInOneUndoStep() throws {
         let vm = try makeViewModel(type: .fit)
         stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])

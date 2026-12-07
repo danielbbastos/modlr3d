@@ -1790,7 +1790,7 @@ final class EditorViewModel {
                     color: Self.splineGhostColor(darkCanvas: darkCanvas)))
             }
             // Outside sketch mode a selected spline shows its design points.
-            if activeSketchID == nil, mode == .idle {
+            if activeSketchID == nil, mode == .idle, sketch.id == modelSplineEditSketch?.id {
                 for (entity, design) in sketchSplineDesigns(in: sketch)
                 where selectedSketchEntityIDs.contains(entity.id) {
                     scene.sketchLines += splineDesignOverlay(entity: entity, design: design, in: sketch,
@@ -13157,7 +13157,21 @@ final class EditorViewModel {
     }
     /// The picked design points, all of one spline. They stay picked until a
     /// new drawing stroke, a tap elsewhere, undo/redo or leaving the sketch.
-    private(set) var selectedSplinePoints: Set<SplinePointSelection> = []
+    /// Reads drop picks whose spline is gone (trim, split, delete) or whose
+    /// design no longer has that point, so stale picks never resurface.
+    private(set) var selectedSplinePoints: Set<SplinePointSelection> {
+        get {
+            guard !storedSplinePoints.isEmpty else { return [] }
+            return storedSplinePoints.filter { pick in
+                session.document.sketches.contains { sketch in
+                    guard let design = sketch.splineDesign(for: pick.entityID) else { return false }
+                    return pick.index < design.points.count
+                }
+            }
+        }
+        set { storedSplinePoints = newValue }
+    }
+    private var storedSplinePoints: Set<SplinePointSelection> = []
     /// The single picked point; a fit spline shows its tangent handle.
     var selectedSplinePoint: SplinePointSelection? {
         selectedSplinePoints.count == 1 ? selectedSplinePoints.first : nil
