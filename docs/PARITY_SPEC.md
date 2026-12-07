@@ -209,7 +209,10 @@ point, so its spans curve right to the ends. A new Fit stroke pins its start
 point's tangent to the pen's initial heading: a straight stroke stays straight,
 a stroke that tilts away bends toward its end, and later strokes from an end
 continue it smoothly. Control polygons, design points and the dotted axis
-behind a fillet / pull handle share one muted grey (`secondaryLineColor`).
+behind a fillet / pull handle share one muted grey (`secondaryLineColor`). A
+designed spline reaches the kernel as its exact curve (one cubic per designed
+span), so extruding and filleting it is as quick as a plain spline
+(docs/SPLINE_PROFILE_DESIGN.md).
 Every
 spline with a design shows its points (and control polygon) while sketching;
 pressing a point drags it and tapping a fit point shows its tangent handle

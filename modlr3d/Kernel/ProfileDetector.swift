@@ -47,14 +47,20 @@ nonisolated struct Profile: Identifiable {
         /// Nil for lines and arcs.
         var controlPoints: [SIMD2<Double>]? = nil
         var closed: Bool = false
+        /// The spline's exact curve (its design's Bézier spans, in this
+        /// traversal's order), when it has an in-step design: the kernel
+        /// builds the edge from it instead of through `controlPoints`.
+        var exact: ExactSplineCurve? = nil
 
         init(start: SIMD2<Double>, end: SIMD2<Double>, mid: SIMD2<Double>? = nil,
-             controlPoints: [SIMD2<Double>]? = nil, closed: Bool = false) {
+             controlPoints: [SIMD2<Double>]? = nil, closed: Bool = false,
+             exact: ExactSplineCurve? = nil) {
             self.start = start
             self.end = end
             self.mid = mid
             self.controlPoints = controlPoints
             self.closed = closed
+            self.exact = exact
         }
     }
 
@@ -116,7 +122,9 @@ nonisolated struct Profile: Identifiable {
             var expanded: [UUID] = []
             for (segment, entity) in zip(segments, segmentEntityIDs) {
                 var pieces = 1
-                if let points = segment.controlPoints, !segment.closed {
+                if let exact = segment.exact {
+                    pieces = exact.corners + 1
+                } else if let points = segment.controlPoints, !segment.closed {
                     pieces = points.count >= 4 ? 3 : (points.count == 3 ? 2 : 1)
                 }
                 expanded.append(contentsOf: repeatElement(entity, count: pieces))
@@ -235,16 +243,18 @@ nonisolated enum ProfileDetector {
         for entity in entities {
             if case let .spline(id, points, closed) = entity, closed, points.count >= 3 {
                 var control = points
-                var loop = SketchEntity.splinePoints(control, closed: true)
+                var exact = sketch.exactSplineCurve(for: id)
+                var loop = splineSamples(control, closed: true)
                 if Profile.signedArea(loop) < 0 {
                     control.reverse()
-                    loop = SketchEntity.splinePoints(control, closed: true)
+                    exact = exact?.reversed()
+                    loop = splineSamples(control, closed: true)
                 }
                 guard Profile.signedArea(loop) > 1e-9, !isSelfIntersecting(loop) else { continue }
                 profiles.append(Profile(
                     loop: loop, kind: .polygonal, sourceEntityIDs: [id],
                     segments: [Profile.Segment(start: control[0], end: control[0],
-                                               controlPoints: control, closed: true)],
+                                               controlPoints: control, closed: true, exact: exact)],
                     segmentEntityIDs: [id]))
             }
         }
@@ -286,8 +296,23 @@ nonisolated enum ProfileDetector {
 
         // Walk loops from line segments and arc chains (including the pieces
         // of any crossed closed shape).
-        profiles.append(contentsOf: lineLoops(in: entities + crossed.pieces))
+        let exact = Dictionary(uniqueKeysWithValues: entities.compactMap { entity -> (UUID, ExactSplineCurve)? in
+            guard case let .spline(id, _, false) = entity, let curve = sketch.exactSplineCurve(for: id)
+            else { return nil }
+            return (id, curve)
+        })
+        profiles.append(contentsOf: lineLoops(in: entities + crossed.pieces, exact: exact))
         return profiles
+    }
+
+    /// A spline's polyline for profile loops. A baked design is already
+    /// dense (many points per designed span), so it is sampled more lightly:
+    /// about 256 samples in all, never fewer than 2 nor more than 16 per span.
+    /// The loop's self-intersection test is quadratic in its length.
+    static func splineSamples(_ points: [SIMD2<Double>], closed: Bool) -> [SIMD2<Double>] {
+        let spans = max(1, closed ? points.count : points.count - 1)
+        let perSpan = min(16, max(2, (256 + spans - 1) / spans))
+        return SketchEntity.splinePoints(points, closed: closed, segmentsPerSpan: perSpan)
     }
 
     /// Profiles fully containing `point`, smallest area first (innermost region).
@@ -363,7 +388,8 @@ nonisolated enum ProfileDetector {
         }
     }
 
-    private static func lineLoops(in entities: [SketchEntity]) -> [Profile] {
+    private static func lineLoops(in entities: [SketchEntity],
+                                  exact: [UUID: ExactSplineCurve] = [:]) -> [Profile] {
         // A chain starts as one entity exploded to a polyline. Straight chains
         // are split where they cross each other; arcs are split where they
         // cross lines or other arcs (both below). Splines use only their
@@ -378,6 +404,8 @@ nonisolated enum ProfileDetector {
             /// An OPEN spline's control points, in the order of `points`, so a
             /// loop can carry it as one exact segment (one B-spline edge).
             var spline: [SIMD2<Double>]? = nil
+            /// The spline's exact curve, in the order of `points`.
+            var exact: ExactSplineCurve? = nil
             /// An arc's exact geometry (CCW from `start` through `sweep`), so a
             /// crossing can be found and the arc split without going through
             /// its tessellation.
@@ -406,9 +434,10 @@ nonisolated enum ProfileDetector {
                 // An open spline joins loops like any chain: its endpoints are
                 // the junction candidates, its samples the polyline, and its
                 // control points ride along for the exact edge.
-                let samples = SketchEntity.splinePoints(points, closed: false)
+                let samples = splineSamples(points, closed: false)
                 if samples.count >= 2, simd_length(samples.last! - samples.first!) > 1e-9 {
-                    chains.append(Chain(entityID: id, points: samples, isArc: false, spline: points))
+                    chains.append(Chain(entityID: id, points: samples, isArc: false, spline: points,
+                                        exact: exact[id]))
                 }
             default:
                 break
@@ -719,7 +748,8 @@ nonisolated enum ProfileDetector {
                     sawCurve = true
                     segments.append(Profile.Segment(
                         start: pts[0], end: pts[pts.count - 1],
-                        controlPoints: half.forward ? control : control.reversed()))
+                        controlPoints: half.forward ? control : control.reversed(),
+                        exact: half.forward ? chain.exact : chain.exact?.reversed()))
                 } else if chain.isArc, pts.count >= 3 {
                     sawCurve = true
                     segments.append(Profile.Segment(

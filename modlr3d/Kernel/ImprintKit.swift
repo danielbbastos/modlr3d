@@ -50,13 +50,14 @@ nonisolated enum ImprintKit {
             case let .polygon(_, c, r, sides, rotation):
                 polyline(SketchEntity.polygonPoints(center: c, radius: r, sides: sides,
                                                     rotation: rotation), closed: true)
-            case let .spline(_, points, closed):
+            case let .spline(id, points, closed):
                 if points.count < 3 {
                     polyline(points, closed: false)
                 } else {
                     out.append(Profile.Segment(start: points[0],
                                                end: closed ? points[0] : points[points.count - 1],
-                                               controlPoints: points, closed: closed))
+                                               controlPoints: points, closed: closed,
+                                               exact: sketch.exactSplineCurve(for: id)))
                 }
             }
         }
@@ -77,7 +78,8 @@ nonisolated enum ImprintKit {
         guard abs(s - 1) > 1e-12 else { return (segments, local) }
         let scaled = segments.map { seg in
             Profile.Segment(start: seg.start / s, end: seg.end / s, mid: seg.mid.map { $0 / s },
-                            controlPoints: seg.controlPoints?.map { $0 / s }, closed: seg.closed)
+                            controlPoints: seg.controlPoints?.map { $0 / s }, closed: seg.closed,
+                            exact: seg.exact?.scaled(by: 1 / s))
         }
         return (scaled, local)
     }

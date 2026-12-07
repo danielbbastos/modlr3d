@@ -386,6 +386,77 @@ nonisolated enum SplineConstruction {
         return out
     }
 
+    // MARK: - Exact curve for the kernel
+
+    /// The design's curve as a chain of cubic Béziers the kernel builds ONE
+    /// B-spline edge from — the exact curve, a handful of spans, rather than
+    /// the dense bake (each baked sample would become its own B-spline span,
+    /// which makes extrudes and fillets several times slower).
+    static func exactCurve(_ design: SplineDesign) -> ExactSplineCurve? {
+        switch design.type {
+        case .fit:
+            guard design.points.count >= 2 else { return nil }
+            let spans = hermiteSpans(design)
+            guard !spans.isEmpty else { return nil }
+            // Knot intervals chosen so every smooth joint is parametric C1
+            // (the arms' length ratio); a sharp joint keeps its chord.
+            var intervals: [Double] = []
+            var corners = 0
+            for (k, span) in spans.enumerated() {
+                let chord = max(simd_length(span.p3 - span.p0), 1e-9)
+                guard k > 0 else { intervals.append(chord); continue }
+                let inArm = spans[k - 1].p3 - spans[k - 1].p2
+                let outArm = span.p1 - span.p0
+                let li = simd_length(inArm), lo = simd_length(outArm)
+                let smooth = li > 1e-12 && lo > 1e-12
+                    && abs(inArm.x * outArm.y - inArm.y * outArm.x) <= 1e-9 * li * lo
+                    && simd_dot(inArm, outArm) > 0
+                if smooth {
+                    intervals.append(intervals[k - 1] * lo / li)
+                } else {
+                    intervals.append(chord)
+                    corners += 1
+                }
+            }
+            return ExactSplineCurve(poles: bezierPoles(spans), intervals: intervals,
+                                    closed: design.closed && design.points.count >= 3, corners: corners)
+        case .control:
+            let control = design.points
+            let n = control.count
+            guard n >= 3 else { return nil }
+            var spans: [CatmullRomBezier.Span] = []
+            if design.closed {
+                for span in 0..<n {
+                    let p = (0..<4).map { control[(span + $0) % n] }
+                    spans.append(bezier { uniform(p[0], p[1], p[2], p[3], $0) })
+                }
+            } else {
+                let degree = min(3, n - 1)
+                let knots = clampedKnots(count: n, degree: degree)
+                for span in 0..<(n - degree) {
+                    spans.append(bezier { deBoor(control, knots: knots, degree: degree, u: Double(span) + $0) })
+                }
+            }
+            return ExactSplineCurve(poles: bezierPoles(spans),
+                                    intervals: Array(repeating: 1, count: spans.count),
+                                    closed: design.closed, corners: 0)
+        }
+    }
+
+    /// The cubic Bézier of a polynomial curve of degree ≤ 3 on [0, 1], from
+    /// four samples (exact: the Bernstein basis at 0, ⅓, ⅔, 1 inverted).
+    private static func bezier(_ curve: (Double) -> SIMD2<Double>) -> CatmullRomBezier.Span {
+        let c0 = curve(0), c1 = curve(1.0 / 3), c2 = curve(2.0 / 3), c3 = curve(1)
+        let r1 = 27 * c1 - 8 * c0 - c3
+        let r2 = 27 * c2 - c0 - 8 * c3
+        return CatmullRomBezier.Span(p0: c0, p1: (2 * r1 - r2) / 18, p2: (2 * r2 - r1) / 18, p3: c3)
+    }
+
+    private static func bezierPoles(_ spans: [CatmullRomBezier.Span]) -> [SIMD2<Double>] {
+        guard let first = spans.first else { return [] }
+        return [first.p0] + spans.flatMap { [$0.p1, $0.p2, $0.p3] }
+    }
+
     // MARK: - Keeping a design in step with its entity
 
     /// The design that matches `entityPoints`, or nil when the entity changed
@@ -458,6 +529,35 @@ nonisolated enum SplineConstruction {
     }
 }
 
+/// A spline's exact curve for the kernel (`SplineConstruction.exactCurve`):
+/// `3·spans + 1` Bézier poles (consecutive spans share their joint pole; a
+/// closed curve's last pole is its first) and each span's knot interval.
+nonisolated struct ExactSplineCurve: Equatable, Sendable {
+    var poles: [SIMD2<Double>]
+    var intervals: [Double]
+    var closed: Bool
+    /// Interior joints that are corners (a sharp point, or a degenerate
+    /// arm): the kernel splits the edge there, one piece more each.
+    var corners: Int
+
+    var start: SIMD2<Double> { poles[0] }
+    var end: SIMD2<Double> { poles[poles.count - 1] }
+
+    /// The same curve walked the other way.
+    func reversed() -> ExactSplineCurve {
+        ExactSplineCurve(poles: poles.reversed(), intervals: intervals.reversed(),
+                         closed: closed, corners: corners)
+    }
+
+    /// Scaled about the origin (a body's uniform scale).
+    func scaled(by factor: Double) -> ExactSplineCurve {
+        var out = self
+        out.poles = poles.map { $0 * factor }
+        out.intervals = intervals.map { $0 * factor }
+        return out
+    }
+}
+
 /// A spline as the user designed it (`Sketch.splineDesigns`): the points
 /// they placed and, for fit splines, any tangent handles they set. The
 /// entity stores `SplineConstruction.bake(design)`.
@@ -494,6 +594,14 @@ nonisolated extension Sketch {
               case let .spline(_, points, closed) = entity
         else { return nil }
         return SplineConstruction.reconcile(design, entityPoints: points, closed: closed)
+    }
+
+    /// The exact curve of spline `id` for the kernel, when its design is in
+    /// step with the entity (nil otherwise: the kernel then builds the edge
+    /// through the entity's points, as for a spline without a design).
+    func exactSplineCurve(for id: UUID) -> ExactSplineCurve? {
+        guard let entry = splineDesignWithBake(for: id), !entry.stale else { return nil }
+        return SplineConstruction.exactCurve(entry.design)
     }
 
     /// `splineDesign(for:)` with its bake, and whether that bake differs from

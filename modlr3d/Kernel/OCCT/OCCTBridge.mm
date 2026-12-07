@@ -1211,6 +1211,65 @@ static bool M3DSplineEdge(const double *xy, NSUInteger count, bool closed,
     return true;
 }
 
+/// ONE edge from a spline design's EXACT curve (`ExactSplineCurve`):
+/// `spans` cubic Béziers given as 3·spans + 1 poles, joined at knots spaced
+/// by `intervals`. The Swift side spaces the knots so every smooth joint is
+/// parametric C1, so each interior knot drops to multiplicity 2 without
+/// moving the curve; a corner (sharp point) refuses and stays C0, and the
+/// wire builder splits the edge there. A curve whose poles are all collinear
+/// is a LINE edge. A handful of spans, where the entity's dense bake would
+/// make one B-spline span per sample (slow to extrude and to fillet).
+static bool M3DBezierChainEdge(const double *intervals, const double *xy, NSUInteger spans,
+                               double z, TopoDS_Edge &outEdge) {
+    if (spans < 1) return false;
+    const Standard_Integer np = (Standard_Integer)(3 * spans + 1);
+    TColgp_Array1OfPnt poles(1, np);
+    for (Standard_Integer k = 0; k < np; ++k) {
+        poles.SetValue(k + 1, gp_Pnt(xy[2 * k], xy[2 * k + 1], z));
+    }
+    const gp_Pnt a = poles.Value(1), b = poles.Value(np);
+    const double len = a.Distance(b);
+    if (len > 1e-9) {
+        const gp_Dir d(gp_Vec(a, b));
+        bool straight = true;
+        for (Standard_Integer k = 1; k <= np && straight; ++k) {
+            if (gp_Vec(a, poles.Value(k)).CrossMagnitude(gp_Vec(d)) > 1e-9 * std::max(1.0, len)) straight = false;
+        }
+        if (straight) {
+            BRepBuilderAPI_MakeEdge me(a, b);
+            if (!me.IsDone()) return false;
+            outEdge = me.Edge();
+            return true;
+        }
+    }
+    TColStd_Array1OfReal knots(1, (Standard_Integer)(spans + 1));
+    TColStd_Array1OfInteger mults(1, (Standard_Integer)(spans + 1));
+    knots.SetValue(1, 0.0);
+    mults.SetValue(1, 4);
+    double t = 0.0;
+    for (NSUInteger s = 0; s < spans; ++s) {
+        t += std::max(intervals[s], 1e-9);
+        knots.SetValue((Standard_Integer)s + 2, t);
+        mults.SetValue((Standard_Integer)s + 2, (s == spans - 1) ? 4 : 3);
+    }
+    Handle(Geom_BSplineCurve) curve;
+    try {
+        curve = new Geom_BSplineCurve(poles, knots, mults, 3);
+    } catch (...) {
+        return false;
+    }
+    if (curve.IsNull()) return false;
+    for (Standard_Integer k = curve->NbKnots() - 1; k >= 2; --k) {
+        if (curve->Multiplicity(k) > 2) {
+            try { curve->RemoveKnot(k, 2, 1.0e-7); } catch (...) {}
+        }
+    }
+    BRepBuilderAPI_MakeEdge me(curve);
+    if (!me.IsDone()) return false;
+    outEdge = me.Edge();
+    return true;
+}
+
 /// Records are walked by KIND (see `packSegments`): a line or arc is 7
 /// doubles, a spline is `kind, count, count x,y pairs` and becomes ONE edge.
 static TopoDS_Wire SegWire(NSData *segs, double z) {
@@ -1248,10 +1307,17 @@ static TopoDS_Wire SegWire(NSData *segs, double z) {
         } else {
             if (i + 2 > total) return TopoDS_Wire();
             const NSUInteger count = (NSUInteger)p[i + 1];
-            if (i + 2 + 2 * count > total) return TopoDS_Wire();
-            const bool closed = kind > 2.5;
+            const bool exact = kind > 3.5;
+            // An exact record: `spans` intervals, then 3·spans + 1 poles.
+            const NSUInteger length = exact ? 2 + count + 2 * (3 * count + 1) : 2 + 2 * count;
+            if (i + length > total) return TopoDS_Wire();
+            const bool closed = exact ? kind > 4.5 : kind > 2.5;
             TopoDS_Edge edge;
-            if (!M3DSplineEdge(p + i + 2, count, closed, z, edge)) return TopoDS_Wire();
+            if (exact) {
+                if (!M3DBezierChainEdge(p + i + 2, p + i + 2 + count, count, z, edge)) return TopoDS_Wire();
+            } else if (!M3DSplineEdge(p + i + 2, count, closed, z, edge)) {
+                return TopoDS_Wire();
+            }
             // A joint the spline could not make C1 (an open spline's straight
             // end span meeting the curve at a corner) becomes an EDGE
             // boundary: a face may not carry a crease inside it — offsets
@@ -1294,7 +1360,7 @@ static TopoDS_Wire SegWire(NSData *segs, double z) {
             }
             if (!split) mw.Add(edge);
             if (closed) closedSpline = true;
-            i += 2 + 2 * count;
+            i += length;
         }
         ++records;
     }
@@ -2744,10 +2810,15 @@ static bool M3DSegEdges(NSData *segs, std::vector<TopoDS_Edge> &out) {
         } else {
             if (i + 2 > total) return false;
             const NSUInteger count = (NSUInteger)p[i + 1];
-            if (i + 2 + 2 * count > total) return false;
+            const bool exact = kind > 3.5;
+            const NSUInteger length = exact ? 2 + count + 2 * (3 * count + 1) : 2 + 2 * count;
+            if (i + length > total) return false;
             TopoDS_Edge edge;
-            if (M3DSplineEdge(p + i + 2, count, kind > 2.5, 0.0, edge)) out.push_back(edge);
-            i += 2 + 2 * count;
+            const bool built = exact
+                ? M3DBezierChainEdge(p + i + 2, p + i + 2 + count, count, 0.0, edge)
+                : M3DSplineEdge(p + i + 2, count, kind > 2.5, 0.0, edge);
+            if (built) out.push_back(edge);
+            i += length;
         }
     }
     return true;
