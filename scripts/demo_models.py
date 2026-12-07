@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bake the bundled sample designs (openshape3d/Demos/*.os3d) from a live app.
+"""Bake the bundled sample designs (modlr3d/Demos/*.os3d) from a live app.
 
 Each sample is built in its own fresh design over the agent bridge — the same
 scene recipes the App Store screenshots use (scripts/marketing_scenes.py) plus
@@ -20,7 +20,7 @@ import argparse, os, subprocess, sys, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-OUT = os.path.join(ROOT, "openshape3d", "Demos")
+OUT = os.path.join(ROOT, "modlr3d", "Demos")
 BUNDLE = "pt.tachyon.modlr"
 PORT = os.environ.setdefault("OS3D_PORT", "8899")
 BASE = f"http://127.0.0.1:{PORT}"

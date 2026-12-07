@@ -185,9 +185,9 @@ def build(run, title, artifact=False, shot_keys=None):
   .files th { width: 11em; }
 </style>
 ''' + ("" if artifact else "</head><body>") + '''<main>
-<p class="eyebrow">OpenShape 3D · accuracy report · %(date)s</p>
+<p class="eyebrow">Modlr 3D · accuracy report · %(date)s</p>
 <h1>%(title)s</h1>
-<p class="lede">A 3D scan turned into a parametric CAD model in OpenShape 3D over its MCP interface, and graded by the app itself:
+<p class="lede">A 3D scan turned into a parametric CAD model in Modlr 3D over its MCP interface, and graded by the app itself:
 orthographic silhouettes of the scan and the model laid over each other, and the distance from every sampled point of one surface to the other.</p>
 
 <div class="headline">
@@ -219,7 +219,7 @@ orthographic silhouettes of the scan and the model laid over each other, and the
 %(analysis)s
 
 <h2>The MCP session</h2>
-<p>Every call the build made to the <code>os3d</code> tool, through <code>scripts/mcp_openshape3d.py</code>, in order.</p>
+<p>Every call the build made to the <code>os3d</code> tool, through <code>scripts/mcp_modlr3d.py</code>, in order.</p>
 <div class="scroll">%(transcript)s</div>
 
 <h2>Files</h2>

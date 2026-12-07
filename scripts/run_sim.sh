@@ -13,16 +13,16 @@ SHOT="${1:-}"
 cd "$(dirname "$0")/.."
 
 if [[ "$2" != "--no-build" ]]; then
-  xcodebuild build -project openshape3d.xcodeproj -scheme openshape3d \
+  xcodebuild build -project modlr3d.xcodeproj -scheme modlr3d \
     -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' -quiet 2>&1 \
     | grep -E "error:" && exit 1 || true
 fi
 
 xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || { xcrun simctl boot "$UDID"; sleep 8; }
 
-APP_PATH=$(xcodebuild -project openshape3d.xcodeproj -scheme openshape3d \
+APP_PATH=$(xcodebuild -project modlr3d.xcodeproj -scheme modlr3d \
   -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' -showBuildSettings 2>/dev/null \
-  | grep -m1 "BUILT_PRODUCTS_DIR" | awk '{print $3}')/openshape3d.app
+  | grep -m1 "BUILT_PRODUCTS_DIR" | awk '{print $3}')/modlr3d.app
 
 xcrun simctl install "$UDID" "$APP_PATH"
 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true

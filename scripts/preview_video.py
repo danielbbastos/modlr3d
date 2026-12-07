@@ -9,7 +9,7 @@ step by step in a new design (sketch, extrude, fillets, boss) with the
 History panel opened at the end.
 
 Two halves. The taps are performed by an XCUITest
-(openshape3dUITests/PreviewTakeUITests) that this script remote-controls
+(modlr3dUITests/PreviewTakeUITests) that this script remote-controls
 over a small HTTP loop on the host, so they land by element identity
 whatever the Simulator windows are doing on screen; the camera moves and
 the modelling go over the app's DEBUG bridge (port 8899) while the test
@@ -152,10 +152,10 @@ def start_test(dev):
                TEST_RUNNER_OS3D_PREVIEW_BRIDGE_PORT=PORT)
     log_path = os.path.join(ROOT, "marketing", "app-store", "previews", f"{dev.key}-xcodebuild.log")
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    cmd = ["xcodebuild", "test", "-project", os.path.join(ROOT, "openshape3d.xcodeproj"),
-           "-scheme", "openshape3d", "-destination", f"platform=iOS Simulator,id={dev.udid}",
+    cmd = ["xcodebuild", "test", "-project", os.path.join(ROOT, "modlr3d.xcodeproj"),
+           "-scheme", "modlr3d", "-destination", f"platform=iOS Simulator,id={dev.udid}",
            "-parallel-testing-enabled", "NO",
-           "-only-testing:openshape3dUITests/PreviewTakeUITests"]
+           "-only-testing:modlr3dUITests/PreviewTakeUITests"]
     log(f"starting the take test (log: {log_path})")
     return subprocess.Popen(cmd, env=env, stdout=open(log_path, "w"), stderr=subprocess.STDOUT)
 

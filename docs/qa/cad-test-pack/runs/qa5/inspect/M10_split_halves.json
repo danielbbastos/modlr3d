@@ -1,6 +1,6 @@
 {
  "occt": "7.8.1",
- "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa5/exports/M10_split_halves.step",
+ "file": "/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa5/exports/M10_split_halves.step",
  "readOK": true,
  "roots": 2,
  "sewing": {
@@ -98,7 +98,7 @@
  },
  "reference": {
   "readOK": true,
-  "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M10_split_halves.step",
+  "file": "/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/fixtures/M10_split_halves.step",
   "sewing": {
    "rawSolids": 2,
    "freeFaces": 0,

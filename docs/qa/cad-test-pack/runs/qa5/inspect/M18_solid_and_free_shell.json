@@ -1,6 +1,6 @@
 {
  "occt": "7.8.1",
- "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa5/exports/M18_solid_and_free_shell.step",
+ "file": "/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa5/exports/M18_solid_and_free_shell.step",
  "readOK": true,
  "roots": 2,
  "sewing": {
@@ -98,7 +98,7 @@
  },
  "reference": {
   "readOK": true,
-  "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M18_solid_and_free_shell.step",
+  "file": "/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/fixtures/M18_solid_and_free_shell.step",
   "sewing": {
    "rawSolids": 1,
    "freeFaces": 6,

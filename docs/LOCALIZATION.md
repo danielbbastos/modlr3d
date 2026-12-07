@@ -4,10 +4,10 @@ The app is written in English and translated into German (`de`), Spanish
 (`es`), French (`fr`), Japanese (`ja`), Korean (`ko`) and Simplified Chinese
 (`zh-Hans`). iOS, iPadOS and macOS pick the language from the system or the
 per-app language setting; there is no picker in the app. The web app
-(openshape-cloud) uses the same translations and has its own picker in
+(modlr3d-cloud) uses the same translations and has its own picker in
 Settings.
 
-All translations are in one file: `openshape3d/Localizable.xcstrings`. The
+All translations are in one file: `modlr3d/Localizable.xcstrings`. The
 English sentence is the key.
 
 ## Writing text that people see
@@ -22,7 +22,7 @@ English sentence is the key.
 | A name that is stored or compared in English (a material preset, an environment, an enum raw value used in files or by assistants) | keep the English as the identity; mark it with `LMark("Brushed Steel")` (or list it in `Localization.rawValueNames`) and show it with `LKey(name)` | the stored name must not change with the language |
 
 `L`, `LCount`, `LFormat`, `LMark` and `LKey` are in
-`openshape3d/Model/Localization.swift`. In English, `L("...")` returns exactly
+`modlr3d/Model/Localization.swift`. In English, `L("...")` returns exactly
 what the plain literal returned, so tests and saved documents are unaffected.
 
 Not translated on purpose: accessibility identifiers, log lines, file formats
@@ -40,8 +40,8 @@ Things that still read English in every language, and why:
 
 ```sh
 # After adding or changing text: build, then bring the catalog in step with the source.
-xcodebuild build -scheme openshape3d -destination 'platform=iOS Simulator,id=<UDID>' -derivedDataPath <DD>
-python3 scripts/l10n/catalog.py sync <DD>/Build/Intermediates.noindex/openshape3d.build/Debug-iphonesimulator/openshape3d.build/Objects-normal/arm64
+xcodebuild build -scheme modlr3d -destination 'platform=iOS Simulator,id=<UDID>' -derivedDataPath <DD>
+python3 scripts/l10n/catalog.py sync <DD>/Build/Intermediates.noindex/modlr3d.build/Debug-iphonesimulator/modlr3d.build/Objects-normal/arm64
 
 python3 scripts/l10n/catalog.py missing de > de-todo.json   # what German still lacks
 python3 scripts/l10n/catalog.py merge de de-done.json       # take { "English": "Deutsch" } back in
@@ -75,6 +75,6 @@ and that every name shown through `LKey` is in the catalog.
 
 The web engine is this same Swift code, so `L()` works there too: without an
 app bundle it reads `Localization.table`, which the page fills from
-`web/src/lib/i18n/<lang>.json`. `openshape-cloud/core/scripts/sync_i18n.py`
+`web/src/lib/i18n/<lang>.json`. `modlr3d-cloud/core/scripts/sync_i18n.py`
 writes those files from this catalog plus the few strings only the web app
 has. After changing translations here, run it there.

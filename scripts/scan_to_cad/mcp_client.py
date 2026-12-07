@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A real MCP client for `scripts/mcp_openshape3d.py` — JSON-RPC 2.0 over
+"""A real MCP client for `scripts/mcp_modlr3d.py` — JSON-RPC 2.0 over
 the server's stdio, the way Claude Desktop and Claude Code talk to it. Every
 call is logged (name, arguments, the reply's text or image size, seconds) so
 a session can be written up afterwards (`transcript_markdown`).
@@ -23,7 +23,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SERVER = os.path.join(os.path.dirname(HERE), "mcp_openshape3d.py")
+SERVER = os.path.join(os.path.dirname(HERE), "mcp_modlr3d.py")
 
 
 class MCPError(RuntimeError):

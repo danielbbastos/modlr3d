@@ -81,7 +81,7 @@ end of the extrude:
   circle) misbehaves, so a circular hole is treated specially (not negated).
   Any curved-boundary profile inherits this care.
 
-## Path validated in openshape3d (2026-09-01)
+## Path validated in modlr3d (2026-09-01)
 
 Because `feature.loft` landed first, the pattern is already reproducible
 through `/v1/exec` by hand: loft between a base rect and a smaller rect (the
@@ -92,14 +92,14 @@ lofts to **26,689 mm³, matching the analytic square-frustum volume
 geometry approach is proven; what remains is to AUTOMATE the offset so a
 caller gives an angle, not a hand-computed second profile.
 
-## Proposed openshape3d design
+## Proposed modlr3d design
 
 1. **Model.** Add an optional `taperAngle: Expr` (degrees, default 0) to
    `FeatureKind.extrude`. Zero preserves today's straight-prism path
    exactly (and the `hasTaper` guard keeps the fast path for the common
    case, as FreeCAD does — a straight prism has planar walls and needs no
    B-spline loft). Codable stays back-compatible via `decodeIfPresent`.
-2. **Offset kit.** openshape3d already has 2D sketch offset (the `Offset`
+2. **Offset kit.** modlr3d already has 2D sketch offset (the `Offset`
    tool / `SketchOffset`), which is the piece to reuse for the section
    offset. First slice: POLYGONAL / line-loop profiles only (offset the
    polygon boundary by ±`distance` with mitred corners); defer circular and

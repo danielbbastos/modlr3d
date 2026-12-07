@@ -2,7 +2,7 @@
 
 ## Open CASCADE Technology (OCCT) 8.0.1 + MitCAD Geometry Patches
 
-- **Version:** 8.0.1 (git tag `V8_0_1`) with 419 geometry/modeling patches from `mitcad/Mitcad` and 1 local `openshape3d` fallback patch (`9001-blendfunc-constrad-legacy-fallback.patch`)
+- **Version:** 8.0.1 (git tag `V8_0_1`) with 419 geometry/modeling patches from `mitcad/Mitcad` and 1 local `modlr3d` fallback patch (`9001-blendfunc-constrad-legacy-fallback.patch`)
 - **Upstream Source:** https://github.com/Open-Cascade-SAS/OCCT/tree/V8_0_1
 - **Website:** https://dev.opencascade.org
 - **License:** GNU Lesser General Public License v2.1 with the Open CASCADE
@@ -30,7 +30,7 @@ As required by LGPL v2.1 §6, you can replace OCCT with your own build and
 relink the app:
 
 - The complete source of this app is available under the MIT license (see
-  [`LICENSE`](LICENSE)) at https://github.com/danielbbastos/openshape3d.
+  [`LICENSE`](LICENSE)) at https://github.com/danielbbastos/modlr3d.
 - `scripts/build_occt_ios.sh` rebuilds `ThirdParty/OCCT.xcframework` from an
   OCCT 8.0.1 source tree and applies `ThirdParty/occt-patches/series`. Rebuild
   the xcframework, then rebuild the app in Xcode to produce a relinked binary.

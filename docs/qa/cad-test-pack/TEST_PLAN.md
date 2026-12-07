@@ -1,10 +1,10 @@
-# OpenShape3D: adversarial CAD test plan
+# Modlr3D: adversarial CAD test plan
 
 ## Developer handoff · revision 1.0 · September 2, 2026
 
 **Purpose:** prove that a user can create, revise, save, exchange, and continue editing useful CAD models through the app's normal interface, with outcomes comparable to the reference app. A plausible image is insufficient: the solid, dimensions, history, selection, and exported file must agree.
 
-**Review baseline:** repository commit `23693fd404e8c7714ae8ed783ff29e04bcac0c6b`. This document is a proposed acceptance suite, not a report that OpenShape3D or the reference app passed it. Repository observations are source inspection; the reference app behavior is documented unless a future run attaches an observation. No comparative app sessions were executed while preparing this plan.
+**Review baseline:** repository commit `23693fd404e8c7714ae8ed783ff29e04bcac0c6b`. This document is a proposed acceptance suite, not a report that Modlr3D or the reference app passed it. Repository observations are source inspection; the reference app behavior is documented unless a future run attaches an observation. No comparative app sessions were executed while preparing this plan.
 
 **Deliverables:** this editable plan; 20 analytic STEP fixtures; six STL companions; two sketch DXFs; isolated negative import fixtures; expected geometry and checksums; and an execution log template. Original fixture geometry was checked with OCCT 7.8.1 before and after STEP serialization. These fixtures are mathematical references, not the reference app exports. The developer must capture the reference app baselines as described below.
 
@@ -25,7 +25,7 @@
 
 ## 1. Scope and the definition of parity
 
-the reference app's official platform list includes iPadOS and macOS, alongside Windows and visionOS; it does not list iPhone/iOS. Use the reference app on iPad/Mac to establish the modeling reference. Evaluate OpenShape3D on iPhone against the same mathematical result and equivalent user intent, with its own touch ergonomics criteria. Do not report an iPhone-to-iPhone the reference app comparison. [S01]
+the reference app's official platform list includes iPadOS and macOS, alongside Windows and visionOS; it does not list iPhone/iOS. Use the reference app on iPad/Mac to establish the modeling reference. Evaluate Modlr3D on iPhone against the same mathematical result and equivalent user intent, with its own touch ergonomics criteria. Do not report an iPhone-to-iPhone the reference app comparison. [S01]
 
 Parity has four separate scores: **geometry**, **workflow**, **editability**, and **file durability**. A model that imports correctly but cannot be rebuilt from a blank project passes only the applicable import checks. A mesh that looks round but lost its analytic cylindrical surface fails analytic CAD acceptance. A different number of clicks can pass geometry while failing a specific workflow requirement.
 
@@ -36,9 +36,9 @@ Parity has four separate scores: **geometry**, **workflow**, **editability**, an
 | Core release | Sketch, constraints, exact solids, basic blends, shell, transforms, history, native persistence, STEP, STL, DXF | All designated core tests are release gates |
 | the reference app workflow parity | Selection-driven tools, automatic booleans, editable operands/options, linked references, tool variants | Missing behavior is a recorded parity gap |
 | Extended product parity | G2/chordal blends, guided lofts, advanced construction, drawings, visualization, assemblies, collaboration | Track explicitly; do not imply parity from core results |
-| OpenShape3D extension | iPhone modeling, symbols, app-specific archive and automation behavior | Apply the app's stated contract and mathematical checks |
+| Modlr3D extension | iPhone modeling, symbols, app-specific archive and automation behavior | Apply the app's stated contract and mathematical checks |
 
-the reference app has plan-dependent import/export availability; STEP baseline capture requires an account/plan that permits STEP export. A subscription restriction is an environment blocker, not an OpenShape3D defect. Check the current file-format matrix before a run. Native `.reference` history and STEP geometry are different artifacts. Do not expect STEP to carry editable sketch constraints or the original feature sequence. [S02, S03]
+the reference app has plan-dependent import/export availability; STEP baseline capture requires an account/plan that permits STEP export. A subscription restriction is an environment blocker, not an Modlr3D defect. Check the current file-format matrix before a run. Native `.reference` history and STEP geometry are different artifacts. Do not expect STEP to carry editable sketch constraints or the original feature sequence. [S02, S03]
 
 ### Repository risks that should determine test order
 
@@ -54,7 +54,7 @@ Prioritize these risks over cosmetic differences. Use the existing parity specif
 
 ### Required device and input matrix
 
-| Row | OpenShape3D environment | Reference and focus |
+| Row | Modlr3D environment | Reference and focus |
 |---|---|---|
 | D1 | Oldest supported physical iPhone, portrait, finger input | the reference app iPad geometry baseline; keyboard, hit targets, memory |
 | D2 | Current large iPhone, portrait and landscape | Same baseline; orientation changes during a tool |
@@ -73,7 +73,7 @@ Record exact hardware, RAM where available, OS build, app build, reference versi
 
 1. **P0 — Prepare.** Create a disposable project with a unique run ID. Use millimeters, degrees, orthographic reference views, and the coordinate convention below. Record snapping, automatic constraints, navigation preset, and export settings. Disable debug seeds and storage resets during genuine workflow and persistence runs.
 2. **P1 — Capture the reference.** Build the recipe in the reference app on iPad or Mac using the stated dimensions and operation order. Save `.reference`, export STEP where permitted, and record numeric measurements plus top/front/right/isometric screenshots. For an ambiguous option, record the control label and actual observed result. Have a second reviewer confirm the recipe and measurements before freezing this baseline.
-3. **P2 — Rebuild in OpenShape3D.** Start blank and use the visible UI. Do not import the expected final fixture to claim a modeling pass. Type final dimensions; freehand placement is only an initial approximation. Capture a checkpoint after each numbered recipe step.
+3. **P2 — Rebuild in Modlr3D.** Start blank and use the visible UI. Do not import the expected final fixture to claim a modeling pass. Type final dimensions; freehand placement is only an initial approximation. Capture a checkpoint after each numbered recipe step.
 4. **P3 — Validate the first result.** Check the dimensions, expected body count, analytic feature types, volume, and required topology. Export STEP and inspect it independently as described in section 3. Compare the same world-space placement.
 5. **P4 — Revise intent.** Apply the recipe's specified dimension or operand change. Verify the downstream result. Return the parameter to its initial value and check the original result. Run the designated invalid-input variant from a saved checkpoint.
 6. **P5 — Recover.** Undo the last operation, redo it, and compare geometry plus feature parameters. Cancel a preview and compare with the pre-preview checkpoint. A continuous drag should create the app's documented single edit transaction; repeated tool commits must remain individually undoable.
@@ -81,7 +81,7 @@ Record exact hardware, RAM where available, OS build, app build, reference versi
 8. **P7 — Exchange.** Export STEP and STL with recorded settings; export DXF where the recipe contains sketches. Import into a fresh project and an independent reader. Check units, placement, counts, dimensions, validity, and further editing. Preserve the original native project for history tests.
 9. **P8 — Record.** Fill the execution log for each model/device/variant. Attach source and output files, metrics, screenshots, timing, and defect IDs. Rerun the exact failure after a fix, plus the adjacent geometry and lifecycle cases.
 
-**Checkpoint filenames:** `<run>/<app>/<model>/<checkpoint>.<extension>`, for example `20260902-D3-build123/openshape/M02/P6-reopened.step`. A screenshot is supporting evidence; a CAD file and measurable expected result are the primary evidence for geometry.
+**Checkpoint filenames:** `<run>/<app>/<model>/<checkpoint>.<extension>`, for example `20260902-D3-build123/modlr3d/M02/P6-reopened.step`. A screenshot is supporting evidence; a CAD file and measurable expected result are the primary evidence for geometry.
 
 ### Coordinate convention
 
@@ -91,9 +91,9 @@ For external samples preserve source units and placement, recording any explicit
 
 ### Baseline custody
 
-Keep separate `reference-original`, `reference-reference`, and `actual-openshape` directories. Record the source URL, retrieval date, filename, format/schema, byte size, SHA-256, units, license/usage notice, tool/version used to open it, expected metrics, and reviewer's name. Freeze a baseline only after it is independently reviewed. Replacing a failing reference with the latest app output is prohibited.
+Keep separate `reference-original`, `reference-reference`, and `actual-modlr3d` directories. Record the source URL, retrieval date, filename, format/schema, byte size, SHA-256, units, license/usage notice, tool/version used to open it, expected metrics, and reviewer's name. Freeze a baseline only after it is independently reviewed. Replacing a failing reference with the latest app output is prohibited.
 
-The bundled fixtures are original synthetic geometry generated directly through OCCT public APIs. They bypass OpenShape3D's UI and feature graph but share its kernel family. Analytic formulas provide an independent check for these simple shapes; the reference app's separately captured results provide a different-kernel comparison. FreeCAD is useful for external inspection, but because it also uses OCCT it is not a fully independent kernel oracle.
+The bundled fixtures are original synthetic geometry generated directly through OCCT public APIs. They bypass Modlr3D's UI and feature graph but share its kernel family. Analytic formulas provide an independent check for these simple shapes; the reference app's separately captured results provide a different-kernel comparison. FreeCAD is useful for external inspection, but because it also uses OCCT it is not a fully independent kernel oracle.
 
 <!-- PAGEBREAK -->
 
@@ -359,7 +359,7 @@ All M-series recipes are original tests. Their dimensions and expected values ar
 1. Create a 60 × 30 × 3 plaque at the origin. Place text `B8O` at height 10 on the top face, with a recorded font/version, and extrude +1 with Union. Position the text completely inside the plaque. Inspect every character counter, especially B and 8.
 2. Rebuild a separate curve coupon: an ellipse centered at (0,0), semiaxes 10 and 5, extruded 3. Its exact volume is `150π` = 471.238898. Add an independently saved circle/arc/line sketch from the supplied DXF.
 3. Project the circular edges of M02 onto a parallel plane. For an explicitly linked projection, change a source-hole diameter and confirm its projection updates; for explicitly unlinked geometry, confirm it remains independent. Record whether the app offers both modes.
-4. Export the dimensioned M02 sketch as DXF; import into fresh OpenShape3D and the reference app projects. Verify the 80 × 50 outline, four diameter-6 circles, closed loops, and units. Do not expect sketch constraints or text annotations to round-trip through plain geometry DXF. [S02]
+4. Export the dimensioned M02 sketch as DXF; import into fresh Modlr3D and the reference app projects. Verify the 80 × 50 outline, four diameter-6 circles, closed loops, and units. Do not expect sketch constraints or text annotations to round-trip through plain geometry DXF. [S02]
 
 **Expected:** text counters remain open and stroke regions become valid material; no accidental filled B/8/O holes. Exact text volume is font-dependent: capture a reviewed the reference app baseline using the same font and placement rather than inventing a value. The ellipse keeps its dimensions and smooth geometry. The DXF import test is separate from native sketch creation.
 
@@ -384,7 +384,7 @@ All M-series recipes are original tests. Their dimensions and expected values ar
 
 ## 5. External models and the reference app workflow exercises
 
-The external samples below add real modeling complexity and independent provenance. The official tutorial pages visibly offer a “Try it yourself” download area; the downloadable payloads were not retrieved or validated for this handoff. Record the actual filename, access requirements, and checksum when obtaining them. If the asset is `.reference`, open it in the reference app and export STEP for geometry inspection; do not assume OpenShape3D can import native the reference app history. Keep vendor files separate from the bundled original fixtures.
+The external samples below add real modeling complexity and independent provenance. The official tutorial pages visibly offer a “Try it yourself” download area; the downloadable payloads were not retrieved or validated for this handoff. Record the actual filename, access requirements, and checksum when obtaining them. If the asset is `.reference`, open it in the reference app and export STEP for geometry inspection; do not assume Modlr3D can import native the reference app history. Keep vendor files separate from the bundled original fixtures.
 
 ### R01 — Official the reference app bracket mount
 
@@ -392,7 +392,7 @@ The external samples below add real modeling complexity and independent provenan
 
 Follow the official exercise and capture these checkpoints: base with holes; rounded base and column; opening in the column; bracket arm and union; final detail cuts and blends; history-driven revision. The tutorial includes a 30 × 40 construction rectangle, diameter-6 base holes, a 5-thick base, and a 50-high column extrusion. Its final history exercise changes the construction width to 40 and column extrusion to 60. Verify all other values in the current video rather than inferring them from a screenshot. [S24]
 
-For the test, first capture native and STEP checkpoints in the reference app, then rebuild through OpenShape3D's UI. Log the first unavailable or incorrect action, tool state, selected geometry, and exact parameter. Resume from a duplicate only to investigate later features; the original end-to-end run remains failed/blocked. Compare final solid count, holes, wall dimensions, placement, and geometric difference against the reviewed reference. This exercise is distinct from original model M05.
+For the test, first capture native and STEP checkpoints in the reference app, then rebuild through Modlr3D's UI. Log the first unavailable or incorrect action, tool state, selected geometry, and exact parameter. Resume from a duplicate only to investigate later features; the original end-to-end run remains failed/blocked. Compare final solid count, holes, wall dimensions, placement, and geometric difference against the reviewed reference. This exercise is distinct from original model M05.
 
 ### R02 — Official pan handle, guided by section geometry
 
@@ -408,7 +408,7 @@ Freeze the source file and current tutorial version, then build the same profile
 
 Select geometry-only AP203 examples from FTC-06 and FTC-07, then one CTC-01 file and matching AP242 variants available in the linked archive. Record the exact selected file and producing CAD system; a case name alone does not identify a unique payload. The NIST catalog includes geometry-only definitions and PMI-rich STEP variants. STC/FTC/CTC are interoperability test artifacts, not instructions for manufacturing these parts. [S26]
 
-Open each selected file in the reference app and the independent inspection tool; freeze observed body count, units, bounds, volume, and named feature dimensions. Import into OpenShape3D, isolate each body, perform a supported direct edit on a duplicate, export, and compare. Use a small/simple sample before the more complex one. Do not invent reference measurements from catalog thumbnails. Evaluate geometry independently of PMI/assembly hierarchy; unsupported metadata must not cause missing solids or a crash. NIST's analyzer adds syntax and entity diagnostics; its documented Windows/Excel requirements should be considered when assigning the tooling task. [S20]
+Open each selected file in the reference app and the independent inspection tool; freeze observed body count, units, bounds, volume, and named feature dimensions. Import into Modlr3D, isolate each body, perform a supported direct edit on a duplicate, export, and compare. Use a small/simple sample before the more complex one. Do not invent reference measurements from catalog thumbnails. Evaluate geometry independently of PMI/assembly hierarchy; unsupported metadata must not cause missing solids or a crash. NIST's analyzer adds syntax and entity diagnostics; its documented Windows/Excel requirements should be considered when assigning the tooling task. [S20]
 
 <!-- PAGEBREAK -->
 
@@ -510,7 +510,7 @@ Run invalid files and resource-pressure experiments only in disposable test proj
 - **PV-02 · Point distance:** On M01 measure from (0,0,0) to (40,30,10). Expect distance `sqrt(2600)` = 50.990195 and absolute component differences 40,30,10. Repeat after M14-like placement and check the tool's declared world/local-axis convention.
 - **PV-03 · Visibility and isolation:** Hide one of M11's pins, isolate another, save/reopen, then restore visibility. Model data is preserved and only the intended objects are selectable. Export visibility scope follows its explicit option, not accidental viewport state.
 - **PV-04 · Materials and images:** Assign two distinct materials to separate bodies, undo/redo, save/reopen, and export a color-supporting format. Insert a PNG reference, adjust scale/opacity, and reopen after moving the source file. Geometry volume cannot change with material or image display settings.
-- **PV-05 · Symbols and sketch copies:** Capture an original sketch symbol, stamp twice, rename it, edit one instance, and undo. Verify the app's stated linked/independent-instance behavior and persistence. This is an OpenShape3D-specific contract, not assumed the reference app equivalence.
+- **PV-05 · Symbols and sketch copies:** Capture an original sketch symbol, stamp twice, rename it, edit one instance, and undo. Verify the app's stated linked/independent-instance behavior and persistence. This is an Modlr3D-specific contract, not assumed the reference app equivalence.
 - **PV-06 · 3D delivery previews:** Export available OBJ/3MF/GLB/USDZ variants from M14 and reopen with a compatible viewer. Check orientation, units/scale, body completeness, and colors where supported. Verify phone/tablet AR scale against a known 40 mm dimension; Mac 3D preview is evaluated separately from device AR.
 
 ### Extended parity and declared scope gaps
@@ -593,20 +593,20 @@ Keep geometry unit tests as pure values. The repository's workflow notes warn ag
 Choose a current installed simulator with `xcrun simctl list devices available`; do not reuse an outdated hard-coded device ID from an old report. Run from the repository root, replacing `TEST_SIMULATOR_ID` with that test device's actual ID:
 
 ```sh
-xcodebuild test -scheme openshape3d \
+xcodebuild test -scheme modlr3d \
   -destination 'platform=iOS Simulator,id=TEST_SIMULATOR_ID' \
   -parallel-testing-enabled NO \
-  -only-testing:openshape3dTests/GeometryOracleTests \
-  -only-testing:openshape3dTests/STEPKitTests \
-  -resultBundlePath /tmp/openshape-qa-core.xcresult
+  -only-testing:modlr3dTests/GeometryOracleTests \
+  -only-testing:modlr3dTests/STEPKitTests \
+  -resultBundlePath /tmp/modlr3d-qa-core.xcresult
 ```
 
 ```sh
-xcodebuild test -scheme openshape3d \
+xcodebuild test -scheme modlr3d \
   -destination 'platform=iOS Simulator,id=TEST_SIMULATOR_ID' \
   -parallel-testing-enabled NO \
-  -only-testing:openshape3dUITests/ParityWalkthroughUITests \
-  -resultBundlePath /tmp/openshape-qa-ui.xcresult
+  -only-testing:modlr3dUITests/ParityWalkthroughUITests \
+  -resultBundlePath /tmp/modlr3d-qa-ui.xcresult
 ```
 
 Use a new result-bundle path each run. Do not run `OS3D_RESET_STORE` or equivalent fresh-state hooks in persistence tests. These commands are developer instructions; they were not executed as part of document preparation. The fixture generator's separate checks do not constitute an app test run.
@@ -744,4 +744,4 @@ Official pages were checked during preparation on September 2, 2026 (local date)
 
 ### Repository evidence at the pinned commit
 
-Read `docs/STATUS_AND_NEXT_STEPS.md` for platform/test workflow and current caveats; `docs/MODELING_PARITY_GOALS.md` and `docs/REFERENCE_PARITY_SPEC.md` for scope; `docs/FREECAD_PLAYBOOK.md` for hardening rationale; `openshape3d/Kernel/STEPKit.swift` for export omissions/placement; `openshape3dTests/GeometryOracleTests.swift` for exact-volume tests; and `openshape3dUITests/ParityWalkthroughUITests.swift` for the screenshot-oriented walkthrough. Revalidate this mapping when the build changes. Paths are repository-relative so the handoff remains portable.
+Read `docs/STATUS_AND_NEXT_STEPS.md` for platform/test workflow and current caveats; `docs/MODELING_PARITY_GOALS.md` and `docs/REFERENCE_PARITY_SPEC.md` for scope; `docs/FREECAD_PLAYBOOK.md` for hardening rationale; `modlr3d/Kernel/STEPKit.swift` for export omissions/placement; `modlr3dTests/GeometryOracleTests.swift` for exact-volume tests; and `modlr3dUITests/ParityWalkthroughUITests.swift` for the screenshot-oriented walkthrough. Revalidate this mapping when the build changes. Paths are repository-relative so the handoff remains portable.

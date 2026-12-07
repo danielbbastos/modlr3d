@@ -8,7 +8,7 @@ Copy this template per case/device/variant. All fields start unmeasured; no case
 |---|---|
 | Run ID / date / tester | |
 | Case ID / model / checkpoint / variant | |
-| OpenShape3D commit and build | |
+| Modlr3D commit and build | |
 | the reference app version and export-capable plan | |
 | Device / RAM / OS build / input hardware | |
 | Locale / units / navigation / snapping | |

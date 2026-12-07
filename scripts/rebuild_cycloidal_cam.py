@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild a plate cam with a cycloidal motion law in openshape3d — spline slice 3.
+"""Rebuild a plate cam with a cycloidal motion law in modlr3d — spline slice 3.
 
 A cam's working outline is not lines and arcs: it is the displacement law
 made into a curve. This one (base circle r = 20, lift 10): cycloidal rise

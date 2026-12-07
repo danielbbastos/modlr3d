@@ -9,8 +9,8 @@ ask Claude or ChatGPT for a part (`docs/AI_MODELING_SETUP.md`).
 |---|---|---|
 | **Claude Desktop** (store users) | `integrations/claude-desktop/` → `Modlr.mcpb`, handed out by Settings ▸ AI Assistant | One click to install; a stdio↔HTTP relay to the app's own `/mcp`, no dependencies |
 | **ChatGPT/Codex, any HTTP MCP client** | the app's `POST /mcp` (`AgentMCP.swift`) | An address and a bearer token; nothing to install |
-| **Claude Code** | local skills `drive-openshape3d` (run it) + `model-openshape3d` (model with it) in `.claude/skills/`, not in the repo | It has a shell, so `curl` is a complete client |
-| **Developers without a store build** | `scripts/mcp_openshape3d.py` | stdlib Python MCP server over the REST endpoints |
+| **Claude Code** | local skills `drive-modlr3d` (run it) + `model-modlr3d` (model with it) in `.claude/skills/`, not in the repo | It has a shell, so `curl` is a complete client |
+| **Developers without a store build** | `scripts/mcp_modlr3d.py` | stdlib Python MCP server over the REST endpoints |
 
 Every dialect ends in the same place — `AgentRouter.route` — so they cannot
 drift apart. The tool list (`Agent/MCPTools.json`) and the modelling guide
@@ -46,12 +46,12 @@ drift apart. The tool list (`Agent/MCPTools.json`) and the modelling guide
 
 | File | Role |
 |---|---|
-| `openshape3d/Agent/AIControl.swift` | The person's switch, the pairing code (Keychain), the Downloads writer |
-| `openshape3d/Agent/AgentMCP.swift` | MCP at `POST /mcp`: handshake, tool list, tool → REST request → tool result |
-| `openshape3d/Agent/AgentServer.swift` | The socket. `NWListener`, port fallback, loopback enforcement, response writing |
-| `openshape3d/Agent/AgentHTTP.swift` | Framing: incremental request parser, `Content-Length` bodies |
-| `openshape3d/Agent/AgentRouter.swift` | Routing and every reply that needs no editor |
-| `openshape3d/Agent/AgentBridge.swift` | The `@MainActor` hop; holds the live `EditorViewModel` weakly |
+| `modlr3d/Agent/AIControl.swift` | The person's switch, the pairing code (Keychain), the Downloads writer |
+| `modlr3d/Agent/AgentMCP.swift` | MCP at `POST /mcp`: handshake, tool list, tool → REST request → tool result |
+| `modlr3d/Agent/AgentServer.swift` | The socket. `NWListener`, port fallback, loopback enforcement, response writing |
+| `modlr3d/Agent/AgentHTTP.swift` | Framing: incremental request parser, `Content-Length` bodies |
+| `modlr3d/Agent/AgentRouter.swift` | Routing and every reply that needs no editor |
+| `modlr3d/Agent/AgentBridge.swift` | The `@MainActor` hop; holds the live `EditorViewModel` weakly |
 
 The split exists so the parts worth testing are testable. `AgentHTTPTests` and
 `AgentRouterTests` cover framing and routing as pure values, with no sockets and
@@ -78,7 +78,7 @@ process group dies, the pty closes, and the app goes with it. A plain
 ### Mac Catalyst
 
 ```bash
-launchctl setenv OS3D_AGENT 1 && open /path/to/openshape3d.app && launchctl unsetenv OS3D_AGENT
+launchctl setenv OS3D_AGENT 1 && open /path/to/modlr3d.app && launchctl unsetenv OS3D_AGENT
 ```
 
 Must go through LaunchServices. Exec'ing the binary directly gives no
@@ -330,7 +330,7 @@ body into a replayable capture bundle (docs/FREECAD_PLAYBOOK.md D2) — the
 manual counterpart of the automatic failed-op capture. Returns the bundle
 path; pull it with `scripts/fetch_captures.sh`, replay it with
 `KernelCaptureReplay`, or promote it into
-`openshape3dTests/Fixtures/Captures/` as a regression fixture. 409
+`modlr3dTests/Fixtures/Captures/` as a regression fixture. 409
 `nothing_to_capture` when no body carries a brep.
 
 ### `GET` / `POST /v1/latency` (development builds only)
@@ -371,7 +371,7 @@ The open design as `.os3d` archive bytes (`application/octet-stream`) — the
 same `ProjectArchive` Export Project writes, after a save and a fresh
 viewport thumbnail, so live edits are in it. This is how the bundled sample
 designs are baked: `scripts/demo_models.py` builds each scene in a fresh
-design and writes the reply to `openshape3d/Demos/<id>.os3d` (plus a
+design and writes the reply to `modlr3d/Demos/<id>.os3d` (plus a
 512 px `/v1/screenshot` for the welcome screen). 409 `no_document` when the
 gallery is on screen.
 
@@ -545,7 +545,7 @@ Claude Desktop — `~/Library/Application Support/Claude/claude_desktop_config.j
 ```json
 {"mcpServers": {"modlr": {
   "command": "python3",
-  "args": ["/Users/jclaan/projects/ios/openshape3d/scripts/mcp_openshape3d.py"]}}}
+  "args": ["/Users/jclaan/projects/ios/modlr3d/scripts/mcp_modlr3d.py"]}}}
 ```
 
 Claude Code picks the same server up from the project's `.mcp.json`, though the

@@ -489,7 +489,7 @@ def script_for(timeline, title_say, scan_name, spec=None):
                "label": spec.get("label", "hydrant").lower()}
     lines = {
         "title": title_say,
-        "import": "The scan comes straight into OpenShape 3D as a mesh, texture and all.",
+        "import": "The scan comes straight into Modlr 3D as a mesh, texture and all.",
         "revolve": "One sketch on the scan's own axis, one revolve — the barrel, the flanges, the bonnet.",
         "loft": "The scan is sampled all the way round at every height, and this %s is not round — oval, and off "
                 "its axis — so the body is lofted through those sections instead of revolved." % numbers["label"],
@@ -512,7 +512,7 @@ def script_for(timeline, title_say, scan_name, spec=None):
                   "model's outline — and the distance from every sampled point, both ways.",
         "numbers": "A phone scan to a parametric model in {} calls, within {:.0f} millimetres on average.".format(
             a["calls"], a["modelToReference"]["meanMM"]),
-        "outro": "OpenShape 3D is open source.",
+        "outro": "Modlr 3D is open source.",
     }
     for key, line in spec.get("say", {}).items():
         lines[key] = line.format(**numbers) if line else ""
@@ -556,7 +556,7 @@ def vertex_post(url, body, token, timeout=180):
     return google_post(url, body, ["Authorization: Bearer " + token], timeout)
 
 
-GEMINI_KEY_FILE = os.path.expanduser("~/.config/openshape3d/gemini-api.key")
+GEMINI_KEY_FILE = os.path.expanduser("~/.config/modlr3d/gemini-api.key")
 
 
 def gemini_api_key():
@@ -1125,15 +1125,15 @@ def compose(args):
     # 3. Cards.
     r2m, m2r = acc["referenceToModel"], acc["modelToReference"]
     per_view = "   ".join("%s %.0f%%" % (k, v * 100) for k, v in acc["views"].items())
-    card(os.path.join(work, "title.png"), args.title.split("|"), [("", args.subtitle)], "OpenShape 3D  ·  Model Context Protocol")
+    card(os.path.join(work, "title.png"), args.title.split("|"), [("", args.subtitle)], "Modlr 3D  ·  Model Context Protocol")
     card(os.path.join(work, "numbers.png"), ["By the numbers"], [
         ("Silhouette overlap, mean of three views", "%.1f%%   (%s)" % (acc["overallIoU"] * 100, per_view)),
         ("Model surface to scan", "mean %.1f mm · 95%% within %.1f mm" % (m2r["meanMM"], m2r["p95MM"])),
         ("Scan surface to model", "mean %.1f mm · 95%% within %.1f mm" % (r2m["meanMM"], r2m["p95MM"])),
         ("Built by an assistant over MCP", "%d calls, one parametric model" % acc["calls"]),
     ], credit)
-    card(os.path.join(work, "outro.png"), ["OpenShape 3D", "is open source"], [
-        ("", "app.openshape3d.com"), ("", "github.com/laanlabs/openshape3d")], "Built with Claude over MCP")
+    card(os.path.join(work, "outro.png"), ["Modlr 3D", "is open source"], [
+        ("", "app.modlr3d.com"), ("", "github.com/laanlabs/modlr3d")], "Built with Claude over MCP")
 
     def still(name, seconds):
         path = os.path.join(work, name + ".mp4")
@@ -1191,7 +1191,7 @@ def compose(args):
         caption_inputs.append(png_n)
         overlays.append(("ender", ender_start, ender_start + numbers_len))
         png_o = os.path.join(work, "cap-outro.png")
-        title_overlay(png_o, ["OpenShape 3D is open source"], "app.openshape3d.com  ·  github.com/laanlabs/openshape3d  ·  " + credit[0].lower() + credit[1:], size=64)
+        title_overlay(png_o, ["Modlr 3D is open source"], "app.modlr3d.com  ·  github.com/laanlabs/modlr3d  ·  " + credit[0].lower() + credit[1:], size=64)
         caption_inputs.append(png_o)
         overlays.append(("outro-overlay", ender_start + numbers_len, ender_start + ender_len))
         # Narration for the ending rides on the ender segment.
@@ -1327,10 +1327,10 @@ def main():
     c.add_argument("--tts", choices=["gemini", "edge"], default="gemini")
     c.add_argument("--gemini-voice", default="Charon")
     c.add_argument("--gemini-model", default="gemini-3.8-flash-tts",
-                   help="a Gemini TTS model; with a Developer API key (GEMINI_API_KEY or ~/.config/openshape3d/gemini-api.key): "
+                   help="a Gemini TTS model; with a Developer API key (GEMINI_API_KEY or ~/.config/modlr3d/gemini-api.key): "
                         "gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts, gemini-3.1-flash-tts-preview; on Vertex AI: "
                         "gemini-3.1-flash-tts-preview, gemini-2.5-pro-tts, gemini-2.5-flash-tts")
-    c.add_argument("--project", default="openshape3d")
+    c.add_argument("--project", default="modlr3d")
     c.add_argument("--region", default="us-central1")
     c.add_argument("--music", default="lyria", help="lyria | generated | none | a file")
     c.add_argument("--music-prompt", default="bright instrumental synth groove, light drums, warm pads, optimistic, steady tempo, background music")
@@ -1349,9 +1349,9 @@ def main():
         spec = args.spec or {}
         args.name = args.name or spec.get("name", "hydrant-demo")
         args.title = args.title or spec.get("title", "From an iPhone scan|to a CAD model")
-        args.subtitle = args.subtitle or spec.get("subtitle", "Built in OpenShape 3D by an assistant, over MCP")
+        args.subtitle = args.subtitle or spec.get("subtitle", "Built in Modlr 3D by an assistant, over MCP")
         args.title_say = args.title_say or spec.get("titleSay",
-            "A fire hydrant, scanned with an iPhone — turned into a CAD model inside OpenShape 3D by an assistant, over MCP.")
+            "A fire hydrant, scanned with an iPhone — turned into a CAD model inside Modlr 3D by an assistant, over MCP.")
         compose(args)
 
 

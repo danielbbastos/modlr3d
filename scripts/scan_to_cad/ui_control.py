@@ -95,15 +95,15 @@ def start_test(udid, log_path, test="TutorialTakeUITests"):
         "xcodebuild",
         "test",
         "-project",
-        os.path.join(ROOT, "openshape3d.xcodeproj"),
+        os.path.join(ROOT, "modlr3d.xcodeproj"),
         "-scheme",
-        "openshape3d",
+        "modlr3d",
         "-destination",
         f"platform=iOS Simulator,id={udid}",
         "-derivedDataPath",
         DD,
         "-parallel-testing-enabled",
         "NO",
-        f"-only-testing:openshape3dUITests/{test}",
+        f"-only-testing:modlr3dUITests/{test}",
     ]
     return subprocess.Popen(cmdline, env=env, stdout=open(log_path, "w"), stderr=subprocess.STDOUT)

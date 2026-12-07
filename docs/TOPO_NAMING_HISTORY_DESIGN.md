@@ -204,7 +204,7 @@ breaks later ones" pain — the topological naming problem.
 FreeCAD solved it for 1.0 with realthunder's element maps: names are derived
 from the KERNEL'S OWN history (`BRepBuilderAPI_MakeShape::Modified() /
 Generated() / IsDeleted()`, BOPAlgo history, `UnifySameDomain::History()`),
-not from geometric resemblance. Since OCCT is now openshape3d's source of
+not from geometric resemblance. Since OCCT is now modlr3d's source of
 truth, the same history is available through `OCCTBridge`.
 
 Reference (patterns, never code — LGPL): `src/Mod/Part/App/TopoShapeExpansion.cpp`
@@ -225,7 +225,7 @@ realthunder's topological-naming docs, FreeCAD wiki "Topological naming problem"
    indexed per input EDGE (blend faces are Generated from edges). Compose
    across the `unified()` step via `ShapeUpgrade_UnifySameDomain::History()`
    (two-hop composition).
-2. **`ElementName`** (new `openshape3d/Model/ElementNaming.swift`): small
+2. **`ElementName`** (new `modlr3d/Model/ElementNaming.swift`): small
    Codable/Hashable value composed from persisted stable IDs the app already
    owns — `FeatureID` creator, sketch-entity `UUID` source, `FaceRole`, op tag,
    disambiguator index. No string grammar, no hashing (graphs are small).

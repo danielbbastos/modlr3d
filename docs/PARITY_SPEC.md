@@ -1,6 +1,6 @@
 # Parity Specification
 
-**openshape3d** — feature-for-feature product spec derived from the reference app's published help
+**modlr3d** — feature-for-feature product spec derived from the reference app's published help
 Center (manual + tutorial corpus, extracted 2026-07-18), with an honest status
 audit against the current source tree.
 
@@ -36,7 +36,7 @@ audit against the current source tree.
 - `[platform/service]` — cloud, account, collaboration, or OS-integration
   work; no geometry involved.
 
-Status verified against: `openshape3d/Kernel/` (`KernelOps`, `ProfileDetector`,
+Status verified against: `modlr3d/Kernel/` (`KernelOps`, `ProfileDetector`,
 `FaceTopology`, `SketchTypes`, `SketchPlanes`, `MeasureKit`, `SweepLoftKit`,
 `SplitKit`, `PatternKit`, `TextSketch`, `ProjectionKit`, `SketchTransform`,
 `SketchOffset`, `ExpressionEvaluator`, `STLExporter`,
@@ -717,7 +717,7 @@ exclusion + dashed rendering — no solver needed)
 that do not enclose volume — produced e.g. as leftovers of face deletion and
 cleaned up by deleting the leftover surfaces, §4.16), **Mesh bodies**
 (triangle meshes, mostly imported), and **Wireframe bodies** (curves only).
-openshape3d currently models a single body kind — a triangle mesh treated as
+modlr3d currently models a single body kind — a triangle mesh treated as
 a solid — and none of the other types.
 
 **Documented scope limits:** the reference app supports NO swept cuts and NO feature
@@ -2125,7 +2125,7 @@ shared-link AR [platform/service]
 behavior by plan: Basic is limited to 2 projects and export to
 low-resolution STL/3MF only; Pro unlocks custom mesh export tolerance;
 advanced import formats (NX/CATIA/Creo/Solid Edge/JT) and Vision Pro review
-are Enterprise-only. openshape3d implements NO plan gating — every
+are Enterprise-only. modlr3d implements NO plan gating — every
 implemented feature is unconditionally available — so gated limits are
 recorded here only to explain corpus workflows, not as product logic to
 clone. (Stated explicitly so the omission reads as a decision, not an
@@ -2565,7 +2565,7 @@ Navigation: presets, 2-Finger Rotation, zoom direction, start screen
 mode (show touches/keys); Sync status + manual sync; About (version, terms,
 usage-data opt-out); Account deletion. Units: mm/cm/m/in/ft; angle decimal or
 fractional.
-**Added (2026-10-12):** Mouse Navigation ▸ Navigation Preset (OpenShape3D,
+**Added (2026-10-12):** Mouse Navigation ▸ Navigation Preset (Modlr3D,
 SOLIDWORKS, Fusion, Onshape — what right / middle drags do, with Shift /
 Control) and Reverse Scroll Direction; the mouse wheel now zooms and a
 trackpad's two-finger scroll pans on iPad and Mac. Graphics ▸ Tessellation

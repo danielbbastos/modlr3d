@@ -147,11 +147,11 @@ wire file and in the web app's matching file.
 
 ## The web app
 
-The web app has the same panel (openshape-cloud `web/src/lib/assistant/`).
+The web app has the same panel (modlr3d-cloud `web/src/lib/assistant/`).
 It is the same assistant, not a second one:
 
 - The tool list, the modelling guide and `AssistantPrompt.md` are copied word
-  for word by openshape-cloud's `core/scripts/sync_ios_sources.py`.
+  for word by modlr3d-cloud's `core/scripts/sync_ios_sources.py`.
 - `AgentExec`, `AgentRouter`, `AgentHTTP`, `AgentMCP`, `AgentBridge` and
   `AgentLocalCall` are compiled unchanged into the browser engine and reached
   through its `ed.agent` op. That is why the bridge's routes that need UIKit
@@ -171,10 +171,10 @@ where it lives.
 
 ## Testing
 
-- `openshape3dTests/AssistantWireTests.swift`: Claude's wire layer.
-- `openshape3dTests/AssistantProviderTests.swift`: OpenAI's and Gemini's wire
+- `modlr3dTests/AssistantWireTests.swift`: Claude's wire layer.
+- `modlr3dTests/AssistantProviderTests.swift`: OpenAI's and Gemini's wire
   layers and the switchboard. Both without a network or an editor.
-- `openshape3dUITests/AssistantPanelUITests.swift`: the panel in the live app
+- `modlr3dUITests/AssistantPanelUITests.swift`: the panel in the live app
   against a stand-in for the provider's API that runs inside the test. It
   speaks each provider's real streaming shape, builds a block through the
   real tool path once per provider, and fails the test if any request breaks

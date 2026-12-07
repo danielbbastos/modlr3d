@@ -103,7 +103,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_SOT404.step', 'fileName': 'EXT_SOT404.step', 'bytes':",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_SOT404.step', 'fileName': 'EXT_SOT404.step', 'bytes':",
      "advisory": false
     },
     {
@@ -715,7 +715,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_SOD_323.step', 'fileName': 'EXT_SOD_323.step', 'bytes",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_SOD_323.step', 'fileName': 'EXT_SOD_323.step', 'bytes",
      "advisory": false
     },
     {
@@ -1366,7 +1366,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_SOT23.step', 'fileName': 'EXT_SOT23.step', 'bytes': 6",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_SOT23.step', 'fileName': 'EXT_SOT23.step', 'bytes': 6",
      "advisory": false
     },
     {
@@ -1751,7 +1751,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_RLF_12545.step', 'fileName': 'EXT_RLF_12545.step', 'b",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-iges/exports/EXT_RLF_12545.step', 'fileName': 'EXT_RLF_12545.step', 'b",
      "advisory": false
     },
     {

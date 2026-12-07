@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a CAD model in OpenShape 3D from a recipe — a JSON list of sketch
+"""Build a CAD model in Modlr 3D from a recipe — a JSON list of sketch
 features (extrudes with line-and-arc outlines, revolves with radial
 profiles) in the reference mesh's own frame — through the MCP server, then
 export every body for `inspect_fit.py`.

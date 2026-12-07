@@ -1,6 +1,6 @@
 {
  "occt": "7.8.1",
- "file": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_boolean_inputs.step",
+ "file": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_boolean_inputs.step",
  "readOK": true,
  "roots": 2,
  "sewing": {
@@ -98,7 +98,7 @@
  },
  "reference": {
   "readOK": true,
-  "file": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step",
+  "file": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step",
   "sewing": {
    "rawSolids": 2,
    "freeFaces": 0,

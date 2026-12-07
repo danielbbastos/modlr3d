@@ -1,6 +1,6 @@
 # From a 3D scan to a CAD model, over MCP — and graded by the app
 
-A phone scan of a fire hydrant becomes a parametric OpenShape 3D model
+A phone scan of a fire hydrant becomes a parametric Modlr 3D model
 without anyone touching the app: a script reads the scan, an MCP client
 drives the app's one `os3d` tool call by call, and the app itself measures
 how close the result is — orthographic silhouette overlays per view and the
@@ -529,7 +529,7 @@ link) and `post.txt` (a paragraph for the post, credits appended).
 
 ### `mcp_client.py` and `build_hydrant.py` — building it over MCP
 
-`MCPClient` speaks JSON-RPC 2.0 over the stdio of `scripts/mcp_openshape3d.py`
+`MCPClient` speaks JSON-RPC 2.0 over the stdio of `scripts/mcp_modlr3d.py`
 exactly as Claude Desktop does — `initialize`, `notifications/initialized`,
 `tools/list`, then `tools/call` on the one `os3d` tool — and logs every call
 (`mcp_client_calls.jsonl`; the server keeps its own log through
@@ -645,7 +645,7 @@ orthographic overlays with their overlap, and the front view panned top to
 bottom at full width, so the blue (scan only) and orange (model only)
 margins read. There are no cards: the film opens on the hook footage under
 the title and closes on it under the numbers and the credits. It narrates (Gemini TTS — `gemini-3.8-flash-tts` through the Developer API
-when a key is in `GEMINI_API_KEY` or `~/.config/openshape3d/gemini-api.key`,
+when a key is in `GEMINI_API_KEY` or `~/.config/modlr3d/gemini-api.key`,
 mode 600 and outside every repo; else the Vertex AI catalog through
 `gcloud auth`, which stops at `gemini-3.1-flash-tts-preview`; else the
 edge-tts voice — `--gemini-model` picks another), adds a music bed (Lyria through Vertex AI, else a
@@ -653,7 +653,7 @@ generated one; looped to the film's length first, because an endless
 `-stream_loop` input into `amix` never ends and the mux hangs) and writes
 `<name>.mp4` plus a contact sheet.
 
-    venv/bin/python demo_video.py take --scan …/scan_cropped.glb --analysis …/analysis --out …/demo --port 8947 --hook-background 0.13 0.14 0.16 --ui --derived-data ~/Library/Developer/Xcode/DerivedData/openshape3d-…
+    venv/bin/python demo_video.py take --scan …/scan_cropped.glb --analysis …/analysis --out …/demo --port 8947 --hook-background 0.13 0.14 0.16 --ui --derived-data ~/Library/Developer/Xcode/DerivedData/modlr3d-…
     venv/bin/python demo_video.py compose --out …/demo --name fire-hydrant-demo --report …/report.html --overlays …/run/overlays [--tts gemini --music lyria]
 
 ### `report.py`

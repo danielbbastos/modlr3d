@@ -1,4 +1,4 @@
-openshape3d patch to OCCT 8.0.1 (on top of MitCAD patch 1760), under OCCT's licence:
+modlr3d patch to OCCT 8.0.1 (on top of MitCAD patch 1760), under OCCT's licence:
 SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
 
 BlendFunc_ConstRad / ChFi3d_Builder: expose thread-local LegacySectionMode() override

@@ -1,6 +1,6 @@
 {
  "occt": "7.8.1",
- "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6/exports/M17_shell_only_box.step",
+ "file": "/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6/exports/M17_shell_only_box.step",
  "readOK": true,
  "roots": 1,
  "sewing": {
@@ -75,7 +75,7 @@
  },
  "reference": {
   "readOK": true,
-  "file": "/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.igs",
+  "file": "/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.igs",
   "sewing": {
    "rawSolids": 0,
    "freeFaces": 6,

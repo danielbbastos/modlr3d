@@ -16,7 +16,7 @@
    "run_id": "qa7",
    "case_id": "M01_block",
    "file": "M01_block.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.step",
    "format": "step",
    "sha256": "a7f2b238a1677047b27ff5e78dc5e02454e9d85107b3642eb947978a35062311",
    "source_commit": "5897ced5",
@@ -85,7 +85,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M01_block.step', 'fileName': 'M01_block.step', 'bytes': 15416,",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M01_block.step', 'fileName': 'M01_block.step', 'bytes': 15416,",
      "advisory": false
     },
     {
@@ -316,7 +316,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.step"
      }
     }
    },
@@ -382,7 +382,7 @@
    "run_id": "qa7",
    "case_id": "M01_block",
    "file": "M01_block.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.stl",
    "format": "stl",
    "sha256": "641cfd1aee2c0b6e749187deeff27128076310b17b26741064080bfc9f8c3177",
    "source_commit": "5897ced5",
@@ -495,7 +495,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M01_block.stl",
       "units": "mm"
      }
     }
@@ -555,7 +555,7 @@
    "run_id": "qa7",
    "case_id": "M02_four_hole_plate",
    "file": "M02_four_hole_plate.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.step",
    "format": "step",
    "sha256": "53104faa3ec7621df813b7982e2090b8845c34dcf78782d679b31a1c10c474c3",
    "source_commit": "5897ced5",
@@ -624,7 +624,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M02_four_hole_plate.step', 'fileName': 'M02_four_hole_plate.st",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M02_four_hole_plate.step', 'fileName': 'M02_four_hole_plate.st",
      "advisory": false
     },
     {
@@ -855,7 +855,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.step"
      }
     }
    },
@@ -921,7 +921,7 @@
    "run_id": "qa7",
    "case_id": "M02_four_hole_plate",
    "file": "M02_four_hole_plate.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.stl",
    "format": "stl",
    "sha256": "3480408dbb058245186e84b8d855f9667df825cd959d3d0a2db2d37567ba5e44",
    "source_commit": "5897ced5",
@@ -1034,7 +1034,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M02_four_hole_plate.stl",
       "units": "mm"
      }
     }
@@ -1094,7 +1094,7 @@
    "run_id": "qa7",
    "case_id": "M02_plate_sketch",
    "file": "M02_plate_sketch.dxf",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M02_plate_sketch.dxf",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M02_plate_sketch.dxf",
    "format": "dxf",
    "sha256": "23424dd2353b97848c9ad1c53f1bba64deda5bf6a51257363c67c3358e4cb7cc",
    "source_commit": "5897ced5",
@@ -1307,7 +1307,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M02_plate_sketch.dxf"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M02_plate_sketch.dxf"
      }
     }
    },
@@ -1347,7 +1347,7 @@
    "run_id": "qa7",
    "case_id": "M03_open_tray",
    "file": "M03_open_tray.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.step",
    "format": "step",
    "sha256": "d4c80f46ddd5b6fe3d4a32b49797326774b2d468d152cf898b8512fdf39c284f",
    "source_commit": "5897ced5",
@@ -1416,7 +1416,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M03_open_tray.step', 'fileName': 'M03_open_tray.step', 'bytes'",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M03_open_tray.step', 'fileName': 'M03_open_tray.step', 'bytes'",
      "advisory": false
     },
     {
@@ -1647,7 +1647,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.step"
      }
     }
    },
@@ -1713,7 +1713,7 @@
    "run_id": "qa7",
    "case_id": "M03_open_tray",
    "file": "M03_open_tray.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.stl",
    "format": "stl",
    "sha256": "7ea2b7192751feef55225e80a4c6ab1f1b95d3d6c1beb13a484e794756d327ad",
    "source_commit": "5897ced5",
@@ -1826,7 +1826,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M03_open_tray.stl",
       "units": "mm"
      }
     }
@@ -1886,7 +1886,7 @@
    "run_id": "qa7",
    "case_id": "M04_revolved_washer",
    "file": "M04_revolved_washer.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.step",
    "format": "step",
    "sha256": "2b0b102005deb43360d2787492e9ec3907a2905ea8180d3bc492e5c4def98fc4",
    "source_commit": "5897ced5",
@@ -1955,7 +1955,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M04_revolved_washer.step', 'fileName': 'M04_revolved_washer.st",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M04_revolved_washer.step', 'fileName': 'M04_revolved_washer.st",
      "advisory": false
     },
     {
@@ -2186,7 +2186,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.step"
      }
     }
    },
@@ -2252,7 +2252,7 @@
    "run_id": "qa7",
    "case_id": "M04_revolved_washer",
    "file": "M04_revolved_washer.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.stl",
    "format": "stl",
    "sha256": "ba0ece6aeee5233b6ca13157292d2c12ec7f9b8528840897a5ea7c4fb3f5aef1",
    "source_commit": "5897ced5",
@@ -2365,7 +2365,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M04_revolved_washer.stl",
       "units": "mm"
      }
     }
@@ -2425,7 +2425,7 @@
    "run_id": "qa7",
    "case_id": "M05_L_bracket",
    "file": "M05_L_bracket.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.step",
    "format": "step",
    "sha256": "5484d70776a6cca7e26a64207feded91b3fa7ad1ee342a2b431fa190e90718c0",
    "source_commit": "5897ced5",
@@ -2494,7 +2494,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M05_L_bracket.step', 'fileName': 'M05_L_bracket.step', 'bytes'",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M05_L_bracket.step', 'fileName': 'M05_L_bracket.step', 'bytes'",
      "advisory": false
     },
     {
@@ -2725,7 +2725,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.step"
      }
     }
    },
@@ -2791,7 +2791,7 @@
    "run_id": "qa7",
    "case_id": "M05_L_bracket",
    "file": "M05_L_bracket.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.stl",
    "format": "stl",
    "sha256": "b1dcb11b0a69dab93bd464b110a74f4c60964b04b22ab936f9c60f4796007dd0",
    "source_commit": "5897ced5",
@@ -2904,7 +2904,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M05_L_bracket.stl",
       "units": "mm"
      }
     }
@@ -2964,7 +2964,7 @@
    "run_id": "qa7",
    "case_id": "M06_boolean_inputs",
    "file": "M06_boolean_inputs.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step",
    "format": "step",
    "sha256": "dfc2994ad0a40836065b8a60e5bdde75b7dd6ec5db30be3244cf1968f83f1aad",
    "source_commit": "5897ced5",
@@ -3033,7 +3033,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_boolean_inputs.step', 'fileName': 'M06_boolean_inputs.step",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_boolean_inputs.step', 'fileName': 'M06_boolean_inputs.step",
      "advisory": false
     },
     {
@@ -3287,7 +3287,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_boolean_inputs.step"
      }
     }
    },
@@ -3375,7 +3375,7 @@
    "run_id": "qa7",
    "case_id": "M06_intersect",
    "file": "M06_intersect.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_intersect.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_intersect.step",
    "format": "step",
    "sha256": "3ebecab10eacd6b797b2e911b314d6684c7a0ba20bad1a90bdb82a86e5fef5b6",
    "source_commit": "5897ced5",
@@ -3444,7 +3444,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_intersect.step', 'fileName': 'M06_intersect.step', 'bytes'",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_intersect.step', 'fileName': 'M06_intersect.step', 'bytes'",
      "advisory": false
     },
     {
@@ -3675,7 +3675,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_intersect.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_intersect.step"
      }
     }
    },
@@ -3741,7 +3741,7 @@
    "run_id": "qa7",
    "case_id": "M06_subtract",
    "file": "M06_subtract.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_subtract.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_subtract.step",
    "format": "step",
    "sha256": "5ea607b8f41531b09e9297f3e88518081c6c3ffef1892b0fae60bff1461b992e",
    "source_commit": "5897ced5",
@@ -3810,7 +3810,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_subtract.step', 'fileName': 'M06_subtract.step', 'bytes': ",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_subtract.step', 'fileName': 'M06_subtract.step', 'bytes': ",
      "advisory": false
     },
     {
@@ -4041,7 +4041,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_subtract.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_subtract.step"
      }
     }
    },
@@ -4107,7 +4107,7 @@
    "run_id": "qa7",
    "case_id": "M06_union",
    "file": "M06_union.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_union.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_union.step",
    "format": "step",
    "sha256": "42ea3bd84b78f59ea8c30175bf052e41183f52b709fa7bc675233d0286556476",
    "source_commit": "5897ced5",
@@ -4176,7 +4176,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_union.step', 'fileName': 'M06_union.step', 'bytes': 33723,",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M06_union.step', 'fileName': 'M06_union.step', 'bytes': 33723,",
      "advisory": false
     },
     {
@@ -4407,7 +4407,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M06_union.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M06_union.step"
      }
     }
    },
@@ -4473,7 +4473,7 @@
    "run_id": "qa7",
    "case_id": "M07_single_edge_chamfer",
    "file": "M07_single_edge_chamfer.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_chamfer.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_chamfer.step",
    "format": "step",
    "sha256": "2a18d874fff98703e23f79440937a8916ac8fc246ac6e53323c533b32ee79a2c",
    "source_commit": "5897ced5",
@@ -4542,7 +4542,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M07_single_edge_chamfer.step', 'fileName': 'M07_single_edge_ch",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M07_single_edge_chamfer.step', 'fileName': 'M07_single_edge_ch",
      "advisory": false
     },
     {
@@ -4773,7 +4773,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_chamfer.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_chamfer.step"
      }
     }
    },
@@ -4839,7 +4839,7 @@
    "run_id": "qa7",
    "case_id": "M07_single_edge_fillet",
    "file": "M07_single_edge_fillet.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.step",
    "format": "step",
    "sha256": "35f12eb686dfdbaf42a945377dda44e234af75162422152bc1f6658d99308d96",
    "source_commit": "5897ced5",
@@ -4908,7 +4908,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M07_single_edge_fillet.step', 'fileName': 'M07_single_edge_fil",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M07_single_edge_fillet.step', 'fileName': 'M07_single_edge_fil",
      "advisory": false
     },
     {
@@ -5139,7 +5139,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.step"
      }
     }
    },
@@ -5205,7 +5205,7 @@
    "run_id": "qa7",
    "case_id": "M07_single_edge_fillet",
    "file": "M07_single_edge_fillet.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.stl",
    "format": "stl",
    "sha256": "12762087f2fa758d16720088e180f1d839b4d2efa5f49239c2f8bdaf4c507b25",
    "source_commit": "5897ced5",
@@ -5318,7 +5318,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M07_single_edge_fillet.stl",
       "units": "mm"
      }
     }
@@ -5378,7 +5378,7 @@
    "run_id": "qa7",
    "case_id": "M08_straight_sweep",
    "file": "M08_straight_sweep.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M08_straight_sweep.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M08_straight_sweep.step",
    "format": "step",
    "sha256": "c6b908af22b4bc3dd3f976766973a3ad5ba4b618a2e96f0a9dafd0ed2cb9a259",
    "source_commit": "5897ced5",
@@ -5447,7 +5447,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M08_straight_sweep.step', 'fileName': 'M08_straight_sweep.step",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M08_straight_sweep.step', 'fileName': 'M08_straight_sweep.step",
      "advisory": false
     },
     {
@@ -5678,7 +5678,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M08_straight_sweep.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M08_straight_sweep.step"
      }
     }
    },
@@ -5744,7 +5744,7 @@
    "run_id": "qa7",
    "case_id": "M09_conical_loft",
    "file": "M09_conical_loft.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M09_conical_loft.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M09_conical_loft.step",
    "format": "step",
    "sha256": "221d371274472078c27b2ae5f250c9b56f8823948b2d48ad7edad9303fdc3816",
    "source_commit": "5897ced5",
@@ -5813,7 +5813,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M09_conical_loft.step', 'fileName': 'M09_conical_loft.step', '",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M09_conical_loft.step', 'fileName': 'M09_conical_loft.step', '",
      "advisory": false
     },
     {
@@ -6044,7 +6044,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M09_conical_loft.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M09_conical_loft.step"
      }
     }
    },
@@ -6110,7 +6110,7 @@
    "run_id": "qa7",
    "case_id": "M10_split_halves",
    "file": "M10_split_halves.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M10_split_halves.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M10_split_halves.step",
    "format": "step",
    "sha256": "b12c8581ce387f357b32f994de231cd259c858f44881787d53b67ebfd4ef2f96",
    "source_commit": "5897ced5",
@@ -6179,7 +6179,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M10_split_halves.step', 'fileName': 'M10_split_halves.step', '",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M10_split_halves.step', 'fileName': 'M10_split_halves.step', '",
      "advisory": false
     },
     {
@@ -6433,7 +6433,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M10_split_halves.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M10_split_halves.step"
      }
     }
    },
@@ -6521,7 +6521,7 @@
    "run_id": "qa7",
    "case_id": "M11_six_pin_pattern",
    "file": "M11_six_pin_pattern.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M11_six_pin_pattern.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M11_six_pin_pattern.step",
    "format": "step",
    "sha256": "16adbbf3a6d1085539596d1df748a02518405e388d53b5a5d842557ade0a8238",
    "source_commit": "5897ced5",
@@ -6590,7 +6590,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M11_six_pin_pattern.step', 'fileName': 'M11_six_pin_pattern.st",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M11_six_pin_pattern.step', 'fileName': 'M11_six_pin_pattern.st",
      "advisory": false
     },
     {
@@ -6936,7 +6936,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M11_six_pin_pattern.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M11_six_pin_pattern.step"
      }
     }
    },
@@ -7112,7 +7112,7 @@
    "run_id": "qa7",
    "case_id": "M12_replace_face_result",
    "file": "M12_replace_face_result.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_result.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_result.step",
    "format": "step",
    "sha256": "04927c15bc387d8cd720fdd1bda1ab9dcddca3ee50441a23c14b591ec688cfce",
    "source_commit": "5897ced5",
@@ -7181,7 +7181,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M12_replace_face_result.step', 'fileName': 'M12_replace_face_r",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M12_replace_face_result.step', 'fileName': 'M12_replace_face_r",
      "advisory": false
     },
     {
@@ -7412,7 +7412,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_result.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_result.step"
      }
     }
    },
@@ -7478,7 +7478,7 @@
    "run_id": "qa7",
    "case_id": "M12_replace_face_start",
    "file": "M12_replace_face_start.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_start.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_start.step",
    "format": "step",
    "sha256": "81e128705427ce8c75b7fa49194f124ac3c3e9cb86a4de8534d209e4106a5aa1",
    "source_commit": "5897ced5",
@@ -7547,7 +7547,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M12_replace_face_start.step', 'fileName': 'M12_replace_face_st",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M12_replace_face_start.step', 'fileName': 'M12_replace_face_st",
      "advisory": false
     },
     {
@@ -7778,7 +7778,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_start.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M12_replace_face_start.step"
      }
     }
    },
@@ -7844,7 +7844,7 @@
    "run_id": "qa7",
    "case_id": "M13_thin_frame",
    "file": "M13_thin_frame.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M13_thin_frame.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M13_thin_frame.step",
    "format": "step",
    "sha256": "47016c5e28e6afa489b1f9783223ae272bccb3c524833d5f60f769ac2972e5cd",
    "source_commit": "5897ced5",
@@ -7913,7 +7913,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M13_thin_frame.step', 'fileName': 'M13_thin_frame.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M13_thin_frame.step', 'fileName': 'M13_thin_frame.step', 'byte",
      "advisory": false
     },
     {
@@ -8144,7 +8144,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M13_thin_frame.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M13_thin_frame.step"
      }
     }
    },
@@ -8210,7 +8210,7 @@
    "run_id": "qa7",
    "case_id": "M14_asymmetric_tag",
    "file": "M14_asymmetric_tag.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M14_asymmetric_tag.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M14_asymmetric_tag.step",
    "format": "step",
    "sha256": "002b5785bef0486898a3c763eb59c0feb8149428e684ec7d98cd5c8271663c1e",
    "source_commit": "5897ced5",
@@ -8279,7 +8279,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M14_asymmetric_tag.step', 'fileName': 'M14_asymmetric_tag.step",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M14_asymmetric_tag.step', 'fileName': 'M14_asymmetric_tag.step",
      "advisory": false
     },
     {
@@ -8510,7 +8510,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M14_asymmetric_tag.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M14_asymmetric_tag.step"
      }
     }
    },
@@ -8576,7 +8576,7 @@
    "run_id": "qa7",
    "case_id": "M14_placed_tag",
    "file": "M14_placed_tag.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M14_placed_tag.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M14_placed_tag.step",
    "format": "step",
    "sha256": "612a48e5edd7d33b0eec20a7faea628c62feb697bfc9a3fdf62ca4fb7e158dc0",
    "source_commit": "5897ced5",
@@ -8645,7 +8645,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M14_placed_tag.step', 'fileName': 'M14_placed_tag.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M14_placed_tag.step', 'fileName': 'M14_placed_tag.step', 'byte",
      "advisory": false
     },
     {
@@ -8876,7 +8876,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M14_placed_tag.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M14_placed_tag.step"
      }
     }
    },
@@ -8942,7 +8942,7 @@
    "run_id": "qa7",
    "case_id": "M15_curve_coupon",
    "file": "M15_curve_coupon.dxf",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M15_curve_coupon.dxf",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M15_curve_coupon.dxf",
    "format": "dxf",
    "sha256": "90164285bd4c6cdb4e0be57b39b3691e8d295e7af21c7fe58cea1f73ea4c9416",
    "source_commit": "5897ced5",
@@ -9162,7 +9162,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M15_curve_coupon.dxf"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M15_curve_coupon.dxf"
      }
     }
    },
@@ -9202,7 +9202,7 @@
    "run_id": "qa7",
    "case_id": "NEGATIVE_not_step",
    "file": "NEGATIVE_not_step.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_not_step.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_not_step.step",
    "format": "step",
    "sha256": "c2bfbeb4d6900e3590673836955b4243a0bd0071150adbb8b68eb88cee8c528e",
    "source_commit": "5897ced5",
@@ -9246,7 +9246,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_not_step.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_not_step.step"
      }
     }
    },
@@ -9260,7 +9260,7 @@
    "run_id": "qa7",
    "case_id": "NEGATIVE_open_triangle",
    "file": "NEGATIVE_open_triangle.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_open_triangle.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_open_triangle.stl",
    "format": "stl",
    "sha256": "677b138c6012b6090dd30b77db33ceb6cb605f6b146a9731d414503e8f38fbd8",
    "source_commit": "5897ced5",
@@ -9305,7 +9305,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_open_triangle.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_open_triangle.stl",
       "units": "mm"
      }
     }
@@ -9366,7 +9366,7 @@
    "run_id": "qa7",
    "case_id": "NEGATIVE_truncated",
    "file": "NEGATIVE_truncated.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated.step",
    "format": "step",
    "sha256": "7f03104e194523d71a0195709314eefea1a11ada43809f8615983c0eef43520b",
    "source_commit": "5897ced5",
@@ -9410,7 +9410,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated.step"
      }
     }
    },
@@ -9424,7 +9424,7 @@
    "run_id": "qa7",
    "case_id": "NEGATIVE_truncated_binary",
    "file": "NEGATIVE_truncated_binary.stl",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated_binary.stl",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated_binary.stl",
    "format": "stl",
    "sha256": "ae04e7c3c2ab4c811fe1eabbd8378aa5b758de93dd49002359461abea077810c",
    "source_commit": "5897ced5",
@@ -9468,7 +9468,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated_binary.stl",
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/NEGATIVE_truncated_binary.stl",
       "units": "mm"
      }
     }
@@ -9483,7 +9483,7 @@
    "run_id": "qa7",
    "case_id": "M17_shell_only_box",
    "file": "M17_shell_only_box.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.step",
    "format": "step",
    "sha256": "7b5de2b630f35fa02b5b39eaa49a0281582c4a4f32331bbdcc20f0f9ea417eb9",
    "source_commit": "5897ced5",
@@ -9564,7 +9564,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M17_shell_only_box.step', 'fileName': 'M17_shell_only_box.step",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M17_shell_only_box.step', 'fileName': 'M17_shell_only_box.step",
      "advisory": false
     },
     {
@@ -9805,7 +9805,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.step"
      }
     }
    },
@@ -9872,7 +9872,7 @@
    "run_id": "qa7",
    "case_id": "M18_solid_and_free_shell",
    "file": "M18_solid_and_free_shell.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M18_solid_and_free_shell.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M18_solid_and_free_shell.step",
    "format": "step",
    "sha256": "3c2b335c65836076844ce220e97e7f6f6d4ea5c85f9a33e6489ddc65147090c0",
    "source_commit": "5897ced5",
@@ -9953,7 +9953,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M18_solid_and_free_shell.step', 'fileName': 'M18_solid_and_fre",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M18_solid_and_free_shell.step', 'fileName': 'M18_solid_and_fre",
      "advisory": false
     },
     {
@@ -10217,7 +10217,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M18_solid_and_free_shell.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M18_solid_and_free_shell.step"
      }
     }
    },
@@ -10306,7 +10306,7 @@
    "run_id": "qa7",
    "case_id": "M19_open_sheet",
    "file": "M19_open_sheet.step",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M19_open_sheet.step",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M19_open_sheet.step",
    "format": "step",
    "sha256": "c02e656e5477c9a1679d25605b9a01a1dde869c2fab732a80d75ae0968900943",
    "source_commit": "5897ced5",
@@ -10504,7 +10504,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M19_open_sheet.step"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M19_open_sheet.step"
      }
     }
    },
@@ -10571,7 +10571,7 @@
    "run_id": "qa7",
    "case_id": "M17_shell_only_box",
    "file": "M17_shell_only_box.igs",
-   "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.igs",
+   "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.igs",
    "format": "igs",
    "sha256": "843f076ce647ff82a66e97f380cb6cd56e6d8aa826baac523c9fcedf307445e4",
    "source_commit": "5897ced5",
@@ -10652,7 +10652,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M17_shell_only_box.step', 'fileName': 'M17_shell_only_box.step",
+     "detail": "{'ok': True, 'path': '/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/runs/qa7/exports/M17_shell_only_box.step', 'fileName': 'M17_shell_only_box.step",
      "advisory": false
     },
     {
@@ -10893,7 +10893,7 @@
     "arguments": {
      "op": "document.import",
      "args": {
-      "path": "/Users/thelodgem1/projects/open-source-projects/openshape3d/openshape3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.igs"
+      "path": "/Users/thelodgem1/projects/open-source-projects/modlr3d/modlr3d-ios/docs/qa/cad-test-pack/fixtures/M17_shell_only_box.igs"
      }
     }
    },
