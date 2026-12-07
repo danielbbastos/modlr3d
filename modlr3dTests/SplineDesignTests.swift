@@ -138,19 +138,20 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertNotNil(knobs.outgoing)
     }
 
-    func testDraggingKnobSetsDirectionAndThatArmOnly() throws {
+    func testDraggingASmoothKnobMirrorsTheOtherArm() throws {
         let design = SplineDesign(type: .fit, points: fitPoints, closed: false)
         let before = try XCTUnwrap(SplineConstruction.tangent(of: design, at: 1))
         let out = try XCTUnwrap(SplineConstruction.draggedTangent(
             design, index: 1, outgoing: true, knob: fitPoints[1] + SIMD2(0, 4)))
         XCTAssertEqual(out.direction, SIMD2(0, 1))
         XCTAssertEqual(out.outLength, 4, accuracy: 1e-12)
-        XCTAssertEqual(out.inLength, before.inLength, accuracy: 1e-12)
+        XCTAssertEqual(out.inLength, 4, accuracy: 1e-12, "the other arm matches its length")
+        XCTAssertNotEqual(before.inLength, 4)
         let incoming = try XCTUnwrap(SplineConstruction.draggedTangent(
             design, index: 1, outgoing: false, knob: fitPoints[1] + SIMD2(-3, 0)))
         XCTAssertEqual(incoming.direction, SIMD2(1, 0))
         XCTAssertEqual(incoming.inLength, 3, accuracy: 1e-12)
-        XCTAssertEqual(incoming.outLength, before.outLength, accuracy: 1e-12)
+        XCTAssertEqual(incoming.outLength, 3, accuracy: 1e-12)
 
         let edited = SplineConstruction.applying(.splineTangent(index: 1, outgoing: true),
                                                  at: fitPoints[1] + SIMD2(0, 4), to: design)

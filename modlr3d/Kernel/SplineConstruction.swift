@@ -294,8 +294,8 @@ nonisolated enum SplineConstruction {
     }
 
     /// Dragging a tangent knob to `knob`: the dragged arm's direction and
-    /// length follow the knob. A smooth point's other arm stays collinear
-    /// (its length kept); a sharp point's other arm stays put.
+    /// length follow the knob. A smooth point's other arm mirrors it (same
+    /// line, same length); a sharp point's other arm stays put.
     static func draggedTangent(
         _ design: SplineDesign, index: Int, outgoing: Bool, knob: SIMD2<Double>
     ) -> SplineTangent? {
@@ -303,12 +303,18 @@ nonisolated enum SplineConstruction {
         let v = knob - design.points[index]
         let length = simd_length(v)
         guard length > 1e-9 else { return nil }
-        if outgoing {
-            t.direction = v / length
-            t.outLength = length
+        if t.isSharp {
+            if outgoing {
+                t.direction = v / length
+                t.outLength = length
+            } else {
+                t.inDirection = -v / length
+                t.inLength = length
+            }
         } else {
-            if t.isSharp { t.inDirection = -v / length } else { t.direction = -v / length }
+            t.direction = outgoing ? v / length : -v / length
             t.inLength = length
+            t.outLength = length
         }
         return t
     }

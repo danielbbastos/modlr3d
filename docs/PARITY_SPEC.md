@@ -220,8 +220,9 @@ pressing a point drags it and tapping a fit point shows its tangent handle
 first. As in the reference, every picked fit point shows its handle; the arms
 and knobs are purple while the curve sets the tangent and green once it is
 set, and picked points and knobs sit on soft orange halos. A badge under a
-single picked interior point has a ^ button that toggles it sharp (each arm
-turns on its own) or smooth (collinear arms), one undo step. Control polygons and design
+single picked interior point toggles it sharp (each arm turns on its own;
+icon ^) or smooth (dragging one arm mirrors the other, same line and length;
+icon an arch), one undo step. Control polygons and design
 points draw in a neutral grey apart from the curve; while a stroke extends a
 spline, its previous curve stays as a faint grey ghost under the live one.
 Picked points turn selection orange and stay picked until a new stroke or a
