@@ -202,7 +202,7 @@ nonisolated enum SplineConstruction {
         }
         func fixedIn(_ i: Int) -> SIMD2<Double>? {
             guard let t = design.tangents[i], let k = prevSpan(i) else { return nil }
-            return t.direction * (3 * t.inLength / h[k])
+            return t.incomingDirection * (3 * t.inLength / h[k])
         }
         let free = (0..<n).filter { design.tangents[$0] == nil }
         var column: [Int: Int] = [:]
@@ -289,13 +289,13 @@ nonisolated enum SplineConstruction {
         guard let t = tangent(of: design, at: index) else { return (nil, nil) }
         let p = design.points[index]
         let arms = tangentArms(of: design, at: index)
-        return (arms.incoming ? p - t.direction * t.inLength : nil,
+        return (arms.incoming ? p - t.incomingDirection * t.inLength : nil,
                 arms.outgoing ? p + t.direction * t.outLength : nil)
     }
 
-    /// Dragging a tangent knob to `knob`: the direction follows the knob, the
-    /// dragged arm's length follows the drag, the other arm stays collinear
-    /// with its length kept.
+    /// Dragging a tangent knob to `knob`: the dragged arm's direction and
+    /// length follow the knob. A smooth point's other arm stays collinear
+    /// (its length kept); a sharp point's other arm stays put.
     static func draggedTangent(
         _ design: SplineDesign, index: Int, outgoing: Bool, knob: SIMD2<Double>
     ) -> SplineTangent? {
@@ -307,10 +307,29 @@ nonisolated enum SplineConstruction {
             t.direction = v / length
             t.outLength = length
         } else {
-            t.direction = -v / length
+            if t.isSharp { t.inDirection = -v / length } else { t.direction = -v / length }
             t.inLength = length
         }
         return t
+    }
+
+    /// Whether fit point `index` can be made sharp: a point with arms on
+    /// both sides (interior, or any point of a closed spline).
+    static func canToggleSharp(_ design: SplineDesign, at index: Int) -> Bool {
+        guard design.type == .fit, design.points.indices.contains(index) else { return false }
+        let arms = tangentArms(of: design, at: index)
+        return arms.incoming && arms.outgoing
+    }
+
+    /// The design with fit point `index` switched between smooth (collinear
+    /// arms) and sharp (independent arms). Pins the handle where it is, so
+    /// the curve is unchanged until an arm is dragged.
+    static func togglingSharp(_ design: SplineDesign, at index: Int) -> SplineDesign? {
+        guard canToggleSharp(design, at: index), var t = tangent(of: design, at: index) else { return nil }
+        t.inDirection = t.isSharp ? nil : t.direction
+        var out = design
+        out.tangents[index] = t
+        return out
     }
 
     /// The design with a design point or tangent knob dragged to `p`.
@@ -393,7 +412,8 @@ nonisolated enum SplineConstruction {
             out.points = design.points.map(mapped.point)
             out.tangents = design.tangents.mapValues { t in
                 SplineTangent(direction: simd_normalize(mapped.vector(t.direction)),
-                              inLength: t.inLength * mapped.scale, outLength: t.outLength * mapped.scale)
+                              inLength: t.inLength * mapped.scale, outLength: t.outLength * mapped.scale,
+                              inDirection: t.inDirection.map { simd_normalize(mapped.vector($0)) })
             }
             return out
         }
@@ -451,11 +471,17 @@ nonisolated struct SplineDesign: Codable, Equatable, Sendable {
 }
 
 nonisolated struct SplineTangent: Codable, Equatable, Sendable {
-    /// Unit direction of travel through the point.
+    /// Unit direction of travel through the point (leaving it, when sharp).
     var direction: SIMD2<Double>
     /// Handle arm lengths (sketch units).
     var inLength: Double
     var outLength: Double
+    /// A sharp point's unit direction of travel arriving at it; nil for a
+    /// smooth point, whose arms are collinear along `direction`.
+    var inDirection: SIMD2<Double>? = nil
+
+    var isSharp: Bool { inDirection != nil }
+    var incomingDirection: SIMD2<Double> { inDirection ?? direction }
 }
 
 nonisolated extension Sketch {

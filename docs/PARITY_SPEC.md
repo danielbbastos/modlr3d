@@ -195,8 +195,8 @@ spline is committed at once (one undo step per segment). A stroke starting on
 either end point of an open spline of the current type extends it from that
 end (a picked, orange end point drags instead), ending on its opposite end
 closes it, starting elsewhere begins a new spline (a 2-point
-`.spline` until extended). Taps in empty space still place points; switching
-tool, Fit/Control or leaving the sketch commits rather than drops them. The
+`.spline` until extended). Taps place no points (strokes only; a tap on empty
+canvas clears the picked points). The
 hint shows the mode's instruction throughout. Each spline keeps its design in
 `Sketch.splineDesigns` (side table, legacy documents decode empty): the
 placed fit points or control polygon plus per-fit-point tangent overrides;
@@ -212,8 +212,13 @@ continue it smoothly. Control polygons, design points and the dotted axis
 behind a fillet / pull handle share one muted grey (`secondaryLineColor`).
 Every
 spline with a design shows its points (and control polygon) while sketching;
-pressing a point drags it and tapping a fit point shows its two-arm tangent
-handle, with no need to select the spline first. Control polygons and design
+pressing a point drags it and tapping a fit point shows its tangent handle
+(one arm at an open end, two elsewhere), with no need to select the spline
+first. As in the reference, every picked fit point shows its handle; the arms
+and knobs are purple while the curve sets the tangent and green once it is
+set, and picked points and knobs sit on soft orange halos. A badge under a
+single picked interior point has a ^ button that toggles it sharp (each arm
+turns on its own) or smooth (collinear arms), one undo step. Control polygons and design
 points draw in a neutral grey apart from the curve; while a stroke extends a
 spline, its previous curve stays as a faint grey ghost under the live one.
 Picked points turn selection orange and stay picked until a new stroke or a
@@ -229,7 +234,8 @@ moved/rotated/scaled/mirrored, and is dropped on any other change
 H/V snap on tangent knobs, designs on mirror/pattern copies, sharp/smooth points and
 Break/Join, interior points as solver variables, tangent constraints at the
 ends, spline trim/offset, the reference's "invalid curve" rejection of
-degenerate strokes, and live dimensions while dragging a tangent handle.
+degenerate strokes, live dimensions while dragging a tangent handle, and the
+badge's lock button.
 **Feasibility:** drawing/editing [mesh-kernel OK]; tangent constraints
 [needs constraint solver]
 

@@ -1256,6 +1256,8 @@ struct EditorView: View {
                 // Informational point markers belong below numeric editors:
                 // otherwise endpoint circles paint over opaque keypad keys.
                 SketchPointStateOverlay(viewModel: viewModel)
+                // The picked spline fit point's sharp / smooth badge.
+                SplinePointBadgeOverlay(viewModel: viewModel)
             }
             .overlay {
                 // Pending measurements remain below opaque numeric editors.
@@ -1697,15 +1699,6 @@ struct EditorView: View {
                                 .accessibilityIdentifier("SplineTypePicker")
                                 Text(viewModel.splineInstruction).font(.caption)
                                     .accessibilityIdentifier("SplineInstruction")
-                                if viewModel.hasPendingSpline {
-                                    Button("Cancel") { viewModel.clearSplinePlacement() }
-                                        .accessibilityIdentifier("CancelSpline")
-                                    Button("Finish") { viewModel.finishSplineInput() }
-                                        .buttonStyle(.borderedProminent)
-                                        .controlSize(.small)
-                                        .disabled(!viewModel.canFinishSpline)
-                                        .accessibilityIdentifier("FinishSpline")
-                                }
                             }
                             .padding(10)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))

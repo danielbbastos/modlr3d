@@ -162,11 +162,53 @@ final class SplineDesignTests: XCTestCase {
     func testHitTestPrefersSelectedKnobThenPoints() {
         let design = SplineDesign(type: .fit, points: fitPoints, closed: false)
         let knob = SplineConstruction.tangentKnobs(of: design, at: 1).outgoing!
-        let hit = SketchHitTester.nearestSplineDesignControl(to: knob, design: design, selectedPoint: 1, tolerance: 0.5)
+        let hit = SketchHitTester.nearestSplineDesignControl(to: knob, design: design, selectedPoints: [1], tolerance: 0.5)
         XCTAssertEqual(hit?.kind, .splineTangent(index: 1, outgoing: true))
         let point = SketchHitTester.nearestSplineDesignControl(
-            to: fitPoints[2] + SIMD2(0.1, 0), design: design, selectedPoint: nil, tolerance: 0.5)
+            to: fitPoints[2] + SIMD2(0.1, 0), design: design, selectedPoints: [], tolerance: 0.5)
         XCTAssertEqual(point?.kind, .splinePoint(2))
+        // Every picked point's handle can be grabbed.
+        let other = SplineConstruction.tangentKnobs(of: design, at: 2).incoming!
+        let second = SketchHitTester.nearestSplineDesignControl(
+            to: other, design: design, selectedPoints: [1, 2], tolerance: 0.5)
+        XCTAssertEqual(second?.kind, .splineTangent(index: 2, outgoing: false))
+    }
+
+    func testSharpPointTurnsEachArmOnItsOwn() throws {
+        let design = SplineDesign(type: .fit, points: fitPoints, closed: false)
+        XCTAssertFalse(SplineConstruction.canToggleSharp(design, at: 0), "an open end has one arm")
+        XCTAssertTrue(SplineConstruction.canToggleSharp(design, at: 1))
+        let sharp = try XCTUnwrap(SplineConstruction.togglingSharp(design, at: 1))
+        XCTAssertEqual(sharp.tangents[1]?.isSharp, true)
+        // Pinning leaves the curve where it was.
+        for (a, b) in zip(SplineConstruction.bake(sharp), SplineConstruction.bake(design)) {
+            XCTAssertEqual(simd_length(a - b), 0, accuracy: 1e-9)
+        }
+        let before = SplineConstruction.tangentKnobs(of: sharp, at: 1)
+        let moved = SplineConstruction.applying(.splineTangent(index: 1, outgoing: false),
+                                                at: fitPoints[1] + SIMD2(-2, 3), to: sharp)
+        let after = SplineConstruction.tangentKnobs(of: moved, at: 1)
+        XCTAssertEqual(try XCTUnwrap(after.incoming), fitPoints[1] + SIMD2(-2, 3))
+        XCTAssertEqual(after.outgoing, before.outgoing, "the other arm stays put")
+        // Smooth again: arms collinear along the outgoing direction.
+        let smooth = try XCTUnwrap(SplineConstruction.togglingSharp(moved, at: 1))
+        XCTAssertEqual(smooth.tangents[1]?.isSharp, false)
+        let knobs = SplineConstruction.tangentKnobs(of: smooth, at: 1)
+        let inArm = simd_normalize(fitPoints[1] - knobs.incoming!)
+        let outArm = simd_normalize(knobs.outgoing! - fitPoints[1])
+        XCTAssertEqual(simd_length(inArm - outArm), 0, accuracy: 1e-9)
+    }
+
+    func testSharpTangentsDecodeWithoutTheNewField() throws {
+        let smooth = SplineTangent(direction: SIMD2(1, 0), inLength: 1, outLength: 2)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(smooth)) as? [String: Any])
+        json.removeValue(forKey: "inDirection")
+        let decoded = try JSONDecoder().decode(SplineTangent.self,
+                                               from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(decoded, smooth)
+        var sharp = smooth
+        sharp.inDirection = SIMD2(0, 1)
+        XCTAssertEqual(try JSONDecoder().decode(SplineTangent.self, from: JSONEncoder().encode(sharp)), sharp)
     }
 
     // MARK: Editing
@@ -364,7 +406,6 @@ final class SplineDesignTests: XCTestCase {
         let vm = try makeViewModel(type: .fit)
         // A wiggly freehand path still adds one point: its end.
         stroke(vm, [SIMD2(0, 0), SIMD2(3, 4), SIMD2(6, -3), SIMD2(9, 5), SIMD2(12, 0)])
-        XCTAssertFalse(vm.hasPendingSpline)
         XCTAssertNil(vm.pendingEntity)
         let all = splines(vm)
         XCTAssertEqual(all.count, 1)
@@ -646,6 +687,32 @@ final class SplineDesignTests: XCTestCase {
         let extended = try XCTUnwrap(splines(vm).first?.design)
         XCTAssertEqual(extended.points.count, 3)
         XCTAssertEqual(Set(extended.tangents.keys), [0])
+    }
+
+    @MainActor func testBadgeTogglesThePickedInteriorPointSharp() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 6)])
+        XCTAssertNil(vm.splinePointBadge)
+        tap(vm, SIMD2(20, 6))
+        XCTAssertNil(vm.splinePointBadge, "an end point has no sharp toggle")
+        tap(vm, SIMD2(20, 6))
+        tap(vm, SIMD2(10, 0))
+        let badge = try XCTUnwrap(vm.splinePointBadge)
+        XCTAssertFalse(badge.isSharp)
+        vm.toggleSelectedSplinePointSharp()
+        XCTAssertEqual(vm.splinePointBadge?.isSharp, true)
+        XCTAssertEqual(splines(vm).first?.design?.tangents[1]?.isSharp, true)
+        vm.undo()
+        XCTAssertNil(splines(vm).first?.design?.tangents[1], "one undo step")
+    }
+
+    @MainActor func testTapOnEmptyCanvasPlacesNoSplinePoint() throws {
+        let vm = try makeViewModel(type: .fit)
+        tap(vm, SIMD2(5, 5))
+        tap(vm, SIMD2(15, 5))
+        XCTAssertTrue(splines(vm).isEmpty)
+        XCTAssertNil(vm.pendingEntity)
     }
 
     func testSecondaryLinesShareOneMutedColour() {

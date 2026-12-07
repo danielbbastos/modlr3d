@@ -107,17 +107,19 @@ nonisolated enum SketchHitTester {
         return best
     }
 
-    /// Nearest editable part of a spline design: the knobs of the selected
-    /// fit point's tangent handle first, then the design points.
+    /// Nearest editable part of a spline design: the tangent knobs of the
+    /// picked fit points first, then the design points.
     static func nearestSplineDesignControl(
-        to p: SIMD2<Double>, design: SplineDesign, selectedPoint: Int?, tolerance: Double
+        to p: SIMD2<Double>, design: SplineDesign, selectedPoints: [Int], tolerance: Double
     ) -> (kind: ControlKind, point: SIMD2<Double>)? {
-        if let index = selectedPoint, design.type == .fit {
-            let knobs = SplineConstruction.tangentKnobs(of: design, at: index)
-            let candidates: [(ControlKind, SIMD2<Double>)] = [
-                knobs.outgoing.map { (.splineTangent(index: index, outgoing: true), $0) },
-                knobs.incoming.map { (.splineTangent(index: index, outgoing: false), $0) },
-            ].compactMap { $0 }
+        if design.type == .fit {
+            let candidates: [(ControlKind, SIMD2<Double>)] = selectedPoints.flatMap { index in
+                let knobs = SplineConstruction.tangentKnobs(of: design, at: index)
+                return [
+                    knobs.outgoing.map { (ControlKind.splineTangent(index: index, outgoing: true), $0) },
+                    knobs.incoming.map { (ControlKind.splineTangent(index: index, outgoing: false), $0) },
+                ].compactMap { $0 }
+            }
             if let best = candidates.min(by: { simd_length($0.1 - p) < simd_length($1.1 - p) }),
                simd_length(best.1 - p) <= tolerance {
                 return (best.0, best.1)
