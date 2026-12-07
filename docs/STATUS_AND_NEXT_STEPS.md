@@ -2484,13 +2484,13 @@ detail; this is the register to read first.
 
 ## Mission log — 2026-10-11, Export ▸ Open on the Web…
 
-The design can now be opened in the web app (app.modlr3d.com, repo
-laanlabs/modlr3d-cloud — the same Swift model/kernel compiled to
+The design can now be opened in the web app (modlr.tachyon.pt, repo
+modlr3d-cloud — the same Swift model/kernel compiled to
 WebAssembly). Same flow as OpenPlan3D's "Open in OpenPlan3D":
 
 - **Export ▸ Open on the Web…** (`OpenOnWebButton`) opens `WebHandoffSheet`:
   it says what is sent and for how long, and uploads only on **Send**. Then a
-  QR code, the link (`https://app.modlr3d.com/?open=CODE`), Open in
+  QR code, the link (`https://modlr.tachyon.pt/?open=CODE`), Open in
   Browser, Share Link, Copy Link, and when the link expires.
 - **`App/WebHandoff.swift`**: `WebHandoffService` (actor) POSTs the session's
   `.os3d` (`ProjectArchive.encoded()`, after `session.save()`) to

@@ -144,7 +144,7 @@ iOS 17.0 floor, display name, encryption key"). Verified by reading the
 | --- | --- | --- |
 | **BLOCKER: no `PrivacyInfo.xcprivacy`** | `modlr3d/PrivacyInfo.xcprivacy` declares `NSPrivacyTracking=false`, empty collected-data/tracking-domain arrays, and `UserDefaults` ▸ `CA92.1` | present in the archived bundle (924 B). It is picked up by the target's file-system-synchronized group — there is no `pbxproj` reference to break, but also none to protect it |
 | **`MinimumOSVersion = 26.2`** — excluded essentially the whole installed base | `MinimumOSVersion = 17.0` | shipped `Info.plist`. (The 26.2 value survives on the *test* targets only, which never ship) |
-| **No `CFBundleDisplayName`** — installed as "modlr3d" | `CFBundleDisplayName = Modlr` | shipped `Info.plist`. `CFBundleName` is still lowercase `modlr3d`; the display name is what the home screen and listing use |
+| **No `CFBundleDisplayName`** — installed as "modlr3d" | `CFBundleDisplayName = "Modlr 3D"` | shipped `Info.plist`. `CFBundleName` is still lowercase `modlr3d`; the display name is what the home screen and listing use |
 | **No export-compliance key** — ASC asked the encryption question every upload | `ITSAppUsesNonExemptEncryption = false` | shipped `Info.plist` |
 
 Two more original findings are also closed:

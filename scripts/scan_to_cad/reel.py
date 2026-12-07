@@ -618,10 +618,10 @@ def compose(args, corpus, order, results, specs, manifest, out):
         last = parts[-1]
         if orientation == "portrait":
             ov = [(band_overlay(os.path.join(work, "outro-bands.png"), orientation, ["Modlr 3D", "is open source"],
-                                ["app.modlr3d.com · github.com/laanlabs/modlr3d"]), 0, 0)]
+                                ["modlr.tachyon.pt · github.com/danielbbastos/modlr3d"]), 0, 0)]
         else:
             ov = [(painted(title_overlay, os.path.join(work, "outro.png"), ["Modlr 3D is open source"],
-                           "app.modlr3d.com · github.com/laanlabs/modlr3d · scans CC-BY on Sketchfab", size=56), 56, "H-h-48")]
+                           "modlr.tachyon.pt · github.com/danielbbastos/modlr3d · scans CC-BY on Sketchfab", size=56), 56, "H-h-48")]
         segs.append(segment_clip(takes[last]["clips"]["pair"], outro_s, orientation, ov, os.path.join(work, "seg-outro.mp4"),
                                  seek=max(0.0, HOOK_SECONDS - outro_s - 0.2)))
         cue["outro"] = t + 0.25
@@ -695,7 +695,7 @@ def compose(args, corpus, order, results, specs, manifest, out):
                 "Modlr 3D — and graded by the app against the scan. Silhouette overlap: "
                 + ", ".join("%s %s %%" % (specs[s].get("label", s).lower(), numbers[s]["iou"]) for s in order)
                 + ". The handles, hoses and the valve's second axis are what it misses, and the Deviation Preview "
-                "paints them blue.\n\nModlr 3D is open source: app.modlr3d.com · github.com/laanlabs/modlr3d\n\n")
+                "paints them blue.\n\nModlr 3D is open source: modlr.tachyon.pt · github.com/danielbbastos/modlr3d\n\n")
         f.write(open(os.path.join(out, "credits.txt")).read())
 
 

@@ -1133,7 +1133,7 @@ def compose(args):
         ("Built by an assistant over MCP", "%d calls, one parametric model" % acc["calls"]),
     ], credit)
     card(os.path.join(work, "outro.png"), ["Modlr 3D", "is open source"], [
-        ("", "app.modlr3d.com"), ("", "github.com/laanlabs/modlr3d")], "Built with Claude over MCP")
+        ("", "modlr.tachyon.pt"), ("", "github.com/danielbbastos/modlr3d")], "Built with Claude over MCP")
 
     def still(name, seconds):
         path = os.path.join(work, name + ".mp4")
@@ -1191,7 +1191,7 @@ def compose(args):
         caption_inputs.append(png_n)
         overlays.append(("ender", ender_start, ender_start + numbers_len))
         png_o = os.path.join(work, "cap-outro.png")
-        title_overlay(png_o, ["Modlr 3D is open source"], "app.modlr3d.com  ·  github.com/laanlabs/modlr3d  ·  " + credit[0].lower() + credit[1:], size=64)
+        title_overlay(png_o, ["Modlr 3D is open source"], "modlr.tachyon.pt  ·  github.com/danielbbastos/modlr3d  ·  " + credit[0].lower() + credit[1:], size=64)
         caption_inputs.append(png_o)
         overlays.append(("outro-overlay", ender_start + numbers_len, ender_start + ender_len))
         # Narration for the ending rides on the ender segment.
