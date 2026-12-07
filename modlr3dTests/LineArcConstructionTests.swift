@@ -256,66 +256,60 @@ final class LineArcConstructionTests: XCTestCase {
         }
     }
 
-    func testDedicatedArcModeCurvedDragFitsPendingArcAndCurveBulgeDrag() throws {
+    func testDedicatedArcModeStrokeCommitsTangentArcUnderPen() throws {
         let vm = try makeViewModel()
         startSketch(vm, tool: .arc)
         let plane = try XCTUnwrap(vm.activeSketch?.plane)
 
-        // Draw a high-bulge 180° semicircle from (0, 0) through (5, 5) to (10, 0)
+        // The first move fixes the start tangent along (1, 1); the arc then
+        // ends exactly under the pen and commits on lift, selected.
         XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(0, 0))))
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(5, 5)))
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
+        guard case let .arc(_, previewCenter, previewRadius, _, _)? = vm.pendingEntity else {
+            return XCTFail("Expected a live arc preview")
+        }
+        XCTAssertEqual(simd_length(previewCenter - SIMD2(5, -5)), 0, accuracy: 1e-6)
+        XCTAssertEqual(previewRadius, 50.0.squareRoot(), accuracy: 1e-6)
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
 
-        let pending = try XCTUnwrap(vm.pendingArc)
-        XCTAssertGreaterThan(pending.sagitta, 4.0, "Fitted curved drag should preserve semicircle bulge instead of 45° default")
-
-        // Stationary grab away from the midpoint must preserve the existing sagitta
-        let offMidpointGrab = SIMD2<Double>(1.5, 3.6)
-        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: offMidpointGrab)))
-        XCTAssertFalse(vm.updateLinePreview(ray: ray(on: plane, at: SIMD2(5, 1))),
-                       "Hover must not overwrite active bulge drag")
-        vm.updateSketchStroke(ray: ray(on: plane, at: offMidpointGrab))
-        XCTAssertEqual(try XCTUnwrap(vm.pendingArc).sagitta, pending.sagitta, accuracy: 1e-6)
-
-        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(5, -3)))
-        vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(5, -3)))
-
-        let adjusted = try XCTUnwrap(vm.pendingArc)
-        XCTAssertLessThan(adjusted.sagitta, 0, "Bulge drag along the curve should flip sagitta")
-        XCTAssertFalse(vm.updateLinePreview(ray: ray(on: plane, at: SIMD2(5, 9))),
-                       "Hover after bulge drag must preserve adjusted sagitta")
-        XCTAssertEqual(try XCTUnwrap(vm.pendingArc).sagitta, adjusted.sagitta, accuracy: 1e-6)
+        XCTAssertNil(vm.pendingArc, "A stroke arc commits directly")
+        let entities = try XCTUnwrap(vm.activeSketch?.entities)
+        XCTAssertEqual(entities.count, 1)
+        guard case let .arc(id, c, r, sa, ea) = entities[0] else { return XCTFail("Expected arc") }
+        let ends = [SketchEntity.arcPoint(center: c, radius: r, angle: sa),
+                    SketchEntity.arcPoint(center: c, radius: r, angle: ea)]
+        XCTAssertTrue(ends.contains { simd_length($0 - SIMD2(10, 0)) < 1e-6 })
+        XCTAssertTrue(ends.contains { simd_length($0 - SIMD2(0, 0)) < 1e-6 })
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [id])
+        XCTAssertEqual(vm.selectedSketchPoints.count, 2)
     }
 
-    func testPendingArcEndpointDragCommitsAndContinuesAndModeSwitchCommits() throws {
+    func testArcStrokesCommitContinueTangentAndModeSwitchKeepsThem() throws {
         let vm = try makeViewModel()
         startSketch(vm, tool: .arc)
         let plane = try XCTUnwrap(vm.activeSketch?.plane)
 
-        // Create a pending arc from (0, 0) to (10, 0)
         XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(0, 0))))
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(5, 5)))
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
-        XCTAssertNotNil(vm.pendingArc)
-
-        // Dragging from the endpoint (10, 0) must commit the pending arc and continue with a tangent arc
-        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0))))
-        XCTAssertNil(vm.pendingArc)
         XCTAssertEqual(vm.activeSketch?.entities.count, 1)
+
+        // A stroke from the endpoint continues with a tangent arc.
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0))))
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(14, 2)))
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(14, 2)))
         XCTAssertEqual(vm.activeSketch?.entities.count, 2)
 
-        // Draw a separate non-tangent chord so pendingArc is active, then switch mode to Line
         XCTAssertTrue(vm.beginSketchStroke(ray: ray(on: plane, at: SIMD2(20, 0))))
+        vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(22, 1)))
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(24, 0)))
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(24, 0)))
-        XCTAssertNotNil(vm.pendingArc)
+        XCTAssertNil(vm.pendingArc)
+        XCTAssertEqual(vm.activeSketch?.entities.count, 3)
 
         vm.setLineArcMode(.line)
-        XCTAssertNil(vm.pendingArc)
         XCTAssertEqual(vm.activeSketch?.entities.count, 3)
     }
 

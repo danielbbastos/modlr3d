@@ -1929,6 +1929,41 @@ final class EditorViewModel {
                     ))
                 }
             }
+            // Selected splines show their design: a control spline's dashed
+            // polygon and vertices, a fit spline's points and the tangent
+            // handle (line + knob dots) of its selected point.
+            for (entity, design) in editableSplineDesigns(in: sketch) {
+                let knobRadius = 4 * worldPerPoint
+                var dots: [SketchEntity] = design.points.map {
+                    .circle(id: UUID(), center: $0, radius: knobRadius)
+                }
+                if design.type == .control {
+                    var polygon = zip(design.points, design.points.dropFirst()).map { a, b in
+                        SketchEntity.line(id: UUID(), a: a, b: b)
+                    }
+                    if design.closed, let first = design.points.first, let last = design.points.last {
+                        polygon.append(.line(id: UUID(), a: last, b: first))
+                    }
+                    scene.sketchLines.append(SketchLineBatch(
+                        segments: SketchTessellator.dashedSegments(for: polygon, on: sketch.plane,
+                                                                  worldUnitsPerPoint: worldPerPoint),
+                        color: selectedColor))
+                } else if let picked = selectedSplinePoint, picked.entityID == entity.id,
+                          design.points.indices.contains(picked.index) {
+                    let knobs = SplineConstruction.tangentKnobs(of: design, at: picked.index)
+                    let p = design.points[picked.index]
+                    let handle = SketchEntity.line(id: UUID(), a: knobs.incoming ?? p, b: knobs.outgoing ?? p)
+                    dots += [knobs.incoming, knobs.outgoing].compactMap { $0 }.map {
+                        .circle(id: UUID(), center: $0, radius: knobRadius)
+                    }
+                    scene.sketchLines.append(SketchLineBatch(
+                        segments: SketchTessellator.segments(for: [handle], on: sketch.plane),
+                        color: selectedColor))
+                }
+                scene.sketchLines.append(SketchLineBatch(
+                    segments: SketchTessellator.segments(for: dots, on: sketch.plane),
+                    color: selectedColor))
+            }
             // Offset Edge (spec §1.9): the picked source entities read as
             // selected, and the offset result previews in the pending colour
             // so it is legible as not-yet-committed geometry.
@@ -12304,11 +12339,10 @@ final class EditorViewModel {
     var canFinishSpline: Bool { splinePlacedPoints.count >= 2 }
 
     var splineInstruction: String {
-        switch splinePlacedPoints.count {
-        case 0: return L("Tap to place the first point")
-        case 1, 2: return L("Tap to add points")
-        default: return L("Tap to add points, or the first point to close")
-        }
+        // The mode's hint stays up while placing, as in the reference app.
+        splineType == .control
+            ? L("Draw connecting lines. This creates a polyline that guides the shape of the curve.")
+            : L("Draw a curve segment, then lift the pencil. Draw more connecting segments.")
     }
 
     func setSplineType(_ type: SplineType) {
@@ -12379,13 +12413,101 @@ final class EditorViewModel {
             clearSplinePlacement()
             return
         }
+        var design: SplineDesign?
+        if case .spline = entity {
+            design = SplineDesign(type: splineType, points: splinePlacedPoints, closed: closed)
+        }
         clearSplinePlacement()
-        commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
+        pendingInferredConstraints = []
+        commitDrawnEntity(entity, sketchID: sketchID, in: sketch, splineDesign: design)
+    }
+
+    /// Tool switch / sketch exit: a spline in progress is committed open
+    /// rather than dropped.
+    private func commitPendingSpline() {
+        if hasPendingSpline { finishSpline(closed: false) }
+    }
+
+    // MARK: Spline strokes
+
+    /// Raw samples of the Fit-mode stroke being drawn (sketch plane).
+    private var splineStrokeSamples: [SIMD2<Double>] = []
+    /// Design points placed before the current stroke.
+    private var splineStrokeBase: [SIMD2<Double>] = []
+
+    /// A pencil stroke with Spline armed: continue the pending spline when
+    /// the stroke starts on its last point, else finish it and start anew.
+    /// Returns the point the stroke draws from.
+    private func beginSplineStroke(at point: SIMD2<Double>) -> SIMD2<Double> {
+        var start = point
+        if let last = splinePlacedPoints.last, simd_length(point - last) <= sketchSnapTolerance {
+            start = last
+        } else if hasPendingSpline {
+            finishSpline(closed: false)
+        }
+        if splinePlacedPoints.isEmpty { splinePlacedPoints = [start] }
+        splineStrokeBase = splinePlacedPoints
+        splineStrokeSamples = [start]
+        splineHoverPoint = nil
+        refreshSplinePreview()
+        return start
+    }
+
+    private func updateSplineStroke(pen: SIMD2<Double>) {
+        if splineType == .control {
+            splineHoverPoint = pen
+            refreshSplinePreview()
+            return
+        }
+        if splineStrokeSamples.last.map({ simd_length(pen - $0) > 1e-4 }) ?? true {
+            splineStrokeSamples.append(pen)
+        }
+        refreshSplinePreview(points: splineStrokeBase + strokeFitPoints().dropFirst())
+    }
+
+    /// The current Fit stroke reduced to a few fit points.
+    private func strokeFitPoints() -> [SIMD2<Double>] {
+        SplineConstruction.simplifyStroke(splineStrokeSamples, tolerance: max(0.3, 3 * worldPerPoint))
+    }
+
+    private func endSplineStroke(at end: SIMD2<Double>, sketchID: SketchID, in sketch: Sketch) {
+        defer {
+            splineStrokeSamples = []
+            splineStrokeBase = []
+            splineHoverPoint = nil
+        }
+        let first = splinePlacedPoints.first
+        let closes = first.map { simd_length(end - $0) <= sketchSnapTolerance } ?? false
+        if splineType == .control {
+            if closes, splinePlacedPoints.count >= 3 {
+                finishSpline(closed: true)
+                return
+            }
+            if let last = splinePlacedPoints.last, simd_length(end - last) > 1e-9 {
+                splinePlacedPoints.append(end)
+            }
+            return
+        }
+        if splineStrokeSamples.last.map({ simd_length(end - $0) > 1e-4 }) ?? true {
+            splineStrokeSamples.append(end)
+        }
+        var added = Array(strokeFitPoints().dropFirst())
+        if closes, splineStrokeBase.count + added.count >= 4 {
+            added.removeLast()
+            splinePlacedPoints = splineStrokeBase + added
+            finishSpline(closed: true)
+            return
+        }
+        splinePlacedPoints = splineStrokeBase + added
     }
 
     private func refreshSplinePreview() {
         var points = splinePlacedPoints
         if let hover = splineHoverPoint { points.append(hover) }
+        refreshSplinePreview(points: points)
+    }
+
+    private func refreshSplinePreview(points: [SIMD2<Double>]) {
         let preview = SplineConstruction.entity(
             id: splinePreviewID, type: splineType, points: points, closed: false)
         pendingEntity = preview
@@ -12943,8 +13065,96 @@ final class EditorViewModel {
         /// does not change while dragging, so later ticks pass it back and
         /// skip the null-space analysis (most of a large sketch's tick).
         var structuralDOF: Int?
+        /// Spline design edits: the design being edited (in step with the
+        /// entity) and the stored entry, the undo `before`.
+        var splineDesign: SplineDesign?
+        var storedSplineDesign: SplineDesign?
     }
     private var sketchEntityDrag: SketchEntityDrag?
+
+    /// The fit point of a selected spline whose tangent handle is showing.
+    struct SplinePointSelection: Equatable {
+        var entityID: UUID
+        var index: Int
+    }
+    private(set) var selectedSplinePoint: SplinePointSelection?
+
+    /// Splines whose design points are editable now: the selected ones, with
+    /// the select tool or an idle Spline tool armed.
+    private func editableSplineDesigns(in sketch: Sketch) -> [(entity: SketchEntity, design: SplineDesign)] {
+        let tool = mode.sketchTool
+        guard tool == nil || (tool == .spline && !hasPendingSpline) else { return [] }
+        return sketch.entities.compactMap { entity in
+            guard selectedSketchEntityIDs.contains(entity.id),
+                  let design = sketch.splineDesign(for: entity.id) else { return nil }
+            return (entity, design)
+        }
+    }
+
+    private func splineDesignControl(
+        at raw: SIMD2<Double>, in sketch: Sketch
+    ) -> (entity: SketchEntity, design: SplineDesign, kind: SketchHitTester.ControlKind)? {
+        for (entity, design) in editableSplineDesigns(in: sketch) {
+            let selected = selectedSplinePoint?.entityID == entity.id ? selectedSplinePoint?.index : nil
+            if let hit = SketchHitTester.nearestSplineDesignControl(
+                to: raw, design: design, selectedPoint: selected, tolerance: controlPointTolerance) {
+                return (entity, design, hit.kind)
+            }
+        }
+        return nil
+    }
+
+    /// A tap on a selected fit spline's point shows its tangent handle.
+    private func selectSplineDesignPoint(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        guard let hit = splineDesignControl(at: raw, in: sketch) else { return false }
+        if case let .splinePoint(index) = hit.kind, hit.design.type == .fit {
+            selectedSplinePoint = .init(entityID: hit.entity.id, index: index)
+        }
+        return true
+    }
+
+    /// Press on a selected spline's design point or tangent knob: drag it.
+    private func beginSplineDesignDrag(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        guard let hit = splineDesignControl(at: raw, in: sketch) else { return false }
+        if case let .splinePoint(index) = hit.kind {
+            selectedSplinePoint = hit.design.type == .fit ? .init(entityID: hit.entity.id, index: index) : nil
+        }
+        sketchEntityDrag = SketchEntityDrag(
+            sketchID: sketch.id, control: hit.kind, before: hit.entity, grabPoint: raw,
+            baseline: sketch.entities, splineDesign: hit.design,
+            storedSplineDesign: sketch.splineDesigns[hit.entity.id])
+        sketchStrokeStart = nil
+        pendingEntity = nil
+        return true
+    }
+
+    /// One frame of a design drag: move the point / knob, re-bake the curve.
+    private func updateSplineDesignDrag(_ drag: inout SketchEntityDrag, design: SplineDesign,
+                                        control: SketchHitTester.ControlKind, raw: SIMD2<Double>,
+                                        sketch: Sketch) {
+        var target = raw
+        if case .splinePoint = control {
+            let others = Sketch(plane: sketch.plane,
+                                entities: sketch.entities.filter { $0.id != drag.before.id })
+            target = SnapEngine.snap(raw, in: others, options: sketchSnapOptions,
+                                     tolerance: sketchSnapTolerance).point
+        }
+        let edited = SplineConstruction.applying(control, at: target, to: design)
+        let after = SketchEntity.spline(id: drag.before.id, points: SplineConstruction.bake(edited),
+                                        closed: edited.closed)
+        guard after != sketch.entities.first(where: { $0.id == drag.before.id })
+            || sketch.splineDesigns[drag.before.id] != edited else { return }
+        let command = UpdateSketchEntityCommand(
+            sketchID: drag.sketchID, before: drag.before, after: after,
+            splineDesignChange: .init(before: drag.storedSplineDesign, after: edited))
+        if drag.pushed {
+            session.amend(command)
+        } else {
+            session.perform(command)
+            drag.pushed = true
+            sketchEntityDrag = drag
+        }
+    }
 
     /// Screen-sized acquisition targets at the current camera scale. Only a
     /// numerical epsilon floor remains; model-unit floors swallow short edges.
@@ -13765,6 +13975,11 @@ final class EditorViewModel {
             finishDimensionEditOnClickAway()
             return
         }
+        if let raw = rawSketchPoint(from: ray), let sketch = activeSketch,
+           selectSplineDesignPoint(at: raw, in: sketch) {
+            return
+        }
+        if selectedSplinePoint != nil { selectedSplinePoint = nil }
         // A drawing tool armed and nothing part-placed: a tap on existing
         // geometry SELECTS it (shape, edge, corner or centre) — the user's
         // pick has priority over starting a new shape there.
@@ -14732,6 +14947,10 @@ final class EditorViewModel {
 
     private func updateSketchEntityDrag(raw: SIMD2<Double>) {
         guard var drag = sketchEntityDrag, let sketch = activeSketch else { return }
+        if let design = drag.splineDesign, let control = drag.control {
+            updateSplineDesignDrag(&drag, design: design, control: control, raw: raw, sketch: sketch)
+            return
+        }
 
         if drag.control == .center, case let .rect(id, lo, hi) = drag.before {
             var baseline = sketch
@@ -14892,12 +15111,16 @@ final class EditorViewModel {
     var lineArcInstruction: String { lineArcMode.instruction }
     private var strokeRawSamples: [SIMD2<Double>] = []
     private var strokeTangentAnchor: LineArcConstruction.TangentAnchor?
+    /// A free arc stroke's start tangent: the pen's initial heading, frozen
+    /// once found so the arc only ever re-aims its end at the pen.
+    private var strokeFrozenTangent: SIMD2<Double>?
     private var automaticStrokeDrawsArc = false
     private var lastShakeToggleSampleCount = 0
 
     private func resetLineArcStrokeState() {
         strokeRawSamples = []
         strokeTangentAnchor = nil
+        strokeFrozenTangent = nil
         automaticStrokeDrawsArc = false
         lastShakeToggleSampleCount = 0
         arcBulgeDragOffset = 0
@@ -15406,6 +15629,7 @@ final class EditorViewModel {
         cancelSymmetryAxisPick()
         clearRectanglePlacement()
         clearShapeTapPlacement()
+        commitPendingSpline()
         clearSplinePlacement()
         if case .sketching(let id, _) = mode {
             commitPendingArc()
@@ -15460,7 +15684,7 @@ final class EditorViewModel {
         guard case .sketching(let id, _) = mode else { return }
         clearRectanglePlacement()
         clearShapeTapPlacement()
-        clearSplinePlacement()
+        commitPendingSpline()
         editingDimension = nil
         commitPendingArc()
         clearChain()
@@ -15656,6 +15880,8 @@ final class EditorViewModel {
         cancelSymmetryAxisPick()
         clearRectanglePlacement()
         clearShapeTapPlacement()
+        commitPendingSpline()
+        clearSplinePlacement()
         editingDimension = nil
         commitPendingArc()
         clearChain()
@@ -15901,6 +16127,11 @@ final class EditorViewModel {
             }
         }
 
+        // A selected spline's design points and tangent knobs edit it (select
+        // tool, or Spline armed with nothing being placed).
+        if tool == nil || (tool == .spline && !hasPendingSpline), let sketch = activeSketch,
+           beginSplineDesignDrag(at: raw, in: sketch) { return true }
+
         // An armed drawing tool owns the stroke, even on existing geometry.
         // Toggle it off to drag points, entities, or the selection gizmo.
         if tool == nil {
@@ -15939,6 +16170,7 @@ final class EditorViewModel {
             selectedRectangleCorner = nil
             sketchSelectionPicked = false
         }
+        if tool == .spline { point = beginSplineStroke(at: point) }
         sketchStrokeStart = point
         sketchStrokeStartRaw = strokeStartRaw
         sketchStrokeCurrent = point
@@ -16012,6 +16244,11 @@ final class EditorViewModel {
         guard let tool, let start = sketchStrokeStart,
               var current = sketchPoint(from: ray)
         else { return }
+        if tool == .spline {
+            sketchStrokeCurrent = current
+            updateSplineStroke(pen: splineType == .fit ? (rawSketchPoint(from: ray) ?? current) : current)
+            return
+        }
         if (tool == .line || tool == .arc), let rawPoint = rawSketchPoint(from: ray) {
             if strokeRawSamples.last.map({ simd_length(rawPoint - $0) > 1e-4 }) ?? true {
                 strokeRawSamples.append(rawPoint)
@@ -16077,31 +16314,45 @@ final class EditorViewModel {
             lastShakeToggleSampleCount = strokeRawSamples.count
         } else if lastShakeToggleSampleCount == 0,
                   !automaticStrokeDrawsArc,
-                  curvedStrokePeak(for: .line) != nil {
+                  strokeLooksCurved() {
             automaticStrokeDrawsArc = true
         }
     }
 
-    private func curvedStrokePeak(for tool: SketchTool) -> SIMD2<Double>? {
-        let minChord = tool == .arc ? max(1.0, 12 * worldPerPoint) : max(2.0, 24 * worldPerPoint)
-        let minBow = tool == .arc ? max(0.5, 6 * worldPerPoint) : max(1.0, 12 * worldPerPoint)
-        return LineArcConstruction.detectCurvedStroke(
-            samples: strokeRawSamples, minChord: minChord, minBowDistance: minBow)
+    /// Automatic mode: the stroke has bowed enough to read as an arc.
+    private func strokeLooksCurved() -> Bool {
+        LineArcConstruction.detectCurvedStroke(
+            samples: strokeRawSamples, minChord: max(2.0, 24 * worldPerPoint),
+            minBowDistance: max(1.0, 12 * worldPerPoint)) != nil
     }
 
     private func resolveLineArcStrokeEntity(
         tool: SketchTool, start: SIMD2<Double>, end: SIMD2<Double>
     ) -> SketchEntity? {
+        // The arc leaves the stroke start along ONE fixed tangent (the
+        // anchor's, or the pen's initial heading) and ends under the pen, so
+        // radius and sweep change continuously as the pen moves.
+        let tangent: SIMD2<Double>
         if let anchor = strokeTangentAnchor {
-            return LineArcConstruction.tangentArc(
-                id: UUID(), from: start, tangent: anchor.tangent, to: end)
+            tangent = anchor.tangent
+        } else if let frozen = strokeFrozenTangent {
+            tangent = frozen
+        } else if let initial = LineArcConstruction.initialStrokeTangent(
+            samples: strokeRawSamples, minDistance: max(0.5, 6 * worldPerPoint)) {
+            strokeFrozenTangent = initial
+            tangent = initial
+        } else {
+            return nil
         }
-        if let peak = curvedStrokePeak(for: tool),
-           let arc = LineArcConstruction.arcFromThreePoints(
-               id: UUID(), start: start, through: peak, end: end) {
-            return arc
-        }
-        return makeEntity(tool: .arc, from: start, to: end)
+        return LineArcConstruction.tangentArc(id: UUID(), from: start, tangent: tangent, to: end)
+    }
+
+    /// A stroke-drawn arc is left selected with its endpoints showing.
+    private func selectDrawnArc(_ entity: SketchEntity) {
+        guard case .arc = entity else { return }
+        selectedSketchEntityIDs = [entity.id]
+        selectedSketchPoints = [.init(entityID: entity.id, role: .endpointA),
+                                .init(entityID: entity.id, role: .endpointB)]
     }
 
     private func inferredArcTangencies(
@@ -16130,6 +16381,8 @@ final class EditorViewModel {
             activeGuides = []
             pendingInferredConstraints = []
             resetLineArcStrokeState()
+            // The spline still being placed keeps its preview between strokes.
+            if mode.sketchTool == .spline, hasPendingSpline { refreshSplinePreview() }
         }
         if adjustingArcBulge {
             adjustingArcBulge = false
@@ -16194,6 +16447,7 @@ final class EditorViewModel {
             guard let entity = resolveLineArcStrokeEntity(tool: .line, start: start, end: end) else { return }
             pendingInferredConstraints = inferredArcTangencies(for: entity, in: sketch)
             commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
+            selectDrawnArc(entity)
             let committedEnd = committedArcEndpoint(id: entity.id, near: end)
             let first = chainStart ?? start
             if simd_length(committedEnd - first) <= 1e-9 {
@@ -16205,32 +16459,20 @@ final class EditorViewModel {
             return
         }
         if tool == .arc {
-            if strokeTangentAnchor != nil {
-                guard let entity = resolveLineArcStrokeEntity(tool: .arc, start: start, end: end) else { return }
-                pendingInferredConstraints = inferredArcTangencies(for: entity, in: sketch)
-                commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
-                arcTapStart = committedArcEndpoint(id: entity.id, near: end)
-                return
-            }
-            if let peak = curvedStrokePeak(for: .arc),
-               case let .arc(_, c, r, sa, ea)? = LineArcConstruction.arcFromThreePoints(
-                   id: UUID(), start: start, through: peak, end: end) {
-                let rawSagitta = SketchHitTester.sagitta(center: c, radius: r, startAngle: sa, endAngle: ea)
-                let arcStartPt = SketchEntity.arcPoint(center: c, radius: r, angle: sa)
-                let sameOrientation = simd_length(arcStartPt - start) <= simd_length(arcStartPt - end)
-                let sagitta = Self.clampedSagitta(
-                    sameOrientation ? rawSagitta : -rawSagitta,
-                    arc: PendingArc(a: start, b: end, sagitta: rawSagitta))
-                pendingArc = PendingArc(a: start, b: end, sagitta: sagitta, hoverFollowsPointer: false)
-                return
-            }
-        }
-        guard let entity = makeEntity(tool: tool, from: start, to: end) else { return }
-        if tool == .arc {
-            // Held as pending so a follow-up drag can adjust the bulge.
-            pendingArc = PendingArc(a: start, b: end, sagitta: Self.defaultSagitta(a: start, b: end))
+            // Committed directly; the 3-tap workflow keeps its pending arc.
+            // Arc mode only ever draws arcs: a dead-straight drag adds nothing.
+            guard let entity = resolveLineArcStrokeEntity(tool: .arc, start: start, end: end),
+                  case .arc = entity else { return }
+            pendingInferredConstraints = inferredArcTangencies(for: entity, in: sketch)
+            commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
+            selectDrawnArc(entity)
             return
         }
+        if tool == .spline {
+            endSplineStroke(at: end, sketchID: sketchID, in: sketch)
+            return
+        }
+        guard let entity = makeEntity(tool: tool, from: start, to: end) else { return }
         commitDrawnEntity(entity, sketchID: sketchID, in: sketch, rectangleEnd: end)
         if tool == .rect { clearRectanglePlacement() }
         // Paired native rechecks: rectangles retain both size badges and
@@ -16259,7 +16501,7 @@ final class EditorViewModel {
     /// tap-to-place chaining (`placeLineChainPoint`).
     private func commitDrawnEntity(
         _ entity: SketchEntity, sketchID: SketchID, in sketch: Sketch,
-        rectangleEnd: SIMD2<Double>? = nil
+        rectangleEnd: SIMD2<Double>? = nil, splineDesign: SplineDesign? = nil
     ) {
         // A freshly drawn shape is not a pick: it stays blue, no handles.
         sketchSelectionPicked = false
@@ -16278,7 +16520,8 @@ final class EditorViewModel {
         }
         let addEntity = AddSketchEntityCommand(sketchID: sketchID, entity: entity,
                                              rectangleSizingAnchor: sizingAnchor,
-                                             circleRadiusDirection: radiusDirection)
+                                             circleRadiusDirection: radiusDirection,
+                                             splineDesign: splineDesign)
         let constraintCommands = inferredConstraintCommands(
             for: entity, sketchID: sketchID, in: sketch
         )

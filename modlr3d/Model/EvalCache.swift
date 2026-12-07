@@ -173,6 +173,7 @@ extension Sketch {
         key.isHidden = false
         key.circleRadiusDirections = [:]
         key.lineDimensionKinds = [:]
+        key.splineDesigns = [:]
         return key
     }
 }

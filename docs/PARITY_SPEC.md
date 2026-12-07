@@ -142,7 +142,16 @@ then a drag on the pending arc adjusts the bulge; committed on the next tool
 action / tap elsewhere (`SketchEntity.arc`, `EditorViewModel.PendingArc`).
 Arcs tessellate into profiles whose endpoints chain with lines
 (`SketchTessellator`, `ProfileDetector`); arc endpoints/centers are snap
-points. Missing: desktop click-click-drag-click flow, angle/radius
+points. **Stroke arcs (2026-12-07):** a pen stroke in Arc mode, or one that
+Automatic mode reads as curved, draws a tangent arc: its start tangent is
+fixed once — the line/arc it starts on, else the pen's initial heading — and
+its end stays under the pen, so radius and sweep change continuously up to a
+near-full circle (`LineArcConstruction.initialStrokeTangent` + `tangentArc`;
+the old three-point fit through the stroke's furthest bow made the radius
+jump). It commits on lift and stays selected with both endpoints; a
+dead-straight drag in Arc mode adds nothing. The tap workflow keeps its
+pending arc and bulge drag (`ArcStrokeTangentTests`, `LineArcConstructionTests`).
+Missing: desktop click-click-drag-click flow, angle/radius
 dimensions, hotkey.
 **Feasibility:** [mesh-kernel OK]
 
@@ -178,8 +187,25 @@ closes it into a profile, Escape drops it, Delete takes back the last point.
 Control Point is a cubic B-spline (clamped open, periodic closed) and is
 stored as the fit points that reproduce it within 0.1 mm
 (`SplineConstruction`, `SplineConstructionTests`, `SplineUITests`).
-**Missing:** editing a committed spline by its control polygon (it is edited
-through its fit points), per-point tangent handles, sharp/smooth points and
+**Stroke drawing and editing (2026-12-07):** the pen draws splines as well as
+taps. Control Point: each stroke is one leg of the control polygon (dashed
+polygon + live B-spline). Fit Point: a freehand stroke is reduced to a few fit
+points (Douglas–Peucker). A stroke starting on the last point continues the
+same spline, ending on the first point closes it, starting elsewhere commits
+it; switching tool or leaving the sketch commits rather than drops it. The
+hint shows the mode's instruction throughout. Each spline keeps its design in
+`Sketch.splineDesigns` (side table, legacy documents decode empty): the
+placed fit points or control polygon plus per-fit-point tangent overrides;
+the entity's `points` stay the baked curve every consumer reads
+(`SplineConstruction.bake`, within 0.1 mm of the Hermite curve). Selected
+splines show their design points (and control polygon); a selected fit
+point shows a two-arm tangent handle. Dragging a design point, control
+vertex or tangent knob re-bakes the curve as one undoable edit. A design
+follows its entity when the solver moves an end or the whole curve is
+moved/rotated/scaled/mirrored, and is dropped on any other change
+(`SplineDesignTests`).
+**Missing:** solver-driven design-point drags (a welded end can pull away),
+H/V snap on tangent knobs, designs on mirror/pattern copies, sharp/smooth points and
 Break/Join, interior points as solver variables, tangent constraints at the
 ends, spline trim/offset, and curved END spans — an open fit spline's first
 and last spans are straight because `splinePoints`, `CatmullRomBezier` and the

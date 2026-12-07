@@ -35,18 +35,18 @@ final class SplineUITests: XCTestCase {
         app.launch()
         let window = sketchSpline(app)
 
-        XCTAssertTrue(app.staticTexts["Tap to place the first point"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Draw a curve segment, then lift the pencil. Draw more connecting segments."].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["FinishSpline"].exists, "Nothing to finish yet")
         for (x, y) in [(0.35, 0.50), (0.45, 0.40), (0.55, 0.55), (0.65, 0.45)] {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
         }
-        XCTAssertTrue(app.staticTexts["Tap to add points, or the first point to close"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Draw a curve segment, then lift the pencil. Draw more connecting segments."].waitForExistence(timeout: 3))
         let undo = app.buttons["UndoButton"]
         XCTAssertFalse(undo.isEnabled, "Placing points is not yet an edit")
 
         app.buttons["FinishSpline"].tap()
         XCTAssertTrue(undo.waitForEnabled(timeout: 3), "Finishing commits the spline")
-        XCTAssertTrue(app.staticTexts["Tap to place the first point"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.staticTexts["Draw a curve segment, then lift the pencil. Draw more connecting segments."].waitForExistence(timeout: 3),
                       "The tool stays armed for the next spline")
     }
 
@@ -65,7 +65,7 @@ final class SplineUITests: XCTestCase {
         for (x, y) in corners {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
         }
-        XCTAssertTrue(app.staticTexts["Tap to add points, or the first point to close"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.staticTexts["Draw connecting lines. This creates a polyline that guides the shape of the curve."].waitForExistence(timeout: 3),
                       "four control points placed: \(app.staticTexts["SplineInstruction"].label)")
         // Back on the first point: closes and commits.
         window.coordinate(withNormalizedOffset: CGVector(dx: corners[0].0, dy: corners[0].1)).tap()

@@ -257,6 +257,10 @@ nonisolated struct Sketch: Identifiable, Codable, Equatable, Sendable {
     var circleRadiusDirections: [UUID: SIMD2<Double>]
     /// Undriven line readout projection. Presentation only; never a solver input.
     var lineDimensionKinds: [UUID: DimensionKind]
+    /// How each spline was designed (fit points + tangent handles, or a
+    /// control polygon). The entity's `points` stay the baked curve every
+    /// consumer reads; this is editing state only.
+    var splineDesigns: [UUID: SplineDesign]
 
     init(
         id: SketchID = SketchID(),
@@ -272,7 +276,8 @@ nonisolated struct Sketch: Identifiable, Codable, Equatable, Sendable {
         rotatedRectangleEdges: [UUID: [UUID]] = [:],
         disconnectedEndpoints: [ConstraintRef] = [],
         circleRadiusDirections: [UUID: SIMD2<Double>] = [:],
-        lineDimensionKinds: [UUID: DimensionKind] = [:]
+        lineDimensionKinds: [UUID: DimensionKind] = [:],
+        splineDesigns: [UUID: SplineDesign] = [:]
     ) {
         self.id = id
         self.name = name
@@ -288,13 +293,14 @@ nonisolated struct Sketch: Identifiable, Codable, Equatable, Sendable {
         self.disconnectedEndpoints = disconnectedEndpoints
         self.circleRadiusDirections = circleRadiusDirections
         self.lineDimensionKinds = lineDimensionKinds
+        self.splineDesigns = splineDesigns
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, plane, entities, isHidden, constructionEntityIDs
         case constraints, dimensions, patternLinks, rectangleSizingAnchors
         case disconnectedEndpoints, rotatedRectangleEdges, circleRadiusDirections
-        case lineDimensionKinds
+        case lineDimensionKinds, splineDesigns
     }
 
     /// `name`/`isHidden`/`constructionEntityIDs`/`constraints`/`dimensions`
@@ -324,6 +330,8 @@ nonisolated struct Sketch: Identifiable, Codable, Equatable, Sendable {
             [UUID: SIMD2<Double>].self, forKey: .circleRadiusDirections) ?? [:]
         lineDimensionKinds = try container.decodeIfPresent(
             [UUID: DimensionKind].self, forKey: .lineDimensionKinds) ?? [:]
+        splineDesigns = try container.decodeIfPresent(
+            [UUID: SplineDesign].self, forKey: .splineDesigns) ?? [:]
         RectangleConstruction.recoverLegacyGroups(in: &self)
     }
 }
