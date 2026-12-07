@@ -1,0 +1,67 @@
+# Re-runs "Unit tests" when GitHub never found a macOS arm64 runner for it.
+#
+# Hosted macOS arm64 capacity is short (2026-12): runs sit queued for 10–17
+# minutes, and some end after 15 with "The job was not acquired by Runner of
+# type hosted even after multiple attempts" before any step ran. Those runs
+# show up as failed checks although nothing was tested. This re-runs such a
+# run, up to twice, as long as it is still for the newest commit of its
+# branch (re-running an older one would cancel the newer run through the
+# unit-tests concurrency group).
+#
+# workflow_run only fires for workflow files on the default branch, so this
+# takes effect once merged to main.
+
+name: Retry unacquired unit tests
+
+on:
+  workflow_run:
+    workflows: ["Unit tests"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 3 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Re-run if no runner was acquired
+        run: |
+          set -euo pipefail
+
+          unacquired=false
+          # A job's id is also its check run's id.
+          for job in $(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+                         --jq '.jobs[] | select(.runner_name == null or .runner_name == "") | .id'); do
+            if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "was not acquired by Runner"; then
+              unacquired=true
+            fi
+          done
+
+          if [ "$unacquired" != true ]; then
+            echo "Run $RUN_ID failed for another reason; not re-running."
+            exit 0
+          fi
+
+          latest=$(gh api "repos/$REPO/commits/heads/$HEAD_BRANCH" --jq .sha 2>/dev/null || true)
+          if [ "$latest" != "$HEAD_SHA" ]; then
+            echo "$HEAD_BRANCH has moved on to ${latest:-?}; not re-running $HEAD_SHA."
+            exit 0
+          fi
+
+          echo "No runner was acquired for run $RUN_ID (attempt $ATTEMPT); re-running."
+          gh run rerun "$RUN_ID" --repo "$REPO"

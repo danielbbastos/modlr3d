@@ -119,22 +119,46 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Simulator $udid (iOS $version)"
 
-      - name: Run unit tests
+      # A cold first boot of a fresh runner's simulator took 2–7 minutes
+      # inside `xcodebuild test` (2026-12). Start it now so it boots while
+      # the build runs; `simctl boot` returns once the boot is under way.
+      - name: Boot the simulator in the background
+        run: xcrun simctl boot "${{ steps.sim.outputs.udid }}" || true
+
+      # Build and test are separate steps so the job's timing shows which
+      # one is slow. The test bundle's deployment target can be newer than
+      # the runner's simulator runtime; pin both targets to the runtime we
+      # picked. The index store is only for the editor, so skip it.
+      - name: Build for testing
         run: |
           set -o pipefail
-          # The test bundle's deployment target can be newer than the runner's
-          # simulator runtime; pin both targets to the runtime we picked.
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project modlr3d.xcodeproj \
             -scheme modlr3d \
             -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath DerivedData \
+            IPHONEOS_DEPLOYMENT_TARGET=${{ steps.sim.outputs.version }} \
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            | tee xcodebuild-build.log \
+            | grep -E "error:|\*\* BUILD"
+
+      - name: Wait for the simulator
+        run: xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}" -b
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project modlr3d.xcodeproj \
+            -scheme modlr3d \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath DerivedData \
             -only-testing:modlr3dTests \
             -parallel-testing-enabled NO \
             -resultBundlePath UnitTests.xcresult \
-            IPHONEOS_DEPLOYMENT_TARGET=${{ steps.sim.outputs.version }} \
-            CODE_SIGNING_ALLOWED=NO \
             | tee xcodebuild.log \
-            | grep -E "error:|warning: .*Test|Test Case .*failed|Executed [0-9]+ tests|\*\* (TEST|BUILD)"
+            | grep -E "error:|warning: .*Test|Test Case .*failed|Executed [0-9]+ tests|\*\* TEST"
 
       - name: Upload test results
         if: failure()
@@ -143,5 +167,6 @@ jobs:
           name: unit-test-results
           path: |
             UnitTests.xcresult
+            xcodebuild-build.log
             xcodebuild.log
           retention-days: 7
