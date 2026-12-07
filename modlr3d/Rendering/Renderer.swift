@@ -379,7 +379,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 var body = BodyUniforms()
                 body.modelMatrix = matrix_identity_float4x4
                 body.baseColor = batch.color
-                body.lineHalfWidthPx = Self.sketchStrokeWidthPixels / 2
+                body.lineHalfWidthPx = Self.sketchStrokeWidthPixels / (batch.isGuide ? 4 : 2)
                 let length = batch.segments.count * MemoryLayout<SIMD3<Float>>.stride
                 guard let buffer = batch.segments.withUnsafeBytes({ raw in
                     context.device.makeBuffer(bytes: raw.baseAddress!, length: length,

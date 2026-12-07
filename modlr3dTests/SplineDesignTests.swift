@@ -745,6 +745,33 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertEqual(moved.y, 9, accuracy: 1e-6)
     }
 
+    /// Each axis catches on its own; a guide is a ray the way the point
+    /// heads (grid) or from the point it lines up with (reference).
+    func testDragSnapCatchesAxesAndRaysGuides() {
+        typealias VM = EditorViewModel
+        // Near one vertical grid line only: slides along it, one ray, heading down.
+        var snap = VM.splineDragSnap(SIMD2(4.1, 2.5), references: [], gridStep: 1, gridWindow: 0.3,
+                                     referenceWindow: 0.5, heading: SIMD2(1, -1), reach: 100)
+        XCTAssertEqual(snap.point, SIMD2(4, 2.5))
+        XCTAssertEqual(snap.guides, [.init(kind: .vertical, a: SIMD2(4, 2.5), b: SIMD2(4, -97.5))])
+        // A corner: both axes, two rays (an L the way it heads), not a cross.
+        snap = VM.splineDragSnap(SIMD2(4.1, 2.9), references: [], gridStep: 1, gridWindow: 0.3,
+                                 referenceWindow: 0.5, heading: SIMD2(-1, 1), reach: 100)
+        XCTAssertEqual(snap.point, SIMD2(4, 3))
+        XCTAssertEqual(snap.guides.map(\.b), [SIMD2(4, 103), SIMD2(-96, 3)])
+        // Lined up with another point: caught there (before the grid), and
+        // the ray runs from that point through the dragged one.
+        snap = VM.splineDragSnap(SIMD2(7.45, 10.2), references: [SIMD2(20, 10.3)], gridStep: 1,
+                                 gridWindow: 0.3, referenceWindow: 0.5, heading: SIMD2(1, 1), reach: 100)
+        XCTAssertEqual(snap.point, SIMD2(7.45, 10.3))
+        XCTAssertEqual(snap.guides, [.init(kind: .horizontal, a: SIMD2(20, 10.3), b: SIMD2(-92.55, 10.3))])
+        // Nothing near: free, no guides.
+        snap = VM.splineDragSnap(SIMD2(7.45, 10.5), references: [], gridStep: 1, gridWindow: 0.3,
+                                 referenceWindow: 0.5, heading: SIMD2(1, 1), reach: 100)
+        XCTAssertEqual(snap.point, SIMD2(7.45, 10.5))
+        XCTAssertTrue(snap.guides.isEmpty)
+    }
+
     @MainActor func testBadgeTogglesThePickedInteriorPointSharp() throws {
         let vm = try makeViewModel(type: .fit)
         stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])

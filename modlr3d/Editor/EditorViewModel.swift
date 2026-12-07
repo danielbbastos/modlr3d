@@ -2043,7 +2043,7 @@ final class EditorViewModel {
                     segs.append(SIMD3<Float>(Float(a.x), Float(a.y), Float(a.z)))
                     segs.append(SIMD3<Float>(Float(b.x), Float(b.y), Float(b.z)))
                 }
-                scene.sketchLines.append(SketchLineBatch(segments: segs, color: guideColor))
+                scene.sketchLines.append(SketchLineBatch(segments: segs, color: guideColor, isGuide: true))
             }
         }
 
@@ -13106,6 +13106,10 @@ final class EditorViewModel {
         var storedSplineDesign: SplineDesign?
         /// Indices of a multi-point drag: all move rigidly with the grabbed one.
         var splineGroup: Set<Int>?
+        /// The last pen point and the way it last moved along each axis
+        /// (±1): a guide ray points the way the dragged point is heading.
+        var lastRaw: SIMD2<Double>?
+        var heading = SIMD2<Double>(1, 1)
     }
     private var sketchEntityDrag: SketchEntityDrag?
 
@@ -13233,24 +13237,50 @@ final class EditorViewModel {
         // A press that has not moved yet changes nothing (it would release
         // the stroke's drawn tangent and reshape the curve on a mere touch).
         guard drag.pushed || simd_length(raw - drag.grabPoint) > 2 * worldPerPoint else { return }
+        if let last = drag.lastRaw {
+            let move = raw - last
+            if abs(move.x) > 1e-9 { drag.heading.x = move.x > 0 ? 1 : -1 }
+            if abs(move.y) > 1e-9 { drag.heading.y = move.y > 0 ? 1 : -1 }
+        }
+        drag.lastRaw = raw
+        sketchEntityDrag = drag
+        // Existing geometry first (a point drag onto another entity's point
+        // or edge); otherwise each axis catches the spline's other points or
+        // a grid line on its own — a point slides along a line and settles
+        // on a corner, as in the reference.
         var target = raw
-        var onGrid = (x: false, y: false)
+        var caught = false
         if case .splinePoint = control {
             let others = Sketch(plane: sketch.plane,
                                 entities: sketch.entities.filter { $0.id != drag.before.id })
-            let snap = SnapEngine.snap(raw, in: others, options: sketchSnapOptions,
-                                       tolerance: sketchSnapTolerance)
-            target = snap.point
-            if snap.kind == .grid { onGrid = (true, true) }
-        } else if AppSettings.shared.snapToGrid {
-            // A tangent knob catches grid lines one axis at a time: on a
-            // corner it sits there, near one line it slides along it.
-            let step = gridSpacingMM
-            let snapped = SIMD2(GridScale.snap(raw.x, step: step), GridScale.snap(raw.y, step: step))
-            if abs(raw.x - snapped.x) < gridCaptureWindow { target.x = snapped.x; onGrid.x = true }
-            if abs(raw.y - snapped.y) < gridCaptureWindow { target.y = snapped.y; onGrid.y = true }
+            var options = sketchSnapOptions
+            options.grid = false
+            let snap = SnapEngine.snap(raw, in: others, options: options, tolerance: sketchSnapTolerance)
+            if snap.snappedToPoint {
+                target = snap.point
+                caught = true
+                activeGuides = []
+            }
         }
-        activeGuides = Self.gridGuides(through: target, onGrid: onGrid, reach: 4000 * worldPerPoint)
+        if !caught {
+            let references: [SIMD2<Double>]
+            switch control {
+            case let .splinePoint(index):
+                let moving = drag.splineGroup ?? [index]
+                references = design.points.indices.filter { !moving.contains($0) }.map { design.points[$0] }
+            case let .splineTangent(index, _):
+                references = design.points.indices.contains(index) ? [design.points[index]] : []
+            default:
+                references = []
+            }
+            let snap = Self.splineDragSnap(
+                raw, references: references,
+                gridStep: AppSettings.shared.snapToGrid ? gridSpacingMM : nil,
+                gridWindow: gridCaptureWindow, referenceWindow: sketchSnapTolerance,
+                heading: drag.heading, reach: 4000 * worldPerPoint)
+            target = snap.point
+            activeGuides = snap.guides
+        }
         let edited: SplineDesign
         if let group = drag.splineGroup, case let .splinePoint(grabbed) = control,
            design.points.indices.contains(grabbed) {
@@ -13284,19 +13314,51 @@ final class EditorViewModel {
         }
     }
 
-    /// The purple guides along the grid lines a dragged spline point or knob
-    /// has caught (x caught: the vertical line; y caught: the horizontal).
-    nonisolated static func gridGuides(
-        through p: SIMD2<Double>, onGrid: (x: Bool, y: Bool), reach: Double
-    ) -> [AutoConstraintEngine.Guide] {
-        var guides: [AutoConstraintEngine.Guide] = []
-        if onGrid.x {
-            guides.append(.init(kind: .vertical, a: p - SIMD2(0, reach), b: p + SIMD2(0, reach)))
+    /// Where a dragged spline point or tangent knob settles, and the violet
+    /// guides that show why. Each axis on its own catches the nearest
+    /// reference coordinate within `referenceWindow` (the spline's other
+    /// points; a knob's own fit point), else a grid line within `gridWindow`:
+    /// near one line the point slides along it, near two it sits on the
+    /// corner. A guide is a ray, not a full line: from a reference point
+    /// through the dragged one and on, or along a grid line from the dragged
+    /// point the way it is heading (`heading`, ±1 per axis).
+    nonisolated static func splineDragSnap(
+        _ raw: SIMD2<Double>, references: [SIMD2<Double>], gridStep: Double?,
+        gridWindow: Double, referenceWindow: Double, heading: SIMD2<Double>, reach: Double
+    ) -> (point: SIMD2<Double>, guides: [AutoConstraintEngine.Guide]) {
+        var point = raw
+        var caught: [(axis: Int, reference: SIMD2<Double>?)] = []
+        for axis in 0..<2 {
+            var best: (value: Double, reference: SIMD2<Double>?, distance: Double)?
+            for reference in references {
+                let d = abs(raw[axis] - reference[axis])
+                if d < referenceWindow, d < (best?.distance ?? .infinity) {
+                    best = (reference[axis], reference, d)
+                }
+            }
+            if best == nil, let step = gridStep {
+                let line = GridScale.snap(raw[axis], step: step)
+                if abs(raw[axis] - line) < gridWindow { best = (line, nil, 0) }
+            }
+            if let best {
+                point[axis] = best.value
+                caught.append((axis, best.reference))
+            }
         }
-        if onGrid.y {
-            guides.append(.init(kind: .horizontal, a: p - SIMD2(reach, 0), b: p + SIMD2(reach, 0)))
+        let guides = caught.map { axis, reference -> AutoConstraintEngine.Guide in
+            // x caught: the vertical line (it runs along y), and vice versa.
+            let along = 1 - axis
+            var unit = SIMD2<Double>(0, 0)
+            let kind: AutoConstraintEngine.Guide.Kind = axis == 0 ? .vertical : .horizontal
+            if let reference {
+                let away = point[along] - reference[along]
+                unit[along] = abs(away) > 1e-12 ? (away > 0 ? 1 : -1) : heading[along]
+                return .init(kind: kind, a: reference, b: point + unit * reach)
+            }
+            unit[along] = heading[along]
+            return .init(kind: kind, a: point, b: point + unit * reach)
         }
-        return guides
+        return (point, guides)
     }
 
     /// Secondary guide lines (spline control polygons and design points, the

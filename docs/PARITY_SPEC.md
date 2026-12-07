@@ -222,10 +222,12 @@ and knobs are purple while the curve sets the tangent and green once it is
 set, and picked points and knobs sit on soft orange halos. A badge under a
 single picked interior point toggles it sharp (each arm turns on its own;
 icon ^) or smooth (dragging one arm mirrors the other, same line and length;
-icon an arch), one undo step. Dragged fit points snap to grid corners (and
-existing geometry); dragged tangent knobs catch grid lines one axis at a time,
-sliding along a line or settling on a corner; purple guides mark the grid
-lines caught. A new Fit spline's start direction (from its first stroke) holds
+icon an arch), one undo step. A dragged fit point or tangent knob catches
+each axis on its own (existing geometry first): the spline's other points (a
+knob: its own fit point), else a grid line, so it slides along a line and
+settles on a corner. Thin violet guide rays show what it caught: from the
+point it lines up with through it, or along the grid line the way it is
+heading (never a full cross). A new Fit spline's start direction (from its first stroke) holds
 only while drawing: the first point or handle edit releases it, so the whole
 curve, its first segment included, follows the edit. Control polygons and design
 points draw in a neutral grey apart from the curve; while a stroke extends a
