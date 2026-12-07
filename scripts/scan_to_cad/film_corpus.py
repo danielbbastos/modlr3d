@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Film every built part of a scan corpus: a take in the app, then the cut.
 
-    python3 film_corpus.py corpus/ --port 8947 --derived-data ~/Library/Developer/Xcode/DerivedData/openshape3d-xxx \
+    python3 film_corpus.py corpus/ --port 8947 --derived-data ~/Library/Developer/Xcode/DerivedData/modlr3d-xxx \
         [--only bollard,beer-mug] [--music path.m4a] [--python venv/bin/python] [--skip-take] [--skip-compose]
 
 For each part in `order.json` that `results.json` says built, this runs

@@ -3,15 +3,15 @@
 Claude Desktop extension.
 
 Single sources:
-  openshape3d/Agent/ModelingGuide.md          the modelling guide (bundled in the app)
-  openshape3d/Agent/MCPTools.json             the tool catalog the app serves
+  modlr3d/Agent/ModelingGuide.md          the modelling guide (bundled in the app)
+  modlr3d/Agent/MCPTools.json             the tool catalog the app serves
 
 Derived (checked in, never edited by hand):
   integrations/claude-desktop/server/tools.json           offline tool list for the extension
-  openshape3d/Agent/Modlr.mcpb                            the extension (a zip), bundled in the app
+  modlr3d/Agent/Modlr.mcpb                            the extension (a zip), bundled in the app
 
 Local only (`.claude/` is gitignored): when a checkout has the Claude Code
-skill `.claude/skills/model-openshape3d/SKILL.md`, its body (everything after
+skill `.claude/skills/model-modlr3d/SKILL.md`, its body (everything after
 the frontmatter) is rewritten from the guide. `--check` only warns when it
 has drifted (it is not in the repo, so it never fails CI).
 
@@ -29,7 +29,7 @@ def read(path, mode="r"):
         return f.read()
 
 
-LOCAL_SKILL = ".claude/skills/model-openshape3d/SKILL.md"
+LOCAL_SKILL = ".claude/skills/model-modlr3d/SKILL.md"
 
 
 def local_skill():
@@ -38,7 +38,7 @@ def local_skill():
         return None
     text = read(LOCAL_SKILL)
     front = "---" + text.split("---", 2)[1] + "---\n\n" if text.startswith("---") else ""
-    return (front + read("openshape3d/Agent/ModelingGuide.md").strip() + "\n").encode("utf-8")
+    return (front + read("modlr3d/Agent/ModelingGuide.md").strip() + "\n").encode("utf-8")
 
 
 def mcpb():
@@ -46,7 +46,7 @@ def mcpb():
     files = {"manifest.json": read("integrations/claude-desktop/manifest.json", "rb"),
              "icon.png": read("integrations/claude-desktop/icon.png", "rb"),
              "server/index.js": read("integrations/claude-desktop/server/index.js", "rb"),
-             "server/tools.json": read("openshape3d/Agent/MCPTools.json", "rb")}
+             "server/tools.json": read("modlr3d/Agent/MCPTools.json", "rb")}
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for name in sorted(files):
@@ -59,8 +59,8 @@ def mcpb():
 
 def derived():
     bundle = mcpb()
-    files = {"integrations/claude-desktop/server/tools.json": read("openshape3d/Agent/MCPTools.json", "rb"),
-             "openshape3d/Agent/Modlr.mcpb": bundle}
+    files = {"integrations/claude-desktop/server/tools.json": read("modlr3d/Agent/MCPTools.json", "rb"),
+             "modlr3d/Agent/Modlr.mcpb": bundle}
     skill = local_skill()
     if skill is not None and "--check" not in sys.argv:
         files[LOCAL_SKILL] = skill

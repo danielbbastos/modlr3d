@@ -76,7 +76,7 @@ drive it with `curl`, Claude Code skills kept locally in `.claude/skills/` (not 
 stdlib Python MCP server:
 
 ```bash
-claude mcp add modlr -- /usr/bin/python3 /ABSOLUTE/PATH/TO/openshape3d/scripts/mcp_openshape3d.py
+claude mcp add modlr -- /usr/bin/python3 /ABSOLUTE/PATH/TO/modlr3d/scripts/mcp_modlr3d.py
 ```
 
 Claude Code can also use the app's own endpoint:
@@ -89,7 +89,7 @@ Where things live:
 
 | Piece | File |
 |---|---|
-| The switch, the pairing code, the Downloads writer | `openshape3d/Agent/AIControl.swift`, `UI/AIAssistantSettingsSection.swift` |
+| The switch, the pairing code, the Downloads writer | `modlr3d/Agent/AIControl.swift`, `UI/AIAssistantSettingsSection.swift` |
 | The listener and who it answers | `Agent/AgentServer.swift`, `AgentRouter.refusal` |
 | MCP in the app (`POST /mcp`) | `Agent/AgentMCP.swift`, `Agent/MCPTools.json` |
 | The modelling guide (one source) | `Agent/ModelingGuide.md` (→ the local Claude Code skill, if present) |
@@ -99,10 +99,10 @@ Where things live:
 Tests:
 
 ```bash
-python3 scripts/test_mcp_openshape3d.py            # Python server: protocol, errors, export — no app needed
-python3 scripts/test_mcp_openshape3d.py --live     # + models the flowerpot on a running, empty design
+python3 scripts/test_mcp_modlr3d.py            # Python server: protocol, errors, export — no app needed
+python3 scripts/test_mcp_modlr3d.py --live     # + models the flowerpot on a running, empty design
 OS3D_TEST_SERVER_CMD="node integrations/claude-desktop/server/index.js" OS3D_PAIRING_CODE=<code> \
-  python3 scripts/test_mcp_openshape3d.py --live LiveFlowerpot   # the same, through the Claude extension and /mcp
+  python3 scripts/test_mcp_modlr3d.py --live LiveFlowerpot   # the same, through the Claude extension and /mcp
 ```
 
 `AgentMCPTests` covers the in-app endpoint and the guard as pure values: no

@@ -4,7 +4,7 @@ preview, part after part — cut both ways, 16:9 and 9:16, with narration,
 music, captions, and the text files that go with a post.
 
     python3 reel.py corpus/ --port 8947 --simulator os3d-hydrant \\
-        --derived-data ~/Library/Developer/Xcode/DerivedData/openshape3d-xxx \\
+        --derived-data ~/Library/Developer/Xcode/DerivedData/modlr3d-xxx \\
         [--orientation both|landscape|portrait] [--only a,b] [--skip-take] [--skip-compose] \\
         [--tts gemini|edge] [--music path.m4a|none] [--out corpus/reel]
 
@@ -58,8 +58,8 @@ HOOK_SECONDS, PREVIEW_SECONDS = 10.0, 6.0      # recorded
 PREVIEW_CUT = 3.2                               # used, per part
 PAIR_SKIP = 3.0                                 # the import's notice fades over the pair's first seconds
 TITLE_SAY = ("Ten 3D scans from Sketchfab, each rebuilt as a parametric CAD model by an assistant "
-             "over MCP in OpenShape 3D — and graded by the app against the scan.")
-OUTRO_SAY = "OpenShape 3D is open source. Every scan is CC-BY, credited on screen."
+             "over MCP in Modlr 3D — and graded by the app against the scan.")
+OUTRO_SAY = "Modlr 3D is open source. Every scan is CC-BY, credited on screen."
 DEFAULT_SAY = "{label}: {iou} percent silhouette overlap, within {mean} millimetres on average."
 
 
@@ -301,9 +301,9 @@ def rotate_device(udid, derived_data, orientation, log_path):
             log.write("portrait: the simulator was shut down and booted (it boots in portrait)\n")
         return
     env = dict(os.environ, TEST_RUNNER_OS3D_ORIENTATION=orientation)
-    cmd = ["xcodebuild", "test", "-project", os.path.join(ROOT, "openshape3d.xcodeproj"), "-scheme", "openshape3d",
+    cmd = ["xcodebuild", "test", "-project", os.path.join(ROOT, "modlr3d.xcodeproj"), "-scheme", "modlr3d",
            "-destination", "platform=iOS Simulator,id=" + udid, "-derivedDataPath", derived_data,
-           "-parallel-testing-enabled", "NO", "-only-testing:openshape3dUITests/RotateDeviceUITests"]
+           "-parallel-testing-enabled", "NO", "-only-testing:modlr3dUITests/RotateDeviceUITests"]
     with open(log_path, "w") as log:
         done = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=900)
     if done.returncode != 0:
@@ -577,10 +577,10 @@ def compose(args, corpus, order, results, specs, manifest, out):
         title_s = max(4.5, clips["title"]["seconds"] + 0.7)
         if orientation == "portrait":
             ov = [(band_overlay(os.path.join(work, "title-bands.png"), orientation,
-                                ["From 3D scans", "to CAD models"], ["Ten Sketchfab scans · built over MCP in OpenShape 3D"]), 0, 0)]
+                                ["From 3D scans", "to CAD models"], ["Ten Sketchfab scans · built over MCP in Modlr 3D"]), 0, 0)]
         else:
             ov = [(painted(title_overlay, os.path.join(work, "title.png"), ["From 3D scans", "to CAD models"],
-                           "Ten Sketchfab scans · built by an assistant over MCP in OpenShape 3D"), 56, "H-h-48")]
+                           "Ten Sketchfab scans · built by an assistant over MCP in Modlr 3D"), 56, "H-h-48")]
         # Past the import notice, like the parts; the clip's last frame holds if the title outlasts it.
         segs.append(segment_clip(takes[first]["clips"]["pair"], title_s, orientation, ov, os.path.join(work, "seg-title.mp4"),
                                  seek=max(PAIR_SKIP, HOOK_SECONDS - title_s - 0.2)))
@@ -617,11 +617,11 @@ def compose(args, corpus, order, results, specs, manifest, out):
         outro_s = max(4.0, clips["outro"]["seconds"] + 1.2)
         last = parts[-1]
         if orientation == "portrait":
-            ov = [(band_overlay(os.path.join(work, "outro-bands.png"), orientation, ["OpenShape 3D", "is open source"],
-                                ["app.openshape3d.com · github.com/laanlabs/openshape3d"]), 0, 0)]
+            ov = [(band_overlay(os.path.join(work, "outro-bands.png"), orientation, ["Modlr 3D", "is open source"],
+                                ["modlr.tachyon.pt · github.com/danielbbastos/modlr3d"]), 0, 0)]
         else:
-            ov = [(painted(title_overlay, os.path.join(work, "outro.png"), ["OpenShape 3D is open source"],
-                           "app.openshape3d.com · github.com/laanlabs/openshape3d · scans CC-BY on Sketchfab", size=56), 56, "H-h-48")]
+            ov = [(painted(title_overlay, os.path.join(work, "outro.png"), ["Modlr 3D is open source"],
+                           "modlr.tachyon.pt · github.com/danielbbastos/modlr3d · scans CC-BY on Sketchfab", size=56), 56, "H-h-48")]
         segs.append(segment_clip(takes[last]["clips"]["pair"], outro_s, orientation, ov, os.path.join(work, "seg-outro.mp4"),
                                  seek=max(0.0, HOOK_SECONDS - outro_s - 0.2)))
         cue["outro"] = t + 0.25
@@ -692,10 +692,10 @@ def compose(args, corpus, order, results, specs, manifest, out):
                                                   m.get("license", "CC-BY"), m.get("url", "")))
     with open(os.path.join(out, "post.txt"), "w") as f:
         f.write("Ten 3D scans from Sketchfab, each rebuilt as a parametric CAD model by an assistant over MCP in "
-                "OpenShape 3D — and graded by the app against the scan. Silhouette overlap: "
+                "Modlr 3D — and graded by the app against the scan. Silhouette overlap: "
                 + ", ".join("%s %s %%" % (specs[s].get("label", s).lower(), numbers[s]["iou"]) for s in order)
                 + ". The handles, hoses and the valve's second axis are what it misses, and the Deviation Preview "
-                "paints them blue.\n\nOpenShape 3D is open source: app.openshape3d.com · github.com/laanlabs/openshape3d\n\n")
+                "paints them blue.\n\nModlr 3D is open source: modlr.tachyon.pt · github.com/danielbbastos/modlr3d\n\n")
         f.write(open(os.path.join(out, "credits.txt")).read())
 
 
@@ -715,7 +715,7 @@ def main():
     ap.add_argument("--skip-compose", action="store_true")
     ap.add_argument("--tts", choices=["gemini", "edge"], default="gemini")
     ap.add_argument("--gemini-voice", default="Charon")
-    ap.add_argument("--project", default="openshape3d")
+    ap.add_argument("--project", default="modlr3d")
     ap.add_argument("--region", default="us-central1")
     ap.add_argument("--music", default="default", help="a file, none, or default (the hydrant's bed)")
     ap.add_argument("--music-gain", type=float, default=0.22)

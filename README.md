@@ -1,4 +1,4 @@
-# Modlr
+# Modlr 3D
 
 > Sketch usability work (September 2026): [current implementation status and 42-issue queue](docs/archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md). Earlier parity notes contain historical defaults; both annotation visibility switches currently default off (selection-based).
 
@@ -91,7 +91,7 @@ LFS, so the app builds straight after a clone — no local OCCT build needed.
 ```sh
 brew install git-lfs      # once per machine
 git lfs install
-git clone git@github.com:danielbbastos/openshape3d.git
+git clone git@github.com:danielbbastos/modlr3d.git
 ```
 
 If you cloned *without* LFS and the build fails with *"There is no XCFramework
@@ -353,14 +353,14 @@ It cross-compiles a minimal headless OCCT (modeling only — no visualization,
 no third-party deps) for device + simulator and assembles the xcframework.
 Takes a few minutes; you only do it once.
 
-Then open `openshape3d.xcodeproj` in Xcode 26+ and run the `openshape3d` scheme
+Then open `modlr3d.xcodeproj` in Xcode 26+ and run the `modlr3d` scheme
 on an iPad (or iPhone) simulator or device. The Euclid package resolves
 automatically.
 
 Tests: `⌘U`, or
 
 ```sh
-xcodebuild test -project openshape3d.xcodeproj -scheme openshape3d \
+xcodebuild test -project modlr3d.xcodeproj -scheme modlr3d \
   -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)'
 ```
 
@@ -394,7 +394,7 @@ merged: everything that ships is written inside the project. See
 
 ## License
 
-MIT. Modlr is a fork of [openshape3d](https://github.com/laanlabs/openshape3d) by Laan Labs, and is an independent project: it is not affiliated with,
+MIT. Modlr 3D is a fork of [openshape3d](https://github.com/laanlabs/openshape3d) by Laan Labs, and is an independent project: it is not affiliated with,
 endorsed by, or derived from any other CAD application. Product names mentioned
 anywhere in this repository are trademarks of their respective owners and are
 used only for factual comparison.

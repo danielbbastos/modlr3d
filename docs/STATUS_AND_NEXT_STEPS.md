@@ -15,7 +15,7 @@ deviation both ways; `Kernel/AccuracyKit.swift`, Views ▸ Accuracy Report…,
 `accuracy.image`) and the scan-to-CAD-over-MCP pipeline
 (`scripts/scan_to_cad/`, `docs/SCAN_TO_CAD.md`: a phone scan analysed,
 rebuilt through the real MCP server, graded by the app, written up as an
-HTML report and a narrated Blender video); earlier: a sketch on a picked face reads upright (top/bottom faces take the ground's axes, other faces are upright like the front/side planes; Text on a tag's top face now runs along +X); ten YouTube project tutorials (coffee mug, chess pawn & rook, LEGO-style brick, name keychain, twisted vase, bolt & nut with threads, spur gears, fidget spinner, ice cube tray, print-in-place hinged box) from `scripts/youtube_series/project_tutorial.py`, every model checked valid before recording, narrated with a pronunciation guide (CAD /kæd/, fillet FILL-it; `pronunciation.py`); Claude Desktop asks for permission ONCE, proven in the real Desktop 2.110 (the MCP catalog is one tool, `os3d`, whose `op` covers reads, features, views/undo and export; one card, Always allow, 14 more calls unprompted), MCP screenshots are budgeted JPEGs (the 1024² PNG blew Desktop's 1 MB tool-result cap), `model-openshape3d` skill rewritten (full op table, face/edge reading, boolean-overlap rule) and proven on three headless Claude runs plus the Desktop run; the AI control channel ships in 1.3 (Settings ▸ AI Assistant switch, pairing code, in-app MCP, one-click Claude Desktop extension; proven with the real Claude Desktop and a store-user video); AI modelling made usable end to end (MCP server gained exec / faces / edges / check / export, new `/v1/export`, `model-openshape3d` skill, `docs/AI_MODELING_SETUP.md`, tested with real Claude sessions) and the "flowerpot with Claude or ChatGPT" tutorial; three narrated YouTube tutorials (sketching, shapes, materials) from `scripts/youtube_series/`; loft preview creases fixed (banded ruled mesh); welcome screen, bundled sample designs (Demos folder) and App Store preview videos at 886 × 1920 / 1200 × 1600; camera / material / phone safe-area / constraint-sheet fixes (#37–#40); full UI suite on main has no known failures; all twelve App Store screenshots reshot for the new framing; medium-detent sheet tap probe (no other sheet drops taps); Settings reachable on iPhone; switch-tap probe on iPhone (no taps lost, not even in the control); SOLIDWORKS practice problems rerun on main (170 / 202, unchanged); Shell tool opens holed faces, 13.9 over-hollow finding stale; lateral-edge fillet finding stale; practice-problem round 6 (181 / 215 pass, four bugs confirmed); Settings reachable at any width (the iPad mini in portrait lost it too); edge convexity and collinear edge merging fixed (round 6 bug 3); crossing outlines split into real regions (round 6's bug 1); curved-edge midpoints in /v1/edges stable (practice problems 181 / 215, unchanged); render mesh no longer fails validity (round 6's bug 2), heal-loosened booleans refused; a bridge feature is one undo step (round 6's bug 4); 7.29 at 0.00 % (R1 on every edge but the hole rims); practice problems 182 / 215 on merged main (18.3's tube fillet built 0.001 mm off tangent); shell refusals traced (18.3 fixed by the tube offset, 13.9A an OCCT offset limit); a shell over a fillet no longer refused as C0Geometry (18.23's refusals traced); fillets OCCT built no longer refused per edge (practice problems 183 / 215: 13.3 passes, 18.5A / 18.5B with their full R5 sets, 18.5B at −0.001 %); the fillet drag's size probe looks past a failed tiny size; 18.9A's refused sphere/diamond blend traced to a drawn tangency (recipe unchanged); practice problems rerun on main after the shell and fillet fixes (183 / 215, identical); the boolean's face merge no longer corrupts its operands (18.19 cut in drawing order); kernel ops audited for changing their inputs (the heal does not; the enclosed-hollow cut did, now non-destructive); 18.23's shell refusal pinned to the pipe junction over the S step's concave R3; **outstanding work is listed under "Open work" below**; see the newest mission log, the register above, and
+HTML report and a narrated Blender video); earlier: a sketch on a picked face reads upright (top/bottom faces take the ground's axes, other faces are upright like the front/side planes; Text on a tag's top face now runs along +X); ten YouTube project tutorials (coffee mug, chess pawn & rook, LEGO-style brick, name keychain, twisted vase, bolt & nut with threads, spur gears, fidget spinner, ice cube tray, print-in-place hinged box) from `scripts/youtube_series/project_tutorial.py`, every model checked valid before recording, narrated with a pronunciation guide (CAD /kæd/, fillet FILL-it; `pronunciation.py`); Claude Desktop asks for permission ONCE, proven in the real Desktop 2.110 (the MCP catalog is one tool, `os3d`, whose `op` covers reads, features, views/undo and export; one card, Always allow, 14 more calls unprompted), MCP screenshots are budgeted JPEGs (the 1024² PNG blew Desktop's 1 MB tool-result cap), `model-modlr3d` skill rewritten (full op table, face/edge reading, boolean-overlap rule) and proven on three headless Claude runs plus the Desktop run; the AI control channel ships in 1.3 (Settings ▸ AI Assistant switch, pairing code, in-app MCP, one-click Claude Desktop extension; proven with the real Claude Desktop and a store-user video); AI modelling made usable end to end (MCP server gained exec / faces / edges / check / export, new `/v1/export`, `model-modlr3d` skill, `docs/AI_MODELING_SETUP.md`, tested with real Claude sessions) and the "flowerpot with Claude or ChatGPT" tutorial; three narrated YouTube tutorials (sketching, shapes, materials) from `scripts/youtube_series/`; loft preview creases fixed (banded ruled mesh); welcome screen, bundled sample designs (Demos folder) and App Store preview videos at 886 × 1920 / 1200 × 1600; camera / material / phone safe-area / constraint-sheet fixes (#37–#40); full UI suite on main has no known failures; all twelve App Store screenshots reshot for the new framing; medium-detent sheet tap probe (no other sheet drops taps); Settings reachable on iPhone; switch-tap probe on iPhone (no taps lost, not even in the control); SOLIDWORKS practice problems rerun on main (170 / 202, unchanged); Shell tool opens holed faces, 13.9 over-hollow finding stale; lateral-edge fillet finding stale; practice-problem round 6 (181 / 215 pass, four bugs confirmed); Settings reachable at any width (the iPad mini in portrait lost it too); edge convexity and collinear edge merging fixed (round 6 bug 3); crossing outlines split into real regions (round 6's bug 1); curved-edge midpoints in /v1/edges stable (practice problems 181 / 215, unchanged); render mesh no longer fails validity (round 6's bug 2), heal-loosened booleans refused; a bridge feature is one undo step (round 6's bug 4); 7.29 at 0.00 % (R1 on every edge but the hole rims); practice problems 182 / 215 on merged main (18.3's tube fillet built 0.001 mm off tangent); shell refusals traced (18.3 fixed by the tube offset, 13.9A an OCCT offset limit); a shell over a fillet no longer refused as C0Geometry (18.23's refusals traced); fillets OCCT built no longer refused per edge (practice problems 183 / 215: 13.3 passes, 18.5A / 18.5B with their full R5 sets, 18.5B at −0.001 %); the fillet drag's size probe looks past a failed tiny size; 18.9A's refused sphere/diamond blend traced to a drawn tangency (recipe unchanged); practice problems rerun on main after the shell and fillet fixes (183 / 215, identical); the boolean's face merge no longer corrupts its operands (18.19 cut in drawing order); kernel ops audited for changing their inputs (the heal does not; the enclosed-hollow cut did, now non-destructive); 18.23's shell refusal pinned to the pipe junction over the S step's concave R3; **outstanding work is listed under "Open work" below**; see the newest mission log, the register above, and
 [full 42-issue implementation ledger](archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md).
 This is the living handoff document: what is DONE, how the newest subsystems
 work, the dev workflow, and the prioritized next missions.
@@ -23,6 +23,14 @@ Companions: `PARITY_SPEC.md` (feature spec), `PHASE_D_DESIGN.md` (feature-graph
 design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 `TOPO_NAMING_HISTORY_DESIGN.md` (element-naming design, now complete), and
 `AGENT_CONTROL.md` (the `/v1/exec` scripting surface).
+
+## Mission log — 2026-12-07, Full rename from openshape3d to modlr3d & Modlr 3D
+
+- **Project, targets, folders, and symbol renames**:
+  - Renamed Xcode project (`modlr3d.xcodeproj`), scheme (`modlr3d`), targets/folders (`modlr3d/`, `modlr3dTests/`, `modlr3dUITests/`), bridging header (`modlr3d-Bridging-Header.h`), app entry (`modlr3dApp`), test classes (`modlr3dTests`, `modlr3dUITests`, `modlr3dUITestsLaunchTests`), MCP scripts (`scripts/mcp_modlr3d.py`, `scripts/test_mcp_modlr3d.py`), CI workflow, configs, and docs.
+  - Set `INFOPLIST_KEY_CFBundleDisplayName` to `"Modlr 3D"` (Debug and Release) and `DEVELOPMENT_TEAM` to `6865MJ2496`; renamed GitHub repository and `origin` remote to `danielbbastos/modlr3d`.
+  - Preserved upstream legal attribution to `laanlabs/openshape3d` in `LICENSE` and `README.md`.
+- **Verified**: full `modlr3dTests` (`2,440` executed, `10` skipped, `0` failed), `Release` `arm64` simulator build (`BUILD SUCCEEDED`), `Release` iOS device build (`BUILD SUCCEEDED`, signed for `Daniel Clays`), `build-for-testing` (`modlr3d` + `modlr3dTests` + `modlr3dUITests`), and `scripts/test_mcp_modlr3d.py` (`18 passed, 1 skipped`).
 
 ## Mission log — 2026-12-06, Kernel Speed Plan Part 2 complete (Steps 7–8): fast mesh-drag previews & iPad-tuned parallel booleans
 
@@ -34,7 +42,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   - Added `KernelSpeedBenchmarks.testLargeTiltedBooleanParallelAndOBBBenchmark` (6 tilted 35° cylinders, 30–35 faces) and a programmatic 4-hole block fallback (`loadOrBuildReferenceHoledBlock()`) for physical iOS devices without host `#filePath` fixtures.
   - Measured on physical iPad (`Daniel Clays`, iOS 27.2.1, `OS3D_BENCH=1`): on a small 4-cylinder union (22 faces), `parallel=OFF, obb=OFF` was fastest (`seq 11.70 ms`, `multi 4.32 ms` vs `13.46 / 5.16 ms` parallel and `12.77 / 4.86 ms` OBB); on the 30-face tilted 6-cylinder union (`vol 38.8849 mm³`), `SetRunParallel(true)` cut `seq 131.28 → 89.50 ms` (`1.47×`), `multi 99.15 → 47.27 ms` (`2.10×`), and `multi+bgLoad 107.05 → 50.64 ms` (`2.11×`), while `SetUseOBB(true)` showed no gain (`100.02 ms` solo, `47.66 ms` with parallel).
   - Updated `OS3DConfigureBoolean` so **`SetUseOBB` stays OFF** and **`SetRunParallel` auto-enables at `>= 24` total input faces** (`kOS3DBooleanParallelFaceThreshold = 24`, counted with early exit via `OS3DCountFacesUpTo`), with `debugResetBooleanRunParallelToAuto` under `#if DEBUG`.
-- **Verified**: physical iPad benchmarks (`2/2`), targeted `OS3D_BENCH=1` suites (`66/66`: `FaceMeshCacheTests`, `BooleanFaceMergeTests`, `KernelSpeedBenchmarks`, `OffsetFaceTests`), full `openshape3dTests` (`2,439` executed, `10` skipped, `0` failed), and `Release` `arm64` simulator build (`BUILD SUCCEEDED`).
+- **Verified**: physical iPad benchmarks (`2/2`), targeted `OS3D_BENCH=1` suites (`66/66`: `FaceMeshCacheTests`, `BooleanFaceMergeTests`, `KernelSpeedBenchmarks`, `OffsetFaceTests`), full `modlr3dTests` (`2,439` executed, `10` skipped, `0` failed), and `Release` `arm64` simulator build (`BUILD SUCCEEDED`).
 
 ## Mission log — 2026-12-06, OCCT 8.0.1 + MitCAD modeling patchset: 420-patch xcframework, Failure_Corner legacy fallback & green suite
 
@@ -58,7 +66,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   `FilletChainCreditTests`, `port-junction-fillet-chain-credit`,
   `BooleanFaceMergeTests`, `BlendStressTests`, `OffsetFaceTests`) for MitCAD's
   rolling-ball precision and modeling fixes.
-- **Verified**: `openshape3dTests` (sequential on `iPad Air 11-inch (M2)` iOS
+- **Verified**: `modlr3dTests` (sequential on `iPad Air 11-inch (M2)` iOS
   `26.0.1`): `2,434` executed, `8` skipped, `0` failed; `Release` `arm64`
   simulator build succeeded (`ONLY_ACTIVE_ARCH=YES`, `IPHONEOS_DEPLOYMENT_TARGET=26.0`);
   final 3-slice `FilletChainCreditTests` passed (`5` executed, `0` failed).
@@ -70,7 +78,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 - Rebuilt static `ThirdParty/OCCT.xcframework` from upstream OCCT `V8_0_2`
   (`8.0.2`) for `SIMULATORARM64` (`ios-arm64-simulator`), `OS64` (`ios-arm64`),
   and `MAC_CATALYST_ARM64` (`ios-arm64-maccatalyst`) with 48 merged toolkits per
-  slice and flat headers under `Headers/` (preserving `openshape3d.xcodeproj`'s
+  slice and flat headers under `Headers/` (preserving `modlr3d.xcodeproj`'s
   `HEADER_SEARCH_PATHS` unchanged).
 - Updated `scripts/build_occt_ios.sh`:
   - Doc comment pinned to git tag `V8_0_2` + `leetal/ios-cmake`.
@@ -80,7 +88,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
     other `BUILD_LIBRARY_TYPE=Static`, `BUILD_CPP_STANDARD=C++17`,
     `BUILD_MODULE_*`, and `USE_*` options unchanged).
   - Flattened `include/opencascade/` into each slice's `Headers/` directory.
-- Minimal compile fixes in `openshape3d/Kernel/OCCT/OCCTBridge.mm`:
+- Minimal compile fixes in `modlr3d/Kernel/OCCT/OCCTBridge.mm`:
   - Replaced removed `<BRepCheck_ListIteratorOfListOfStatus.hxx>` /
     `BRepCheck_ListIteratorOfListOfStatus` with `<BRepCheck_Status.hxx>`,
     `<NCollection_List.hxx>`, and `NCollection_List<BRepCheck_Status>::Iterator`.
@@ -93,10 +101,10 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   `THIRD_PARTY_NOTICES.md` (static linking, source URL, MIT source + build
   script relinking instructions).
 - **Verified**: `Release` `arm64` simulator build succeeded (`ONLY_ACTIVE_ARCH=YES`,
-  `IPHONEOS_DEPLOYMENT_TARGET=26.0`). Sequential `openshape3dTests` on `iPad
+  `IPHONEOS_DEPLOYMENT_TARGET=26.0`). Sequential `modlr3dTests` on `iPad
   Air 11-inch (M2)` (iOS `26.0.1`): `2425` passed, `8` skipped, `1` failed:
   - `FacePushPullLocalityTests/testRepeatedPushPullKeepsCarryingTheRound`
-    (push/pull op throws `openshape3d.OCCTOpError error 3`) — intentionally
+    (push/pull op throws `modlr3d.OCCTOpError error 3`) — intentionally
     logged and deferred to Phase 2 of the migration on `feat/occt-8.0.2`.
 - **What is left**: investigate & fix the `FacePushPullLocalityTests`
   regression, clean up OCCT 8.0 header deprecation warnings, and build in-app
@@ -144,7 +152,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   - `boolean_union`: `0 → 16` hits (of `18`), mesh `16.05 → 14.28 ms`.
   - `fillet_r0_05`: `12` hits (of `17`), mesh `12.19 ms`.
 - Verified: `FaceMeshCacheTests` + `testMeshPreservationAudit` +
-  `testLocalPrismPushPullBenchmark` (`9/9` passed), full `openshape3dTests`
+  `testLocalPrismPushPullBenchmark` (`9/9` passed), full `modlr3dTests`
   suite (`2,422` executed, `8` skipped, `0` failed), and `Release` `arm64`
   simulator build (`BUILD SUCCEEDED`). Next kernel mission is Step 7
   (kernel-skipping drag previews for slow fallbacks).
@@ -209,7 +217,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
   push `−0.2 mm` kernel `34.79 → 15.37 ms` (~2.26× faster, mesh `31.60 → 32.26 ms`),
   pull `+0.2 mm` kernel `11.35 → 8.60 ms` & mesh `53.93 → 8.18 ms` (~3.89× faster
   total); volumes match (`31.7780` / `35.5620 mm³`).
-- Verified: full `openshape3dTests` suite (2418 executed, 6 skipped, 0 failed),
+- Verified: full `modlr3dTests` suite (2418 executed, 6 skipped, 0 failed),
   targeted post-fix run (`OffsetFaceTests`, `FaceMeshCacheTests`,
   `KernelCaptureReplayTests`, `PushPullBRepTests`: 48/48 passed), and `Release`
   build on `arm64` simulator (`BUILD SUCCEEDED`). All 4 steps of the kernel speed
@@ -264,7 +272,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 - Added `.agents/` to `.gitignore` so local Antigravity skills stay untracked.
 - Removed obsolete root/spike/duplicate files (`AGENTS.md`, `NEXT.md`,
   `OCCTKit/OCCTSpikeMain.mm`, `scripts/run_occt_spike.sh`,
-  `docs/qa/OpenShape3D_CAD_Test_Pack.zip`), archived historical September 2026
+  `docs/qa/Modlr3D_CAD_Test_Pack.zip`), archived historical September 2026
   sketch-parity docs and point-in-time reports under `docs/archive/`, updated
   relative screenshot links in `docs/archive/sketch-parity/REFERENCE_SKETCH_PARITY.md`,
   and updated links in `README.md` and `docs/STATUS_AND_NEXT_STEPS.md`.
@@ -280,10 +288,10 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
 
 ## Mission log — 2026-12-04, Modlr rebrand and AppIcon replacement
 
-- Rebranded the app display name to `Modlr` (`INFOPLIST_KEY_CFBundleDisplayName = Modlr`) and bundle identifiers to `pt.tachyon.modlr`, `pt.tachyon.modlrTests`, and `pt.tachyon.modlrUITests` in `openshape3d.xcodeproj/project.pbxproj`.
-- Replaced `openshape3d/Assets.xcassets/AppIcon.appiconset/` with the Modlr Variant 3C Möbius **M** icon set: single-size 1024×1024 iOS Light (Default), Dark (`luminosity: dark`), and grayscale RGBA Tinted (`luminosity: tinted`) icons plus all 10 macOS Catalyst squircle sizes (`16x16`..`512x512@2x`).
-- Completed full project rebrand pass while retaining MIT license and upstream fork attribution to Laan Labs: updated all 7 OpenShape keys and 6-locale translations in `openshape3d/Localizable.xcstrings`; updated `WelcomeUITests`, `DrawingUITests`, `LiveSendUITests`, and unit tests; rebranded Keychain/agent/UTType IDs (`pt.tachyon.modlr.*`), `WebHandoff` (`modlr.tachyon.pt`), exporters (OBJ/MTL, USDZ, DXF, GLB, 3MF, FreeCAD, DrawingSheet, Renderer log), MCP bridge/extension (`Modlr.mcpb`, `integrations/claude-desktop/`, `scripts/mcp_openshape3d.py`), Firebase/simulator configs (`.firebaserc`, `firebase/*.rules`, `docs/GoogleService-Info.example.plist`, `scripts/run_sim.sh`), `scripts/l10n/glossaries/`, `README.md`, `CONTRIBUTING.md`, and active docs. Kept Xcode target/Swift module name (`openshape3d`) intact.
-- Verified: Release `arm64` simulator build succeeded (`actool` clean, `plutil` confirmed `Modlr` / `pt.tachyon.modlr`, `Modlr.mcpb` bundled); `build-for-testing` succeeded for `openshape3dTests` and `openshape3dUITests`; `openshape3dTests` passed on non-booted `iPad Air 11-inch (M2)` iOS 26.0.1 (`2401` executed, `4` skipped, `0` failures); `scripts/sync_ai_resources.py --check` up to date; `scripts/test_mcp_openshape3d.py` passed (`18` passed, `1` live skipped).
+- Rebranded the app display name to `Modlr` (`INFOPLIST_KEY_CFBundleDisplayName = Modlr`) and bundle identifiers to `pt.tachyon.modlr`, `pt.tachyon.modlrTests`, and `pt.tachyon.modlrUITests` in `modlr3d.xcodeproj/project.pbxproj`.
+- Replaced `modlr3d/Assets.xcassets/AppIcon.appiconset/` with the Modlr Variant 3C Möbius **M** icon set: single-size 1024×1024 iOS Light (Default), Dark (`luminosity: dark`), and grayscale RGBA Tinted (`luminosity: tinted`) icons plus all 10 macOS Catalyst squircle sizes (`16x16`..`512x512@2x`).
+- Completed full project rebrand pass while retaining MIT license and upstream fork attribution to Laan Labs: updated all 7 Modlr3D keys and 6-locale translations in `modlr3d/Localizable.xcstrings`; updated `WelcomeUITests`, `DrawingUITests`, `LiveSendUITests`, and unit tests; rebranded Keychain/agent/UTType IDs (`pt.tachyon.modlr.*`), `WebHandoff` (`modlr.tachyon.pt`), exporters (OBJ/MTL, USDZ, DXF, GLB, 3MF, FreeCAD, DrawingSheet, Renderer log), MCP bridge/extension (`Modlr.mcpb`, `integrations/claude-desktop/`, `scripts/mcp_modlr3d.py`), Firebase/simulator configs (`.firebaserc`, `firebase/*.rules`, `docs/GoogleService-Info.example.plist`, `scripts/run_sim.sh`), `scripts/l10n/glossaries/`, `README.md`, `CONTRIBUTING.md`, and active docs. Kept Xcode target/Swift module name (`modlr3d`) intact.
+- Verified: Release `arm64` simulator build succeeded (`actool` clean, `plutil` confirmed `Modlr` / `pt.tachyon.modlr`, `Modlr.mcpb` bundled); `build-for-testing` succeeded for `modlr3dTests` and `modlr3dUITests`; `modlr3dTests` passed on non-booted `iPad Air 11-inch (M2)` iOS 26.0.1 (`2401` executed, `4` skipped, `0` failures); `scripts/sync_ai_resources.py --check` up to date; `scripts/test_mcp_modlr3d.py` passed (`18` passed, `1` live skipped).
 
 ## Mission log — 2026-12-04, kernel speed step 3: valid-operand cache and multi-tool booleans
 
@@ -314,7 +322,7 @@ design), `FREECAD_PLAYBOOK.md` (the FreeCAD-derived hardening ledger),
     0.70 ms, ~19–21 % faster); multi-tool 9.29 / 9.08 ms (`validateInputs`
     0.64 / 0.64 ms, ~3.2–3.4× faster than sequential baseline). Volumes match
     to the digit (`36.0262 mm³`).
-- Verified: full unit suite (`openshape3dTests`, one clean run: 2410 executed,
+- Verified: full unit suite (`modlr3dTests`, one clean run: 2410 executed,
   4 skipped, 0 failed), including new tests in `BooleanFaceMergeTests`
   (invalid-box refusal, valid-cache timing/equivalence, disjoint/overlapping/
   coplanar multi-tool union/subtract, multi-tool intersect refusal) and
@@ -462,7 +470,7 @@ and their iPad feedback:
   still previews on the main actor (it replays the history).
   `PreviewJobQueueTests` (queue rules; the fixture's Offset Face built off
   the main actor matches the commit's call; a refused fillet says why).
-- Gotcha: `ls -d …/DerivedData/openshape3d-*/…app | head -1` picks the
+- Gotcha: `ls -d …/DerivedData/modlr3d-*/…app | head -1` picks the
   alphabetically first DerivedData, here a stale one. Use `ls -dt`.
 - **Offset-faced bodies reopened mesh-only** ("1 shape(s) opened without
   some detail"), every Offset Face result, not only the new path. The blob
@@ -486,9 +494,9 @@ and their iPad feedback:
 - **Drag step** in the recording (1 mm out to 170+, 10 mm in past ~−27 on a
   20 mm grid) is not explained by zoom, screen depth or speed; the reference app's docs
   don't describe it. Ours is unchanged (`GridScale.toolStep`). Open.
-- Gotcha: this Mac's simulator runs the app as `pt.tachyon.openshape3d`
+- Gotcha: this Mac's simulator runs the app as `pt.tachyon.modlr3d`
   (local bundle id in the uncommitted pbxproj); `simctl launch
-  com.laan.labs.openshape3d` starts a stale older install.
+  com.laan.labs.modlr3d` starts a stale older install.
 
 ## Mission log — 2026-12-03, drag stepping follows the grid rule
 
@@ -620,7 +628,7 @@ takes tangent faces along; Extrude is the Boolean prism. Now the same here.
 
 ## Mission log — 2026-12-02, CI: unit tests and Claude review on GitHub
 
-- **`.github/workflows/unit-tests.yml`** runs `openshape3dTests` (unit tests
+- **`.github/workflows/unit-tests.yml`** runs `modlr3dTests` (unit tests
   only, never the UI suite) on every PR and on pushes to `main`, on a
   `macos-26` runner. OCCT is in Git LFS: only the simulator slice is pulled,
   cached by its LFS object id, because free LFS bandwidth is ~1 GB a month
@@ -638,7 +646,7 @@ takes tangent faces along; Extrude is the Boolean prism. Now the same here.
 - **Tapping a number field selects its value**, so typing replaces it. The
   system keyboard is handled by one app-wide observer,
   `NumericFieldAutoSelect` (in `NumericKeypad.swift`, installed in
-  `openshape3dApp.init`), keyed on the numeric keyboard types. The sketch
+  `modlr3dApp.init`), keyed on the numeric keyboard types. The sketch
   dimension field opts out while it is up (`suppressed`), because it selects
   its own seed and must not select a digit typed on a hardware keyboard. The
   popover pad (`numericKeypad`) and the extrude arrow pill now open with
@@ -960,7 +968,7 @@ Measure rebuilt to the whole of spec §16.3 (now ✅):
   distance is a kernel call). Two selected bodies add Minimum / Central
   distance after Selected / Bounds (`SelectionUXTests` updated).
 - **Agent**: command `view.measure`; MCP op `measure` → `POST /v1/measure`
-  (`AgentMeasureItem`), documented in the model-openshape3d skill.
+  (`AgentMeasureItem`), documented in the model-modlr3d skill.
 
 **Follow-up the same mission (2026-11-25):** Shift-click a second face for
 a quick face-to-face reading in the info bar (`handleQuickFaceMeasure`,
@@ -1220,13 +1228,13 @@ passes alone.
 ## Open work — 2026-10-21, CAD import
 
 - **The web engine lacks this mission's three bridge methods.** The
-  browser's OCCT is a separate C++ port (`openshape-cloud/occt/bridge/
+  browser's OCCT is a separate C++ port (`modlr3d-cloud/occt/bridge/
   occt_bridge.cpp`, built with Emscripten); `boundsOfShape:min:max:`,
   `solidCountOfShape:` and the `…stats:` readers are Swift stand-ins there
   (`Web/OCCTBridgeWasm.swift`): bounds from the render mesh, every
   imported shape a declared solid, nothing sewn or dropped. Porting the
   collector and rebuilding the engine (`occt/build_bridge.sh`) is the
-  open item; `openshape-cloud/docs/IOS_PARITY.md` tracks it.
+  open item; `modlr3d-cloud/docs/IOS_PARITY.md` tracks it.
 
 - **A declared solid that fails validation after ShapeFix is still dropped**
   (counted in the `step` ledger and the notice). A sheet that fails is now
@@ -1286,10 +1294,10 @@ what was done and what was found.
 - **Tests**: `LocalizationTests` (17): English identical to the plain
   literal, placeholder filling, the catalog carrying every name shown through
   `LKey`, every language answering for a sample.
-- **Web app (openshape-cloud)**: the same `L()` runs in the engine with a
+- **Web app (modlr3d-cloud)**: the same `L()` runs in the engine with a
   table the page sends first (`"strings"`); the web bars and sheets (653
   literals) and the page's own components (390 `t()` calls) are translatable;
-  Settings has a Language menu. **Website (openshape3d-www)**: `/de`, `/es`,
+  Settings has a Language menu. **Website (modlr3d-www)**: `/de`, `/es`,
   `/fr`, `/ja`, `/ko`, `/zh` with `hreflang`, translated UI text and the 17
   articles.
 
@@ -1360,7 +1368,7 @@ store".
   names, product names, and an assembly with a part placed twice
   (`Fixtures/STEP/assembly-names-colours.step`).
 - Web: the OCCT module gained the same two entry points
-  (`occt/bridge`, openshape-cloud), so STEP from the browser carries names,
+  (`occt/bridge`, modlr3d-cloud), so STEP from the browser carries names,
   colours and painted faces too.
 
 **#139, what was left: SwiftUI on every step of an arrow drag.** Sampled
@@ -1415,7 +1423,7 @@ approval. The store version, the build choice, What's New and the review
 notes went through the shared tool `../../appstore-connect/asc` (app key
 `shape`; the text is in `marketing/listing.md`). The review notes give no
 test key for the assistant panel. The web app has the same
-changes (openshape-cloud#23, live the same day). The upload warned that
+changes (modlr3d-cloud#23, live the same day). The upload warned that
 from April 2027 builds must use the iOS 27 SDK (Xcode 27).
 
 **Still open after this batch:**
@@ -1549,7 +1557,7 @@ there as not rebuilt.
   from inside the app; a real click on a Mac is still worth one look
   (gotcha 65 says why it could not be scripted).
 - A `.blend` from Blender 3.x or 4.x has not been tried on a real file.
-- The web app: the engine has to be rebuilt for this batch (openshape-cloud).
+- The web app: the engine has to be rebuilt for this batch (modlr3d-cloud).
 
 
 ## Mission log — 2026-11-26, the assistant panel: three providers, and the MCP route offered in it
@@ -2091,7 +2099,7 @@ deviation, and build a fixing pipeline. Everything is in
   `/v1/export`, runs the oracle on the export against the original, applies
   the TEST_PLAN §3 gates, undoes, and writes `runs/<id>/` (REPORT.md,
   results.json, exports, oracle JSON, every MCP call).
-- `openshape3dTests/ImportQATests.swift`: the offline half, manifest-driven
+- `modlr3dTests/ImportQATests.swift`: the offline half, manifest-driven
   (ten tests, half a second).
 - `tools/generate_sewing_fixtures.cpp` and fixtures M17–M19 (a box written
   as a shell with no solid, also as IGES trimmed surfaces; a solid beside a
@@ -2191,7 +2199,7 @@ the zip in Downloads, on the real scan (`docs/SCAN_TO_CAD.md`).
   tool gained read ops `accuracy` and `accuracy.image` (both dialects, the
   Python server too; `MCPTools.json`, the skill and the derived guide /
   tools.json / .mcpb re-synced), `AgentRoute.isImage`. `AgentRouterTests`
-  (+3), `AgentMCPTests` (+1), `test_mcp_openshape3d.py` (+1).
+  (+3), `AgentMCPTests` (+1), `test_mcp_modlr3d.py` (+1).
 - **UI**: Views ▸ **Accuracy Report…** / command `view.accuracyReport`
   (`UI/AccuracyReportSheet.swift`): pick reference and model, alignment,
   tolerance, three or six views; computes off the main thread; overlays
@@ -2317,12 +2325,12 @@ the zip in Downloads, on the real scan (`docs/SCAN_TO_CAD.md`).
   Dispatch (the web's WebAssembly build). The superseded Blender film
   scripts (`make_video.py`, `blender_video.py`) are gone. Web parity: the
   Accuracy Report sheet and the Deviation Preview legend are ported
-  (openshape-cloud `Web/WebAccuracy.swift`, Views menu entries); the
+  (modlr3d-cloud `Web/WebAccuracy.swift`, Views menu entries); the
   viewport colours needed nothing, since `scene` already carried them. The web app has no
   Accuracy Report yet, so the preview is a parity gap there too
-  (`openshape-cloud/docs/IOS_PARITY.md`).
+  (`modlr3d-cloud/docs/IOS_PARITY.md`).
 - **Not yet in the web app**: the kernel compiles there unchanged, but the
-  sheet is not ported (openshape-cloud `docs/IOS_PARITY.md` lists it).
+  sheet is not ported (modlr3d-cloud `docs/IOS_PARITY.md` lists it).
 
 - **A corpus of ten Sketchfab scans** (2026-10-21, the user: "find 10 cad
   type models on sketchfab … do tests … make videos"): two extinguishers,
@@ -2476,17 +2484,17 @@ detail; this is the register to read first.
 
 ## Mission log — 2026-10-11, Export ▸ Open on the Web…
 
-The design can now be opened in the web app (app.openshape3d.com, repo
-laanlabs/openshape-cloud — the same Swift model/kernel compiled to
+The design can now be opened in the web app (modlr.tachyon.pt, repo
+modlr3d-cloud — the same Swift model/kernel compiled to
 WebAssembly). Same flow as OpenPlan3D's "Open in OpenPlan3D":
 
 - **Export ▸ Open on the Web…** (`OpenOnWebButton`) opens `WebHandoffSheet`:
   it says what is sent and for how long, and uploads only on **Send**. Then a
-  QR code, the link (`https://app.openshape3d.com/?open=CODE`), Open in
+  QR code, the link (`https://modlr.tachyon.pt/?open=CODE`), Open in
   Browser, Share Link, Copy Link, and when the link expires.
 - **`App/WebHandoff.swift`**: `WebHandoffService` (actor) POSTs the session's
   `.os3d` (`ProjectArchive.encoded()`, after `session.save()`) to
-  `https://app.openshape3d.com/api/handoffs` as `application/octet-stream`.
+  `https://modlr.tachyon.pt/api/handoffs` as `application/octet-stream`.
   201 → `{code, expiresAt}`, validated strictly (8 symbols from the server's
   alphabet, expiry 1 min–24 h ahead). 413/429/503 map to messages pointing at
   Export ▸ Project Archive (.os3d). No automatic retry (an uncertain failure
@@ -2494,7 +2502,7 @@ WebAssembly). Same flow as OpenPlan3D's "Open in OpenPlan3D":
   sending. The same unchanged design (SHA-256) reuses its link within a
   session; concurrent sends share one upload. No account, device ID or
   anything else is sent.
-- Server side, limits and privacy: openshape-cloud `docs/HANDOFF.md`
+- Server side, limits and privacy: modlr3d-cloud `docs/HANDOFF.md`
   (24-hour links, enforced on read; global daily/minute quota; designs
   readable only through the server, Storage rules stay closed).
 - The website's privacy policy now describes Open on the Web and bug reports
@@ -2545,7 +2553,7 @@ app — not of the input — asks on the spot. All eight reports are closed
 
 The one open in-app report ("Fillet breaks the mesh … there are some holes
 in it now", 1.3 build 3, iPad) reproduced from its attachment, committed as
-`openshape3dTests/Fixtures/bugreport-a6fea315-fillet.os3d` and replayed in
+`modlr3dTests/Fixtures/bugreport-a6fea315-fillet.os3d` and replayed in
 `FilletHolesBugReportTests`. The design is Extrude (block with a Ø2 hole) →
 Push/Pull (a wall pushed 1.5 in, through the hole's centre) → Revolve →
 Union → Fillet R1.
@@ -2560,7 +2568,7 @@ Union → Fillet R1.
   long sliver hole in the rounded wall, byte-identical to the mesh the user
   saved. Euclid's `isWatertight` cannot see this (it judges polygons before
   triangulation, and passes or fails on harmless T-junction seams);
-  `openshape3dTests/RenderDefects.swift` counts open and flipped edges on the
+  `modlr3dTests/RenderDefects.swift` counts open and flipped edges on the
   triangles the app actually draws.
 - **Fix:** `OCCTKernel.pushPullResult` — the bridge builds the tool (the
   B-rep face's own prism to pull; a box past the moved plane to push, the
@@ -2631,7 +2639,7 @@ Union → Fillet R1.
 ## Mission log — 2026-09-18, ten project tutorials for YouTube
 
 - **Ten narrated videos** in `marketing/youtube/` (gitignored), the classic
-  CAD-tutorial projects: `openshape3d-{coffee-mug, chess-pawn-rook,
+  CAD-tutorial projects: `modlr3d-{coffee-mug, chess-pawn-rook,
   lego-brick, name-keychain, twisted-vase, bolt-and-nut-threads, spur-gear,
   fidget-spinner, ice-cube-tray, print-in-place-hinged-box}-tutorial.mp4`,
   1:55–2:57 each at 1920×1080, about −16 LUFS, each with `-metadata.md` (title,
@@ -2673,7 +2681,7 @@ asked once"), and a "Tool result is too large. Maximum size is 1MB" banner.
 - **How Desktop 2.110 approves MCP tools, tested in the app itself:** by tool
   NAME, on first use. `annotations.readOnlyHint` does NOT skip the prompt —
   it only files the tool under "Read-only tools" in Settings ▸ Extensions ▸
-  OpenShape 3D (an annotated `os3d_edges` still prompted after three
+  Modlr 3D (an annotated `os3d_edges` still prompted after three
   annotated reads ran). The first attempt here (nine annotated reads + one
   write tool) was built on a misreading of Desktop's bundle and is gone.
 - **The fix: ONE listed tool, `os3d`** (`MCPTools.json`, both dialects; the
@@ -2686,10 +2694,10 @@ asked once"), and a "Tool result is too large. Maximum size is 1MB" banner.
   route, so recorded sessions replay and a Desktop holding a stale list keeps
   working. Tests: `AgentMCPTests` (catalog is `["os3d"]`, every read op
   routes, views/undo/export ride on it, JPEG screenshot),
-  `test_mcp_openshape3d.py` (same, offline + `--live`).
+  `test_mcp_modlr3d.py` (same, offline + `--live`).
 - **Proof in Claude Desktop 2.110** (Debug Catalyst app, extension toggled
   off/on so Desktop re-listed): "40 mm cube, 3 mm rounds, save an STL, show
-  me" → ONE card ("Claude wants to use OpenShape 3D"), Always allow, then 14
+  me" → ONE card ("Claude wants to use Modlr 3D"), Always allow, then 14
   calls with no prompt; Settings now shows the one tool as Always allow.
   STL watertight, 40 × 40 × 40, 63 108 mm³ against the app's 63 109.
   A FRESH chat afterwards ("90 mm coaster, 1 mm round-over, show me") got
@@ -2707,7 +2715,7 @@ asked once"), and a "Tool result is too large. Maximum size is 1MB" banner.
   `format=jpeg&maxBytes=`; `AgentBridge.jpeg(fromPNG:maxBytes:)` drops
   quality then shrinks until it fits; MCP asks for JPEG under 700 kB
   (~290 kB for a model at 1024²). REST default stays PNG for `curl`.
-- **Skill (`model-openshape3d`, = MCP `instructions` = op `guide`):** the
+- **Skill (`model-modlr3d`, = MCP `instructions` = op `guide`):** the
   complete op table (the face ops, pattern kinds, transform's +Z default
   rotation axis, mirror's `keepOriginal`, the read ops), a "reading faces
   and edges" section with the real field names (`areaMM2`, `centroid`,
@@ -2752,7 +2760,7 @@ build could not be driven at all.
   writes into **Downloads** (sandbox entitlement added) under a sanitized
   name, never overwriting.
 - **Claude Desktop extension**: `integrations/claude-desktop/` →
-  `OpenShape3D.mcpb` (validated with `@anthropic-ai/mcpb`), a zero-dependency
+  `Modlr3D.mcpb` (validated with `@anthropic-ai/mcpb`), a zero-dependency
   Node relay stdio↔`/mcp` that scans ports 8787–8796 for the app, sends the
   pairing code (a sensitive `user_config` field), and answers in plain English
   when the app is closed or the code is wrong. Settings' **Add to Claude
@@ -2814,7 +2822,7 @@ sessions' Simulator windows come forward on this desktop.
 `qlmanage -t` hangs on this Mac.
 
 **Video.** `scripts/youtube_series/ask_claude.py <material>` →
-`marketing/youtube/openshape3d-ask-claude.mp4`: cut after the fact from real
+`marketing/youtube/modlr3d-ask-claude.mp4`: cut after the fact from real
 screenshots of every setup step and a window recording of the Mac app while a
 real Claude session (through the extension's relay) built the pot and then
 made it 15 cm tall; the panel shows Claude's own messages when it sent them.
@@ -2834,7 +2842,7 @@ taller" is undo-and-rebuild.
 ChatGPT" needed the AI path to actually work for a stranger. It did not: the
 MCP server exposed five read/command tools and **no `/v1/exec`**, so Claude
 Desktop or ChatGPT could look at a design but not build one; the
-`drive-openshape3d` skill still said parameterized ops "have no endpoint";
+`drive-modlr3d` skill still said parameterized ops "have no endpoint";
 nothing could hand back an STL; and the server assumed port 8787, which
 another program owns on this Mac (it then answers nonsense).
 
@@ -2843,21 +2851,21 @@ another program owns on this Mac (it then answers nonsense).
   bridge, `AgentRouterTests`): the Export menu's bytes, per body, typed
   refusals. `up=z` turns the Y-up world a quarter turn about X so a part
   standing on the ground plane stands on a slicer's bed.
-- `scripts/mcp_openshape3d.py` 1.1: `os3d_exec`, `os3d_faces`, `os3d_edges`,
+- `scripts/mcp_modlr3d.py` 1.1: `os3d_exec`, `os3d_faces`, `os3d_edges`,
   `os3d_sketches`, `os3d_check`, `os3d_export` (writes the file, reports
   triangles), `os3d_guide`; a feature that came back `failed: true` is an
   MCP `isError`; port discovery (`OS3D_AGENT_PORT="8787,8899"`, first port
-  where `app == "openshape3d"` answers); `OS3D_MCP_LOG` call log. Still
+  where `app == "modlr3d"` answers); `OS3D_MCP_LOG` call log. Still
   stdlib-only, still Python 3.9.
-- `.claude/skills/model-openshape3d/SKILL.md` (since 2026-12-04 the source is
-  `openshape3d/Agent/ModelingGuide.md`; `.claude/` is local-only) — the modelling guide (Y-up,
+- `.claude/skills/model-modlr3d/SKILL.md` (since 2026-12-04 the source is
+  `modlr3d/Agent/ModelingGuide.md`; `.claude/` is local-only) — the modelling guide (Y-up,
   seed points, revolve axes in sketch space, per-shape indices, the verify
   loop, print export). ONE source: the server sends it as MCP `instructions`
   and as `os3d_guide`, so ChatGPT/Codex and Claude Desktop get the same text
   Claude Code gets as a skill.
 - `docs/AI_MODELING_SETUP.md` — end-user setup for Claude Desktop, Claude
   Code and ChatGPT/Codex (`~/.codex/config.toml`).
-- `scripts/test_mcp_openshape3d.py` — 15 offline tests (real subprocess over
+- `scripts/test_mcp_modlr3d.py` — 15 offline tests (real subprocess over
   stdio against a stub bridge) + `--live`, which models the pot through the
   tools and holds it to Pappus (1e-3 mm³) and a watertight, Z-up STL.
 
@@ -2870,7 +2878,7 @@ another program owns on this Mac (it then answers nonsense).
 | ChatGPT/Codex (`codex exec` from ChatGPT.app, server passed with `-c mcp_servers…`) | — | **Handshake only**: `codex-mcp-client` initialized, took the 7.7 k instructions and listed all 12 tools. The model run itself was refused — the account is out of Codex usage until 2026-09-19 and there is no `OPENAI_API_KEY` here. Re-run the flowerpot prompt then |
 
 **Video.** `scripts/youtube_series/ai_flowerpot.py` →
-`marketing/youtube/openshape3d-ai-flowerpot.mp4` + metadata. Setup chapters
+`marketing/youtube/modlr3d-ai-flowerpot.mp4` + metadata. Setup chapters
 are slides over the idle recording; the build is
 `ai_flowerpot_session.json` — the first Claude session's real calls —
 replayed at narration pace with ids re-mapped, and the take aborts if the
@@ -2998,7 +3006,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
 ## Mission log — 2026-09-17, YouTube tutorial series: sketching, shapes, materials
 
 - **Three narrated tutorials** in `marketing/youtube/` (gitignored):
-  `openshape3d-tutorial-{sketching,shapes,materials}.mp4`, each ~3½ min at
+  `modlr3d-tutorial-{sketching,shapes,materials}.mp4`, each ~3½ min at
   1920×1080 with a chapter panel, plus a `-metadata.md` beside each (title,
   description with chapter timestamps generated from the take's timeline,
   tags, thumbnail text). Pipeline in **`scripts/youtube_series/`** (README
@@ -3171,7 +3179,7 @@ would fix it. There is no op to rename a body (both parts are "Revolve").
   on a phone without scrolling. DEBUG hooks: `OS3D_WELCOME` forces it;
   `OS3D_FRESH` / `OS3D_AUTO_OPEN` / `OS3D_RESET_STORE` suppress it without
   marking it seen, so every existing UI test still starts where it did.
-- **Sample designs** (`Model/SampleDesigns.swift`, `openshape3d/Demos/`):
+- **Sample designs** (`Model/SampleDesigns.swift`, `modlr3d/Demos/`):
   four `.os3d` archives — Motorcycle Wheel, Mounting Plate, Glass Bottle,
   Plate Cam — baked from the live app by `scripts/demo_models.py` (the
   screenshot scenes plus the cycloidal cam) through the new
@@ -4411,7 +4419,7 @@ Existing `SketchToolsUITests` exposed a missing `RedoButton` accessibility ident
 Complaint: "drawing a sketch and dimensions staying visible for the user to
 click and edit are missing." Half wrong, and the accurate half was sharper —
 worth recording because the wrong half nearly sent the work in the wrong
-direction. openshape3d already HAD tappable, editable, expression-aware
+direction. modlr3d already HAD tappable, editable, expression-aware
 dimension badges with red conflict attribution. What it did not have:
 
 - both annotation overlays were gated on `viewModel.mode.isSketching`, so
@@ -4491,7 +4499,7 @@ Two real bugs surfaced while building it:
    `UnionThenSubtractBugReportTests`, `NumericKeypadTests`,
    `SketchAnnotationVisibilityTests`, `SketchParityStepsUITests`), keep
    `TwoShapeReproUITests` — it depends on nothing uncommitted — then
-   `git stash push -- openshape3d/ openshape3dTests/ openshape3dUITests/`.
+   `git stash push -- modlr3d/ modlr3dTests/ modlr3dUITests/`.
    Leave `project.pbxproj` alone; the target uses filesystem-synchronized
    groups, so parked files simply drop out of the build.
    **CULPRIT: the pad work, and specifically `SketchDimensionOverlay.swift`.**
@@ -4526,7 +4534,7 @@ Two real bugs surfaced while building it:
    `_UIFocusRegionContainerProxy _searchForFocusRegionsInContext:` 554,
    `_UIFocusRegionSearchContextSearchForFocusRegionsInEnvironment` 544. Capture
    it with: start the test with `nohup`, poll
-   `pgrep -f "CoreSimulator/Devices/<UDID>.*openshape3d.app/openshape3d"` for
+   `pgrep -f "CoreSimulator/Devices/<UDID>.*modlr3d.app/modlr3d"` for
    the pid, wait ~14 s, then `sample <pid> 10 1 -mayDie -file …`.
    `sample` cannot resolve simulator processes BY NAME — use the pid.
 
@@ -4842,7 +4850,7 @@ are **still not published**. Do that before the build reaches anyone else.
   drop. The feature's UUID was pasted into the field, the test read the
   changed value as "reordered", and its Undo undid the extrude ("1 row").
   A real bug for fingers too. Fix: `AppDragPayload` (typed Transferable,
-  custom UTType `com.laan.labs.openshape3d.drag-payload`) is now the
+  custom UTType `com.laan.labs.modlr3d.drag-payload`) is now the
   payload for history rows and Items rows/folders; text fields refuse it
   and the row's `dropDestination` receives it. (Gallery cards still drag
   Strings — no text fields there.)
@@ -4945,7 +4953,7 @@ are **still not published**. Do that before the build reaches anyone else.
   (`BugReporting.swift`), **no Firebase SDK, no analytics, nothing sent
   until Send**. The form's footer lists exactly what goes along (app
   version, OS, device model, design name and counts, last undo title).
-- **Config is git-ignored.** `openshape3d/GoogleService-Info.plist`
+- **Config is git-ignored.** `modlr3d/GoogleService-Info.plist`
   (API key, project ID, bucket) is in `.gitignore`; copy
   `docs/GoogleService-Info.example.plist` there. Without it the sheet
   shows "not configured" and Send stays disabled. Rules the project needs
@@ -5040,7 +5048,7 @@ are **still not published**. Do that before the build reaches anyone else.
   home-made `sigsetjmp` guard was tried first and is the wrong tool: it
   leaves OCCT's `Standard_ErrorHandler` chain dangling and the NEXT kernel
   call dies in `FindHandler` (gotcha 55). Fixture:
-  `openshape3dTests/Fixtures/Captures/clevis-lug-junction-fillet-r2`.
+  `modlr3dTests/Fixtures/Captures/clevis-lug-junction-fillet-r2`.
 - **Cylindrical face draft reached the kernel only on paper.** The point that
   identified the picked face to OCCT was the centroid of ALL side facets —
   on a full cylinder that is on the axis, its radial push-out undefined —
@@ -5701,7 +5709,7 @@ are **still not published**. Do that before the build reaches anyone else.
   element names; both FaceRefs and EdgeRefs opportunistically upgrade legacy
   refs to identity. Revolve/sweep/loft naming and the EdgeRef upgrade were
   the final deferrals. See `TOPO_NAMING_HISTORY_DESIGN.md`.
-- **Real-part validation.** openshape3d builds real CAD parts to spec,
+- **Real-part validation.** modlr3d builds real CAD parts to spec,
   verified against independent ground truth across three sources:
   FreeCAD tutorials (iron angle exact both ways; op-coverage matrix,
   `scripts/rebuild_freecad_angle.py`), TraceParts catalogue parts (a
@@ -6115,41 +6123,41 @@ Everything routes through the same three seams as the rest of the app:
 `KernelOps` (geometry), `DocumentCommand` (mutation), `EditorViewModel`
 (state machine).
 
-- `openshape3d/Kernel/EdgeTopology.swift` — `SelectableEdge` (endpoints + the
+- `modlr3d/Kernel/EdgeTopology.swift` — `SelectableEdge` (endpoints + the
   two adjacent face normals + convexity, decided from the triangle winding);
   `selectableEdges(from:)` welds positions and merges TOUCHING collinear
   same-face-pair creases into maximal straight edges; `signature(of:)` / `resolve(_:in:sizeScale:)` re-find an edge after a
   rebuild (adjacent-face-normal PAIR dominates the score).
-- `openshape3d/Kernel/KernelOps.swift` — `chamferEdge` (subtract a triangular
+- `modlr3d/Kernel/KernelOps.swift` — `chamferEdge` (subtract a triangular
   corner-wedge prism), `filletEdge` (subtract the corner parallelogram MINUS a
   tangent cylinder **centered on the edge** — Euclid's `extrude` is centered,
   so the cylinder must be too).
-- `openshape3d/Model/FeatureRefs.swift` — `EdgeRef`/`EdgeSignature`.
-- `openshape3d/Model/FeatureGraph.swift` — `FeatureKind.chamfer/.fillet`,
+- `modlr3d/Model/FeatureRefs.swift` — `EdgeRef`/`EdgeSignature`.
+- `modlr3d/Model/FeatureGraph.swift` — `FeatureKind.chamfer/.fillet`,
   `evalEdgeBlend`: resolves `EdgeRef`s against the **input** body (a blend
   destroys the edge it names), errors → History badge. JSON-Codable kinds, so
   no schema migration was needed.
-- `openshape3d/Editor/EditorViewModel.swift` — blend section:
+- `modlr3d/Editor/EditorViewModel.swift` — blend section:
   `beginBlend/handleBlendEdgeTap/commitBlend/cancelBlend`, live `blendPreview`
   (recomputed on edge toggle + `blendValue` didSet, rendered IN PLACE of the
   source body, high-bit GPU-cache revision `(1<<62)|n`),
   `beginBlendDrag/updateBlendDrag/endBlendDrag`, `resetBlendState()` (state
   only — **never mutates `selection`**; wired into `cancelTransientPicks` and
   `sanitizeAfterHistoryChange`).
-- `openshape3d/UI/ViewportView.swift` — `.pickingBlendEdges` drag branch:
+- `modlr3d/UI/ViewportView.swift` — `.pickingBlendEdges` drag branch:
   geometric screen-space arrow grab (same as face push/pull); drag delta
   projects onto the arrow's **on-screen** direction × `worldUnitsPerPoint`.
-- `openshape3d/UI/EditorView.swift` — `blendBar` replaces `NumericInputBar`
+- `modlr3d/UI/EditorView.swift` — `blendBar` replaces `NumericInputBar`
   in the bottom stack while picking (never two bottom overlays — see gotchas).
 - Arrow rendering is free: publishing `scene.pullArrow` during the pick makes
   `ExtrudeGizmoOverlay` draw the handle; `extrudeArrowLabel` is nil in blend
   mode so no extrude pill appears. `isValid=false` (preview ate the body)
   renders it red, and `canCommitBlend` disables Apply.
 
-Tests: `openshape3dTests/KernelBlendTests.swift` (exact volumes),
-`openshape3dTests/FeatureBlendEvalTests.swift` (parametric eval, edit-rebuild,
+Tests: `modlr3dTests/KernelBlendTests.swift` (exact volumes),
+`modlr3dTests/FeatureBlendEvalTests.swift` (parametric eval, edit-rebuild,
 multi-edge additivity, error surfacing),
-`openshape3dUITests/BlendUITests.swift` (4 end-to-end flows incl. drag).
+`modlr3dUITests/BlendUITests.swift` (4 end-to-end flows incl. drag).
 
 ### Known v1 gaps of the MESH path (deliberate, documented)
 - Corners where 3+ blended edges meet are best-effort (sequential CSG order).
@@ -6197,7 +6205,7 @@ and folds them into the new framework. `DEPLOYMENT_TARGET` is an iOS version
 Build/run for the Mac:
 
 ```
-xcodebuild build -scheme openshape3d -destination 'platform=macOS,variant=Mac Catalyst'
+xcodebuild build -scheme modlr3d -destination 'platform=macOS,variant=Mac Catalyst'
 ```
 
 Notes:
@@ -6225,11 +6233,11 @@ Notes:
   since 2026-12-04; these rules live here.)
 - Simulator UDID: `69DB84F4-607C-46F2-9089-3E8C0770B4A9` (iPad). Ad-hoc
   screenshots: `scripts/run_sim.sh`.
-- Build: `xcodebuild build -scheme openshape3d -destination 'platform=iOS Simulator,id=69DB84F4-...'`
+- Build: `xcodebuild build -scheme modlr3d -destination 'platform=iOS Simulator,id=69DB84F4-...'`
 - Tests (always `-parallel-testing-enabled NO`):
-  - unit: `-only-testing:openshape3dTests`
-  - UI: `-only-testing:openshape3dUITests/<Class>[/<test>]`
-- UI-test helpers in `openshape3dUITests/PullArrowTestSupport.swift`:
+  - unit: `-only-testing:modlr3dTests`
+  - UI: `-only-testing:modlr3dUITests/<Class>[/<test>]`
+- UI-test helpers in `modlr3dUITests/PullArrowTestSupport.swift`:
   `startSketchTool(app,"Rect")`, `tapPaletteTool(app, group:"Modify", id:/label:)`
   (opens the flyout only if the tool isn't already hittable), `dragPullArrow`.
   Fresh-document launch: `app.launchEnvironment["OS3D_FRESH"] = "1"`.
@@ -6255,8 +6263,8 @@ Notes:
 | `OS3D_GIZMO_DEBUG` | Print the gizmo part each drag grabs, its world delta, and the rotation pill's live value |
 | `OS3D_DEBUG_IMPORT_MESH=<path>` | Open the Import Units prompt for that mesh file once the editor appears (the UI suite's stand-in for the file picker). |
 | `OS3D_RESET_STORE` | **Destructive.** Delete the SwiftData store before it opens — the app starts with zero projects. Every UI test sets it (see below); do not put it in a shell profile or a scheme you also model in. |
-| `OS3D_AGENT` / `OS3D_AGENT_PORT` | Loopback control channel for driving the app from Claude (`Agent/`). Health, command catalog, editor state (incl. per-feature `evalErrors`), `POST /v1/command`, `POST /v1/exec`, `GET /v1/check` (geometry health), `POST /v1/capture` (repro snapshot), and a PNG of the viewport. Clients: the local `drive-openshape3d` skill (Claude Code, via curl) and `scripts/mcp_openshape3d.py` (Claude Desktop). Protocol: **`docs/AGENT_CONTROL.md`**. NOTE: another local service may squat port 8787 (it did on this machine) — the app then binds IPv6 only and curl answers from the wrong server; launch with `OS3D_AGENT_PORT=8899`. |
-| `OS3D_KERNEL_CAPTURE` | Failing kernel ops auto-dump their inputs + params as replayable bundles to `Documents/KernelCaptures` (`=0` disables; default ON in the app, OFF under XCTest). Pull with `scripts/fetch_captures.sh`; promote to `openshape3dTests/Fixtures/Captures`. **`docs/KERNEL_DEBUG_TOOLING.md`** is the workflow. |
+| `OS3D_AGENT` / `OS3D_AGENT_PORT` | Loopback control channel for driving the app from Claude (`Agent/`). Health, command catalog, editor state (incl. per-feature `evalErrors`), `POST /v1/command`, `POST /v1/exec`, `GET /v1/check` (geometry health), `POST /v1/capture` (repro snapshot), and a PNG of the viewport. Clients: the local `drive-modlr3d` skill (Claude Code, via curl) and `scripts/mcp_modlr3d.py` (Claude Desktop). Protocol: **`docs/AGENT_CONTROL.md`**. NOTE: another local service may squat port 8787 (it did on this machine) — the app then binds IPv6 only and curl answers from the wrong server; launch with `OS3D_AGENT_PORT=8899`. |
+| `OS3D_KERNEL_CAPTURE` | Failing kernel ops auto-dump their inputs + params as replayable bundles to `Documents/KernelCaptures` (`=0` disables; default ON in the app, OFF under XCTest). Pull with `scripts/fetch_captures.sh`; promote to `modlr3dTests/Fixtures/Captures`. **`docs/KERNEL_DEBUG_TOOLING.md`** is the workflow. |
 
 To read `print()` output from a hook, launch through a console pty:
 
@@ -6264,7 +6272,7 @@ To read `print()` output from a hook, launch through a console pty:
 SIMCTL_CHILD_OS3D_FRESH=1 SIMCTL_CHILD_OS3D_DEBUG_SEED=1 \
 SIMCTL_CHILD_OS3D_GIZMO_DEBUG=1 \
 xcrun simctl launch --console-pty 69DB84F4-607C-46F2-9089-3E8C0770B4A9 \
-  com.laan.labs.openshape3d > /tmp/os3d.log 2>&1 &
+  com.laan.labs.modlr3d > /tmp/os3d.log 2>&1 &
 ```
 
 That loop — seed, drive the sim with taps/swipes, read the log — is how the
@@ -6481,7 +6489,7 @@ first differing frame is the one you want.
    count as the tell, since a healthy run emits those too.
 
 17. **Running the unit suite kills the live agent app.** The test host IS
-    `openshape3d.app`: `xcodebuild test` reinstalls and relaunches it, so any
+    `modlr3d.app`: `xcodebuild test` reinstalls and relaunches it, so any
     `/v1/exec` session in flight dies with "remote end closed connection
     without response" — no crash report, no `[agent]` log line, nothing to
     debug. Never run the suite (even `run_in_background`) while driving the
@@ -6989,7 +6997,7 @@ first differing frame is the one you want.
     "would like to access data from other apps" prompt, because it shares
     the App Store build's container. For a scripted check, build a copy
     with its own identifier and local signing
-    (`PRODUCT_BUNDLE_IDENTIFIER=com.laan.labs.openshape3d.probe
+    (`PRODUCT_BUNDLE_IDENTIFIER=com.laan.labs.modlr3d.probe
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`): it gets
     its own container and never touches real designs. Its container cannot
     be read from a terminal, and `log show` returns nothing for it, so have
@@ -7650,7 +7658,7 @@ exists — the representation itself must become analytic).
 claim that used to sit here was stale, a fresh checkout builds without running
 the script). OCCT is now **linked into the app** and callable
 from Swift via `OCCTKernel` (Obj-C++ `OCCTBridge` behind a dedicated bridging
-header — NOT `ShaderTypes.h`, which Metal shares). `openshape3dTests/
+header — NOT `ShaderTypes.h`, which Metal shares). `modlr3dTests/
 OCCTKernelTests` proves it in-suite (extruded circle = 1 analytic cylinder);
 **full suite 499 green**. STEP/IGES deferred (build-flag flip; ~doubles the lib).
 **A circle extrude now renders as a TRUE smooth cylinder** (OCCT analytic

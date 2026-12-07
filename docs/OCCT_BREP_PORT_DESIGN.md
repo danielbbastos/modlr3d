@@ -142,12 +142,12 @@ reconsider (e.g. server-side kernel) before investing in op migration.
 tests). OCCT is now a linked dependency of the app target, reachable from Swift:
 
 - **Sources** live in the app's synchronized group so they compile into the app:
-  `openshape3d/Kernel/OCCT/OCCTBridge.{h,mm}` (Obj-C++ facade) and
+  `modlr3d/Kernel/OCCT/OCCTBridge.{h,mm}` (Obj-C++ facade) and
   `OCCTKernel.swift` (Swift-native wrapper — the only thing feature code calls;
   the Obj-C surface never leaks). The historical standalone
   `OCCTKit/OCCTSpikeMain.mm` (had a `main()`, since removed) stayed OUT of the
   app target.
-- **Bridging header:** a NEW `openshape3d/openshape3d-Bridging-Header.h` imports
+- **Bridging header:** a NEW `modlr3d/modlr3d-Bridging-Header.h` imports
   both `Shaders/ShaderTypes.h` and `Kernel/OCCT/OCCTBridge.h`. Critical: the old
   bridging header WAS `ShaderTypes.h`, which is `#include`d by `Shaders.metal`
   too — adding Foundation/OCCT into it would break Metal. The new header keeps
@@ -156,7 +156,7 @@ tests). OCCT is now a linked dependency of the app target, reachable from Swift:
   Frameworks phase; `HEADER_SEARCH_PATHS` points at both slices' `Headers`
   (arch-independent, either resolves); `SWIFT_OBJC_BRIDGING_HEADER` → the new
   header. Verified with `plutil -lint`.
-- **Tests:** `openshape3dTests/OCCTKernelTests.swift` (`@testable import` reaches
+- **Tests:** `modlr3dTests/OCCTKernelTests.swift` (`@testable import` reaches
   `OCCTKernel`; symbols resolve via the app test-host) — links/version, box
   volume, and extruded-circle = 1 analytic cylinder.
 

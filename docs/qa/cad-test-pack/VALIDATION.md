@@ -4,7 +4,7 @@ Revision 1.0. Repository inspected at commit `23693fd404e8c7714ae8ed783ff29e04bc
 
 ## STEP references: 20 passed
 
-The original generator used the repository's OCCT 7.8.1 public APIs to construct each reference without calling OpenShape3D's UI, commands, or feature graph. It checked shape validity, mathematical aggregate volume, and solid count, wrote AP214 STEP, then read that STEP back and repeated those checks. All 20 files passed. The generation check used volume error at most `max(0.000001 mm³, 0.000000001 × expected volume)`; the broader application acceptance gates are defined separately in the test plan.
+The original generator used the repository's OCCT 7.8.1 public APIs to construct each reference without calling Modlr3D's UI, commands, or feature graph. It checked shape validity, mathematical aggregate volume, and solid count, wrote AP214 STEP, then read that STEP back and repeated those checks. All 20 files passed. The generation check used volume error at most `max(0.000001 mm³, 0.000000001 × expected volume)`; the broader application acceptance gates are defined separately in the test plan.
 
 `fixtures/occt_validation.csv` records the actual round-trip measurements, bounds, counts, and surface categories. `fixture_manifest.json` records the intended measurements and SHA-256 checksums. All 32 distributed fixture files matched their recorded sizes and checksums in the final packaging check.
 
@@ -37,7 +37,7 @@ All six meet the plan's proposed mesh gates of 0.1% volume error and 0.05 mm dim
 
 ## Work required when executing the plan
 
-OpenShape3D and the reference app were not launched to execute these cases during document preparation. No comparative workflow, persistence, device, performance, export, or release pass is claimed. The listed Xcode test commands were not executed.
+Modlr3D and the reference app were not launched to execute these cases during document preparation. No comparative workflow, persistence, device, performance, export, or release pass is claimed. The listed Xcode test commands were not executed.
 
 The two DXF inputs were authored from explicit geometry and insertion units; receiving-application import and entity preservation remain to be tested. The four NEGATIVE files are deliberately malformed or open and must never be treated as valid benchmark output.
 

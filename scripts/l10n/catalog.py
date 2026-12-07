@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep openshape3d/Localizable.xcstrings in step with the source.
+"""Keep modlr3d/Localizable.xcstrings in step with the source.
 
   catalog.py sync [objects-dir]   add the keys the source uses, drop the ones it no longer does.
                                   L()/LMark()/LCount() keys are read from the source; with the
@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import swift_strings as ss
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SRC = ROOT / "openshape3d"
+SRC = ROOT / "modlr3d"
 CATALOG = SRC / "Localizable.xcstrings"
 LANGUAGES = ["de", "es", "fr", "ja", "ko", "zh-Hans"]
 SPECIFIER = re.compile(r"%(?:(\d+)\$)?([-+ 0#]*\d*(?:\.\d+)?(?:@|lld|llu|ld|d|u|lf|f|s)|%)")

@@ -10,14 +10,14 @@ holds the gates; this file is how to run them and how to work a failure.
 | `generate_fixtures.cpp` | Builds the M01–M15 STEP/STL fixtures from public OCCT APIs: original geometry, no app code. |
 | `generate_sewing_fixtures.cpp` | Builds M17–M19: a box written as a shell with no solid (also as IGES trimmed surfaces, `M17_shell_only_box.igs`), a solid beside a loose closed shell, and an open five-face sheet. These are the surface-model cases the FreeCAD IDF footprint corpus exposed on 2026-10-21 (SOT23, SOT404, SOD_323), reduced to synthetic parts the pack owns. |
 | `inspect_step.cpp` → `build/qa/occt_inspect` | The oracle. Reads a STEP, IGES, STL or BREP file with OCCT alone and prints volume, centroid, bounds, face classes and validity; with `--ref` it also prints the deviation against a reference file. |
-| `import_qa.py` | The live half. Drives the running app over MCP (`scripts/mcp_openshape3d.py`), imports every fixture and every `--extra` file, measures through `/v1/state`, `/v1/check` and `/v1/faces`, round-trips through `/v1/export`, runs the oracle on the export, applies the gates, undoes, and writes a report. |
+| `import_qa.py` | The live half. Drives the running app over MCP (`scripts/mcp_modlr3d.py`), imports every fixture and every `--extra` file, measures through `/v1/state`, `/v1/check` and `/v1/faces`, round-trips through `/v1/export`, runs the oracle on the export, applies the gates, undoes, and writes a report. |
 
-The offline half is `openshape3dTests/ImportQATests.swift`: the same
+The offline half is `modlr3dTests/ImportQATests.swift`: the same
 manifest through the importers themselves (STEP, IGES, STL, DXF), no
 simulator agent needed.
 
-    xcodebuild test -scheme openshape3d -destination "platform=iOS Simulator,id=<udid>" \
-      -only-testing:openshape3dTests/ImportQATests -parallel-testing-enabled NO
+    xcodebuild test -scheme modlr3d -destination "platform=iOS Simulator,id=<udid>" \
+      -only-testing:modlr3dTests/ImportQATests -parallel-testing-enabled NO
 
 ## Building the C++ tools
 

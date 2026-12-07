@@ -26,7 +26,7 @@ sys.path.insert(0, HERE)
 from spec_color import model_color, nut_words  # noqa: E402 — stdlib only; this script runs under any python3
 
 BUNDLE = "pt.tachyon.modlr"
-LEGACY_BUNDLE = "com.laan.labs.openshape3d"
+LEGACY_BUNDLE = "com.laan.labs.modlr3d"
 
 
 def udid_for(name):

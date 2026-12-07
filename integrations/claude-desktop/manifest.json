@@ -7,10 +7,10 @@
   "long_description": "Describe what you want — a flowerpot, a box for your electronics, a bracket — and Claude models it in Modlr while you watch, checks it is a solid that will print, and saves an STL to your Downloads folder.\n\nIn Modlr, open Settings ▸ AI Assistant, switch it on, and copy the pairing code into this extension. Everything stays on your Mac: the extension only talks to the Modlr app running on this computer.",
   "author": {
     "name": "Tachyon",
-    "url": "https://github.com/danielbbastos/openshape3d"
+    "url": "https://github.com/danielbbastos/modlr3d"
   },
-  "homepage": "https://github.com/danielbbastos/openshape3d",
-  "documentation": "https://github.com/danielbbastos/openshape3d/blob/main/docs/AI_MODELING_SETUP.md",
+  "homepage": "https://github.com/danielbbastos/modlr3d",
+  "documentation": "https://github.com/danielbbastos/modlr3d/blob/main/docs/AI_MODELING_SETUP.md",
   "icon": "icon.png",
   "server": {
     "type": "node",

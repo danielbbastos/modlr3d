@@ -1,9 +1,9 @@
 ---
 name: crpp-gemini
-description: The house workflow for any code change in openshape3d (Gemini / Antigravity), from brief to pull request — delegate coding to a `flash` subagent, verify (unit tests + Release build), polish with approval, sync docs, commit, run a 2-reviewer local review loop (`hydrogen` medium), and open the PR on `origin` (`danielbbastos/openshape3d`).
+description: The house workflow for any code change in modlr3d (Gemini / Antigravity), from brief to pull request — delegate coding to a `flash` subagent, verify (unit tests + Release build), polish with approval, sync docs, commit, run a 2-reviewer local review loop (`hydrogen` medium), and open the PR on `origin` (`danielbbastos/modlr3d`).
 ---
 
-# Shipping a change in openshape3d (Gemini)
+# Shipping a change in modlr3d (Gemini)
 
 Usage: `/crpp-gemini [in branch <branch-name>]`
 
@@ -24,7 +24,7 @@ Delegate the implementation to a lower-tier coder subagent (`invoke_subagent` wi
 - the goal and exact behavior;
 - the files, types, and functions involved, plus the chosen approach;
 - the unit tests (and benchmarks if applicable) to add or update, and what "done" looks like;
-- rules: geometry through `KernelOps`/`OCCTKernel`, mutations through `DocumentCommand`, editor state through `EditorViewModel`, pure-value unit tests (never `DocumentSession` or `ModelContainer`), reset `DEBUG` switches in `tearDown`/`defer`, and what it must NOT touch (`openshape3d.xcodeproj/project.pbxproj`, `openshape3d/Localizable.xcstrings`, `openshape3d.xcodeproj/xcshareddata/`, `.plans/` vs `docs/`, git commit/push, or AI attribution).
+- rules: geometry through `KernelOps`/`OCCTKernel`, mutations through `DocumentCommand`, editor state through `EditorViewModel`, pure-value unit tests (never `DocumentSession` or `ModelContainer`), reset `DEBUG` switches in `tearDown`/`defer`, and what it must NOT touch (`modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, `.plans/` vs `docs/`, git commit/push, or AI attribution).
 
 Independent pieces may go to parallel `flash` subagents as long as no two touch the same files. Do not write the bulk of the code in the main session when subagents are available; small fixes found during verification (Step 3) and polish (Step 4) are fine inline.
 
@@ -34,14 +34,14 @@ Never take the subagent's report on trust.
 
 - Inspect all tracked (`git diff`), staged (`git diff --cached`), and untracked (`git status --short` + read new files) changes against the brief.
 - Build and run the **unit test suite ONLY** (UI tests run only once per release, not per PR):
-  - `-only-testing:openshape3dTests -parallel-testing-enabled NO`
+  - `-only-testing:modlr3dTests -parallel-testing-enabled NO`
   - `IPHONEOS_DEPLOYMENT_TARGET=26.0`
   - Target a non-booted unique simulator by name or ID, e.g. `platform=iOS Simulator,name=iPad Air 11-inch (M2),OS=26.0.1` — never reinstall or relaunch over a booted simulator the user may be using.
 - Run a Release build check on `arm64` simulator (`ONLY_ACTIVE_ARCH=YES` — `ThirdParty/OCCT.xcframework`'s simulator slice is `arm64`-only) to verify `#if !DEBUG` / Release parity.
 
 ## 4. Polish (with approval gate)
 
-Stage the intended code/test files by name (never `openshape3d.xcodeproj/project.pbxproj`, `openshape3d/Localizable.xcstrings`, `openshape3d.xcodeproj/xcshareddata/`, or `.plans/`), then review the staged Swift and Obj-C++ diff:
+Stage the intended code/test files by name (never `modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, or `.plans/`), then review the staged Swift and Obj-C++ diff:
 
 - Check for simplification opportunities (`guard let` early returns, keypath shorthand where clearer, deduplicated validation/branching), dead code, leftover debug prints, `#if DEBUG`-only declarations leaking into Release, missing `tearDown`/`defer` resets for `DEBUG` toggles, and non-obvious "why" comments.
 - Confirm architecture seams were respected (`KernelOps`/`OCCTKernel`, `DocumentCommand`, `EditorViewModel`, pure-value unit tests).
@@ -61,7 +61,7 @@ Every PR that adds or changes behaviour keeps docs in sync in the same commit as
 ## 6. Commit
 
 - Recheck `git branch --show-current` before committing: if on `main` or if the branch does not match the task, stop and ask the user to confirm (same rule as Step 1).
-- Double-check `git diff --cached --name-only` contains only the intended files (never `openshape3d.xcodeproj/project.pbxproj`, `openshape3d/Localizable.xcstrings`, `openshape3d.xcodeproj/xcshareddata/`, or `.plans/`).
+- Double-check `git diff --cached --name-only` contains only the intended files (never `modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, or `.plans/`).
 - Commit with a concise descriptive message. **Never add AI attribution** ("Generated with Claude Code", "Co-Authored-By: Claude", etc.) to commit messages, PR descriptions, or comments.
 
 ## 7. Local Code Review Loop (2 reviewers)
@@ -84,8 +84,8 @@ Before pushing, review `git diff origin/main...HEAD` with two reviewers: this se
 
 ## 8. Push and PR (only when asked)
 
-- Always push to `origin` (`danielbbastos/openshape3d`) with tracking (`git push -u origin <branch>`).
-- Open the PR against `danielbbastos/openshape3d` `main` (`gh pr create --repo danielbbastos/openshape3d --base main ...`). **Never** commit, push, or open PRs on `upstream` (`laanlabs/openshape3d`).
+- Always push to `origin` (`danielbbastos/modlr3d`) with tracking (`git push -u origin <branch>`).
+- Open the PR against `danielbbastos/modlr3d` `main` (`gh pr create --repo danielbbastos/modlr3d --base main ...`). **Never** commit, push, or open PRs on `upstream` (`laanlabs/openshape3d`).
 - PR body: concise summary of what & why, verification (exact unit test counts, benchmark numbers if applicable, Release build), **Docs** touched (or `Docs: no change needed — <reason>`), and anything left open. No AI attribution.
 - Merge only when the user says so.
 

@@ -21,7 +21,7 @@ SIZES = {"ipad": (2064, 2752), "iphone": (1320, 2868)}
 # (slug, kicker, headline, subhead). A "\n" in a headline is a chosen break;
 # a {device} placeholder becomes "iPad" / "iPhone".
 SHOTS = [
-    ("hero", "OPENSHAPE 3D", "Real CAD,\nright on your {device}",
+    ("hero", "MODLR 3D", "Real CAD,\nright on your {device}",
      "Precise solid modeling on a true B-rep kernel."),
     ("sketch", "SKETCH", "Sketch with\nexact dimensions",
      "Lines, arcs, splines and constraints that hold."),

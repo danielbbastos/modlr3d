@@ -5,7 +5,7 @@
     python3 docs/qa/cad-test-pack/tools/import_qa.py --only M01,M02  # a few
     python3 docs/qa/cad-test-pack/tools/import_qa.py --extra /path/to/steps  # a folder of other CAD models
 
-For each fixture the runner, through scripts/mcp_openshape3d.py (the same
+For each fixture the runner, through scripts/mcp_modlr3d.py (the same
 server Claude Desktop uses — nothing here talks to the app directly):
 
   1. os3d_exec document.import — the file, as the Import menu would open it
@@ -46,7 +46,7 @@ PACK = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(PACK)))
 FIXTURES = os.path.join(PACK, "fixtures")
 MANIFEST = os.path.join(PACK, "fixture_manifest.json")
-SERVER = os.path.join(REPO, "scripts", "mcp_openshape3d.py")
+SERVER = os.path.join(REPO, "scripts", "mcp_modlr3d.py")
 INSPECT = os.path.join(REPO, "build", "qa", "occt_inspect")
 
 # TEST_PLAN.md §3 numeric gates.

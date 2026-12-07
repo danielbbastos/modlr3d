@@ -20,7 +20,7 @@ keeping that did NOT become code.
 3. Reproduce offline: `KernelCaptureReplay.replay(bundleAt:)` runs the bundle
    through the same kernel entry points. Same typed failure, no app, no UI.
 4. Fix the kernel.
-5. Keep it fixed: copy the bundle into `openshape3dTests/Fixtures/Captures/`,
+5. Keep it fixed: copy the bundle into `modlr3dTests/Fixtures/Captures/`,
    add `"expect": {"outcome": "success", "volumeMM3": …}` (or whatever the fix
    promises) to its manifest — `KernelCaptureReplayTests` now pins it forever.
 
@@ -50,7 +50,7 @@ sick", prefer it over eyeballing — `findingsSummary` is the message.
 | Invalid-shape factory | `OCCTBridge.debugInvalidOpenBox(withSize:)` | DEBUG-only; a box missing one face wrapped as a solid — the only way tests can exercise the findings path, since every public op validates. |
 | Failure capture | `KernelCapture` (`Kernel/OCCT/KernelCapture.swift`) | Hooked in `OCCTKernel.booleanResult/filletResult/chamferResult/shellResult/removingFacesResult`. Off under XCTest by default (the suite exercises failures on purpose); `forceEnabledForTesting` for capture tests. Keeps newest 20. |
 | Replay | `KernelCaptureReplay` | Loads inputs via `rawShapeFromSerialized:` — deadline + NaN gates but NO heal, so the op sees exactly the failing bytes (`shapeFromSerialized:` would repair or refuse them). |
-| Fixtures | `openshape3dTests/Fixtures/Captures/` | Read via `#filePath` off the host FS (simulator tests share it). EXCLUDED from the test target in the pbxproj: synchronized groups flat-copy resources, and two `manifest.json`s break the build with "Multiple commands produce…" — measured. |
+| Fixtures | `modlr3dTests/Fixtures/Captures/` | Read via `#filePath` off the host FS (simulator tests share it). EXCLUDED from the test target in the pbxproj: synchronized groups flat-copy resources, and two `manifest.json`s break the build with "Multiple commands produce…" — measured. |
 | Agent endpoints | `GET /v1/check`, `POST /v1/capture`, `evalErrors` in `/v1/state` | `docs/AGENT_CONTROL.md`. |
 | Fetch | `scripts/fetch_captures.sh` | `simctl get_app_container booted … data` + copy. |
 
@@ -92,7 +92,7 @@ fixes (op deadlines — kept, they close a real gap) did not move it, because
 the spin was never in the kernel:
 
 ```bash
-sample $(pgrep -f "openshape3d.app/openshape3d" | head -1) 2 | sed -n '/Call graph/,/^$/p' | head -50
+sample $(pgrep -f "modlr3d.app/modlr3d" | head -1) 2 | sed -n '/Call graph/,/^$/p' | head -50
 ```
 
 named the exact frame in one step: `SignatureNaming.propagate`, quadratic

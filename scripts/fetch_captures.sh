@@ -3,7 +3,7 @@
 # simulator's app sandbox. A DEBUG app writes them to Documents/KernelCaptures
 # whenever a kernel op fails (and on POST /v1/capture); this copies them to a
 # local directory ready to inspect or promote into
-# openshape3dTests/Fixtures/Captures as regression fixtures.
+# modlr3dTests/Fixtures/Captures as regression fixtures.
 #
 # Usage: scripts/fetch_captures.sh [dest_dir]   (default ./captures)
 set -e

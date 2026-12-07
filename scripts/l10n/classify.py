@@ -14,7 +14,7 @@ import swift_strings as ss
 import rules
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SRC = ROOT / "openshape3d"
+SRC = ROOT / "modlr3d"
 
 
 def extracted(objects: pathlib.Path) -> dict[str, set[tuple[int, int]]]:

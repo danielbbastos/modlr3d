@@ -1,4 +1,4 @@
-# Unit tests (openshape3dTests) on every pull request and on main.
+# Unit tests (modlr3dTests) on every pull request and on main.
 #
 # UI tests are deliberately left out: they drive the app in a simulator for
 # an hour or more and are timing-sensitive on shared runners.
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   unit-tests:
-    name: openshape3dTests
+    name: modlr3dTests
     # Apple Silicon: the OCCT simulator slice is arm64 only.
     #
     # macos-15, not macos-26: hosted macos-26 arm64 machines were so scarce
@@ -66,7 +66,7 @@ jobs:
         run: |
           has_sim() {
             local dev_dir="$1/Contents/Developer"
-            DEVELOPER_DIR="$dev_dir" xcodebuild -project openshape3d.xcodeproj -scheme openshape3d \
+            DEVELOPER_DIR="$dev_dir" xcodebuild -project modlr3d.xcodeproj -scheme modlr3d \
               -showdestinations 2>/dev/null \
               | grep -v placeholder | grep -q 'platform:iOS Simulator'
           }
@@ -125,10 +125,10 @@ jobs:
           # The test bundle's deployment target can be newer than the runner's
           # simulator runtime; pin both targets to the runtime we picked.
           xcodebuild test \
-            -project openshape3d.xcodeproj \
-            -scheme openshape3d \
+            -project modlr3d.xcodeproj \
+            -scheme modlr3d \
             -destination "id=${{ steps.sim.outputs.udid }}" \
-            -only-testing:openshape3dTests \
+            -only-testing:modlr3dTests \
             -parallel-testing-enabled NO \
             -resultBundlePath UnitTests.xcresult \
             IPHONEOS_DEPLOYMENT_TARGET=${{ steps.sim.outputs.version }} \

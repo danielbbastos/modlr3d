@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Turn a 3D scan of a turned part into a CAD model in OpenShape 3D, through
+"""Turn a 3D scan of a turned part into a CAD model in Modlr 3D, through
 the MCP server, and have the app grade the result.
 
     python3 build_hydrant.py --scan scan.glb --analysis analysis/ --out run/ --port 8947 \
         [--name bollard --label "Bollard" --color 0.75 0.75 0.72 | --color scan]
 
-Every step is an `os3d` tool call to `scripts/mcp_openshape3d.py` — the
+Every step is an `os3d` tool call to `scripts/mcp_modlr3d.py` — the
 same server Claude Desktop and Claude Code use — so this is a full test of
 the MCP surface: import (a development-build op), sketches, a revolve,
 extrude-with-union bosses, materials, views, screenshots, check, the new

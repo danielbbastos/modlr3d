@@ -2,7 +2,7 @@
 
 Status: **DESIGN + SLICE 0 LANDED (2026-09-02).** Slice 0 = the rebuild
 planner extracted from `performRebuild` as a pure function
-(`RebuildPlanner.plan`, `openshape3d/Model/RebuildPlanner.swift`) with
+(`RebuildPlanner.plan`, `modlr3d/Model/RebuildPlanner.swift`) with
 `RebuildPlannerTests` pinning the diff semantics as values: fresh-document
 adds, unchanged rebuild → no commands, edit → one replace, removed node →
 delete, consumed tool never reaches the document, metadata preserved,

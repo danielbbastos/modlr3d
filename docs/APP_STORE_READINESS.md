@@ -70,7 +70,7 @@ to say about it:
   head-on, and an extrude preview. Made by scripting the geometry over the
   bridge (`sketch.create` / `sketch.addEntities` / `feature.extrude` /
   `feature.fillet`), sizing the window to 1440 × 900 with AppleScript and
-  capturing it with `peekaboo see --app openshape3d` (this Mac's display is
+  capturing it with `peekaboo see --app modlr3d` (this Mac's display is
   1×, so 2880 × 1800 would need a Retina Mac). A Mac quirk seen on the way —
   the window title stayed "Settings" after the Settings sheet closed
   (Catalyst adopts a sheet's navigation title) — is fixed: the gallery and
@@ -142,9 +142,9 @@ iOS 17.0 floor, display name, encryption key"). Verified by reading the
 
 | Was | Now | Verified how |
 | --- | --- | --- |
-| **BLOCKER: no `PrivacyInfo.xcprivacy`** | `openshape3d/PrivacyInfo.xcprivacy` declares `NSPrivacyTracking=false`, empty collected-data/tracking-domain arrays, and `UserDefaults` ▸ `CA92.1` | present in the archived bundle (924 B). It is picked up by the target's file-system-synchronized group — there is no `pbxproj` reference to break, but also none to protect it |
+| **BLOCKER: no `PrivacyInfo.xcprivacy`** | `modlr3d/PrivacyInfo.xcprivacy` declares `NSPrivacyTracking=false`, empty collected-data/tracking-domain arrays, and `UserDefaults` ▸ `CA92.1` | present in the archived bundle (924 B). It is picked up by the target's file-system-synchronized group — there is no `pbxproj` reference to break, but also none to protect it |
 | **`MinimumOSVersion = 26.2`** — excluded essentially the whole installed base | `MinimumOSVersion = 17.0` | shipped `Info.plist`. (The 26.2 value survives on the *test* targets only, which never ship) |
-| **No `CFBundleDisplayName`** — installed as "openshape3d" | `CFBundleDisplayName = Modlr` | shipped `Info.plist`. `CFBundleName` is still lowercase `openshape3d`; the display name is what the home screen and listing use |
+| **No `CFBundleDisplayName`** — installed as "modlr3d" | `CFBundleDisplayName = "Modlr 3D"` | shipped `Info.plist`. `CFBundleName` is still lowercase `modlr3d`; the display name is what the home screen and listing use |
 | **No export-compliance key** — ASC asked the encryption question every upload | `ITSAppUsesNonExemptEncryption = false` | shipped `Info.plist` |
 
 Two more original findings are also closed:
@@ -153,16 +153,16 @@ Two more original findings are also closed:
   `OS3D_FRESH`, `OS3D_AUTO_OPEN`, `OS3D_GIZMO_DEBUG` and the destructive
   `OS3D_RESET_STORE` are each inside `#if DEBUG`. Confirmed empirically:
   `strings` over the shipped binary finds **zero** `OS3D_*` symbols.
-- **§1b "iPhone layout is broken" — closed.** `openshape3d/UI/AdaptiveBar.swift`
+- **§1b "iPhone layout is broken" — closed.** `modlr3d/UI/AdaptiveBar.swift`
   gives the bottom bars a compact-width layout (horizontally scrollable rows,
   labels at natural width); 18 call sites across `EditorView` and
   `NumericInputBar` cover every contextual bar. `CompactWidthBarUITests` guards
   it, and `docs/screenshots/iphone-*.jpg` show the result. `TARGETED_DEVICE_FAMILY`
   stays `1,2` — the iPad-only fallback (option B) was not needed.
 
-The **DEBUG agent bridge does not ship.** `openshape3d/Agent/*.swift` are each
+The **DEBUG agent bridge does not ship.** `modlr3d/Agent/*.swift` are each
 wrapped in a single file-level `#if DEBUG`, both call sites
-(`openshape3dApp.init`, `EditorView.onAppear/onDisappear`) are gated, and
+(`modlr3dApp.init`, `EditorView.onAppear/onDisappear`) are gated, and
 `ENABLE_INCOMING_NETWORK_CONNECTIONS = YES` is set on the **Debug**
 configuration only. Confirmed empirically: `strings` over the shipped binary
 finds **zero** `AgentServer` / `AgentBridge` / `AgentRouter` / `v1/…` symbols.
@@ -220,7 +220,7 @@ assets. `marketing/` is gitignored and does not exist in this checkout.
 | **Apple Pencil** | Implemented; the Simulator cannot test it. |
 | **AR Quick Look** | Needs a device. |
 | **Performance / memory on a heavy model** | Never profiled. |
-| **Persistence across cold launch** | Testing leans on `OS3D_FRESH`, which starts empty and bypasses stored projects and any SwiftData migration path. Note `openshape3dApp.swift:43` still `fatalError`s if the `ModelContainer` fails to open — acceptable for 1.0 (no prior schema to migrate from), but it means a corrupted store is an unrecoverable launch crash. |
+| **Persistence across cold launch** | Testing leans on `OS3D_FRESH`, which starts empty and bypasses stored projects and any SwiftData migration path. Note `modlr3dApp.swift:43` still `fatalError`s if the `ModelContainer` fails to open — acceptable for 1.0 (no prior schema to migrate from), but it means a corrupted store is an unrecoverable launch crash. |
 
 ## Verified good (2026-09-03)
 
@@ -257,18 +257,18 @@ store build is device-only. Build simulator Release with
 ```
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # this machine
 
-xcodebuild -project openshape3d.xcodeproj -scheme openshape3d \
+xcodebuild -project modlr3d.xcodeproj -scheme modlr3d \
   -configuration Release -destination 'generic/platform=iOS' \
-  -archivePath /tmp/openshape3d.xcarchive archive
+  -archivePath /tmp/modlr3d.xcarchive archive
 
-plutil -p /tmp/openshape3d.xcarchive/Products/Applications/openshape3d.app/Info.plist
-strings   /tmp/openshape3d.xcarchive/Products/Applications/openshape3d.app/openshape3d \
+plutil -p /tmp/modlr3d.xcarchive/Products/Applications/modlr3d.app/Info.plist
+strings   /tmp/modlr3d.xcarchive/Products/Applications/modlr3d.app/modlr3d \
   | grep -E 'AgentServer|AgentBridge|OS3D_'        # must be empty
-sips -g hasAlpha openshape3d/Assets.xcassets/AppIcon.appiconset/icon-ios-1024x1024.png
+sips -g hasAlpha modlr3d/Assets.xcassets/AppIcon.appiconset/icon-ios-1024x1024.png
 
-xcodebuild test -project openshape3d.xcodeproj -scheme openshape3d \
+xcodebuild test -project modlr3d.xcodeproj -scheme modlr3d \
   -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' \
-  -parallel-testing-enabled NO -only-testing:openshape3dTests
+  -parallel-testing-enabled NO -only-testing:modlr3dTests
 ```
 
 The **UI suite was not re-run for this audit**. Its last full measurement is

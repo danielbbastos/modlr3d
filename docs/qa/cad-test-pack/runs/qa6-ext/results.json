@@ -91,7 +91,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_0603_SMD.step', 'fileName': 'EXT_0603_SMD.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_0603_SMD.step', 'fileName': 'EXT_0603_SMD.step', 'byte",
      "advisory": false
     },
     {
@@ -470,7 +470,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_0805_SMD.step', 'fileName': 'EXT_0805_SMD.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_0805_SMD.step', 'fileName': 'EXT_0805_SMD.step', 'byte",
      "advisory": false
     },
     {
@@ -847,7 +847,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_1206_SMD.step', 'fileName': 'EXT_1206_SMD.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_1206_SMD.step', 'fileName': 'EXT_1206_SMD.step', 'byte",
      "advisory": false
     },
     {
@@ -1224,7 +1224,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_1210_SMD.step', 'fileName': 'EXT_1210_SMD.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_1210_SMD.step', 'fileName': 'EXT_1210_SMD.step', 'byte",
      "advisory": false
     },
     {
@@ -1601,7 +1601,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_1812_SMD.step', 'fileName': 'EXT_1812_SMD.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_1812_SMD.step', 'fileName': 'EXT_1812_SMD.step', 'byte",
      "advisory": false
     },
     {
@@ -1978,7 +1978,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_2225_SMD.step', 'fileName': 'EXT_2225_SMD.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_2225_SMD.step', 'fileName': 'EXT_2225_SMD.step', 'byte",
      "advisory": false
     },
     {
@@ -2355,7 +2355,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_2512_SMD.step', 'fileName': 'EXT_2512_SMD.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_2512_SMD.step', 'fileName': 'EXT_2512_SMD.step', 'byte",
      "advisory": false
     },
     {
@@ -2732,7 +2732,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_CAP_50SGV_8_10.step', 'fileName': 'EXT_CAP_50SGV_8_10.",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_CAP_50SGV_8_10.step', 'fileName': 'EXT_CAP_50SGV_8_10.",
      "advisory": false
     },
     {
@@ -3290,7 +3290,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_EPL22_6_16.step', 'fileName': 'EXT_EPL22_6_16.step', '",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_EPL22_6_16.step', 'fileName': 'EXT_EPL22_6_16.step', '",
      "advisory": false
     },
     {
@@ -3748,7 +3748,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_I22_2_5_16.step', 'fileName': 'EXT_I22_2_5_16.step', '",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_I22_2_5_16.step', 'fileName': 'EXT_I22_2_5_16.step', '",
      "advisory": false
     },
     {
@@ -4206,7 +4206,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_I22_2_5_16withEPL22_6_16.step', 'fileName': 'EXT_I22_2",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_I22_2_5_16withEPL22_6_16.step', 'fileName': 'EXT_I22_2",
      "advisory": false
     },
     {
@@ -4790,7 +4790,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_MSOP_10.step', 'fileName': 'EXT_MSOP_10.step', 'bytes'",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_MSOP_10.step', 'fileName': 'EXT_MSOP_10.step', 'bytes'",
      "advisory": false
     },
     {
@@ -5167,7 +5167,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_RLF_12545.step', 'fileName': 'EXT_RLF_12545.step', 'by",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_RLF_12545.step', 'fileName': 'EXT_RLF_12545.step', 'by",
      "advisory": false
     },
     {
@@ -5634,7 +5634,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_RLF_7030.step', 'fileName': 'EXT_RLF_7030.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_RLF_7030.step', 'fileName': 'EXT_RLF_7030.step', 'byte",
      "advisory": false
     },
     {
@@ -6022,7 +6022,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SMB_DO_214AA.step', 'fileName': 'EXT_SMB_DO_214AA.step",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SMB_DO_214AA.step', 'fileName': 'EXT_SMB_DO_214AA.step",
      "advisory": false
     },
     {
@@ -6480,7 +6480,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SMC_DO_214AB.step', 'fileName': 'EXT_SMC_DO_214AB.step",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SMC_DO_214AB.step', 'fileName': 'EXT_SMC_DO_214AB.step",
      "advisory": false
     },
     {
@@ -6950,7 +6950,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOD_323.step', 'fileName': 'EXT_SOD_323.step', 'bytes'",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOD_323.step', 'fileName': 'EXT_SOD_323.step', 'bytes'",
      "advisory": false
     },
     {
@@ -7635,7 +7635,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOD_523.step', 'fileName': 'EXT_SOD_523.step', 'bytes'",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOD_523.step', 'fileName': 'EXT_SOD_523.step', 'bytes'",
      "advisory": false
     },
     {
@@ -8020,7 +8020,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT23.step', 'fileName': 'EXT_SOT23.step', 'bytes': 43",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT23.step', 'fileName': 'EXT_SOT23.step', 'bytes': 43",
      "advisory": false
     },
     {
@@ -8411,7 +8411,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT404.step', 'fileName': 'EXT_SOT404.step', 'bytes': ",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT404.step', 'fileName': 'EXT_SOT404.step', 'bytes': ",
      "advisory": false
     },
     {
@@ -8970,7 +8970,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT428_DPAK.step', 'fileName': 'EXT_SOT428_DPAK.step',",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT428_DPAK.step', 'fileName': 'EXT_SOT428_DPAK.step',",
      "advisory": false
     },
     {
@@ -9349,7 +9349,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT_323_3.step', 'fileName': 'EXT_SOT_323_3.step', 'by",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT_323_3.step', 'fileName': 'EXT_SOT_323_3.step', 'by",
      "advisory": false
     },
     {
@@ -9728,7 +9728,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT_96.step', 'fileName': 'EXT_SOT_96.step', 'bytes': ",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_SOT_96.step', 'fileName': 'EXT_SOT_96.step', 'bytes': ",
      "advisory": false
     },
     {
@@ -10148,7 +10148,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TCMT1107_4.step', 'fileName': 'EXT_TCMT1107_4.step', '",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TCMT1107_4.step', 'fileName': 'EXT_TCMT1107_4.step', '",
      "advisory": false
     },
     {
@@ -10525,7 +10525,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TSM_103_01_L_DV_A.step', 'fileName': 'EXT_TSM_103_01_L",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TSM_103_01_L_DV_A.step', 'fileName': 'EXT_TSM_103_01_L",
      "advisory": false
     },
     {
@@ -10902,7 +10902,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TSM_104_01_L_DV_A.step', 'fileName': 'EXT_TSM_104_01_L",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TSM_104_01_L_DV_A.step', 'fileName': 'EXT_TSM_104_01_L",
      "advisory": false
     },
     {
@@ -11279,7 +11279,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TSS0P_8.step', 'fileName': 'EXT_TSS0P_8.step', 'bytes'",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_TSS0P_8.step', 'fileName': 'EXT_TSS0P_8.step', 'bytes'",
      "advisory": false
     },
     {
@@ -11656,7 +11656,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_VC0603_SMD.step', 'fileName': 'EXT_VC0603_SMD.step', '",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_VC0603_SMD.step', 'fileName': 'EXT_VC0603_SMD.step', '",
      "advisory": false
     },
     {
@@ -12033,7 +12033,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_Schenkel.step', 'fileName': 'EXT_Schenkel.step', 'byte",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_Schenkel.step', 'fileName': 'EXT_Schenkel.step', 'byte",
      "advisory": false
     },
     {
@@ -12661,7 +12661,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_as1-ac-214.step', 'fileName': 'EXT_as1-ac-214.step', '",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_as1-ac-214.step', 'fileName': 'EXT_as1-ac-214.step', '",
      "advisory": false
     },
     {
@@ -13803,7 +13803,7 @@
     {
      "check": "STEP export",
      "ok": true,
-     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/openshape3d-project/openshape3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_as1-ac-214_small.step', 'fileName': 'EXT_as1-ac-214_sm",
+     "detail": "{'ok': True, 'path': '/Users/jclaan/projects/open-source-projects/modlr3d-project/modlr3d/docs/qa/cad-test-pack/runs/qa6-ext/exports/EXT_as1-ac-214_small.step', 'fileName': 'EXT_as1-ac-214_sm",
      "advisory": false
     },
     {
