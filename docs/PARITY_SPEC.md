@@ -203,7 +203,14 @@ the entity's `points` stay the baked curve every consumer reads
 (`SplineConstruction.bake`, within 0.1 mm of the Hermite curve). Every
 spline with a design shows its points (and control polygon) while sketching;
 pressing a point drags it and tapping a fit point shows its two-arm tangent
-handle, with no need to select the spline first. Dragging a design point, control
+handle, with no need to select the spline first. Control polygons and design
+points draw in a neutral grey apart from the curve; while a stroke extends a
+spline, its previous curve stays as a faint grey ghost under the live one.
+Picked points turn selection orange and stay picked until a new stroke or a
+tap elsewhere; tapping more points of the same spline adds them, and dragging
+any picked point moves them all rigidly in one undo step. Outside sketch mode,
+selecting a spline shows its design points, which can be picked and dragged
+the same way (dependent features rebuild on release). Dragging a design point, control
 vertex or tangent knob re-bakes the curve as one undoable edit. A design
 follows its entity when the solver moves an end or the whole curve is
 moved/rotated/scaled/mirrored, and is dropped on any other change

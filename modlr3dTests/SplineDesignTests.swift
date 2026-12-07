@@ -500,4 +500,139 @@ final class SplineDesignTests: XCTestCase {
         vm.endSketchStroke(ray: ray(vm, SIMD2(12.4, 3.3)))
         XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(0, 0), SIMD2(12, 3)])
     }
+
+    // MARK: Picked points, multi-point drags, ghost, editing outside sketch mode
+
+    func testTranslatingMovesOnlyPickedPointsRigidly() {
+        var design = SplineDesign(type: .fit, points: fitPoints, closed: false)
+        design.tangents[1] = SplineTangent(direction: SIMD2(1, 0), inLength: 2, outLength: 3)
+        let moved = SplineConstruction.translating(design, indices: [1, 2, 9], by: SIMD2(3, -4))
+        XCTAssertEqual(moved.points, [fitPoints[0], fitPoints[1] + SIMD2(3, -4),
+                                      fitPoints[2] + SIMD2(3, -4), fitPoints[3]])
+        XCTAssertEqual(moved.points[2] - moved.points[1], fitPoints[2] - fitPoints[1])
+        XCTAssertEqual(moved.tangents, design.tangents)
+    }
+
+    func testTogglingSplinePointsStaysOnOneSpline() {
+        typealias Pick = EditorViewModel.SplinePointSelection
+        let a = UUID(), b = UUID()
+        var picks: Set<Pick> = []
+        picks = EditorViewModel.togglingSplinePoint(Pick(entityID: a, index: 0), in: picks)
+        picks = EditorViewModel.togglingSplinePoint(Pick(entityID: a, index: 2), in: picks)
+        XCTAssertEqual(picks, [Pick(entityID: a, index: 0), Pick(entityID: a, index: 2)])
+        picks = EditorViewModel.togglingSplinePoint(Pick(entityID: a, index: 0), in: picks)
+        XCTAssertEqual(picks, [Pick(entityID: a, index: 2)])
+        picks = EditorViewModel.togglingSplinePoint(Pick(entityID: b, index: 1), in: picks)
+        XCTAssertEqual(picks, [Pick(entityID: b, index: 1)])
+    }
+
+    func testConstructionAndGhostColoursAreGreyAndApartFromCurveColours() {
+        for dark in [false, true] {
+            let construction = EditorViewModel.splineConstructionColor(darkCanvas: dark)
+            let ghost = EditorViewModel.splineGhostColor(darkCanvas: dark)
+            for c in [construction, ghost] {
+                XCTAssertLessThan(max(c.x, c.y, c.z) - min(c.x, c.y, c.z), 0.1, "grey-ish")
+            }
+            XCTAssertLessThan(ghost.w, 0.5)
+            XCTAssertNotEqual(construction, EditorViewModel.splinePickColor)
+            XCTAssertNotEqual(construction, EditorViewModel.underDefinedSketchColor)
+        }
+    }
+
+    /// A tap at `point` on the sketch plane.
+    @MainActor private func tap(_ vm: EditorViewModel, _ point: SIMD2<Double>) {
+        vm.handle(.tap(ray: ray(vm, point)))
+    }
+
+    @MainActor func testTapsTogglePickedPointsAndADrawingStrokeClearsThem() throws {
+        let vm = try makeViewModel(type: .control)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 5)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        tap(vm, SIMD2(0, 0))
+        tap(vm, SIMD2(10, 0))
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 0), .init(entityID: id, index: 1)])
+        tap(vm, SIMD2(0, 0))
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 1)])
+        // A stroke on another point keeps the pick (it becomes that point).
+        stroke(vm, [SIMD2(0, 0), SIMD2(0, 3)])
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 0)])
+        // A new drawing stroke drops it.
+        stroke(vm, [SIMD2(0, 40), SIMD2(10, 40)])
+        XCTAssertTrue(vm.selectedSplinePoints.isEmpty)
+        tap(vm, SIMD2(10, 0))
+        XCTAssertFalse(vm.selectedSplinePoints.isEmpty)
+        tap(vm, SIMD2(-30, -30))
+        XCTAssertTrue(vm.selectedSplinePoints.isEmpty)
+    }
+
+    @MainActor func testDraggingAPickedPointMovesAllPickedPointsInOneUndoStep() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 5)])
+        stroke(vm, [SIMD2(20, 5), SIMD2(30, 0)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        tap(vm, SIMD2(10, 0))
+        tap(vm, SIMD2(20, 5))
+        XCTAssertEqual(vm.selectedSplinePoints.count, 2)
+        stroke(vm, [SIMD2(10, 0), SIMD2(11, 3), SIMD2(12, 6)])
+        let design = try XCTUnwrap(vm.activeSketch!.splineDesign(for: id))
+        XCTAssertEqual(design.points, [SIMD2(0, 0), SIMD2(12, 6), SIMD2(22, 11), SIMD2(30, 0)])
+        XCTAssertEqual(vm.selectedSplinePoints.count, 2, "the pick survives the drag")
+        vm.undo()
+        XCTAssertEqual(vm.activeSketch!.splineDesign(for: id)?.points,
+                       [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5), SIMD2(30, 0)])
+    }
+
+    @MainActor func testExtendingDrawsTheCommittedSplineOnlyAsAGhost() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        let sketch = vm.activeSketch!
+        let entity = try XCTUnwrap(sketch.entities.first)
+        let committed = SketchTessellator.segments(for: [entity], on: sketch.plane)
+        let ghost = EditorViewModel.splineGhostColor(darkCanvas: vm.darkCanvas)
+        func batches() -> [SketchLineBatch] {
+            vm.scene.sketchLines.filter { $0.segments == committed }
+        }
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, SIMD2(10, 0))))
+        vm.updateSketchStroke(ray: ray(vm, SIMD2(20, 5)))
+        XCTAssertEqual(batches().map(\.color), [ghost])
+        vm.endSketchStroke(ray: ray(vm, SIMD2(20, 5)))
+        XCTAssertFalse(vm.scene.sketchLines.contains { $0.color == ghost })
+    }
+
+    @MainActor func testSelectedSplinePointsEditOutsideSketchMode() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 5)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        let plane = vm.activeSketch!.plane
+        let sketchID = vm.activeSketch!.id
+        func modelRay(_ p: SIMD2<Double>) -> Ray {
+            Ray(origin: SIMD3<Float>(plane.toWorld(p) + plane.normal * 10), direction: SIMD3<Float>(-plane.normal))
+        }
+        func design() -> SplineDesign? {
+            vm.session.document.sketches.first { $0.id == sketchID }?.splineDesign(for: id)
+        }
+        vm.finishSketch()
+        XCTAssertFalse(vm.mode.isSketching)
+        // Not selected: no design-point drag.
+        XCTAssertFalse(vm.beginModelSplineDesignDrag(ray: modelRay(SIMD2(10, 0))))
+        vm.selectedSketchEntityIDs = [id]
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertTrue(vm.beginModelSplineDesignDrag(ray: modelRay(SIMD2(10, 0))))
+        XCTAssertEqual(vm.selectedSplinePoints, [.init(entityID: id, index: 1)])
+        vm.updateModelSplineDesignDrag(ray: modelRay(SIMD2(10, 3)))
+        vm.updateModelSplineDesignDrag(ray: modelRay(SIMD2(10, 6)))
+        vm.endModelSplineDesignDrag()
+        XCTAssertEqual(design()?.points, [SIMD2(0, 0), SIMD2(10, 6), SIMD2(20, 5)])
+        guard case let .spline(_, baked, _)? = vm.session.document.sketches
+            .first(where: { $0.id == sketchID })?.entities.first(where: { $0.id == id }) else {
+            return XCTFail("spline entity missing")
+        }
+        XCTAssertEqual(baked, SplineConstruction.bake(try XCTUnwrap(design())))
+        XCTAssertFalse(vm.mode.isSketching)
+        vm.undo()
+        XCTAssertEqual(design()?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+    }
 }

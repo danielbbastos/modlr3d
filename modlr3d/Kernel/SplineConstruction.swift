@@ -274,6 +274,18 @@ nonisolated enum SplineConstruction {
         return out
     }
 
+    /// The design with the points at `indices` moved rigidly by `delta`
+    /// (their tangent handles are relative, so they move along).
+    static func translating(
+        _ design: SplineDesign, indices: Set<Int>, by delta: SIMD2<Double>
+    ) -> SplineDesign {
+        var out = design
+        for index in indices where out.points.indices.contains(index) {
+            out.points[index] += delta
+        }
+        return out
+    }
+
     /// `points` without any point within `tolerance` of the one kept before
     /// it (starting from `anchor`, the last point already placed).
     static func droppingNearDuplicates(

@@ -444,6 +444,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
 
     /// A Measure point is being dragged to another notable point.
     private var measurePointDragActive = false
+    /// A selected spline's design point dragged outside sketch mode.
+    private var modelSplineDragActive = false
 
     func gestureDragBegan(at point: CGPoint, isPencil: Bool, isFinger: Bool) -> Bool {
         TouchKindTracker.install(on: view?.window)
@@ -509,6 +511,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         // notable point (spec §16.3: placed points are movable).
         if viewModel.beginMeasurePointDrag(ray: ray) {
             measurePointDragActive = true
+            return true
+        }
+
+        // A selected spline's design point (outside sketch mode) drags it.
+        if !viewModel.mode.isSketching, viewModel.beginModelSplineDesignDrag(ray: ray) {
+            modelSplineDragActive = true
             return true
         }
 
@@ -707,6 +715,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             if let ray = ray(at: point), viewModel.moveMeasurePointDrag(ray: ray) { sceneDidChange() }
             return
         }
+        if modelSplineDragActive {
+            if let ray = ray(at: point) {
+                viewModel.updateModelSplineDesignDrag(ray: ray)
+                sceneDidChange()
+            }
+            return
+        }
         if pivotDragActive {
             if pivotDragOnSurface {
                 if let ray = ray(at: point), let world = gizmoPlacement(at: point, ray: ray) {
@@ -815,6 +830,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if measurePointDragActive {
             measurePointDragActive = false
             viewModel.endMeasurePointDrag()
+            sceneDidChange()
+            return
+        }
+        if modelSplineDragActive {
+            modelSplineDragActive = false
+            viewModel.endModelSplineDesignDrag()
             sceneDidChange()
             return
         }

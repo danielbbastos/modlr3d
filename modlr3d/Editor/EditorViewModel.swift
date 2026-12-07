@@ -1780,7 +1780,24 @@ final class EditorViewModel {
         where !sketch.isHidden || sketch.id == activeSketchID {
             // Construction (reference) entities render dashed (spec §3.3).
             let construction = sketch.constructionEntityIDs
-            let unselected = sketch.entities.filter { !selectedSketchEntityIDs.contains($0.id) }
+            // A spline a stroke is extending draws ghosted (below), under
+            // the live curve, instead of in its normal pass.
+            let ghostID = sketch.id == activeSketchID ? splineStroke?.entityID : nil
+            let drawn = sketch.entities.filter { $0.id != ghostID }
+            if let ghostID, let ghost = sketch.entities.first(where: { $0.id == ghostID }) {
+                scene.sketchLines.append(SketchLineBatch(
+                    segments: SketchTessellator.segments(for: [ghost], on: sketch.plane),
+                    color: Self.splineGhostColor(darkCanvas: darkCanvas)))
+            }
+            // Outside sketch mode a selected spline shows its design points.
+            if activeSketchID == nil, mode == .idle {
+                for (entity, design) in sketchSplineDesigns(in: sketch)
+                where selectedSketchEntityIDs.contains(entity.id) {
+                    scene.sketchLines += splineDesignOverlay(entity: entity, design: design, in: sketch,
+                                                             curveColor: selectedColor)
+                }
+            }
+            let unselected = drawn.filter { !selectedSketchEntityIDs.contains($0.id) }
             // Per-entity definition state, only for the sketch being edited —
             // from the memo; a miss solves in the background, never here.
             let definition = (sketch.id == activeSketchID)
@@ -1821,7 +1838,7 @@ final class EditorViewModel {
                     scene.sketchLines.append(SketchLineBatch(segments: segs, color: color))
                 }
             }
-            let selected = sketch.entities.filter { selectedSketchEntityIDs.contains($0.id) }
+            let selected = drawn.filter { selectedSketchEntityIDs.contains($0.id) }
             let edgeSelected = selected.filter { selectedAxisRectangleEdge?.id == $0.id && selectedSketchEntityIDs.count == 1 }
             for entity in edgeSelected {
                 guard let pick = selectedAxisRectangleEdge,
@@ -1928,11 +1945,12 @@ final class EditorViewModel {
                     ))
                 }
             }
-            // Every spline with a design shows it while sketching (selected
-            // ones in the selection colour): a control spline's dashed
-            // polygon and vertices, a fit spline's points and the tangent
-            // handle (line + knob dots) of its selected point.
+            // Every spline with a design shows it while sketching: a control
+            // spline's dashed polygon and vertices, a fit spline's points, in
+            // the construction colour; picked points in orange, and the
+            // tangent handle of a single picked fit point.
             let knobRadius = 4 * worldPerPoint
+            let constructionColor = Self.splineConstructionColor(darkCanvas: darkCanvas)
             if !splinePreviewPoints.isEmpty {
                 // The spline being drawn: its vertex dots, and in Control
                 // mode the dashed polygon including the live leg.
@@ -1943,50 +1961,16 @@ final class EditorViewModel {
                     scene.sketchLines.append(SketchLineBatch(
                         segments: SketchTessellator.dashedSegments(for: polygon, on: sketch.plane,
                                                                   worldUnitsPerPoint: worldPerPoint),
-                        color: pendingColor))
+                        color: constructionColor))
                 }
                 let dots = splinePreviewPoints.map { SketchEntity.circle(id: UUID(), center: $0, radius: knobRadius) }
                 scene.sketchLines.append(SketchLineBatch(
-                    segments: SketchTessellator.segments(for: dots, on: sketch.plane), color: pendingColor))
+                    segments: SketchTessellator.segments(for: dots, on: sketch.plane), color: constructionColor))
             }
-            for (entity, design) in sketchSplineDesigns(in: sketch) {
-                let designColor = selectedSketchEntityIDs.contains(entity.id) ? selectedColor : underDefinedColor
-                if let baked = sketch.splineDesignWithBake(for: entity.id), baked.stale {
-                    // The solver moved an end: show the curve the next edit commits.
-                    let curve = SketchEntity.spline(id: UUID(), points: baked.baked, closed: design.closed)
-                    scene.sketchLines.append(SketchLineBatch(
-                        segments: SketchTessellator.segments(for: [curve], on: sketch.plane),
-                        color: designColor))
-                }
-                var dots: [SketchEntity] = design.points.map {
-                    .circle(id: UUID(), center: $0, radius: knobRadius)
-                }
-                if design.type == .control {
-                    var polygon = zip(design.points, design.points.dropFirst()).map { a, b in
-                        SketchEntity.line(id: UUID(), a: a, b: b)
-                    }
-                    if design.closed, let first = design.points.first, let last = design.points.last {
-                        polygon.append(.line(id: UUID(), a: last, b: first))
-                    }
-                    scene.sketchLines.append(SketchLineBatch(
-                        segments: SketchTessellator.dashedSegments(for: polygon, on: sketch.plane,
-                                                                  worldUnitsPerPoint: worldPerPoint),
-                        color: designColor))
-                } else if let picked = selectedSplinePoint, picked.entityID == entity.id,
-                          design.points.indices.contains(picked.index) {
-                    let knobs = SplineConstruction.tangentKnobs(of: design, at: picked.index)
-                    let p = design.points[picked.index]
-                    let handle = SketchEntity.line(id: UUID(), a: knobs.incoming ?? p, b: knobs.outgoing ?? p)
-                    dots += [knobs.incoming, knobs.outgoing].compactMap { $0 }.map {
-                        .circle(id: UUID(), center: $0, radius: knobRadius)
-                    }
-                    scene.sketchLines.append(SketchLineBatch(
-                        segments: SketchTessellator.segments(for: [handle], on: sketch.plane),
-                        color: selectedColor))
-                }
-                scene.sketchLines.append(SketchLineBatch(
-                    segments: SketchTessellator.segments(for: dots, on: sketch.plane),
-                    color: designColor))
+            for (entity, design) in sketchSplineDesigns(in: sketch) where entity.id != splineStroke?.entityID {
+                let curveColor = selectedSketchEntityIDs.contains(entity.id) ? selectedColor : underDefinedColor
+                scene.sketchLines += splineDesignOverlay(entity: entity, design: design, in: sketch,
+                                                         curveColor: curveColor)
             }
             // Offset Edge (spec §1.9): the picked source entities read as
             // selected, and the offset result previews in the pending colour
@@ -7453,7 +7437,7 @@ final class EditorViewModel {
         clearChain()
         sketchEntityDrag = nil
         sketchGizmoDrag = nil
-        selectedSplinePoint = nil
+        selectedSplinePoints = []
         let liveEntityIDs = Set(session.document.sketches.flatMap { $0.entities.map(\.id) })
         selectedSketchEntityIDs = selectedSketchEntityIDs.intersection(liveEntityIDs)
         selectedSketchPoints = selectedSketchPoints.filter { liveEntityIDs.contains($0.entityID) }
@@ -8619,6 +8603,7 @@ final class EditorViewModel {
             // on empty space, with or without a selection. The finger
             // navigates (a double-tap sketches); the Pencil selects.
             if fingerTapIgnored { return }
+            if handleModelSplinePointTap(ray: ray) { return }
             selectFaceOrBody(ray: ray)
         case .extruding:
             // Tapping another fill adds its profile to the tool; anywhere
@@ -12539,9 +12524,7 @@ final class EditorViewModel {
         // A press on a spline's end that barely moved is a tap: select that
         // point (a fit point shows its tangent handle).
         if let id = stroke.entityID, simd_length((raw ?? end) - stroke.startRaw) < tolerance {
-            if stroke.design.type == .fit {
-                selectedSplinePoint = .init(entityID: id, index: stroke.design.points.count - 1)
-            }
+            selectedSplinePoints = [.init(entityID: id, index: stroke.design.points.count - 1)]
             return
         }
         guard let first = stroke.design.points.first, let last = stroke.design.points.last,
@@ -13075,9 +13058,10 @@ final class EditorViewModel {
             retainedCircleCenterReadoutID = nil
             // A spline point is picked without selecting its spline; only
             // deselecting that spline drops the pick.
-            if let picked = selectedSplinePoint, oldValue.contains(picked.entityID),
-               !selectedSketchEntityIDs.contains(picked.entityID) {
-                selectedSplinePoint = nil
+            if selectedSplinePoints.contains(where: {
+                oldValue.contains($0.entityID) && !selectedSketchEntityIDs.contains($0.entityID)
+            }) {
+                selectedSplinePoints = []
             }
             if oldValue != selectedSketchEntityIDs {
                 itemSelectedSketchID = nil
@@ -13161,15 +13145,33 @@ final class EditorViewModel {
         /// entity) and the stored entry, the undo `before`.
         var splineDesign: SplineDesign?
         var storedSplineDesign: SplineDesign?
+        /// Indices of a multi-point drag: all move rigidly with the grabbed one.
+        var splineGroup: Set<Int>?
     }
     private var sketchEntityDrag: SketchEntityDrag?
 
-    /// The fit point of a selected spline whose tangent handle is showing.
-    struct SplinePointSelection: Equatable {
+    /// A picked spline design point (control vertex or fit point).
+    struct SplinePointSelection: Hashable {
         var entityID: UUID
         var index: Int
     }
-    private(set) var selectedSplinePoint: SplinePointSelection?
+    /// The picked design points, all of one spline. They stay picked until a
+    /// new drawing stroke, a tap elsewhere, undo/redo or leaving the sketch.
+    private(set) var selectedSplinePoints: Set<SplinePointSelection> = []
+    /// The single picked point; a fit spline shows its tangent handle.
+    var selectedSplinePoint: SplinePointSelection? {
+        selectedSplinePoints.count == 1 ? selectedSplinePoints.first : nil
+    }
+
+    /// A tap on a design point toggles it; a point of another spline starts
+    /// a new selection (multi-point picks stay on one spline).
+    nonisolated static func togglingSplinePoint(
+        _ point: SplinePointSelection, in current: Set<SplinePointSelection>
+    ) -> Set<SplinePointSelection> {
+        if current.contains(point) { return current.subtracting([point]) }
+        guard current.allSatisfy({ $0.entityID == point.entityID }) else { return [point] }
+        return current.union([point])
+    }
 
     /// Every spline in `sketch` with a design (in step with its entity).
     private func sketchSplineDesigns(in sketch: Sketch) -> [(entity: SketchEntity, design: SplineDesign)] {
@@ -13183,6 +13185,10 @@ final class EditorViewModel {
     /// design (no selection needed), with the select tool or an idle Spline
     /// tool armed.
     private func editableSplineDesigns(in sketch: Sketch) -> [(entity: SketchEntity, design: SplineDesign)] {
+        // Outside sketch mode only the selected splines are editable.
+        guard mode.isSketching else {
+            return sketchSplineDesigns(in: sketch).filter { selectedSketchEntityIDs.contains($0.entity.id) }
+        }
         let tool = mode.sketchTool
         guard tool == nil || (tool == .spline && !hasPendingSpline) else { return [] }
         return sketchSplineDesigns(in: sketch)
@@ -13196,7 +13202,8 @@ final class EditorViewModel {
         var best: (entity: SketchEntity, design: SplineDesign, kind: SketchHitTester.ControlKind)?
         var bestDistance = Double.infinity
         for (entity, design) in editableSplineDesigns(in: sketch) {
-            let selected = selectedSplinePoint?.entityID == entity.id ? selectedSplinePoint?.index : nil
+            let selected = selectedSplinePoint?.entityID == entity.id && design.type == .fit
+                ? selectedSplinePoint?.index : nil
             guard let hit = SketchHitTester.nearestSplineDesignControl(
                 to: raw, design: design, selectedPoint: selected, tolerance: controlPointTolerance)
             else { continue }
@@ -13210,11 +13217,13 @@ final class EditorViewModel {
         return best
     }
 
-    /// A tap on a fit spline's point shows its tangent handle.
+    /// A tap on a spline's design point toggles it in the picked points
+    /// (a single picked fit point shows its tangent handle).
     private func selectSplineDesignPoint(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
         guard let hit = splineDesignControl(at: raw, in: sketch) else { return false }
-        if case let .splinePoint(index) = hit.kind, hit.design.type == .fit {
-            selectedSplinePoint = .init(entityID: hit.entity.id, index: index)
+        if case let .splinePoint(index) = hit.kind {
+            selectedSplinePoints = Self.togglingSplinePoint(
+                .init(entityID: hit.entity.id, index: index), in: selectedSplinePoints)
         }
         return true
     }
@@ -13224,13 +13233,21 @@ final class EditorViewModel {
     private func beginSplineDesignDrag(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
         guard let hit = splineDesignControl(at: raw, in: sketch),
               splineExtensionTarget(at: raw, in: sketch) == nil else { return false }
+        // Pressing a picked point moves every picked point with it; any
+        // other point becomes the only pick.
+        var group: Set<Int>?
         if case let .splinePoint(index) = hit.kind {
-            selectedSplinePoint = hit.design.type == .fit ? .init(entityID: hit.entity.id, index: index) : nil
+            let point = SplinePointSelection(entityID: hit.entity.id, index: index)
+            if selectedSplinePoints.contains(point), selectedSplinePoints.count > 1 {
+                group = Set(selectedSplinePoints.map(\.index))
+            } else {
+                selectedSplinePoints = [point]
+            }
         }
         sketchEntityDrag = SketchEntityDrag(
             sketchID: sketch.id, control: hit.kind, before: hit.entity, grabPoint: raw,
             baseline: sketch.entities, splineDesign: hit.design,
-            storedSplineDesign: sketch.splineDesigns[hit.entity.id])
+            storedSplineDesign: sketch.splineDesigns[hit.entity.id], splineGroup: group)
         sketchStrokeStart = nil
         pendingEntity = nil
         return true
@@ -13247,7 +13264,13 @@ final class EditorViewModel {
             target = SnapEngine.snap(raw, in: others, options: sketchSnapOptions,
                                      tolerance: sketchSnapTolerance).point
         }
-        let edited = SplineConstruction.applying(control, at: target, to: design)
+        let edited: SplineDesign
+        if let group = drag.splineGroup, case let .splinePoint(grabbed) = control,
+           design.points.indices.contains(grabbed) {
+            edited = SplineConstruction.translating(design, indices: group, by: target - design.points[grabbed])
+        } else {
+            edited = SplineConstruction.applying(control, at: target, to: design)
+        }
         let after = SketchEntity.spline(id: drag.before.id, points: SplineConstruction.bake(edited),
                                         closed: edited.closed)
         // Before the first push, compare with the reconciled design the drag
@@ -13271,6 +13294,123 @@ final class EditorViewModel {
             drag.pushed = true
             sketchEntityDrag = drag
         }
+    }
+
+    /// Control polygons and design-point dots: a neutral grey, apart from
+    /// the curve's own colour.
+    nonisolated static func splineConstructionColor(darkCanvas: Bool) -> SIMD4<Float> {
+        darkCanvas ? SIMD4(0.75, 0.75, 0.78, 0.9) : SIMD4(0.40, 0.40, 0.44, 0.9)
+    }
+
+    /// The committed curve a stroke is extending: faint and grey-ish.
+    nonisolated static func splineGhostColor(darkCanvas: Bool) -> SIMD4<Float> {
+        darkCanvas ? SIMD4(0.62, 0.64, 0.70, 0.3) : SIMD4(0.45, 0.47, 0.52, 0.3)
+    }
+
+    /// Picked design points and the tangent handle.
+    nonisolated static let splinePickColor = SIMD4<Float>(1.0, 0.60, 0.0, 1)
+
+    /// One spline's design overlay: the bake the next edit commits (when
+    /// the solver moved an end), the dashed control polygon, the design
+    /// points (picked ones larger, orange) and a single picked fit point's
+    /// tangent handle.
+    private func splineDesignOverlay(entity: SketchEntity, design: SplineDesign, in sketch: Sketch,
+                                     curveColor: SIMD4<Float>) -> [SketchLineBatch] {
+        var batches: [SketchLineBatch] = []
+        let plane = sketch.plane
+        let knobRadius = 4 * worldPerPoint
+        let constructionColor = Self.splineConstructionColor(darkCanvas: darkCanvas)
+        if let baked = sketch.splineDesignWithBake(for: entity.id), baked.stale {
+            let curve = SketchEntity.spline(id: UUID(), points: baked.baked, closed: design.closed)
+            batches.append(SketchLineBatch(segments: SketchTessellator.segments(for: [curve], on: plane),
+                                           color: curveColor))
+        }
+        if design.type == .control {
+            var polygon = zip(design.points, design.points.dropFirst()).map { a, b in
+                SketchEntity.line(id: UUID(), a: a, b: b)
+            }
+            if design.closed, let first = design.points.first, let last = design.points.last {
+                polygon.append(.line(id: UUID(), a: last, b: first))
+            }
+            batches.append(SketchLineBatch(
+                segments: SketchTessellator.dashedSegments(for: polygon, on: plane,
+                                                          worldUnitsPerPoint: worldPerPoint),
+                color: constructionColor))
+        }
+        let picked = Set(selectedSplinePoints.filter { $0.entityID == entity.id }.map(\.index))
+        var dots: [SketchEntity] = []
+        var pickedDots: [SketchEntity] = []
+        for (index, point) in design.points.enumerated() {
+            if picked.contains(index) {
+                pickedDots.append(.circle(id: UUID(), center: point, radius: 1.5 * knobRadius))
+            } else {
+                dots.append(.circle(id: UUID(), center: point, radius: knobRadius))
+            }
+        }
+        if design.type == .fit, let single = selectedSplinePoint, single.entityID == entity.id,
+           design.points.indices.contains(single.index) {
+            let knobs = SplineConstruction.tangentKnobs(of: design, at: single.index)
+            let p = design.points[single.index]
+            let handle = SketchEntity.line(id: UUID(), a: knobs.incoming ?? p, b: knobs.outgoing ?? p)
+            pickedDots += [knobs.incoming, knobs.outgoing].compactMap { $0 }.map {
+                .circle(id: UUID(), center: $0, radius: knobRadius)
+            }
+            batches.append(SketchLineBatch(segments: SketchTessellator.segments(for: [handle], on: plane),
+                                           color: Self.splinePickColor))
+        }
+        if !dots.isEmpty {
+            batches.append(SketchLineBatch(segments: SketchTessellator.segments(for: dots, on: plane),
+                                           color: constructionColor))
+        }
+        if !pickedDots.isEmpty {
+            batches.append(SketchLineBatch(segments: SketchTessellator.segments(for: pickedDots, on: plane),
+                                           color: Self.splinePickColor))
+        }
+        return batches
+    }
+
+    // MARK: Spline design editing outside sketch mode
+
+    /// The sketch holding a selected spline with a design while the editor
+    /// is idle: its design points show and can be picked and dragged.
+    private var modelSplineEditSketch: Sketch? {
+        guard mode == .idle, !selectedSketchEntityIDs.isEmpty else { return nil }
+        return session.document.sketches.first { sketch in
+            !sketch.isHidden && sketch.entities.contains {
+                selectedSketchEntityIDs.contains($0.id) && sketch.splineDesign(for: $0.id) != nil
+            }
+        }
+    }
+
+    /// Idle tap on a selected spline's design point: toggle its pick.
+    private func handleModelSplinePointTap(ray: Ray) -> Bool {
+        guard let sketch = modelSplineEditSketch, let raw = rawPoint(from: ray, on: sketch.plane)
+        else { return false }
+        return selectSplineDesignPoint(at: raw, in: sketch)
+    }
+
+    /// Press on a selected spline's design point or knob outside sketch
+    /// mode: drag it (and the other picked points) like in sketch mode.
+    func beginModelSplineDesignDrag(ray: Ray) -> Bool {
+        guard !mode.isSketching, let sketch = modelSplineEditSketch,
+              let raw = rawPoint(from: ray, on: sketch.plane) else { return false }
+        return beginSplineDesignDrag(at: raw, in: sketch)
+    }
+
+    func updateModelSplineDesignDrag(ray: Ray) {
+        guard !mode.isSketching, var drag = sketchEntityDrag,
+              let design = drag.splineDesign, let control = drag.control,
+              let sketch = session.document.sketches.first(where: { $0.id == drag.sketchID }),
+              let raw = rawPoint(from: ray, on: sketch.plane) else { return }
+        updateSplineDesignDrag(&drag, design: design, control: control, raw: raw, sketch: sketch)
+    }
+
+    func endModelSplineDesignDrag() {
+        guard !mode.isSketching, let drag = sketchEntityDrag else { return }
+        sketchEntityDrag = nil
+        guard drag.pushed else { return }
+        session.rebuildForSketchChange(drag.sketchID)
+        session.save()
     }
 
     /// Screen-sized acquisition targets at the current camera scale. Only a
@@ -14096,7 +14236,7 @@ final class EditorViewModel {
            selectSplineDesignPoint(at: raw, in: sketch) {
             return
         }
-        if selectedSplinePoint != nil { selectedSplinePoint = nil }
+        if !selectedSplinePoints.isEmpty { selectedSplinePoints = [] }
         // A drawing tool armed and nothing part-placed: a tap on existing
         // geometry SELECTS it (shape, edge, corner or centre) — the user's
         // pick has priority over starting a new shape there.
@@ -15748,7 +15888,7 @@ final class EditorViewModel {
         clearShapeTapPlacement()
         commitPendingSpline()
         clearSplinePlacement()
-        selectedSplinePoint = nil
+        selectedSplinePoints = []
         if case .sketching(let id, _) = mode {
             commitPendingArc()
             clearChain()
@@ -16000,7 +16140,7 @@ final class EditorViewModel {
         clearShapeTapPlacement()
         commitPendingSpline()
         clearSplinePlacement()
-        selectedSplinePoint = nil
+        selectedSplinePoints = []
         editingDimension = nil
         commitPendingArc()
         clearChain()
@@ -16080,7 +16220,11 @@ final class EditorViewModel {
     /// Ray → unsnapped plane-local point, while sketching.
     private func rawSketchPoint(from ray: Ray) -> SIMD2<Double>? {
         guard let sketch = activeSketch else { return nil }
-        let plane = sketch.plane
+        return rawPoint(from: ray, on: sketch.plane)
+    }
+
+    /// Ray → unsnapped point in `plane`'s local coordinates.
+    private func rawPoint(from ray: Ray, on plane: SketchPlane) -> SIMD2<Double>? {
         let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
         let normal = plane.normal
         let planeNormal = SIMD3<Float>(Float(normal.x), Float(normal.y), Float(normal.z))
@@ -16263,6 +16407,8 @@ final class EditorViewModel {
         // No drawing tool armed: empty-space drags orbit the camera so the
         // sketch can be viewed from an angle (the reference app).
         guard tool != nil else { return false }
+        // A new drawing stroke drops the picked spline points.
+        selectedSplinePoints = []
         var point = SnapEngine.snap(raw, in: activeSketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
         if tool == .line, let anchor = chainAnchor {
             if simd_length(raw - anchor) <= (AppSettings.shared.snapToSketchGuidepoints
