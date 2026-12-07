@@ -12527,9 +12527,12 @@ final class EditorViewModel {
             : nil
     }
 
-    private func endSplineStroke(at end: SIMD2<Double>, raw: SIMD2<Double>?,
+    private func endSplineStroke(at releaseEnd: SIMD2<Double>, raw: SIMD2<Double>?,
                                  sketchID: SketchID, in sketch: Sketch) {
         guard let stroke = splineStroke else { return }
+        // Commit the end the live preview showed (same snap), when it showed one.
+        let end = splinePreviewPoints.count == stroke.design.points.count + 1
+            ? splinePreviewPoints.last ?? releaseEnd : releaseEnd
         splineStroke = nil
         splinePreviewPoints = []
         let tolerance = sketchSnapTolerance
@@ -12552,10 +12555,34 @@ final class EditorViewModel {
         let points = SplineConstruction.bake(design)
         if let id = stroke.entityID {
             guard let before = sketch.entities.first(where: { $0.id == id }) else { return }
-            session.perform(UpdateSketchEntityCommand(
+            // Extending makes the old end interior (`.endpointB` now names the
+            // new end); closing leaves no ends at all. References to those
+            // ends go in the same undo step, or the next solve would pull the
+            // spline back.
+            let staleRoles: Set<PointRole> = design.closed ? [.endpointA, .endpointB] : [.endpointB]
+            let isStale: (ConstraintRef) -> Bool = { $0.entityID == id && staleRoles.contains($0.role) }
+            var commands: [DocumentCommand] = []
+            let keptConstraints = sketch.constraints.filter { !$0.refs.contains(where: isStale) }
+            let keptEndpoints = sketch.disconnectedEndpoints.filter { !isStale($0) }
+            if keptConstraints.count != sketch.constraints.count
+                || keptEndpoints.count != sketch.disconnectedEndpoints.count {
+                commands.append(DisconnectSketchEndpointsCommand(
+                    sketchID: sketchID,
+                    beforeConstraints: sketch.constraints, afterConstraints: keptConstraints,
+                    beforeEndpoints: sketch.disconnectedEndpoints, afterEndpoints: keptEndpoints))
+            }
+            for (index, dimension) in sketch.dimensions.enumerated().reversed()
+            where dimension.refs.contains(where: isStale) {
+                commands.append(RemoveSketchDimensionCommand(
+                    sketchID: sketchID, dimension: dimension, index: index))
+            }
+            commands.append(UpdateSketchEntityCommand(
                 sketchID: sketchID, before: before,
                 after: .spline(id: id, points: points, closed: design.closed),
-                splineDesignChange: .init(before: stroke.storedDesign, after: design)))
+                splineDesignChange: .init(before: stroke.storedDesign, after: design),
+                title: L("Edit Spline")))
+            session.perform(commands.count == 1
+                ? commands[0] : CompositeCommand(title: L("Edit Spline"), commands: commands))
             session.rebuildForSketchChange(sketchID)
             return
         }
@@ -13164,14 +13191,23 @@ final class EditorViewModel {
     private func splineDesignControl(
         at raw: SIMD2<Double>, in sketch: Sketch
     ) -> (entity: SketchEntity, design: SplineDesign, kind: SketchHitTester.ControlKind)? {
+        // The nearest hit across all splines wins; a knob of the selected
+        // point (only the selected spline can report one) takes priority.
+        var best: (entity: SketchEntity, design: SplineDesign, kind: SketchHitTester.ControlKind)?
+        var bestDistance = Double.infinity
         for (entity, design) in editableSplineDesigns(in: sketch) {
             let selected = selectedSplinePoint?.entityID == entity.id ? selectedSplinePoint?.index : nil
-            if let hit = SketchHitTester.nearestSplineDesignControl(
-                to: raw, design: design, selectedPoint: selected, tolerance: controlPointTolerance) {
-                return (entity, design, hit.kind)
+            guard let hit = SketchHitTester.nearestSplineDesignControl(
+                to: raw, design: design, selectedPoint: selected, tolerance: controlPointTolerance)
+            else { continue }
+            if case .splineTangent = hit.kind { return (entity, design, hit.kind) }
+            let distance = simd_length(hit.point - raw)
+            if distance < bestDistance {
+                bestDistance = distance
+                best = (entity, design, hit.kind)
             }
         }
-        return nil
+        return best
     }
 
     /// A tap on a fit spline's point shows its tangent handle.
@@ -13226,7 +13262,8 @@ final class EditorViewModel {
         }
         let command = UpdateSketchEntityCommand(
             sketchID: drag.sketchID, before: drag.before, after: after,
-            splineDesignChange: .init(before: drag.storedSplineDesign, after: edited))
+            splineDesignChange: .init(before: drag.storedSplineDesign, after: edited),
+            title: L("Edit Spline"))
         if drag.pushed {
             session.amend(command)
         } else {
@@ -16465,6 +16502,10 @@ final class EditorViewModel {
             activeGuides = []
             pendingInferredConstraints = []
             resetLineArcStrokeState()
+            // A stroke not consumed by `endSplineStroke` (failed guard, no
+            // ray at lift) leaves no dots behind.
+            splineStroke = nil
+            splinePreviewPoints = []
             // The spline still being placed keeps its preview between strokes.
             if mode.sketchTool == .spline, hasPendingSpline { refreshSplinePreview() }
         }
@@ -16502,6 +16543,12 @@ final class EditorViewModel {
               let sketch = activeSketch
         else { return }
         var end = sketchPoint(from: ray) ?? start
+        if tool == .spline {
+            // The live segment end is snapped like `updateSketchStroke`'s (no
+            // auto-constraint inference), and release commits that same point.
+            endSplineStroke(at: end, raw: rawSketchPoint(from: ray), sketchID: sketchID, in: sketch)
+            return
+        }
         let inferenceTool: SketchTool = (tool == .line && lineArcMode == .automatic && automaticStrokeDrawsArc)
             ? .arc : tool
         // Re-run inference at the release point so the committed geometry and
@@ -16550,10 +16597,6 @@ final class EditorViewModel {
             pendingInferredConstraints = inferredArcTangencies(for: entity, in: sketch)
             commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
             selectDrawnArc(entity)
-            return
-        }
-        if tool == .spline {
-            endSplineStroke(at: end, raw: rawSketchPoint(from: ray), sketchID: sketchID, in: sketch)
             return
         }
         guard let entity = makeEntity(tool: tool, from: start, to: end) else { return }

@@ -400,4 +400,104 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertEqual(splines(vm).first?.design?.points.count, 2)
         XCTAssertEqual(vm.selectedSplinePoint, .init(entityID: id, index: 1))
     }
+
+    // MARK: Review fixes
+
+    func testUpdateCommandTitleDefaultsToMoveAndTakesSplineTitle() {
+        let entity = SketchEntity.spline(id: UUID(), points: fitPoints, closed: false)
+        let sketchID = Sketch(plane: .ground, entities: []).id
+        XCTAssertEqual(UpdateSketchEntityCommand(sketchID: sketchID, before: entity, after: entity).title, L("Move"))
+        XCTAssertEqual(UpdateSketchEntityCommand(sketchID: sketchID, before: entity, after: entity,
+                                                 title: L("Edit Spline")).title, L("Edit Spline"))
+    }
+
+    /// A line hanging off the spline's end point, tied to it by a coincident.
+    @MainActor private func addLineCoincident(_ vm: EditorViewModel, splineID: UUID, role: PointRole,
+                                              at point: SIMD2<Double>) -> SketchConstraint {
+        let sketchID = vm.activeSketch!.id
+        let line = SketchEntity.line(id: UUID(), a: point, b: point + SIMD2(0, -10))
+        let constraint = SketchConstraint(kind: .coincident, refs: [
+            ConstraintRef(entityID: splineID, role: role), ConstraintRef(entityID: line.id, role: .endpointA)])
+        vm.session.perform(AddSketchEntityCommand(sketchID: sketchID, entity: line))
+        vm.session.perform(AddSketchConstraintCommand(sketchID: sketchID, constraint: constraint))
+        return constraint
+    }
+
+    @MainActor func testExtendingDropsOldEndReferencesInSameUndoStep() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        let constraint = addLineCoincident(vm, splineID: id, role: .endpointB, at: SIMD2(10, 0))
+        let sketchID = vm.activeSketch!.id
+        vm.session.perform(DisconnectSketchEndpointsCommand(
+            sketchID: sketchID, beforeConstraints: vm.activeSketch!.constraints,
+            afterConstraints: vm.activeSketch!.constraints, beforeEndpoints: [],
+            afterEndpoints: [ConstraintRef(entityID: id, role: .endpointB)]))
+        let geometryBefore = vm.activeSketch!.entities
+
+        stroke(vm, [SIMD2(10, 0), SIMD2(20, 5)])
+        var sketch = vm.activeSketch!
+        XCTAssertEqual(sketch.splineDesign(for: id)?.points, [SIMD2(0, 0), SIMD2(10, 0), SIMD2(20, 5)])
+        XCTAssertFalse(sketch.constraints.contains { $0.id == constraint.id })
+        XCTAssertTrue(sketch.disconnectedEndpoints.isEmpty)
+        // The new end stays where it was drawn (nothing pulls it back).
+        guard case let .spline(_, points, _)? = sketch.entities.first(where: { $0.id == id }) else {
+            return XCTFail("spline missing")
+        }
+        XCTAssertEqual(points.last, SIMD2(20, 5))
+
+        vm.undo()
+        sketch = vm.activeSketch!
+        XCTAssertTrue(sketch.constraints.contains { $0.id == constraint.id })
+        XCTAssertEqual(sketch.disconnectedEndpoints, [ConstraintRef(entityID: id, role: .endpointB)])
+        XCTAssertEqual(sketch.entities, geometryBefore)
+        XCTAssertEqual(sketch.splineDesign(for: id)?.points, [SIMD2(0, 0), SIMD2(10, 0)])
+    }
+
+    @MainActor func testClosingDropsBothEndReferences() throws {
+        let vm = try makeViewModel(type: .control)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        stroke(vm, [SIMD2(10, 0), SIMD2(10, 10)])
+        stroke(vm, [SIMD2(10, 10), SIMD2(0, 10)])
+        let id = try XCTUnwrap(splines(vm).first?.id)
+        let endA = addLineCoincident(vm, splineID: id, role: .endpointA, at: SIMD2(-20, -20))
+        let endB = addLineCoincident(vm, splineID: id, role: .endpointB, at: SIMD2(-30, -30))
+        stroke(vm, [SIMD2(0, 10), SIMD2(0, 0)])
+        let sketch = vm.activeSketch!
+        XCTAssertEqual(sketch.splineDesign(for: id)?.closed, true)
+        XCTAssertFalse(sketch.constraints.contains { $0.id == endA.id || $0.id == endB.id })
+        vm.undo()
+        XCTAssertEqual(Set(vm.activeSketch!.constraints.map(\.id)).isSuperset(of: [endA.id, endB.id]), true)
+    }
+
+    @MainActor func testNearestSplinePointWinsAcrossSplines() throws {
+        let vm = try makeViewModel(type: .fit)
+        stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
+        // A second spline whose start sits 0.2 above the first's (added
+        // directly: a stroke there would grab the first spline's point).
+        let second = SplineDesign(type: .fit, points: [SIMD2(0, 0.2), SIMD2(-10, 5)], closed: false)
+        vm.session.perform(AddSketchEntityCommand(
+            sketchID: vm.activeSketch!.id,
+            entity: .spline(id: UUID(), points: SplineConstruction.bake(second), closed: false),
+            splineDesign: second))
+        let ids = splines(vm).map(\.id)
+        XCTAssertEqual(ids.count, 2)
+        XCTAssertEqual(vm.activeSketch!.splineDesign(for: ids[1])?.points.first, SIMD2(0, 0.2))
+        // Both first points are within the 0.24 control reach (default camera
+        // scale); the press is nearer the second spline's.
+        vm.selectedSketchEntityIDs = []
+        stroke(vm, [SIMD2(0, 0.15), SIMD2(0, 5), SIMD2(0, 8)])
+        let sketch = vm.activeSketch!
+        XCTAssertEqual(sketch.splineDesign(for: ids[0])?.points.first, SIMD2(0, 0))
+        XCTAssertEqual(sketch.splineDesign(for: ids[1])?.points.first, SIMD2(0, 8))
+    }
+
+    @MainActor func testReleaseCommitsThePreviewedEnd() throws {
+        let vm = try makeViewModel(type: .fit)
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, SIMD2(0, 0))))
+        vm.updateSketchStroke(ray: ray(vm, SIMD2(12, 3)))
+        // The lift lands elsewhere: the committed end is the one shown.
+        vm.endSketchStroke(ray: ray(vm, SIMD2(12.4, 3.3)))
+        XCTAssertEqual(splines(vm).first?.design?.points, [SIMD2(0, 0), SIMD2(12, 3)])
+    }
 }

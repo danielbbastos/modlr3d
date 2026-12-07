@@ -379,12 +379,13 @@ struct RemoveSketchDimensionCommand: DocumentCommand {
 /// Drag-edit of a sketch entity (endpoint/center/body moves). Coalesced with
 /// `session.amend` during the drag, like TransformBodiesCommand.
 struct UpdateSketchEntityCommand: DocumentCommand {
-    let title = L("Move")
     let sketchID: SketchID
     let before: SketchEntity
     let after: SketchEntity
     /// A spline edit through its design: the design entry before and after.
     var splineDesignChange: SplineDesignChange? = nil
+    /// Undo-menu title; spline design edits pass "Edit Spline".
+    var title: String = L("Move")
 
     struct SplineDesignChange {
         var before: SplineDesign?
