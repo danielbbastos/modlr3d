@@ -140,8 +140,9 @@ struct ItemsPanelView: View {
             }
             .padding(12)
         }
-        .frame(width: 290)
-        .frame(maxHeight: 520)
+        // Width and height come from `ResizableSidePanel`: full height,
+        // drag-resizable; the list scrolls inside.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         .accessibilityIdentifier("ItemsPanel")

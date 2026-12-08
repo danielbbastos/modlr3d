@@ -256,11 +256,6 @@ final class ParityWalkthroughUITests: XCTestCase {
         sleep(1)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)).tap()
 
-        // Select mode: status pill + filter chips.
-        app.buttons["SelectModeButton"].tap()
-        XCTAssertTrue(app.staticTexts["Drag to select"].waitForExistence(timeout: 3))
-        snap("20-select-mode-pill-filters")
-
         // Crossing marquee (right→left), captured MID-DRAG: the finger holds
         // at the stroke end while a background queue grabs the screen — the
         // dashed crossing rect is still up.
@@ -272,7 +267,8 @@ final class ParityWalkthroughUITests: XCTestCase {
         }
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.25))
         let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.8))
-        start.press(forDuration: 0.05, thenDragTo: end,
+        // Press-and-hold arms the marquee, then the drag draws it.
+        start.press(forDuration: 0.7, thenDragTo: end,
                     withVelocity: .default, thenHoldForDuration: 2.5)
         wait(for: [captured], timeout: 10)
         if let midDrag {

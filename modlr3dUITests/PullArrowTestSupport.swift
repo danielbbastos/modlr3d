@@ -76,14 +76,13 @@ extension XCTestCase {
         btn.tap()
     }
 
-    /// Select a whole body by finger: in Select mode, where a double-tap
-    /// selects (outside it, a finger double-tap starts a sketch).
+    /// Select a whole body by finger: press-and-hold, then drag a small
+    /// crossing marquee (right to left) over the point.
     func selectBody(_ app: XCUIApplication, at point: XCUICoordinate) {
-        let select = app.buttons["SelectModeButton"]
-        select.tap()
-        point.doubleTap()
+        let start = point.withOffset(CGVector(dx: 12, dy: 12))
+        let end = point.withOffset(CGVector(dx: -12, dy: -12))
+        start.press(forDuration: 0.7, thenDragTo: end)
         sleep(1)
-        select.tap()
     }
 
     /// Start a sketch by choosing a draw tool from the body-mode Sketch flyout.

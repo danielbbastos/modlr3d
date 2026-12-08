@@ -97,15 +97,11 @@ final class SelectionUITests: XCTestCase {
         sleep(1) // camera flight settles
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)).tap()
 
-        // Select mode: the pill with the filter chips appears.
-        app.buttons["SelectModeButton"].tap()
-        XCTAssertTrue(app.staticTexts["Drag to select"].waitForExistence(timeout: 3),
-                      "Select mode should show its status pill")
-
         // Crossing marquee (right→left) across the model.
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.25))
         let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.8))
-        start.press(forDuration: 0.05, thenDragTo: end)
+        // Press-and-hold arms the marquee, then the drag draws it.
+        start.press(forDuration: 0.7, thenDragTo: end)
 
         // Multi-selection info bar: count + combined bounds (plan §B13).
         XCTAssertTrue(app.staticTexts["3 bodies"].waitForExistence(timeout: 3),

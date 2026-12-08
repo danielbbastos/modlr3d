@@ -211,6 +211,13 @@ struct EditorView: View {
     /// panel is open. The panel takes the Items panel's place while shown.
     @State private var assistant = AssistantSession()
     @State private var showAssistantPanel = false
+    @Environment(\.dismiss) private var dismiss
+    /// The toolbar's View & Appearance panel, and its last tab.
+    @State private var showViewPanel = false
+    @AppStorage("viewPopoverTab") private var viewPanelTab: ViewPanelTab = .view
+    /// Rename from the title beside the Home button.
+    @State private var showRenameDesign = false
+    @State private var renameDesignDraft = ""
     /// Export ▸ Open on the Web… (WebHandoffSheet).
     @State private var showWebHandoff = false
     /// Export to Slicer on iPad: the 3MF waiting in the share sheet.
@@ -234,6 +241,53 @@ struct EditorView: View {
     /// stays the floor so nothing moves on iPad; a taller compact bar pushes
     /// them further up instead of being overlapped by them.
     private var bottomBarInset: CGFloat { max(96, bottomBarHeight + 16) }
+
+    /// Side panel widths the person dragged (see `ResizableSidePanel`).
+    @AppStorage("historyPanelWidth") private var historyPanelWidth: Double = 290
+    @AppStorage("itemsPanelWidth") private var itemsPanelWidth: Double = 290
+    /// The viewport's width, for the side panels' upper clamp.
+    @State private var viewportWidth: CGFloat = 0
+
+    /// A bottom bar (numeric input, pickers) is actually showing: the bar
+    /// stack's own 12pt padding is measured even when it is empty.
+    private var bottomBarShowing: Bool { bottomBarHeight > 12 }
+    /// The bottom safe area (home-indicator strip), measured in `chromeSideStage`.
+    @State private var bottomSafeInset: CGFloat = 0
+    /// The corner clusters' (and side panels') bottom padding inside the safe
+    /// area: 14pt off the screen's own edge, like the side margin — the home
+    /// indicator sits mid-edge, so the corners may reach into its strip
+    /// (hence the negative padding) — or on top of a bottom bar that shows.
+    private var cornerClusterBottom: CGFloat {
+        bottomBarShowing ? bottomBarHeight : 14 - bottomSafeInset
+    }
+    /// The right cluster also clears the bottom-trailing gizmo badges
+    /// (`chromeBottomStage`) while they are up.
+    private func rightClusterBottom(_ viewModel: EditorViewModel) -> CGFloat {
+        viewModel.gizmoOrigin != nil ? bottomBarInset + 52 : cornerClusterBottom
+    }
+    /// Height of the taller corner cluster (History over Undo|Redo).
+    private static let cornerClusterHeight: CGFloat = 96
+    /// Bottom inset for chrome that must clear a corner cluster.
+    private var aboveCornerCluster: CGFloat { cornerClusterBottom + Self.cornerClusterHeight + 8 }
+    /// One motion for a side panel and everything it pushes.
+    private static let panelAnimation: Animation = .snappy(duration: 0.3)
+
+    private var shownHistoryWidth: CGFloat {
+        ResizablePanelWidth.clamped(historyPanelWidth, available: viewportWidth)
+    }
+    private var shownItemsWidth: CGFloat {
+        ResizablePanelWidth.clamped(itemsPanelWidth, available: viewportWidth)
+    }
+    /// What the left side's chrome is pushed in by: the History panel plus
+    /// its margins, or the bare margin.
+    private func leftInset(_ viewModel: EditorViewModel) -> CGFloat {
+        viewModel.showHistoryPanel ? shownHistoryWidth + 28 : 14
+    }
+    /// The same on the right: Assistant (320 + margins) or Items.
+    private func rightInset(_ viewModel: EditorViewModel) -> CGFloat {
+        if viewModel.visualizeActive { return 14 }
+        return showAssistantPanel ? 348 : showItemsPanel ? shownItemsWidth + 28 : 14
+    }
     /// Which file the Import menu asked for. There is exactly ONE
     /// `.fileImporter` in this view because stacking several on one view
     /// silently leaves only the LAST one live — the STL and DXF entries did
@@ -829,6 +883,16 @@ struct EditorView: View {
     /// the full-bleed Metal view.
     @ViewBuilder
     private func marqueeOverlay(_ viewModel: EditorViewModel) -> some View {
+        if let armed = viewModel.holdSelectArmedPoint {
+            // Press-and-hold armed: the ring under the Pencil says a drag
+            // now selects.
+            HoldSelectReadyRing()
+                .position(x: armed.x, y: armed.y)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .ignoresSafeArea()
+                .accessibilityIdentifier("HoldSelectReady")
+        }
         if let marquee = viewModel.marqueeState {
             let rect = CGRect(
                 x: min(marquee.start.x, marquee.current.x),
@@ -851,36 +915,6 @@ struct EditorView: View {
                 .allowsHitTesting(false)
                 .ignoresSafeArea()
                 .accessibilityIdentifier("MarqueeOverlay")
-        }
-    }
-
-    /// Select-mode pill (plan §B13): filter chips (Bodies | Sketches) + Done.
-    private func selectModePill(_ viewModel: EditorViewModel) -> some View {
-        statusPill(
-            icon: "cursorarrow.and.square.on.square.dashed",
-            text: L("Drag to select")
-        ) {
-            Button("Bodies") {
-                viewModel.toggleAreaSelectBodies()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .tint(viewModel.areaSelectIncludesBodies ? Color.blue : Color.secondary)
-            .accessibilityIdentifier("SelectFilterBodies")
-            Button("Sketches") {
-                viewModel.toggleAreaSelectSketches()
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .tint(viewModel.areaSelectIncludesSketches ? Color.blue : Color.secondary)
-            .accessibilityIdentifier("SelectFilterSketches")
-            Button("Done") {
-                viewModel.exitSelectMode()
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .keyboardShortcut(.cancelAction)
-            .accessibilityIdentifier("SelectModeDone")
         }
     }
 
@@ -978,61 +1012,67 @@ struct EditorView: View {
     }
 
     /// Toolbar Import menu (STL/DXF files, inserted images).
+    @ViewBuilder
+    private func importMenuItems(_ viewModel: EditorViewModel) -> some View {
+        Button("STL File…") {
+            importRequest = .stl
+            showImporter = true
+        }
+        .accessibilityIdentifier("ImportSTL")
+        // DXF import (plan §B14): entities join a ground-plane
+        // sketch as one undo step.
+        Button("DXF File…") {
+            importRequest = .dxf
+            showImporter = true
+        }
+        .accessibilityIdentifier("ImportDXF")
+        // STEP import (spec §12.1): solids arrive analytic, so an imported
+        // part can be filleted/shelled/booleaned like a native one.
+        Button("STEP File…") {
+            importRequest = .step
+            showImporter = true
+        }
+        .accessibilityIdentifier("ImportSTEP")
+        Button("IGES File…") {
+            importRequest = .iges
+            showImporter = true
+        }
+        .accessibilityIdentifier("ImportIGES")
+        // FreeCAD documents: the visible objects' exact shapes (the same
+        // OpenCASCADE BRep as ours), with their names and colours.
+        Button("FreeCAD File…") {
+            importRequest = .freecad
+            showImporter = true
+        }
+        .accessibilityIdentifier("ImportFreeCAD")
+        // Textured meshes: glTF/GLB, USDZ, OBJ with its MTL and images, .blend,
+        // 3MF, or a zip holding any of them. Parts become mesh bodies.
+        Button("OBJ / glTF / USDZ / 3MF / Blender…") {
+            importRequest = .mesh
+            showImporter = true
+        }
+        .accessibilityIdentifier("ImportMesh")
+        Divider()
+        // Insert Image (plan §B10, spec §6.3): the picked
+        // picture waits for a plane tap (ground by default).
+        Button("Image from Photos…") {
+            photoPickerForDecal = false
+            showPhotoPicker = true
+        }
+        .accessibilityIdentifier("InsertImagePhotos")
+        Button("Image from Files…") {
+            importRequest = .image
+            showImporter = true
+        }
+        .accessibilityIdentifier("InsertImageFiles")
+    }
+
+    /// The Import submenu of the toolbar's "…" (More) menu.
     private func importMenu(_ viewModel: EditorViewModel) -> some View {
         Menu {
-            Button("STL File…") {
-                importRequest = .stl
-                showImporter = true
-            }
-            .accessibilityIdentifier("ImportSTL")
-            // DXF import (plan §B14): entities join a ground-plane
-            // sketch as one undo step.
-            Button("DXF File…") {
-                importRequest = .dxf
-                showImporter = true
-            }
-            .accessibilityIdentifier("ImportDXF")
-            // STEP import (spec §12.1): solids arrive analytic, so an imported
-            // part can be filleted/shelled/booleaned like a native one.
-            Button("STEP File…") {
-                importRequest = .step
-                showImporter = true
-            }
-            .accessibilityIdentifier("ImportSTEP")
-            Button("IGES File…") {
-                importRequest = .iges
-                showImporter = true
-            }
-            .accessibilityIdentifier("ImportIGES")
-            // FreeCAD documents: the visible objects' exact shapes (the same
-            // OpenCASCADE BRep as ours), with their names and colours.
-            Button("FreeCAD File…") {
-                importRequest = .freecad
-                showImporter = true
-            }
-            .accessibilityIdentifier("ImportFreeCAD")
-            // Textured meshes: glTF/GLB, USDZ, OBJ with its MTL and images, .blend,
-            // 3MF, or a zip holding any of them. Parts become mesh bodies.
-            Button("OBJ / glTF / USDZ / 3MF / Blender…") {
-                importRequest = .mesh
-                showImporter = true
-            }
-            .accessibilityIdentifier("ImportMesh")
-            Divider()
-            // Insert Image (plan §B10, spec §6.3): the picked
-            // picture waits for a plane tap (ground by default).
-            Button("Image from Photos…") {
-                photoPickerForDecal = false
-                showPhotoPicker = true
-            }
-            .accessibilityIdentifier("InsertImagePhotos")
-            Button("Image from Files…") {
-                importRequest = .image
-                showImporter = true
-            }
-            .accessibilityIdentifier("InsertImageFiles")
+            importMenuItems(viewModel)
         } label: {
-            ToolbarLabel(L("Import"), systemImage: "square.and.arrow.down")
+            Label("Import", systemImage: "square.and.arrow.down")
         }
         .accessibilityIdentifier("ImportMenu")
     }
@@ -1064,163 +1104,169 @@ struct EditorView: View {
 
     /// Toolbar Export menu (spec §12, plan §B14): mesh formats, sketch DXF,
     /// screenshot, and — where ModelIO can write USDZ — USDZ + AR Preview.
+    @ViewBuilder
+    private func exportMenuItems(_ viewModel: EditorViewModel) -> some View {
+        // Send the design to modlr.tachyon.pt and get a link / QR code
+        // (WebHandoff.swift). Uploads only after the sheet's Send.
+        Button {
+            showWebHandoff = true
+        } label: {
+            Label("Open on the Web…", systemImage: "globe")
+        }
+        .accessibilityIdentifier("OpenOnWebButton")
+        // Export to Slicer: a print-ready 3MF (Z-up, on the bed). The Mac
+        // opens it in the app that handles .3mf — the slicer; the iPad
+        // hands it to the share sheet, where slicer apps pick it up.
+        Button {
+            exportToSlicer(viewModel)
+        } label: {
+            Label("Export to Slicer…", systemImage: "printer")
+        }
+        .accessibilityIdentifier("ExportToSlicerButton")
+        // File ▸ New Drawing (spec §15): 2D views with PDF/SVG/DXF export.
+        Button {
+            viewModel.openDrawing(designName: project.name)
+        } label: {
+            Label("Drawing…", systemImage: "doc.richtext")
+        }
+        .accessibilityIdentifier("NewDrawingButton")
+        // Project Versions (spec §13.3): keep the design as it is now,
+        // named — a milestone the 50-version limit never drops.
+        Button {
+            versionNameDraft = ""
+            showSaveVersion = true
+        } label: {
+            Label("Save Version…", systemImage: "clock.arrow.circlepath")
+        }
+        .accessibilityIdentifier("SaveVersionButton")
+        Divider()
+        Button("STL") {
+            if let data = viewModel.exportSTL() {
+                exportDocument = ExportDocument(
+                    data: data,
+                    contentType: ExportDocument.stlType,
+                    fileExtension: "stl"
+                )
+            }
+        }
+        // OBJ and GLB open an options sheet (plan §B14): both
+        // support the "Separate File per Body" split.
+        Button("OBJ") {
+            meshExportFormat = .obj
+        }
+        Button("GLB") {
+            meshExportFormat = .glb
+        }
+        Button("3MF") {
+            if let data = viewModel.exportThreeMF() {
+                exportDocument = ExportDocument(
+                    data: data,
+                    contentType: ExportDocument.threeMFType,
+                    fileExtension: "3mf"
+                )
+            }
+        }
+        // USDZ only where ModelIO can actually write it
+        // (never faked — some simulators can't).
+        if USDZExporter.isSupported {
+            Button("USDZ") {
+                if let data = viewModel.exportUSDZ() {
+                    exportDocument = ExportDocument(
+                        data: data,
+                        contentType: ExportDocument.usdzType,
+                        fileExtension: "usdz"
+                    )
+                }
+            }
+        }
+        // DXF of the active/ground sketch (plan §B14).
+        Button("DXF") {
+            if let data = viewModel.exportDXF() {
+                exportDocument = ExportDocument(
+                    data: data,
+                    contentType: ExportDocument.dxfType,
+                    fileExtension: "dxf"
+                )
+            }
+        }
+        // STEP (spec §12.2): the only export here that stays EXACT — a
+        // cylinder opens as a cylinder in the receiving CAD, not as a
+        // prism. Mesh-only bodies are skipped, with a notice naming them.
+        Button("STEP") {
+            if let data = viewModel.exportSTEP() {
+                exportDocument = ExportDocument(
+                    data: data,
+                    contentType: ExportDocument.stepType,
+                    fileExtension: "step"
+                )
+            }
+        }
+        .accessibilityIdentifier("ExportSTEP")
+        // IGES: the other exact-geometry exchange format older CAD and CAM
+        // tools still ask for. Same rule as STEP: analytic bodies only.
+        Button("IGES") {
+            if let data = viewModel.exportSTEP(format: .iges) {
+                exportDocument = ExportDocument(
+                    data: data,
+                    contentType: ExportDocument.igesType,
+                    fileExtension: "igs"
+                )
+            }
+        }
+        .accessibilityIdentifier("ExportIGES")
+        // FreeCAD: exact like STEP, plus each body's name and colour.
+        Button("FreeCAD (.FCStd)") {
+            if let data = viewModel.exportFreeCAD(documentName: project.name) {
+                exportDocument = ExportDocument(
+                    data: data,
+                    contentType: ExportDocument.freeCADType,
+                    fileExtension: FreeCADKit.fileExtension
+                )
+            }
+        }
+        .accessibilityIdentifier("ExportFreeCAD")
+        Button("SVG from Sketch") {
+            if let data = viewModel.exportSVG() {
+                exportDocument = ExportDocument(data: data, contentType: .svg, fileExtension: "svg")
+            }
+        }
+        .accessibilityIdentifier("ExportSVG")
+        Divider()
+        // Full-fidelity project archive: sketches, features, variables —
+        // everything (Phase F, spec §13). Mesh exports above are geometry-
+        // only; this one round-trips back through Import on any device.
+        Button("Project Archive (.os3d)") {
+            viewModel.session.save()   // rows must reflect live edits
+            if let data = ProjectArchive
+                .archive(from: viewModel.session.project).encoded() {
+                exportDocument = ExportDocument(
+                    data: data,
+                    contentType: ExportDocument.os3dType,
+                    fileExtension: "os3d"
+                )
+            }
+        }
+        .accessibilityIdentifier("ExportArchiveButton")
+        Divider()
+        Button("PNG Screenshot…") {
+            showScreenshotOptions = true
+        }
+        if USDZExporter.isSupported {
+            Button {
+                presentARPreview(viewModel)
+            } label: {
+                Label("AR Preview", systemImage: "arkit")
+            }
+            .accessibilityIdentifier("ARPreviewButton")
+        }
+    }
+
+    /// The Export submenu of the toolbar's "…" (More) menu.
     private func exportMenu(_ viewModel: EditorViewModel) -> some View {
         Menu {
-            // Send the design to modlr.tachyon.pt and get a link / QR code
-            // (WebHandoff.swift). Uploads only after the sheet's Send.
-            Button {
-                showWebHandoff = true
-            } label: {
-                Label("Open on the Web…", systemImage: "globe")
-            }
-            .accessibilityIdentifier("OpenOnWebButton")
-            // Export to Slicer: a print-ready 3MF (Z-up, on the bed). The Mac
-            // opens it in the app that handles .3mf — the slicer; the iPad
-            // hands it to the share sheet, where slicer apps pick it up.
-            Button {
-                exportToSlicer(viewModel)
-            } label: {
-                Label("Export to Slicer…", systemImage: "printer")
-            }
-            .accessibilityIdentifier("ExportToSlicerButton")
-            // File ▸ New Drawing (spec §15): 2D views with PDF/SVG/DXF export.
-            Button {
-                viewModel.openDrawing(designName: project.name)
-            } label: {
-                Label("Drawing…", systemImage: "doc.richtext")
-            }
-            .accessibilityIdentifier("NewDrawingButton")
-            // Project Versions (spec §13.3): keep the design as it is now,
-            // named — a milestone the 50-version limit never drops.
-            Button {
-                versionNameDraft = ""
-                showSaveVersion = true
-            } label: {
-                Label("Save Version…", systemImage: "clock.arrow.circlepath")
-            }
-            .accessibilityIdentifier("SaveVersionButton")
-            Divider()
-            Button("STL") {
-                if let data = viewModel.exportSTL() {
-                    exportDocument = ExportDocument(
-                        data: data,
-                        contentType: ExportDocument.stlType,
-                        fileExtension: "stl"
-                    )
-                }
-            }
-            // OBJ and GLB open an options sheet (plan §B14): both
-            // support the "Separate File per Body" split.
-            Button("OBJ") {
-                meshExportFormat = .obj
-            }
-            Button("GLB") {
-                meshExportFormat = .glb
-            }
-            Button("3MF") {
-                if let data = viewModel.exportThreeMF() {
-                    exportDocument = ExportDocument(
-                        data: data,
-                        contentType: ExportDocument.threeMFType,
-                        fileExtension: "3mf"
-                    )
-                }
-            }
-            // USDZ only where ModelIO can actually write it
-            // (never faked — some simulators can't).
-            if USDZExporter.isSupported {
-                Button("USDZ") {
-                    if let data = viewModel.exportUSDZ() {
-                        exportDocument = ExportDocument(
-                            data: data,
-                            contentType: ExportDocument.usdzType,
-                            fileExtension: "usdz"
-                        )
-                    }
-                }
-            }
-            // DXF of the active/ground sketch (plan §B14).
-            Button("DXF") {
-                if let data = viewModel.exportDXF() {
-                    exportDocument = ExportDocument(
-                        data: data,
-                        contentType: ExportDocument.dxfType,
-                        fileExtension: "dxf"
-                    )
-                }
-            }
-            // STEP (spec §12.2): the only export here that stays EXACT — a
-            // cylinder opens as a cylinder in the receiving CAD, not as a
-            // prism. Mesh-only bodies are skipped, with a notice naming them.
-            Button("STEP") {
-                if let data = viewModel.exportSTEP() {
-                    exportDocument = ExportDocument(
-                        data: data,
-                        contentType: ExportDocument.stepType,
-                        fileExtension: "step"
-                    )
-                }
-            }
-            .accessibilityIdentifier("ExportSTEP")
-            // IGES: the other exact-geometry exchange format older CAD and CAM
-            // tools still ask for. Same rule as STEP: analytic bodies only.
-            Button("IGES") {
-                if let data = viewModel.exportSTEP(format: .iges) {
-                    exportDocument = ExportDocument(
-                        data: data,
-                        contentType: ExportDocument.igesType,
-                        fileExtension: "igs"
-                    )
-                }
-            }
-            .accessibilityIdentifier("ExportIGES")
-            // FreeCAD: exact like STEP, plus each body's name and colour.
-            Button("FreeCAD (.FCStd)") {
-                if let data = viewModel.exportFreeCAD(documentName: project.name) {
-                    exportDocument = ExportDocument(
-                        data: data,
-                        contentType: ExportDocument.freeCADType,
-                        fileExtension: FreeCADKit.fileExtension
-                    )
-                }
-            }
-            .accessibilityIdentifier("ExportFreeCAD")
-            Button("SVG from Sketch") {
-                if let data = viewModel.exportSVG() {
-                    exportDocument = ExportDocument(data: data, contentType: .svg, fileExtension: "svg")
-                }
-            }
-            .accessibilityIdentifier("ExportSVG")
-            Divider()
-            // Full-fidelity project archive: sketches, features, variables —
-            // everything (Phase F, spec §13). Mesh exports above are geometry-
-            // only; this one round-trips back through Import on any device.
-            Button("Project Archive (.os3d)") {
-                viewModel.session.save()   // rows must reflect live edits
-                if let data = ProjectArchive
-                    .archive(from: viewModel.session.project).encoded() {
-                    exportDocument = ExportDocument(
-                        data: data,
-                        contentType: ExportDocument.os3dType,
-                        fileExtension: "os3d"
-                    )
-                }
-            }
-            .accessibilityIdentifier("ExportArchiveButton")
-            Divider()
-            Button("PNG Screenshot…") {
-                showScreenshotOptions = true
-            }
-            if USDZExporter.isSupported {
-                Button {
-                    presentARPreview(viewModel)
-                } label: {
-                    Label("AR Preview", systemImage: "arkit")
-                }
-                .accessibilityIdentifier("ARPreviewButton")
-            }
+            exportMenuItems(viewModel)
         } label: {
-            ToolbarLabel(L("Export"), systemImage: "square.and.arrow.up")
+            Label("Export", systemImage: "square.and.arrow.up")
         }
         .accessibilityIdentifier("ExportMenu")
     }
@@ -1317,20 +1363,13 @@ struct EditorView: View {
                 // CommandShortcutsView for why the shortcuts ride on buttons.
                 CommandShortcutsView(viewModel: viewModel)
             }
-            .overlay {
-                // Command Search (spec §8.4). An overlay rather than a sheet:
-                // it must be openable from anywhere, and two sheets cannot be
-                // up at once.
-                if viewModel.commandSearchActive {
-                    CommandSearchView(viewModel: viewModel)
-                }
-            }
             .overlay(alignment: settings.paletteOnRight ? .leading : .trailing) {
                 if viewModel.mode.isSketching, !viewModel.sketchTransformActive, !viewModel.isPickingSymmetryAxis {
                     SketchConstraintRail(viewModel: viewModel)
                         .padding(settings.paletteOnRight ? .leading : .trailing, 14)
                         .padding(.top, 100)
-                        .padding(.bottom, bottomBarInset + 20)
+                        // Clear of the corner cluster on its side.
+                        .padding(.bottom, aboveCornerCluster)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -1368,14 +1407,52 @@ struct EditorView: View {
             .onPreferenceChange(BottomBarHeightKey.self) { height in
                 bottomBarHeight = height
             }
-            .onChange(of: viewModel.itemsRevealRequest) { _, _ in showItemsPanel = true }
+            .onChange(of: viewModel.itemsRevealRequest) { _, _ in
+                withAnimation(Self.panelAnimation) { showItemsPanel = true }
+            }
         return chromeToolbarStage(chromeTopStage(chromeBottomStage(
             chromeSideStage(base, viewModel), viewModel), viewModel), viewModel)
+            .overlay(alignment: .topTrailing) {
+                // View & Appearance drops down from under its toolbar button
+                // (a custom panel, not a toolbar `.popover`: iOS 26 morphs a
+                // bar popover out of the button's glass group, hiding the
+                // bar's buttons and sliding the panel in from mid-screen).
+                if showViewPanel {
+                    ZStack(alignment: .topTrailing) {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { setViewPanel(false) }
+                        viewPanel(viewModel)
+                            .background(.regularMaterial)
+                            .clipShape(RoundedRectangle(cornerRadius: 22))
+                            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.quaternary, lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+                            .padding(.top, 8)
+                            .padding(.bottom, 16)
+                            .padding(.trailing, 12)
+                            .transition(.scale(scale: 0.94, anchor: .topTrailing)
+                                .combined(with: .offset(y: -10))
+                                .combined(with: .opacity))
+                    }
+                }
+            }
+            .overlay {
+                // Command Search (spec §8.4). An overlay rather than a sheet:
+                // it must be openable from anywhere, and two sheets cannot be
+                // up at once. Outermost, so the side panels never cover it.
+                if viewModel.commandSearchActive {
+                    CommandSearchView(viewModel: viewModel)
+                }
+            }
     }
 
     /// Side panels and the deviation key over the viewport.
     private func chromeSideStage(_ content: some View, _ viewModel: EditorViewModel) -> some View {
         content
+            // The panels' width clamp.
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+            // The home-indicator strip the corner chrome reaches into.
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomSafeInset = $0 }
             .overlay(alignment: .topTrailing) {
                 // The deviation preview's key, where the Items panel sits
                 // (the viewport's top edge survives a 16:9 crop of a recording).
@@ -1407,23 +1484,35 @@ struct EditorView: View {
                     // No inset for the bottom bars: on an iPhone in landscape
                     // that would leave the panel about 100 pt of height. Like
                     // the Items panel it may reach down beside them.
-                    AssistantPanelView(session: assistant) { showAssistantPanel = false }
+                    AssistantPanelView(session: assistant) { withAnimation(Self.panelAnimation) { showAssistantPanel = false } }
                         .padding(.trailing, 14)
                         .padding(.top, 8)
                         .padding(.bottom, 8)
                 } else if showItemsPanel {
-                    ItemsPanelView(viewModel: viewModel)
-                        .padding(.trailing, 14)
-                        .padding(.top, 8)
+                    // Full height down to the bottom bars; drag the left edge.
+                    ResizableSidePanel(edge: .trailing, width: $itemsPanelWidth,
+                                       availableWidth: viewportWidth) {
+                        ItemsPanelView(viewModel: viewModel)
+                    }
+                    .padding(.trailing, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, cornerClusterBottom)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
             .overlay(alignment: .topLeading) {
                 // Feature history / timeline panel (Phase D, Task C3). Anchored
                 // leading so it clears the Items panel at .topTrailing.
                 if viewModel.showHistoryPanel {
-                    HistoryPanelView(viewModel: viewModel)
-                        .padding(.leading, 14)
-                        .padding(.top, 8)
+                    // Full height down to the bottom bars; drag the right edge.
+                    ResizableSidePanel(edge: .leading, width: $historyPanelWidth,
+                                       availableWidth: viewportWidth) {
+                        HistoryPanelView(viewModel: viewModel)
+                    }
+                    .padding(.leading, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, cornerClusterBottom)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
                 }
             }
             // Keep palette flyouts above the panels they temporarily overlap.
@@ -1438,24 +1527,27 @@ struct EditorView: View {
                     // Interface side (spec §17): palette flips to the right
                     // for left-handed sketching.
                     .padding(settings.paletteOnRight ? .trailing : .leading,
-                             settings.paletteOnRight
-                             ? (showAssistantPanel ? 348 : showItemsPanel ? 318 : 14)
-                             : (viewModel.showHistoryPanel ? 318 : 14))
+                             settings.paletteOnRight ? rightInset(viewModel) : leftInset(viewModel))
                     // Keep the (scrollable) palette clear of the top bar and
                     // the bottom info/input bars, which span the full width:
                     // without the inset the last tools (Delete) can sit under
                     // the numeric bar and become untappable in portrait.
                     .padding(.top, 8)
-                    .padding(.bottom, bottomBarInset)
+                    // ...and clear of the corner cluster on its side.
+                    .padding(.bottom, aboveCornerCluster)
                 }
             }
-            .overlay(alignment: settings.paletteOnRight ? .bottomLeading : .bottomTrailing) {
-                // The grid size (tool drags snap to it), opposite the palette
-                // and above the corner badges that share the bottom edge.
+            .overlay(alignment: .bottomLeading) {
+                leftCornerCluster(viewModel)
+                    .padding(.leading, leftInset(viewModel))
+                    .padding(.bottom, cornerClusterBottom)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                // Visualization keeps its own panel there: no Items, no grid.
                 if !viewModel.visualizeActive {
-                    GridSizeButton(viewModel: viewModel)
-                        .padding(settings.paletteOnRight ? .leading : .trailing, 16)
-                        .padding(.bottom, bottomBarInset + 52)
+                    rightCornerCluster(viewModel)
+                        .padding(.trailing, rightInset(viewModel))
+                        .padding(.bottom, rightClusterBottom(viewModel))
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -1465,9 +1557,83 @@ struct EditorView: View {
                 if viewModel.showVariablesPanel {
                     VariablesPanelView(viewModel: viewModel)
                         .padding(.leading, 14)
-                        .padding(.bottom, 8)
+                        // Above the History / Undo cluster.
+                        .padding(.bottom, aboveCornerCluster)
                 }
             }
+    }
+
+    /// Bottom-left corner: History over the Undo | Redo capsule.
+    private func leftCornerCluster(_ viewModel: EditorViewModel) -> some View {
+        let canUndo = viewModel.session.undoStack.canUndo || viewModel.hasPendingRectangle
+            || viewModel.hasPendingShapeTap
+        let canRedo = viewModel.session.undoStack.canRedo
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(Self.panelAnimation) { viewModel.showHistoryPanel.toggle() }
+            } label: {
+                Image(systemName: "clock.arrow.circlepath")
+                    .frame(width: 44, height: 44)
+                    .chromeChip(selected: viewModel.showHistoryPanel)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("History")
+            .accessibilityAddTraits(viewModel.showHistoryPanel ? .isSelected : [])
+            .accessibilityIdentifier("HistoryButton")
+
+            HStack(spacing: 0) {
+                Button {
+                    viewModel.undo()
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                        .foregroundStyle(canUndo ? Color.primary : Color(uiColor: .tertiaryLabel))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canUndo)
+                .accessibilityLabel("Undo")
+                // Distinct from the software keyboard's own "Undo": with
+                // only a label to match on, `app.buttons["Undo"]` found two
+                // elements and every single-element query threw.
+                .accessibilityIdentifier("UndoButton")
+
+                Divider().frame(height: 22)
+
+                Button {
+                    viewModel.redo()
+                } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                        .foregroundStyle(canRedo ? Color.primary : Color(uiColor: .tertiaryLabel))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canRedo)
+                .accessibilityLabel("Redo")
+                .accessibilityIdentifier("RedoButton")
+            }
+            .chromeChip()
+        }
+    }
+
+    /// Bottom-right corner: Items over the grid size (tool drags snap to it).
+    private func rightCornerCluster(_ viewModel: EditorViewModel) -> some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            Button {
+                withAnimation(Self.panelAnimation) { showItemsPanel.toggle() }
+            } label: {
+                Image(systemName: "list.bullet.indent")
+                    .frame(width: 44, height: 44)
+                    .chromeChip(selected: showItemsPanel)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Items")
+            .accessibilityAddTraits(showItemsPanel ? .isSelected : [])
+            .accessibilityIdentifier("ItemsButton")
+
+            GridSizeButton(viewModel: viewModel)
+        }
     }
 
     /// Bottom-trailing badges and controls over the viewport.
@@ -1648,8 +1814,6 @@ struct EditorView: View {
                             .keyboardShortcut(.cancelAction)
                             .accessibilityIdentifier("CreateToolCancel")
                     }
-                } else if viewModel.selectModeActive {
-                    selectModePill(viewModel)
                 } else if viewModel.mode.isSketching, let symbol = viewModel.pendingSymbol {
                     // Insert Symbol armed (plan §B16): each tap stamps an
                     // instance; Done (or Esc) exits placement.
@@ -2015,207 +2179,48 @@ struct EditorView: View {
                     .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
                 }
             }
+            .navigationBarBackButtonHidden(true)
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        viewModel.undo()
-                    } label: {
-                        ZStack {
-                            Color.clear
-                            Image(systemName: "arrow.uturn.backward")
-                        }
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                        .accessibilityLabel("Undo")
-                    }
-                    .disabled(!viewModel.session.undoStack.canUndo && !viewModel.hasPendingRectangle
-                              && !viewModel.hasPendingShapeTap)
-                    // Distinct from the software keyboard's own "Undo": with
-                    // only a label to match on, `app.buttons["Undo"]` found two
-                    // elements and every single-element query threw.
-                    .accessibilityIdentifier("UndoButton")
-
-                    Button {
-                        viewModel.redo()
-                    } label: {
-                        ZStack {
-                            Color.clear
-                            Image(systemName: "arrow.uturn.forward")
-                        }
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                        .accessibilityLabel("Redo")
-                    }
-                    .disabled(!viewModel.session.undoStack.canRedo)
-                    .accessibilityIdentifier("RedoButton")
-
-                    Button {
-                        viewModel.fitView()
-                    } label: {
-                        ToolbarLabel(L("Fit View"), systemImage: "arrow.up.left.and.arrow.down.right")
-                    }
-
-                    // Views popover (spec §7.3): standard views + projection,
-                    // plus Display modes / Isolate / Section (spec §16).
-                    Menu {
-                        ForEach(StandardView.allCases) { standard in
-                            Button(standard.rawValue) {
-                                viewModel.applyStandardView(standard)
-                            }
-                        }
-                        Button("Reset View & Grid") { viewModel.resetViewAndGrid() }
-                            .accessibilityIdentifier("ResetViewAndGrid")
-                        Divider()
-                        Toggle("Orthographic", isOn: Binding(
-                            get: { viewModel.orthographicEnabled },
-                            set: { viewModel.setOrthographic($0) }
-                        ))
-                        Divider()
-                        // Display modes (spec §16.4); the submenu label names
-                        // the active shader.
-                        Menu {
-                            Picker("Display", selection: Binding(
-                                get: { viewModel.displayMode },
-                                set: { viewModel.displayMode = $0 }
-                            )) {
-                                ForEach(DisplayMode.allCases, id: \.self) { mode in
-                                    Text(mode.displayLabel).tag(mode)
-                                }
-                            }
-                            Divider()
-                            Picker("Surface Analysis", selection: Binding(
-                                get: { viewModel.surfaceAnalysis },
-                                set: { viewModel.surfaceAnalysis = $0 }
-                            )) {
-                                ForEach(SurfaceAnalysis.allCases, id: \.self) { analysis in
-                                    Text(analysis.title).tag(analysis)
-                                }
-                            }
-                            Divider()
-                            Toggle("Show Hidden Edges", isOn: Binding(
-                                get: { viewModel.showHiddenEdges },
-                                set: { viewModel.showHiddenEdges = $0 }
-                            ))
-                            Toggle("Show Pinned Measurements", isOn: Binding(
-                                get: { viewModel.showPinnedMeasurements },
-                                set: { viewModel.showPinnedMeasurements = $0 }
-                            ))
+                // Home (back to the gallery) with the design's name beside
+                // it; tapping the name renames the design.
+                ToolbarItem(placement: .topBarLeading) {
+                    HStack(spacing: 12) {
+                        Button {
+                            dismiss()
                         } label: {
-                            Label(
-                                "Display: \(viewModel.displayMode.displayLabel)",
-                                systemImage: "cube.transparent"
-                            )
+                            Image(systemName: "house")
                         }
-                        // View ▸ Nearest Ortho, Rotate View, Field of View,
-                        // grid and number formats (spec §7.3–7.4).
-                        Button("Nearest Ortho View") { viewModel.nearestOrthoView() }
-                            .accessibilityIdentifier("NearestOrthoView")
-                        Menu("Rotate View") {
-                            ForEach([15.0, 45.0], id: \.self) { step in
-                                Button("Rotate Left by \(Int(step))°") { viewModel.rotateView(yaw: -step) }
-                                Button("Rotate Right by \(Int(step))°") { viewModel.rotateView(yaw: step) }
-                                Button("Rotate Up by \(Int(step))°") { viewModel.rotateView(pitch: step) }
-                                Button("Rotate Down by \(Int(step))°") { viewModel.rotateView(pitch: -step) }
-                            }
+                        .accessibilityLabel("Home")
+                        .accessibilityIdentifier("HomeButton")
+                        Capsule()
+                            .fill(Color.primary.opacity(0.2))
+                            .frame(width: 1.5, height: 20)
+                            .accessibilityHidden(true)
+                        Button {
+                            renameDesignDraft = project.name
+                            showRenameDesign = true
+                        } label: {
+                            Text(project.name)
+                                .font(.headline)
+                                .lineLimit(1)
+                                .frame(maxWidth: 260, alignment: .leading)
                         }
-                        Button("Field of View…") { viewModel.showFieldOfViewSheet = true }
-                            .accessibilityIdentifier("FieldOfViewButton")
-                        // One body measured against another (a part built
-                        // over a scan): overlays per view, surface deviation.
-                        Button("Accuracy Report…") { viewModel.showAccuracyReportSheet = true }
-                            .disabled(viewModel.session.document.bodies.count < 2)
-                            .accessibilityIdentifier("AccuracyReportButton")
-                        // The report's colours on the part itself (see
-                        // `DeviationPreview`): one tap on the sheet's default
-                        // pair, or off again.
-                        Button(viewModel.deviationPreview != nil || viewModel.deviationPreviewComputing
-                               ? "Hide Deviation Preview" : "Deviation Preview") {
-                            _ = viewModel.runCommand("view.deviationPreview")
-                        }
-                            .disabled(viewModel.session.document.bodies.count < 2)
-                            .accessibilityIdentifier("DeviationPreviewButton")
-                        // Spec §7.5: under Views while a SpaceMouse is connected.
-                        if SpaceMouseDriver.shared.deviceName != nil {
-                            Button("SpaceMouse Settings…") { showSettings = true }
-                                .accessibilityIdentifier("SpaceMouseSettingsButton")
-                        }
-                        Menu("Grid") {
-                            Picker("Grid Position", selection: Binding(
-                                get: { viewModel.gridPosition },
-                                set: { viewModel.gridPosition = $0 })) {
-                                ForEach(EditorViewModel.GridPosition.allCases, id: \.self) { position in
-                                    Text(position.title).tag(position)
-                                }
-                            }
-                            Toggle(viewModel.lockGridSizeTitle, isOn: Binding(
-                                get: { viewModel.lockedGridSpacing != nil },
-                                set: { _ in viewModel.toggleLockGridSize() }))
-                        }
-                        Menu("Number Format") {
-                            Picker("Foot & Inch Format", selection: Binding(
-                                get: { settings.footInchFormat },
-                                set: { settings.footInchFormat = $0 })) {
-                                ForEach(FootInchFormat.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }
-                            .disabled(settings.unit != .feet && settings.unit != .inches)
-                            Picker("Degree Format", selection: Binding(
-                                get: { settings.degreeFormat },
-                                set: { settings.degreeFormat = $0 })) {
-                                ForEach(DegreeFormat.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }
-                        }
-                        // Ground blob shadows (visualization v1, plan §B15).
-                        Toggle("Ground Shadow", isOn: Binding(
-                            get: { viewModel.groundShadowEnabled },
-                            set: { viewModel.groundShadowEnabled = $0 }
-                        ))
-                        // Isolate (spec §16.2): hide everything but the
-                        // selection; exiting restores.
-                        if viewModel.isIsolateActive {
-                            Button("Exit Isolate") {
-                                viewModel.exitIsolate()
-                            }
-                        } else {
-                            Button("Isolate") {
-                                viewModel.enterIsolate()
-                            }
-                            .disabled(viewModel.selection.isEmpty)
-                        }
-                        // Section View (spec §16.1).
-                        if viewModel.sectionState != nil {
-                            Button("Flip Section") {
-                                viewModel.flipSection()
-                            }
-                            Button("Edit Section View") {
-                                viewModel.editSectionView()
-                            }
-                            Toggle("2D Section View", isOn: Binding(
-                                get: { viewModel.sectionState?.isTwoD == true },
-                                set: { _ in viewModel.toggle2DSectionView() }
-                            ))
-                            Toggle("Section Only", isOn: Binding(
-                                get: { viewModel.sectionState?.sectionOnly == true },
-                                set: { _ in viewModel.toggleSectionOnly() }
-                            ))
-                            Button("Section Off") {
-                                viewModel.endSection()
-                            }
-                        } else {
-                            Button("Section") {
-                                viewModel.beginSectionPlanePick()
-                            }
-                        }
+                        .accessibilityHint("Renames the design")
+                        .accessibilityIdentifier("DesignTitleButton")
+                    }
+                }
+                // The name sits beside Home instead of centred.
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    // View & Appearance (spec §7.3, §16): one panel with
+                    // a View tab (camera, isolate, section) and an
+                    // Appearance tab (display, grid, formats, analysis).
+                    Button {
+                        setViewPanel(!showViewPanel)
                     } label: {
-                        ToolbarLabel(L("Views"), systemImage: "square.stack.3d.up")
+                        ToolbarLabel(L("View & Appearance"), systemImage: "cube.transparent")
                     }
                     .accessibilityIdentifier("ViewsMenu")
-
-                    Button {
-                        viewModel.showHistoryPanel.toggle()
-                    } label: {
-                        ToolbarLabel(L("History"), systemImage: "clock.arrow.circlepath")
-                    }
-                    .accessibilityIdentifier("HistoryButton")
 
                     Button {
                         viewModel.showVariablesPanel.toggle()
@@ -2224,16 +2229,9 @@ struct EditorView: View {
                     }
                     .accessibilityIdentifier("VariablesButton")
 
-                    Button {
-                        showItemsPanel.toggle()
-                    } label: {
-                        ToolbarLabel(L("Items"), systemImage: "sidebar.trailing")
-                    }
-                    .accessibilityIdentifier("ItemsButton")
-
                     // The built-in assistant (#119), on the person's own API key.
                     Button {
-                        showAssistantPanel.toggle()
+                        withAnimation(Self.panelAnimation) { showAssistantPanel.toggle() }
                     } label: {
                         ToolbarLabel(L("Assistant"), systemImage: "sparkles")
                     }
@@ -2247,10 +2245,6 @@ struct EditorView: View {
                     }
                     .accessibilityIdentifier("VisualizeButton")
 
-                    importMenu(viewModel)
-    
-                    exportMenu(viewModel)
-    
                     // Command Search (spec §8.4). A toolbar button, not just
                     // the X / ⌘F chords: without one the launcher would be
                     // unreachable on a touch-only iPad, which is most of them.
@@ -2261,38 +2255,38 @@ struct EditorView: View {
                     }
                     .accessibilityIdentifier("CommandSearchButton")
 
-                    Button {
-                        showSettings = true
-                    } label: {
-                        // One shape for both places this button can end up.
-                        //
-                        // In the bar: a custom 44pt clear surface. As a
-                        // `Label`, the bar renders a native 41.5pt item, and
-                        // a tap at its exact centre missed while ±9pt opened
-                        // (6c8ffaf, and again 2026-09-16; mechanism
-                        // unconfirmed). testSettingsCenterTargetOpensInBothOrientations
-                        // guards it.
-                        //
-                        // In the "…" overflow: whenever the bar is too narrow
-                        // (an iPhone in portrait, but also an iPad mini in
-                        // portrait at REGULAR width), each row is built from
-                        // a `Text` in the label. `.accessibilityLabel` does not
-                        // count; without the hidden `Text` the menu silently
-                        // dropped Settings, its only route (gotcha 58).
-                        ZStack {
-                            Color.clear
-                            Image(systemName: "gearshape")
-                            Text("Settings").opacity(0).frame(width: 0)
+                    // "…" overflow: Import, Export and Settings in one menu.
+                    // Its label keeps a `Text` (via `ToolbarLabel`) so the
+                    // bar's own overflow lists it when narrow (gotcha 58).
+                    Menu {
+                        importMenu(viewModel)
+                        exportMenu(viewModel)
+                        Divider()
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Label("Settings…", systemImage: "gearshape")
                         }
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                        .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("SettingsButton")
+                    } label: {
+                        ToolbarLabel(L("More"), systemImage: "ellipsis.circle")
                     }
-                    .accessibilityIdentifier("SettingsButton")
+                    .accessibilityIdentifier("MoreMenu")
                 }
             }
             .dismissibleSheet(isPresented: $showSettings) {
                 SettingsView(settings: AppSettings.shared)
+            }
+            .alert("Rename Design", isPresented: $showRenameDesign) {
+                TextField("Name", text: $renameDesignDraft)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") {
+                    let trimmed = renameDesignDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        project.name = trimmed
+                        project.modifiedAt = Date()
+                    }
+                }
             }
             .dismissibleSheet(isPresented: $showWebHandoff) {
                 WebHandoffSheet(designName: project.name) {
@@ -2300,6 +2294,261 @@ struct EditorView: View {
                     return ProjectArchive.archive(from: viewModel.session.project).encoded()
                 }
             }
+    }
+
+    /// Opens or closes the View & Appearance panel.
+    private func setViewPanel(_ shown: Bool) {
+        withAnimation(.snappy(duration: 0.22)) { showViewPanel = shown }
+    }
+
+    /// The View & Appearance panel: a View tab (camera, standard views,
+    /// isolate, section) and an Appearance tab (display, grid, number
+    /// formats, analysis). Every row and header shares one text size, and
+    /// rows are plain text in the primary colour, not tinted links.
+    private func viewPanel(_ viewModel: EditorViewModel) -> some View {
+        VStack(spacing: 0) {
+            Picker("Tab", selection: $viewPanelTab) {
+                ForEach(ViewPanelTab.allCases, id: \.self) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding([.horizontal, .top], 16)
+            .padding(.bottom, 4)
+            .accessibilityIdentifier("ViewPopoverTabs")
+            List {
+                switch viewPanelTab {
+                case .view: viewTab(viewModel)
+                case .appearance: appearanceTab(viewModel)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            // Rows read as plain black text, not blue links.
+            .tint(.primary)
+            .listSectionSpacing(12)
+            .environment(\.defaultMinListRowHeight, 40)
+        }
+        .font(Self.panelFont)
+        .frame(width: 340)
+        .frame(maxHeight: 520)   // the List flexes: shorter screens shrink it
+    }
+
+    private static let panelFont: Font = .subheadline
+
+    /// A section header in the panel's one text size.
+    private func panelHeader(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(Self.panelFont.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .textCase(nil)
+    }
+
+    @ViewBuilder
+    private func viewTab(_ viewModel: EditorViewModel) -> some View {
+        Section {
+            let current = viewModel.currentStandardView
+            ForEach(StandardView.allCases) { standard in
+                Button {
+                    viewModel.applyStandardView(standard)
+                } label: {
+                    HStack {
+                        Text(LocalizedStringKey(standard.rawValue))
+                        Spacer()
+                        if standard == current {
+                            Image(systemName: "checkmark")
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(standard == current ? .isSelected : [])
+            }
+            Button("Nearest Ortho View") { viewModel.nearestOrthoView() }
+                .accessibilityIdentifier("NearestOrthoView")
+        } header: {
+            panelHeader("Standard Views")
+        }
+        Section {
+            Button("Zoom to Fit") { viewModel.fitView() }
+                .accessibilityIdentifier("FitViewButton")
+            Toggle("Orthographic", isOn: Binding(
+                get: { viewModel.orthographicEnabled },
+                set: { viewModel.setOrthographic($0) }
+            ))
+            .tint(.green)
+            // Field of View (spec §7.3) live in the panel: 0° is orthographic.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Field of View")
+                    Spacer()
+                    Text(viewModel.fieldOfViewDegrees < 1
+                         ? L("Orthographic")
+                         : "\(Int(viewModel.fieldOfViewDegrees.rounded()))°")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("FieldOfViewValue")
+                }
+                Slider(value: Binding(
+                    get: { viewModel.fieldOfViewDegrees },
+                    set: { viewModel.setFieldOfView($0) }
+                ), in: 0...100, step: 1)
+                .tint(.accentColor)
+                .accessibilityIdentifier("FieldOfViewSlider")
+            }
+            .padding(.vertical, 4)
+            Menu("Rotate View") {
+                ForEach([15.0, 45.0], id: \.self) { step in
+                    Button("Rotate Left by \(Int(step))°") { viewModel.rotateView(yaw: -step) }
+                    Button("Rotate Right by \(Int(step))°") { viewModel.rotateView(yaw: step) }
+                    Button("Rotate Up by \(Int(step))°") { viewModel.rotateView(pitch: step) }
+                    Button("Rotate Down by \(Int(step))°") { viewModel.rotateView(pitch: -step) }
+                }
+            }
+            Button("Reset View & Grid") { viewModel.resetViewAndGrid() }
+                .accessibilityIdentifier("ResetViewAndGrid")
+        } header: {
+            panelHeader("Camera")
+        }
+        Section {
+            // Isolate (spec §16.2): hide everything but the selection;
+            // exiting restores.
+            if viewModel.isIsolateActive {
+                Button("Exit Isolate") { viewModel.exitIsolate() }
+            } else {
+                Button("Isolate") { viewModel.enterIsolate() }
+                    .disabled(viewModel.selection.isEmpty)
+            }
+            // Section View (spec §16.1).
+            if viewModel.sectionState != nil {
+                Button("Flip Section") { viewModel.flipSection() }
+                Button("Edit Section View") {
+                    setViewPanel(false)
+                    viewModel.editSectionView()
+                }
+                Toggle("2D Section View", isOn: Binding(
+                    get: { viewModel.sectionState?.isTwoD == true },
+                    set: { _ in viewModel.toggle2DSectionView() }
+                ))
+                .tint(.green)
+                Toggle("Section Only", isOn: Binding(
+                    get: { viewModel.sectionState?.sectionOnly == true },
+                    set: { _ in viewModel.toggleSectionOnly() }
+                ))
+                .tint(.green)
+                Button("Section Off") { viewModel.endSection() }
+            } else {
+                // The plane is picked in the viewport: get out of its way.
+                Button("Section") {
+                    setViewPanel(false)
+                    viewModel.beginSectionPlanePick()
+                }
+            }
+        } header: {
+            panelHeader("Isolate & Section")
+        }
+        // Spec §7.5: under View while a SpaceMouse is connected.
+        if SpaceMouseDriver.shared.deviceName != nil {
+            Section {
+                Button("SpaceMouse Settings…") {
+                    setViewPanel(false)
+                    showSettings = true
+                }
+                .accessibilityIdentifier("SpaceMouseSettingsButton")
+            } header: {
+                panelHeader("Input")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func appearanceTab(_ viewModel: EditorViewModel) -> some View {
+        Section {
+            // Display modes (spec §16.4).
+            Picker("Display", selection: Binding(
+                get: { viewModel.displayMode },
+                set: { viewModel.displayMode = $0 }
+            )) {
+                ForEach(DisplayMode.allCases, id: \.self) { mode in
+                    Text(mode.displayLabel).tag(mode)
+                }
+            }
+            Picker("Surface Analysis", selection: Binding(
+                get: { viewModel.surfaceAnalysis },
+                set: { viewModel.surfaceAnalysis = $0 }
+            )) {
+                ForEach(SurfaceAnalysis.allCases, id: \.self) { analysis in
+                    Text(analysis.title).tag(analysis)
+                }
+            }
+            Toggle("Hidden Edges", isOn: Binding(
+                get: { viewModel.showHiddenEdges },
+                set: { viewModel.showHiddenEdges = $0 }
+            ))
+            .tint(.green)
+            Toggle("Pinned Measurements", isOn: Binding(
+                get: { viewModel.showPinnedMeasurements },
+                set: { viewModel.showPinnedMeasurements = $0 }
+            ))
+            .tint(.green)
+            // Ground blob shadows (visualization v1, plan §B15).
+            Toggle("Ground Shadow", isOn: Binding(
+                get: { viewModel.groundShadowEnabled },
+                set: { viewModel.groundShadowEnabled = $0 }
+            ))
+            .tint(.green)
+        } header: {
+            panelHeader("Display")
+        }
+        Section {
+            Picker("Position", selection: Binding(
+                get: { viewModel.gridPosition },
+                set: { viewModel.gridPosition = $0 })) {
+                ForEach(EditorViewModel.GridPosition.allCases, id: \.self) { position in
+                    Text(position.title).tag(position)
+                }
+            }
+            Toggle(viewModel.lockGridSizeTitle, isOn: Binding(
+                get: { viewModel.lockedGridSpacing != nil },
+                set: { _ in viewModel.toggleLockGridSize() }))
+            .tint(.green)
+        } header: {
+            panelHeader("Grid")
+        }
+        Section {
+            Picker("Foot & Inch", selection: Binding(
+                get: { settings.footInchFormat },
+                set: { settings.footInchFormat = $0 })) {
+                ForEach(FootInchFormat.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .disabled(settings.unit != .feet && settings.unit != .inches)
+            Picker("Degrees", selection: Binding(
+                get: { settings.degreeFormat },
+                set: { settings.degreeFormat = $0 })) {
+                ForEach(DegreeFormat.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+        } header: {
+            panelHeader("Number Format")
+        }
+        Section {
+            // One body measured against another (a part built over a scan).
+            Button("Accuracy Report…") {
+                setViewPanel(false)
+                viewModel.showAccuracyReportSheet = true
+            }
+            .disabled(viewModel.session.document.bodies.count < 2)
+            .accessibilityIdentifier("AccuracyReportButton")
+            // The report's colours on the part itself (`DeviationPreview`).
+            Button(viewModel.deviationPreview != nil || viewModel.deviationPreviewComputing
+                   ? "Hide Deviation Preview" : "Deviation Preview") {
+                _ = viewModel.runCommand("view.deviationPreview")
+            }
+            .disabled(viewModel.session.document.bodies.count < 2)
+            .accessibilityIdentifier("DeviationPreviewButton")
+        } header: {
+            panelHeader("Analysis")
+        }
     }
 
     /// The one Import-menu completion handler; `importRequest` says which
@@ -2665,6 +2914,45 @@ private struct ToolbarLabel: View {
             .accessibilityElement(children: .combine)
         } else {
             Label(title, systemImage: systemImage)
+        }
+    }
+}
+
+/// The View & Appearance panel's tabs.
+enum ViewPanelTab: String, CaseIterable {
+    case view, appearance
+
+    var title: String {
+        switch self {
+        case .view: return L("View")
+        case .appearance: return L("Appearance")
+        }
+    }
+}
+
+/// Press-and-hold's "ready to drag-select" cue: a ring that pops open around
+/// the Pencil tip (wide enough to show around it) with a dashed selection
+/// square inside, then breathes until the drag starts.
+private struct HoldSelectReadyRing: View {
+    @State private var shown = false
+    @State private var breathing = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.blue.opacity(0.14))
+            Circle()
+                .stroke(Color.blue, lineWidth: 2.5)
+            RoundedRectangle(cornerRadius: 3)
+                .stroke(Color.blue, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
+                .frame(width: 22, height: 22)
+        }
+        .frame(width: 64, height: 64)
+        .scaleEffect(shown ? (breathing ? 1.08 : 1) : 0.3)
+        .opacity(shown ? 1 : 0)
+        .onAppear {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { shown = true }
+            withAnimation(.easeInOut(duration: 0.7).repeatForever().delay(0.25)) { breathing = true }
         }
     }
 }

@@ -30,6 +30,7 @@ extension ViewportCameraControl {
     var currentGridSpacing: Double { 1 }
     func moveCameraHeadOn(to plane: SketchPlane, fromFront: Bool) { moveCameraHeadOn(to: plane) }
     var cameraEyePosition: SIMD3<Double>? { nil }
+    var currentStandardView: StandardView? { nil }
     func spinView(degrees: Double) {}
     func orbit(deltaPixels: CGSize) {}
 }
@@ -77,6 +78,8 @@ protocol ViewportCameraControl: AnyObject {
     func gizmoWorldScale(at origin: SIMD3<Float>) -> Float
     /// The camera's eye in world space — which side of a plane it is on.
     var cameraEyePosition: SIMD3<Double>? { get }
+    /// The standard view the camera shows now; nil off every one.
+    var currentStandardView: StandardView? { get }
     /// Turn the picture about the line of sight (the cube's spin arrows).
     func spinView(degrees: Double)
     /// Orbit by a screen drag, as a one-finger drag on empty canvas does
@@ -130,6 +133,12 @@ final class EditorViewModel {
     /// overlays that reproject world points (dimension labels, plan §C2) read
     /// it to re-run their layout as the camera orbits/animates.
     var cameraEpoch = 0
+    /// The standard view the camera shows now (nil off-view); read with
+    /// `cameraEpoch` so the View panel's tick follows orbits.
+    var currentStandardView: StandardView? {
+        _ = cameraEpoch
+        return cameraControl?.currentStandardView
+    }
     /// The viewport is drawing its dark background (the app's appearance):
     /// sketch ink that is near-black on the light canvas turns light.
     var darkCanvas = false
@@ -8480,7 +8489,17 @@ final class EditorViewModel {
     /// normal; anywhere else orbits. Claim test mirrors the extrude anchor
     /// math with a screen-space tolerance around the arrow's axis.
     func beginSectionDrag(ray: Ray) -> Bool {
-        guard let section = sectionState, toolContext == nil else { return false }
+        guard let param = sectionArrowHit(ray: ray), let section = sectionState else { return false }
+        sectionDragAnchor = param
+        sectionDragStartOffset = section.offset
+        return true
+    }
+
+    /// Read-only: is `ray` on the section pull arrow's grab zone? Returns the
+    /// axis parameter of the grab. Shared by `beginSectionDrag` and the
+    /// press-and-hold gate.
+    func sectionArrowHit(ray: Ray) -> Float? {
+        guard let section = sectionState, toolContext == nil else { return nil }
         let plane = section.plane
         let n = simd_normalize(section.basePlane.normal)
         let axisOrigin = SIMD3<Float>(
@@ -8493,17 +8512,15 @@ final class EditorViewModel {
               let param = LineMath.closestParamOnLine(
                   origin: axisOrigin, direction: axisDirection, to: ray
               )
-        else { return false }
+        else { return nil }
         let closest = axisOrigin + axisDirection * param
         let along = max(simd_dot(closest - ray.origin, ray.direction), 0)
         let gap = simd_length(ray.origin + ray.direction * along - closest)
         // Forgiving grab: within ~36pt of the axis, ~220pt of the origin.
         guard gap <= Float(36 * worldPerPoint),
               abs(param) <= Float(220 * worldPerPoint)
-        else { return false }
-        sectionDragAnchor = param
-        sectionDragStartOffset = section.offset
-        return true
+        else { return nil }
+        return param
     }
 
     func updateSectionDrag(ray: Ray, screenDeltaWorld: Double) {
@@ -8549,8 +8566,7 @@ final class EditorViewModel {
         var extending = false
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
-            extending = !selectModeActive
-                && AppSettings.shared.selectionExtension.extends(shift: tapShiftHeld)
+            extending = AppSettings.shared.selectionExtension.extends(shift: tapShiftHeld)
                 && (tapShiftHeld || HitTester.pickBody(ray: ray, in: scene) != nil)
         default:
             break
@@ -8979,6 +8995,7 @@ final class EditorViewModel {
         dragStart: SIMD2<Double>,
         dragEnd: SIMD2<Double>,
         filter: AreaSelect.Filter = .bodiesAndSketchEntities,
+        clearsOnMiss: Bool = false,
         project: (SIMD3<Float>) -> SIMD2<Double>?
     ) {
         // Only from the passive modes — active tools keep their taps/drags.
@@ -9028,7 +9045,9 @@ final class EditorViewModel {
             }
         }
         cancelTool()
-        if selectionAdditive {
+        // `clearsOnMiss`: a box over empty space clears even while extending,
+        // as a tap on empty space does (unless Shift asks to extend).
+        if selectionAdditive, !(clearsOnMiss && items.isEmpty) {
             selection.formUnion(bodies)
             selectedSketchEntityIDs.formUnion(entities)
         } else {
@@ -9053,52 +9072,7 @@ final class EditorViewModel {
         return true
     }
 
-    // MARK: - Select mode (plan §B13 UI, spec §8.2)
-
-    /// Palette "Select" toggle: while on, one-finger viewport drags draw a
-    /// marquee (window/crossing by drag direction) instead of orbiting, and
-    /// taps toggle bodies additively (`selectionAdditive`).
-    private(set) var selectModeActive = false
-
-    /// Marquee filter chips (spec §8.2's B/F/E keys reduced to
-    /// Bodies | Sketches for v1). At least one kind always stays on.
-    private(set) var areaSelectIncludesBodies = true
-    private(set) var areaSelectIncludesSketches = true
-
-    var areaSelectFilter: AreaSelect.Filter {
-        switch (areaSelectIncludesBodies, areaSelectIncludesSketches) {
-        case (true, false): return .bodiesOnly
-        case (false, true): return .sketchEntitiesOnly
-        default: return .bodiesAndSketchEntities
-        }
-    }
-
-    func toggleAreaSelectBodies() {
-        guard !areaSelectIncludesBodies || areaSelectIncludesSketches else { return }
-        areaSelectIncludesBodies.toggle()
-    }
-
-    func toggleAreaSelectSketches() {
-        guard !areaSelectIncludesSketches || areaSelectIncludesBodies else { return }
-        areaSelectIncludesSketches.toggle()
-    }
-
-    func toggleSelectMode() {
-        if selectModeActive {
-            exitSelectMode()
-            return
-        }
-        if case .sketching = mode { finishSketch() }
-        cancelTransientPicks()
-        selectModeActive = true
-        selectionAdditive = true
-    }
-
-    func exitSelectMode() {
-        selectModeActive = false
-        selectionAdditive = false
-        marqueeState = nil
-    }
+    // MARK: - Area select (plan §B13 UI, spec §8.2)
 
     /// Live marquee rectangle for the SwiftUI overlay; screen points in
     /// viewport coordinates. Drag direction picks the semantics and the
@@ -9112,18 +9086,40 @@ final class EditorViewModel {
 
     private(set) var marqueeState: MarqueeState?
 
-    /// Claim a one-finger drag as a marquee (select mode, passive modes
-    /// only). Returning false lets the drag orbit the camera instead.
-    func beginMarquee(at point: SIMD2<Double>) -> Bool {
-        guard selectModeActive else { return false }
+    // MARK: Press-and-hold selection (spec §8.2)
+
+    /// Where a press-and-hold armed its marquee (viewport points): the
+    /// editor draws a "ready to select" ring there until the drag starts.
+    private(set) var holdSelectArmedPoint: SIMD2<Double>?
+
+    /// Hold-to-select works where a touch selects: the passive modes.
+    var canHoldSelect: Bool {
         switch mode {
-        case .idle, .selected, .editingPrimitive, .faceSelected:
-            break
-        default:
-            return false
+        case .idle, .selected, .editingPrimitive, .faceSelected: return true
+        default: return false
         }
-        marqueeState = MarqueeState(start: point, current: point)
-        return true
+    }
+
+    func armHoldSelect(at point: SIMD2<Double>) {
+        guard canHoldSelect else { return }
+        holdSelectArmedPoint = point
+    }
+
+    /// The held touch moved: the ring gives way to a marquee from `start`.
+    func beginHoldMarquee(at start: SIMD2<Double>) {
+        holdSelectArmedPoint = nil
+        guard canHoldSelect else { return }
+        marqueeState = MarqueeState(start: start, current: start)
+    }
+
+    func disarmHoldSelect() {
+        holdSelectArmedPoint = nil
+    }
+
+    /// The system cancelled the touch: no ring, no half-drawn marquee.
+    func cancelHoldSelect() {
+        holdSelectArmedPoint = nil
+        marqueeState = nil
     }
 
     func updateMarquee(to point: SIMD2<Double>) {
@@ -9131,14 +9127,22 @@ final class EditorViewModel {
     }
 
     /// Finish the marquee: run AreaSelect over the current drawables with
-    /// the chip filter. `project` is the renderer camera's world→screen map.
-    func endMarquee(project: (SIMD3<Float>) -> SIMD2<Double>?) {
+    /// the full filter. `project` is the renderer camera's world→screen map.
+    /// A marquee extends the selection by the same rule a tap does
+    /// (`SelectionExtension.extends(shift:)`); `shiftHeld` is the hold
+    /// recognizer's Shift state. Like a tap, a box over empty space clears the
+    /// selection unless Shift is held.
+    func endMarquee(shiftHeld: Bool = false, project: (SIMD3<Float>) -> SIMD2<Double>?) {
         guard let marquee = marqueeState else { return }
         marqueeState = nil
+        let savedAdditive = selectionAdditive
+        if AppSettings.shared.selectionExtension.extends(shift: shiftHeld) { selectionAdditive = true }
+        defer { selectionAdditive = savedAdditive }
         performAreaSelect(
             dragStart: marquee.start,
             dragEnd: marquee.current,
-            filter: areaSelectFilter,
+            filter: .bodiesAndSketchEntities,
+            clearsOnMiss: !shiftHeld,
             project: project
         )
     }
@@ -13593,6 +13597,15 @@ final class EditorViewModel {
 
     /// Press on a selected spline's design point or knob outside sketch
     /// mode: drag it (and the other picked points) like in sketch mode.
+    /// Read-only: would a drag at `ray` grab a selected spline's design
+    /// point outside sketch mode? (The press-and-hold gate asks.)
+    func modelSplineDesignHit(ray: Ray) -> Bool {
+        guard !mode.isSketching, let sketch = modelSplineEditSketch,
+              let raw = rawPoint(from: ray, on: sketch.plane) else { return false }
+        return splineDesignControl(at: raw, in: sketch) != nil
+            && splineExtensionTarget(at: raw, in: sketch) == nil
+    }
+
     func beginModelSplineDesignDrag(ray: Ray) -> Bool {
         guard !mode.isSketching, let sketch = modelSplineEditSketch,
               let raw = rawPoint(from: ray, on: sketch.plane) else { return false }
@@ -15734,7 +15747,7 @@ final class EditorViewModel {
     /// Tool input and contextual operations own Escape ahead of this fallback.
     var canExitSketchWithEscape: Bool {
         mode.isSketching && mode.sketchTool == nil && editingDimension == nil &&
-        !sketchTransformActive && !selectModeActive && pendingSymbolID == nil &&
+        !sketchTransformActive && pendingSymbolID == nil &&
         selectedSketchEntityIDs.isEmpty && selectedSketchPoints.isEmpty &&
         selectedConstraintID == nil && selectedDimensionID == nil
     }
@@ -16239,8 +16252,7 @@ final class EditorViewModel {
 
     /// "Using a finger, double-tap on the grid, a planar surface or
     /// construction plane" starts sketching there, with no tool armed. Only
-    /// where no other tool is waiting for input, and not in Select mode
-    /// (there a double-tap selects the body). False = not handled.
+    /// where no other tool is waiting for input. False = not handled.
     private func startSketchFromFingerDoubleTap(ray: Ray) -> Bool {
         guard doubleTapFromFinger, !selectionAdditive else { return false }
         switch mode {
@@ -20765,7 +20777,14 @@ final class EditorViewModel {
     /// A drag that starts on a placed point takes it. False otherwise, so
     /// the drag orbits as usual.
     func beginMeasurePointDrag(ray: Ray) -> Bool {
-        guard case .measuring = mode, measureType != .object, !measurePoints.isEmpty else { return false }
+        guard let index = measurePointHit(ray: ray) else { return false }
+        measureDragIndex = index
+        return true
+    }
+
+    /// Read-only: the placed measure point under `ray`, if any.
+    func measurePointHit(ray: Ray) -> Int? {
+        guard case .measuring = mode, measureType != .object, !measurePoints.isEmpty else { return nil }
         let tolerance = max(0.5, 30 * worldPerPoint)
         var best: (index: Int, distance: Double)?
         for (i, p) in measurePoints.enumerated() {
@@ -20775,9 +20794,7 @@ final class EditorViewModel {
             let d = Double(simd_length(pf - ray.point(at: t)))
             if d <= tolerance, best == nil || d < best!.distance { best = (i, d) }
         }
-        guard let best else { return false }
-        measureDragIndex = best.index
-        return true
+        return best?.index
     }
 
     /// The dragged point snaps to the notable point under the finger.

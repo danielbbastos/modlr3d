@@ -55,17 +55,17 @@ struct GridSizeButton: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: locked ? "lock.fill" : "grid")
-                    .font(.caption)
+                    .font(.footnote)
                 Text(Self.label(spacing, unit: settings.unit))
-                    .font(.caption.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .monospacedDigit()
             }
             .foregroundStyle(locked ? Color.blue : Color.primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().stroke(.quaternary, lineWidth: 0.5))
-            .contentShape(Capsule())
+            // As tall as the editor's other corner chips (44pt), so the
+            // History and Items chips above them line up.
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .chromeChip()
         }
         .accessibilityLabel("Grid size")
         .accessibilityValue(Self.label(spacing, unit: settings.unit) + (locked ? ", locked" : ""))
