@@ -62,7 +62,7 @@ final class SelectionUXTests: XCTestCase {
         SIMD2(Double($0.x), Double($0.z))
     }
 
-    // MARK: - Filter (AreaSelect + chips)
+    // MARK: - Filter (AreaSelect)
 
     func testSketchEntitiesOnlyFilterSkipsBodies() {
         let body = BodyID()
@@ -126,6 +126,9 @@ final class SelectionUXTests: XCTestCase {
         marquee(SIMD2(8, -2), SIMD2(12, 2), shift: false)
         XCTAssertEqual(viewModel.selection, [a.id, b.id])
         XCTAssertFalse(viewModel.selectionAdditive)
+        // Like a tap on empty space: an empty box clears.
+        marquee(SIMD2(40, 40), SIMD2(44, 44), shift: false)
+        XCTAssertTrue(viewModel.selection.isEmpty)
 
         // Shift-Click Adds: only with Shift.
         AppSettings.shared.selectionExtension = .shiftClick
@@ -133,6 +136,12 @@ final class SelectionUXTests: XCTestCase {
         XCTAssertEqual(viewModel.selection, [a.id])
         marquee(SIMD2(8, -2), SIMD2(12, 2), shift: true)
         XCTAssertEqual(viewModel.selection, [a.id, b.id])
+        // Shift extends, so an empty Shift box keeps the selection (as a
+        // Shift-tap on empty space does); without Shift it clears.
+        marquee(SIMD2(40, 40), SIMD2(44, 44), shift: true)
+        XCTAssertEqual(viewModel.selection, [a.id, b.id])
+        marquee(SIMD2(40, 40), SIMD2(44, 44), shift: false)
+        XCTAssertTrue(viewModel.selection.isEmpty)
     }
 
     func testHoldMarqueeIsRefusedWhileAToolOwnsInput() throws {

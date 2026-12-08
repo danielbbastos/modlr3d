@@ -8951,6 +8951,7 @@ final class EditorViewModel {
         dragStart: SIMD2<Double>,
         dragEnd: SIMD2<Double>,
         filter: AreaSelect.Filter = .bodiesAndSketchEntities,
+        clearsOnMiss: Bool = false,
         project: (SIMD3<Float>) -> SIMD2<Double>?
     ) {
         // Only from the passive modes — active tools keep their taps/drags.
@@ -9000,7 +9001,9 @@ final class EditorViewModel {
             }
         }
         cancelTool()
-        if selectionAdditive {
+        // `clearsOnMiss`: a box over empty space clears even while extending,
+        // as a tap on empty space does (unless Shift asks to extend).
+        if selectionAdditive, !(clearsOnMiss && items.isEmpty) {
             selection.formUnion(bodies)
             selectedSketchEntityIDs.formUnion(entities)
         } else {
@@ -9083,7 +9086,8 @@ final class EditorViewModel {
     /// the full filter. `project` is the renderer camera's world→screen map.
     /// A marquee extends the selection by the same rule a tap does
     /// (`SelectionExtension.extends(shift:)`); `shiftHeld` is the hold
-    /// recognizer's Shift state.
+    /// recognizer's Shift state. Like a tap, a box over empty space clears the
+    /// selection unless Shift is held.
     func endMarquee(shiftHeld: Bool = false, project: (SIMD3<Float>) -> SIMD2<Double>?) {
         guard let marquee = marqueeState else { return }
         marqueeState = nil
@@ -9094,6 +9098,7 @@ final class EditorViewModel {
             dragStart: marquee.start,
             dragEnd: marquee.current,
             filter: .bodiesAndSketchEntities,
+            clearsOnMiss: !shiftHeld,
             project: project
         )
     }
