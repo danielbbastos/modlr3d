@@ -80,10 +80,12 @@ struct CommandShortcutsView: View {
                     .keyboardShortcut(.defaultAction)
                     .accessibilityHidden(true)
             }
-            if viewModel.mode.isSketching {
+            if viewModel.mode.isSketching, viewModel.editingDimension == nil,
+               !viewModel.commandSearchActive {
                 // Shift+letter constraint hotkeys (moved here from the old
                 // rail Constrain menu): registered whenever sketching, even
-                // while the Constraints panel is hidden or collapsed.
+                // while the Constraints panel is hidden or collapsed — but not
+                // while a dimension or the search field takes typed capitals.
                 ForEach(Self.constraintShortcuts, id: \.key) { entry in
                     Button { viewModel.applyConstraint(entry.kind) } label: { EmptyView() }
                         .keyboardShortcut(KeyEquivalent(Character(entry.key)), modifiers: [.shift])

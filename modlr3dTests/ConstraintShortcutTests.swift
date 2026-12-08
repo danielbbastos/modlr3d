@@ -15,6 +15,18 @@ final class ConstraintShortcutTests: XCTestCase {
         XCTAssertEqual(table, expected)
     }
 
+    /// Custom shortcuts can't take a constraint's Shift+letter (it would
+    /// collide while sketching); the same letter with ⌘ or ⌥ stays free.
+    func testConstraintKeysAreNotAssignableWithShiftAlone() {
+        XCTAssertEqual(ShortcutCustomization.constraintShortcutKeys,
+                       Set(CommandShortcutsView.constraintShortcuts.map(\.key)))
+        for key in ShortcutCustomization.constraintShortcutKeys {
+            XCTAssertEqual(ShortcutCustomization.refusal(for: KeyChord(key, .shift)), .constraintShortcut, key)
+            XCTAssertNil(ShortcutCustomization.refusal(for: KeyChord(key, [.command, .shift])), key)
+        }
+        XCTAssertNil(ShortcutCustomization.refusal(for: KeyChord("a", .shift)))
+    }
+
     func testDimensionKindTitles() {
         XCTAssertEqual(SketchConstraintRail.dimensionKindTitle(.distance), L("Absolute"))
         XCTAssertEqual(SketchConstraintRail.dimensionKindTitle(.horizontal), L("Horizontal"))

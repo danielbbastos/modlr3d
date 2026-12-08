@@ -2017,7 +2017,7 @@ final class EditorViewModel {
             if mode.sketchTool == .rect,
                let anchor = rectangleBaseline?.a ?? sketchStrokeStart {
                 scene.sketchLines.append(SketchLineBatch(
-                    segments: Self.chainAnchorMarkerSegments(at: anchor, on: sketch.plane),
+                    segments: Self.anchorMarkerSegments(at: anchor, on: sketch.plane),
                     color: pendingColor))
             }
             // Live auto-constraint guides (plan §B): violet reference lines for
@@ -12535,10 +12535,10 @@ final class EditorViewModel {
         rectangleType = type
     }
 
-    // MARK: Circle / Ellipse / Polygon taps
+    // MARK: Circle / Ellipse / Polygon
 
     /// The tools drawn by a drag from the centre.
-    nonisolated static func isCenterTapTool(_ tool: SketchTool?) -> Bool {
+    nonisolated static func isCenterDrawnTool(_ tool: SketchTool?) -> Bool {
         tool == .circle || tool == .ellipse || tool == .polygon
     }
 
@@ -14398,7 +14398,7 @@ final class EditorViewModel {
             handleRectangleTap(ray: ray)
             return
         }
-        if Self.isCenterTapTool(tool) {
+        if Self.isCenterDrawnTool(tool) {
             handleCenterShapeTap(ray: ray)
             return
         }
@@ -15689,10 +15689,9 @@ final class EditorViewModel {
         return true
     }
 
-    /// A small "+" marker (world-space segment pairs) at the line chain's
-    /// current anchor, so the tap-to-place vertex is visible even before the
-    /// next segment is drawn.
-    nonisolated static func chainAnchorMarkerSegments(
+    /// A small "+" marker (world-space segment pairs) at a rectangle's first
+    /// corner while it is being drawn.
+    nonisolated static func anchorMarkerSegments(
         at anchor: SIMD2<Double>, on plane: SketchPlane
     ) -> [SIMD3<Float>] {
         let arm = 0.22
