@@ -427,7 +427,7 @@ nonisolated enum SplineConstruction {
             // Knot intervals chosen so every smooth joint is parametric C1
             // (the arms' length ratio); a sharp joint keeps its chord.
             var intervals: [Double] = []
-            var corners = 0
+            var cornerJoints: [Int] = []
             for (k, span) in spans.enumerated() {
                 let chord = max(simd_length(span.p3 - span.p0), 1e-9)
                 guard k > 0 else { intervals.append(chord); continue }
@@ -437,11 +437,11 @@ nonisolated enum SplineConstruction {
                     intervals.append(intervals[k - 1] * simd_length(outArm) / simd_length(inArm))
                 } else {
                     intervals.append(chord)
-                    corners += 1
+                    cornerJoints.append(k)
                 }
             }
             return ExactSplineCurve(poles: bezierPoles(spans), intervals: intervals,
-                                    closed: design.closed && design.points.count >= 3, corners: corners)
+                                    closed: design.closed && design.points.count >= 3, cornerJoints: cornerJoints)
         case .control:
             let control = design.points
             let n = control.count
@@ -461,7 +461,7 @@ nonisolated enum SplineConstruction {
             }
             return ExactSplineCurve(poles: bezierPoles(spans),
                                     intervals: Array(repeating: 1, count: spans.count),
-                                    closed: design.closed, corners: 0)
+                                    closed: design.closed, cornerJoints: [])
         }
     }
 
@@ -568,16 +568,22 @@ nonisolated struct ExactSplineCurve: Equatable, Sendable {
     var intervals: [Double]
     var closed: Bool
     /// Interior joints that are corners (a sharp point, or a degenerate
-    /// arm): the kernel splits the edge there, one piece more each.
-    var corners: Int
+    /// arm), each as the index of the span it starts. The kernel splits the
+    /// edge exactly there — one piece more each — and keeps every other
+    /// joint whole, so the wire's edge count is always `corners + 1`.
+    var cornerJoints: [Int]
+
+    var corners: Int { cornerJoints.count }
 
     var start: SIMD2<Double> { poles[0] }
     var end: SIMD2<Double> { poles[poles.count - 1] }
 
     /// The same curve walked the other way.
     func reversed() -> ExactSplineCurve {
+        // Walked backwards, the joint starting span k starts span n − k.
         ExactSplineCurve(poles: poles.reversed(), intervals: intervals.reversed(),
-                         closed: closed, corners: corners)
+                         closed: closed,
+                         cornerJoints: cornerJoints.map { intervals.count - $0 }.sorted())
     }
 
     /// Scaled about the origin (a body's uniform scale).

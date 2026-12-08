@@ -1215,13 +1215,19 @@ static bool M3DSplineEdge(const double *xy, NSUInteger count, bool closed,
 /// `spans` cubic Béziers given as 3·spans + 1 poles, joined at knots spaced
 /// by `intervals`. The Swift side spaces the knots so every smooth joint is
 /// parametric C1, so each interior knot drops to multiplicity 2 without
-/// moving the curve; a corner (sharp point) refuses and stays C0, and the
-/// wire builder splits the edge there. A curve whose poles are all collinear
-/// is a LINE edge. A handful of spans, where the entity's dense bake would
-/// make one B-spline span per sample (slow to extrude and to fillet).
+/// moving the curve. A span starting at a corner (sharp point) has its
+/// interval negated: that knot stays C0 and its parameter goes to `corners`,
+/// where the wire builder splits the edge — Swift decides the corners, so
+/// the wire's edge count is exactly what it expects. A curve with no corner
+/// whose poles are all collinear is a LINE edge. A handful of spans, where
+/// the entity's dense bake would make one B-spline span per sample (slow to
+/// extrude and to fillet).
 static bool M3DBezierChainEdge(const double *intervals, const double *xy, NSUInteger spans,
-                               double z, TopoDS_Edge &outEdge) {
+                               double z, TopoDS_Edge &outEdge,
+                               std::vector<double> *corners = nullptr) {
     if (spans < 1) return false;
+    bool anyCorner = false;
+    for (NSUInteger s = 1; s < spans; ++s) anyCorner = anyCorner || intervals[s] < 0;
     const Standard_Integer np = (Standard_Integer)(3 * spans + 1);
     TColgp_Array1OfPnt poles(1, np);
     for (Standard_Integer k = 0; k < np; ++k) {
@@ -1229,7 +1235,7 @@ static bool M3DBezierChainEdge(const double *intervals, const double *xy, NSUInt
     }
     const gp_Pnt a = poles.Value(1), b = poles.Value(np);
     const double len = a.Distance(b);
-    if (len > 1e-9) {
+    if (len > 1e-9 && !anyCorner) {
         const gp_Dir d(gp_Vec(a, b));
         bool straight = true;
         for (Standard_Integer k = 1; k <= np && straight; ++k) {
@@ -1247,8 +1253,13 @@ static bool M3DBezierChainEdge(const double *intervals, const double *xy, NSUInt
     knots.SetValue(1, 0.0);
     mults.SetValue(1, 4);
     double t = 0.0;
+    std::vector<bool> cornerKnot(spans + 2, false);
     for (NSUInteger s = 0; s < spans; ++s) {
-        t += std::max(intervals[s], 1e-9);
+        if (s > 0 && intervals[s] < 0) {
+            cornerKnot[s + 1] = true;  // the knot this span starts at
+            if (corners) corners->push_back(t);
+        }
+        t += std::max(std::fabs(intervals[s]), 1e-9);
         knots.SetValue((Standard_Integer)s + 2, t);
         mults.SetValue((Standard_Integer)s + 2, (s == spans - 1) ? 4 : 3);
     }
@@ -1260,7 +1271,7 @@ static bool M3DBezierChainEdge(const double *intervals, const double *xy, NSUInt
     }
     if (curve.IsNull()) return false;
     for (Standard_Integer k = curve->NbKnots() - 1; k >= 2; --k) {
-        if (curve->Multiplicity(k) > 2) {
+        if (!cornerKnot[k] && curve->Multiplicity(k) > 2) {
             try { curve->RemoveKnot(k, 2, 1.0e-7); } catch (...) {}
         }
     }
@@ -1270,15 +1281,15 @@ static bool M3DBezierChainEdge(const double *intervals, const double *xy, NSUInt
     return true;
 }
 
-/// An exact chain's pieces between its corners: the interior knots still at
-/// full multiplicity once `M3DBezierChainEdge` removed the smooth ones.
+/// An exact chain's pieces between its corners (the knot parameters
+/// `M3DBezierChainEdge` reported) — exactly those, so a smooth joint whose
+/// knot would not reduce never adds a piece Swift does not count.
 /// (`GeomConvert::C0BSplineToArrayOfC1BSplineCurve` leaves a closed chain
 /// whole, so its wall would be one face creased along the corner.)
-static Handle(TColGeom_HArray1OfBSplineCurve) M3DSplitAtCorners(const Handle(Geom_BSplineCurve) &bs) {
+static Handle(TColGeom_HArray1OfBSplineCurve) M3DSplitAtCorners(const Handle(Geom_BSplineCurve) &bs,
+                                                                const std::vector<double> &corners) {
     std::vector<double> cuts{bs->FirstParameter()};
-    for (Standard_Integer k = 2; k < bs->NbKnots(); ++k) {
-        if (bs->Multiplicity(k) >= bs->Degree()) cuts.push_back(bs->Knot(k));
-    }
+    cuts.insert(cuts.end(), corners.begin(), corners.end());
     cuts.push_back(bs->LastParameter());
     if (cuts.size() < 3) return nullptr;
     Handle(TColGeom_HArray1OfBSplineCurve) pieces =
@@ -1338,8 +1349,9 @@ static TopoDS_Wire SegWire(NSData *segs, double z) {
             if (i + length > total) return TopoDS_Wire();
             const bool closed = exact ? kind > 4.5 : kind > 2.5;
             TopoDS_Edge edge;
+            std::vector<double> corners;
             if (exact) {
-                if (!M3DBezierChainEdge(p + i + 2, p + i + 2 + count, count, z, edge)) return TopoDS_Wire();
+                if (!M3DBezierChainEdge(p + i + 2, p + i + 2 + count, count, z, edge, &corners)) return TopoDS_Wire();
             } else if (!M3DSplineEdge(p + i + 2, count, closed, z, edge)) {
                 return TopoDS_Wire();
             }
@@ -1354,7 +1366,7 @@ static TopoDS_Wire SegWire(NSData *segs, double z) {
             if (!bs.IsNull()) {
                 Handle(TColGeom_HArray1OfBSplineCurve) pieces;
                 if (exact) {
-                    pieces = M3DSplitAtCorners(bs);
+                    pieces = M3DSplitAtCorners(bs, corners);
                 } else {
                     try {
                         GeomConvert::C0BSplineToArrayOfC1BSplineCurve(bs, pieces, 1.0e-7);

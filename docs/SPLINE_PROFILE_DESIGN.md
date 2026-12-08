@@ -127,9 +127,11 @@ When the design is in step with its entity, profiles (and imprints) now carry
 `ExactSplineCurve` — the design's own cubic Béziers (`hermiteSpans` for Fit,
 the B-spline split per knot span for Control) with knot intervals chosen so
 every smooth joint is parametric C1 — packed as `kind 4 (open) / 5 (closed),
-spans, intervals…, 3·spans + 1 poles`. `M3DBezierChainEdge` assembles ONE
-B-spline edge from them; only a sharp point stays C0 and splits the edge
-(`corners` counts those pieces for naming). Same ring: ~57 ms extrude,
+spans, intervals…, 3·spans + 1 poles`, a span that starts at a sharp point
+carrying its interval negated. `M3DBezierChainEdge` assembles ONE B-spline
+edge from them; only those sharp joints stay C0, and the wire builder splits
+the edge exactly there — Swift decides the corners (`cornerJoints`), so the
+wire always has `corners + 1` pieces and naming maps every one. Same ring: ~57 ms extrude,
 ~10 ms fillets, for both types (`SplineExactKernelTests`). Profile loops
 also sample a dense bake lightly (`ProfileDetector.splineSamples`, ~256
 samples in all), since the loop's self-intersection test is quadratic.

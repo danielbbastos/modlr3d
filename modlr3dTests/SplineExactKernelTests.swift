@@ -76,6 +76,21 @@ final class SplineExactKernelTests: XCTestCase {
         XCTAssertEqual(back.intervals, exact.intervals.reversed())
     }
 
+    /// Corners are carried by joint, so the kernel cuts where Swift counted
+    /// them — and a reversed curve keeps them on the same points.
+    func testCornerJointsFollowTheSharpPointBothWays() throws {
+        let smooth = SplineDesign(type: .fit, points: ring, closed: false)
+        var sharp = try XCTUnwrap(SplineConstruction.togglingSharp(smooth, at: 2))
+        sharp = SplineConstruction.applying(.splineTangent(index: 2, outgoing: false),
+                                            at: ring[2] + SIMD2(4, 4), to: sharp)
+        let exact = try XCTUnwrap(SplineConstruction.exactCurve(sharp))
+        XCTAssertEqual(exact.cornerJoints, [2], "the span starting at fit point 2")
+        XCTAssertEqual(exact.poles[3 * 2], ring[2])
+        let back = exact.reversed()
+        XCTAssertEqual(back.cornerJoints, [exact.intervals.count - 2])
+        XCTAssertEqual(back.poles[3 * back.cornerJoints[0]], ring[2])
+    }
+
     // MARK: Kernel
 
     private func sketch(_ design: SplineDesign, id: UUID, sketchID: SketchID) -> Sketch {

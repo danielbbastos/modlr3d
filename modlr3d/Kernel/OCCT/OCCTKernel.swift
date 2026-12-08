@@ -1607,7 +1607,8 @@ nonisolated enum OCCTKernel {
     /// and a spline is `kind (2 open / 3 closed), count, then count x,y
     /// control points` (docs/SPLINE_PROFILE_DESIGN.md) — or, with an exact
     /// curve from its design, `kind (4 open / 5 closed), spans, the spans'
-    /// knot intervals, then 3·spans + 1 x,y Bézier poles` — so lines and arcs are
+    /// knot intervals (negated where a span starts at a corner), then
+    /// 3·spans + 1 x,y Bézier poles` — so lines and arcs are
     /// byte-for-byte what they always were. Empty in, empty out: an all-
     /// straight loop has nothing to say here that its polyline does not
     /// already say exactly.
@@ -1620,7 +1621,10 @@ nonisolated enum OCCTKernel {
                 // then 3·spans + 1 x,y Bézier poles` — the exact curve.
                 flat.append(exact.closed ? 5 : 4)
                 flat.append(Double(exact.intervals.count))
-                flat.append(contentsOf: exact.intervals)
+                // A span that starts at a corner carries its interval
+                // negated: the kernel cuts exactly at those joints.
+                let corners = Set(exact.cornerJoints)
+                flat.append(contentsOf: exact.intervals.enumerated().map { corners.contains($0) ? -$1 : $1 })
                 for p in exact.poles { flat.append(p.x); flat.append(p.y) }
                 continue
             }
