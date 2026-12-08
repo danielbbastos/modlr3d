@@ -1,4 +1,10 @@
-# Unit tests (modlr3dTests) on every pull request and on main.
+# Unit tests (modlr3dTests) on every push to main, and on demand.
+#
+# Not on pull requests: every PR already runs the full suite locally before
+# it is opened or updated (the crpp workflow), and hosted macOS arm64
+# runners queue for 10-20 minutes or are never acquired (2026-12). The run
+# after each merge still catches files missing from a commit and two PRs
+# that only break together. Run it on a branch with "Run workflow".
 #
 # UI tests are deliberately left out: they drive the app in a simulator for
 # an hour or more and are timing-sensitive on shared runners.
@@ -11,7 +17,6 @@
 name: Unit tests
 
 on:
-  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
