@@ -79,6 +79,14 @@ extension XCTestCase {
             _ = query.firstMatch.waitForExistence(timeout: 2)
         }
         query.firstMatch.tap()
+        // Armed, the Rectangle button opens its Diagonal/Center/Three-Point
+        // menu instead of disarming. Keep this helper's toggle-off meaning:
+        // close the menu and use the "r" hotkey, as Line does with "l".
+        if label == "Rect", app.buttons["RectangleType-diagonal"].waitForExistence(timeout: 1) {
+            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            _ = app.buttons["RectangleType-diagonal"].waitForNonExistence(timeout: 2)
+            app.typeKey("r", modifierFlags: [])
+        }
     }
 
     /// Tap a palette tool found by its accessibility id (TranslateButton,
@@ -99,6 +107,26 @@ extension XCTestCase {
         let end = point.withOffset(CGVector(dx: -12, dy: -12))
         start.press(forDuration: 0.7, thenDragTo: end)
         sleep(1)
+    }
+
+    /// Apply a sketch constraint from the Constraints panel
+    /// (`SketchConstraintRail`). Common kinds are panel rows
+    /// ("ConstraintRail-<kind raw value>"); the rest live in its "More" menu
+    /// ("Constraint_<Title>"). Compact windows fold everything into
+    /// "ConstraintRailMenu".
+    func applyRailConstraint(_ app: XCUIApplication, kind: String, title: String) {
+        let row = app.buttons["ConstraintRail-" + kind]
+        if row.waitForExistence(timeout: 2) && row.isHittable {
+            XCTAssertTrue(row.isEnabled, "\(title) should be enabled for this selection")
+            row.tap()
+            return
+        }
+        let more = app.buttons["ConstraintRailMore"]
+        if more.exists && more.isHittable { more.tap() } else { app.buttons["ConstraintRailMenu"].tap() }
+        let item = app.buttons["Constraint_" + title.replacingOccurrences(of: " ", with: "")]
+        XCTAssertTrue(item.waitForExistence(timeout: 3), "\(title) should be present")
+        XCTAssertTrue(item.isEnabled, "\(title) should be enabled for this selection")
+        item.tap()
     }
 
     /// Start a sketch by choosing a draw tool from the body-mode Sketch flyout.

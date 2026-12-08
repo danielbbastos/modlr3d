@@ -458,25 +458,30 @@ final class ParityWalkthroughUITests: XCTestCase {
         tapQuarterPoint(horizontal.0, horizontal.1)
         sleep(1)
 
-        // Open the adaptive Constrain menu. With two lines selected, direction
-        // relations (Parallel/Perpendicular/Equal Length/Coincident/Lock) are
-        // enabled while circle-only ones (Concentric/Equal Radius/Tangent) stay
-        // disabled — the screenshot captures that adaptive enablement.
-        let menu = app.buttons["ConstraintsMenu"]
-        if !menu.isHittable { app.buttons["ConstrainGroup"].tap() }
-        XCTAssertTrue(menu.waitForExistence(timeout: 3))
-        menu.tap()
-        let parallel = app.buttons["Constraint_Parallel"]
+        // The Constraints panel adapts to the selection. With two lines
+        // selected, direction relations (Parallel/Perpendicular/Coincident/
+        // Lock) are enabled while circle-only ones (Concentric, in the panel's
+        // More menu) stay disabled — the screenshot captures that enablement.
+        let parallel = app.buttons["ConstraintRail-parallel"]
         XCTAssertTrue(parallel.waitForExistence(timeout: 3))
         XCTAssertTrue(parallel.isEnabled,
                       "Parallel should enable for two lines (both midpoint taps must have "
                       + "selected a line)")
-        XCTAssertFalse(app.buttons["Constraint_Concentric"].isEnabled,
+        let more = app.buttons["ConstraintRailMore"]
+        XCTAssertTrue(more.waitForExistence(timeout: 3))
+        more.tap()
+        let concentric = app.buttons["Constraint_Concentric"]
+        XCTAssertTrue(concentric.waitForExistence(timeout: 3))
+        XCTAssertFalse(concentric.isEnabled,
                        "Concentric needs two circles — disabled for two lines")
         snap("28-constraint-menu-adaptive")
+        // Dismiss the More menu without choosing anything.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        sleep(1)
 
         // Lock both lines: all four endpoints fixed → 0 DOF → fully defined.
-        let lock = app.buttons["Constraint_Lock"]
+        let lock = app.buttons["ConstraintRail-fixed"]
+        XCTAssertTrue(lock.waitForExistence(timeout: 3))
         XCTAssertTrue(lock.isEnabled, "Lock should enable for a non-empty selection")
         lock.tap()
         sleep(1)

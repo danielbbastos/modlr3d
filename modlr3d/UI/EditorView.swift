@@ -1608,7 +1608,6 @@ struct EditorView: View {
     /// Bottom-left corner: History over the Undo | Redo capsule.
     private func leftCornerCluster(_ viewModel: EditorViewModel) -> some View {
         let canUndo = viewModel.session.undoStack.canUndo || viewModel.hasPendingRectangle
-            || viewModel.hasPendingShapeTap
         let canRedo = viewModel.session.undoStack.canRedo
         return VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -2211,6 +2210,9 @@ struct EditorView: View {
                             dismiss()
                         } label: {
                             Image(systemName: "house")
+                                // Matches the inset after the title, so the
+                                // capsule's two ends look balanced.
+                                .padding(.leading, 8)
                         }
                         .accessibilityLabel("Home")
                         .accessibilityIdentifier("HomeButton")

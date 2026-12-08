@@ -273,7 +273,7 @@ final class LineArcConstructionTests: XCTestCase {
         XCTAssertEqual(previewRadius, 50.0.squareRoot(), accuracy: 1e-6)
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(10, 0)))
 
-        XCTAssertNil(vm.pendingArc, "A stroke arc commits directly")
+        XCTAssertNil(vm.pendingEntity, "A stroke arc commits directly")
         let entities = try XCTUnwrap(vm.activeSketch?.entities)
         XCTAssertEqual(entities.count, 1)
         guard case let .arc(id, c, r, sa, ea) = entities[0] else { return XCTFail("Expected arc") }
@@ -306,7 +306,6 @@ final class LineArcConstructionTests: XCTestCase {
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(22, 1)))
         vm.updateSketchStroke(ray: ray(on: plane, at: SIMD2(24, 0)))
         vm.endSketchStroke(ray: ray(on: plane, at: SIMD2(24, 0)))
-        XCTAssertNil(vm.pendingArc)
         XCTAssertEqual(vm.activeSketch?.entities.count, 3)
 
         vm.setLineArcMode(.line)

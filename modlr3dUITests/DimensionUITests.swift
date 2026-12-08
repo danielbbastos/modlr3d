@@ -140,7 +140,10 @@ final class DimensionUITests: XCTestCase {
         sleep(1)
         tapPaletteTool(app, group: "Sketch", label: "Line")
 
-        tapPaletteTool(app, group: "Constrain", id: "DimensionButton")
+        // Dimension lives in the Constraints panel, not a rail group.
+        let dimension = app.buttons["DimensionButton"]
+        XCTAssertTrue(dimension.waitForExistence(timeout: 3))
+        dimension.tap()
         for (kind, title) in [("distance", "Absolute"),
                               ("horizontal", "Horizontal"),
                               ("vertical", "Vertical")] {
@@ -1102,7 +1105,7 @@ final class DimensionUITests: XCTestCase {
         XCTAssertEqual(app.buttons["DimensionLabel"].firstMatch.label, "Ø10 mm",
                        "the badge carries the CAD leader")
         attach(app, "circle-diameter-badge")
-        tapPaletteTool(app, group: "Constrain", label: "Dimension")
+        app.buttons["DimensionButton"].firstMatch.tap() // Constraints panel
         XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForExistence(timeout: 3),
                       "Palette entry must reopen the stored diameter, not an invisible candidate")
         XCTAssertEqual(app.textFields["DimensionField"].firstMatch.value as? String, "10")

@@ -49,6 +49,14 @@ struct CommandShortcutsView: View {
     /// consulted before these, which is why typing in a rename field is safe.
     private static let letters = "abcdefghijklmnopqrstuvwxyz".map(String.init)
 
+    /// Shift+letter → constraint, as the former rail Constrain menu had them.
+    static let constraintShortcuts: [(key: String, kind: SketchConstraintKind)] = [
+        ("c", .coincident), ("h", .horizontal), ("v", .vertical), ("p", .parallel),
+        ("e", .perpendicular), ("q", .equalLength), ("r", .equalRadius),
+        ("o", .concentric), ("m", .midpoint), ("y", .symmetric), ("t", .tangent),
+        ("l", .colinear), ("k", .fixed),
+    ]
+
     var body: some View {
         // Settings ▸ Keyboard Shortcuts: reading the customization re-registers
         // the chords when it changes, and recording a new one takes the keys.
@@ -66,17 +74,22 @@ struct CommandShortcutsView: View {
                         .accessibilityHidden(true)
                 }
             }
-            if viewModel.mode.sketchTool == .arc, viewModel.pendingArc != nil,
-               viewModel.editingDimension == nil {
-                Button { viewModel.finishArcInput() } label: { EmptyView() }
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityHidden(true)
-            }
             if viewModel.mode.sketchTool == .line,
                viewModel.editingDimension == nil {
                 Button { viewModel.finishLineInput() } label: { EmptyView() }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityHidden(true)
+            }
+            if viewModel.mode.isSketching {
+                // Shift+letter constraint hotkeys (moved here from the old
+                // rail Constrain menu): registered whenever sketching, even
+                // while the Constraints panel is hidden or collapsed.
+                ForEach(Self.constraintShortcuts, id: \.key) { entry in
+                    Button { viewModel.applyConstraint(entry.kind) } label: { EmptyView() }
+                        .keyboardShortcut(KeyEquivalent(Character(entry.key)), modifiers: [.shift])
+                        .disabled(!viewModel.canApplyConstraint(entry.kind))
+                        .accessibilityHidden(true)
+                }
             }
             if viewModel.commandSearchActive {
                 // The launcher's close button owns Escape while it is open.
@@ -106,12 +119,6 @@ struct CommandShortcutsView: View {
                     .accessibilityHidden(true)
             } else if viewModel.mode.sketchTool == .rect {
                 Button { viewModel.cancelRectangleInput() } label: { EmptyView() }
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityHidden(true)
-            } else if viewModel.hasPendingShapeTap {
-                // Circle / Ellipse / Polygon after the first tap (#142):
-                // Escape drops the centre and keeps the tool, like Rectangle.
-                Button { viewModel.clearShapeTapPlacement() } label: { EmptyView() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityHidden(true)
             } else if viewModel.mode.sketchTool == .circle {

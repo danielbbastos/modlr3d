@@ -1935,7 +1935,7 @@ final class EditorViewModel {
         }
         if case .sketching(let activeID, _) = mode,
            let sketch = session.document.sketches.first(where: { $0.id == activeID }) {
-            let pendings = [pendingEntity, pendingArcEntity].compactMap { $0 } + rectanglePreview
+            let pendings = [pendingEntity].compactMap { $0 } + rectanglePreview
             if !pendings.isEmpty {
                 // A released three-point baseline is the active construction
                 // edge (native orange), not a new blue stroke or committed edge.
@@ -2005,22 +2005,6 @@ final class EditorViewModel {
                     ))
                 }
             }
-            // Line tool tap-chaining: mark the vertex the next tap extends from,
-            // so a first tap (which draws no segment yet) still reads as landed.
-            if tapChainActive, let anchor = chainAnchor {
-                scene.sketchLines.append(SketchLineBatch(
-                    segments: Self.chainAnchorMarkerSegments(at: anchor, on: sketch.plane),
-                    color: pendingColor
-                ))
-                // Closing highlight: when the hover preview is snapped onto the
-                // start point, ring it so the user sees the loop will close.
-                if lineWillClose, let start = chainStart {
-                    scene.sketchLines.append(SketchLineBatch(
-                        segments: Self.closeLoopMarkerSegments(at: start, on: sketch.plane),
-                        color: pendingColor
-                    ))
-                }
-            }
             // Selection gizmo (plan §B6, spec §1.10): move handle at the
             // selection centroid plus a rotate ring around it.
             if mode.sketchTool == nil, !usesExplicitSketchTransform, !sketchTransformActive,
@@ -2031,14 +2015,9 @@ final class EditorViewModel {
                 ))
             }
             if mode.sketchTool == .rect,
-               let anchor = rectangleAnchor ?? rectangleBaseline?.a ?? sketchStrokeStart {
+               let anchor = rectangleBaseline?.a ?? sketchStrokeStart {
                 scene.sketchLines.append(SketchLineBatch(
                     segments: Self.chainAnchorMarkerSegments(at: anchor, on: sketch.plane),
-                    color: pendingColor))
-            }
-            if let anchor = shapeTapAnchor {
-                scene.sketchLines.append(SketchLineBatch(
-                    segments: Self.chainAnchorMarkerSegments(at: anchor.point, on: sketch.plane),
                     color: pendingColor))
             }
             // Live auto-constraint guides (plan §B): violet reference lines for
@@ -7204,7 +7183,6 @@ final class EditorViewModel {
         if isPickingSymmetryAxis { cancelSymmetryAxisPick(); return }
         if isPickingSketchMirrorAxis { cancelSketchMirrorPick(); return }
         if hasPendingRectangle { clearRectanglePlacement(); return }
-        if hasPendingShapeTap { clearShapeTapPlacement(); return }
         // Native three-point construction leaves drawing mode when Undo
         // changes committed history. Pending-placement cancellation above
         // remains separate and does not consume document history.
@@ -7416,7 +7394,6 @@ final class EditorViewModel {
         }
         activeSketchTransformControl = nil
         clearRectanglePlacement()
-        clearShapeTapPlacement()
         if case .rotatingAroundAxis = mode { cancelRotateAxis() }
         if case .pickingBlendEdges = mode {
             blendSelectedEdges = []
@@ -7440,13 +7417,6 @@ final class EditorViewModel {
         axisEntryPart = nil
         scaleEntryActive = false
         // Pending sketch state may reference entities that no longer exist.
-        pendingArc = nil
-        arcTapStart = nil
-        if arcEndpointHoverPreviewActive {
-            pendingEntity = nil
-            arcEndpointHoverPreviewActive = false
-        }
-        adjustingArcBulge = false
         clearChain()
         sketchEntityDrag = nil
         sketchGizmoDrag = nil
@@ -8706,12 +8676,6 @@ final class EditorViewModel {
             return
         }
         if case .sketching = mode {
-            // A double-tap ends an in-progress line tap-chain (finish an open
-            // polyline without closing it), matching the the reference app line tool.
-            if tapChainActive {
-                clearChain()
-                return
-            }
             guard let sketch = activeSketch,
                   let raw = rawSketchPoint(from: ray),
                   let hit = SketchHitTester.nearestEntity(
@@ -12553,12 +12517,11 @@ final class EditorViewModel {
     }
 
     private(set) var rectangleType: RectangleType = .diagonal
-    private var rectangleAnchor: SIMD2<Double>?
     private var rectangleBaseline: (a: SIMD2<Double>, b: SIMD2<Double>)?
     private var rectangleIDs = (0..<4).map { _ in UUID() }
     private var rectanglePreview: [SketchEntity] = []
     private var rectangleBaselineDimension: SketchDimension?
-    var hasPendingRectangle: Bool { rectangleAnchor != nil || rectangleBaseline != nil }
+    var hasPendingRectangle: Bool { rectangleBaseline != nil }
     var rectangleInstruction: String {
         if rectangleType == .threePoint {
             return rectangleBaseline == nil ? L("Draw the baseline") : L("Draw the perpendicular height")
@@ -12574,26 +12537,9 @@ final class EditorViewModel {
 
     // MARK: Circle / Ellipse / Polygon taps
 
-    /// Formerly the centre a first tap set (#142's two-tap drawing, since
-    /// removed: these shapes are drawn by dragging). Never set now; kept so
-    /// the stroke and Undo paths that clear it stay valid.
-    private var shapeTapAnchor: (point: SIMD2<Double>, raw: SIMD2<Double>)?
-    var hasPendingShapeTap: Bool { shapeTapAnchor != nil }
-
-    /// The tools placed centre first, then a second point.
+    /// The tools drawn by a drag from the centre.
     nonisolated static func isCenterTapTool(_ tool: SketchTool?) -> Bool {
         tool == .circle || tool == .ellipse || tool == .polygon
-    }
-
-    /// Drop a pending first tap (and its rubber band). No history involved.
-    func clearShapeTapPlacement() {
-        guard shapeTapAnchor != nil else { return }
-        shapeTapAnchor = nil
-        pendingEntity = nil
-        sketchStrokeStart = nil
-        sketchStrokeCurrent = nil
-        activeGuides = []
-        pendingInferredConstraints = []
     }
 
     /// Circle, Ellipse and Polygon are DRAWN (a drag from the centre), never
@@ -12602,7 +12548,6 @@ final class EditorViewModel {
     private func handleCenterShapeTap(ray: Ray) {
         guard case .sketching = mode else { return }
         clearChain()
-        clearShapeTapPlacement()
         selectedSketchEntityIDs.removeAll()
         selectedSketchPoints.removeAll()
         selectedRectangleCorner = nil
@@ -12611,7 +12556,6 @@ final class EditorViewModel {
     }
 
     func clearRectanglePlacement() {
-        rectangleAnchor = nil
         rectangleBaseline = nil
         rectangleBaselineDimension = nil
         rectanglePreview = []
@@ -12644,7 +12588,6 @@ final class EditorViewModel {
         guard let base = rectangleBaseline else {
             guard simd_length(end - start) > 1e-3 else { return }
             rectangleBaseline = (start, end)
-            rectangleAnchor = nil
             rectanglePreview = [.line(id: rectangleIDs[0], a: start, b: end)]
             return
         }
@@ -12675,28 +12618,21 @@ final class EditorViewModel {
         guard case .sketching(let sketchID, _) = mode,
               let point = sketchPoint(from: ray), let sketch = activeSketch else { return }
         editingDimension = nil
-        guard rectangleType == .threePoint else {
-            // Diagonal / Center rectangles are DRAWN (a drag), never placed by
-            // two taps: a tap with the tool armed selects the corner, edge or
-            // centre under it so it can be resized right away, with the tool
-            // still armed for the next rectangle (the reference app). An empty tap
-            // clears the selection.
-            clearRectanglePlacement()
-            if let raw = rawSketchPoint(from: ray), selectSketchGeometryTap(at: raw, in: sketch) { return }
-            selectedSketchEntityIDs.removeAll()
-            selectedSketchPoints.removeAll()
-            selectedRectangleCorner = nil
+        // Three-Point: once a DRAGGED baseline is down, a tap sets the height
+        // (as a second drag would). A tap never starts a rectangle.
+        if rectangleType == .threePoint, let base = rectangleBaseline {
+            placeThreePointRectangle(from: base.a, to: point, sketchID: sketchID)
             return
         }
-        if let base = rectangleBaseline {
-            placeThreePointRectangle(from: base.a, to: point, sketchID: sketchID)
-        } else if let anchor = rectangleAnchor {
-            placeThreePointRectangle(from: anchor, to: point, sketchID: sketchID)
-        } else {
-            selectedSketchEntityIDs.removeAll()
-            selectedSketchPoints.removeAll()
-            rectangleAnchor = point
-        }
+        // Otherwise a tap with the tool armed selects the corner, edge or
+        // centre under it so it can be resized right away, with the tool
+        // still armed for the next rectangle (the reference app). An empty tap clears
+        // the selection.
+        clearRectanglePlacement()
+        if let raw = rawSketchPoint(from: ray), selectSketchGeometryTap(at: raw, in: sketch) { return }
+        selectedSketchEntityIDs.removeAll()
+        selectedSketchPoints.removeAll()
+        selectedRectangleCorner = nil
     }
 
     /// In-progress entity during a sketch drag (rubber band).
@@ -12704,8 +12640,6 @@ final class EditorViewModel {
     /// A chained Arc stays armed after its third-point commit. Pointer/Pencil
     /// hover previews the next chord from the prior endpoint without advancing
     /// the tap state; the next click still owns endpoint two.
-    private var arcEndpointHoverPreviewActive = false
-    private let arcEndpointPreviewID = UUID()
     private var sketchStrokeStart: SIMD2<Double>?
     /// Where the drag currently is, plane-local. Only the live dimension
     /// readout needs it — a circle's Ø leader swings to follow the finger.
@@ -12755,9 +12689,7 @@ final class EditorViewModel {
     /// so the overlay disappears the moment the stroke commits.
     var liveDimensionLabels: [LiveDimensionLabel] {
         guard let sketch = activeSketch else { return [] }
-        // A pending arc is still being shaped (its bulge is draggable), so it
-        // keeps its readout after the initial drag ends.
-        let entities = (pendingEntity ?? pendingArcEntity).map { [$0] }
+        let entities = pendingEntity.map { [$0] }
             ?? Array(rectanglePreview.prefix(2))
         let unit = AppSettings.shared.unit
         return entities.enumerated().flatMap { index, entity in
@@ -12916,7 +12848,7 @@ final class EditorViewModel {
     var sketchRectangleCenterLockMarkers: [SketchPointMarker] {
         let releasedCenter = (mode.sketchTool == .circle ||
             (mode.sketchTool == .rect && (rectangleType == .center || rectangleType == .threePoint)))
-            && !hasPendingRectangle && !hasPendingShapeTap && pendingEntity == nil
+            && !hasPendingRectangle && pendingEntity == nil
         guard mode.isSketching, mode.sketchTool == nil || releasedCenter,
               editingDimension == nil, !sketchTransformActive else { return [] }
         return (sketchRectangleCenterMarkers + sketchCircleCenterMarkers).filter(\.isSelected)
@@ -13873,8 +13805,8 @@ final class EditorViewModel {
     /// chain, an arc, a spline, a three-point rectangle, a centre waiting for
     /// its second tap): the next tap belongs to that shape.
     private var sketchTapPlacementPending: Bool {
-        tapChainActive || chainAnchor != nil || arcTapStart != nil || pendingArc != nil
-            || hasPendingRectangle || shapeTapAnchor != nil
+        chainAnchor != nil
+            || hasPendingRectangle
     }
 
     /// Is there sketch geometry (a point, centre, corner or curve) under `raw`?
@@ -14504,44 +14436,9 @@ final class EditorViewModel {
             placePendingSymbol(ray: ray)
             return
         }
-        if tool == .arc, pendingArc == nil {
-            guard let raw = rawSketchPoint(from: ray) else { return }
-            let point = SnapEngine.snap(raw, in: activeSketch,
-                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions,
-                tolerance: sketchSnapTolerance).point
-            clearChain()
-            if let start = arcTapStart {
-                guard simd_length(point - start) > 1e-6 else { return }
-                pendingEntity = nil
-                arcEndpointHoverPreviewActive = false
-                pendingArc = PendingArc(a: start, b: point,
-                    sagitta: Self.defaultSagitta(a: start, b: point))
-                arcTapStart = nil
-            } else {
-                arcTapStart = point
-                selectedSketchEntityIDs.removeAll()
-                selectedSketchPoints.removeAll()
-            }
-            return
-        }
-        if pendingArc != nil {
-            // Pointer/Pencil hover normally establishes the third-point shape.
-            // A touch-only device has no hover, so the committing tap must also
-            // apply its location before finalizing the arc.
-            if var arc = pendingArc, arc.hoverFollowsPointer, let raw = rawSketchPoint(from: ray) {
-                arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
-                pendingArc = arc
-            }
-            clearChain()
-            commitPendingArc(chain: true)
-            return
-        }
-        // Line tool: taps place polyline vertices (extend the chain / close the
-        // polygon) rather than ending it — the the reference app line workflow.
-        if tool == .line {
-            placeLineChainPoint(ray: ray)
-            return
-        }
+        // Drawing tools draw by drag only: a tap never places a point, an
+        // anchor or the first step of a shape. It only selects (above) or
+        // clears the selection (below).
         clearChain() // a tap ends line chaining (other tools)
         guard let sketch = activeSketch, let raw = rawSketchPoint(from: ray) else { return }
         if !selectSketchGeometryTap(at: raw, in: sketch) {
@@ -15565,21 +15462,6 @@ final class EditorViewModel {
     /// Polygon tool: number of sides for the next placement (NumericInputBar).
     var polygonSides: Int = 6
 
-    /// Arc awaiting bulge adjustment: the chord drag placed the endpoints, a
-    /// follow-up drag on the arc's midpoint adjusts the sagitta. Committed on
-    /// the next tool action / tap elsewhere.
-    struct PendingArc {
-        let id = UUID()
-        var a: SIMD2<Double>
-        var b: SIMD2<Double>
-        var sagitta: Double
-        var hoverFollowsPointer: Bool = true
-    }
-    var pendingArc: PendingArc?
-    private var arcTapStart: SIMD2<Double>?
-    private var adjustingArcBulge = false
-    private var arcBulgeDragOffset: Double = 0
-
     private(set) var lineArcMode: LineArcMode = .automatic
     var lineArcInstruction: String { lineArcMode.instruction }
     private var strokeRawSamples: [SIMD2<Double>] = []
@@ -15596,7 +15478,6 @@ final class EditorViewModel {
         strokeFrozenTangent = nil
         automaticStrokeDrawsArc = false
         lastShakeToggleSampleCount = 0
-        arcBulgeDragOffset = 0
     }
 
     private func syncLineArcMode(for tool: SketchTool?) {
@@ -15611,28 +15492,10 @@ final class EditorViewModel {
         lineArcMode = newMode
         guard case .sketching(let id, let currentTool) = mode,
               currentTool == .line || currentTool == .arc else { return }
-        commitPendingArc()
-        arcTapStart = nil
-        if arcEndpointHoverPreviewActive {
-            pendingEntity = nil
-            arcEndpointHoverPreviewActive = false
-        }
-        adjustingArcBulge = false
         clearChain()
         resetLineArcStrokeState()
         mode = .sketching(id, tool: newMode == .arc ? .arc : .line)
     }
-
-    var pendingArcEntity: SketchEntity? {
-        guard let arc = pendingArc else { return nil }
-        return Self.arcEntity(id: arc.id, a: arc.a, b: arc.b, sagitta: arc.sagitta)
-    }
-
-    /// How near the chain's start a tap must land (plane-local mm) to close the
-    /// polygon. Larger than `SnapEngine.pointTolerance` so finger-closing a
-    /// loop is forgiving, while the committed endpoint still welds exactly onto
-    /// the start.
-    static let lineCloseTolerance: Double = 1.2
 
     /// Line chaining: the endpoint of the last committed line; the next line
     /// stroke starting within snap tolerance pre-anchors exactly there.
@@ -15648,21 +15511,8 @@ final class EditorViewModel {
     /// The chain's first segment, so `chainStart` can be re-read from the
     /// SOLVED sketch (see `refreshChainAnchors`).
     private var chainStartEntityID: UUID?
-    /// True while the user is building a polyline by TAPS (tap-to-place
-    /// vertices, close on the start). A drag-drawn line still sets `chainAnchor`
-    /// for drag-continuation, but leaves this false so a follow-up tap selects
-    /// the line (to dimension it) instead of extending a chain.
-    private(set) var tapChainActive = false
-
-    /// True while a hover is previewing the next line segment (pointer/Pencil),
-    /// so the preview can be torn down without disturbing a real drag.
-    private var lineHoverPreviewActive = false
+    /// True while a hover shows the snap the next line would start on.
     private var lineSnapHoverActive = false
-    /// The hovered next-segment endpoint sits on the chain's start, so the next
-    /// tap will CLOSE the loop — the overlay highlights the start to signal it.
-    private(set) var lineWillClose = false
-    /// Stable id for the hover preview entity (keeps render diffing cheap).
-    private let linePreviewID = UUID()
 
     /// Escape abandons only the unfinished line continuation. A second Escape
     /// disarms Line, matching the native two-stage workflow; committed segments
@@ -15702,19 +15552,10 @@ final class EditorViewModel {
         clearChain()
     }
 
-    /// Escape abandons an unfinished three-point arc without committing it.
-    /// Native also drops the Arc tool in this state; a following Escape may
-    /// therefore leave sketch mode instead of reviving the discarded preview.
+    /// Escape disarms the Arc tool; a following Escape may leave sketch mode.
     func cancelArcInput() {
         guard case .sketching(let id, tool: .arc) = mode,
               editingDimension == nil else { return }
-        pendingArc = nil
-        arcTapStart = nil
-        if arcEndpointHoverPreviewActive {
-            pendingEntity = nil
-            arcEndpointHoverPreviewActive = false
-        }
-        adjustingArcBulge = false
         resetLineArcStrokeState()
         activeGuides = []
         activeSnap = nil
@@ -15737,11 +15578,6 @@ final class EditorViewModel {
     /// Hardware Return accepts the default/current third-point shape without
     /// requiring a canvas tap. Native the reference app keeps Arc armed and chains from
     /// the accepted endpoint, so this is the same commit path as a third tap.
-    func finishArcInput() {
-        guard mode.sketchTool == .arc, pendingArc != nil,
-              editingDimension == nil else { return }
-        commitPendingArc(chain: true)
-    }
 
     /// Register the sketch-level Escape only in a settled, unselected state.
     /// Tool input and contextual operations own Escape ahead of this fallback.
@@ -15757,7 +15593,6 @@ final class EditorViewModel {
         chainAnchor = nil
         chainStart = nil
         chainStartEntityID = nil
-        tapChainActive = false
         _ = clearLinePreviewIfNeeded()
     }
 
@@ -15808,47 +15643,10 @@ final class EditorViewModel {
     /// arc's last valid shape and clears only the transient line preview.
     @discardableResult
     func updateLinePreview(ray: Ray?) -> Bool {
-        if mode.sketchTool == .arc, adjustingArcBulge {
-            return false
-        }
-        if mode.sketchTool == .arc, var arc = pendingArc, arc.hoverFollowsPointer,
-           let ray, let raw = rawSketchPoint(from: ray) {
-            let before = arc.sagitta
-            arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc), arc: arc)
-            pendingArc = arc
-            return abs(before - arc.sagitta) > 1e-9
-        }
-        if mode.sketchTool == .arc, pendingArc == nil, let start = arcTapStart {
-            let previous = pendingEntity
-            guard let ray, let sketch = activeSketch,
-                  let raw = rawSketchPoint(from: ray) else {
-                pendingEntity = nil
-                arcEndpointHoverPreviewActive = false
-                return previous != nil
-            }
-            let snap = SnapEngine.snap(raw, in: sketch,
-                faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions,
-                tolerance: sketchSnapTolerance)
-            guard simd_length(snap.point - start) > 1e-6 else {
-                pendingEntity = nil
-                arcEndpointHoverPreviewActive = false
-                return previous != nil
-            }
-            pendingEntity = Self.arcEntity(id: arcEndpointPreviewID, a: start, b: snap.point,
-                sagitta: Self.defaultSagitta(a: start, b: snap.point))
-            sketchStrokeCurrent = snap.point
-            activeSnap = snap.snappedToPoint ? (snap.kind, snap.point) : nil
-            arcEndpointHoverPreviewActive = pendingEntity != nil
-            return previous != pendingEntity
-        }
-        if arcEndpointHoverPreviewActive {
-            pendingEntity = nil
-            arcEndpointHoverPreviewActive = false
-        }
         if mode.sketchTool == .spline { return false }
         // Before the first click, identify the point the line would start on.
         // This is feedback only: do not create an anchor, segment or undo entry.
-        if mode.sketchTool == .line, !tapChainActive, sketchStrokeStart == nil {
+        if mode.sketchTool == .line, sketchStrokeStart == nil {
             let previous = activeSnap
             if let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray) {
                 let snap = SnapEngine.snap(raw, in: sketch,
@@ -15860,27 +15658,13 @@ final class EditorViewModel {
             lineSnapHoverActive = activeSnap != nil
             return previous?.kind != activeSnap?.kind || previous?.point != activeSnap?.point
         }
-        if Self.isCenterTapTool(mode.sketchTool), let anchor = shapeTapAnchor {
-            // The rubber band of a drag, driven by the hovering pointer.
-            guard let ray else { return false }
-            let previous = pendingEntity
-            sketchStrokeStart = anchor.point
-            sketchStrokeStartRaw = anchor.raw
-            updateSketchStroke(ray: ray)
-            return previous != pendingEntity
-        }
         if mode.sketchTool == .rect, hasPendingRectangle {
             let before = rectanglePreview
             let previousEntity = pendingEntity
             if let ray, let point = sketchPoint(from: ray) {
                 sketchStrokeCurrent = point
-                if rectangleType == .threePoint {
-                    if let start = rectangleBaseline?.a ?? rectangleAnchor {
-                        updateRectanglePreview(from: start, to: point)
-                    }
-                } else if let anchor = rectangleAnchor {
-                    pendingEntity = RectangleConstruction.axisAligned(from: anchor, to: point,
-                        centered: rectangleType == .center, id: rectangleIDs[0])
+                if rectangleType == .threePoint, let start = rectangleBaseline?.a {
+                    updateRectanglePreview(from: start, to: point)
                 }
             } else {
                 pendingEntity = nil
@@ -15890,51 +15674,13 @@ final class EditorViewModel {
             }
             return before != rectanglePreview || previousEntity != pendingEntity
         }
-        guard case .sketching(_, .some(.line)) = mode,
-              tapChainActive, let anchor = chainAnchor,
-              let ray, let sketch = activeSketch, let raw = rawSketchPoint(from: ray)
-        else { return clearLinePreviewIfNeeded() }
-
-        let snap = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance)
-        var end = snap.point
-        var willClose = false
-        if let start = chainStart,
-           simd_length(start - anchor) > SnapEngine.pointTolerance,
-           simd_length(raw - start) <= (AppSettings.shared.snapToSketchGuidepoints
-                ? Self.lineCloseTolerance : 1e-9) {
-            end = start
-            willClose = true
-        }
-        if !willClose {
-            let result = inferSketchInput(tool: .line, anchor: anchor, current: end,
-                existing: sketch.entities, settings: effectiveAutoConstrainSettings)
-            end = result.snappedPoint
-            activeGuides = result.guides
-        } else {
-            activeGuides = []
-        }
-        let entity = SketchEntity.line(id: linePreviewID, a: anchor, b: end)
-        let changed = pendingEntity != entity || lineWillClose != willClose
-                || !lineHoverPreviewActive
-        pendingEntity = entity
-        sketchStrokeStart = anchor
-        sketchStrokeCurrent = end
-        if willClose {
-            activeSnap = (kind: .endpoint, point: end)
-        } else {
-            activeSnap = snap.snappedToPoint ? (kind: snap.kind, point: end) : nil
-        }
-        lineWillClose = willClose
-        lineHoverPreviewActive = true
-        return changed
+        return clearLinePreviewIfNeeded()
     }
 
     @discardableResult
     private func clearLinePreviewIfNeeded() -> Bool {
-        guard lineHoverPreviewActive || lineSnapHoverActive else { return false }
+        guard lineSnapHoverActive else { return false }
         lineSnapHoverActive = false
-        lineHoverPreviewActive = false
-        lineWillClose = false
         pendingEntity = nil
         sketchStrokeStart = nil
         sketchStrokeCurrent = nil
@@ -15958,28 +15704,6 @@ final class EditorViewModel {
             let w = plane.toWorld($0)
             return SIMD3(Float(w.x), Float(w.y), Float(w.z))
         }
-    }
-
-    /// A small ring (world-space segment pairs) at the chain's start, drawn when
-    /// a hover is about to close the loop — the the reference app "you're closing" cue.
-    nonisolated static func closeLoopMarkerSegments(
-        at start: SIMD2<Double>, on plane: SketchPlane
-    ) -> [SIMD3<Float>] {
-        let radius = 0.5
-        let steps = 16
-        var out: [SIMD3<Float>] = []
-        func world(_ a: Double) -> SIMD3<Float> {
-            let p = start + SIMD2(cos(a), sin(a)) * radius
-            let w = plane.toWorld(p)
-            return SIMD3(Float(w.x), Float(w.y), Float(w.z))
-        }
-        for i in 0..<steps {
-            let a0 = Double(i) / Double(steps) * 2 * .pi
-            let a1 = Double(i + 1) / Double(steps) * 2 * .pi
-            out.append(world(a0))
-            out.append(world(a1))
-        }
-        return out
     }
 
     /// The active sketch while in sketching mode.
@@ -16087,11 +15811,9 @@ final class EditorViewModel {
         syncLineArcMode(for: tool)
         cancelSymmetryAxisPick()
         clearRectanglePlacement()
-        clearShapeTapPlacement()
         clearSplinePlacement()
         selectedSplinePoints = []
         if case .sketching(let id, _) = mode {
-            commitPendingArc()
             clearChain()
             resetLineArcStrokeState()
             // Native accepts a pending numeric value when clicking another
@@ -16142,10 +15864,8 @@ final class EditorViewModel {
         cancelSymmetryAxisPick()
         guard case .sketching(let id, _) = mode else { return }
         clearRectanglePlacement()
-        clearShapeTapPlacement()
         clearSplinePlacement()
         editingDimension = nil
-        commitPendingArc()
         clearChain()
         resetLineArcStrokeState()
         // Offset picks belong to the tool, not the sketch: dropping the tool
@@ -16337,11 +16057,9 @@ final class EditorViewModel {
         itemSelectedSketchID = nil
         cancelSymmetryAxisPick()
         clearRectanglePlacement()
-        clearShapeTapPlacement()
         clearSplinePlacement()
         selectedSplinePoints = []
         editingDimension = nil
-        commitPendingArc()
         clearChain()
         resetLineArcStrokeState()
         textPlacement = nil
@@ -16350,7 +16068,6 @@ final class EditorViewModel {
         sketchStrokeStart = nil
         activeGuides = []
         pendingInferredConstraints = []
-        adjustingArcBulge = false
         sketchEntityDrag = nil
         sketchGizmoDrag = nil
         sketchCopyOnDrag = false
@@ -16536,25 +16253,6 @@ final class EditorViewModel {
             return false // Insert Symbol places by taps; drags orbit.
         }
 
-        // A drag starting on the pending arc's midpoint or curve (away from its endpoints) adjusts its bulge.
-        if tool == .arc, let arc = pendingArc {
-            let nearMidpoint = simd_length(raw - Self.arcBulgePoint(of: arc)) <= SnapEngine.pointTolerance
-            let nearEndpoint = min(simd_length(raw - arc.a), simd_length(raw - arc.b)) <= sketchSnapTolerance
-            let nearCurve = !nearEndpoint && (pendingArcEntity.map {
-                SketchHitTester.distance(from: raw, to: $0) <= max(SnapEngine.pointTolerance, 20 * worldPerPoint)
-            } ?? false)
-            if nearMidpoint || nearCurve {
-                adjustingArcBulge = true
-                pendingArc?.hoverFollowsPointer = false
-                arcBulgeDragOffset = nearMidpoint ? 0 : (arc.sagitta - Self.signedSagitta(of: raw, arc: arc))
-                sketchStrokeStart = nil
-                pendingEntity = nil
-                arcEndpointHoverPreviewActive = false
-                return true
-            }
-        }
-        commitPendingArc()
-
         // Native's freshly selected circle center remains a move control
         // while Circle is armed. An unselected center still starts a new circle.
         if tool == .circle, let sketch = activeSketch,
@@ -16615,17 +16313,7 @@ final class EditorViewModel {
                 clearChain()
             }
         }
-        if tool == .rect, let anchor = rectangleAnchor { point = anchor }
-        var strokeStartRaw = raw
-        if let anchor = shapeTapAnchor {
-            // Pressed on the tapped centre: draw from it. Pressed elsewhere:
-            // the tap is forgotten and this is an ordinary drag.
-            if Self.isCenterTapTool(tool), simd_length(raw - anchor.raw) <= 2 * sketchSnapTolerance {
-                point = anchor.point
-                strokeStartRaw = anchor.raw
-            }
-            shapeTapAnchor = nil
-        }
+        let strokeStartRaw = raw
         if tool != .offset {
             selectedSketchEntityIDs.removeAll()
             selectedSketchPoints.removeAll()
@@ -16639,7 +16327,6 @@ final class EditorViewModel {
         sketchStrokeStartRaw = strokeStartRaw
         sketchStrokeCurrent = point
         pendingEntity = nil
-        arcEndpointHoverPreviewActive = false
         if tool == .line || tool == .arc {
             strokeRawSamples = [strokeStartRaw]
             automaticStrokeDrawsArc = false
@@ -16684,12 +16371,6 @@ final class EditorViewModel {
 
     func updateSketchStroke(ray: Ray) {
         guard case .sketching(_, let tool) = mode else { return }
-        if adjustingArcBulge {
-            guard var arc = pendingArc, let raw = rawSketchPoint(from: ray) else { return }
-            arc.sagitta = Self.clampedSagitta(Self.signedSagitta(of: raw, arc: arc) + arcBulgeDragOffset, arc: arc)
-            pendingArc = arc
-            return
-        }
         if sketchGizmoDrag != nil {
             guard let raw = rawSketchPoint(from: ray) else { return }
             updateSketchGizmoDrag(raw: raw)
@@ -16850,11 +16531,6 @@ final class EditorViewModel {
             splineStroke = nil
             splinePreviewPoints = []
         }
-        if adjustingArcBulge {
-            adjustingArcBulge = false
-            arcBulgeDragOffset = 0
-            return
-        }
         if let drag = sketchGizmoDrag {
             sketchGizmoDrag = nil // commands already pushed/amended live
             if drag.pushed {
@@ -16931,7 +16607,7 @@ final class EditorViewModel {
             return
         }
         if tool == .arc {
-            // Committed directly; the 3-tap workflow keeps its pending arc.
+            // Committed directly when the stroke ends.
             // Arc mode only ever draws arcs: a dead-straight drag adds nothing.
             guard let entity = resolveLineArcStrokeEntity(tool: .arc, start: start, end: end),
                   case .arc = entity else { return }
@@ -16965,8 +16641,7 @@ final class EditorViewModel {
     /// Commit a freshly drawn entity, folding any inferred auto-constraints
     /// into the SAME "Draw" undo step (plan §B); each survivor is checked so
     /// it never over-constrains, then the accepted set is solved so geometry
-    /// settles. Shared by drag-draw (`endSketchStroke`) and the line tool's
-    /// tap-to-place chaining (`placeLineChainPoint`).
+    /// settles. Used by drag-draw (`endSketchStroke`).
     private func commitDrawnEntity(
         _ entity: SketchEntity, sketchID: SketchID, in sketch: Sketch,
         rectangleEnd: SIMD2<Double>? = nil, splineDesign: SplineDesign? = nil
@@ -16975,7 +16650,7 @@ final class EditorViewModel {
         sketchSelectionPicked = false
         var sizingAnchor: RectangleSizingAnchor?
         if case let .rect(_, lo, _) = entity,
-           let first = rectangleAnchor ?? sketchStrokeStart {
+           let first = sketchStrokeStart {
             sizingAnchor = rectangleType == .center
                 ? rectangleEnd.map { .centered(from: first, to: $0) } ?? .center
                 : .diagonal(first: first, min: lo)
@@ -17009,106 +16684,6 @@ final class EditorViewModel {
         }
     }
 
-    /// Line tool tap (spec §1): build a polyline by tapping vertices, the
-    /// the reference app line workflow.
-    ///
-    /// While a tap-chain is in progress each tap extends it (or closes it on the
-    /// start point). When no tap-chain is active, a tap that lands on existing
-    /// geometry SELECTS it (so a just-drawn line can be tapped to dimension it),
-    /// and a tap on empty space STARTS a new chain.
-    private func placeLineChainPoint(ray: Ray) {
-        sketchSelectionPicked = false
-        guard case .sketching(let sketchID, _) = mode,
-              let sketch = activeSketch,
-              let raw = rawSketchPoint(from: ray)
-        else { return }
-        _ = clearLinePreviewIfNeeded() // the tap supersedes any hover preview
-
-        let target = SnapEngine.snap(raw, in: sketch, faceLoops: activeFaceSnapLoops(), distant: activeDistantSnap(), options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
-
-        guard tapChainActive, let anchor = chainAnchor, let start = chainStart else {
-            // Not chaining: an endpoint resumes from that exact point, matching
-            // native Line after Return. The entity body still selects for
-            // dimensions/constraints; an empty tap starts a free chain.
-            if let point = SketchHitTester.nearestPoint(
-                to: raw, in: sketch.entities, tolerance: controlPointTolerance,
-                preservingLineInterior: true
-            ), point.role == .endpointA || point.role == .endpointB {
-                selectedSketchEntityIDs.removeAll()
-                selectedSketchPoints.removeAll()
-                chainStart = point.point
-                chainAnchor = point.point
-                chainStartEntityID = nil
-                tapChainActive = true
-                return
-            }
-            if selectSketchGeometryTap(at: raw, in: sketch) { return }
-            chainStart = target
-            chainAnchor = target
-            tapChainActive = true
-            return
-        }
-
-        // Close the loop: a tap near the start of a chain that already has a
-        // segment welds shut and ends the chain. The close target is more
-        // generous than the point-weld tolerance (the reference app highlights the start
-        // as you approach) so finger-closing a polygon is reliable.
-        if simd_length(start - anchor) > SnapEngine.pointTolerance,
-           simd_length(raw - start) <= (AppSettings.shared.snapToSketchGuidepoints
-                ? Self.lineCloseTolerance : 1e-9) {
-            commitChainSegment(from: anchor, to: start, closing: true,
-                               sketchID: sketchID, in: sketch)
-            return
-        }
-
-        // Extend the chain by one segment.
-        if simd_length(target - anchor) <= SnapEngine.pointTolerance { return }
-        commitChainSegment(from: anchor, to: target, closing: false,
-                           sketchID: sketchID, in: sketch)
-    }
-
-    /// Commit one polyline segment for the line tool's tap chaining, folding in
-    /// auto-constraints like a drag (except when closing, where the weld onto
-    /// the start must stay exact so the loop actually closes), then re-anchor
-    /// or clear the chain.
-    private func commitChainSegment(
-        from anchor: SIMD2<Double>, to rawEnd: SIMD2<Double>,
-        closing: Bool, sketchID: SketchID, in sketch: Sketch
-    ) {
-        var end = rawEnd
-        if !closing, autoConstrainSettings.enabled || AppSettings.shared.snapToSketchGuidelines {
-            let result = inferSketchInput(
-                tool: .line, anchor: anchor, current: end,
-                existing: sketch.entities, settings: effectiveAutoConstrainSettings
-            )
-            end = result.snappedPoint
-            // `anchor` and `rawEnd` are both pre-snap here, so this is already
-            // the aimed direction; gating keeps the rule in one place.
-            pendingInferredConstraints = Self.aimedConstraints(
-                result.constraints, from: anchor, to: rawEnd,
-                toleranceDeg: autoConstrainSettings.angleToleranceDeg,
-                axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines ? 4 * worldPerPoint : nil)
-        } else {
-            pendingInferredConstraints = []
-        }
-        defer {
-            pendingInferredConstraints = []
-            activeGuides = []
-        }
-        guard let entity = makeEntity(tool: .line, from: anchor, to: end) else { return }
-        commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
-        if closing {
-            clearChain()
-        } else {
-            if chainStart == nil {
-                chainStart = anchor
-                chainStartEntityID = entity.id
-            }
-            chainAnchor = end
-            refreshChainAnchors(lastEntityID: entity.id)
-        }
-    }
-
     /// Re-read the chain's anchor and start from the sketch AFTER the commit
     /// solved the inferred constraints. An inferred equal-length (3 % of an
     /// existing line — a 98 next to a 96 qualifies) is a real constraint the
@@ -17129,41 +16704,6 @@ final class EditorViewModel {
         }
     }
 
-    /// Commits the pending arc (next tool action / tap elsewhere / exit).
-    func commitPendingArc(chain: Bool = false) {
-        if !chain {
-            arcTapStart = nil
-            if arcEndpointHoverPreviewActive {
-                pendingEntity = nil
-                arcEndpointHoverPreviewActive = false
-            }
-        }
-        guard let arc = pendingArc else { return }
-        sketchSelectionPicked = false
-        pendingArc = nil
-        pendingEntity = nil
-        arcEndpointHoverPreviewActive = false
-        adjustingArcBulge = false
-        guard case .sketching(let sketchID, _) = mode,
-              let sketch = activeSketch,
-              let entity = Self.arcEntity(id: arc.id, a: arc.a, b: arc.b, sagitta: arc.sagitta)
-        else { return }
-        pendingInferredConstraints = AutoConstraintEngine.inferArcTangencies(
-            arc: entity, existing: sketch.entities,
-            settings: effectiveAutoConstrainSettings)
-        commitDrawnEntity(entity, sketchID: sketchID, in: sketch)
-        pendingInferredConstraints = []
-        if chain,
-           let committed = activeSketch?.entities.first(where: { $0.id == entity.id }),
-           case let .arc(_, center, radius, start, end) = committed {
-            let a = SketchEntity.arcPoint(center: center, radius: radius, angle: start)
-            let b = SketchEntity.arcPoint(center: center, radius: radius, angle: end)
-            arcTapStart = simd_length(a - arc.b) <= simd_length(b - arc.b) ? a : b
-        } else {
-            arcTapStart = chain ? arc.b : nil
-        }
-    }
-
     // MARK: - Arc math (chord + sagitta → SketchEntity.arc)
 
     static func defaultSagitta(a: SIMD2<Double>, b: SIMD2<Double>) -> Double {
@@ -17171,32 +16711,6 @@ final class EditorViewModel {
         // chord's right side. Reversing the endpoints reverses the bulge.
         // s = (chord / 2) * tan(sweep / 4).
         -simd_length(b - a) * 0.5 * tan(.pi / 16)
-    }
-
-    /// The point that drags the bulge: the arc midpoint (chord mid + sagitta
-    /// along the chord's left normal).
-    static func arcBulgePoint(of arc: PendingArc) -> SIMD2<Double> {
-        let chord = arc.b - arc.a
-        guard simd_length(chord) > 1e-9 else { return arc.a }
-        let n = simd_normalize(SIMD2(-chord.y, chord.x))
-        return (arc.a + arc.b) / 2 + n * arc.sagitta
-    }
-
-    /// Signed distance of `p` from the chord line (positive = left of a→b).
-    static func signedSagitta(of p: SIMD2<Double>, arc: PendingArc) -> Double {
-        let chord = arc.b - arc.a
-        guard simd_length(chord) > 1e-9 else { return arc.sagitta }
-        let n = simd_normalize(SIMD2(-chord.y, chord.x))
-        return simd_dot(p - (arc.a + arc.b) / 2, n)
-    }
-
-    /// Keeps the sagitta away from zero so the arc never degenerates flat.
-    static func clampedSagitta(_ s: Double, arc: PendingArc) -> Double {
-        let minimum = max(simd_length(arc.b - arc.a) * 0.02, 1e-3)
-        if abs(s) < minimum {
-            return s < 0 ? -minimum : minimum
-        }
-        return s
     }
 
     /// Circular arc from endpoints + sagitta (perpendicular height of the arc

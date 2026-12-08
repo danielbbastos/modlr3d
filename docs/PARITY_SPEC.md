@@ -101,8 +101,14 @@ under the pointer is NAMED on screen while drawing — "Endpoint" / "Midpoint" /
 "Center" (`SnapChipOverlay`), the way the reference app makes an otherwise invisible
 snap legible before the stroke commits; the grid stays unnamed since it is
 always on.
-Missing: tap-tap polyline chaining, Escape/Enter semantics, numeric length
-entry mid-draw, auto-constraints, dimension labels.
+**Drag-only drawing (2026-12-08):** drawing tools no longer place points or
+anchors on a single tap, finger or Pencil: the tap-chain polyline (each tap a
+vertex, with its anchor/close markers and hover preview of the next segment)
+is gone, and a line is drawn only by a drag. A tap with a drawing tool armed
+selects the geometry under it or clears the selection
+(`EditorViewModel.handleSketchTap`, `DrawingToolTapTests`, `LineChainUITests`).
+Missing: Escape/Enter semantics, numeric length entry mid-draw,
+auto-constraints, dimension labels.
 **Feasibility:** core [mesh-kernel OK]; locked dimensions [needs constraint solver]
 
 ### 1.2 Line/Arc — Automatic mode (pen)
@@ -128,7 +134,8 @@ change with zoom. The Pencil-exclusion fix stands
 (`ViewportGestureController.attach` accepts `.pencil`). Covered by
 `StrokeClassifierTests`. **Line Type menu (2026-12-08):** Line and Arc share
 one palette button, drawn as a line flowing into a tangent arc
-(`LineArcToolIcon`). Tapping it while it is armed opens Automatic (default) |
+(`LineArcToolIcon`; since 2026-12-08 a per-mode `SketchToolIcon` glyph, see
+§9.2). Tapping it while it is armed opens Automatic (default) |
 Line | Arc; Line and Arc brighten their half of the icon and fade the other,
 the caption reads "Arc" in Arc mode, and picking Arc arms the arc tool (the
 `sketch.arc` command and hotkey A still arm it directly). **Missing:** wiring
@@ -142,9 +149,9 @@ finalize; Escape finishes; "Exit Sketching" leaves sketch mode. Touch: Line/Arc
 with Line Type = Arc, draw with pen, complete by tapping outside the sketch.
 Hotkey A. Arc angle can be dimensioned (e.g. 90° = quarter arc); radius
 dimensionable.
-**Status:** 🟡 partial — touch-first arc: drag places the chord endpoints,
-then a drag on the pending arc adjusts the bulge; committed on the next tool
-action / tap elsewhere (`SketchEntity.arc`, `EditorViewModel.PendingArc`).
+**Status:** 🟡 partial — arcs are drawn by stroke (below; the earlier
+pending-arc chord/bulge workflow is gone, see the 2026-12-08 note)
+(`SketchEntity.arc`).
 Arcs tessellate into profiles whose endpoints chain with lines
 (`SketchTessellator`, `ProfileDetector`); arc endpoints/centers are snap
 points. **Stroke arcs (2026-12-07):** a pen stroke in Arc mode, or one that
@@ -154,8 +161,11 @@ its end stays under the pen, so radius and sweep change continuously up to a
 near-full circle (`LineArcConstruction.initialStrokeTangent` + `tangentArc`;
 the old three-point fit through the stroke's furthest bow made the radius
 jump). It commits on lift and stays selected with both endpoints; a
-dead-straight drag in Arc mode adds nothing. The tap workflow keeps its
-pending arc and bulge drag (`ArcStrokeTangentTests`, `LineArcConstructionTests`).
+dead-straight drag in Arc mode adds nothing (`ArcStrokeTangentTests`,
+`LineArcConstructionTests`). **No tap arcs (2026-12-08):** the three-tap arc
+(two endpoint taps, then a third tap or Return to accept the bulge) and its
+endpoint hover preview are removed; a tap places nothing and Return no longer
+accepts an arc. Arcs come only from strokes.
 Missing: desktop click-click-drag-click flow, angle/radius
 dimensions, hotkey.
 **Feasibility:** [mesh-kernel OK]
@@ -186,10 +196,11 @@ auto-constrainer so they weld to neighbouring geometry. Covered by
 `SplineTests`.
 **Drawing tool (2026-10-12):** Sketch ▸ Spline in the palette (and Command
 Search). Tapping the armed Spline button opens Fit Point / Control Point
-(Fit Point by default; the segmented switch over the sketch is gone); taps place
-points with a live preview (Control Point also draws its control polygon);
-Finish, Return or a double-tap ends it open, tapping the first point again
-closes it into a profile, Escape drops it, Delete takes back the last point.
+(Fit Point by default; the segmented switch over the sketch is gone). The
+original tap-to-place flow (Finish/Return/double-tap, tap the first point to
+close) was replaced by stroke drawing below; checked 2026-12-08: taps place no
+spline points (`handleSplineTap` only clears the picked points), and Escape
+drops a stroke in flight, else disarms (`cancelSplineInput`).
 Control Point is a cubic B-spline (clamped open, periodic closed) and is
 stored as the fit points that reproduce it within 0.1 mm
 (`SplineConstruction`, `SplineConstructionTests`, `SplineUITests`).
@@ -270,7 +281,13 @@ auto-created. Hotkey R. Numeric entry before placing fixes dimensions.
 **Status:** ✅ implemented — Diagonal, Center and Three-Point, switched from
 the type menu over the sketch (`RectangleType`, `RectangleConstruction`);
 rotated rectangles are four constrained lines so dimensions, trim, projection
-and profiles work on them.
+and profiles work on them. **Drag-only (2026-12-08):** the type menu now opens
+from tapping the armed Rectangle rail button (Diagonal/Center/Three-Point).
+Every type starts with a drag; a tap never places a corner. Three-Point's
+baseline is a drag (no tapped first corner); once the dragged baseline is
+down, the height is set by a second drag or a tap. A tap with the tool armed
+otherwise selects the corner/edge/centre under it or clears the selection
+(`handleRectangleTap`, `RectangleInputCancellationTests`).
 
 ### 1.6 Circle
 
@@ -278,7 +295,10 @@ and profiles work on them.
 Typing a value before placing the second point sets the dimension exactly.
 Label shows RADIUS or DIAMETER per the "Circular Annotations" setting. Hotkey C.
 **Status:** 🟡 partial — center + drag-radius implemented
-(`SketchEntity.circle`); center is a snap point. Missing: numeric entry while
+(`SketchEntity.circle`); center is a snap point. **(2026-12-08)** Circle,
+Ellipse and Polygon are drag-only: the tapped-centre placement (and its
+Escape/Pencil-double-tap undo) is removed, and a tap only clears the selection
+(`handleCenterShapeTap`, `ShapeTwoTapUITests`). Missing: numeric entry while
 drawing, dimension label on selection, Circular Annotations setting.
 **Feasibility:** [mesh-kernel OK]
 
@@ -712,6 +732,16 @@ An over-constraining pick is refused with a non-blocking message rather than
 corrupting the sketch. Missing (menu-level): the auto-open behavior, Shift+letter
 shortcuts, drag-and-drop creation, the PURPLE midpoint hint, and the
 element↔constraint highlight linking. Per-constraint status in §3.2.
+**Constraints panel (2026-12-08):** the rail's Constrain group (the
+"Constrain" menu and the Dimension button) is gone from the sketch rail. The
+Constraints panel (`SketchConstraintRail`) now holds everything: the common
+relations as rows (`ConstraintRail-<kind>`, Lock/Unlock = `fixed`), the rest
+under More (`ConstraintRailMore`), Disconnect, Delete Constraint (while a
+constraint is selected) and Dimension (`DimensionButton`, with the
+`DimensionKind-*` menu when the selection admits several kinds); compact
+windows fold all of it into one `ConstraintRailMenu`. The Shift+letter
+shortcuts are registered in `CommandShortcutsView.constraintShortcuts`
+whenever sketching (C/H/V/P/E/Q/R/O/M/Y/T/L/K), independent of the panel.
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 
@@ -840,7 +870,11 @@ empty grid commits a nonzero face pull too (`selectFaceOrBody`). A cut
 applies to EVERY intersected body (`commitTool`), and a Union override
 touching nothing stays a separate body. Missing: draft angle, extents
 (To Object / Through All), Start options, the per-body include/exclude
-"Subtract From" UI list, history card.
+"Subtract From" UI list, history card. **Cut from a face sketch
+(2026-12-08):** a subtract tool's start cap now backs off the sketch plane by
+`OCCTKernel.cutStartOvershoot` (1e-3 mm), so a cut from a sketch lying on a
+face cannot leave a membrane skin at that face; the requested depth is
+unchanged (`SketchOnFaceThroughCutTests`).
 **Feasibility:** [mesh-kernel OK] (draft + extents included); parametric
 history card [needs history engine]
 
@@ -1847,7 +1881,16 @@ icon amber (`SelectedToolStyle`). The bottom corner chips (History over
 Undo|Redo, Items over grid size) lift above a bottom bar only when the bar's
 visible content reaches into their side (`CornerLift`, `CornerLiftTests`), and
 the bars sit 14 pt off the screen's bottom edge like the corners (iPhone keeps
-clear of the home indicator). Missing: the real menu taxonomy,
+clear of the home indicator). **Sketch rail (2026-12-08):** sketch tools draw
+custom line-and-dot glyphs (`SketchToolIcon`, `SketchToolIconKind`; the dots
+mark the points you drag), one per mode for Line/Arc, Spline and Rectangle.
+Each row's label sits outside the bar beside its icon (hidden while a flyout
+is open), with the current mode on a second line for Line/Arc, Spline and
+Rectangle. Tapping the armed Rectangle opens Diagonal/Center/Three-Point, as
+Line/Arc and Spline open theirs. Offset is labelled "Offset Edge". Constrain
+and Dimension left the sketch rail for the Constraints panel (§3). Rail
+padding is tightened, and the top bar's Home icon is inset to balance the
+capsule. Missing: the real menu taxonomy,
 modes cluster, context menus, command search, Share/More menus.
 **Feasibility:** [mesh-kernel OK]
 

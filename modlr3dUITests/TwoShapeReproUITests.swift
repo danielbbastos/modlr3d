@@ -30,6 +30,11 @@ final class TwoShapeReproUITests: XCTestCase {
         initialBadge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForExistence(timeout: 3))
         app.buttons["Rect"].firstMatch.tap()
+        // The armed Rectangle button opens its type menu: close it unchosen.
+        if app.buttons["RectangleType-diagonal"].waitForExistence(timeout: 1) {
+            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+            _ = app.buttons["RectangleType-diagonal"].waitForNonExistence(timeout: 2)
+        }
         XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
         XCTAssertFalse(app.buttons["Keypad-7"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Exit Sketching"].exists)

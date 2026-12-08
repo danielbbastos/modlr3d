@@ -913,7 +913,10 @@ nonisolated extension FeatureGraph {
         if OCCTKernel.useOCCTAsSourceOfTruth,
            let targetBrep = target.brep,
            let a = OCCTKernel.transformed(targetBrep, by: target.transform) {
-            let z = OCCTKernel.extrudeZRange(distance: distance.value, symmetric: symmetric)
+            // A cut's start cap backs off the sketch plane (no membrane skin
+            // when the plane sits a rounding hair inside the target's face).
+            let z = OCCTKernel.extrudeZRange(distance: distance.value, symmetric: symmetric,
+                                             cut: kind == .subtract)
             let history: OCCTShapeHistory? = extras.isEmpty ? OCCTShapeHistory() : nil
             if let toolBrep = OCCTKernel.extrudeSolid(
                    outer: outer, holes: holes, extras: extras,

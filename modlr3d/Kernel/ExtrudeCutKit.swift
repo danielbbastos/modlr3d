@@ -32,7 +32,8 @@ nonisolated enum ExtrudeCutKit {
         guard OCCTKernel.useOCCTAsSourceOfTruth, let brep = target.brep,
               let world = OCCTKernel.transformed(brep, by: target.transform)
         else { return .declined }
-        let z = OCCTKernel.extrudeZRange(distance: distance, symmetric: symmetric)
+        let z = OCCTKernel.extrudeZRange(distance: distance, symmetric: symmetric,
+                                         cut: kind == .subtract)
         guard let tool = OCCTKernel.extrudeSolid(
             outer: outer, holes: holes, extras: extras,
             zMin: z.zMin, zMax: z.zMax,
