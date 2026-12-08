@@ -90,6 +90,21 @@ nonisolated enum LineArcConstruction {
         return best?.anchor
     }
 
+    /// The direction a free arc stroke leaves its start along: from the first
+    /// sample to the first later sample at least `minDistance` away (the
+    /// pen's initial heading). Nil until the stroke has travelled that far.
+    static func initialStrokeTangent(
+        samples: [SIMD2<Double>], minDistance: Double
+    ) -> SIMD2<Double>? {
+        guard let first = samples.first else { return nil }
+        for sample in samples.dropFirst() {
+            let d = sample - first
+            let length = simd_length(d)
+            if length >= minDistance, length > 1e-9 { return d / length }
+        }
+        return nil
+    }
+
     /// Builds a circular arc leaving `start` along `tangent` and ending at `end`.
     /// Supports both minor and major arcs (> 180°) continuously; flips smoothly
     /// to a straight `.line` when `end` lies within `straightAngleDeg` of the

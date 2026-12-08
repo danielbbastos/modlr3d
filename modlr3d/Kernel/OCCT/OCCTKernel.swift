@@ -1605,7 +1605,10 @@ nonisolated enum OCCTKernel {
     /// Segment records for `SegWire`, which walks them by KIND. A line or arc
     /// is 7 doubles — `kind (0 line / 1 arc), x1, y1, x2, y2, midX, midY` —
     /// and a spline is `kind (2 open / 3 closed), count, then count x,y
-    /// control points` (docs/SPLINE_PROFILE_DESIGN.md), so lines and arcs are
+    /// control points` (docs/SPLINE_PROFILE_DESIGN.md) — or, with an exact
+    /// curve from its design, `kind (4 open / 5 closed), spans, the spans'
+    /// knot intervals (negated where a span starts at a corner), then
+    /// 3·spans + 1 x,y Bézier poles` — so lines and arcs are
     /// byte-for-byte what they always were. Empty in, empty out: an all-
     /// straight loop has nothing to say here that its polyline does not
     /// already say exactly.
@@ -1613,6 +1616,18 @@ nonisolated enum OCCTKernel {
         guard !segments.isEmpty else { return Data() }
         var flat = [Double](); flat.reserveCapacity(segments.count * 7)
         for s in segments {
+            if let exact = s.exact {
+                // `kind (4 open / 5 closed), spans, spans knot intervals,
+                // then 3·spans + 1 x,y Bézier poles` — the exact curve.
+                flat.append(exact.closed ? 5 : 4)
+                flat.append(Double(exact.intervals.count))
+                // A span that starts at a corner carries its interval
+                // negated: the kernel cuts exactly at those joints.
+                let corners = Set(exact.cornerJoints)
+                flat.append(contentsOf: exact.intervals.enumerated().map { corners.contains($0) ? -$1 : $1 })
+                for p in exact.poles { flat.append(p.x); flat.append(p.y) }
+                continue
+            }
             if let points = s.controlPoints {
                 flat.append(s.closed ? 3 : 2)
                 flat.append(Double(points.count))

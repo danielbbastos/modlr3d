@@ -2,9 +2,9 @@
 //  SplineUITests.swift
 //  modlr3dUITests
 //
-//  Sketch ▸ Spline (spec §1.4): Fit Point places a curve through each tap
-//  and Finish commits it open; Control Point taps a control polygon, and
-//  tapping the first point again closes it into an extrudable profile.
+//  Sketch ▸ Spline (spec §1.4): each pencil stroke draws one segment and
+//  commits it; taps place nothing. A Control Point spline whose last stroke
+//  ends on its first point closes into an extrudable profile.
 //
 
 import XCTest
@@ -28,26 +28,31 @@ final class SplineUITests: XCTestCase {
         return window
     }
 
-    func testFitSplineFinishesOpen() throws {
+    /// One pencil stroke from `a` to `b` (normalized window offsets).
+    private func stroke(_ window: XCUIElement, from a: (Double, Double), to b: (Double, Double)) {
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: a.0, dy: a.1))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: b.0, dy: b.1))
+        start.press(forDuration: 0.05, thenDragTo: end)
+    }
+
+    func testFitSplineIsDrawnOneSegmentPerStroke() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = sketchSpline(app)
 
-        XCTAssertTrue(app.staticTexts["Tap to place the first point"].waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["FinishSpline"].exists, "Nothing to finish yet")
-        for (x, y) in [(0.35, 0.50), (0.45, 0.40), (0.55, 0.55), (0.65, 0.45)] {
-            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
-        }
-        XCTAssertTrue(app.staticTexts["Tap to add points, or the first point to close"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Draw a curve segment, then lift the pencil. Draw more connecting segments."].waitForExistence(timeout: 3))
         let undo = app.buttons["UndoButton"]
-        XCTAssertFalse(undo.isEnabled, "Placing points is not yet an edit")
-
-        app.buttons["FinishSpline"].tap()
-        XCTAssertTrue(undo.waitForEnabled(timeout: 3), "Finishing commits the spline")
-        XCTAssertTrue(app.staticTexts["Tap to place the first point"].waitForExistence(timeout: 3),
-                      "The tool stays armed for the next spline")
+        XCTAssertFalse(undo.isEnabled)
+        // A tap places nothing.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.50)).tap()
+        XCTAssertFalse(undo.isEnabled, "Taps do not place spline points")
+        stroke(window, from: (0.35, 0.50), to: (0.45, 0.40))
+        XCTAssertTrue(undo.waitForEnabled(timeout: 3), "Each stroke commits a segment")
+        stroke(window, from: (0.45, 0.40), to: (0.55, 0.55))
+        XCTAssertTrue(app.staticTexts["Draw a curve segment, then lift the pencil. Draw more connecting segments."].waitForExistence(timeout: 3),
+                      "The tool stays armed for the next segment")
     }
 
     func testClosedControlSplineIsAnExtrudableProfile() throws {
@@ -62,14 +67,11 @@ final class SplineUITests: XCTestCase {
         picker.buttons["Control Point"].tap()
 
         let corners = [(0.38, 0.40), (0.62, 0.40), (0.62, 0.60), (0.38, 0.60)]
-        for (x, y) in corners {
-            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+        for i in corners.indices {
+            // The last stroke ends back on the first point: it closes.
+            stroke(window, from: corners[i], to: corners[(i + 1) % corners.count])
         }
-        XCTAssertTrue(app.staticTexts["Tap to add points, or the first point to close"].waitForExistence(timeout: 3),
-                      "four control points placed: \(app.staticTexts["SplineInstruction"].label)")
-        // Back on the first point: closes and commits.
-        window.coordinate(withNormalizedOffset: CGVector(dx: corners[0].0, dy: corners[0].1)).tap()
-        XCTAssertTrue(app.buttons["UndoButton"].waitForEnabled(timeout: 3), "Closing commits the spline")
+        XCTAssertTrue(app.buttons["UndoButton"].waitForEnabled(timeout: 3))
 
         app.buttons["Exit Sketching"].tap()
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50)).tap()

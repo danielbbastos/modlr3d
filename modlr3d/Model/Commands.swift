@@ -173,10 +173,15 @@ struct AddSketchEntityCommand: DocumentCommand {
     let entity: SketchEntity
     var rectangleSizingAnchor: RectangleSizingAnchor? = nil
     var circleRadiusDirection: SIMD2<Double>? = nil
+    /// A drawn spline's design, added in the same step as its entity.
+    var splineDesign: SplineDesign? = nil
 
     func apply(to document: inout DesignDocument) {
         if let index = document.sketches.firstIndex(where: { $0.id == sketchID }) {
             document.sketches[index].entities.append(entity)
+            if let splineDesign {
+                document.sketches[index].splineDesigns[entity.id] = splineDesign
+            }
             if let circleRadiusDirection {
                 document.sketches[index].circleRadiusDirections[entity.id] = circleRadiusDirection
             }
@@ -191,6 +196,9 @@ struct AddSketchEntityCommand: DocumentCommand {
             document.sketches[index].entities.removeAll { $0.id == entity.id }
             document.sketches[index].rectangleSizingAnchors.removeValue(forKey: entity.id)
             document.sketches[index].circleRadiusDirections.removeValue(forKey: entity.id)
+            if splineDesign != nil {
+                document.sketches[index].splineDesigns.removeValue(forKey: entity.id)
+            }
         }
     }
 }
@@ -371,26 +379,35 @@ struct RemoveSketchDimensionCommand: DocumentCommand {
 /// Drag-edit of a sketch entity (endpoint/center/body moves). Coalesced with
 /// `session.amend` during the drag, like TransformBodiesCommand.
 struct UpdateSketchEntityCommand: DocumentCommand {
-    let title = L("Move")
     let sketchID: SketchID
     let before: SketchEntity
     let after: SketchEntity
+    /// A spline edit through its design: the design entry before and after.
+    var splineDesignChange: SplineDesignChange? = nil
+    /// Undo-menu title; spline design edits pass "Edit Spline".
+    var title: String = L("Move")
 
-    private func replace(_ entity: SketchEntity, in document: inout DesignDocument) {
+    struct SplineDesignChange {
+        var before: SplineDesign?
+        var after: SplineDesign?
+    }
+
+    private func replace(_ entity: SketchEntity, design: SplineDesign??, in document: inout DesignDocument) {
         guard let sketchIndex = document.sketches.firstIndex(where: { $0.id == sketchID }),
               let entityIndex = document.sketches[sketchIndex].entities.firstIndex(where: {
                   $0.id == entity.id
               })
         else { return }
         document.sketches[sketchIndex].entities[entityIndex] = entity
+        if let design { document.sketches[sketchIndex].splineDesigns[entity.id] = design }
     }
 
     func apply(to document: inout DesignDocument) {
-        replace(after, in: &document)
+        replace(after, design: splineDesignChange.map { $0.after }, in: &document)
     }
 
     func revert(in document: inout DesignDocument) {
-        replace(before, in: &document)
+        replace(before, design: splineDesignChange.map { $0.before }, in: &document)
     }
 }
 
@@ -546,8 +563,10 @@ struct RemoveSketchEntitiesCommand: DocumentCommand {
     let removedRectangleAnchors: [UUID: RectangleSizingAnchor]
     let removedRectangleGroups: [UUID: [UUID]]
     let removedLineDimensionKinds: [UUID: DimensionKind]
+    let removedSplineDesigns: [UUID: SplineDesign]
 
     init(ids: Set<UUID>, sketch: Sketch) {
+        removedSplineDesigns = sketch.splineDesigns.filter { ids.contains($0.key) }
         let affectedGroups = sketch.rotatedRectangleEdges.filter { !ids.isDisjoint(with: $0.value) }
         removedRectangleGroups = affectedGroups
         removedLineDimensionKinds = sketch.lineDimensionKinds.filter { ids.contains($0.key) }
@@ -575,6 +594,7 @@ struct RemoveSketchEntitiesCommand: DocumentCommand {
     func apply(toSketch sketch: inout Sketch) {
         let ids = Set(removed.map(\.entity.id))
         sketch.lineDimensionKinds = sketch.lineDimensionKinds.filter { !ids.contains($0.key) }
+        sketch.splineDesigns = sketch.splineDesigns.filter { !ids.contains($0.key) }
         sketch.rectangleSizingAnchors = sketch.rectangleSizingAnchors.filter { removedRectangleAnchors[$0.key] == nil }
         sketch.rotatedRectangleEdges = sketch.rotatedRectangleEdges.filter { removedRectangleGroups[$0.key] == nil }
         sketch.disconnectedEndpoints.removeAll { ids.contains($0.entityID) }
@@ -589,6 +609,7 @@ struct RemoveSketchEntitiesCommand: DocumentCommand {
         guard let index = document.sketches.firstIndex(where: { $0.id == sketchID }) else { return }
         document.sketches[index].disconnectedEndpoints = beforeDisconnected
         document.sketches[index].lineDimensionKinds.merge(removedLineDimensionKinds) { _, restored in restored }
+        document.sketches[index].splineDesigns.merge(removedSplineDesigns) { _, restored in restored }
         document.sketches[index].rotatedRectangleEdges.merge(removedRectangleGroups) { _, restored in restored }
         document.sketches[index].rectangleSizingAnchors.merge(removedRectangleAnchors) { _, restored in restored }
         for entry in removed.sorted(by: { $0.index < $1.index }) {

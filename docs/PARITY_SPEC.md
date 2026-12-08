@@ -142,7 +142,16 @@ then a drag on the pending arc adjusts the bulge; committed on the next tool
 action / tap elsewhere (`SketchEntity.arc`, `EditorViewModel.PendingArc`).
 Arcs tessellate into profiles whose endpoints chain with lines
 (`SketchTessellator`, `ProfileDetector`); arc endpoints/centers are snap
-points. Missing: desktop click-click-drag-click flow, angle/radius
+points. **Stroke arcs (2026-12-07):** a pen stroke in Arc mode, or one that
+Automatic mode reads as curved, draws a tangent arc: its start tangent is
+fixed once — the line/arc it starts on, else the pen's initial heading — and
+its end stays under the pen, so radius and sweep change continuously up to a
+near-full circle (`LineArcConstruction.initialStrokeTangent` + `tangentArc`;
+the old three-point fit through the stroke's furthest bow made the radius
+jump). It commits on lift and stays selected with both endpoints; a
+dead-straight drag in Arc mode adds nothing. The tap workflow keeps its
+pending arc and bulge drag (`ArcStrokeTangentTests`, `LineArcConstructionTests`).
+Missing: desktop click-click-drag-click flow, angle/radius
 dimensions, hotkey.
 **Feasibility:** [mesh-kernel OK]
 
@@ -178,13 +187,70 @@ closes it into a profile, Escape drops it, Delete takes back the last point.
 Control Point is a cubic B-spline (clamped open, periodic closed) and is
 stored as the fit points that reproduce it within 0.1 mm
 (`SplineConstruction`, `SplineConstructionTests`, `SplineUITests`).
-**Missing:** editing a committed spline by its control polygon (it is edited
-through its fit points), per-point tangent handles, sharp/smooth points and
+**Stroke drawing and editing (2026-12-07):** the pen draws one segment per
+stroke, as in the reference: only the segment's end follows the pen, and on
+lift it becomes ONE new design point (a control-polygon vertex, or a fit point
+— the curve between points is the spline, not the freehand path) and the
+spline is committed at once (one undo step per segment). A stroke starting on
+either end point of an open spline of the current type extends it from that
+end (a picked, orange end point drags instead), ending on its opposite end
+closes it, starting elsewhere begins a new spline (a 2-point
+`.spline` until extended). Taps place no points (strokes only; a tap on empty
+canvas clears the picked points). The
+hint shows the mode's instruction throughout. Each spline keeps its design in
+`Sketch.splineDesigns` (side table, legacy documents decode empty): the
+placed fit points or control polygon plus per-fit-point tangent overrides;
+the entity's `points` stay the baked curve every consumer reads
+(`SplineConstruction.bake`, within 0.1 mm of the Hermite curve). A fit
+design's curve is the interpolating cubic through its points (chord-length
+parameters): curvature-continuous at every point without an override, a
+natural (zero-curvature) free end, and exactly the handle at an overridden
+point, so its spans curve right to the ends. A new Fit stroke pins its start
+point's tangent to the pen's initial heading: a straight stroke stays straight,
+a stroke that tilts away bends toward its end, and later strokes from an end
+continue it smoothly. Control polygons, design points and the dotted axis
+behind a fillet / pull handle share one muted grey (`secondaryLineColor`). A
+designed spline reaches the kernel as its exact curve (one cubic per designed
+span), so extruding and filleting it is as quick as a plain spline
+(docs/SPLINE_PROFILE_DESIGN.md).
+Every
+spline with a design shows its points (and control polygon) while sketching;
+pressing a point drags it and tapping a fit point shows its tangent handle
+(one arm at an open end, two elsewhere), with no need to select the spline
+first. As in the reference, every picked fit point shows its handle; the arms
+and knobs are purple while the curve sets the tangent and green once it is
+set, and picked points and knobs sit on soft orange halos. A badge under a
+single picked interior point toggles it sharp (each arm turns on its own;
+icon ^) or smooth (dragging one arm mirrors the other, same line and length;
+icon an arch), one undo step; both icons are white with an orange dot for the
+point. A dragged fit point catches each axis on its
+own (existing geometry first): the spline's other points, else a grid line,
+so it slides along a line and settles on a corner. Thin violet guide rays show
+what it caught: from the point it lines up with through it, or along the grid
+line the way it is heading (never a full cross). A dragged tangent knob snaps
+by angle only: its handle catches the horizontal, the vertical, either
+diagonal, or the direction it had when the drag began (and that knob's old
+spot), sliding along the line at any length, with one guide, the whole line
+through the fit point. A new Fit spline's start direction (from its first stroke) holds
+only while drawing: the first point or handle edit releases it, so the whole
+curve, its first segment included, follows the edit. Control polygons and design
+points draw in a neutral grey apart from the curve; while a stroke extends a
+spline, its previous curve stays as a faint grey ghost under the live one.
+Picked points turn selection orange and stay picked until a new stroke or a
+tap elsewhere; tapping more points of the same spline adds them, and dragging
+any picked point moves them all rigidly in one undo step. Outside sketch mode,
+selecting a spline shows its design points, which can be picked and dragged
+the same way (dependent features rebuild on release). Dragging a design point, control
+vertex or tangent knob re-bakes the curve as one undoable edit. A design
+follows its entity when the solver moves an end or the whole curve is
+moved/rotated/scaled/mirrored, and is dropped on any other change
+(`SplineDesignTests`).
+**Missing:** solver-driven design-point drags (a welded end can pull away),
+designs on mirror/pattern copies, sharp/smooth points and
 Break/Join, interior points as solver variables, tangent constraints at the
-ends, spline trim/offset, and curved END spans — an open fit spline's first
-and last spans are straight because `splinePoints`, `CatmullRomBezier` and the
-OCCT bridge all clamp the end neighbours (changing it needs the C++ bridge
-too).
+ends, spline trim/offset, the reference's "invalid curve" rejection of
+degenerate strokes, live dimensions while dragging a tangent handle, and the
+badge's lock button.
 **Feasibility:** drawing/editing [mesh-kernel OK]; tangent constraints
 [needs constraint solver]
 
