@@ -47,7 +47,7 @@ final class SketchEditUITests: XCTestCase {
         point(0.35, 0.50).press(forDuration: 0.15, thenDragTo: point(0.65, 0.50))
         point(0.50, 0.38).press(forDuration: 0.15, thenDragTo: point(0.50, 0.62))
         sleep(1)
-        app.buttons["Line"].tap()
+        app.typeKey("l", modifierFlags: []) // disarm: tapping the armed Line opens its mode menu
         sleep(1)
 
         func markerCenters() -> [CGPoint] {

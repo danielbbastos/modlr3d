@@ -126,8 +126,13 @@ a straight stroke toggled to an arc gets a visible tenth-of-chord default bow
 adjust. Both thresholds are relative to the chord, so classification does not
 change with zoom. The Pencil-exclusion fix stands
 (`ViewportGestureController.attach` accepts `.pencil`). Covered by
-`StrokeClassifierTests`. **Missing:** the Line Type menu UI and wiring the
-classifier into the live stroke preview.
+`StrokeClassifierTests`. **Line Type menu (2026-12-08):** Line and Arc share
+one palette button, drawn as a line flowing into a tangent arc
+(`LineArcToolIcon`). Tapping it while it is armed opens Automatic (default) |
+Line | Arc; Line and Arc brighten their half of the icon and fade the other,
+the caption reads "Arc" in Arc mode, and picking Arc arms the arc tool (the
+`sketch.arc` command and hotkey A still arm it directly). **Missing:** wiring
+the classifier into the live stroke preview.
 **Feasibility:** [mesh-kernel OK] — confirmed, this is all app code.
 
 ### 1.3 Arc
@@ -180,7 +185,8 @@ spine** (§4.11). Open splines expose their endpoints to the solver and
 auto-constrainer so they weld to neighbouring geometry. Covered by
 `SplineTests`.
 **Drawing tool (2026-10-12):** Sketch ▸ Spline in the palette (and Command
-Search). A Fit Point / Control Point switch sits over the sketch; taps place
+Search). Tapping the armed Spline button opens Fit Point / Control Point
+(Fit Point by default; the segmented switch over the sketch is gone); taps place
 points with a live preview (Control Point also draws its control polygon);
 Finish, Return or a double-tap ends it open, tapping the first point again
 closes it into a profile, Escape drops it, Delete takes back the last point.
@@ -1834,7 +1840,14 @@ Settings).
 (Line/Rect/Circle/Arc/Ellipse/Polygon/Trim), Combine (booleans), Transform
 (Scale/Mirror), and Edit (Measure/Delete) sections (`ToolPaletteView`), plus
 a top status pill for mode prompts and a navigation toolbar
-(undo/redo/fit/Views/Items/Import/Export). Missing: the real menu taxonomy,
+(undo/redo/fit/Views/Items/Import/Export). Selected palette tools sit on a
+faint amber tile (the viewport's selection colour) with white ink in dark mode
+and near-black ink in light mode, and a group whose tool is armed turns its
+icon amber (`SelectedToolStyle`). The bottom corner chips (History over
+Undo|Redo, Items over grid size) lift above a bottom bar only when the bar's
+visible content reaches into their side (`CornerLift`, `CornerLiftTests`), and
+the bars sit 14 pt off the screen's bottom edge like the corners (iPhone keeps
+clear of the home indicator). Missing: the real menu taxonomy,
 modes cluster, context menus, command search, Share/More menus.
 **Feasibility:** [mesh-kernel OK]
 

@@ -34,6 +34,28 @@ final class DimensionUITests: XCTestCase {
         lookAtSketch(app)
     }
 
+    /// Line and Arc share one rail button: tapping the armed Line tool opens
+    /// the Automatic / Line / Arc menu.
+    /// Leaves no draw tool armed. The "l" hotkey toggles Line (arming it
+    /// over Arc, disarming it when armed); tapping the armed Line button
+    /// opens its mode menu instead, so it cannot disarm.
+    private func disarmDrawTools(_ app: XCUIApplication) {
+        let idle = app.staticTexts["Drag to orbit — pick a tool to draw"]
+        for _ in 0..<2 where !idle.exists {
+            app.typeKey("l", modifierFlags: [])
+            _ = idle.waitForExistence(timeout: 1)
+        }
+    }
+
+    private func chooseLineArcMode(_ app: XCUIApplication, _ rawValue: String) {
+        let menu = app.buttons["LineArcModeMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        menu.tap()
+        let entry = app.buttons["LineArcMode-" + rawValue]
+        XCTAssertTrue(entry.waitForExistence(timeout: 3))
+        entry.tap()
+    }
+
     /// Open the dimension field, clear it, enter `value` ON THE KEYPAD, commit.
     ///
     /// There is no system keyboard to type into any more — the field is edited
@@ -756,7 +778,8 @@ final class DimensionUITests: XCTestCase {
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
-        startGroundSketch(app, window: window, tool: "Arc")
+        startGroundSketch(app, window: window, tool: "Line")
+        chooseLineArcMode(app, "arc")
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
@@ -765,7 +788,8 @@ final class DimensionUITests: XCTestCase {
         sleep(1)
         if app.buttons["KeypadCommit"].exists { app.buttons["KeypadCommit"].tap() }
         sleep(1)
-        tapPaletteTool(app, group: "Sketch", label: "Arc")
+        // Disarm Arc: the "a" shortcut toggles the armed Arc tool off.
+        app.typeKey("a", modifierFlags: [])
         // Committing the third point does not select the saved arc. The point
         // used to define it is guaranteed to lie on the resulting curve.
         p(0.48, 0.42).tap()
@@ -805,7 +829,8 @@ final class DimensionUITests: XCTestCase {
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
-        startGroundSketch(app, window: window, tool: "Arc")
+        startGroundSketch(app, window: window, tool: "Line")
+        chooseLineArcMode(app, "arc")
         sleep(1) // settle the final Look at Sketch transition before tap acquisition
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
@@ -821,7 +846,8 @@ final class DimensionUITests: XCTestCase {
         XCTAssertTrue(live.matching(NSPredicate(format: "label CONTAINS %@", "°")).firstMatch.exists)
         p(0.48, 0.35).tap()
         sleep(1)
-        tapPaletteTool(app, group: "Sketch", label: "Arc")
+        // Disarm Arc: the "a" shortcut toggles the armed Arc tool off.
+        app.typeKey("a", modifierFlags: [])
         sleep(1)
         p(0.48, 0.35).tap()
         sleep(1)
@@ -841,7 +867,8 @@ final class DimensionUITests: XCTestCase {
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
-        startGroundSketch(app, window: window, tool: "Arc")
+        startGroundSketch(app, window: window, tool: "Line")
+        chooseLineArcMode(app, "arc")
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
@@ -850,7 +877,8 @@ final class DimensionUITests: XCTestCase {
         sleep(1)
         if app.buttons["KeypadCommit"].exists { app.buttons["KeypadCommit"].tap() }
         sleep(1)
-        tapPaletteTool(app, group: "Sketch", label: "Arc")
+        // Disarm Arc: the "a" shortcut toggles the armed Arc tool off.
+        app.typeKey("a", modifierFlags: [])
         // The third-point definition point remains on the saved arc and is a
         // stable reselection target for this fixture.
         let bulgeY: CGFloat = 0.42
@@ -933,11 +961,8 @@ final class DimensionUITests: XCTestCase {
         // arc before reading its current labels; cached XCUIElement instances
         // can otherwise report the pre-history value.
         // History may restore either the armed or disarmed draw-tool state.
-        // Normalize deterministically: selecting Line makes it active, then a
-        // second tap toggles it off before the geometry-selection tap.
-        XCTAssertTrue(app.buttons["Line"].firstMatch.waitForExistence(timeout: 3))
-        app.buttons["Line"].firstMatch.tap()
-        app.buttons["Line"].firstMatch.tap()
+        // Normalize deterministically before the geometry-selection tap.
+        disarmDrawTools(app)
         XCTAssertTrue(app.staticTexts["Drag to orbit — pick a tool to draw"]
             .waitForExistence(timeout: 3), "Geometry selection requires every draw tool to be disarmed")
         // The 90° edit moves the rendered arc away from the construction-time
@@ -954,10 +979,7 @@ final class DimensionUITests: XCTestCase {
         sleep(1)
         // History can preserve a draw tool independently of geometry. Normalize
         // again, then select the converted circle on its unobstructed left rim.
-        if !app.staticTexts["Drag to orbit — pick a tool to draw"].exists {
-            app.buttons["Line"].firstMatch.tap()
-            app.buttons["Line"].firstMatch.tap()
-        }
+        disarmDrawTools(app)
         XCTAssertTrue(app.staticTexts["Drag to orbit — pick a tool to draw"]
             .waitForExistence(timeout: 3))
         attach(app, "full-turn-redone-before-reselect")

@@ -92,7 +92,7 @@ final class CompactWidthBarUITests: XCTestCase {
         sleep(2)
         p(0.30, 0.45).press(forDuration: 0.15, thenDragTo: p(0.70, 0.45))
         XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.waitForExistence(timeout: 3))
-        app.buttons["Line"].firstMatch.tap() // tool off; the selection stays
+        app.typeKey("l", modifierFlags: []) // tool off (tapping the armed Line opens its mode menu); the selection stays
         XCTAssertTrue(app.staticTexts["Drag to orbit — pick a tool to draw"].waitForExistence(timeout: 3))
 
         assertReadsHorizontally(app.buttons["SketchTransformMode"], minimumWidth: 70, "Move/Rotate pill")

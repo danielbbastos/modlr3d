@@ -62,9 +62,12 @@ final class SplineUITests: XCTestCase {
         app.launch()
         let window = sketchSpline(app)
 
-        let picker = app.segmentedControls["SplineTypePicker"]
-        XCTAssertTrue(picker.waitForExistence(timeout: 3))
-        picker.buttons["Control Point"].tap()
+        let menu = app.buttons["SplineTypeMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        menu.tap()
+        let control = app.buttons["SplineType-control"]
+        XCTAssertTrue(control.waitForExistence(timeout: 3))
+        control.tap()
 
         let corners = [(0.38, 0.40), (0.62, 0.40), (0.62, 0.60), (0.38, 0.60)]
         for i in corners.indices {

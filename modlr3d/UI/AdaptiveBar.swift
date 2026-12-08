@@ -76,25 +76,22 @@ struct BarHint: View {
     }
 }
 
-/// Measured height of the bottom bar stack. The tool palette and the corner
-/// chips used to reserve a hardcoded 96pt for the bars; a compact bar is
-/// routinely taller than that, which is how the Copy badge ended up sitting on
-/// top of the dimension bar and the palette's last tools were clipped away.
-/// Publishing the real height lets them inset by what the bars actually need.
-struct BottomBarHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
+/// Whether a bottom corner cluster must lift above the bottom bar: only when
+/// the bar's visible content horizontally reaches into the cluster. Decided
+/// on x alone (lifting moves the cluster vertically only), so the measurement
+/// cannot feed back into itself.
+enum CornerLift {
+    enum Side { case leading, trailing }
 
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-extension View {
-    /// Publishes this view's height as the bottom-bar height.
-    func measuringBottomBarHeight() -> some View {
-        background(GeometryReader { geo in
-            Color.clear.preference(key: BottomBarHeightKey.self, value: geo.size.height)
-        })
+    static func lifts(barFrame: CGRect?, clusterFrame: CGRect?, side: Side,
+                      gap: CGFloat = 8) -> Bool {
+        guard let bar = barFrame, bar.height > 0 else { return false }
+        // Not measured yet: lift, the safe side.
+        guard let cluster = clusterFrame else { return true }
+        switch side {
+        case .leading: return bar.minX < cluster.maxX + gap
+        case .trailing: return bar.maxX > cluster.minX - gap
+        }
     }
 }
 
