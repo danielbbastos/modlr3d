@@ -30,4 +30,30 @@ final class SketchToolIconKindTests: XCTestCase {
         XCTAssertEqual(SketchToolIconKind.project.railTitle, L("Project"))
         XCTAssertNil(SketchToolIconKind.offsetEdge.modeTitle)
     }
+
+    func testNewRailKindsHaveTitlesAndNoModeLine() {
+        let expected: [(SketchToolIconKind, String)] = [
+            (.exitSketch, "Exit Sketch"), (.normalToSketch, "Normal to Sketch"), (.more, "More"),
+            (.trim, "Trim"), (.text, "Text"), (.construct, "Construct"),
+            (.dimension, "Dimension"), (.disconnect, "Disconnect"),
+        ]
+        for (kind, title) in expected {
+            XCTAssertEqual(kind.railTitle, title)
+            XCTAssertNil(kind.modeTitle)
+        }
+    }
+
+    func testConstraintKindsTitles() {
+        let expected: [(SketchConstraintKind, String)] = [
+            (.coincident, "Coincident"), (.horizontal, "Horizontal"), (.vertical, "Vertical"),
+            (.parallel, "Parallel"), (.perpendicular, "Perpendicular"), (.tangent, "Tangent"),
+            (.fixed, "Lock"), (.equalLength, "Equal Length"), (.equalRadius, "Equal Radius"),
+            (.concentric, "Concentric"), (.midpoint, "Midpoint"), (.symmetric, "Symmetric"),
+            (.colinear, "Collinear"),
+        ]
+        for (kind, title) in expected {
+            XCTAssertEqual(SketchToolIconKind.constraint(kind).railTitle, title)
+            XCTAssertNil(SketchToolIconKind.constraint(kind).modeTitle)
+        }
+    }
 }

@@ -5,6 +5,9 @@ import SwiftUI
 struct SketchConstraintRail: View {
     @Bindable var viewModel: EditorViewModel
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var moreOpen = false
+    /// Height the rail may occupy; <= 0 = unknown, so every row shows.
+    var availableHeight: CGFloat = 0
 
     private struct Action: Identifiable {
         var title: String
@@ -31,71 +34,186 @@ struct SketchConstraintRail: View {
     ]
 
     var body: some View {
-        if sizeClass == .compact {
-            compactMenu
-        } else {
-            ViewThatFits(in: .vertical) {
-                expandedRail
-                compactMenu
+        if sizeClass == .compact { compactMenu } else { expandedRail }
+    }
+
+    private enum Row: Identifiable {
+        case constraint(Action), disconnect, dimension, deleteConstraint
+        var id: String {
+            switch self {
+            case .constraint(let a): "c_" + a.id
+            case .disconnect: "disconnect"
+            case .dimension: "dimension"
+            case .deleteConstraint: "deleteConstraint"
             }
         }
     }
 
-    private var expandedRail: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text("Constraints").font(.caption.weight(.semibold))
-                Spacer()
-                Button { viewModel.showConstraintSettings = true } label: {
-                    Image(systemName: "gearshape").frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Constraint Settings")
-                .accessibilityIdentifier("ConstraintRailSettings")
+    /// Priority order; the overflow goes to the top of the More column.
+    private var rows: [Row] {
+        common.map(Row.constraint) + [.disconnect, .dimension]
+            + (viewModel.selectedConstraintID != nil ? [.deleteConstraint] : [])
+    }
+
+    private var split: ConstraintRailLayout.Split {
+        ConstraintRailLayout.split(rowCount: rows.count, available: availableHeight)
+    }
+
+    /// The rail sits on the right unless the palette does (then it mirrors).
+    private var railOnRight: Bool { !AppSettings.shared.paletteOnRight }
+    private static let barWidth: CGFloat = 52
+    private static let labelGap: CGFloat = 8
+
+    /// A 44×40 glyph cell with its label drawn outside the bar, on the inner side.
+    private func railCell(_ glyph: some View, title: String, secondary: String? = nil,
+                          dimmed: Bool = false, inColumn: Bool = false) -> some View {
+        glyph
+            .frame(width: 44, height: 40)
+            .contentShape(Rectangle())
+            .overlay(alignment: railOnRight ? .leading : .trailing) {
+                RailLabel(title: title, mode: secondary, trailing: railOnRight, dimmed: dimmed)
+                    .fixedSize()
+                    .frame(width: 0, alignment: railOnRight ? .trailing : .leading)
+                    .offset(x: railOnRight ? -(4 + Self.labelGap) : 4 + Self.labelGap)
+                    .opacity(moreOpen && !inColumn ? 0 : 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            ForEach(common) { action in
-                Button { perform(action) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title(action)).font(.caption.weight(.semibold))
-                        if !viewModel.canApplyConstraint(action.kind) {
-                            Text(action.prerequisite).font(.caption2).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                    .padding(.vertical, 7)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!viewModel.canApplyConstraint(action.kind))
-                .accessibilityIdentifier("ConstraintRail-" + action.id)
-                .accessibilityHint(action.prerequisite)
-                .help(action.prerequisite)
-            }
-            Button("Disconnect") { viewModel.disconnectSketchSelection() }
-                .font(.caption.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .disabled(!viewModel.canDisconnectSketchSelection)
-                .accessibilityIdentifier("ConstraintRailDisconnect")
-            if viewModel.selectedConstraintID != nil {
-                deleteConstraintButton
-                    .font(.caption.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            }
-            dimensionControl
-                .font(.caption.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            Divider()
-            Menu {
-                ForEach(more) { menuAction($0) }
+    }
+
+    private func glyphCell(_ kind: SketchToolIconKind, dimmed: Bool = false) -> some View {
+        SketchToolIcon(kind: kind, selected: false, color: Color.primary)
+            .frame(width: 30, height: 30)
+            .opacity(dimmed ? 0.35 : 1)
+    }
+
+    private var railDivider: some View {
+        Rectangle().fill(Color(uiColor: .separator))
+            // Fixed width: a bare Rectangle is greedy and would stretch the rail.
+            .frame(width: 32, height: 1).padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: Row, inColumn: Bool) -> some View {
+        switch row {
+        case .constraint(let action):
+            let enabled = viewModel.canApplyConstraint(action.kind)
+            let name = title(action)
+            Button {
+                perform(action)
+                if inColumn { moreOpen = false }
             } label: {
-                Label("More", systemImage: "ellipsis").frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
+                railCell(glyphCell(.constraint(action.kind), dimmed: !enabled),
+                         title: name, secondary: enabled ? nil : action.prerequisite,
+                         dimmed: !enabled, inColumn: inColumn)
             }
-            .accessibilityIdentifier("ConstraintRailMore")
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(name)
+            .accessibilityHint(action.prerequisite)
+            .accessibilityIdentifier("ConstraintRail-" + action.id)
+            .help(action.prerequisite)
+        case .disconnect:
+            Button {
+                viewModel.disconnectSketchSelection()
+                if inColumn { moreOpen = false }
+            } label: {
+                railCell(glyphCell(.disconnect, dimmed: !viewModel.canDisconnectSketchSelection),
+                         title: L("Disconnect"), inColumn: inColumn)
+            }
+            .buttonStyle(.plain)
+            .disabled(!viewModel.canDisconnectSketchSelection)
+            .accessibilityLabel("Disconnect")
+            .accessibilityIdentifier("ConstraintRailDisconnect")
+        case .dimension:
+            dimensionControl(label: railCell(glyphCell(.dimension, dimmed: !viewModel.canDimensionSelection),
+                                             title: L("Dimension"), inColumn: inColumn))
+        case .deleteConstraint:
+            Button {
+                viewModel.deleteSelectedConstraint()
+                if inColumn { moreOpen = false }
+            } label: {
+                railCell(glyphCell(.delete), title: L("Delete Constraint"), inColumn: inColumn)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Delete Constraint")
+            .accessibilityIdentifier("DeleteConstraintItem")
         }
-        .padding(10)
-        .frame(width: 156)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var expandedRail: some View {
+        let layout = split
+        let shown = Array(rows.prefix(layout.visible))
+        return VStack(spacing: 10) {
+            ForEach(shown.prefix(ConstraintRailLayout.commonCount)) { rowView($0, inColumn: false) }
+            if layout.showsMiddleDivider { railDivider }
+            ForEach(shown.dropFirst(ConstraintRailLayout.commonCount)) { rowView($0, inColumn: false) }
+            railDivider
+            Button {
+                withAnimation(.snappy(duration: 0.18)) { moreOpen.toggle() }
+            } label: {
+                railCell(glyphCell(.more), title: L("More"))
+                    .modifier(SelectedToolBackground(active: moreOpen))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("More")
+            .accessibilityIdentifier("ConstraintRailMore")
+            Button { viewModel.showConstraintSettings = true } label: {
+                railCell(Image(systemName: "gearshape").font(.system(size: 20)),
+                         title: L("Settings"))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Constraint Settings")
+            .accessibilityIdentifier("ConstraintRailSettings")
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+        .overlay(alignment: railOnRight ? .bottomLeading : .bottomTrailing) { moreColumn }
+    }
+
+    /// Overflowed rows, then the six `more` actions, as a second bar beside
+    /// the rail (toward the viewport centre), labels on its outer side.
+    @ViewBuilder
+    private var moreColumn: some View {
+        if moreOpen {
+            let side: CGFloat = railOnRight ? -1 : 1
+            let overflow = Array(rows.dropFirst(split.visible))
+            let count = overflow.count + more.count
+            let height = CGFloat(count) * 40 + CGFloat(count - 1) * 10 + 12
+            // Level with the More row (50pt above the rail bottom); if that
+            // would put its top above the rail, shift down so it stays inside.
+            let railHeight = ConstraintRailLayout.railHeight(visible: split.visible)
+            let dy = -50 + max(height + 50 - railHeight, 0)
+            VStack(spacing: 10) {
+                ForEach(overflow) { rowView($0, inColumn: true) }
+                ForEach(more) { action in
+                    let enabled = viewModel.canApplyConstraint(action.kind)
+                    Button {
+                        perform(action)
+                        moreOpen = false
+                    } label: {
+                        railCell(glyphCell(.constraint(action.kind), dimmed: !enabled),
+                                 title: title(action), secondary: enabled ? nil : action.prerequisite,
+                                 dimmed: !enabled, inColumn: true)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!enabled)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title(action))
+                    .accessibilityHint(action.prerequisite)
+                    .accessibilityIdentifier("Constraint_" + action.title.replacingOccurrences(of: " ", with: ""))
+                }
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+            .offset(x: side * (Self.barWidth + Self.labelGap), y: dy)
+            .transition(.opacity)
+        }
     }
 
     private var compactMenu: some View {
@@ -139,8 +257,12 @@ struct SketchConstraintRail: View {
     }
 
     /// Dimension the selection; a kind menu when the selection admits several.
-    @ViewBuilder
     private var dimensionControl: some View {
+        dimensionControl(label: Label("Dimension", systemImage: "ruler"))
+    }
+
+    @ViewBuilder
+    private func dimensionControl(label: some View) -> some View {
         if viewModel.dimensionKindChoices.count > 1 {
             Menu {
                 ForEach(viewModel.dimensionKindChoices, id: \.rawValue) { kind in
@@ -150,15 +272,18 @@ struct SketchConstraintRail: View {
                     .accessibilityIdentifier("DimensionKind-" + kind.rawValue)
                 }
             } label: {
-                Label("Dimension", systemImage: "ruler")
+                label
             }
             .disabled(!viewModel.canDimensionSelection)
+            .accessibilityLabel("Dimension")
             .accessibilityIdentifier("DimensionButton")
         } else {
             Button { viewModel.beginDimensionForSelection() } label: {
-                Label("Dimension", systemImage: "ruler")
+                label
             }
+            .buttonStyle(.plain)
             .disabled(!viewModel.canDimensionSelection)
+            .accessibilityLabel("Dimension")
             .accessibilityIdentifier("DimensionButton")
         }
     }

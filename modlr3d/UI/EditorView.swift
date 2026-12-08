@@ -260,6 +260,7 @@ struct EditorView: View {
     @AppStorage("itemsPanelWidth") private var itemsPanelWidth: Double = 290
     /// The viewport's width, for the side panels' upper clamp.
     @State private var viewportWidth: CGFloat = 0
+    @State private var viewportHeight: CGFloat = 0
 
     /// A bottom bar (numeric input, pickers) is actually showing.
     private var bottomBarShowing: Bool { (bottomBarFrame?.height ?? 0) > 1 }
@@ -518,10 +519,10 @@ struct EditorView: View {
         }
     }
 
-    private func sketchStatusText(_ viewModel: EditorViewModel) -> String {
+    private func sketchStatusText(_ viewModel: EditorViewModel) -> String? {
         if viewModel.isPickingSymmetryAxis { return L("Select a line for the axis of symmetry") }
         if viewModel.isPickingSketchMirrorAxis { return L("Tap a line to mirror across") }
-        guard let sketch = viewModel.activeSketch else { return L("Sketching") }
+        guard viewModel.activeSketch != nil else { return nil }
         if case .sketching(_, let tool) = viewModel.mode {
             switch tool {
             case .text: return L("Tap to place text")
@@ -535,9 +536,78 @@ struct EditorView: View {
             default: break
             }
         }
-        return sketch.plane.isCoincident(with: .ground)
-            ? L("Sketching on ground plane")
-            : L("Sketching on plane")
+        return nil
+    }
+
+    /// The sketch hint: one pill with the armed tool's glyph, name and
+    /// instruction, and the Normal to Sketch button beneath it.
+    private func sketchHint(_ viewModel: EditorViewModel) -> some View {
+        let picking = viewModel.isPickingSymmetryAxis || viewModel.isPickingSketchMirrorAxis
+        let tool = picking ? nil : viewModel.mode.sketchTool
+        let title = SketchHint.title(tool: tool, lineArcMode: viewModel.lineArcMode,
+                                     splineType: viewModel.splineType,
+                                     rectangleType: viewModel.rectangleType)
+        let instruction = SketchHint.instruction(
+            tool: tool, lineArcInstruction: viewModel.lineArcInstruction,
+            splineInstruction: viewModel.splineInstruction,
+            rectangleInstruction: viewModel.rectangleInstruction,
+            status: sketchStatusText(viewModel))
+        let icon = SketchHint.iconKind(tool: tool, lineArcMode: viewModel.lineArcMode,
+                                       splineType: viewModel.splineType,
+                                       rectangleType: viewModel.rectangleType)
+        return VStack(spacing: 8) {
+            if title != nil || instruction != nil {
+                HStack(spacing: 12) {
+                    if let icon {
+                        SketchToolIcon(kind: icon, selected: true, color: SelectedToolStyle.amber)
+                            .frame(width: 20, height: 20)
+                    }
+                    if let title {
+                        Text(title).font(.subheadline.weight(.semibold))
+                    }
+                    if let instruction {
+                        Text(instruction).font(.subheadline).foregroundStyle(.secondary)
+                            .accessibilityIdentifier(tool == .spline ? "SplineInstruction"
+                                : (tool == .line || tool == .arc) ? "LineArcInstruction" : "SketchInstruction")
+                    }
+                    sketchStateChip(viewModel)
+                    if tool == .rect, viewModel.hasPendingRectangle {
+                        Button("Cancel Rectangle") { viewModel.clearRectanglePlacement() }
+                            .accessibilityIdentifier("CancelRectangle")
+                    }
+                    if let cancel = viewModel.sketchAxisPickCancel {
+                        Button(cancel.title) { viewModel.cancelSketchAxisPick() }
+                            .accessibilityIdentifier(cancel.id)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+            }
+
+            // Shown when the camera drifted >10° off head-on.
+            if viewModel.lookAtSketchAvailable {
+                Button {
+                    viewModel.lookAtSketch()
+                } label: {
+                    HStack(spacing: 8) {
+                        SketchToolIcon(kind: .normalToSketch, selected: true, color: SelectedToolStyle.amber)
+                            .frame(width: 22, height: 22)
+                        Text("Normal to Sketch").font(.subheadline.weight(.medium))
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .background(.regularMaterial, in: Capsule())
+                    .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("LookAtSketch")
+            }
+        }
+        .padding(.top, 8)
     }
 
     private func statusPill(
@@ -1399,9 +1469,14 @@ struct EditorView: View {
             }
             .overlay(alignment: settings.paletteOnRight ? .leading : .trailing) {
                 if viewModel.mode.isSketching, !viewModel.sketchTransformActive, !viewModel.isPickingSymmetryAxis {
-                    SketchConstraintRail(viewModel: viewModel)
-                        .padding(settings.paletteOnRight ? .leading : .trailing, 14)
-                        .padding(.top, 100)
+                    SketchConstraintRail(viewModel: viewModel,
+                                         availableHeight: max(viewportHeight - 72 - aboveCornerCluster, 0))
+                        // Inset past an open side panel (Items / Assistant on the
+                        // right, History on the left), like the palette and corner
+                        // clusters: at a bare 14pt the rail sat under the Items panel.
+                        .padding(settings.paletteOnRight ? .leading : .trailing,
+                                 settings.paletteOnRight ? leftInset(viewModel) : rightInset(viewModel))
+                        .padding(.top, 72)
                         // Clear of the corner cluster on its side.
                         .padding(.bottom, aboveCornerCluster)
                 }
@@ -1438,7 +1513,11 @@ struct EditorView: View {
                     bottomBarFrame = $0
                 }
                 .onDisappear { bottomBarFrame = nil }
-                .padding(.horizontal, 20)
+                // Centred between open side panels: a long selection strip
+                // (two lines → Total Length, Angle, Distance…) ran under the
+                // Items panel on an 11" screen.
+                .padding(.leading, max(20, leftInset(viewModel)))
+                .padding(.trailing, max(20, rightInset(viewModel)))
                 .padding(.bottom, bottomBarPadding)
                 }
             }
@@ -1486,6 +1565,7 @@ struct EditorView: View {
         content
             // The panels' width clamp.
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
             // The home-indicator strip the corner chrome reaches into.
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomSafeInset = $0 }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { safeAreaBottomY = $0 }
@@ -1555,7 +1635,8 @@ struct EditorView: View {
             .overlay(alignment: settings.paletteOnRight ? .trailing : .leading) {
                 // Visualization is a space of its own: no modelling tools.
                 if !viewModel.visualizeActive {
-                ToolPaletteView(viewModel: viewModel)
+                ToolPaletteView(viewModel: viewModel,
+                                availableHeight: max(viewportHeight - 8 - aboveCornerCluster, 0))
                     // The column itself (flyouts are overlays, outside it).
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         paletteFrame = $0
@@ -1622,39 +1703,58 @@ struct EditorView: View {
             .accessibilityAddTraits(viewModel.showHistoryPanel ? .isSelected : [])
             .accessibilityIdentifier("HistoryButton")
 
-            HStack(spacing: 0) {
-                Button {
-                    viewModel.undo()
-                } label: {
-                    Image(systemName: "arrow.uturn.backward")
-                        .foregroundStyle(canUndo ? Color.primary : Color(uiColor: .tertiaryLabel))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canUndo)
-                .accessibilityLabel("Undo")
-                // Distinct from the software keyboard's own "Undo": with
-                // only a label to match on, `app.buttons["Undo"]` found two
-                // elements and every single-element query threw.
-                .accessibilityIdentifier("UndoButton")
+            HStack(spacing: 14) {
+                HStack(spacing: 0) {
+                    Button {
+                        viewModel.undo()
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                            .foregroundStyle(canUndo ? Color.primary : Color(uiColor: .tertiaryLabel))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canUndo)
+                    .accessibilityLabel("Undo")
+                    // Distinct from the software keyboard's own "Undo": with
+                    // only a label to match on, `app.buttons["Undo"]` found two
+                    // elements and every single-element query threw.
+                    .accessibilityIdentifier("UndoButton")
 
-                Divider().frame(height: 22)
+                    Divider().frame(height: 22)
 
-                Button {
-                    viewModel.redo()
-                } label: {
-                    Image(systemName: "arrow.uturn.forward")
-                        .foregroundStyle(canRedo ? Color.primary : Color(uiColor: .tertiaryLabel))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    Button {
+                        viewModel.redo()
+                    } label: {
+                        Image(systemName: "arrow.uturn.forward")
+                            .foregroundStyle(canRedo ? Color.primary : Color(uiColor: .tertiaryLabel))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canRedo)
+                    .accessibilityLabel("Redo")
+                    .accessibilityIdentifier("RedoButton")
                 }
-                .buttonStyle(.plain)
-                .disabled(!canRedo)
-                .accessibilityLabel("Redo")
-                .accessibilityIdentifier("RedoButton")
+                .chromeChip()
+
+                if viewModel.mode.isSketching {
+                    let canDelete = !viewModel.selectedSketchEntityIDs.isEmpty || viewModel.hasSketchGlyphSelection
+                    Button {
+                        viewModel.deleteSelection()
+                    } label: {
+                        SketchToolIcon(kind: .delete, selected: false,
+                                       color: canDelete ? Color.primary : Color(uiColor: .tertiaryLabel))
+                            .frame(width: 26, height: 26)
+                            .frame(width: 44, height: 44)
+                            .chromeChip()
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canDelete)
+                    .accessibilityLabel("Delete")
+                    .accessibilityIdentifier("DeleteButton")
+                }
             }
-            .chromeChip()
         }
     }
 
@@ -1751,7 +1851,8 @@ struct EditorView: View {
                     .background(.regularMaterial, in: Capsule())
                     .accessibilityIdentifier("CopyBadge")
                   }
-                    .padding(.trailing, 16)
+                    // Beside an open Items/Assistant panel, not on top of it.
+                    .padding(.trailing, rightInset(viewModel) + 2)
                     .padding(.bottom, bottomBarInset)
                 } else if viewModel.mode.isSketching, viewModel.mode.sketchTool == nil,
                           viewModel.editingDimension == nil,
@@ -1784,7 +1885,8 @@ struct EditorView: View {
                     .disabled(viewModel.selectedSketchEntityIDs.isEmpty)
                     }
                     .fixedSize(horizontal: true, vertical: false)
-                    .padding(.trailing, 16)
+                    // Beside an open Items/Assistant panel, not on top of it.
+                    .padding(.trailing, rightInset(viewModel) + 2)
                     .padding(.bottom, bottomBarInset)
                 } else if viewModel.sectionState != nil {
                     // Section badges (spec §16.1): Flip switches the visible
@@ -1833,7 +1935,8 @@ struct EditorView: View {
                     .buttonStyle(.bordered)
                     .tint(Color.secondary)
                     .background(.regularMaterial, in: Capsule())
-                    .padding(.trailing, 16)
+                    // Beside an open Items/Assistant panel, not on top of it.
+                    .padding(.trailing, rightInset(viewModel) + 2)
                     .padding(.bottom, bottomBarInset)
                 }
             }
@@ -1871,64 +1974,7 @@ struct EditorView: View {
                         .accessibilityIdentifier("InsertSymbolDone")
                     }
                 } else if viewModel.mode.isSketching {
-                    VStack(spacing: 8) {
-                        if viewModel.mode.sketchTool == .line || viewModel.mode.sketchTool == .arc {
-                            HStack(spacing: 12) {
-                                Text(viewModel.lineArcInstruction).font(.caption)
-                                    .accessibilityIdentifier("LineArcInstruction")
-                            }
-                            .padding(10)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        if viewModel.mode.sketchTool == .spline {
-                            HStack(spacing: 12) {
-                                Text(viewModel.splineInstruction).font(.caption)
-                                    .accessibilityIdentifier("SplineInstruction")
-                            }
-                            .padding(10)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        if viewModel.mode.sketchTool == .rect {
-                            HStack(spacing: 12) {
-                                Menu {
-                                    ForEach(RectangleType.allCases, id: \.self) { type in
-                                        Button(L("\(type.title) Rectangle")) { viewModel.setRectangleType(type) }
-                                            .accessibilityIdentifier("RectangleType-" + type.rawValue)
-                                    }
-                                } label: {
-                                    Label(L("\(viewModel.rectangleType.title) Rectangle"), systemImage: "chevron.down")
-                                }
-                                .accessibilityIdentifier("RectangleTypeMenu")
-                                Text(viewModel.rectangleInstruction).font(.caption)
-                                if viewModel.hasPendingRectangle {
-                                    Button("Cancel Rectangle") { viewModel.clearRectanglePlacement() }
-                                        .accessibilityIdentifier("CancelRectangle")
-                                }
-                            }
-                            .padding(10)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        statusPill(icon: "pencil.and.outline", text: sketchStatusText(viewModel)) {
-                            sketchStateChip(viewModel)
-                            // Shown when the camera drifted >10° off head-on.
-                            if viewModel.lookAtSketchAvailable {
-                                Button("Normal to Sketch") {
-                                    viewModel.lookAtSketch()
-                                }
-                                .controlSize(.small)
-                                .accessibilityIdentifier("LookAtSketch")
-                            }
-                            if let cancel = viewModel.sketchAxisPickCancel {
-                                Button(cancel.title) { viewModel.cancelSketchAxisPick() }
-                                    .accessibilityIdentifier(cancel.id)
-                            }
-                            Button("Exit Sketching") {
-                                viewModel.finishSketch()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                        }
-                    }
+                    sketchHint(viewModel)
                 } else if case .pickingSketchPlane = viewModel.mode {
                     statusPill(
                         icon: "square.3.layers.3d",

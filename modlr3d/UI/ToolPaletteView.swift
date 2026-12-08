@@ -12,7 +12,30 @@ import SwiftUI
 
 // MARK: - Palette model (view-layer only; values captured at build time)
 
-private enum ToolMenu { case insert, mirror, plane, axis, lineArc, spline, rectangle }
+private enum ToolMenu { case insert, mirror, plane, axis }
+
+/// The second column a sketch-rail row can open beside the rail.
+private enum ColumnKind: Equatable {
+    case lineArc, spline, rectangle, more
+
+    /// The armed tools this column belongs to (More belongs to none).
+    func matches(_ tool: SketchTool?) -> Bool {
+        switch self {
+        case .lineArc: tool == .line || tool == .arc
+        case .spline: tool == .spline
+        case .rectangle: tool == .rect
+        case .more: false
+        }
+    }
+}
+
+/// One cell of an open column: its label (outside the bar) and its button.
+private struct ColumnCell: Identifiable {
+    let id: String
+    let title: String
+    let mode: String?
+    let content: AnyView
+}
 
 private struct ToolItem: Identifiable {
     let id: String
@@ -26,6 +49,8 @@ private struct ToolItem: Identifiable {
     var menu: ToolMenu? = nil
     /// Draws a custom sketch-tool glyph (`SketchToolIcon`) instead of `icon`.
     var iconKind: SketchToolIconKind? = nil
+    /// Opens (or toggles) a column itself, so a tap must not close it first.
+    var keepsColumn = false
 }
 
 private struct ToolGroup: Identifiable {
@@ -41,8 +66,10 @@ private struct ToolGroup: Identifiable {
 private enum PaletteEntry: Identifiable {
     case item(ToolItem)
     case group(ToolGroup)
+    case divider
     var id: String {
         switch self {
+        case .divider: return "divider"
         case .item(let i): return "i_" + i.id
         case .group(let g): return "g_" + g.id
         }
@@ -69,41 +96,75 @@ private struct RowFrameKey: PreferenceKey {
 
 struct ToolPaletteView: View {
     @Bindable var viewModel: EditorViewModel
+    /// The height the palette may occupy (above the corner cluster); <= 0
+    /// means unknown, so sketch mode shows every tool.
+    var availableHeight: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     private var paletteOnRight: Bool { AppSettings.shared.paletteOnRight }
 
     @State private var expandedGroupID: String?
+    @State private var openColumn: ColumnKind?
     @State private var groupFrames: [String: CGRect] = [:]
     @State private var rowFrames: [String: CGRect] = [:]
+    @State private var paletteSize: CGSize = .zero
+
+    private static let rowPitch: CGFloat = 50
+    private static let cellHeight: CGFloat = 40
+    /// Rail padding (12) plus the Exit divider (9 + its 10pt of spacing),
+    /// less the spacing a column of rows never has after its last row.
+    private static let sketchFixedHeight: CGFloat = 21
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            paletteColumn(spacing: 10, verticalPadding: 6)
-            // Compact height (an iPhone in portrait under the extrude bar):
-            // a tighter column keeps every entry on screen — with the wide
-            // spacing the last one, Delete, scrolled off and was untappable.
-            paletteColumn(spacing: 4, verticalPadding: 4)
-            // The identifier lives on the scroll view only: on the plain
-            // column it would make the VStack one accessibility element and
-            // hide every tool button from the UI tests.
-            ScrollView(.vertical, showsIndicators: false) {
+        Group {
+            if viewModel.mode.isSketching {
                 paletteColumn(spacing: 10, verticalPadding: 6)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    paletteColumn(spacing: 10, verticalPadding: 6)
+                    // Compact height (an iPhone in portrait under the extrude bar):
+                    // a tighter column keeps every entry on screen — with the wide
+                    // spacing the last one, Delete, scrolled off and was untappable.
+                    paletteColumn(spacing: 4, verticalPadding: 4)
+                    // The identifier lives on the scroll view only: on the plain
+                    // column it would make the VStack one accessibility element and
+                    // hide every tool button from the UI tests.
+                    ScrollView(.vertical, showsIndicators: false) {
+                        paletteColumn(spacing: 10, verticalPadding: 6)
+                    }
+                    .accessibilityIdentifier("ToolPalette")
+                }
             }
-            .accessibilityIdentifier("ToolPalette")
         }
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         .coordinateSpace(name: "palette")
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { paletteSize = $0 }
         .onPreferenceChange(GroupFrameKey.self) { groupFrames = $0 }
         .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
         .overlay(alignment: .topLeading) { labelsOverlay }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { flyoutOverlay }
+        .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { columnOverlay }
         // A context flip (enter/leave sketch) closes any open flyout.
-        .onChange(of: viewModel.mode.isSketching) { _, _ in expandedGroupID = nil }
+        .onChange(of: viewModel.mode.isSketching) { _, _ in dismissFlyouts() }
+        // Arming another tool closes a column that belongs to the old one.
+        .onChange(of: viewModel.mode.sketchTool) { _, tool in
+            guard let open = openColumn else { return }
+            if !open.matches(tool) { openColumn = nil }
+        }
         .onChange(of: viewModel.isPickingSketchPlane) { _, picking in
             if !picking, expandedGroupID == "Sketch" { expandedGroupID = nil }
         }
+    }
+
+    /// A column is open and its anchor row is on the rail.
+    private var columnIsShowing: Bool {
+        openColumn.map { rowFrames[columnAnchorID($0)] != nil } ?? false
+    }
+
+    private func dismissFlyouts() {
+        expandedGroupID = nil
+        openColumn = nil
     }
 
     private func paletteColumn(spacing: CGFloat, verticalPadding: CGFloat) -> some View {
@@ -113,6 +174,12 @@ struct ToolPaletteView: View {
                     switch entry {
                     case .item(let item): toolView(item)
                     case .group(let group): groupButton(group)
+                    case .divider:
+                        // Fixed width: a bare Rectangle is greedy and would
+                        // stretch the rail across the viewport.
+                        Rectangle().fill(Color(uiColor: .separator))
+                            .frame(width: 32, height: 1)
+                            .padding(.vertical, 4)
                     }
                 }
                 .background(GeometryReader { geo in
@@ -130,6 +197,7 @@ struct ToolPaletteView: View {
     /// Title (and current submode, if any) of each palette row.
     private func rowLabel(_ entry: PaletteEntry) -> (title: String, mode: String?) {
         switch entry {
+        case .divider: return ("", nil)
         case .group(let g): return (g.label, nil)
         case .item(let i):
             if let kind = i.iconKind { return (kind.railTitle, kind.modeTitle) }
@@ -145,7 +213,9 @@ struct ToolPaletteView: View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 ForEach(entries) { entry in
-                    if let frame = rowFrames[entry.id] {
+                    if case .divider = entry {
+                        EmptyView()
+                    } else if let frame = rowFrames[entry.id] {
                         let label = rowLabel(entry)
                         RailLabel(title: label.title, mode: label.mode, trailing: paletteOnRight)
                             .fixedSize()
@@ -156,7 +226,7 @@ struct ToolPaletteView: View {
                 }
             }
         }
-        .opacity(expandedGroupID == nil ? 1 : 0)
+        .opacity(expandedGroupID == nil && !columnIsShowing ? 1 : 0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -164,7 +234,7 @@ struct ToolPaletteView: View {
     // MARK: - Entries by context
 
     private var entries: [PaletteEntry] {
-        viewModel.mode.isSketching ? sketchEntries : bodyEntries
+        viewModel.mode.isSketching ? sketchLayout.shown : bodyEntries
     }
 
     private var bodyEntries: [PaletteEntry] {
@@ -173,8 +243,10 @@ struct ToolPaletteView: View {
          .item(deleteItem)]
     }
 
-    private var sketchEntries: [PaletteEntry] {
-        drawItems.map(PaletteEntry.item)
+    /// Exit plus every sketch tool, in rail order (no dividers).
+    private var sketchRows: [PaletteEntry] {
+        [.item(exitItem)]
+        + drawItems.map(PaletteEntry.item)
         // Offset Edge sits with the sketch tools, matching the manual's order
         // (…Polygon, Offset Edge, …). Sketch-only: there is nothing to offset
         // from outside a sketch, so it is absent from the body-mode group.
@@ -183,8 +255,53 @@ struct ToolPaletteView: View {
            .item(sketchTool(L("Project"), "square.on.square.dashed", .project)),
            .item(sketchMirrorItem),
            .group(symbolGroup),
-           .item(constructItem),
-           .item(sketchDeleteItem)]
+           .item(constructItem)]
+    }
+
+    /// The rows shown on the rail, and those folded into the More column
+    /// when the rail would run past the available height.
+    private var sketchLayout: (shown: [PaletteEntry], hidden: [PaletteEntry]) {
+        let rows = sketchRows
+        let visible = availableHeight > 0
+            ? max(RailOverflow.visibleCount(total: rows.count, available: availableHeight,
+                                            rowPitch: Self.rowPitch,
+                                            fixedHeight: Self.sketchFixedHeight), 1)
+            : rows.count
+        var shown = Array(rows.prefix(visible))
+        let hidden = Array(rows.dropFirst(visible))
+        shown.insert(.divider, at: 1)
+        if !hidden.isEmpty { shown.append(.item(moreItem(hidden))) }
+        return (shown, hidden)
+    }
+
+    private func flattenedItems(_ rows: [PaletteEntry]) -> [ToolItem] {
+        rows.flatMap { entry -> [ToolItem] in
+            switch entry {
+            case .item(let i): return [i]
+            case .group(let g): return g.items
+            case .divider: return []
+            }
+        }
+    }
+
+    private func moreItem(_ hidden: [PaletteEntry]) -> ToolItem {
+        let hiddenActive = flattenedItems(hidden).contains { $0.active }
+        return ToolItem(id: "More", label: L("More"), icon: "ellipsis",
+                        active: openColumn == .more || hiddenActive,
+                        accessibilityID: "RailMoreButton",
+                        run: { toggleColumn(.more) }, iconKind: .more, keepsColumn: true)
+    }
+
+    private var exitItem: ToolItem {
+        ToolItem(id: "ExitSketch", label: "Exit Sketching", icon: "xmark",
+                 accessibilityID: "ExitSketchButton",
+                 run: { viewModel.finishSketch() }, iconKind: .exitSketch)
+    }
+
+    private func toggleColumn(_ kind: ColumnKind) {
+        withAnimation(.snappy(duration: 0.18)) {
+            openColumn = openColumn == kind ? nil : kind
+        }
     }
 
     private var currentGroups: [ToolGroup] {
@@ -286,7 +403,7 @@ struct ToolPaletteView: View {
         ToolGroup(id: "Symbol", label: L("Symbol"), icon: "rectangle.stack", items: [
             ToolItem(id: "Symbol", label: L("Symbol"), icon: "rectangle.stack.badge.plus",
                      enabled: viewModel.canMakeSymbol, accessibilityID: "MakeSymbolButton",
-                     run: { viewModel.showMakeSymbolPrompt = true }),
+                     run: { viewModel.showMakeSymbolPrompt = true }, iconKind: .symbol),
             ToolItem(id: "Insert", label: L("Insert"), icon: "rectangle.stack",
                      enabled: viewModel.mode.isSketching && !viewModel.session.document.symbols.isEmpty,
                      active: viewModel.pendingSymbolID != nil,
@@ -351,7 +468,8 @@ struct ToolPaletteView: View {
         ToolItem(id: "Construct", label: L("Construct"), icon: "square.dashed",
                  enabled: viewModel.mode.isSketching && !viewModel.selectedSketchEntityIDs.isEmpty,
                  active: viewModel.selectionIsConstruction, accessibilityID: "ConstructionButton",
-                 run: { viewModel.toggleConstructionOnSelection() })
+                 run: { viewModel.toggleConstructionOnSelection() },
+                 iconKind: .construct)
     }
 
     private var deleteItem: ToolItem {
@@ -363,13 +481,6 @@ struct ToolPaletteView: View {
                  accessibilityID: "DeleteButton", run: { viewModel.deleteSelection() })
     }
 
-    /// The sketch rail's Delete: same action, custom glyph.
-    private var sketchDeleteItem: ToolItem {
-        var item = deleteItem
-        item.iconKind = .delete
-        return item
-    }
-
     // MARK: - Item builders
 
     private func sketchTool(_ label: String, _ icon: String, _ tool: SketchTool) -> ToolItem {
@@ -379,10 +490,8 @@ struct ToolPaletteView: View {
             if tool == .line { return current == .line || current == .arc }
             return current == tool
         }()
-        // Line, Spline and Rectangle: tapping the active tool opens its mode menu.
-        let menu: ToolMenu? = active
-            ? (tool == .line ? .lineArc : tool == .spline ? .spline : tool == .rect ? .rectangle : nil)
-            : nil
+        // Line, Spline and Rectangle own a mode column.
+        let column: ColumnKind? = tool == .line ? .lineArc : tool == .spline ? .spline : tool == .rect ? .rectangle : nil
         let kind: SketchToolIconKind? = switch tool {
         case .line: .lineArc(viewModel.lineArcMode)
         case .spline: .spline(viewModel.splineType)
@@ -392,22 +501,31 @@ struct ToolPaletteView: View {
         case .polygon: .polygon
         case .offset: .offsetEdge
         case .project: .project
+        case .text: .text
+        case .trim: .trim
         default: nil
         }
-        // Other tools: tapping the active tool deselects it (same toggle as
-        // CreateTool): with no tool armed, empty-space drags orbit the sketch view.
         return ToolItem(id: label, label: label, icon: icon, active: active,
                         // Line keeps a fixed id: its caption follows the mode (Auto/Line/Arc).
                         accessibilityID: tool == .rect ? L("Rect") : tool == .line ? "Line"
                             // Offset's caption reads "Offset Edge"; UI tests find it as "Offset".
                             : tool == .offset ? "Offset" : nil,
                         run: {
-                            if active {
+                            if let column {
+                                // Mode tools never deselect: an inactive tap arms it
+                                // and opens the column; an active tap toggles it.
+                                if !active { viewModel.startSketch(tool: tool) }
+                                withAnimation(.snappy(duration: 0.18)) {
+                                    openColumn = active && openColumn == column ? nil : column
+                                }
+                            } else if active {
+                                // Other tools: tapping the active tool deselects it (same toggle as
+                                // CreateTool): with no tool armed, empty-space drags orbit the sketch view.
                                 viewModel.deselectSketchTool()
                             } else {
                                 viewModel.startSketch(tool: tool)
                             }
-                        }, menu: menu, iconKind: kind)
+                        }, iconKind: kind, keepsColumn: column != nil)
     }
 
     private func modifyItem(_ label: String, _ icon: String, _ tool: CreateTool, _ axid: String) -> ToolItem {
@@ -439,12 +557,112 @@ struct ToolPaletteView: View {
 
     private func isMode(_ predicate: (EditorMode) -> Bool) -> Bool { predicate(viewModel.mode) }
 
+    // MARK: - Second column
+
+    private func cellButton(id: String, kind: SketchToolIconKind, title: String,
+                            selected: Bool, action: @escaping () -> Void) -> ColumnCell {
+        ColumnCell(id: id, title: title, mode: nil, content: AnyView(
+            Button(action: action) {
+                SketchToolIcon(kind: kind, selected: selected,
+                               color: SelectedToolStyle.ink(active: selected, colorScheme))
+                    .frame(width: 30, height: 30)
+                    .frame(width: 44, height: 40)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(title)
+                    .modifier(SelectedToolBackground(active: selected))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(id)
+        ))
+    }
+
+    private func columnCells(_ kind: ColumnKind) -> [ColumnCell] {
+        switch kind {
+        case .lineArc:
+            return LineArcMode.allCases.map { mode in
+                cellButton(id: "LineArcMode-" + mode.rawValue, kind: .lineArc(mode), title: mode.title,
+                           selected: viewModel.lineArcMode == mode) {
+                    viewModel.setLineArcMode(mode); openColumn = nil
+                }
+            }
+        case .spline:
+            return SplineType.allCases.map { type in
+                cellButton(id: "SplineType-" + type.rawValue, kind: .spline(type), title: type.title,
+                           selected: viewModel.splineType == type) {
+                    viewModel.setSplineType(type); openColumn = nil
+                }
+            }
+        case .rectangle:
+            return RectangleType.allCases.map { type in
+                cellButton(id: "RectangleType-" + type.rawValue, kind: .rectangle(type), title: type.title,
+                           selected: viewModel.rectangleType == type) {
+                    viewModel.setRectangleType(type); openColumn = nil
+                }
+            }
+        case .more:
+            return flattenedItems(sketchLayout.hidden).map { item in
+                let label = rowLabel(.item(item))
+                return ColumnCell(id: item.id, title: label.title, mode: label.mode,
+                                  content: AnyView(toolView(item, inFlyout: true)))
+            }
+        }
+    }
+
+    private func columnAnchorID(_ kind: ColumnKind) -> String {
+        switch kind {
+        case .lineArc: "i_" + L("Line")
+        case .spline: "i_" + L("Spline")
+        case .rectangle: "i_" + L("Rectangle")
+        case .more: "i_More"
+        }
+    }
+
+    /// The open column: a second bar beside the rail, same formatting, with
+    /// its labels on the outer side. Shifted up so it stays above the rail's
+    /// available bottom; More grows upward from its own row.
+    @ViewBuilder
+    private var columnOverlay: some View {
+        if let kind = openColumn, let anchor = rowFrames[columnAnchorID(kind)] {
+            let cells = columnCells(kind)
+            let n = cells.count
+            let height = CGFloat(n) * Self.cellHeight + CGFloat(max(n - 1, 0)) * 10 + 12
+            let limit = availableHeight > 0 ? availableHeight : paletteSize.height
+            let wanted = kind == .more ? anchor.maxY + 6 - height : anchor.minY - 6
+            let top = max(min(wanted, limit - height), 0)
+            let bar = VStack(spacing: 10) {
+                ForEach(cells) { $0.content }
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+            let labels = VStack(alignment: paletteOnRight ? .trailing : .leading, spacing: 10) {
+                ForEach(cells) { cell in
+                    RailLabel(title: cell.title, mode: cell.mode, trailing: paletteOnRight)
+                        .fixedSize()
+                        .frame(height: Self.cellHeight)
+                }
+            }
+            .padding(.vertical, 6)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 8) {
+                if paletteOnRight { labels; bar } else { bar; labels }
+            }
+            .fixedSize()
+            .offset(x: paletteOnRight ? -(paletteSize.width + 8) : paletteSize.width + 8, y: top)
+            .transition(.opacity)
+        }
+    }
+
     // MARK: - Group button + flyout
 
     private func groupButton(_ group: ToolGroup) -> some View {
         let anyActive = group.items.contains { $0.active }
         let expanded = expandedGroupID == group.id
         return Button {
+            openColumn = nil
             withAnimation(.snappy(duration: 0.18)) {
                 expandedGroupID = expanded ? nil : group.id
             }
@@ -510,9 +728,6 @@ struct ToolPaletteView: View {
         case .mirror: mirrorMenu
         case .plane: planeMenu(item)
         case .axis: axisMenu(item)
-        case .lineArc: lineArcMenu(item)
-        case .spline: splineMenu(item)
-        case .rectangle: rectangleMenu(item)
         case nil: actionButton(item, inFlyout: inFlyout)
         }
     }
@@ -520,8 +735,9 @@ struct ToolPaletteView: View {
     @ViewBuilder
     private func actionButton(_ item: ToolItem, inFlyout: Bool) -> some View {
         let button = Button {
+            if !item.keepsColumn { openColumn = nil }
             item.run()
-            if inFlyout { expandedGroupID = nil }
+            if inFlyout, !item.keepsColumn { dismissFlyouts() }
         } label: {
             itemIcon(item, active: item.active)
         }
@@ -541,7 +757,7 @@ struct ToolPaletteView: View {
             ForEach(PlaneConstruction.allCases, id: \.self) { construction in
                 Button {
                     viewModel.beginPlaneTool(construction)
-                    expandedGroupID = nil
+                    dismissFlyouts()
                 } label: {
                     Label(construction.title, systemImage: construction.symbol)
                 }
@@ -554,80 +770,12 @@ struct ToolPaletteView: View {
         .accessibilityIdentifier("PlaneButton")
     }
 
-    /// Active Line tool: choose Automatic / Line / Arc. `setLineArcMode`
-    /// re-arms the matching tool (.arc for Arc, .line otherwise).
-    private func lineArcMenu(_ item: ToolItem) -> some View {
-        Menu {
-            ForEach(LineArcMode.allCases, id: \.self) { mode in
-                Button {
-                    viewModel.setLineArcMode(mode)
-                    expandedGroupID = nil
-                } label: {
-                    if viewModel.lineArcMode == mode {
-                        Label(mode.title, systemImage: "checkmark")
-                    } else {
-                        Text(mode.title)
-                    }
-                }
-                .accessibilityIdentifier("LineArcMode-" + mode.rawValue)
-            }
-        } label: {
-            itemIcon(item, active: true)
-        }
-        .accessibilityIdentifier("LineArcModeMenu")
-    }
-
-    /// Active Spline tool: choose Fit / Control point construction.
-    private func splineMenu(_ item: ToolItem) -> some View {
-        Menu {
-            ForEach(SplineType.allCases, id: \.self) { type in
-                Button {
-                    viewModel.setSplineType(type)
-                    expandedGroupID = nil
-                } label: {
-                    if viewModel.splineType == type {
-                        Label(type.title, systemImage: "checkmark")
-                    } else {
-                        Text(type.title)
-                    }
-                }
-                .accessibilityIdentifier("SplineType-" + type.rawValue)
-            }
-        } label: {
-            itemIcon(item, active: true)
-        }
-        .accessibilityIdentifier("SplineTypeMenu")
-    }
-
-    /// Active Rectangle tool: choose Diagonal / Center / Three-Point.
-    private func rectangleMenu(_ item: ToolItem) -> some View {
-        Menu {
-            ForEach(RectangleType.allCases, id: \.self) { type in
-                Button {
-                    viewModel.setRectangleType(type)
-                    expandedGroupID = nil
-                } label: {
-                    if viewModel.rectangleType == type {
-                        Label(type.title, systemImage: "checkmark")
-                    } else {
-                        Text(type.title)
-                    }
-                }
-                .accessibilityIdentifier("RectangleType-" + type.rawValue)
-            }
-        } label: {
-            itemIcon(item, active: true)
-        }
-        // Same identifier as the idle button: UI tests find the tool by "Rect".
-        .accessibilityIdentifier(L("Rect"))
-    }
-
     private func axisMenu(_ item: ToolItem) -> some View {
         Menu {
             ForEach(AxisConstruction.allCases, id: \.self) { construction in
                 Button {
                     viewModel.beginAxisTool(construction)
-                    expandedGroupID = nil
+                    dismissFlyouts()
                 } label: {
                     Label(construction.menuTitle, systemImage: construction.symbol)
                 }
@@ -648,7 +796,7 @@ struct ToolPaletteView: View {
             // half across its own cut face, or a part across a side face.
             Button {
                 viewModel.beginMirrorPlanePick()
-                expandedGroupID = nil
+                dismissFlyouts()
             } label: {
                 Label("Pick a Face or Plane…", systemImage: "hand.tap")
             }
@@ -657,7 +805,7 @@ struct ToolPaletteView: View {
                 ForEach(Array(viewModel.mirrorPlaneOptions.enumerated()), id: \.offset) { _, option in
                     Button(option.label) {
                         viewModel.mirrorSelection(across: option.plane)
-                        expandedGroupID = nil
+                        dismissFlyouts()
                     }
                 }
             }
@@ -676,7 +824,7 @@ struct ToolPaletteView: View {
             ForEach(viewModel.session.document.symbols) { symbol in
                 Button(symbol.name) {
                     viewModel.beginInsertSymbol(symbol.id)
-                    expandedGroupID = nil
+                    dismissFlyouts()
                 }
             }
         } label: {
@@ -716,31 +864,5 @@ struct ToolPaletteView: View {
             paletteIcon(item.icon, label: item.label)
                 .modifier(SelectedToolStyle(active: active))
         }
-    }
-}
-
-/// A rail row's caption beside the bar: the tool name, plus its current
-/// submode in a smaller secondary line, on a small material tile so it reads
-/// over the viewport.
-private struct RailLabel: View {
-    let title: String
-    let mode: String?
-    let trailing: Bool
-
-    var body: some View {
-        VStack(alignment: trailing ? .trailing : .leading, spacing: 0) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.primary)
-            if let mode {
-                Text(mode)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .lineLimit(1)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
     }
 }
