@@ -184,7 +184,7 @@ final class SketchTransformUITests: XCTestCase {
         sleep(2)
         p(0.35, 0.42).press(forDuration: 0.15, thenDragTo: p(0.65, 0.42))
         sleep(1)
-        app.buttons["Line"].tap()
+        app.typeKey("l", modifierFlags: []) // disarm Line: tapping the armed button opens its mode menu
         sleep(1)
         p(0.75, 0.70).tap()
         sleep(1)

@@ -58,7 +58,7 @@ final class ConstraintRailUITests: XCTestCase {
         } else {
             p(0.30, 0.52).press(forDuration: 0.15, thenDragTo: p(0.40, 0.56))
             p(0.62, 0.57).press(forDuration: 0.15, thenDragTo: p(0.74, 0.53))
-            app.buttons["Line"].firstMatch.tap()
+            app.typeKey("l", modifierFlags: []) // disarm Line
             p(0.35, 0.54).tap()
         }
         // The last created entity remains selected; add only the first.
@@ -141,7 +141,7 @@ final class ConstraintRailUITests: XCTestCase {
         app.buttons["ConstraintSettingsDone"].tap()
         p(0.32, 0.42).press(forDuration: 0.15, thenDragTo: p(0.58, 0.42))
         p(coincident ? 0.22 : 0.32, 0.60).press(forDuration: 0.15, thenDragTo: p(coincident ? 0.38 : 0.58, 0.64))
-        app.buttons["Line"].firstMatch.tap() // disarm to select/edit geometry
+        app.typeKey("l", modifierFlags: []) // disarm to select/edit geometry
         if midpoint || coincident {
             let horizontal = app.buttons["ConstraintRail-horizontal"]
             p(0.68, 0.75).tap() // Clear the last drawn line before mixed selection.

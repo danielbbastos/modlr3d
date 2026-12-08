@@ -422,7 +422,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         drawLine(p(0.30, 0.45), p(0.55, 0.45), expecting: 2)
         drawLine(p(0.57, 0.47), p(0.66, 0.70), expecting: 4)
         sleep(1)
-        app.buttons["Line"].tap()
+        app.typeKey("l", modifierFlags: []) // disarm Line: tapping the armed button opens its mode menu
         sleep(1)
 
         // Under-defined geometry reads on-canvas (blue points), not as a toolbar
@@ -514,7 +514,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         // candidate label appears in the overlay.
         p(0.34, 0.50).press(forDuration: 0.15, thenDragTo: p(0.62, 0.50))
         sleep(1)
-        app.buttons["Line"].tap()
+        app.typeKey("l", modifierFlags: []) // disarm Line: tapping the armed button opens its mode menu
         sleep(1)
         p(0.80, 0.70).tap()
         sleep(1)

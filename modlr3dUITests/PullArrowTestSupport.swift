@@ -56,6 +56,22 @@ extension XCTestCase {
     /// Tap a palette tool found by its visible label (Line/Rect/Circle/Union/…),
     /// opening `group` first if it isn't directly hittable.
     func tapPaletteTool(_ app: XCUIApplication, group: String, label: String) {
+        // Line/Arc share one button whose caption follows the mode (Auto/Line/
+        // Arc): find it by id. Armed, tapping it opens its mode menu, so keep
+        // this helper's toggle-off meaning with the "l" hotkey instead.
+        if label == "Line" {
+            if app.buttons["LineArcModeMenu"].exists {
+                app.typeKey("l", modifierFlags: [])
+                return
+            }
+            let line = app.buttons.matching(identifier: "Line").firstMatch
+            if !line.isHittable {
+                app.buttons[group + "Group"].tap()
+                _ = line.waitForExistence(timeout: 2)
+            }
+            line.tap()
+            return
+        }
         let visibleLabel = label == "Rect" ? "Rectangle" : label
         let query = app.buttons.containing(.staticText, identifier: visibleLabel)
         if !query.firstMatch.isHittable {

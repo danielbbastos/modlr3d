@@ -212,7 +212,7 @@ final class PlanesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["LookAtSketch"].exists)
 
         // A free orbit keeps the sketch and offers Look at Sketch.
-        app.buttons["Line"].firstMatch.tap() // tool off: empty-space drags orbit
+        app.typeKey("l", modifierFlags: []) // disarm Line: tapping the armed button opens its mode menu
         XCTAssertTrue(app.staticTexts["Drag to orbit — pick a tool to draw"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.88))
             .press(forDuration: 0.1,

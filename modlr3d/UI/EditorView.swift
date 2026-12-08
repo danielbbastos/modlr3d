@@ -225,9 +225,22 @@ struct EditorView: View {
     @State private var pendingMeshImport: MeshImportProbe?
     @State private var didHandleDebugImport = false
     @State private var showSettings = false
-    /// Measured height of the bottom bar stack, fed by `BottomBarHeightKey`.
-    /// The palette and the corner chips inset above it — see `bottomBarInset`.
-    @State private var bottomBarHeight: CGFloat = 0
+    /// The visible bottom bar content's frame (global coordinates), measured
+    /// on the bar views themselves, not their full-width container.
+    @State private var bottomBarFrame: CGRect?
+    /// The viewport's safe-area bottom edge (global y), measured in `chromeSideStage`.
+    @State private var safeAreaBottomY: CGFloat = 0
+    /// The corner clusters' resting frames (global); only their x-extent is
+    /// used, which lifting does not change — so no feedback loop.
+    @State private var leftClusterFrame: CGRect?
+    @State private var rightClusterFrame: CGRect?
+    /// How far the top of the bottom bar sits above the safe-area bottom edge
+    /// (0 when no bar shows). The palette and the corner chips inset above
+    /// it — see `bottomBarInset`.
+    private var bottomBarHeight: CGFloat {
+        guard bottomBarShowing, let bar = bottomBarFrame else { return 0 }
+        return max(0, safeAreaBottomY - bar.minY)
+    }
     /// The tool palette's frame (global coordinates), measured for the
     /// viewport's phone safe area — see `ViewportSafeArea`.
     @State private var paletteFrame: CGRect?
@@ -248,22 +261,43 @@ struct EditorView: View {
     /// The viewport's width, for the side panels' upper clamp.
     @State private var viewportWidth: CGFloat = 0
 
-    /// A bottom bar (numeric input, pickers) is actually showing: the bar
-    /// stack's own 12pt padding is measured even when it is empty.
-    private var bottomBarShowing: Bool { bottomBarHeight > 12 }
+    /// A bottom bar (numeric input, pickers) is actually showing.
+    private var bottomBarShowing: Bool { (bottomBarFrame?.height ?? 0) > 1 }
+    /// The bottom bar stack's bottom padding inside the safe area: 14pt off
+    /// the screen's own edge, like the corner clusters (reaching into the
+    /// home-indicator strip). Compact (iPhone) keeps clear of the home
+    /// indicator: never below the safe area.
+    private var bottomBarPadding: CGFloat {
+        let fromEdge = 14 - bottomSafeInset
+        return horizontalSizeClass == .compact ? max(0, fromEdge) : fromEdge
+    }
     /// The bottom safe area (home-indicator strip), measured in `chromeSideStage`.
     @State private var bottomSafeInset: CGFloat = 0
     /// The corner clusters' (and side panels') bottom padding inside the safe
     /// area: 14pt off the screen's own edge, like the side margin — the home
     /// indicator sits mid-edge, so the corners may reach into its strip
     /// (hence the negative padding) — or on top of a bottom bar that shows.
-    private var cornerClusterBottom: CGFloat {
-        bottomBarShowing ? bottomBarHeight : 14 - bottomSafeInset
+    /// Each corner lifts only when the visible bar reaches into it
+    /// (`CornerLift.lifts`), then sits 8pt above the bar.
+    private func cornerClusterBottom(lifts: Bool) -> CGFloat {
+        lifts ? bottomBarHeight + 8 : 14 - bottomSafeInset
     }
+    private var leftClusterBottom: CGFloat {
+        cornerClusterBottom(lifts: CornerLift.lifts(
+            barFrame: bottomBarShowing ? bottomBarFrame : nil,
+            clusterFrame: leftClusterFrame, side: .leading))
+    }
+    private var rightClusterRestingBottom: CGFloat {
+        cornerClusterBottom(lifts: CornerLift.lifts(
+            barFrame: bottomBarShowing ? bottomBarFrame : nil,
+            clusterFrame: rightClusterFrame, side: .trailing))
+    }
+    /// Chrome stacked above either corner clears the higher of the two.
+    private var cornerClusterBottom: CGFloat { max(leftClusterBottom, rightClusterRestingBottom) }
     /// The right cluster also clears the bottom-trailing gizmo badges
     /// (`chromeBottomStage`) while they are up.
     private func rightClusterBottom(_ viewModel: EditorViewModel) -> CGFloat {
-        viewModel.gizmoOrigin != nil ? bottomBarInset + 52 : cornerClusterBottom
+        viewModel.gizmoOrigin != nil ? bottomBarInset + 52 : rightClusterRestingBottom
     }
     /// Height of the taller corner cluster (History over Undo|Redo).
     private static let cornerClusterHeight: CGFloat = 96
@@ -1399,13 +1433,14 @@ struct EditorView: View {
                         NumericInputBar(viewModel: viewModel)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
-                .measuringBottomBarHeight()
+                // The visible bars' own frame, for the corner lift.
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    bottomBarFrame = $0
                 }
-            }
-            .onPreferenceChange(BottomBarHeightKey.self) { height in
-                bottomBarHeight = height
+                .onDisappear { bottomBarFrame = nil }
+                .padding(.horizontal, 20)
+                .padding(.bottom, bottomBarPadding)
+                }
             }
             .onChange(of: viewModel.itemsRevealRequest) { _, _ in
                 withAnimation(Self.panelAnimation) { showItemsPanel = true }
@@ -1453,6 +1488,7 @@ struct EditorView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             // The home-indicator strip the corner chrome reaches into.
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomSafeInset = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { safeAreaBottomY = $0 }
             .overlay(alignment: .topTrailing) {
                 // The deviation preview's key, where the Items panel sits
                 // (the viewport's top edge survives a 16:9 crop of a recording).
@@ -1496,7 +1532,7 @@ struct EditorView: View {
                     }
                     .padding(.trailing, 14)
                     .padding(.top, 8)
-                    .padding(.bottom, cornerClusterBottom)
+                    .padding(.bottom, rightClusterRestingBottom)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -1511,7 +1547,7 @@ struct EditorView: View {
                     }
                     .padding(.leading, 14)
                     .padding(.top, 8)
-                    .padding(.bottom, cornerClusterBottom)
+                    .padding(.bottom, leftClusterBottom)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 }
             }
@@ -1539,13 +1575,19 @@ struct EditorView: View {
             }
             .overlay(alignment: .bottomLeading) {
                 leftCornerCluster(viewModel)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        leftClusterFrame = $0
+                    }
                     .padding(.leading, leftInset(viewModel))
-                    .padding(.bottom, cornerClusterBottom)
+                    .padding(.bottom, leftClusterBottom)
             }
             .overlay(alignment: .bottomTrailing) {
                 // Visualization keeps its own panel there: no Items, no grid.
                 if !viewModel.visualizeActive {
                     rightCornerCluster(viewModel)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            rightClusterFrame = $0
+                        }
                         .padding(.trailing, rightInset(viewModel))
                         .padding(.bottom, rightClusterBottom(viewModel))
                 }
@@ -1833,16 +1875,6 @@ struct EditorView: View {
                     VStack(spacing: 8) {
                         if viewModel.mode.sketchTool == .line || viewModel.mode.sketchTool == .arc {
                             HStack(spacing: 12) {
-                                Picker("Line/Arc", selection: Binding(
-                                    get: { viewModel.lineArcMode },
-                                    set: { viewModel.setLineArcMode($0) })) {
-                                    ForEach(LineArcMode.allCases, id: \.self) { mode in
-                                        Text(mode.title).tag(mode)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                                .fixedSize()
-                                .accessibilityIdentifier("LineArcModePicker")
                                 Text(viewModel.lineArcInstruction).font(.caption)
                                     .accessibilityIdentifier("LineArcInstruction")
                             }
@@ -1851,16 +1883,6 @@ struct EditorView: View {
                         }
                         if viewModel.mode.sketchTool == .spline {
                             HStack(spacing: 12) {
-                                Picker("Spline", selection: Binding(
-                                    get: { viewModel.splineType },
-                                    set: { viewModel.setSplineType($0) })) {
-                                    ForEach(SplineType.allCases, id: \.self) { type in
-                                        Text(type.title).tag(type)
-                                    }
-                                }
-                                .pickerStyle(.segmented)
-                                .fixedSize()
-                                .accessibilityIdentifier("SplineTypePicker")
                                 Text(viewModel.splineInstruction).font(.caption)
                                     .accessibilityIdentifier("SplineInstruction")
                             }

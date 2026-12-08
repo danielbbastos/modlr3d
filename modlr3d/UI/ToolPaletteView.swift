@@ -12,7 +12,7 @@ import SwiftUI
 
 // MARK: - Palette model (view-layer only; values captured at build time)
 
-private enum ToolMenu { case constrain, dimension, insert, mirror, plane, axis }
+private enum ToolMenu { case constrain, dimension, insert, mirror, plane, axis, lineArc, spline }
 
 private struct ToolItem: Identifiable {
     let id: String
@@ -20,11 +20,12 @@ private struct ToolItem: Identifiable {
     let icon: String
     var enabled: Bool = true
     var active: Bool = false
-    var activeTint: Color = .blue
     /// Explicit accessibility identifier; nil = rely on the visible label text.
     var accessibilityID: String? = nil
     var run: () -> Void = {}
     var menu: ToolMenu? = nil
+    /// Draws the custom Line / Arc icon (`LineArcToolLabel`) instead of `icon`.
+    var isLineArc: Bool = false
 }
 
 private struct ToolGroup: Identifiable {
@@ -151,29 +152,29 @@ struct ToolPaletteView: View {
             modifyItem(L("Helix"), "tornado", .helix, "HelixButton"),
             toggleItem(L("Chamfer"), "square.on.circle", "ChamferButton",
                        active: isMode { if case .pickingBlendEdges(.chamfer) = $0 { return true }; return false },
-                       enabled: !viewModel.session.document.bodies.isEmpty, tint: .blue,
+                       enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginBlend(.chamfer) }, cancel: { viewModel.cancelBlend() }),
             toggleItem(L("Fillet"), "circle.circle", "FilletButton",
                        active: isMode { if case .pickingBlendEdges(.fillet) = $0 { return true }; return false },
-                       enabled: !viewModel.session.document.bodies.isEmpty, tint: .blue,
+                       enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginBlend(.fillet) }, cancel: { viewModel.cancelBlend() }),
             toggleItem(L("Shell"), "cube.transparent", "ShellButton",
                        active: isMode { if case .pickingShellFaces = $0 { return true }; return false },
-                       enabled: !viewModel.session.document.bodies.isEmpty, tint: .blue,
+                       enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginShell() }, cancel: { viewModel.cancelShell() }),
             toggleItem(L("Replace Face"), "arrow.up.and.down.square", "ReplaceFaceButton",
                        active: isMode { if case .pickingReplaceFace = $0 { return true }; return false },
-                       enabled: !viewModel.session.document.bodies.isEmpty, tint: .blue,
+                       enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginReplaceFace() },
                        cancel: { viewModel.cancelReplaceFace() }),
             toggleItem(L("Imprint Edge"), "square.dashed.inset.filled", "ImprintButton",
                        active: isMode { if case .pickingImprintSketch = $0 { return true }; return false },
-                       enabled: viewModel.selection.count == 1, tint: .blue,
+                       enabled: viewModel.selection.count == 1,
                        begin: { viewModel.beginImprint() },
                        cancel: { viewModel.cancelImprint() }),
             toggleItem(L("Delete Face"), "square.slash", "DeleteFaceButton",
                        active: isMode { if case .pickingDeleteFaces = $0 { return true }; return false },
-                       enabled: !viewModel.session.document.bodies.isEmpty, tint: .blue,
+                       enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginDeleteFace() },
                        cancel: { viewModel.cancelDeleteFace() }),
         ])
@@ -183,7 +184,7 @@ struct ToolPaletteView: View {
         ToolGroup(id: "Transform", label: L("Transform"), icon: "move.3d", items: [
             toggleItem(L("Scale"), "arrow.down.left.and.arrow.up.right", "ScaleButton",
                        active: viewModel.isScaleToolActive,
-                       enabled: !viewModel.selection.isEmpty, tint: .purple,
+                       enabled: !viewModel.selection.isEmpty,
                        begin: { viewModel.beginScaleTool() }, cancel: { viewModel.cancelScaleTool() }),
             // Bodies, or sketch shapes picked in the model view: the same
             // face / plane menu either way.
@@ -191,28 +192,28 @@ struct ToolPaletteView: View {
             viewModel.canMirrorFromModelView
                 ? ToolItem(id: "Mirror", label: L("Mirror"), icon: "rectangle.on.rectangle", menu: .mirror)
                 : toggleItem(L("Mirror"), "rectangle.on.rectangle", "MirrorButton",
-                             active: viewModel.isMirrorPickActive, enabled: true, tint: .blue,
+                             active: viewModel.isMirrorPickActive, enabled: true,
                              begin: { viewModel.beginMirror() },
                              cancel: { viewModel.cancelPlanePickPrompt() }),
             toggleItem(L("Move"), "arrow.up.and.down.and.arrow.left.and.right", "TranslateButton",
                        active: viewModel.isMoveToolActive,
-                       enabled: !viewModel.selection.isEmpty, tint: .purple,
+                       enabled: !viewModel.selection.isEmpty,
                        begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() }),
             toggleItem(L("Rotate"), "arrow.clockwise", "RotateAxisButton",
                        active: viewModel.isRotateToolActive,
-                       enabled: !viewModel.selection.isEmpty, tint: .purple,
+                       enabled: !viewModel.selection.isEmpty,
                        begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() }),
             toggleItem(L("Align"), "point.3.connected.trianglepath.dotted", "AlignButton",
                        active: isMode { if case .aligning = $0 { return true }; return false },
-                       enabled: viewModel.session.document.bodies.count >= 2, tint: .purple,
+                       enabled: viewModel.session.document.bodies.count >= 2,
                        begin: { viewModel.beginAlignPick() }, cancel: { viewModel.cancelAlign() }),
             toggleItem(L("Split"), "square.split.1x2", "SplitButton",
                        active: isMode { if case .pickingSplitCutter = $0 { return true }; return false },
-                       enabled: viewModel.selection.count == 1, tint: .purple,
+                       enabled: viewModel.selection.count == 1,
                        begin: { viewModel.beginSplitCutterPick() }, cancel: { viewModel.cancelSplitCutterPick() }),
             toggleItem(L("Pattern"), "square.grid.3x3", "PatternButton",
                        active: isMode { if case .patterning = $0 { return true }; return false },
-                       enabled: viewModel.canBeginPattern, tint: .blue,
+                       enabled: viewModel.canBeginPattern,
                        begin: { viewModel.beginPattern() }, cancel: { viewModel.cancelPattern() }),
         ])
     }
@@ -257,7 +258,6 @@ struct ToolPaletteView: View {
          sketchTool(L("Spline"), "point.bottomleft.forward.to.point.topright.scurvepath", .spline),
          sketchTool(L("Rectangle"), "rectangle", .rect),
          sketchTool(L("Circle"), "circle", .circle),
-         sketchTool(L("Arc"), "point.topleft.down.to.point.bottomright.curvepath", .arc),
          sketchTool(L("Ellipse"), "oval", .ellipse),
          sketchTool(L("Polygon"), "hexagon", .polygon),
          sketchTool(L("Text"), "textformat", .text)]
@@ -324,26 +324,31 @@ struct ToolPaletteView: View {
 
     private func sketchTool(_ label: String, _ icon: String, _ tool: SketchTool) -> ToolItem {
         let active: Bool = {
-            if case .sketching(_, let current) = viewModel.mode { return current == tool }
-            return false
+            guard case .sketching(_, let current) = viewModel.mode else { return false }
+            // Line and Arc share one rail button: the Arc tool is Line in Arc mode.
+            if tool == .line { return current == .line || current == .arc }
+            return current == tool
         }()
-        // Tapping the active tool deselects it (same toggle as CreateTool):
-        // with no tool armed, empty-space drags orbit the sketch view.
+        // Line and Spline: tapping the active tool opens its mode menu.
+        let menu: ToolMenu? = active ? (tool == .line ? .lineArc : tool == .spline ? .spline : nil) : nil
+        // Other tools: tapping the active tool deselects it (same toggle as
+        // CreateTool): with no tool armed, empty-space drags orbit the sketch view.
         return ToolItem(id: label, label: label, icon: icon, active: active,
-                        accessibilityID: tool == .rect ? L("Rect") : nil,
+                        // Line keeps a fixed id: its caption follows the mode (Auto/Line/Arc).
+                        accessibilityID: tool == .rect ? L("Rect") : tool == .line ? "Line" : nil,
                         run: {
                             if active {
                                 viewModel.deselectSketchTool()
                             } else {
                                 viewModel.startSketch(tool: tool)
                             }
-                        })
+                        }, menu: menu, isLineArc: tool == .line)
     }
 
     private func modifyItem(_ label: String, _ icon: String, _ tool: CreateTool, _ axid: String) -> ToolItem {
         ToolItem(id: label, label: label, icon: icon,
                  enabled: viewModel.hasExtrudableProfile,
-                 active: viewModel.pendingCreateTool == tool, activeTint: .blue,
+                 active: viewModel.pendingCreateTool == tool,
                  accessibilityID: axid,
                  run: { viewModel.pendingCreateTool == tool ? viewModel.cancelCreate() : viewModel.beginCreate(tool) })
     }
@@ -355,15 +360,15 @@ struct ToolPaletteView: View {
         }()
         return ToolItem(id: label, label: label, icon: icon,
                         enabled: viewModel.selection.count == 1 || isArming,
-                        active: isArming, activeTint: .purple,
+                        active: isArming,
                         run: { isArming ? viewModel.cancelBooleanPicking() : viewModel.armBoolean(kind) })
     }
 
     private func toggleItem(_ label: String, _ icon: String, _ axid: String,
-                            active: Bool, enabled: Bool, tint: Color,
+                            active: Bool, enabled: Bool,
                             begin: @escaping () -> Void, cancel: @escaping () -> Void) -> ToolItem {
         ToolItem(id: label, label: label, icon: icon,
-                 enabled: enabled || active, active: active, activeTint: tint,
+                 enabled: enabled || active, active: active,
                  accessibilityID: axid, run: { active ? cancel() : begin() })
     }
 
@@ -388,13 +393,10 @@ struct ToolPaletteView: View {
             }
         } label: {
             paletteIcon(group.icon, label: group.label)
-                .foregroundStyle(anyActive ? Color.blue : Color.primary)
+                .foregroundStyle(anyActive ? SelectedToolStyle.amber : Color.primary)
         }
         .buttonStyle(.plain)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill((expanded || anyActive) ? Color.blue.opacity(0.15) : Color.clear)
-        )
+        .modifier(SelectedToolBackground(active: expanded || anyActive))
         .background(GeometryReader { geo in
             Color.clear.preference(
                 key: GroupFrameKey.self,
@@ -435,6 +437,8 @@ struct ToolPaletteView: View {
         case .mirror: mirrorMenu
         case .plane: planeMenu(item)
         case .axis: axisMenu(item)
+        case .lineArc: lineArcMenu(item)
+        case .spline: splineMenu(item)
         case nil: actionButton(item, inFlyout: inFlyout)
         }
     }
@@ -445,15 +449,15 @@ struct ToolPaletteView: View {
             item.run()
             if inFlyout { expandedGroupID = nil }
         } label: {
-            paletteIcon(item.icon, label: item.label)
-                .foregroundStyle(item.active ? item.activeTint : Color.primary)
+            if item.isLineArc {
+                LineArcToolLabel(mode: viewModel.lineArcMode, selected: item.active)
+            } else {
+                paletteIcon(item.icon, label: item.label)
+                    .modifier(SelectedToolStyle(active: item.active))
+            }
         }
         .buttonStyle(.plain)
         .disabled(!item.enabled)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(item.active ? item.activeTint.opacity(0.15) : Color.clear)
-        )
         if let axid = item.accessibilityID {
             button.accessibilityIdentifier(axid)
         } else {
@@ -502,9 +506,55 @@ struct ToolPaletteView: View {
             }
         } label: {
             paletteIcon(item.icon, label: item.label)
-                .foregroundStyle(item.active ? Color.blue : Color.primary)
+                .modifier(SelectedToolStyle(active: item.active))
         }
         .accessibilityIdentifier("PlaneButton")
+    }
+
+    /// Active Line tool: choose Automatic / Line / Arc. `setLineArcMode`
+    /// re-arms the matching tool (.arc for Arc, .line otherwise).
+    private func lineArcMenu(_ item: ToolItem) -> some View {
+        Menu {
+            ForEach(LineArcMode.allCases, id: \.self) { mode in
+                Button {
+                    viewModel.setLineArcMode(mode)
+                    expandedGroupID = nil
+                } label: {
+                    if viewModel.lineArcMode == mode {
+                        Label(mode.title, systemImage: "checkmark")
+                    } else {
+                        Text(mode.title)
+                    }
+                }
+                .accessibilityIdentifier("LineArcMode-" + mode.rawValue)
+            }
+        } label: {
+            LineArcToolLabel(mode: viewModel.lineArcMode, selected: true)
+        }
+        .accessibilityIdentifier("LineArcModeMenu")
+    }
+
+    /// Active Spline tool: choose Fit / Control point construction.
+    private func splineMenu(_ item: ToolItem) -> some View {
+        Menu {
+            ForEach(SplineType.allCases, id: \.self) { type in
+                Button {
+                    viewModel.setSplineType(type)
+                    expandedGroupID = nil
+                } label: {
+                    if viewModel.splineType == type {
+                        Label(type.title, systemImage: "checkmark")
+                    } else {
+                        Text(type.title)
+                    }
+                }
+                .accessibilityIdentifier("SplineType-" + type.rawValue)
+            }
+        } label: {
+            paletteIcon(item.icon, label: item.label)
+                .modifier(SelectedToolStyle(active: true))
+        }
+        .accessibilityIdentifier("SplineTypeMenu")
     }
 
     private func axisMenu(_ item: ToolItem) -> some View {
@@ -520,7 +570,7 @@ struct ToolPaletteView: View {
             }
         } label: {
             paletteIcon(item.icon, label: item.label)
-                .foregroundStyle(item.active ? Color.blue : Color.primary)
+                .modifier(SelectedToolStyle(active: item.active))
         }
         .disabled(viewModel.session.document.bodies.isEmpty && viewModel.session.document.planes.isEmpty
                   && viewModel.session.document.sketches.isEmpty)
@@ -566,13 +616,9 @@ struct ToolPaletteView: View {
             }
         } label: {
             paletteIcon("rectangle.stack", label: L("Insert"))
-                .foregroundStyle(armed ? Color.blue : Color.primary)
+                .modifier(SelectedToolStyle(active: armed))
         }
         .disabled(!viewModel.mode.isSketching || viewModel.session.document.symbols.isEmpty)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(armed ? Color.blue.opacity(0.15) : Color.clear)
-        )
         .accessibilityIdentifier("InsertSymbolMenu")
     }
 

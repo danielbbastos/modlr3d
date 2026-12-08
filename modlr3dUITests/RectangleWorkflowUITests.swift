@@ -711,7 +711,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         let horizontal = app.buttons.matching(identifier: "ConstraintGlyph")
             .matching(NSPredicate(format: "label == 'H'")).firstMatch
         XCTAssertTrue(horizontal.waitForExistence(timeout: 3))
-        app.buttons["Line"].tap()
+        app.typeKey("l", modifierFlags: []) // disarm Line: tapping the armed button opens its mode menu
         startSketchTool(app, "Circle")
         p(app, 0.45, 0.55).press(forDuration: 0.15, thenDragTo: p(app, 0.45, 0.47))
         let radial = app.buttons.matching(NSPredicate(format:
