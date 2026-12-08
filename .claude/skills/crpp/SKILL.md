@@ -61,6 +61,7 @@ Every PR that adds or changes behaviour keeps docs in sync in the same commit as
 ## 6. Commit
 
 - Recheck `git branch --show-current` before committing: if on `main` or if the branch does not match the task, stop and ask the user to confirm (same rule as Step 1).
+- Check `git status --short` for untracked (`??`) files the change needs — new `.swift`, `.mm`, `.h`, tests or fixtures. The local suite builds the working tree, so a forgotten file passes here and breaks a clean checkout; CI no longer runs on PRs to catch it. Stage every such file by name (never the excluded paths below).
 - Double-check `git diff --cached --name-only` contains only the intended files (never `modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, or `.plans/`).
 - Commit with a concise descriptive message. **Never add AI attribution** ("Generated with Claude Code", "Co-Authored-By: Claude", etc.) to commit messages, PR descriptions, or comments.
 
