@@ -407,8 +407,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         viewModel.handle(.doubleTap(ray: ray))
     }
 
-    /// A one-finger drag drawing the select-mode marquee (plan §B13).
-    private var marqueeActive = false
+    /// The tap the hold-to-select ring arms with.
+    private let holdFeedback = UIImpactFeedbackGenerator(style: .medium)
 
     /// Touch radius round the drawn pull handle.
     private static let pullHandleTouchRadius: CGFloat = 46
@@ -474,13 +474,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         // Once a Pencil has been used, the Pencil uses tools and the finger
         // only navigates (the reference app): a finger drag never grabs a pull arrow,
         // blend arrow, gizmo handle, section arrow or measure point — it
-        // orbits. Select mode's marquee is selection, not a tool, so a
-        // finger may still draw it. Finger-only users keep every handle.
+        // orbits. Finger-only users keep every handle.
         if isFinger && viewModel.sawApplePencil {
-            if viewModel.beginMarquee(at: SIMD2(Double(point.x), Double(point.y))) {
-                marqueeActive = true
-                return true
-            }
             return false
         }
 
@@ -509,12 +504,6 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         // notable point (spec §16.3: placed points are movable).
         if viewModel.beginMeasurePointDrag(ray: ray) {
             measurePointDragActive = true
-            return true
-        }
-
-        // Select mode: one-finger drags draw the marquee (spec §8.2).
-        if viewModel.beginMarquee(at: SIMD2(Double(point.x), Double(point.y))) {
-            marqueeActive = true
             return true
         }
 
@@ -754,11 +743,6 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             view.setNeedsDisplay()
             return
         }
-        if marqueeActive {
-            // The marquee overlay is SwiftUI state — no Metal redraw needed.
-            viewModel.updateMarquee(to: SIMD2(Double(point.x), Double(point.y)))
-            return
-        }
         guard let ray = ray(at: point) else { return }
         if viewModel.mode.isSketching {
             viewModel.updateSketchStroke(ray: ray)
@@ -842,15 +826,6 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             cubeOrbitActive = false
             return
         }
-        if marqueeActive {
-            marqueeActive = false
-            viewModel.updateMarquee(to: SIMD2(Double(point.x), Double(point.y)))
-            viewModel.endMarquee { [weak self] world in
-                self?.worldToScreen(world)
-            }
-            sceneDidChange()
-            return
-        }
         if viewModel.mode.isSketching, let ray = ray(at: point) {
             viewModel.endSketchStroke(ray: ray)
             sceneDidChange()
@@ -886,10 +861,40 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         sceneDidChange()
     }
 
-    /// Long-press → Select Through popup (plan §B13, spec §8.3).
-    func gestureLongPressed(at point: CGPoint) {
-        guard let ray = ray(at: point) else { return }
-        viewModel.presentSelectThrough(ray: ray)
+    /// Press-and-hold arms a marquee in the passive modes; lifting in place is Select Through.
+    func gestureHoldShouldBegin(at point: CGPoint) -> Bool {
+        viewModel.canHoldSelect
+    }
+
+    func gestureHoldArmed(at point: CGPoint) {
+        viewModel.armHoldSelect(at: SIMD2(Double(point.x), Double(point.y)))
+        holdFeedback.impactOccurred()
+    }
+
+    func gestureHoldDragChanged(from start: CGPoint, to point: CGPoint) {
+        if viewModel.marqueeState == nil {
+            viewModel.beginHoldMarquee(at: SIMD2(Double(start.x), Double(start.y)))
+        }
+        // The marquee overlay is SwiftUI state — no Metal redraw needed.
+        viewModel.updateMarquee(to: SIMD2(Double(point.x), Double(point.y)))
+    }
+
+    func gestureHoldEnded(at point: CGPoint, dragged: Bool) {
+        viewModel.disarmHoldSelect()
+        if dragged {
+            viewModel.updateMarquee(to: SIMD2(Double(point.x), Double(point.y)))
+            viewModel.endMarquee { [weak self] world in
+                self?.worldToScreen(world)
+            }
+            sceneDidChange()
+        } else if let ray = ray(at: point) {
+            // A hold lifted in place: Select Through (spec §8.3).
+            viewModel.presentSelectThrough(ray: ray)
+        }
+    }
+
+    func gestureHoldCancelled() {
+        viewModel.cancelHoldSelect()
     }
 
     /// Apple Pencil double-tap → undo the last action (a the reference app-style shortcut).
@@ -1145,6 +1150,10 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// usable to draw in, and by the Normal to Sketch button's visibility.
     func offAxisDegrees(to plane: SketchPlane) -> Double {
         offAngleDegrees(to: plane)
+    }
+
+    var currentStandardView: StandardView? {
+        renderer.flatMap { StandardView.matching($0.camera) }
     }
 
     var cameraEyePosition: SIMD3<Double>? {

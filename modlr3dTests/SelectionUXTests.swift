@@ -98,49 +98,41 @@ final class SelectionUXTests: XCTestCase {
         XCTAssertEqual(viewModel.areaSelectFilter, .sketchEntitiesOnly)
     }
 
-    // MARK: - Select mode + marquee lifecycle
+    // MARK: - Press-and-hold marquee lifecycle
 
-    func testSelectModeMarqueeSelectsAdditively() throws {
+    func testHoldMarqueeSelectsWindowThenCrossing() throws {
         let viewModel = try makeViewModel()
-        let a = addBox(to: viewModel, name: "A", at: .zero)          // x,z ∈ [-1, 1]
-        let b = addBox(to: viewModel, name: "B", at: SIMD3(10, 0, 0)) // x ∈ [9, 11]
+        let a = addBox(to: viewModel, name: "A", at: .zero)          // x,z in [-1, 1]
+        let b = addBox(to: viewModel, name: "B", at: SIMD3(10, 0, 0)) // x in [9, 11]
 
-        // Outside select mode a drag never becomes a marquee.
-        XCTAssertFalse(viewModel.beginMarquee(at: SIMD2(0, 0)))
-
-        viewModel.toggleSelectMode()
-        XCTAssertTrue(viewModel.selectModeActive)
-        XCTAssertTrue(viewModel.selectionAdditive)
-
-        // Window (L→R) marquee around A.
-        XCTAssertTrue(viewModel.beginMarquee(at: SIMD2(-2, -2)))
+        // Window (L to R) marquee around A.
+        viewModel.armHoldSelect(at: SIMD2(-2, -2))
+        XCTAssertNotNil(viewModel.holdSelectArmedPoint)
+        viewModel.beginHoldMarquee(at: SIMD2(-2, -2))
+        XCTAssertNil(viewModel.holdSelectArmedPoint)
         viewModel.updateMarquee(to: SIMD2(2, 2))
         XCTAssertEqual(viewModel.marqueeState?.isWindow, true)
         viewModel.endMarquee(project: topDownProject)
         XCTAssertNil(viewModel.marqueeState)
         XCTAssertEqual(viewModel.selection, [a.id])
 
-        // Crossing (R→L) marquee over B adds to the selection (additive).
-        XCTAssertTrue(viewModel.beginMarquee(at: SIMD2(12, 2)))
+        // Crossing (R to L) marquee over B replaces the selection.
+        viewModel.armHoldSelect(at: SIMD2(12, 2))
+        viewModel.beginHoldMarquee(at: SIMD2(12, 2))
         viewModel.updateMarquee(to: SIMD2(8, -2))
         XCTAssertEqual(viewModel.marqueeState?.isWindow, false)
         viewModel.endMarquee(project: topDownProject)
-        XCTAssertEqual(viewModel.selection, [a.id, b.id])
-
-        viewModel.exitSelectMode()
-        XCTAssertFalse(viewModel.selectModeActive)
-        XCTAssertFalse(viewModel.selectionAdditive)
-        XCTAssertNil(viewModel.marqueeState)
-        // The selection survives leaving select mode.
-        XCTAssertEqual(viewModel.selection, [a.id, b.id])
+        XCTAssertEqual(viewModel.selection, [b.id])
     }
 
-    func testMarqueeIsRefusedWhileAToolOwnsInput() throws {
+    func testHoldMarqueeIsRefusedWhileAToolOwnsInput() throws {
         let viewModel = try makeViewModel()
         addBox(to: viewModel, name: "A", at: .zero)
-        viewModel.toggleSelectMode()
         viewModel.toggleMeasure() // .measuring is not a passive mode
-        XCTAssertFalse(viewModel.beginMarquee(at: SIMD2(0, 0)))
+        viewModel.armHoldSelect(at: SIMD2(0, 0))
+        XCTAssertNil(viewModel.holdSelectArmedPoint)
+        viewModel.beginHoldMarquee(at: SIMD2(0, 0))
+        XCTAssertNil(viewModel.marqueeState)
     }
 
     // MARK: - Multi-selection info bar
@@ -253,8 +245,8 @@ final class SelectionUXTests: XCTestCase {
         XCTAssertEqual(viewModel.selection, [far.id])
         XCTAssertEqual(viewModel.mode, .selected(far.id))
 
-        // Additive (select mode): choosing the other body extends.
-        viewModel.toggleSelectMode()
+        // Additive: choosing the other body extends.
+        viewModel.selectionAdditive = true
         viewModel.presentSelectThrough(ray: ray)
         viewModel.chooseSelectThrough(near.id)
         XCTAssertEqual(viewModel.selection, [far.id, near.id])

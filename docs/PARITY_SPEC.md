@@ -1573,15 +1573,18 @@ orthographic), Grid ▸ XY / YZ / ZX plane and Lock Grid Size (freezes the
 zoom-stepped spacing, named in the item), Number Format ▸ Foot & Inch
 (architectural to 1/16″) and Degree Format (fractional degrees-minutes) —
 all also in Command Search (`ViewMenuFormatTests`, `ViewsUITests`).
-**Status:** 🟡 partial — a Views toolbar menu offers the six standard views
-(Top/Bottom/Front/Back/Right/Left) plus Isometric (`StandardView`,
-`applyStandardView`, animated through `CameraAnimator`) and an
-**Orthographic** projection toggle (`CameraProjection.orthographic` branch
-in `TurntableCamera.projectionMatrix`); the same menu hosts the Display
-shader submenu + Show Hidden Edges (§16.4), Ground Shadow (§14), Isolate
-(§16.2), and Section (§16.1) entries. Missing: saved views, Nearest Ortho
-View, grid-position setting, the FOV slider (toggle only), 2-finger
-rotation option, surface analysis, view shortcuts.
+**Status:** 🟡 partial — one View & Appearance toolbar button drops down a
+panel under it with two tabs (the last one is remembered). **View:** the
+standard views Isometric/Top/Bottom/Front/Back/Right/Left + Nearest Ortho
+View, with a checkmark on the view the camera shows now
+(`StandardView.matching`, cleared by any orbit); Camera — Zoom to Fit, an
+**Orthographic** toggle, the live Field of View slider (0–100°, 0° is
+orthographic), Rotate View, Reset View & Grid; Isolate (§16.2) and Section
+(§16.1); SpaceMouse Settings when a device is connected. **Appearance:**
+display shader and surface analysis (§16.4), Hidden Edges, Pinned
+Measurements, Ground Shadow (§14), Grid position and Lock Grid Size, Number
+Format, and Analysis (Accuracy Report, Deviation Preview). Missing: saved
+views, 2-finger rotation option, Animate Camera toggle, view shortcuts.
 **Feasibility:** [mesh-kernel OK]
 
 ### 7.4 Grid & units
@@ -1648,15 +1651,17 @@ jump-into-sketch-on-tap from 3D.
 active, Tab cycles selection filters, or keys B (bodies) / F (faces) /
 E (edges); after a drag-select Tab reveals a slider to limit the selection.
 Long-tap then drag = area select on touch.
-**Status:** 🟡 partial — a palette Select mode: one-finger drags draw the
-marquee (camera orbit is suspended), left→right = window (solid rect, fully
-inside only), right→left = crossing (dashed rect, touched selects) —
-`AreaSelect` implements the membership rules over projected mesh vertices /
-tessellated sketch points, skipping hidden items. The status pill carries
-Bodies/Sketches filter chips; the resulting multi-selection shows a count +
-combined-bounds info bar, palette Delete removes it in one command. Missing:
-faces/edges filters (B/F/E), Tab filter cycling, the post-drag limit slider,
-and long-tap-drag entry without the mode.
+**Status:** 🟡 partial — press-and-hold then drag (finger or Pencil) draws
+the marquee: after ~0.5 s held still, a pulsing ring appears under the touch
+with a haptic, and moving past 4 pt (`HoldSelectTracker`) draws the box from
+the hold point; left→right = window (solid rect, fully inside only),
+right→left = crossing (dashed rect, touched selects). It arms only in the
+passive modes (no tool active), so a pause inside a tool's drag stays the
+tool's. `AreaSelect` implements the membership rules over projected mesh
+vertices / tessellated sketch points, skipping hidden items; the resulting
+multi-selection shows a count + combined-bounds info bar, palette Delete
+removes it in one command. The palette Select mode is gone. Missing:
+faces/edges filters (B/F/E), Tab filter cycling, the post-drag limit slider.
 **Feasibility:** [mesh-kernel OK]
 
 ### 8.3 Overlapping-item disambiguation & Select Through
@@ -1666,7 +1671,7 @@ them by name (hover highlights orange, parent sketch gets a thicker blue
 outline). "Select Through This Point" (context menu or Cmd+Shift+S) lists
 everything under the screen point through depth — faces, bodies, sketch
 profiles — for occluded selection; Shift + select-through adds to selection.
-**Status:** 🟡 partial — long-press in the viewport opens a "Select Through"
+**Status:** 🟡 partial — a press-and-hold lifted without moving opens a "Select Through"
 popup listing every body under the point sorted by depth
 (`HitTester.pickAllBodies`); choosing one by name selects it and dismisses.
 Missing: faces/sketch profiles in the list, hover highlighting, additive

@@ -311,6 +311,23 @@ nonisolated enum StandardView: String, CaseIterable, Identifiable, Sendable {
         return cam
     }
 
+    /// The standard view `camera` is showing now, or nil once it has been
+    /// orbited, rolled or tilted off every one (the View panel ticks it).
+    static func matching(_ camera: TurntableCamera) -> StandardView? {
+        let tolerance: Float = 0.01   // ≈ 0.6°
+        func close(_ a: Float, _ b: Float) -> Bool {
+            abs(remainder(a - b, 2 * .pi)) < tolerance
+        }
+        guard abs(camera.roll) < tolerance else { return nil }
+        return allCases.first { view in
+            let pose = view.applied(to: camera)
+            guard abs(pose.elevation - camera.elevation) < tolerance else { return false }
+            // Straight up or down, the azimuth only spins the picture; the
+            // pose squares it to a quadrant, so a match must be square too.
+            return close(pose.azimuth, camera.azimuth)
+        }
+    }
+
     /// The multiple of 90° closest to `azimuth`, so a plan view ends upright.
     static func nearestQuadrant(_ azimuth: Float) -> Float {
         (azimuth / (.pi / 2)).rounded() * (.pi / 2)

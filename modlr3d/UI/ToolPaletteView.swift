@@ -112,7 +112,7 @@ struct ToolPaletteView: View {
     private var bodyEntries: [PaletteEntry] {
         [.group(sketchGroup), .group(modifyGroup), .group(transformGroup), .group(combineGroup),
          .group(constructGroup), .item(measureItem), .item(materialItem),
-         .item(selectItem), .item(deleteItem)]
+         .item(deleteItem)]
     }
 
     private var sketchEntries: [PaletteEntry] {
@@ -287,12 +287,6 @@ struct ToolPaletteView: View {
         ToolItem(id: "Material", label: L("Material"), icon: "paintpalette",
                  enabled: !viewModel.selection.isEmpty, accessibilityID: "MaterialButton",
                  run: { viewModel.showMaterialSheet = true })
-    }
-
-    private var selectItem: ToolItem {
-        ToolItem(id: "Select", label: L("Select"), icon: "cursorarrow.and.square.on.square.dashed",
-                 active: viewModel.selectModeActive, accessibilityID: "SelectModeButton",
-                 run: { viewModel.toggleSelectMode() })
     }
 
     /// Sketch ▸ Mirror: select shapes, tap Mirror, then tap the line to

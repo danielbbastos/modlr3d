@@ -439,3 +439,30 @@ final class CameraTests: XCTestCase {
         XCTAssertEqual(OrientationCube.pose(lookingAlong: SIMD3(1, 0, 0), from: camera).roll, 0)
     }
 }
+
+final class StandardViewMatchingTests: XCTestCase {
+    func testEveryStandardPoseMatchesItself() {
+        let start = TurntableCamera()
+        for view in StandardView.allCases {
+            XCTAssertEqual(StandardView.matching(view.applied(to: start)), view)
+        }
+    }
+
+    func testOrbitedCameraMatchesNothing() {
+        var cam = StandardView.front.applied(to: TurntableCamera())
+        cam.azimuth += 0.2
+        XCTAssertNil(StandardView.matching(cam))
+    }
+
+    func testRolledCameraMatchesNothing() {
+        var cam = StandardView.right.applied(to: TurntableCamera())
+        cam.roll = 0.3
+        XCTAssertNil(StandardView.matching(cam))
+    }
+
+    func testAzimuthWrapsAroundFullTurn() {
+        var cam = StandardView.left.applied(to: TurntableCamera())
+        cam.azimuth += 2 * .pi
+        XCTAssertEqual(StandardView.matching(cam), .left)
+    }
+}
