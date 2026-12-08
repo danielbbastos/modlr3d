@@ -8441,7 +8441,17 @@ final class EditorViewModel {
     /// normal; anywhere else orbits. Claim test mirrors the extrude anchor
     /// math with a screen-space tolerance around the arrow's axis.
     func beginSectionDrag(ray: Ray) -> Bool {
-        guard let section = sectionState, toolContext == nil else { return false }
+        guard let param = sectionArrowHit(ray: ray), let section = sectionState else { return false }
+        sectionDragAnchor = param
+        sectionDragStartOffset = section.offset
+        return true
+    }
+
+    /// Read-only: is `ray` on the section pull arrow's grab zone? Returns the
+    /// axis parameter of the grab. Shared by `beginSectionDrag` and the
+    /// press-and-hold gate.
+    func sectionArrowHit(ray: Ray) -> Float? {
+        guard let section = sectionState, toolContext == nil else { return nil }
         let plane = section.plane
         let n = simd_normalize(section.basePlane.normal)
         let axisOrigin = SIMD3<Float>(
@@ -8454,17 +8464,15 @@ final class EditorViewModel {
               let param = LineMath.closestParamOnLine(
                   origin: axisOrigin, direction: axisDirection, to: ray
               )
-        else { return false }
+        else { return nil }
         let closest = axisOrigin + axisDirection * param
         let along = max(simd_dot(closest - ray.origin, ray.direction), 0)
         let gap = simd_length(ray.origin + ray.direction * along - closest)
         // Forgiving grab: within ~36pt of the axis, ~220pt of the origin.
         guard gap <= Float(36 * worldPerPoint),
               abs(param) <= Float(220 * worldPerPoint)
-        else { return false }
-        sectionDragAnchor = param
-        sectionDragStartOffset = section.offset
-        return true
+        else { return nil }
+        return param
     }
 
     func updateSectionDrag(ray: Ray, screenDeltaWorld: Double) {
@@ -9019,29 +9027,6 @@ final class EditorViewModel {
 
     // MARK: - Area select (plan §B13 UI, spec §8.2)
 
-    /// Marquee filter chips (spec §8.2's B/F/E keys reduced to
-    /// Bodies | Sketches for v1). At least one kind always stays on.
-    private(set) var areaSelectIncludesBodies = true
-    private(set) var areaSelectIncludesSketches = true
-
-    var areaSelectFilter: AreaSelect.Filter {
-        switch (areaSelectIncludesBodies, areaSelectIncludesSketches) {
-        case (true, false): return .bodiesOnly
-        case (false, true): return .sketchEntitiesOnly
-        default: return .bodiesAndSketchEntities
-        }
-    }
-
-    func toggleAreaSelectBodies() {
-        guard !areaSelectIncludesBodies || areaSelectIncludesSketches else { return }
-        areaSelectIncludesBodies.toggle()
-    }
-
-    func toggleAreaSelectSketches() {
-        guard !areaSelectIncludesSketches || areaSelectIncludesBodies else { return }
-        areaSelectIncludesSketches.toggle()
-    }
-
     /// Live marquee rectangle for the SwiftUI overlay; screen points in
     /// viewport coordinates. Drag direction picks the semantics and the
     /// standard visual cue: left→right window (solid border), right→left
@@ -9095,14 +9080,20 @@ final class EditorViewModel {
     }
 
     /// Finish the marquee: run AreaSelect over the current drawables with
-    /// the chip filter. `project` is the renderer camera's world→screen map.
-    func endMarquee(project: (SIMD3<Float>) -> SIMD2<Double>?) {
+    /// the full filter. `project` is the renderer camera's world→screen map.
+    /// A marquee extends the selection by the same rule a tap does
+    /// (`SelectionExtension.extends(shift:)`); `shiftHeld` is the hold
+    /// recognizer's Shift state.
+    func endMarquee(shiftHeld: Bool = false, project: (SIMD3<Float>) -> SIMD2<Double>?) {
         guard let marquee = marqueeState else { return }
         marqueeState = nil
+        let savedAdditive = selectionAdditive
+        if AppSettings.shared.selectionExtension.extends(shift: shiftHeld) { selectionAdditive = true }
+        defer { selectionAdditive = savedAdditive }
         performAreaSelect(
             dragStart: marquee.start,
             dragEnd: marquee.current,
-            filter: areaSelectFilter,
+            filter: .bodiesAndSketchEntities,
             project: project
         )
     }
@@ -15577,8 +15568,7 @@ final class EditorViewModel {
 
     /// "Using a finger, double-tap on the grid, a planar surface or
     /// construction plane" starts sketching there, with no tool armed. Only
-    /// where no other tool is waiting for input, and not in Select mode
-    /// (there a double-tap selects the body). False = not handled.
+    /// where no other tool is waiting for input. False = not handled.
     private func startSketchFromFingerDoubleTap(ray: Ray) -> Bool {
         guard doubleTapFromFinger, !selectionAdditive else { return false }
         switch mode {
@@ -20074,7 +20064,14 @@ final class EditorViewModel {
     /// A drag that starts on a placed point takes it. False otherwise, so
     /// the drag orbits as usual.
     func beginMeasurePointDrag(ray: Ray) -> Bool {
-        guard case .measuring = mode, measureType != .object, !measurePoints.isEmpty else { return false }
+        guard let index = measurePointHit(ray: ray) else { return false }
+        measureDragIndex = index
+        return true
+    }
+
+    /// Read-only: the placed measure point under `ray`, if any.
+    func measurePointHit(ray: Ray) -> Int? {
+        guard case .measuring = mode, measureType != .object, !measurePoints.isEmpty else { return nil }
         let tolerance = max(0.5, 30 * worldPerPoint)
         var best: (index: Int, distance: Double)?
         for (i, p) in measurePoints.enumerated() {
@@ -20084,9 +20081,7 @@ final class EditorViewModel {
             let d = Double(simd_length(pf - ray.point(at: t)))
             if d <= tolerance, best == nil || d < best!.distance { best = (i, d) }
         }
-        guard let best else { return false }
-        measureDragIndex = best.index
-        return true
+        return best?.index
     }
 
     /// The dragged point snaps to the notable point under the finger.

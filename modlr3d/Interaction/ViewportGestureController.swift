@@ -34,7 +34,7 @@ protocol ViewportGestureDelegate: AnyObject {
     func gestureDragEnded(at point: CGPoint)
     /// Press-and-hold (spec §8.2–8.3). Asked when a held touch would arm:
     /// false leaves the touch to the other recognizers (a tool's drag).
-    func gestureHoldShouldBegin(at point: CGPoint) -> Bool
+    func gestureHoldShouldBegin(at point: CGPoint, isFinger: Bool) -> Bool
     /// The hold armed: show that a drag now draws a selection marquee.
     func gestureHoldArmed(at point: CGPoint)
     /// The held touch moved past `HoldSelectTracker.dragThreshold`: a marquee
@@ -42,7 +42,7 @@ protocol ViewportGestureDelegate: AnyObject {
     func gestureHoldDragChanged(from start: CGPoint, to point: CGPoint)
     /// Lifted: `dragged` finishes the marquee; otherwise it was a plain
     /// hold, which is Select Through (every body under the point).
-    func gestureHoldEnded(at point: CGPoint, dragged: Bool)
+    func gestureHoldEnded(at point: CGPoint, dragged: Bool, shiftHeld: Bool)
     /// The system took the touch away: drop the ring and any marquee.
     func gestureHoldCancelled()
     /// Pointer / Apple-Pencil hover moved to `point` (no touch down). Drives
@@ -81,6 +81,7 @@ final class ViewportGestureController: NSObject {
     private var orbitTouchIsFinger = false
     private weak var tapRecognizer: UITapGestureRecognizer?
     private weak var holdRecognizer: UILongPressGestureRecognizer?
+    private var holdIsFinger = false
     /// The press-and-hold in progress (armed or drawing its marquee).
     private var hold: HoldSelectTracker?
     /// Set in shouldReceive: the tap is being made with a finger / a Pencil.
@@ -443,7 +444,9 @@ final class ViewportGestureController: NSObject {
         case .ended:
             guard let tracker = hold else { return }
             hold = nil
-            delegate?.gestureHoldEnded(at: location, dragged: tracker.isDragging)
+            delegate?.gestureHoldEnded(
+                at: location, dragged: tracker.isDragging,
+                shiftHeld: gesture.modifierFlags.contains(.shift))
             redraw()
         case .cancelled, .failed:
             guard hold != nil else { return }
@@ -484,7 +487,8 @@ extension ViewportGestureController: UIGestureRecognizerDelegate {
         // tool (sketching, extruding…) a pause before a drag stays the
         // tool's drag.
         guard gestureRecognizer === holdRecognizer, let view else { return true }
-        return delegate?.gestureHoldShouldBegin(at: gestureRecognizer.location(in: view)) ?? false
+        return delegate?.gestureHoldShouldBegin(
+            at: gestureRecognizer.location(in: view), isFinger: holdIsFinger) ?? false
     }
 
     func gestureRecognizer(
@@ -497,6 +501,13 @@ extension ViewportGestureController: UIGestureRecognizerDelegate {
             orbitTouchIsPencil = touch.type == .pencil
             orbitTouchIsFinger = touch.type == .direct
             if let view { orbitTouchDown = touch.location(in: view) }
+        }
+        if gestureRecognizer === holdRecognizer {
+            #if targetEnvironment(macCatalyst)
+            holdIsFinger = false
+            #else
+            holdIsFinger = touch.type == .direct
+            #endif
         }
         if gestureRecognizer === tapRecognizer {
             #if targetEnvironment(macCatalyst)

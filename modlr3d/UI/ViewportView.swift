@@ -862,8 +862,28 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     }
 
     /// Press-and-hold arms a marquee in the passive modes; lifting in place is Select Through.
-    func gestureHoldShouldBegin(at point: CGPoint) -> Bool {
-        viewModel.canHoldSelect
+    func gestureHoldShouldBegin(at point: CGPoint, isFinger: Bool) -> Bool {
+        guard viewModel.canHoldSelect else { return false }
+        return !dragWouldGrabHandle(at: point, isFinger: isFinger)
+    }
+
+    /// Read-only mirror of the grab targets `gestureDragBegan` claims in the
+    /// passive modes (.idle/.selected/.editingPrimitive/.faceSelected), so a
+    /// hold never steals a handle drag. Keep in step with `gestureDragBegan`.
+    /// A finger after a Pencil never grabs handles, so the hold may arm there.
+    private func dragWouldGrabHandle(at point: CGPoint, isFinger: Bool) -> Bool {
+        if let view, OrientationCube.rect(in: view.bounds.size).contains(point) { return true }
+        if isFinger && viewModel.sawApplePencil { return false }
+        if viewModel.gizmoRepositionArmed, viewModel.gizmoOrigin != nil { return true }
+        if let ray = ray(at: point) {
+            if viewModel.measurePointHit(ray: ray) != nil { return true }
+            if viewModel.sectionArrowHit(ray: ray) != nil { return true }
+        }
+        if case .faceSelected = viewModel.mode,
+           let arrow = viewModel.pullArrowState,
+           hitsPullArrowScreen(point: point, arrow: arrow) { return true }
+        if viewModel.gizmoOrigin != nil, gizmoPart(at: point) != nil { return true }
+        return false
     }
 
     func gestureHoldArmed(at point: CGPoint) {
@@ -879,11 +899,11 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         viewModel.updateMarquee(to: SIMD2(Double(point.x), Double(point.y)))
     }
 
-    func gestureHoldEnded(at point: CGPoint, dragged: Bool) {
+    func gestureHoldEnded(at point: CGPoint, dragged: Bool, shiftHeld: Bool) {
         viewModel.disarmHoldSelect()
         if dragged {
             viewModel.updateMarquee(to: SIMD2(Double(point.x), Double(point.y)))
-            viewModel.endMarquee { [weak self] world in
+            viewModel.endMarquee(shiftHeld: shiftHeld) { [weak self] world in
                 self?.worldToScreen(world)
             }
             sceneDidChange()

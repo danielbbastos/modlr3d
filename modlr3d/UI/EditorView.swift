@@ -1426,6 +1426,7 @@ struct EditorView: View {
                             .overlay(RoundedRectangle(cornerRadius: 22).stroke(.quaternary, lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
                             .padding(.top, 8)
+                            .padding(.bottom, 16)
                             .padding(.trailing, 12)
                             .transition(.scale(scale: 0.94, anchor: .topTrailing)
                                 .combined(with: .offset(y: -10))
@@ -2337,7 +2338,8 @@ struct EditorView: View {
             .environment(\.defaultMinListRowHeight, 40)
         }
         .font(Self.panelFont)
-        .frame(width: 340, height: 520)
+        .frame(width: 340)
+        .frame(maxHeight: 520)   // the List flexes: shorter screens shrink it
     }
 
     private static let panelFont: Font = .subheadline

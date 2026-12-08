@@ -80,24 +80,6 @@ final class SelectionUXTests: XCTestCase {
         XCTAssertEqual(items, [.sketchEntity(entity)])
     }
 
-    func testFilterChipsMapToFilterAndKeepOneKindOn() throws {
-        let viewModel = try makeViewModel()
-        XCTAssertEqual(viewModel.areaSelectFilter, .bodiesAndSketchEntities)
-
-        viewModel.toggleAreaSelectSketches()
-        XCTAssertEqual(viewModel.areaSelectFilter, .bodiesOnly)
-
-        // Turning Bodies off while Sketches is off would leave nothing — the
-        // toggle refuses.
-        viewModel.toggleAreaSelectBodies()
-        XCTAssertTrue(viewModel.areaSelectIncludesBodies)
-        XCTAssertEqual(viewModel.areaSelectFilter, .bodiesOnly)
-
-        viewModel.toggleAreaSelectSketches()
-        viewModel.toggleAreaSelectBodies()
-        XCTAssertEqual(viewModel.areaSelectFilter, .sketchEntitiesOnly)
-    }
-
     // MARK: - Press-and-hold marquee lifecycle
 
     func testHoldMarqueeSelectsWindowThenCrossing() throws {
@@ -123,6 +105,34 @@ final class SelectionUXTests: XCTestCase {
         XCTAssertEqual(viewModel.marqueeState?.isWindow, false)
         viewModel.endMarquee(project: topDownProject)
         XCTAssertEqual(viewModel.selection, [b.id])
+    }
+
+    func testHoldMarqueeAddsWhenSelectionExtends() throws {
+        let saved = AppSettings.shared.selectionExtension
+        defer { AppSettings.shared.selectionExtension = saved }
+        let viewModel = try makeViewModel()
+        let a = addBox(to: viewModel, name: "A", at: .zero)
+        let b = addBox(to: viewModel, name: "B", at: SIMD3(10, 0, 0))
+
+        func marquee(_ from: SIMD2<Double>, _ to: SIMD2<Double>, shift: Bool) {
+            viewModel.armHoldSelect(at: from)
+            viewModel.beginHoldMarquee(at: from)
+            viewModel.updateMarquee(to: to)
+            viewModel.endMarquee(shiftHeld: shift, project: topDownProject)
+        }
+        // Click Adds: no Shift extends.
+        AppSettings.shared.selectionExtension = .click
+        marquee(SIMD2(-2, -2), SIMD2(2, 2), shift: false)
+        marquee(SIMD2(8, -2), SIMD2(12, 2), shift: false)
+        XCTAssertEqual(viewModel.selection, [a.id, b.id])
+        XCTAssertFalse(viewModel.selectionAdditive)
+
+        // Shift-Click Adds: only with Shift.
+        AppSettings.shared.selectionExtension = .shiftClick
+        marquee(SIMD2(-2, -2), SIMD2(2, 2), shift: false)
+        XCTAssertEqual(viewModel.selection, [a.id])
+        marquee(SIMD2(8, -2), SIMD2(12, 2), shift: true)
+        XCTAssertEqual(viewModel.selection, [a.id, b.id])
     }
 
     func testHoldMarqueeIsRefusedWhileAToolOwnsInput() throws {

@@ -1638,7 +1638,7 @@ can invert this — built 2026-10-13, Settings ▸ Interface; §17). Selecting a
 editing that sketch without rotating the camera.
 **Status:** 🟡 partial — tap = planar face selection with orange highlight
 (`selectFaceOrBody` + `FaceTopology`), fallback to whole body on curved
-regions; double-click (finger: in Select mode) = whole body; tap empty = deselect; sketch elements are
+regions; double-click: Pencil/pointer = whole body, a finger double-tap on a planar face (or the grid) starts a sketch there instead (`startSketchFromFingerDoubleTap`); tap empty = deselect; sketch elements are
 tap-selectable while in sketch mode (`selectedSketchEntityIDs`). Missing:
 edge selection, multi-select, highlight-through-occluders,
 jump-into-sketch-on-tap from 3D.
