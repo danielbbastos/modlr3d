@@ -15,10 +15,11 @@ final class SplineConstructionTests: XCTestCase {
 
     private let zigzag: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(10, 10), SIMD2(20, 0), SIMD2(30, 10), SIMD2(40, 0)]
 
-    func testFitKeepsTheTappedPoints() throws {
+    func testFitPassesThroughTheTappedPoints() throws {
         let entity = try XCTUnwrap(SplineConstruction.entity(id: UUID(), type: .fit, points: zigzag, closed: false))
         guard case let .spline(_, points, closed) = entity else { return XCTFail("expected a spline") }
-        XCTAssertEqual(points, zigzag)
+        XCTAssertEqual(points, SplineConstruction.bake(SplineDesign(type: .fit, points: zigzag, closed: false)))
+        for p in zigzag { XCTAssertTrue(points.contains(p)) }
         XCTAssertFalse(closed)
     }
 

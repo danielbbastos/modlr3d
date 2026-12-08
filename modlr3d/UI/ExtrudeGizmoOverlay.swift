@@ -149,11 +149,18 @@ struct ExtrudeGizmoOverlay: View {
                 path.move(to: base)
                 path.addLine(to: anchor.point)
             }
-            .stroke(Color.white.opacity(0.7),
+            .stroke(Self.axisLineColor(darkCanvas: viewModel.darkCanvas),
                     style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0, 5]))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+
+    /// The dotted axis line's colour: the secondary guide grey spline
+    /// control lines use too.
+    static func axisLineColor(darkCanvas: Bool) -> Color {
+        let c = EditorViewModel.secondaryLineColor(darkCanvas: darkCanvas)
+        return Color(red: Double(c.x), green: Double(c.y), blue: Double(c.z), opacity: Double(c.w))
     }
 
     /// The grab handle: a double-headed arrow drawn as a small 3D slab, the

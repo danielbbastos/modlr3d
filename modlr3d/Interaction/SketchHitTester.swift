@@ -67,6 +67,10 @@ nonisolated enum SketchHitTester {
         case radiusY
         case arcStart
         case arcEnd
+        /// A spline design point (fit point or control-polygon vertex).
+        case splinePoint(Int)
+        /// A knob of a fit point's tangent handle.
+        case splineTangent(index: Int, outgoing: Bool)
     }
 
     struct ControlHit {
@@ -99,6 +103,33 @@ nonisolated enum SketchHitTester {
             if d <= tolerance, best == nil || d < best!.distance {
                 best = EntityHit(entity: entity, distance: d)
             }
+        }
+        return best
+    }
+
+    /// Nearest editable part of a spline design: the tangent knobs of the
+    /// picked fit points first, then the design points.
+    static func nearestSplineDesignControl(
+        to p: SIMD2<Double>, design: SplineDesign, selectedPoints: [Int], tolerance: Double
+    ) -> (kind: ControlKind, point: SIMD2<Double>)? {
+        if design.type == .fit {
+            let candidates: [(ControlKind, SIMD2<Double>)] = selectedPoints.flatMap { index in
+                let knobs = SplineConstruction.tangentKnobs(of: design, at: index)
+                return [
+                    knobs.outgoing.map { (ControlKind.splineTangent(index: index, outgoing: true), $0) },
+                    knobs.incoming.map { (ControlKind.splineTangent(index: index, outgoing: false), $0) },
+                ].compactMap { $0 }
+            }
+            if let best = candidates.min(by: { simd_length($0.1 - p) < simd_length($1.1 - p) }),
+               simd_length(best.1 - p) <= tolerance {
+                return (best.0, best.1)
+            }
+        }
+        var best: (kind: ControlKind, point: SIMD2<Double>)?
+        var bestDistance = tolerance
+        for (i, point) in design.points.enumerated() where simd_length(point - p) <= bestDistance {
+            bestDistance = simd_length(point - p)
+            best = (.splinePoint(i), point)
         }
         return best
     }

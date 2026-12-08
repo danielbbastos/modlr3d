@@ -116,6 +116,26 @@ periodic for kind 3. `ProfileDetector` emits it for `.spline` chains (and fills
 `boundaryIdentity(wireEdge:wireEdgeCount:)` already maps one wire edge to
 one segment.
 
+### Exact curves from spline designs (2026-12-07)
+
+A spline drawn with the Spline tool keeps a design (`Sketch.splineDesigns`);
+its entity stores a dense bake of that design (24 samples per designed span
+for Fit, 6 for Control). Sent through the Catmull–Rom channel above, every
+sample became its own B-spline span, and a 6-point closed Fit spline took
+~520 ms to extrude and ~330 ms to fillet all its rims (Control: ~180 / ~130).
+When the design is in step with its entity, profiles (and imprints) now carry
+`ExactSplineCurve` — the design's own cubic Béziers (`hermiteSpans` for Fit,
+the B-spline split per knot span for Control) with knot intervals chosen so
+every smooth joint is parametric C1 — packed as `kind 4 (open) / 5 (closed),
+spans, intervals…, 3·spans + 1 poles`, a span that starts at a sharp point
+carrying its interval negated. `M3DBezierChainEdge` assembles ONE B-spline
+edge from them; only those sharp joints stay C0, and the wire builder splits
+the edge exactly there — Swift decides the corners (`cornerJoints`), so the
+wire always has `corners + 1` pieces and naming maps every one. Same ring: ~57 ms extrude,
+~10 ms fillets, for both types (`SplineExactKernelTests`). Profile loops
+also sample a dense bake lightly (`ProfileDetector.splineSamples`, ~256
+samples in all), since the loop's self-intersection test is quadratic.
+
 ## What does NOT change
 
 - The render mesh keeps sampling Catmull–Rom — by construction the same

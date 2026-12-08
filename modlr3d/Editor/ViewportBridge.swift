@@ -130,6 +130,10 @@ struct SketchLineBatch {
     /// Pairs: [a0,b0, a1,b1, ...]
     var segments: [SIMD3<Float>]
     var color: SIMD4<Float>
+    /// A guide (the violet snap / inference lines): drawn at half the
+    /// stroke width, and left out of the scene bounds (guides run far
+    /// past the geometry).
+    var isGuide = false
 }
 
 /// Translucent triangles filling closed sketch profiles (the reference app-style fill).
@@ -309,7 +313,7 @@ struct ViewportScene {
                 fold(SIMD3(world4.x, world4.y, world4.z))
             }
         }
-        for batch in sketchLines {
+        for batch in sketchLines where !batch.isGuide {
             for point in batch.segments { fold(point) }
         }
         for batch in profileFills {
