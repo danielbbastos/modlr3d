@@ -222,7 +222,8 @@ and knobs are purple while the curve sets the tangent and green once it is
 set, and picked points and knobs sit on soft orange halos. A badge under a
 single picked interior point toggles it sharp (each arm turns on its own;
 icon ^) or smooth (dragging one arm mirrors the other, same line and length;
-icon an arch), one undo step. A dragged fit point catches each axis on its
+icon an arch), one undo step; both icons are white with an orange dot for the
+point. A dragged fit point catches each axis on its
 own (existing geometry first): the spline's other points, else a grid line,
 so it slides along a line and settles on a corner. Thin violet guide rays show
 what it caught: from the point it lines up with through it, or along the grid

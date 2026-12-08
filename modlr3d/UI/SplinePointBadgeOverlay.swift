@@ -26,7 +26,6 @@ struct SplinePointBadgeOverlay: View {
                     viewModel.toggleSelectedSplinePointSharp()
                 } label: {
                     SplinePointModeIcon(isSharp: badge.isSharp)
-                        .foregroundStyle(badge.isSharp ? Color.orange : Color.white)
                         .frame(width: 30, height: 26)
                         .background(Color(white: 0.18).opacity(0.92), in: RoundedRectangle(cornerRadius: 6))
                 }
@@ -42,7 +41,8 @@ struct SplinePointBadgeOverlay: View {
     }
 }
 
-/// Arch (smooth) or ^ (sharp) with a dot at the apex — the fit point.
+/// Arch (smooth) or ^ (sharp) in white, with an orange dot at the apex —
+/// the fit point.
 private struct SplinePointModeIcon: View {
     let isSharp: Bool
 
@@ -64,12 +64,11 @@ private struct SplinePointModeIcon: View {
                               control2: CGPoint(x: w - 1, y: controlY))
                 apex = CGPoint(x: w / 2, y: top)
             }
-            let ink = GraphicsContext.Shading.foreground
-            context.stroke(path, with: ink,
+            context.stroke(path, with: .color(.white),
                            style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
             let r: CGFloat = 2.2
             context.fill(Path(ellipseIn: CGRect(x: apex.x - r, y: apex.y - r, width: 2 * r, height: 2 * r)),
-                         with: ink)
+                         with: .color(.orange))
         }
         .frame(width: 16, height: 12)
     }
