@@ -13262,15 +13262,22 @@ final class EditorViewModel {
                 activeGuides = []
             }
         }
-        if !caught {
+        if case let .splineTangent(index, outgoing) = control, design.points.indices.contains(index) {
+            // A knob turns about its fit point: the handle snaps to the
+            // horizontal, the vertical, the diagonals and the direction it had
+            // when the drag began — never to grid corners or other points.
+            let knobs = SplineConstruction.tangentKnobs(of: design, at: index)
+            let snap = Self.splineKnobSnap(
+                raw, pivot: design.points[index], original: outgoing ? knobs.outgoing : knobs.incoming,
+                window: sketchSnapTolerance, reach: 4000 * worldPerPoint)
+            target = snap.point
+            activeGuides = snap.guide.map { [$0] } ?? []
+        } else if !caught {
             let references: [SIMD2<Double>]
-            switch control {
-            case let .splinePoint(index):
+            if case let .splinePoint(index) = control {
                 let moving = drag.splineGroup ?? [index]
                 references = design.points.indices.filter { !moving.contains($0) }.map { design.points[$0] }
-            case let .splineTangent(index, _):
-                references = design.points.indices.contains(index) ? [design.points[index]] : []
-            default:
+            } else {
                 references = []
             }
             let snap = Self.splineDragSnap(
@@ -13314,10 +13321,53 @@ final class EditorViewModel {
         }
     }
 
-    /// Where a dragged spline point or tangent knob settles, and the violet
-    /// guides that show why. Each axis on its own catches the nearest
-    /// reference coordinate within `referenceWindow` (the spline's other
-    /// points; a knob's own fit point), else a grid line within `gridWindow`:
+    /// Where a dragged tangent knob settles, and the one violet guide that
+    /// shows why. The handle (pivot → knob) snaps when the knob comes within
+    /// `window` of a line through the pivot: horizontal, vertical, either
+    /// diagonal, or the handle's direction at the start of the drag
+    /// (`original`, which also catches the knob back onto its old spot). The
+    /// knob slides along the line, free in length; the guide is the whole
+    /// line through the pivot, out to `reach` both ways.
+    nonisolated static func splineKnobSnap(
+        _ raw: SIMD2<Double>, pivot: SIMD2<Double>, original: SIMD2<Double>?,
+        window: Double, reach: Double
+    ) -> (point: SIMD2<Double>, guide: AutoConstraintEngine.Guide?) {
+        let v = raw - pivot
+        guard simd_length(v) > 1e-9 else { return (raw, nil) }
+        let r = 0.5.squareRoot()
+        var lines: [(direction: SIMD2<Double>, kind: AutoConstraintEngine.Guide.Kind)] = [
+            (SIMD2(1, 0), .horizontal), (SIMD2(0, 1), .vertical),
+            (SIMD2(r, r), .parallel), (SIMD2(-r, r), .parallel)]
+        var originalDirection: SIMD2<Double>?
+        if let original, simd_length(original - pivot) > 1e-9 {
+            let d = simd_normalize(original - pivot)
+            originalDirection = d
+            // The original line wins ties with an axis it coincides with.
+            lines.insert((d, .parallel), at: 0)
+        }
+        var best: (point: SIMD2<Double>, direction: SIMD2<Double>, kind: AutoConstraintEngine.Guide.Kind)?
+        var bestDistance = window
+        for line in lines {
+            let along = simd_dot(v, line.direction)
+            let off = abs(v.x * line.direction.y - v.y * line.direction.x)
+            if off < bestDistance {
+                bestDistance = off
+                best = (pivot + line.direction * along, line.direction, line.kind)
+            }
+        }
+        guard var best else { return (raw, nil) }
+        if let original, let originalDirection, best.direction == originalDirection,
+           simd_length(raw - original) < window {
+            best.point = original
+        }
+        return (best.point, .init(kind: best.kind, a: pivot - best.direction * reach,
+                                  b: pivot + best.direction * reach))
+    }
+
+    /// Where a dragged spline point settles, and the violet guides that show
+    /// why. Each axis on its own catches the nearest reference coordinate
+    /// within `referenceWindow` (the spline's other points), else a grid
+    /// line within `gridWindow`:
     /// near one line the point slides along it, near two it sits on the
     /// corner. A guide is a ray, not a full line: from a reference point
     /// through the dragged one and on, or along a grid line from the dragged

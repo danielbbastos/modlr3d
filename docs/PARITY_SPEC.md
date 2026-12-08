@@ -222,12 +222,15 @@ and knobs are purple while the curve sets the tangent and green once it is
 set, and picked points and knobs sit on soft orange halos. A badge under a
 single picked interior point toggles it sharp (each arm turns on its own;
 icon ^) or smooth (dragging one arm mirrors the other, same line and length;
-icon an arch), one undo step. A dragged fit point or tangent knob catches
-each axis on its own (existing geometry first): the spline's other points (a
-knob: its own fit point), else a grid line, so it slides along a line and
-settles on a corner. Thin violet guide rays show what it caught: from the
-point it lines up with through it, or along the grid line the way it is
-heading (never a full cross). A new Fit spline's start direction (from its first stroke) holds
+icon an arch), one undo step. A dragged fit point catches each axis on its
+own (existing geometry first): the spline's other points, else a grid line,
+so it slides along a line and settles on a corner. Thin violet guide rays show
+what it caught: from the point it lines up with through it, or along the grid
+line the way it is heading (never a full cross). A dragged tangent knob snaps
+by angle only: its handle catches the horizontal, the vertical, either
+diagonal, or the direction it had when the drag began (and that knob's old
+spot), sliding along the line at any length, with one guide, the whole line
+through the fit point. A new Fit spline's start direction (from its first stroke) holds
 only while drawing: the first point or handle edit releases it, so the whole
 curve, its first segment included, follows the edit. Control polygons and design
 points draw in a neutral grey apart from the curve; while a stroke extends a
@@ -242,7 +245,7 @@ follows its entity when the solver moves an end or the whole curve is
 moved/rotated/scaled/mirrored, and is dropped on any other change
 (`SplineDesignTests`).
 **Missing:** solver-driven design-point drags (a welded end can pull away),
-H/V snap on tangent knobs, designs on mirror/pattern copies, sharp/smooth points and
+designs on mirror/pattern copies, sharp/smooth points and
 Break/Join, interior points as solver variables, tangent constraints at the
 ends, spline trim/offset, the reference's "invalid curve" rejection of
 degenerate strokes, live dimensions while dragging a tangent handle, and the

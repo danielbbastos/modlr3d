@@ -724,9 +724,9 @@ final class SplineDesignTests: XCTestCase {
         XCTAssertNil(moved.tangents[0])
     }
 
-    /// A tangent knob catches grid lines one axis at a time: near one line
-    /// it slides along it, with a guide on that line.
-    @MainActor func testTangentKnobSlidesAlongAGridLine() throws {
+    /// A tangent knob turns about its fit point and snaps by angle (here the
+    /// diagonal), with one guide: the whole line through the fit point.
+    @MainActor func testTangentKnobSnapsToTheDiagonal() throws {
         let vm = try makeViewModel(type: .fit)
         stroke(vm, [SIMD2(0, 0), SIMD2(10, 0)])
         stroke(vm, [SIMD2(10, 0), SIMD2(20, 6)])
@@ -735,14 +735,47 @@ final class SplineDesignTests: XCTestCase {
         let design = try XCTUnwrap(splines(vm).first?.design)
         let knob = try XCTUnwrap(SplineConstruction.tangentKnobs(of: design, at: 2).outgoing)
         XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, knob)))
-        let pen = SIMD2<Double>(24.47, 9.12)
+        let pen = SIMD2<Double>(24.03, 10)
         vm.updateSketchStroke(ray: ray(vm, pen))
-        XCTAssertEqual(vm.activeGuides.map(\.kind), [.horizontal])
+        XCTAssertEqual(vm.activeGuides.count, 1)
+        let guide = try XCTUnwrap(vm.activeGuides.first)
+        XCTAssertEqual(guide.kind, .parallel)
+        XCTAssertEqual(simd_normalize(guide.b - guide.a).x, 0.5.squareRoot(), accuracy: 1e-9)
         vm.endSketchStroke(ray: ray(vm, pen))
+        XCTAssertTrue(vm.activeGuides.isEmpty)
         let edited = try XCTUnwrap(splines(vm).first?.design)
         let moved = try XCTUnwrap(SplineConstruction.tangentKnobs(of: edited, at: 2).outgoing)
-        XCTAssertEqual(moved.x, 24.47, accuracy: 1e-6)
-        XCTAssertEqual(moved.y, 9, accuracy: 1e-6)
+        XCTAssertEqual(moved.x - 20, moved.y - 6, accuracy: 1e-6, "on the 45° line")
+    }
+
+    /// A knob snaps to the axes, both diagonals and its own starting
+    /// direction (and spot) — never to grid corners.
+    func testKnobSnapsByAngleOnly() {
+        typealias VM = EditorViewModel
+        let pivot = SIMD2<Double>(10, 10)
+        // Near horizontal: slides along it, at any length; a full line.
+        var snap = VM.splineKnobSnap(SIMD2(13.37, 10.2), pivot: pivot, original: nil, window: 0.5, reach: 100)
+        XCTAssertEqual(snap.point, SIMD2(13.37, 10))
+        XCTAssertEqual(snap.guide, .init(kind: .horizontal, a: SIMD2(-90, 10), b: SIMD2(110, 10)))
+        // The other diagonal, behind the pivot.
+        snap = VM.splineKnobSnap(SIMD2(7.1, 13.1), pivot: pivot, original: nil, window: 0.5, reach: 100)
+        XCTAssertEqual(snap.point.x, 7, accuracy: 1e-9)
+        XCTAssertEqual(snap.point.y, 13, accuracy: 1e-9)
+        XCTAssertEqual(snap.guide?.kind, .parallel)
+        // Off every line: free, even right on a grid corner.
+        snap = VM.splineKnobSnap(SIMD2(13, 12), pivot: pivot, original: nil, window: 0.5, reach: 100)
+        XCTAssertEqual(snap.point, SIMD2(13, 12))
+        XCTAssertNil(snap.guide)
+        // The starting direction (here ~63°) is a snap line too, and near
+        // its old spot the knob settles back on it.
+        let original = pivot + SIMD2(1, 2) * 2
+        snap = VM.splineKnobSnap(pivot + SIMD2(1, 2) * 3 + SIMD2(0.2, -0.1), pivot: pivot, original: original,
+                                 window: 0.5, reach: 100)
+        XCTAssertEqual(simd_length(snap.point - (pivot + SIMD2(1, 2) * 3)), 0, accuracy: 1e-9)
+        XCTAssertEqual(snap.guide?.kind, .parallel)
+        snap = VM.splineKnobSnap(original + SIMD2(0.1, 0.05), pivot: pivot, original: original,
+                                 window: 0.5, reach: 100)
+        XCTAssertEqual(snap.point, original)
     }
 
     /// Each axis catches on its own; a guide is a ray the way the point
