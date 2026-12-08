@@ -98,13 +98,19 @@ nonisolated struct ShortcutCustomization: Codable, Equatable, Sendable {
         KeyChord(",", .command), KeyChord("t", .command), KeyChord("r", .command), KeyChord("l", .command),
     ]
 
+    /// Shift+letter keys that apply a sketch constraint
+    /// (`CommandShortcutsView.constraintShortcuts`): never assignable, or the
+    /// command would silently collide with the constraint while sketching.
+    static let constraintShortcutKeys: Set<String> = ["c", "h", "v", "p", "e", "q", "r", "o", "m", "y", "t", "l", "k"]
+
     enum Refusal: Equatable, Sendable {
-        case unsupportedKey, reserved, typesValues
+        case unsupportedKey, reserved, typesValues, constraintShortcut
         var message: String {
             switch self {
             case .unsupportedKey: L("That key can't be a shortcut. Use a letter, a digit or Space, with or without ⌘ ⌥ ⇧.")
             case .reserved: L("The system uses that shortcut.")
             case .typesValues: L("Digits and the decimal point on their own type values. Add ⌘ or ⌥.")
+            case .constraintShortcut: L("⇧ and that letter apply a constraint while sketching. Add ⌘ or ⌥.")
             }
         }
     }
@@ -113,6 +119,7 @@ nonisolated struct ShortcutCustomization: Codable, Equatable, Sendable {
     static func refusal(for chord: KeyChord) -> Refusal? {
         guard assignableKeys.contains(chord.key) else { return .unsupportedKey }
         if reserved.contains(chord) { return .reserved }
+        if chord.modifiers == .shift, constraintShortcutKeys.contains(chord.key) { return .constraintShortcut }
         // Bare (or Shift-) digits and "." start a typed value (the
         // rectangle's baseline, a dimension).
         if chord.modifiers.subtracting(.shift).isEmpty, chord.key.first?.isNumber == true || chord.key == "." {

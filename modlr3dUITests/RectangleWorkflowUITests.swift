@@ -24,7 +24,8 @@ final class RectangleWorkflowUITests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
     private func type(_ app: XCUIApplication, _ name: String) {
-        app.buttons["RectangleTypeMenu"].tap()
+        // The armed Rectangle button itself opens Diagonal/Center/Three-Point.
+        app.buttons["Rect"].tap()
         app.buttons["RectangleType-" + name].tap()
         sleep(1) // menu dismissal completes before the first canvas point
     }
@@ -71,7 +72,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         let lock = app.buttons["RectangleCenterLockToggle"]
         XCTAssertTrue(lock.waitForExistence(timeout: 3))
         lock.tap()
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         sleep(1) // settle disarming before geometry selection
         tapAxisEdge(app, side: .top)
         let labels = app.buttons.matching(identifier: "DimensionLabel")
@@ -177,7 +178,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         let app = start(gridSnap: false)
         type(app, "diagonal")
         p(app, 0.35, 0.35).press(forDuration: 0.15, thenDragTo: p(app, 0.60, 0.52))
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         let center = app.descendants(matching: .any)["RectangleCenterControl"].firstMatch
         XCTAssertTrue(center.waitForExistence(timeout: 3))
         func bounds() throws -> CGRect {
@@ -458,7 +459,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         type(app, "threePoint")
         p(app, 0.35, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.4))
         p(app, 0.65, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.6))
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         sleep(1)
         p(app, 0.2, 0.7).tap()
         sleep(1)
@@ -481,7 +482,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         type(app, "diagonal")
         p(app, 0.35, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.6))
         sleep(1)
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         sleep(1)
         p(app, 0.2, 0.7).tap()
         sleep(1)
@@ -522,7 +523,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         type(app, "diagonal")
         p(app, 0.35, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.6))
         sleep(1)
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         sleep(1)
         p(app, 0.2, 0.7).tap()
         sleep(1)
@@ -581,7 +582,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         type(app, "threePoint")
         p(app, 0.35, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.4))
         p(app, 0.65, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.6))
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         sleep(1)
         p(app, 0.2, 0.7).tap()
         sleep(1)
@@ -612,7 +613,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         type(app, "threePoint")
         p(app, 0.35, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.4))
         p(app, 0.65, 0.4).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.6))
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         sleep(1)
         p(app, 0.2, 0.7).tap()
         sleep(1)
@@ -646,7 +647,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         let labels = app.buttons.matching(identifier: "DimensionLabel")
         XCTAssertEqual(labels.count, 2)
         let height = labels.element(boundBy: 1).label
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         sleep(1) // separate palette dismissal from canvas tap delivery
         p(app, 0.2, 0.7).tap()
         sleep(1) // single-tap recognizer waits for the double-tap interval
@@ -705,7 +706,7 @@ final class RectangleWorkflowUITests: XCTestCase {
 
     func testArmedCircleDrawsAtHorizontalLineMidpointThroughConstraintBadge() {
         let app = start()
-        app.buttons["Rect"].tap()
+        app.typeKey("r", modifierFlags: []) // disarm (tapping armed Rect opens its menu)
         startSketchTool(app, "Line")
         p(app, 0.30, 0.55).press(forDuration: 0.15, thenDragTo: p(app, 0.60, 0.55))
         let horizontal = app.buttons.matching(identifier: "ConstraintGlyph")

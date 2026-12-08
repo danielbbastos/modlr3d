@@ -28,21 +28,34 @@ final class RectangleInputCancellationTests: XCTestCase {
                                 direction: SIMD3<Float>(-plane.normal))))
     }
 
+    /// A Three-point baseline is DRAGGED (taps never start a rectangle).
+    private func drag(_ vm: EditorViewModel, _ a: SIMD2<Double>, _ b: SIMD2<Double>) {
+        let plane = vm.activeSketch!.plane
+        func ray(_ p: SIMD2<Double>) -> Ray {
+            Ray(origin: SIMD3<Float>(plane.toWorld(p) + plane.normal * 10),
+                direction: SIMD3<Float>(-plane.normal))
+        }
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(a)))
+        vm.updateSketchStroke(ray: ray(b))
+        vm.endSketchStroke(ray: ray(b))
+    }
+
     func testEscapeDiscardsEachPlacementStageWithoutChangingCommittedGeometryOrHistory() throws {
         // Only Three-point places by taps: Diagonal and Center rectangles are
         // drawn by dragging, and a tap with them armed only selects.
         for type in [RectangleType.threePoint] {
             let vm = try makeViewModel()
             vm.setRectangleType(type)
-            tap(vm, SIMD2(10, 10))
-            tap(vm, SIMD2(14, 11))
+            drag(vm, SIMD2(10, 10), SIMD2(14, 11))
             if type == .threePoint { tap(vm, SIMD2(13, 14)) }
             let committed = try XCTUnwrap(vm.activeSketch)
             XCTAssertFalse(committed.entities.isEmpty)
             let depth = vm.session.undoStack.undoCommands.count
-            for stage in 1...(type == .threePoint ? 2 : 1) {
+            for _ in 1...1 {
+                // Only a dragged baseline is pending; a lone tap starts nothing.
                 tap(vm, SIMD2(20, 20))
-                if stage == 2 { tap(vm, SIMD2(24, 21)) }
+                XCTAssertFalse(vm.hasPendingRectangle)
+                drag(vm, SIMD2(20, 20), SIMD2(24, 21))
                 XCTAssertTrue(vm.hasPendingRectangle)
                 vm.cancelRectangleInput()
                 XCTAssertFalse(vm.hasPendingRectangle)
@@ -60,7 +73,7 @@ final class RectangleInputCancellationTests: XCTestCase {
     func testThreePointCenterControlLocksOnlyCenterAndPersistsGroupIdentity() throws {
         let vm = try makeViewModel()
         vm.setRectangleType(.threePoint)
-        tap(vm, SIMD2(14, 11)); tap(vm, SIMD2(10, 10)); tap(vm, SIMD2(10, 14))
+        drag(vm, SIMD2(14, 11), SIMD2(10, 10)); tap(vm, SIMD2(10, 14))
         let beforeLock = try XCTUnwrap(vm.activeSketch)
         let center = try XCTUnwrap(vm.sketchRectangleCenterLockMarkers.first)
         XCTAssertTrue(center.isSelected)
@@ -109,8 +122,7 @@ final class RectangleInputCancellationTests: XCTestCase {
     func testTypedPendingBaselineDefersDocumentAndDimensionUntilRectangleCompletion() throws {
         let vm = try makeViewModel()
         vm.setRectangleType(.threePoint)
-        tap(vm, SIMD2(14, 11))
-        tap(vm, SIMD2(10, 10))
+        drag(vm, SIMD2(14, 11), SIMD2(10, 10))
         let before = try XCTUnwrap(vm.activeSketch)
         let depth = vm.session.undoStack.undoCommands.count
         XCTAssertTrue(vm.canTypeRectangleBaseline)

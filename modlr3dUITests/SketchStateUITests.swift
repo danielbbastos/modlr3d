@@ -28,16 +28,6 @@ final class SketchStateUITests: XCTestCase {
         lookAtSketch(app)
     }
 
-    private func applyConstraint(_ app: XCUIApplication, _ identifier: String) {
-        let menu = app.buttons["ConstraintsMenu"]
-        if !menu.isHittable { app.buttons["ConstrainGroup"].tap() }
-        XCTAssertTrue(menu.waitForExistence(timeout: 3), "Constraints menu should exist")
-        menu.tap()
-        let item = app.buttons[identifier]
-        XCTAssertTrue(item.waitForExistence(timeout: 3), "\(identifier) should be present")
-        XCTAssertTrue(item.isEnabled, "\(identifier) should be enabled for this selection")
-        item.tap()
-    }
 
     func testLineUnderDefinedThenLockedFullyDefined() throws {
         let app = XCUIApplication()
@@ -62,7 +52,7 @@ final class SketchStateUITests: XCTestCase {
 
         // The completed line is selected; Lock it: both endpoints become fixed → 0 DOF.
         sleep(1)
-        applyConstraint(app, "Constraint_Lock")
+        applyRailConstraint(app, kind: "fixed", title: "Lock")
         sleep(1)
 
         // The chip flips to fully defined.

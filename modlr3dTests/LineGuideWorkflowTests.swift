@@ -47,7 +47,7 @@ final class LineGuideWorkflowTests: XCTestCase {
         vm.handle(.tap(ray: Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))))
     }
 
-    func testTapPreviewCommitAndHistoryUseIndependentGuideSetting() throws {
+    func testStrokePreviewCommitAndHistoryUseIndependentGuideSetting() throws {
         let settings = AppSettings.shared
         let old = (settings.snapToGrid, settings.snapToSketchGuidepoints,
                    settings.snapToFaceGuidepoints, settings.snapToSketchGuidelines)
@@ -67,17 +67,20 @@ final class LineGuideWorkflowTests: XCTestCase {
                 vm.autoConstrainSettings.enabled = auto
                 settings.snapToSketchGuidelines = guides
                 let a = SIMD2<Double>(10, 10), b = SIMD2<Double>(110, 11)
-                tap(vm, a)
+                // Lines are drawn by drag: the live stroke is the preview.
                 let plane = vm.activeSketch!.plane
-                XCTAssertTrue(vm.updateLinePreview(ray: Ray(
-                    origin: SIMD3<Float>(plane.toWorld(b) + plane.normal * 10),
-                    direction: SIMD3<Float>(-plane.normal))))
+                func ray(_ p: SIMD2<Double>) -> Ray {
+                    Ray(origin: SIMD3<Float>(plane.toWorld(p) + plane.normal * 10),
+                        direction: SIMD3<Float>(-plane.normal))
+                }
+                XCTAssertTrue(vm.beginSketchStroke(ray: ray(a)))
+                vm.updateSketchStroke(ray: ray(b))
                 if guides { XCTAssertFalse(vm.activeGuides.isEmpty) }
                 let preview = try XCTUnwrap(vm.pendingEntity)
                 guard case let .line(_, pa, pb) = preview else { return XCTFail() }
                 XCTAssertEqual(pa.y, a.y, accuracy: 1e-6)
                 XCTAssertEqual(pb.y, guides ? a.y : b.y, accuracy: 1e-6)
-                tap(vm, b)
+                vm.endSketchStroke(ray: ray(b))
                 let sketch = try XCTUnwrap(vm.activeSketch)
                 guard case let .line(_, ca, cb) = try XCTUnwrap(sketch.entities.first) else { return XCTFail() }
                 XCTAssertEqual(ca.y, pa.y, accuracy: 1e-6)

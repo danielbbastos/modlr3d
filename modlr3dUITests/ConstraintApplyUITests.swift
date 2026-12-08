@@ -38,16 +38,6 @@ final class ConstraintApplyUITests: XCTestCase {
         return steps
     }
 
-    private func applyConstraint(_ app: XCUIApplication, _ identifier: String) {
-        let menu = app.buttons["ConstraintsMenu"]
-        if !menu.isHittable { app.buttons["ConstrainGroup"].tap() }
-        XCTAssertTrue(menu.waitForExistence(timeout: 3), "Constraints menu should exist")
-        menu.tap()
-        let item = app.buttons[identifier]
-        XCTAssertTrue(item.waitForExistence(timeout: 3), "\(identifier) should be present")
-        XCTAssertTrue(item.isEnabled, "\(identifier) should be enabled for this selection")
-        item.tap()
-    }
 
     // MARK: - Coincident welds a shared corner
 
@@ -75,13 +65,13 @@ final class ConstraintApplyUITests: XCTestCase {
         sleep(1)
 
         // Apply Coincident: the corner snaps together (one undo step).
-        applyConstraint(app, "Constraint_Coincident")
+        applyRailConstraint(app, kind: "coincident", title: "Coincident")
         sleep(1)
         XCTAssertTrue(undo.isEnabled, "Applying Coincident should push an undoable step")
 
         // Re-apply to the now-satisfied sketch: a second solve must stay stable
         // (no crash, still a valid one-step command).
-        applyConstraint(app, "Constraint_Coincident")
+        applyRailConstraint(app, kind: "coincident", title: "Coincident")
         sleep(1)
 
         // Two line draws + two coincident applications = exactly four steps.
@@ -112,7 +102,7 @@ final class ConstraintApplyUITests: XCTestCase {
 
         // The completed line is selected; level it directly.
         sleep(1)
-        applyConstraint(app, "Constraint_Horizontal")
+        applyRailConstraint(app, kind: "horizontal", title: "Horizontal")
         sleep(1)
 
         // Line draw + Horizontal = exactly two undo steps.

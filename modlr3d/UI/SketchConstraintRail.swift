@@ -76,6 +76,14 @@ struct SketchConstraintRail: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .disabled(!viewModel.canDisconnectSketchSelection)
                 .accessibilityIdentifier("ConstraintRailDisconnect")
+            if viewModel.selectedConstraintID != nil {
+                deleteConstraintButton
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+            dimensionControl
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             Divider()
             Menu {
                 ForEach(more) { menuAction($0) }
@@ -96,6 +104,8 @@ struct SketchConstraintRail: View {
             Button("Disconnect") { viewModel.disconnectSketchSelection() }
                 .disabled(!viewModel.canDisconnectSketchSelection)
                 .accessibilityIdentifier("ConstraintRailDisconnect")
+            deleteConstraintButton
+            dimensionControl
             Divider()
             Button("Constraint Settings") { viewModel.showConstraintSettings = true }
         } label: {
@@ -119,5 +129,46 @@ struct SketchConstraintRail: View {
         Button(title(action)) { perform(action) }
             .disabled(!viewModel.canApplyConstraint(action.kind))
             .accessibilityHint(action.prerequisite)
+            .accessibilityIdentifier("Constraint_" + action.title.replacingOccurrences(of: " ", with: ""))
+    }
+
+    private var deleteConstraintButton: some View {
+        Button("Delete Constraint", role: .destructive) { viewModel.deleteSelectedConstraint() }
+            .disabled(viewModel.selectedConstraintID == nil)
+            .accessibilityIdentifier("DeleteConstraintItem")
+    }
+
+    /// Dimension the selection; a kind menu when the selection admits several.
+    @ViewBuilder
+    private var dimensionControl: some View {
+        if viewModel.dimensionKindChoices.count > 1 {
+            Menu {
+                ForEach(viewModel.dimensionKindChoices, id: \.rawValue) { kind in
+                    Button(Self.dimensionKindTitle(kind)) {
+                        viewModel.beginDimensionForSelection(kind: kind)
+                    }
+                    .accessibilityIdentifier("DimensionKind-" + kind.rawValue)
+                }
+            } label: {
+                Label("Dimension", systemImage: "ruler")
+            }
+            .disabled(!viewModel.canDimensionSelection)
+            .accessibilityIdentifier("DimensionButton")
+        } else {
+            Button { viewModel.beginDimensionForSelection() } label: {
+                Label("Dimension", systemImage: "ruler")
+            }
+            .disabled(!viewModel.canDimensionSelection)
+            .accessibilityIdentifier("DimensionButton")
+        }
+    }
+
+    static func dimensionKindTitle(_ kind: DimensionKind) -> String {
+        switch kind {
+        case .distance: L("Absolute")
+        case .horizontal: L("Horizontal")
+        case .vertical: L("Vertical")
+        default: EditorViewModel.dimensionTitle(.init(kind: kind, refs: [], value: 0))
+        }
     }
 }

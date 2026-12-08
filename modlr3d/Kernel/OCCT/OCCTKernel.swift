@@ -146,9 +146,24 @@ nonisolated enum OCCTKernel {
     /// Plane-local z-span an extrude occupies, matching `KernelOps.extrude`'s
     /// placement: one-sided sits on the plane (`[min(0,d), max(0,d)]`), symmetric
     /// straddles it (`[-|d|, +|d|]`).
-    static func extrudeZRange(distance d: Double, symmetric: Bool) -> (zMin: Double, zMax: Double) {
-        symmetric ? (-abs(d), abs(d)) : (min(0, d), max(0, d))
+    ///
+    /// `cut: true` (a subtract tool) overshoots the START side — the sketch
+    /// plane — by `cutStartOvershoot`, never the requested depth. A sketch
+    /// on a body's face puts the prism's start cap ON that face; when the
+    /// picked plane carries float rounding a hair inside the solid, the
+    /// boolean keeps a sub-micron membrane over the hole (a flush disk skin).
+    /// Symmetric tools have no start cap and are left alone.
+    static func extrudeZRange(distance d: Double, symmetric: Bool,
+                              cut: Bool = false) -> (zMin: Double, zMax: Double) {
+        if symmetric { return (-abs(d), abs(d)) }
+        let pad = cut ? cutStartOvershoot : 0
+        return d < 0 ? (d, pad) : (-pad, d)
     }
+
+    /// How far a cut tool's start cap backs off the sketch plane (mm): far
+    /// above float-pick error and OCCT's 1e-7 precision, far below anything
+    /// visible. Matches the Euclid overlap tool's 0.001 start pad.
+    static let cutStartOvershoot = 1e-3
 
     // MARK: - B-rep source of truth (extrude → boolean → render)
 

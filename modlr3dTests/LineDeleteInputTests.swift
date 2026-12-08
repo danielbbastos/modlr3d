@@ -31,25 +31,26 @@ final class LineDeleteInputTests: XCTestCase {
         vm.handle(.tap(ray: Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))))
     }
 
+    private func ray(_ vm: EditorViewModel, _ p: SIMD2<Double>) -> Ray {
+        let plane = vm.activeSketch!.plane
+        return Ray(origin: SIMD3<Float>(plane.toWorld(p) + plane.normal * 10),
+                   direction: SIMD3<Float>(-plane.normal))
+    }
+
     func testDeleteDiscardsContinuationWithoutDeletingCommittedLineOrAddingHistory() throws {
         let vm = try makeViewModel()
         startLine(vm)
-        tap(vm, SIMD2(10, 10))
-        tap(vm, SIMD2(14, 10))
+        // Lines are drawn by drag; taps never place vertices.
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, SIMD2(10, 10))))
+        vm.updateSketchStroke(ray: ray(vm, SIMD2(14, 10)))
+        vm.endSketchStroke(ray: ray(vm, SIMD2(14, 10)))
         let committed = try XCTUnwrap(vm.activeSketch).entities
         XCTAssertEqual(committed.count, 1)
-        let plane = vm.activeSketch!.plane
-        let p = SIMD2<Double>(14, 14)
-        XCTAssertTrue(vm.updateLinePreview(ray: Ray(
-            origin: SIMD3<Float>(plane.toWorld(p) + plane.normal * 10),
-            direction: SIMD3<Float>(-plane.normal))))
-        XCTAssertNotNil(vm.pendingEntity)
         let depth = vm.session.undoStack.undoCommands.count
         vm.deleteLineInput()
         XCTAssertNil(vm.mode.sketchTool)
         XCTAssertNotNil(vm.activeSketch)
         XCTAssertNil(vm.pendingEntity)
-        XCTAssertFalse(vm.tapChainActive)
         XCTAssertEqual(vm.activeSketch!.entities, committed)
         XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth)
         vm.undo()
@@ -58,7 +59,7 @@ final class LineDeleteInputTests: XCTestCase {
         XCTAssertEqual(vm.activeSketch!.entities, committed)
     }
 
-    func testDeleteDropsOnlyFirstPointAndDoesNotTouchDimensionEditing() throws {
+    func testDeleteAfterATapDisarmsAndDoesNotTouchDimensionEditing() throws {
         let vm = try makeViewModel()
         startLine(vm)
         tap(vm, SIMD2(10, 10))
