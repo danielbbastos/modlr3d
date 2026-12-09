@@ -8,7 +8,7 @@ enum SketchToolIconKind: Equatable {
     case rectangle(RectangleType)
     case circle, ellipse, polygon
     case offsetEdge, project, mirror, symbol, delete
-    case exitSketch, normalToSketch, more, trim, text, construct, dimension, disconnect
+    case exitSketch, normalToSketch, more, construct, dimension, disconnect
     case constraint(SketchConstraintKind)
 
     /// The tool's name in the rail label beside the bar.
@@ -28,8 +28,6 @@ enum SketchToolIconKind: Equatable {
         case .exitSketch: L("Exit Sketch")
         case .normalToSketch: L("Normal to Sketch")
         case .more: L("More")
-        case .trim: L("Trim")
-        case .text: L("Text")
         case .construct: L("Construct")
         case .dimension: L("Dimension")
         case .disconnect: L("Disconnect")
@@ -249,14 +247,6 @@ struct SketchToolIcon: View {
         case .more:
             r.dots = [(11, 22), (22, 22), (33, 22)]
             r.dotRadius = 2.8
-        case .trim:
-            r.shapes = [g.poly([(7, 24), (28, 24)]), g.poly([(28, 8), (28, 36)])]
-            r.fixed = [g.poly([(28, 24), (38, 24)])]
-            r.dots = [(28, 24)]
-        case .text:
-            r.shapes = [g.poly([(11, 11), (33, 11)]), g.poly([(22, 11), (22, 34)]),
-                        g.poly([(17, 34), (27, 34)])]
-            r.thin = [g.poly([(11, 11), (11, 15)]), g.poly([(33, 11), (33, 15)])]
         case .construct:
             r.fixed = [rect]
             r.dots = [(8, 32), (36, 12)]

@@ -1925,6 +1925,15 @@ its right; Normal to Sketch is its own button under it (plane-with-normal
 glyph, `LookAtSketch`). While sketching, Delete sits right of Undo|Redo
 (`DeleteButton`). The gizmo/sketch/section badges and the bottom bars inset
 past open side panels so they no longer overlap the Items panel.
+**Sketch rail round 5 (2026-12-09):** the rail is Exit Sketch, Construct
+(`ConstructionButton`), a divider, exactly six draw tools (Line/Arc, Spline,
+Rectangle, Circle, Ellipse, Polygon) and More; Text, Offset Edge, Project,
+Mirror and Symbol always live in the More column. While a More tool is active
+it temporarily takes the last draw slot (Polygon moves into More in its place)
+and the rail returns to normal once a main tool is armed
+(`SketchRailLayout`, `SketchRailLayoutTests`). Trim is a chip right of Delete
+(`TrimButton`, scissors). Trim and Text keep their SF Symbol icons (scissors,
+textformat). On short screens trailing draw tools fold into More first.
 Missing: the real menu taxonomy,
 modes cluster, context menus, command search, Share/More menus.
 **Feasibility:** [mesh-kernel OK]

@@ -111,7 +111,7 @@ struct ToolPaletteView: View {
 
     private static let rowPitch: CGFloat = 50
     private static let cellHeight: CGFloat = 40
-    /// Rail padding (12) plus the Exit divider (9 + its 10pt of spacing),
+    /// Rail padding (12) plus the divider under Construct (9 + its 10pt of spacing),
     /// less the spacing a column of rows never has after its last row.
     private static let sketchFixedHeight: CGFloat = 21
 
@@ -243,34 +243,48 @@ struct ToolPaletteView: View {
          .item(deleteItem)]
     }
 
-    /// Exit plus every sketch tool, in rail order (no dividers).
-    private var sketchRows: [PaletteEntry] {
-        [.item(exitItem)]
-        + drawItems.map(PaletteEntry.item)
-        // Offset Edge sits with the sketch tools, matching the manual's order
-        // (…Polygon, Offset Edge, …). Sketch-only: there is nothing to offset
-        // from outside a sketch, so it is absent from the body-mode group.
-        + [.item(sketchTool(L("Offset Edge"), "square.on.square.dashed", .offset)),
-           .item(sketchTool(L("Trim"), "scissors", .trim)),
-           .item(sketchTool(L("Project"), "square.on.square.dashed", .project)),
-           .item(sketchMirrorItem),
-           .group(symbolGroup),
-           .item(constructItem)]
+    /// Tools that always live in the More column (in this order) unless one
+    /// is active and swaps onto the rail. Trim sits beside Delete instead.
+    private var sketchMoreRows: [PaletteEntry] {
+        // Offset Edge is sketch-only: there is nothing to offset from outside a
+        // sketch, so it is absent from the body-mode group.
+        [.item(textItem),
+         .item(sketchTool(L("Offset Edge"), "square.on.square.dashed", .offset)),
+         .item(sketchTool(L("Project"), "square.on.square.dashed", .project)),
+         .item(sketchMirrorItem),
+         .group(symbolGroup)]
     }
 
-    /// The rows shown on the rail, and those folded into the More column
-    /// when the rail would run past the available height.
+    private static func isActive(_ entry: PaletteEntry) -> Bool {
+        switch entry {
+        case .item(let i): i.active
+        case .group(let g): g.items.contains { $0.active }
+        case .divider: false
+        }
+    }
+
+    /// Exit, Construct, divider, the draw tools that fit (the last slot shows
+    /// an active More tool instead), then More; the rest go in the More column.
     private var sketchLayout: (shown: [PaletteEntry], hidden: [PaletteEntry]) {
-        let rows = sketchRows
-        let visible = availableHeight > 0
-            ? max(RailOverflow.visibleCount(total: rows.count, available: availableHeight,
-                                            rowPitch: Self.rowPitch,
-                                            fixedHeight: Self.sketchFixedHeight), 1)
-            : rows.count
-        var shown = Array(rows.prefix(visible))
-        let hidden = Array(rows.dropFirst(visible))
-        shown.insert(.divider, at: 1)
-        if !hidden.isEmpty { shown.append(.item(moreItem(hidden))) }
+        let draw = drawItems.map(PaletteEntry.item)
+        let more = sketchMoreRows
+        let all = draw + more
+        let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let visible = SketchRailLayout.visibleDrawCount(
+            drawCount: draw.count, available: availableHeight,
+            rowPitch: Self.rowPitch, fixedHeight: Self.sketchFixedHeight)
+        // An armed sketch tool decides the swap: arming a main tool restores
+        // the rail even while a Symbol insert or Mirror pick is still pending.
+        // Only with no tool armed does such a pending More tool take the slot.
+        let toolRows = draw + more.prefix(3) // Text, Offset Edge, Project
+        let active = viewModel.mode.sketchTool != nil
+            ? toolRows.first(where: Self.isActive)?.id
+            : all.first(where: Self.isActive)?.id
+        let split = SketchRailLayout.split(draw: draw.map(\.id), more: more.map(\.id),
+                                           visibleDraw: visible, active: active)
+        let hidden = split.more.compactMap { byID[$0] }
+        let shown: [PaletteEntry] = [.item(exitItem), .item(constructItem), .divider]
+            + split.rail.compactMap { byID[$0] } + [.item(moreItem)]
         return (shown, hidden)
     }
 
@@ -284,12 +298,12 @@ struct ToolPaletteView: View {
         }
     }
 
-    private func moreItem(_ hidden: [PaletteEntry]) -> ToolItem {
-        let hiddenActive = flattenedItems(hidden).contains { $0.active }
-        return ToolItem(id: "More", label: L("More"), icon: "ellipsis",
-                        active: openColumn == .more || hiddenActive,
-                        accessibilityID: "RailMoreButton",
-                        run: { toggleColumn(.more) }, iconKind: .more, keepsColumn: true)
+    /// Lit only while its column is open: an active More tool shows on the rail.
+    private var moreItem: ToolItem {
+        ToolItem(id: "More", label: L("More"), icon: "ellipsis",
+                 active: openColumn == .more,
+                 accessibilityID: "RailMoreButton",
+                 run: { toggleColumn(.more) }, iconKind: .more, keepsColumn: true)
     }
 
     private var exitItem: ToolItem {
@@ -312,6 +326,7 @@ struct ToolPaletteView: View {
 
     private var sketchGroup: ToolGroup {
         ToolGroup(id: "Sketch", label: L("Sketch"), icon: "pencil.line", items: drawItems + [
+            textItem,
             sketchTool(L("Project"), "square.on.square.dashed", .project),
         ])
     }
@@ -419,9 +434,10 @@ struct ToolPaletteView: View {
          sketchTool(L("Rectangle"), "rectangle", .rect),
          sketchTool(L("Circle"), "circle", .circle),
          sketchTool(L("Ellipse"), "oval", .ellipse),
-         sketchTool(L("Polygon"), "hexagon", .polygon),
-         sketchTool(L("Text"), "textformat", .text)]
+         sketchTool(L("Polygon"), "hexagon", .polygon)]
     }
+
+    private var textItem: ToolItem { sketchTool(L("Text"), "textformat", .text) }
 
     /// Construct (spec §6.1–6.2): Plane and Axis, each a menu of the
     /// constructions it offers. Construction geometry, so it sits with the
@@ -501,8 +517,6 @@ struct ToolPaletteView: View {
         case .polygon: .polygon
         case .offset: .offsetEdge
         case .project: .project
-        case .text: .text
-        case .trim: .trim
         default: nil
         }
         return ToolItem(id: label, label: label, icon: icon, active: active,

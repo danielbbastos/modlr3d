@@ -34,7 +34,7 @@ final class SketchToolIconKindTests: XCTestCase {
     func testNewRailKindsHaveTitlesAndNoModeLine() {
         let expected: [(SketchToolIconKind, String)] = [
             (.exitSketch, "Exit Sketch"), (.normalToSketch, "Normal to Sketch"), (.more, "More"),
-            (.trim, "Trim"), (.text, "Text"), (.construct, "Construct"),
+            (.construct, "Construct"),
             (.dimension, "Dimension"), (.disconnect, "Disconnect"),
         ]
         for (kind, title) in expected {
