@@ -40,6 +40,27 @@ final class ConstraintRailLayoutTests: XCTestCase {
     func testRailHeightGrowsWithRows() {
         XCTAssertLessThan(ConstraintRailLayout.railHeight(visible: 3), ConstraintRailLayout.railHeight(visible: 9))
     }
+
+    func testCompactSizes() {
+        XCTAssertEqual(ConstraintRailLayout.rowPitch, 40)
+        XCTAssertLessThanOrEqual(ConstraintRailLayout.cellHeight, 36)
+        XCTAssertLessThanOrEqual(ConstraintRailLayout.glyphSize, 24)
+        // fixedHeight is railHeight's chrome plus the held-back middle divider.
+        XCTAssertEqual(ConstraintRailLayout.fixedHeight,
+                       ConstraintRailLayout.railHeight(visible: 0) + ConstraintRailLayout.middleDivider)
+        XCTAssertEqual(ConstraintRailLayout.railHeight(visible: 9) - ConstraintRailLayout.railHeight(visible: 7),
+                       2 * ConstraintRailLayout.rowPitch + ConstraintRailLayout.middleDivider)
+    }
+
+    /// Every row the split shows fits under the view cube (trailing side).
+    func testTrailingRailStartsBelowViewCube() {
+        let top = ConstraintRailLayout.topInset(onTrailingSide: true)
+        XCTAssertGreaterThanOrEqual(top, OrientationCube.rect(in: CGSize(width: 1180, height: 820)).maxY)
+        XCTAssertEqual(ConstraintRailLayout.topInset(onTrailingSide: false), 72)
+        let available: CGFloat = 820 - top - 80
+        let split = ConstraintRailLayout.split(rowCount: 14, available: available)
+        XCTAssertLessThanOrEqual(ConstraintRailLayout.railHeight(visible: split.visible), available)
+    }
 }
 
 final class SketchRailLayoutTests: XCTestCase {

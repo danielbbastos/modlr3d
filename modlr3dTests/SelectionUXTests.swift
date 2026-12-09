@@ -323,8 +323,11 @@ final class SelectionUXTests: XCTestCase {
         vm.selection.removeAll()
         vm.mode = .idle
         vm.startSketch(tool: .line)
-        XCTAssertEqual(vm.mode, .pickingSketchPlane(tool: .line))
-        vm.cancelPlanePicking()
+        guard case .sketching(_, .line) = vm.mode else {
+            return XCTFail("Sketch with no plane selected should start on the grid plane, got \(vm.mode)")
+        }
+        XCTAssertTrue(try XCTUnwrap(vm.activeSketch).plane.isCoincident(with: vm.workPlane ?? vm.gridPosition.plane))
+        vm.finishSketch()
 
         // Delete removes only the selected plane; undo restores it unselected.
         vm.selectItemPlane(plane.id)
@@ -464,7 +467,8 @@ final class SelectionUXTests: XCTestCase {
 
         // Tool first, then hover + Space: that tool, on the hovered plane.
         vm.resetViewAndGrid()
-        vm.startSketch(tool: .circle)
+        // Sketch no longer opens the picker; drive the plane-pick mode directly.
+        vm.mode = .pickingSketchPlane(tool: .circle)
         XCTAssertTrue(vm.isPickingSketchPlane)
         vm.hoverRay = Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))
         XCTAssertTrue(vm.sketchOnHoveredPlane())
@@ -477,7 +481,8 @@ final class SelectionUXTests: XCTestCase {
     /// the pointer (spec §2.3); it goes back when the picker closes.
     func testGridFollowsTheHoveredRectangle() throws {
         let vm = try makeViewModel()
-        vm.startSketch(tool: .line)
+        // Sketch no longer opens the picker; drive the plane-pick mode directly.
+        vm.mode = .pickingSketchPlane(tool: .line)
         XCTAssertTrue(vm.isPickingSketchPlane)
         // Straight at the XY rectangle (local 0.3…2.3 on X and Y).
         XCTAssertTrue(vm.updateHoveredSketchTile(ray: Ray(origin: SIMD3(1, 1, 10), direction: SIMD3(0, 0, -1))))
@@ -513,8 +518,9 @@ final class SelectionUXTests: XCTestCase {
         let midY = Float((box.min.y + box.max.y) / 2)
 
         // Curved wall: refused, picker stays armed, nothing created.
-        vm.startSketch(tool: .line)
-        XCTAssertEqual(vm.mode, .pickingSketchPlane(tool: .line))
+        // Sketch no longer opens the picker; drive the (still supported)
+        // plane-pick mode directly.
+        vm.mode = .pickingSketchPlane(tool: .line)
         vm.handle(.tap(ray: Ray(origin: SIMD3(10, midY, 0.5), direction: SIMD3(-1, 0, 0))))
         XCTAssertEqual(vm.mode, .pickingSketchPlane(tool: .line),
                        "A curved wall is not a sketch plane; the picker should stay up")
@@ -531,7 +537,7 @@ final class SelectionUXTests: XCTestCase {
         vm.finishSketch()
 
         // Bare-grid miss: ground fallback.
-        vm.startSketch(tool: .line)
+        vm.mode = .pickingSketchPlane(tool: .line)
         vm.handle(.tap(ray: Ray(origin: SIMD3(50, 10, 50), direction: SIMD3(0, -1, 0))))
         guard case .sketching = vm.mode else {
             return XCTFail("A bare-grid tap should sketch on the ground, got \(vm.mode)")

@@ -41,13 +41,10 @@ final class ParityWalkthroughUITests: XCTestCase {
         let window = app.windows.firstMatch
         snap("01-editor-empty-palette")
 
-        // Plane pickers
-        startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        snap("02-plane-pickers")
-
+        // Sketch starts on the ground at once (no plane picker).
         // Ground sketch: rect + circle inside (hole) + polygon beside
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
+        startSketchTool(app, "Rect")
+        snap("02-sketch-started")
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
@@ -71,8 +68,6 @@ final class ParityWalkthroughUITests: XCTestCase {
         let window = app.windows.firstMatch
 
         startSketchTool(app, "Rect")
-        _ = app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
         lookAtSketch(app)
         sleep(2)
@@ -159,8 +154,6 @@ final class ParityWalkthroughUITests: XCTestCase {
 
         // Rect + separate vertical line (axis), then arm Revolve
         startSketchTool(app, "Rect")
-        _ = app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
         lookAtSketch(app)
         sleep(2)
@@ -318,8 +311,6 @@ final class ParityWalkthroughUITests: XCTestCase {
         let window = app.windows.firstMatch
 
         startSketchTool(app, "Line")
-        _ = app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
         lookAtSketch(app)
         sleep(2)
@@ -369,8 +360,6 @@ final class ParityWalkthroughUITests: XCTestCase {
         _ app: XCUIApplication, window: XCUIElement, tool: String
     ) {
         startSketchTool(app, tool)
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)

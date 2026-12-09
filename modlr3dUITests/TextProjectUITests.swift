@@ -28,8 +28,6 @@ final class TextProjectUITests: XCTestCase {
         startSketchTool(app, "Text")
 
         // Plane pickers appear; tapping the bare ground starts there.
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.staticTexts["Tap to place text"].waitForExistence(timeout: 3),
                       "The Text tool should prompt for a placement tap")
         sleep(2) // head-on camera animation
@@ -93,8 +91,6 @@ final class TextProjectUITests: XCTestCase {
         startSketchTool(app, "Project")
 
         // Plane pickers appear; tap bare ground away from the seeded box.
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(
             app.staticTexts["Tap a body to project its edges"].waitForExistence(timeout: 3),
             "The Project tool should prompt for a body tap"

@@ -24,7 +24,9 @@ final class PlanesUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    func testPlanePickersAppearAndGroundTapStartsSketch() throws {
+    /// The Sketch button starts a sketch on the grid (ground) plane at once,
+    /// with Line/Arc armed: no plane picker.
+    func testSketchButtonStartsGroundSketchAtOnce() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
@@ -33,15 +35,10 @@ final class PlanesUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
-
-        // The three origin plane tiles are up; the status pill tracks them.
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3),
-                      "Tapping a sketch tool with no plane should show the plane pickers")
-
-        // Tapping the bare ground (away from the tiles) starts a ground sketch.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
-                      "Tapping the ground should start sketching there")
+                      "The Sketch button should start sketching straight away")
+        XCTAssertFalse(app.staticTexts["Choose a sketch plane"].exists,
+                       "The plane picker is gone from the Sketch button flow")
         lookAtSketch(app)
         sleep(2) // camera animation
 
@@ -50,29 +47,7 @@ final class PlanesUITests: XCTestCase {
         let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.58))
         start.press(forDuration: 0.15, thenDragTo: end)
         XCTAssertTrue(app.buttons["UndoButton"].isEnabled,
-                      "Drawing on the picked plane should commit an undoable entity")
-
-        app.buttons["ExitSketchButton"].tap()
-        XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
-    }
-
-    func testWorldTileTapStartsSketchOnThatPlane() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment["M3D_FRESH"] = "1"
-        app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launch()
-
-        let window = app.windows.firstMatch
-        XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-
-        // The XY tile (front plane) projects right-and-up of screen center
-        // under the default camera.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.39)).tap()
-        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
-                      "Tapping a plane tile should start sketching on that (non-ground) plane")
-        lookAtSketch(app)
+                      "Drawing on the ground sketch should commit an undoable entity")
 
         app.buttons["ExitSketchButton"].tap()
         XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
@@ -89,8 +64,6 @@ final class PlanesUITests: XCTestCase {
         }
         for y in [CGFloat(0.45), CGFloat(0.65)] {
             startSketchTool(app, "Line")
-            XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-            p(0.80, 0.78).tap()
             XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
             lookAtSketch(app)
             sleep(1)
@@ -116,10 +89,10 @@ final class PlanesUITests: XCTestCase {
         attach(app, "named-continuation-keeps-two-items")
     }
 
-    /// A curved wall is not a sketch plane: with the picker up, tapping the
-    /// cylinder's side keeps "Choose a sketch plane"; its flat cap starts
-    /// the sketch (QA-01, the reference app sketches on planar faces only).
-    func testPlanePickerRefusesCurvedWallAndAcceptsCap() throws {
+    /// A curved wall is not a sketch plane: a finger double-tap on the
+    /// cylinder's side starts no sketch; on its flat cap it does (QA-01,
+    /// the reference app sketches on planar faces only).
+    func testFingerDoubleTapRefusesCurvedWallAndAcceptsCap() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
@@ -129,35 +102,17 @@ final class PlanesUITests: XCTestCase {
         sleep(1) // camera fit settles
         let window = app.windows.firstMatch
 
-        startSketchTool(app, "Line")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-
-        // The front-left wall, clear of the origin tiles: they are drawn over
-        // the model, so a tap on one picks that tile even where the wall is
-        // nearer. (Zoom to Fit has respected the portrait aspect since
-        // 2026-09-14: the cylinder draws at 0.75× its old size.)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.575)).tap()
+        // The front-left wall.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.575)).doubleTap()
         sleep(1)
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].exists,
-                      "A curved wall should be refused and leave the picker up")
-        XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists,
+                       "A curved wall should be refused as a sketch plane")
 
         // The flat top cap is a sketch plane.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)).tap()
-        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)).doubleTap()
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 4),
                       "The planar cap should start the sketch")
         app.buttons["ExitSketchButton"].tap()
-    }
-
-    /// Help article, "Touch and pen": Sketch shows the three rectangles.
-    func testSketchButtonShowsThePlaneRectangles() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment["M3D_FRESH"] = "1"
-        app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launch()
-        XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        app.buttons["SketchGroup"].tap()
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
     }
 
     /// Help article, "Touch and pen": double-tap the grid starts sketching.
@@ -195,8 +150,6 @@ final class PlanesUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // head-on camera flight
         XCTAssertFalse(app.buttons["LookAtSketch"].exists,

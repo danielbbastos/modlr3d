@@ -93,7 +93,6 @@ final class SettingsUITests: XCTestCase {
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        p(0.80, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
@@ -172,7 +171,6 @@ final class SettingsUITests: XCTestCase {
                 let line = app.buttons["Line"].firstMatch
                 XCTAssertTrue(line.waitForExistence(timeout: 3))
                 line.tap()
-                XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
                 app.terminate()
             }
         }
@@ -216,7 +214,6 @@ final class SettingsUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .portrait
         startSketchTool(app, "Line")
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
@@ -342,8 +339,6 @@ final class SettingsUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
         }
         startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        p(0.80, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)

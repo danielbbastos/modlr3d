@@ -52,8 +52,6 @@ final class SketchOffsetUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
 
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         lookAtSketch(app)
         sleep(2)
@@ -71,24 +69,25 @@ final class SketchOffsetUITests: XCTestCase {
         let topEdge = renderedTopEdge(app, window)
 
         startSketchTool(app, "Offset")
-        XCTAssertTrue(app.staticTexts["Tap sketch geometry to offset"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.staticTexts["Select edges to create an offset."].waitForExistence(timeout: 3),
                       "Arming Offset should show its bar with the pick prompt")
 
-        let apply = app.buttons["SketchOffsetApply"]
-        XCTAssertFalse(apply.isEnabled, "Apply stays disabled until something is picked")
+        let apply = app.buttons["SketchOffsetDone"]
+        XCTAssertFalse(apply.exists, "Done appears only once something is picked")
 
         // Tap the rectangle's rendered top edge.
         topEdge.tap()
-        XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 3),
-                      "Tapping the rectangle should pick it")
-        XCTAssertTrue(apply.isEnabled, "A pick with a non-zero distance should enable Apply")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' selected'"))
+                        .firstMatch.waitForExistence(timeout: 3),
+                      "Tapping the rectangle should pick its chain")
+        XCTAssertTrue(apply.isEnabled, "A pick with a non-zero distance should enable Done")
 
         apply.tap()
 
         // Committing resets the pick but leaves the tool armed for another
         // offset, matching the reference app.
-        XCTAssertTrue(app.staticTexts["Tap sketch geometry to offset"].waitForExistence(timeout: 3))
-        XCTAssertFalse(apply.isEnabled)
+        XCTAssertTrue(app.staticTexts["Select edges to create an offset."].waitForExistence(timeout: 3))
+        XCTAssertFalse(apply.exists)
 
         // The offset is real geometry: leaving the sketch, the band between the
         // two rectangles is its own closed region and can be extruded.
@@ -104,15 +103,17 @@ final class SketchOffsetUITests: XCTestCase {
         let topEdge = renderedTopEdge(app, window)
 
         startSketchTool(app, "Offset")
-        XCTAssertTrue(app.staticTexts["Tap sketch geometry to offset"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Select edges to create an offset."].waitForExistence(timeout: 3))
         topEdge.tap()
-        XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 3))
+        let picked = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' selected'")).firstMatch
+        XCTAssertTrue(picked.waitForExistence(timeout: 3))
 
         app.buttons["SketchOffsetCancel"].tap()
 
-        // Cancel drops the tool, so the bar goes away and nothing was added:
-        // one undo still leaves an empty redo-able rectangle behind it.
-        XCTAssertFalse(app.staticTexts["1 selected"].exists)
+        // Cancel drops the source (the tool stays armed) and nothing was
+        // added: one undo still leaves an empty redo-able rectangle behind it.
+        XCTAssertTrue(app.staticTexts["Select edges to create an offset."].waitForExistence(timeout: 3))
+        XCTAssertFalse(picked.exists)
         app.buttons["UndoButton"].tap()
         XCTAssertFalse(app.buttons["UndoButton"].isEnabled,
                        "Only the rectangle should have been on the undo stack")

@@ -1993,7 +1993,8 @@ final class EditorViewModel {
                 if !sources.isEmpty {
                     scene.sketchLines.append(SketchLineBatch(
                         segments: SketchTessellator.segments(for: sources, on: sketch.plane),
-                        color: selectedColor
+                        // The picked source reads orange (native picked edge).
+                        color: SIMD4<Float>(1.0, 0.60, 0.0, 1)
                     ))
                 }
                 if !sketchOffsetPreview.isEmpty {
@@ -12605,7 +12606,9 @@ final class EditorViewModel {
         if let dimension = rectangleBaselineDimension {
             after.dimensions.append(dimension)
         }
-        session.perform(ReplaceSketchGeometryCommand(title: L("Draw Rectangle"), before: before, after: after))
+        session.perform(asDrawnGeometry(
+            ReplaceSketchGeometryCommand(title: L("Draw Rectangle"), before: before, after: after),
+            sketchID: sketchID))
         clearRectanglePlacement()
         // Keep the whole completed rectangle selected, exposing its two
         // adjacent lengths without automatically opening a keypad.
@@ -15233,11 +15236,21 @@ final class EditorViewModel {
     // MARK: - Offset Edge (sketch, spec §1.9)
 
     /// Single vs Chain, mirroring the manual's Offset Edge **Type** menu.
-    /// Changing it re-expands the existing picks rather than clearing them, so
-    /// flipping the type after picking does the obvious thing.
-    var sketchOffsetType: SketchOffsetType = .single {
-        didSet { if oldValue != sketchOffsetType { recomputeSketchOffsetPreview() } }
+    /// Chain is the default: one tap on an edge takes its whole connected
+    /// chain. Changing it re-expands the existing picks rather than clearing
+    /// them, so flipping the type after picking does the obvious thing.
+    var sketchOffsetType: SketchOffsetType = .chain {
+        didSet {
+            guard oldValue != sketchOffsetType else { return }
+            // The expansion changed: re-plant the arrow on the new source
+            // (from the original tap, else the midpoint) as well as the preview.
+            setSketchOffsetSource(sketchOffsetSeedIDs, near: sketchOffsetTapPoint)
+        }
     }
+
+    /// Where the user tapped to pick the source (nil for a preselection):
+    /// the arrow is re-planted from here when the offset type changes.
+    private var sketchOffsetTapPoint: SIMD2<Double>?
 
     /// Signed offset distance. Negative offsets inward on a closed profile;
     /// on an open chain the sign picks the side (see `SketchOffset`).
@@ -15254,6 +15267,21 @@ final class EditorViewModel {
     /// nothing (it is new geometry, so it never hides the source).
     private(set) var sketchOffsetPreview: [SketchEntity] = []
 
+    /// The distance arrow: where it sits on the source and which way a
+    /// positive distance moves the offset (sketch-local). Nil with no source.
+    private(set) var sketchOffsetHandle: SketchOffsetHandle.Placement?
+
+    /// The kernel produced nothing at the current distance (e.g. too far
+    /// inward): the preview is hidden and the arrow turns red.
+    private(set) var sketchOffsetFailed = false
+
+    /// An arrow drag in progress: the distance it started at and the grab.
+    private var sketchOffsetDrag: (start: Double, grab: SIMD2<Double>, noticed: Bool)?
+
+    /// Bumped when the arrow's value label is tapped; the offset bar focuses
+    /// its distance field on change.
+    private(set) var sketchOffsetEntryRequest = 0
+
     /// Entities the current picks resolve to, in sketch order.
     var sketchOffsetSourceEntities: [SketchEntity] {
         guard let sketch = activeSketch else { return [] }
@@ -15262,12 +15290,44 @@ final class EditorViewModel {
         )
     }
 
-    /// Apply is live only once a pick actually produces geometry — a distance
+    var hasSketchOffsetSource: Bool { !sketchOffsetSeedIDs.isEmpty }
+
+    /// Done is live only once a pick actually produces geometry — a distance
     /// that collapses the source (a rect shrunk past its midlines) yields an
     /// empty preview, and committing it would be a silent no-op.
     var canCommitSketchOffset: Bool { !sketchOffsetPreview.isEmpty }
 
-    /// Tap while the Offset tool is armed: toggle the entity under the ray.
+    /// The arrow's tip (on the offset curve) in world space, its unit
+    /// direction in world space, and the signed-distance label.
+    var sketchOffsetHandleWorld: (tip: SIMD3<Double>, anchor: SIMD3<Double>,
+                                  direction: SIMD3<Double>, label: String, failed: Bool)? {
+        guard case .sketching(_, .offset) = mode, let sketch = activeSketch,
+              let handle = sketchOffsetHandle else { return nil }
+        let plane = sketch.plane
+        let tip = plane.toWorld(handle.tip(distance: sketchOffsetDistance))
+        let anchor = plane.toWorld(handle.anchor)
+        let direction = plane.toWorld(handle.anchor + handle.normal) - anchor
+        let label = AppSettings.shared.unit.compactLengthString(fromMM: sketchOffsetDistance)
+        return (tip, anchor, simd_normalize(direction), label, sketchOffsetFailed)
+    }
+
+    func requestSketchOffsetEntry() { sketchOffsetEntryRequest &+= 1 }
+
+    /// Offset Edge just armed: a sketch selection becomes the source at once.
+    func armSketchOffsetFromSelection() {
+        guard case .sketching(_, .offset) = mode, let sketch = activeSketch else { return }
+        let picked = selectedSketchEntityIDs.intersection(Set(sketch.entities.map(\.id)))
+        guard !picked.isEmpty else { return }
+        guard SketchOffsetHandle.formsSingleChain(picked, in: sketch.entities) else {
+            showNotice(L("Selected edges must form a single chain."))
+            return
+        }
+        setSketchOffsetSource(picked, near: nil)
+    }
+
+    /// Tap while the Offset tool is armed: Chain takes the tapped edge's
+    /// whole chain (another chain replaces it); Single toggles the edge
+    /// within its chain.
     @discardableResult
     func handleSketchOffsetTap(ray: Ray) -> Bool {
         guard case .sketching(_, .offset) = mode,
@@ -15277,36 +15337,94 @@ final class EditorViewModel {
                   to: raw, in: sketch.entities, tolerance: entityPickTolerance
               )
         else { return false }
-        if sketchOffsetSeedIDs.contains(hit.entity.id) {
-            sketchOffsetSeedIDs.remove(hit.entity.id)
-        } else {
-            sketchOffsetSeedIDs.insert(hit.entity.id)
+        var seeds: Set<UUID> = [hit.entity.id]
+        if sketchOffsetType == .single, !sketchOffsetSeedIDs.isEmpty {
+            var toggled = sketchOffsetSeedIDs
+            if toggled.contains(hit.entity.id) { toggled.remove(hit.entity.id) } else { toggled.insert(hit.entity.id) }
+            if toggled.isEmpty {
+                cancelSketchOffsetSource()
+                return true
+            }
+            if SketchOffsetHandle.formsSingleChain(toggled, in: sketch.entities) { seeds = toggled }
         }
-        recomputeSketchOffsetPreview()
+        setSketchOffsetSource(seeds, near: raw)
         return true
     }
+
+    /// Replace the source; the arrow lands at `point` (or the midpoint).
+    private func setSketchOffsetSource(_ seeds: Set<UUID>, near point: SIMD2<Double>?) {
+        sketchOffsetSeedIDs = seeds
+        sketchOffsetTapPoint = point
+        let sources = sketchOffsetSourceEntities
+        let at = point ?? SketchOffsetHandle.midpoint(of: sources)
+        sketchOffsetHandle = at.flatMap { SketchOffsetHandle.placement(for: sources, near: $0) }
+        recomputeSketchOffsetPreview()
+    }
+
+    /// Sketch-local tolerance for grabbing the arrow (a generous control).
+    private var sketchOffsetHandleTolerance: Double { controlPointTolerance * 2 }
+
+    /// A drag starting on the arrow scrubs the distance. False = not on it.
+    func beginSketchOffsetHandleDrag(raw: SIMD2<Double>) -> Bool {
+        guard case .sketching(_, .offset) = mode, let handle = sketchOffsetHandle else { return false }
+        // What is drawn is grabbable: the shaft from the source to the tip
+        // and the double arrow centred on the tip.
+        let d = SketchOffsetHandle.hitDistance(
+            from: raw, placement: handle, distance: sketchOffsetDistance, worldPerPoint: worldPerPoint)
+        guard d <= sketchOffsetHandleTolerance else { return false }
+        sketchOffsetDrag = (sketchOffsetDistance, raw, false)
+        return true
+    }
+
+    var isDraggingSketchOffsetHandle: Bool { sketchOffsetDrag != nil }
+
+    func updateSketchOffsetHandleDrag(raw: SIMD2<Double>) {
+        guard let drag = sketchOffsetDrag, let handle = sketchOffsetHandle else { return }
+        sketchOffsetDistance = SketchOffsetHandle.draggedDistance(
+            start: drag.start, grab: drag.grab, current: raw, placement: handle,
+            snap: gridSnappedLength)
+        if sketchOffsetFailed, !drag.noticed {
+            showNotice(L("Can't offset edges at this distance."))
+            sketchOffsetDrag?.noticed = true
+        }
+    }
+
+    func endSketchOffsetHandleDrag() { sketchOffsetDrag = nil }
 
     private func recomputeSketchOffsetPreview() {
         let sources = sketchOffsetSourceEntities
         guard !sources.isEmpty, abs(sketchOffsetDistance) > 1e-9 else {
             sketchOffsetPreview = []
+            sketchOffsetFailed = false
             return
         }
         sketchOffsetPreview = KernelOps.offsetSketchEntities(sources, by: sketchOffsetDistance)
+        let failed = sketchOffsetPreview.isEmpty
+        // A typed value that fails says so at once; a drag says so once.
+        if failed, !sketchOffsetFailed, sketchOffsetDrag == nil {
+            showNotice(L("Can't offset edges at this distance."))
+        }
+        sketchOffsetFailed = failed
     }
 
-    /// Commit the previewed offset as new sketch entities.
+    /// Commit the previewed offset as new sketch entities (Done). The tool
+    /// stays armed, ready for the next source.
     func commitSketchOffset() {
         guard case .sketching(let sketchID, .offset) = mode,
               canCommitSketchOffset
         else { return }
         // Offsetting ADDS geometry, so downstream profiles keep resolving; the
         // sketch rebuild still runs so a dependent feature sees the new loop.
-        session.performWithSketchRebuild(AddSketchEntitiesCommand(
+        session.performWithSketchRebuild(asDrawnGeometry(AddSketchEntitiesCommand(
             sketchID: sketchID,
             entities: sketchOffsetPreview,
             title: L("Offset Edge")
-        ), sketchID: sketchID)
+        ), sketchID: sketchID), sketchID: sketchID)
+        resetSketchOffsetState()
+    }
+
+    /// Cancel: drop the source and preview; the tool stays armed.
+    func cancelSketchOffsetSource() {
         resetSketchOffsetState()
     }
 
@@ -15319,7 +15437,11 @@ final class EditorViewModel {
     /// paths that write to `selection` make Delete delete the wrong thing).
     func resetSketchOffsetState() {
         sketchOffsetSeedIDs = []
+        sketchOffsetTapPoint = nil
         sketchOffsetPreview = []
+        sketchOffsetHandle = nil
+        sketchOffsetFailed = false
+        sketchOffsetDrag = nil
     }
 
     /// A drag landing on an entity edits it instead of drawing: control
@@ -15589,6 +15711,16 @@ final class EditorViewModel {
         lastShakeToggleSampleCount = 0
         strokeGuideHeading = SIMD2(1, 1)
         strokeGuideLastRaw = nil
+    }
+
+    /// Automatic Line/Arc detection distances, in screen points only. Fixed
+    /// millimetre floors (2 mm chord, 1 mm bow, 0.5 mm legs) made arcs
+    /// impossible when zoomed in on a fine grid: a fresh design at a 0.05 mm
+    /// grid draws sub-millimetre strokes, so a bowed stroke never switched.
+    nonisolated static func lineArcThresholds(worldPerPoint: Double)
+        -> (minLeg: Double, minChord: Double, minBow: Double, minTangent: Double) {
+        let w = max(worldPerPoint, 1e-9)
+        return (8 * w, 24 * w, 12 * w, 6 * w)
     }
 
     private func syncLineArcMode(for tool: SketchTool?) {
@@ -15937,7 +16069,13 @@ final class EditorViewModel {
             // Native accepts a pending numeric value when clicking another
             // tool. Explicit cancellation remains a separate action.
             finishDimensionEditOnClickAway()
+            let wasOffset = mode.sketchTool == .offset
             mode = .sketching(id, tool: tool) // just switch tools
+            if tool == .offset {
+                if !wasOffset { armSketchOffsetFromSelection() }
+            } else if wasOffset {
+                resetSketchOffsetState()
+            }
             return
         }
         cancelTransientPicks()
@@ -15969,10 +16107,10 @@ final class EditorViewModel {
             beginSketch(on: defined, tool: tool)
             return
         }
-        // No plane yet: show the origin plane tiles. Tapping one — or a
-        // planar face, a construction plane, or the bare ground — starts
-        // the sketch there.
-        mode = .pickingSketchPlane(tool: tool)
+        // No plane chosen: sketch straight away on the work plane or the
+        // grid's plane (as a double-tap on empty space does) rather than
+        // stranding the user on plane tiles.
+        beginSketch(on: workPlane ?? gridPosition.plane, tool: tool)
     }
 
     /// Tap the active tool off (palette toggle, same pattern as CreateTool):
@@ -16113,6 +16251,38 @@ final class EditorViewModel {
         }
     }
 
+    /// An Apple Pencil drag in body mode starts a sketch on the plane under
+    /// the pen (a planar face, a construction plane, else the grid's plane —
+    /// a curved wall falls back to the grid too) with Line/Arc armed, leaves
+    /// the camera where it is, and begins the stroke at once so the same drag
+    /// draws. Finger drags are never claimed (they orbit / select). False =
+    /// not handled.
+    func beginSketchFromPencilDrag(ray: Ray, isPencil: Bool) -> Bool {
+        guard isPencil else { return false }
+        switch mode {
+        case .idle, .selected, .faceSelected, .editingPrimitive: break
+        default: return false
+        }
+        let plane: SketchPlane
+        switch sketchTarget(under: ray, originTiles: false) {
+        case .plane(let p): plane = p
+        case .nothing, .refused: plane = workPlane ?? gridPosition.plane
+        }
+        // Edge-on (or behind the pen): nothing to draw on, keep orbiting.
+        guard ray.intersect(planePoint: SIMD3<Float>(plane.origin),
+                            planeNormal: SIMD3<Float>(plane.normal)) != nil else { return false }
+        cancelTransientPicks()
+        cancelTool()
+        selectedImageID = nil
+        selectedPlaneID = nil
+        selection.removeAll()
+        syncLineArcMode(for: .line)
+        lineArcMode = .automatic
+        beginSketch(on: plane, tool: .line, moveCamera: false)
+        _ = beginSketchStroke(ray: ray)
+        return true
+    }
+
     /// Start a sketch on a plane pointed at directly, whatever was selected.
     private func sketch(on plane: SketchPlane, tool: SketchTool?) {
         cancelTransientPicks()
@@ -16146,11 +16316,13 @@ final class EditorViewModel {
     /// An unselected plane-based entry creates an independent sketch, even on
     /// a coincident plane. Continue an existing sketch through its item/outline
     /// instead; geometric coincidence alone is not document identity.
-    private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?) {
+    private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?,
+                             moveCamera: Bool = true) {
         // Entering a sketch arms the Line/Arc tool when none was chosen
         // (Sketch itself was pressed), so the first drag draws.
         let tool = requested ?? .line
         syncLineArcMode(for: tool)
+        sketchConstructionMode = false
         let sketch = Sketch(name: session.document.uniqueSketchName(), plane: plane)
         session.preview { $0.sketches.append(sketch) }
         provisionalSketch = (sketch.id, session.undoStack.undoCommands.count)
@@ -16159,7 +16331,9 @@ final class EditorViewModel {
         // enters its normal drawing view. Do not require a second Look at
         // Sketch action before the user can place geometry predictably.
         // Subsequent user orbiting remains available inside sketch mode.
-        if let control = cameraControl {
+        // A Pencil drag that starts the sketch keeps the camera still: the
+        // stroke it begins must stay under the pen.
+        if moveCamera, let control = cameraControl {
             control.moveCameraHeadOn(to: sketch.plane)
             lookAtSketchAvailable = false
         }
@@ -16176,6 +16350,7 @@ final class EditorViewModel {
             return selectedSketchEntityIDs
         }()
         itemSelectedSketchID = nil
+        sketchConstructionMode = false
         cancelSymmetryAxisPick()
         clearRectanglePlacement()
         clearSplinePlacement()
@@ -16367,7 +16542,11 @@ final class EditorViewModel {
         else { return false }
         editingDimension = nil
         sketchEntityDrag = nil
-        if tool == .trim || tool == .text || tool == .project || tool == .offset {
+        if tool == .offset {
+            // Offset Edge draws nothing: only its distance arrow drags.
+            return beginSketchOffsetHandleDrag(raw: raw)
+        }
+        if tool == .trim || tool == .text || tool == .project {
             return false // These tools work by taps; unclaimed drags orbit.
         }
         if pendingSymbolID != nil {
@@ -16492,6 +16671,10 @@ final class EditorViewModel {
 
     func updateSketchStroke(ray: Ray) {
         guard case .sketching(_, let tool) = mode else { return }
+        if sketchOffsetDrag != nil {
+            if let raw = rawSketchPoint(from: ray) { updateSketchOffsetHandleDrag(raw: raw) }
+            return
+        }
         if sketchGizmoDrag != nil {
             guard let raw = rawSketchPoint(from: ray) else { return }
             updateSketchGizmoDrag(raw: raw)
@@ -16580,7 +16763,7 @@ final class EditorViewModel {
     }
 
     private func updateAutomaticLineArcDetection() {
-        let minLeg = max(0.5, 8 * worldPerPoint)
+        let minLeg = Self.lineArcThresholds(worldPerPoint: worldPerPoint).minLeg
         let sinceToggle = Array(strokeRawSamples.dropFirst(lastShakeToggleSampleCount))
         if sinceToggle.count >= 4,
            LineArcConstruction.detectShakeToggle(
@@ -16597,8 +16780,10 @@ final class EditorViewModel {
     /// Automatic mode: the stroke has bowed enough to read as an arc.
     private func strokeLooksCurved() -> Bool {
         LineArcConstruction.detectCurvedStroke(
-            samples: strokeRawSamples, minChord: max(2.0, 24 * worldPerPoint),
-            minBowDistance: max(1.0, 12 * worldPerPoint)) != nil
+            samples: strokeRawSamples,
+            minChord: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minChord,
+            minBowDistance: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minBow,
+            minLegLength: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minLeg) != nil
     }
 
     private func resolveLineArcStrokeEntity(
@@ -16613,7 +16798,8 @@ final class EditorViewModel {
         } else if let frozen = strokeFrozenTangent {
             tangent = frozen
         } else if let initial = LineArcConstruction.initialStrokeTangent(
-            samples: strokeRawSamples, minDistance: max(0.5, 6 * worldPerPoint)) {
+            samples: strokeRawSamples,
+            minDistance: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minTangent) {
             strokeFrozenTangent = initial
             tangent = initial
         } else {
@@ -16660,6 +16846,11 @@ final class EditorViewModel {
             // ray at lift) leaves no dots behind.
             splineStroke = nil
             splinePreviewPoints = []
+        }
+        if sketchOffsetDrag != nil {
+            if let raw = rawSketchPoint(from: ray) { updateSketchOffsetHandleDrag(raw: raw) }
+            endSketchOffsetHandleDrag()
+            return
         }
         if let drag = sketchGizmoDrag {
             sketchGizmoDrag = nil // commands already pushed/amended live
@@ -16805,11 +16996,11 @@ final class EditorViewModel {
             for: entity, sketchID: sketchID, in: sketch
         )
         if constraintCommands.isEmpty {
-            session.perform(addEntity)
+            session.perform(asDrawnGeometry(addEntity, sketchID: sketchID))
         } else {
-            session.perform(CompositeCommand(
+            session.perform(asDrawnGeometry(CompositeCommand(
                 title: L("Draw"), commands: [addEntity] + constraintCommands
-            ))
+            ), sketchID: sketchID))
         }
         // Keep the completed segment's measured length visible without
         // opening the keypad or ending line chaining (live the reference app comparison).
@@ -17063,12 +17254,12 @@ final class EditorViewModel {
             errorMessage = L("No outlines for that text — try different content or a larger height.")
             return
         }
-        session.perform(CompositeCommand(
+        session.perform(asDrawnGeometry(CompositeCommand(
             title: L("Text"),
             commands: [AddSketchEntitiesCommand(
                 sketchID: sketchID, entities: entities, title: L("Text")
             )]
-        ))
+        ), sketchID: sketchID))
     }
 
     // MARK: - Project (plan §B8, spec §1.13 v1: unlinked body → sketch plane)
@@ -17087,12 +17278,12 @@ final class EditorViewModel {
             errorMessage = L("Nothing to project — the body has no edges to flatten onto this plane.")
             return
         }
-        session.perform(CompositeCommand(
+        session.perform(asDrawnGeometry(CompositeCommand(
             title: L("Project"),
             commands: [AddSketchEntitiesCommand(
                 sketchID: sketchID, entities: entities, title: L("Project")
             )]
-        ))
+        ), sketchID: sketchID))
     }
 
     // MARK: - Symbols (plan §B16, spec §1.16)
@@ -19755,6 +19946,44 @@ final class EditorViewModel {
         return selectedSketchEntityIDs.allSatisfy { sketch.isConstruction($0) }
     }
 
+    /// Construct mode (sketch rail toggle): while on, everything the drawing
+    /// tools commit arrives as construction geometry in the same undo step.
+    /// Reset when a sketch is finished or another one is entered.
+    var sketchConstructionMode = false
+
+    /// The Construct button: flips the mode, and applies the new state to a
+    /// picked selection (one undo step) so "make this construction" still works.
+    func toggleSketchConstructionMode() {
+        guard case .sketching(let sketchID, _) = mode else { return }
+        sketchConstructionMode.toggle()
+        guard let sketch = activeSketch, !selectedSketchEntityIDs.isEmpty else { return }
+        let command = SetConstructionCommand(
+            sketchID: sketchID, entityIDs: selectedSketchEntityIDs,
+            isConstruction: sketchConstructionMode, sketch: sketch
+        )
+        guard !command.changedIDs.isEmpty else { return }
+        session.perform(command)
+    }
+
+    /// Wraps a drawing commit so, in Construct mode, the entities it adds are
+    /// flagged construction inside the same undo step. The new IDs are found
+    /// by applying the command to a scratch copy of the document.
+    func asDrawnGeometry(_ command: DocumentCommand, sketchID: SketchID) -> DocumentCommand {
+        guard sketchConstructionMode,
+              let before = session.document.sketches.first(where: { $0.id == sketchID })
+        else { return command }
+        var scratch = session.document
+        command.apply(to: &scratch)
+        guard let after = scratch.sketches.first(where: { $0.id == sketchID }) else { return command }
+        let old = Set(before.entities.map(\.id))
+        let added = Set(after.entities.map(\.id)).subtracting(old)
+        guard !added.isEmpty else { return command }
+        return CompositeCommand(title: command.title, commands: [
+            command,
+            SetConstructionCommand(sketchID: sketchID, entityIDs: added, isConstruction: true, sketch: after),
+        ])
+    }
+
     /// Bulk toggle on the selection: mixed/regular → all construction;
     /// all-construction → all regular.
     func toggleConstructionOnSelection() {
@@ -21263,6 +21492,7 @@ final class EditorViewModel {
         selectedImageID = nil
         selection.removeAll()
         syncLineArcMode(for: tool)
+        sketchConstructionMode = false
         mode = .sketching(id, tool: tool)
         cameraControl?.moveCameraHeadOn(to: sketch.plane)
     }

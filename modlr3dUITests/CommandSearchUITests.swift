@@ -110,7 +110,6 @@ final class CommandSearchUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")
         let window = app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 5))
         lookAtSketch(app)
         let a = window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.42))

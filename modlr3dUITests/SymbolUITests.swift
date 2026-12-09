@@ -28,8 +28,6 @@ final class SymbolUITests: XCTestCase {
         startSketchTool(app, "Line")
 
         // Plane pickers appear; tapping the bare ground starts there.
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch status bar should appear")
         lookAtSketch(app)

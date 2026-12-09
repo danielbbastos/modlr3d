@@ -151,6 +151,30 @@ final class LineArcConstructionTests: XCTestCase {
         XCTAssertEqual(peak, SIMD2(5, 4.0))
     }
 
+    /// A ~270° hook: most samples lie beyond the chord's ends, yet it never
+    /// reverses between legs, so it still reads as a curve.
+    func testHookedStrokePastHalfCircleIsCurved() throws {
+        // Radius 5 about the origin, from 0° to 270° (CCW).
+        let samples: [SIMD2<Double>] = stride(from: 0.0, through: 270.0, by: 10.0).map { deg in
+            let a = deg * .pi / 180
+            return SIMD2(5 * cos(a), 5 * sin(a))
+        }
+        XCTAssertNotNil(LineArcConstruction.detectCurvedStroke(
+            samples: samples, minChord: 2.0, minBowDistance: 1.0))
+    }
+
+    /// A straight back-and-forth shake that drifts sideways overall bows past
+    /// the threshold, but it reverses, so it is not a curve.
+    func testStraightBackAndForthShakeIsNotCurved() {
+        let shake: [SIMD2<Double>] = [
+            SIMD2(0, 0), SIMD2(6, 0), SIMD2(0, 1), SIMD2(6, 2), SIMD2(0, 3),
+            SIMD2(6, 4), SIMD2(3, 4),
+        ]
+        XCTAssertTrue(LineArcConstruction.containsReversal(samples: shake, minLegLength: 0.5))
+        XCTAssertNil(LineArcConstruction.detectCurvedStroke(
+            samples: shake, minChord: 2.0, minBowDistance: 1.0))
+    }
+
     // MARK: - EditorViewModel integration
 
     func testSetLineArcModeSwitchesToolAndInstruction() throws {

@@ -49,7 +49,6 @@ final class SelectionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         let window = app.windows.firstMatch
         startSketchTool(app, "Line")
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         lookAtSketch(app)
         sleep(1)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.45))

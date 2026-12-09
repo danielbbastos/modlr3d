@@ -45,7 +45,6 @@ final class ConstraintRailUITests: XCTestCase {
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        p(0.8, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2); lookAtSketch(app)
         p(0.49, 0.35).press(forDuration: 0.15, thenDragTo: p(0.49, 0.73))
@@ -100,7 +99,6 @@ final class ConstraintRailUITests: XCTestCase {
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        p(0.8, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2); lookAtSketch(app)
         let parallel = app.buttons["ConstraintRail-parallel"]

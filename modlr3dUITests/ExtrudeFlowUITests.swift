@@ -21,8 +21,6 @@ final class ExtrudeFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
         // Plane pickers appear; tap the bare ground to sketch there.
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation
         lookAtSketch(app)
@@ -102,8 +100,6 @@ final class ExtrudeFlowUITests: XCTestCase {
 
         // Body A.
         startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation
         lookAtSketch(app)
@@ -117,8 +113,6 @@ final class ExtrudeFlowUITests: XCTestCase {
 
         // Profile B overlaps body A; tap point sits outside A's footprint.
         startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)

@@ -346,8 +346,17 @@ Chain expansion (Chain walks `ProfileDetector.connectedEntityIDs`, and
 returns in SKETCH order because the mitring walk depends on it); the offset
 itself is the existing unit-tested `SketchOffset`. Covered by
 `SketchOffsetSelectionTests` + `SketchOffsetUITests`.
-**Missing:** the drag gizmo (distance is typed, as with Shell), and
-loop-arrow disambiguation when the picked item is shared by multiple loops —
+**Offset rework (2026-12-09):** Chain is the default; a tap takes the tapped
+edge's whole chain (another chain replaces it), and a selection made before
+arming Offset becomes the source (a non-chain set shows "Selected edges must
+form a single chain."). A double-headed arrow at the tap point (or the
+chain's midpoint) along the offset normal sets the signed distance by drag,
+either side, grid-snapped, with a value label that focuses the distance
+field (`SketchOffsetHandle`, `SketchOffsetHandleOverlay`). A distance the
+kernel cannot offset turns the arrow red and says "Can't offset edges at
+this distance."; Cancel / Done (Escape / Return) appear once a source
+exists. Tests: `SketchOffsetHandleTests`.
+**Missing:** loop-arrow disambiguation when the picked item is shared by multiple loops —
 today the sign of the distance chooses the side.
 **Feasibility:** [mesh-kernel OK] (polyline/arc offsetting is 2D geometry)
 
@@ -601,8 +610,9 @@ moves the sketch with it ("Sketch with design history"). "Normal to Sketch" butt
 restores the head-on view after orbiting mid-sketch. Each sketch is an item in
 the Items Manager and a step in History; continuing on the same plane
 immediately after edits the same sketch item, otherwise a new item is created.
-**Status:** 🟡 partial — the plane-definition mechanisms exist: selecting a
-sketch tool with no plane shows the THREE world-plane tiles at the origin
+**Status:** 🟡 partial — the plane-definition mechanisms exist: the plane picker
+(no longer reached from the Sketch button, which since 2026-12-09 starts on the
+work/grid plane) shows the THREE world-plane tiles at the origin
 ("Choose a sketch plane", `PlanePicking.worldTiles` rendered by
 `GizmoRenderer`); tapping a tile, a planar body face, a construction plane,
 or the bare ground starts the sketch there with a head-on camera animation
@@ -827,6 +837,12 @@ regular; one undoable `SetConstructionCommand`); construction entities
 render dashed (`SketchTessellator.dashedSegments`), are excluded from
 `ProfileDetector` fills, and are the PREFERRED candidates when picking a
 revolve axis. Persisted per sketch with backward-compatible decoding.
+**Construct mode (2026-12-09):** the sketch rail's Construct is an on/off
+mode (`sketchConstructionMode`): while on, everything the drawing tools
+commit (lines, arcs, rectangles, circles, ellipses, polygons, splines, text,
+project, offset) arrives as construction in the same undo step
+(`asDrawnGeometry`); toggling it with a picked selection also sets that
+selection. It resets when the sketch is exited or another is entered.
 **Feasibility:** [mesh-kernel OK] (a flag on `SketchEntity` + `ProfileDetector`
 exclusion + dashed rendering — no solver needed)
 
@@ -1934,6 +1950,19 @@ and the rail returns to normal once a main tool is armed
 (`SketchRailLayout`, `SketchRailLayoutTests`). Trim is a chip right of Delete
 (`TrimButton`, scissors). Trim and Text keep their SF Symbol icons (scissors,
 textformat). On short screens trailing draw tools fold into More first.
+**Sketch button and compact constraints rail (2026-12-09):** in body mode
+"Sketch" is one button: it starts a sketch at once (selected construction
+plane or face first, else the work plane / grid plane) with Line/Arc armed,
+and the rail stays the sketch rail until Exit Sketch; the plane tiles are no
+longer shown by it. The constraints rail is compact (36×32 cells, 22pt
+glyphs, 40pt row pitch) and on the view cube's side starts below the cube,
+folding rows that do not fit into More. Automatic Line/Arc detection uses
+screen distances only, so arcs work when zoomed in on a fine grid.
+**Pencil starts a sketch (2026-12-09):** in body mode an Apple Pencil drag
+(not a finger) starts a sketch on the face or construction plane under the
+pen, else the work/grid plane, with Line/Arc armed and without moving the
+camera, and the same drag draws (`beginSketchFromPencilDrag`,
+`PencilSketchDragTests`).
 Missing: the real menu taxonomy,
 modes cluster, context menus, command search, Share/More menus.
 **Feasibility:** [mesh-kernel OK]
