@@ -816,6 +816,39 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(try sketch(vm, source.id), source)
     }
 
+    func testARefusedRotateCopySwitchesCopyOff() throws {
+        let (vm, _) = try makeViewModel()
+        let rect = SketchEntity.rect(id: UUID(), min: SIMD2(1, 1), max: SIMD2(4, 3))
+        let other = line(SIMD2(0, 8), SIMD2(3, 8))
+        let s = seed(vm, [rect, other])
+        vm.selectSketchEntitiesInOrder([rect.id])
+        vm.beginRotateTool()
+        vm.setRotateWorldAxis(.y) // in-plane: a rectangle copy is refused
+        vm.copyOnDrag = true
+        vm.setRotateAngle(30)
+        vm.commitRotateAxis()
+        XCTAssertEqual(try sketch(vm, s.id), s, "nothing committed")
+        XCTAssertFalse(vm.copyOnDrag, "no tool is left to show the badge")
+    }
+
+    func testEachCopyDragGetsFreshEntityIDs() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(0, 0), SIMD2(4, 0))
+        let s = seed(vm, [a, line(SIMD2(0, 8), SIMD2(4, 8))])
+        var copyIDs: [UUID] = []
+        for step in 1...2 {
+            vm.selectedSketchEntityIDs = [a.id]
+            vm.copyOnDrag = true
+            vm.beginMove()
+            vm.updateMove(delta: SIMD3(0, 0, -Float(step) * 3))
+            vm.endMove()
+            let ids = Set(try sketch(vm, s.id).entities.map(\.id))
+            XCTAssertEqual(ids.count, 2 + step, "every copy has its own id")
+            copyIDs.append(try XCTUnwrap(try sketch(vm, s.id).entities.last?.id))
+        }
+        XCTAssertNotEqual(copyIDs[0], copyIDs[1])
+    }
+
     func testCopyBadgeIsAvailableWhileRotatingSketchEntities() throws {
         let (vm, _) = try makeViewModel()
         let (_, axis, arm) = hingeSketch(vm)

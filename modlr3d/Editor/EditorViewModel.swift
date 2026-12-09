@@ -4082,6 +4082,7 @@ final class EditorViewModel {
     private func beginModelSketchMove() -> Bool {
         let targets = modelSketchSelection
         guard !targets.isEmpty, let origin = gizmoOrigin else { return false }
+        modelSketchCopyIDs.removeAll() // fresh copy ids for each drag
         modelSketchMove = ModelSketchMove(
             baselines: targets,
             pivot: SIMD3(Double(origin.x), Double(origin.y), Double(origin.z)),
@@ -4423,9 +4424,11 @@ final class EditorViewModel {
         let motion = ModelSketchMotion(
             rotation: simd_quatd(angle: radians, axis: direction), pivot: point)
         let copy = copyOnDrag
+        // The badge ends with the tool, refused or not (a refusal leaves no
+        // tool to show it, and the next drag would copy unseen).
+        copyOnDrag = false
         switch transformedModelSketches(motion, baselines: state.sketchBaselines, copy: copy) {
         case let .sketches(updated, added):
-            copyOnDrag = false
             commitModelSketchTransform(updated: updated, added: added,
                                        baselines: state.sketchBaselines,
                                        title: copy ? L("Copy") : L("Rotate"), copy: copy)
@@ -4670,6 +4673,7 @@ final class EditorViewModel {
     private func beginModelSketchRotate() {
         let targets = modelSketchSelection
         guard !targets.isEmpty else { return }
+        modelSketchCopyIDs.removeAll() // fresh copy ids for each rotation
         cancelTransientPicks()
         axisEntryPart = nil
         scaleEntryActive = false
