@@ -31,13 +31,13 @@ final class HistoryPanelUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(1)
         lookAtSketch(app)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.42))
             .press(forDuration: 0.15,
                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.60)))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         sleep(1)
 
         // Tap inside the filled profile → Extrude command → commit a new body.

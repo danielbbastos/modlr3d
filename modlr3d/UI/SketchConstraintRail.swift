@@ -101,7 +101,7 @@ struct SketchConstraintRail: View {
             let name = title(action)
             Button {
                 perform(action)
-                if inColumn { moreOpen = false }
+                moreOpen = false
             } label: {
                 railCell(glyphCell(.constraint(action.kind), dimmed: !enabled),
                          title: name, secondary: enabled ? nil : action.prerequisite,
@@ -117,7 +117,7 @@ struct SketchConstraintRail: View {
         case .disconnect:
             Button {
                 viewModel.disconnectSketchSelection()
-                if inColumn { moreOpen = false }
+                moreOpen = false
             } label: {
                 railCell(glyphCell(.disconnect, dimmed: !viewModel.canDisconnectSketchSelection),
                          title: L("Disconnect"), inColumn: inColumn)
@@ -128,11 +128,12 @@ struct SketchConstraintRail: View {
             .accessibilityIdentifier("ConstraintRailDisconnect")
         case .dimension:
             dimensionControl(label: railCell(glyphCell(.dimension, dimmed: !viewModel.canDimensionSelection),
-                                             title: L("Dimension"), inColumn: inColumn))
+                                             title: L("Dimension"), inColumn: inColumn),
+                             onDone: { moreOpen = false })
         case .deleteConstraint:
             Button {
                 viewModel.deleteSelectedConstraint()
-                if inColumn { moreOpen = false }
+                moreOpen = false
             } label: {
                 railCell(glyphCell(.delete), title: L("Delete Constraint"), inColumn: inColumn)
             }
@@ -183,11 +184,16 @@ struct SketchConstraintRail: View {
             let overflow = Array(rows.dropFirst(split.visible))
             let count = overflow.count + more.count
             let height = CGFloat(count) * 40 + CGFloat(count - 1) * 10 + 12
-            // Level with the More row (50pt above the rail bottom); if that
-            // would put its top above the rail, shift down so it stays inside.
+            // Level with the More row (50pt above the rail bottom), kept inside
+            // the region the rail is centred in (`availableHeight`): shifted
+            // down when its top would leave it, up when its bottom would, and
+            // scrolling when it is taller than the whole region.
             let railHeight = ConstraintRailLayout.railHeight(visible: split.visible)
-            let dy = -50 + max(height + 50 - railHeight, 0)
-            VStack(spacing: 10) {
+            let region = availableHeight > 0 ? availableHeight : max(railHeight, height)
+            let slack = max((region - railHeight) / 2, 0)
+            let shown = min(height, region)
+            let dy = min(max(-50, shown - railHeight - slack), slack)
+            let cells = VStack(spacing: 10) {
                 ForEach(overflow) { rowView($0, inColumn: true) }
                 ForEach(more) { action in
                     let enabled = viewModel.canApplyConstraint(action.kind)
@@ -208,6 +214,18 @@ struct SketchConstraintRail: View {
                 }
             }
             .padding(.vertical, 6)
+            Group {
+                if height > region {
+                    // Labels hang outside the cells: clip only vertically.
+                    ScrollView(.vertical, showsIndicators: false) { cells }
+                        .scrollClipDisabled()
+                        .frame(height: shown)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .mask { Rectangle().padding(.horizontal, -1000) }
+                } else {
+                    cells
+                }
+            }
             .padding(.horizontal, 4)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
             .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
@@ -262,12 +280,13 @@ struct SketchConstraintRail: View {
     }
 
     @ViewBuilder
-    private func dimensionControl(label: some View) -> some View {
+    private func dimensionControl(label: some View, onDone: @escaping () -> Void = {}) -> some View {
         if viewModel.dimensionKindChoices.count > 1 {
             Menu {
                 ForEach(viewModel.dimensionKindChoices, id: \.rawValue) { kind in
                     Button(Self.dimensionKindTitle(kind)) {
                         viewModel.beginDimensionForSelection(kind: kind)
+                        onDone()
                     }
                     .accessibilityIdentifier("DimensionKind-" + kind.rawValue)
                 }
@@ -278,7 +297,7 @@ struct SketchConstraintRail: View {
             .accessibilityLabel("Dimension")
             .accessibilityIdentifier("DimensionButton")
         } else {
-            Button { viewModel.beginDimensionForSelection() } label: {
+            Button { viewModel.beginDimensionForSelection(); onDone() } label: {
                 label
             }
             .buttonStyle(.plain)

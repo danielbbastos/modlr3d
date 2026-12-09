@@ -88,7 +88,7 @@ final class CompactWidthBarUITests: XCTestCase {
         startSketchTool(app, "Line")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         p(0.30, 0.45).press(forDuration: 0.15, thenDragTo: p(0.70, 0.45))
         XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.waitForExistence(timeout: 3))
@@ -121,7 +121,7 @@ final class CompactWidthBarUITests: XCTestCase {
         startSketchTool(app, "Line")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         let palette = app.buttons["Line"].firstMatch
         XCTAssertTrue(palette.waitForExistence(timeout: 3))

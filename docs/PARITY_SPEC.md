@@ -751,7 +751,9 @@ relations come first, then Disconnect, Dimension and Delete Constraint; More
 the bottom. When the rail is taller than the room between the top hint and
 the corner cluster, the rows that do not fit move into the More column
 (`ConstraintRailLayout.split`, `ConstraintRailLayoutTests`). The rail insets
-past an open Items/Assistant panel instead of sitting under it.
+past an open Items/Assistant panel instead of sitting under it. Any tap in
+the rail or its More column closes the column; a column taller than the room
+scrolls instead of running off-screen (the sketch rail's columns too).
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 

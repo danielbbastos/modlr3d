@@ -40,19 +40,19 @@ final class SketchReopenUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.80, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
         p(0.32, 0.32).press(forDuration: 0.15, thenDragTo: p(0.68, 0.62))
         sleep(1)
-        app.buttons["Exit Sketching"].tap(); sleep(2)
-        XCTAssertFalse(app.buttons["Exit Sketching"].exists)
+        app.buttons["ExitSketchButton"].tap(); sleep(2)
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
         let undo = app.buttons["UndoButton"]
         XCTAssertTrue(undo.isEnabled)
 
         // Double-tap inside the filled region.
         p(0.45, 0.45).doubleTap()
-        XCTAssertTrue(app.buttons["Exit Sketching"].waitForExistence(timeout: 5),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 5),
                       "the double-tap enters sketching")
         sleep(2)
         shot("01-reopened-sketch-dark")

@@ -47,7 +47,7 @@ final class BugHuntUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.80, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
         p(0.32, 0.32).press(forDuration: 0.15, thenDragTo: p(0.68, 0.62))
@@ -58,7 +58,7 @@ final class BugHuntUITests: XCTestCase {
         sleep(1)
         shot("01-sketch-rect-with-hole")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         sleep(1)
         shot("02-fills-after-exit")
 
@@ -106,7 +106,7 @@ final class BugHuntUITests: XCTestCase {
         startSketchTool(app, tool)
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
     }
@@ -172,7 +172,7 @@ final class BugHuntUITests: XCTestCase {
         // Base box.
         groundSketch(app, window, first: "Rect")
         p(0.34, 0.34).press(forDuration: 0.15, thenDragTo: p(0.66, 0.60))
-        app.buttons["Exit Sketching"].tap(); sleep(1)
+        app.buttons["ExitSketchButton"].tap(); sleep(1)
         p(0.5, 0.47).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         typeExtrudeHeight(app); sleep(1)
@@ -191,7 +191,7 @@ final class BugHuntUITests: XCTestCase {
         sleep(2)
         p(0.44, 0.30).press(forDuration: 0.15, thenDragTo: p(0.56, 0.42))
         shot("f03-boss-sketch-on-face")
-        app.buttons["Exit Sketching"].tap(); sleep(1)
+        app.buttons["ExitSketchButton"].tap(); sleep(1)
 
         // Extrude the boss up.
         p(0.5, 0.32).tap()

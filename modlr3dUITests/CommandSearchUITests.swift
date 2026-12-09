@@ -111,7 +111,7 @@ final class CommandSearchUITests: XCTestCase {
         startSketchTool(app, "Line")
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.buttons["Exit Sketching"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 5))
         lookAtSketch(app)
         let a = window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.42))
         let b = window.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.48))
@@ -123,7 +123,7 @@ final class CommandSearchUITests: XCTestCase {
         field.typeText("l")
         app.buttons["CommandSearchClose"].tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Close dismisses only the search overlay")
-        XCTAssertTrue(app.buttons["Exit Sketching"].exists, "Closing Search must not exit the sketch")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists, "Closing Search must not exit the sketch")
         XCTAssertTrue(undo.isEnabled, "Closing search does not consume geometry history")
         undo.tap()
         XCTAssertFalse(undo.isEnabled, "The original line remains the only undoable edit")

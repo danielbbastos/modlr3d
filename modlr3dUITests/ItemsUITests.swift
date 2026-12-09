@@ -21,14 +21,14 @@ final class ItemsUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation
         lookAtSketch(app)
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.42))
         let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.60))
         start.press(forDuration: 0.15, thenDragTo: end)
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
     }
 
     /// the reference app: a plane's Items row selects the plane — the row highlights,
@@ -68,7 +68,7 @@ final class ItemsUITests: XCTestCase {
 
         // Sketch with the plane selected starts on it — no plane picker.
         startSketchTool(app, "Line")
-        XCTAssertTrue(app.staticTexts["Sketching on plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch should start on the selected plane")
         XCTAssertFalse(app.staticTexts["Choose a sketch plane"].exists)
         XCTAssertFalse(app.staticTexts["1 plane"].exists)

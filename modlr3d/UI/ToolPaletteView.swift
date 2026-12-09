@@ -293,7 +293,7 @@ struct ToolPaletteView: View {
     }
 
     private var exitItem: ToolItem {
-        ToolItem(id: "ExitSketch", label: "Exit Sketching", icon: "xmark",
+        ToolItem(id: "ExitSketch", label: L("Exit Sketching"), icon: "xmark",
                  accessibilityID: "ExitSketchButton",
                  run: { viewModel.finishSketch() }, iconKind: .exitSketch)
     }
@@ -626,10 +626,16 @@ struct ToolPaletteView: View {
         if let kind = openColumn, let anchor = rowFrames[columnAnchorID(kind)] {
             let cells = columnCells(kind)
             let n = cells.count
-            let height = CGFloat(n) * Self.cellHeight + CGFloat(max(n - 1, 0)) * 10 + 12
-            let limit = availableHeight > 0 ? availableHeight : paletteSize.height
+            let fullHeight = CGFloat(n) * Self.cellHeight + CGFloat(max(n - 1, 0)) * 10 + 12
+            // The palette is centred in a region `availableHeight` tall, so its
+            // top sits `slack` below that region's top. Offsets are relative to
+            // the palette's top; keep the column inside the region, and scroll
+            // it when it is taller than the region (short split-view windows).
+            let region = availableHeight > 0 ? availableHeight : paletteSize.height
+            let slack = max((region - paletteSize.height) / 2, 0)
+            let height = min(fullHeight, region)
             let wanted = kind == .more ? anchor.maxY + 6 - height : anchor.minY - 6
-            let top = max(min(wanted, limit - height), 0)
+            let top = min(max(wanted, -slack), region - slack - height)
             let bar = VStack(spacing: 10) {
                 ForEach(cells) { $0.content }
             }
@@ -647,10 +653,19 @@ struct ToolPaletteView: View {
             .padding(.vertical, 6)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            HStack(alignment: .top, spacing: 8) {
+            let column = HStack(alignment: .top, spacing: 8) {
                 if paletteOnRight { labels; bar } else { bar; labels }
             }
             .fixedSize()
+            Group {
+                if fullHeight > region {
+                    ScrollView(.vertical, showsIndicators: false) { column }
+                        .frame(height: height)
+                        .fixedSize(horizontal: true, vertical: false)
+                } else {
+                    column
+                }
+            }
             .offset(x: paletteOnRight ? -(paletteSize.width + 8) : paletteSize.width + 8, y: top)
             .transition(.opacity)
         }

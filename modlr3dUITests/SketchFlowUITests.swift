@@ -28,7 +28,7 @@ final class SketchFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
 
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch status bar should appear")
         lookAtSketch(app)
 
@@ -42,8 +42,8 @@ final class SketchFlowUITests: XCTestCase {
         let undo = app.buttons["UndoButton"]
         XCTAssertTrue(undo.isEnabled, "Drawing a rectangle should push an undoable command")
 
-        app.buttons["Exit Sketching"].tap()
-        XCTAssertFalse(app.staticTexts["Sketching on ground plane"].exists,
+        app.buttons["ExitSketchButton"].tap()
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists,
                        "Exiting should dismiss the sketch status bar")
     }
 }

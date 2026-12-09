@@ -198,7 +198,9 @@ final class TutorialTakeUITests: XCTestCase {
             case "exists":                            // exists:MaterialApply → done:yes / done:no
                 result = byIdOrLabel(arg).waitForExistence(timeout: 3) ? "done:yes" : "done:no"
             case "text":                              // text:Sketching on plane → done:yes / done:no
-                result = app.staticTexts[arg].waitForExistence(timeout: 3) ? "done:yes" : "done:no"
+                // The "Sketching on ..." pill is gone; the rail's Exit Sketch button stands in.
+                let el = arg.hasPrefix("Sketching on") ? app.buttons["ExitSketchButton"] : app.staticTexts[arg]
+                result = el.waitForExistence(timeout: 3) ? "done:yes" : "done:no"
             case "sleep":
                 Thread.sleep(forTimeInterval: Double(arg) ?? 0.5)
             default:

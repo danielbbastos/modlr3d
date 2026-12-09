@@ -29,7 +29,7 @@ final class DimensionUITests: XCTestCase {
         startSketchTool(app, tool)
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // let the head-on camera animation settle
         lookAtSketch(app)
     }
@@ -48,12 +48,7 @@ final class DimensionUITests: XCTestCase {
     }
 
     private func chooseLineArcMode(_ app: XCUIApplication, _ rawValue: String) {
-        let menu = app.buttons["LineArcModeMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 3))
-        menu.tap()
-        let entry = app.buttons["LineArcMode-" + rawValue]
-        XCTAssertTrue(entry.waitForExistence(timeout: 3))
-        entry.tap()
+        chooseSketchMode(app, rail: "Line", cell: "LineArcMode-" + rawValue)
     }
 
     /// Open the dimension field, clear it, enter `value` ON THE KEYPAD, commit.
@@ -1461,9 +1456,9 @@ final class DimensionUITests: XCTestCase {
                       "the dimension is visible while sketching")
         attach(app, "dimension-inside-sketch")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         sleep(2)
-        XCTAssertFalse(app.staticTexts["Sketching on ground plane"].exists,
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists,
                        "we really did leave sketch mode")
         attach(app, "dimension-after-exit")
 
@@ -1480,7 +1475,7 @@ final class DimensionUITests: XCTestCase {
         app.buttons["DimensionLabel"].firstMatch.tap()
         XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForExistence(timeout: 3),
                       "the recovered badge opens an editor, not only a readout")
-        XCTAssertTrue(app.buttons["Exit Sketching"].exists,
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists,
                       "editing an external badge enters its owning sketch without arming a draw tool")
     }
 

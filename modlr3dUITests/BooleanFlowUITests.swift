@@ -28,13 +28,13 @@ final class BooleanFlowUITests: XCTestCase {
         // Plane pickers appear; tap the bare ground to sketch there.
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation to head-on
         lookAtSketch(app)
 
         window.coordinate(withNormalizedOffset: start)
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: end))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
 
         window.coordinate(withNormalizedOffset: tapInside).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))

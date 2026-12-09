@@ -57,47 +57,67 @@ extension XCTestCase {
     /// opening `group` first if it isn't directly hittable.
     func tapPaletteTool(_ app: XCUIApplication, group: String, label: String) {
         // Line/Arc share one button whose caption follows the mode (Auto/Line/
-        // Arc): find it by id. Armed, tapping it opens its mode menu, so keep
-        // this helper's toggle-off meaning with the "l" hotkey instead.
+        // Arc): find it by id. Tapping it arms the tool and opens its mode
+        // column beside the rail (tapping it again toggles that column; it
+        // never disarms, so use the "l" hotkey for that).
         if label == "Line" {
-            if app.buttons["LineArcModeMenu"].exists {
-                app.typeKey("l", modifierFlags: [])
-                return
-            }
             let line = app.buttons.matching(identifier: "Line").firstMatch
-            if !line.isHittable {
-                app.buttons[group + "Group"].tap()
-                _ = line.waitForExistence(timeout: 2)
-            }
+            revealRailItem(app, line, group: group)
             line.tap()
             return
         }
         let visibleLabel = label == "Rect" ? "Rectangle" : label
         let query = app.buttons.containing(.staticText, identifier: visibleLabel)
-        if !query.firstMatch.isHittable {
-            app.buttons[group + "Group"].tap()
-            _ = query.firstMatch.waitForExistence(timeout: 2)
-        }
+        revealRailItem(app, query.firstMatch, group: group)
         query.firstMatch.tap()
-        // Armed, the Rectangle button opens its Diagonal/Center/Three-Point
-        // menu instead of disarming. Keep this helper's toggle-off meaning:
-        // close the menu and use the "r" hotkey, as Line does with "l".
-        if label == "Rect", app.buttons["RectangleType-diagonal"].waitForExistence(timeout: 1) {
-            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
-            _ = app.buttons["RectangleType-diagonal"].waitForNonExistence(timeout: 2)
-            app.typeKey("r", modifierFlags: [])
-        }
     }
 
     /// Tap a palette tool found by its accessibility id (TranslateButton,
     /// DimensionButton, …), opening `group` first if needed.
     func tapPaletteTool(_ app: XCUIApplication, group: String, id: String) {
         let btn = app.buttons[id]
-        if !btn.isHittable {
-            app.buttons[group + "Group"].tap()
-            _ = btn.waitForExistence(timeout: 2)
-        }
+        revealRailItem(app, btn, group: group)
         btn.tap()
+    }
+
+    /// Make a rail row reachable: if it isn't hittable, open its flyout group
+    /// (when one exists) or the rail's More column (rows that don't fit on
+    /// short screens live behind `RailMoreButton`).
+    func revealRailItem(_ app: XCUIApplication, _ item: XCUIElement, group: String? = nil) {
+        if item.exists && item.isHittable { return }
+        if let group, app.buttons[group + "Group"].exists {
+            app.buttons[group + "Group"].tap()
+            _ = item.waitForExistence(timeout: 2)
+            if item.isHittable { return }
+        }
+        let more = app.buttons["RailMoreButton"]
+        if more.exists && more.isHittable {
+            more.tap()
+            _ = item.waitForExistence(timeout: 2)
+        }
+    }
+
+    /// Tap a rail row by accessibility id (ConstructionButton, MakeSymbolButton,
+    /// SketchMirrorButton, Offset, …), going through More when it is folded away.
+    func tapRailItem(_ app: XCUIApplication, id: String) {
+        let btn = app.buttons[id].firstMatch
+        revealRailItem(app, btn)
+        btn.tap()
+    }
+
+    /// Pick a mode from the column beside the rail (Line/Arc, Spline,
+    /// Rectangle). `rail` is the rail row id ("Line", "Spline", "Rect");
+    /// `cell` e.g. "LineArcMode-line", "SplineType-control", "RectangleType-center".
+    /// Arming a tool opens its column; if it is closed, tapping the armed row opens it.
+    func chooseSketchMode(_ app: XCUIApplication, rail: String, cell: String) {
+        let entry = app.buttons[cell]
+        if !entry.waitForExistence(timeout: 1) {
+            let row = app.buttons.matching(identifier: rail).firstMatch
+            revealRailItem(app, row)
+            row.tap()
+        }
+        XCTAssertTrue(entry.waitForExistence(timeout: 3), "\(cell) should be in the mode column")
+        entry.tap()
     }
 
     /// Select a whole body by finger: press-and-hold, then drag a small

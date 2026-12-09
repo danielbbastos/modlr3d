@@ -50,7 +50,7 @@ final class GridSizeUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.80, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
         let sketchGrid = try XCTUnwrap(millimetres((grid.value as? String) ?? ""))
@@ -66,7 +66,7 @@ final class GridSizeUITests: XCTestCase {
             XCTAssertEqual(steps, steps.rounded(), accuracy: 1e-6,
                            "\(side) mm is a whole number of \(sketchGrid) mm grid steps")
         }
-        app.buttons["Exit Sketching"].tap(); sleep(1)
+        app.buttons["ExitSketchButton"].tap(); sleep(1)
         p(0.45, 0.45).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
 

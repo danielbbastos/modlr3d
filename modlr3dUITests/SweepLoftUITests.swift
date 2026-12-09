@@ -32,7 +32,7 @@ final class SweepLoftUITests: XCTestCase {
         startSketchTool(app, "Circle")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation
         lookAtSketch(app)
         let circleCenter = window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.50))
@@ -51,7 +51,7 @@ final class SweepLoftUITests: XCTestCase {
         lineStart.press(forDuration: 0.15, thenDragTo: lineElbow)
         lineElbow.press(forDuration: 0.15, thenDragTo: lineEnd)
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
 
         // Tap the circle fill → Extrude tool with a Sweep option.
         circleCenter.tap()
@@ -101,7 +101,7 @@ final class SweepLoftUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation
         lookAtSketch(app)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.40))
@@ -111,7 +111,7 @@ final class SweepLoftUITests: XCTestCase {
             .press(forDuration: 0.15, thenDragTo:
                 window.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.54)))
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
 
         // Tap the first fill → Extrude tool with a Loft option.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.48)).tap()

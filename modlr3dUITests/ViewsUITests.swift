@@ -38,7 +38,7 @@ final class ViewsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 5))
         startSketchTool(app, "Rect")
 
-        XCTAssertTrue(app.staticTexts["Sketching on plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch mode should start on the Front view's plane")
         XCTAssertFalse(app.staticTexts["Choose a sketch plane"].exists)
         lookAtSketch(app)
@@ -53,7 +53,7 @@ final class ViewsUITests: XCTestCase {
         XCTAssertTrue(undo.isEnabled,
                       "Drawing a rectangle after a standard-view snap should still commit")
 
-        app.buttons["Exit Sketching"].firstMatch.tap()
+        app.buttons["ExitSketchButton"].firstMatch.tap()
     }
 
     /// View ▸ Field of View…: dragging the slider to 0 reads Orthographic,
