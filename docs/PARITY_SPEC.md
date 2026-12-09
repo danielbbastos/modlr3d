@@ -610,8 +610,10 @@ or the bare ground starts the sketch there with a head-on camera animation
 face also offers "Sketch" directly (`startSketch` reads the face plane).
 Each entry makes a new sketch, even on a coincident plane (a deliberate
 choice, though the reference app reuses one right after), and re-opening an auto-hidden sketch makes it visible again (`beginSketch`).
-Entering a sketch, new or re-opened, arms the Line/Arc tool, so the first
-drag draws; tapping it off selects, edits or orbits.
+A new sketch, or one re-opened by a double-tap, opens with the Line/Arc
+tool armed, so the first drag draws; tapping it off selects, edits or
+orbits. Opening a sketch from its Items row, a dimension or a constraint
+keeps no tool armed.
 A finger double-tap on the grid, a planar face or a construction plane
 starts a sketch; hover + Space does with a pointer; Sketch shows the three
 rectangles at once. The cube and named views define a plane. Normal to Sketch

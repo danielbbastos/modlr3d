@@ -16084,7 +16084,7 @@ final class EditorViewModel {
         guard let id = sketchUnder(ray: ray) else { return false }
         // The first tap of the pair may have armed Extrude on the region.
         if case .extruding = mode { cancelTool() }
-        openItemSketch(id)
+        openItemSketch(id, arming: .line)
         return true
     }
 
@@ -16507,19 +16507,17 @@ final class EditorViewModel {
             updateRectangleEdgeDrag(delta: simd_dot(raw - edge.grab, edge.normal))
             return
         }
-        guard let tool, let start = sketchStrokeStart,
-              var current = sketchPoint(from: ray)
-        else { return }
+        guard let tool, let start = sketchStrokeStart else { return }
+        // Axis-guide tools snap the raw point themselves (one SnapEngine pass).
+        var axisGuided: (point: SIMD2<Double>, guides: [AutoConstraintEngine.Guide])?
+        if Self.usesAxisGuideSnap(tool), let rawPoint = rawSketchPoint(from: ray) {
+            axisGuided = strokeGuideSnappedPoint(raw: rawPoint, start: start)
+        }
+        guard var current = axisGuided?.point ?? sketchPoint(from: ray) else { return }
         if tool == .spline {
             sketchStrokeCurrent = current
             updateSplineStroke(pen: current, raw: rawSketchPoint(from: ray))
             return
-        }
-        var axisGuided: (point: SIMD2<Double>, guides: [AutoConstraintEngine.Guide])?
-        if Self.usesAxisGuideSnap(tool), let rawPoint = rawSketchPoint(from: ray) {
-            let guided = strokeGuideSnappedPoint(raw: rawPoint, start: start)
-            axisGuided = guided
-            current = guided.point
         }
         if (tool == .line || tool == .arc), let rawPoint = rawSketchPoint(from: ray) {
             if strokeRawSamples.last.map({ simd_length(rawPoint - $0) > 1e-4 }) ?? true {
@@ -16691,10 +16689,12 @@ final class EditorViewModel {
               let start = sketchStrokeStart,
               let sketch = activeSketch
         else { return }
-        var end = sketchPoint(from: ray) ?? start
         // Same snap as the last preview frame, so release commits what showed.
+        var end: SIMD2<Double>
         if Self.usesAxisGuideSnap(tool), let raw = rawSketchPoint(from: ray) {
             end = strokeGuideSnappedPoint(raw: raw, start: start).point
+        } else {
+            end = sketchPoint(from: ray) ?? start
         }
         if tool == .spline {
             // The live segment end is snapped like `updateSketchStroke`'s (no
@@ -21249,7 +21249,10 @@ final class EditorViewModel {
 
     /// Sketch row tap: enter sketch mode on it (hidden sketches render while
     /// active).
-    func openItemSketch(_ id: SketchID) {
+    /// `tool` is armed on entry: the double-tap reopen arms Line/Arc like a
+    /// new sketch; the Items row, dimension and constraint entries pass nil,
+    /// since they select or edit what is already there.
+    func openItemSketch(_ id: SketchID, arming tool: SketchTool? = nil) {
         guard let sketch = session.document.sketches.first(where: { $0.id == id }) else { return }
         if case .sketching(let current, _) = mode, current == id { return }
         if case .sketching = mode { finishSketch() }
@@ -21259,10 +21262,8 @@ final class EditorViewModel {
         cancelTool()
         selectedImageID = nil
         selection.removeAll()
-        // Re-opening an existing sketch arms the Line/Arc tool, like a new
-        // sketch: drags draw; tap the tool off to select, edit or orbit.
-        syncLineArcMode(for: .line)
-        mode = .sketching(id, tool: .line)
+        syncLineArcMode(for: tool)
+        mode = .sketching(id, tool: tool)
         cameraControl?.moveCameraHeadOn(to: sketch.plane)
     }
 

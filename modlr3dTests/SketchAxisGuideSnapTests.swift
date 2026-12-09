@@ -62,15 +62,25 @@ final class SketchAxisGuideSnapTests: XCTestCase {
         XCTAssertNotEqual(vm.lineArcMode, .arc)
     }
 
-    func testReopenedSketchArmsLine() throws {
+    func testReopenArmsOnlyWhenAsked() throws {
         AppSettings.shared.snapToGrid = false
         let vm = try model(tool: .circle)
         drag(vm, SIMD2(0, 0), SIMD2(3, 0))
         let id = try XCTUnwrap(vm.activeSketch?.id)
         vm.finishSketch()
         XCTAssertFalse(vm.mode.isSketching)
-        vm.openItemSketch(id)
+        // Double-tap reopen arms Line/Arc.
+        vm.openItemSketch(id, arming: .line)
         XCTAssertEqual(vm.mode.sketchTool, .line)
+        // The Items row (select-all + move gizmo) and dimension/constraint
+        // entries stay unarmed.
+        vm.finishSketch()
+        vm.selectItemSketch(id)
+        XCTAssertTrue(vm.mode.isSketching)
+        XCTAssertNil(vm.mode.sketchTool)
+        vm.finishSketch()
+        vm.openItemSketch(id)
+        XCTAssertNil(vm.mode.sketchTool)
     }
 
     // MARK: - Reference points
