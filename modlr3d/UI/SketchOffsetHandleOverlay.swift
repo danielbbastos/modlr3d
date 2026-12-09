@@ -29,25 +29,30 @@ struct SketchOffsetHandleOverlay: View {
            let tip = cam.worldToScreenPoint(handle.tip) {
             let dir = screenDirection(from: handle.tip, along: handle.direction, at: tip, cam: cam)
             let tint: Color = handle.failed ? .red : .blue
-            let a = CGPoint(x: tip.x - dir.dx * Self.halfLength, y: tip.y - dir.dy * Self.halfLength)
-            let b = CGPoint(x: tip.x + dir.dx * Self.halfLength, y: tip.y + dir.dy * Self.halfLength)
+            let outline = GizmoSlab.pullArrowOutline2D(
+                centre: tip, direction: dir, length: Self.halfLength * 2)
+            let radius = CGFloat(GizmoSlab.pullArrowCornerRadius / GizmoSlab.pullArrowLength)
+                * Self.halfLength * 2
             // Sideways off the shaft so the pill never hides the arrow.
             let label = CGPoint(x: tip.x - dir.dy * Self.labelGap, y: tip.y + dir.dx * Self.labelGap)
             ZStack {
-                Path { path in
-                    path.move(to: a)
-                    path.addLine(to: b)
-                    for (end, sign) in [(a, -1.0), (b, 1.0)] {
-                        let ux = dir.dx * sign, uy = dir.dy * sign
-                        path.move(to: end)
-                        path.addLine(to: CGPoint(x: end.x - ux * 10 - uy * 6, y: end.y - uy * 10 + ux * 6))
-                        path.move(to: end)
-                        path.addLine(to: CGPoint(x: end.x - ux * 10 + uy * 6, y: end.y - uy * 10 - ux * 6))
+                if let base = cam.worldToScreenPoint(handle.anchor), hypot(tip.x - base.x, tip.y - base.y) > 2 {
+                    Path { path in
+                        path.move(to: base)
+                        path.addLine(to: tip)
                     }
+                    .stroke(ExtrudeGizmoOverlay.axisLineColor(darkCanvas: viewModel.darkCanvas),
+                            style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0, 5]))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
-                .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                let arrow = Self.roundedPath(outline, radius: radius)
+                arrow.fill(Self.fillColor(failed: handle.failed))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                arrow.stroke(Self.outlineColor(failed: handle.failed), lineWidth: Self.outlineWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 Button {
                     viewModel.requestSketchOffsetEntry()
                 } label: {
@@ -67,6 +72,33 @@ struct SketchOffsetHandleOverlay: View {
             // `worldToScreenPoint` is in full-screen (MTKView) coordinates.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
+        }
+    }
+
+    /// The extrude arrow's lit cap colour; its red variant while the kernel
+    /// cannot offset.
+    static func fillColor(failed: Bool) -> Color {
+        failed ? Color(red: 0.95, green: 0.30, blue: 0.30) : Color(red: 0.36, green: 0.62, blue: 1.0)
+    }
+
+    /// A slightly darker shade of the fill, for the hairline outline.
+    static func outlineColor(failed: Bool) -> Color {
+        failed ? Color(red: 0.70, green: 0.16, blue: 0.16) : Color(red: 0.16, green: 0.40, blue: 0.80)
+    }
+
+    static let outlineWidth: CGFloat = 0.6
+
+    /// The polygon with every corner rounded to `radius`.
+    static func roundedPath(_ points: [CGPoint], radius: CGFloat) -> Path {
+        Path { path in
+            guard points.count >= 3 else { return }
+            let last = points[points.count - 1], first = points[0]
+            path.move(to: CGPoint(x: (last.x + first.x) / 2, y: (last.y + first.y) / 2))
+            for i in points.indices {
+                path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % points.count],
+                            radius: radius)
+            }
+            path.closeSubpath()
         }
     }
 

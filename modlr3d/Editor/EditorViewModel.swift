@@ -4130,6 +4130,13 @@ final class EditorViewModel {
         var angleDegrees: Double = 0
         /// Transforms when the tool opened (preview baseline + undo `before`).
         var before: [BodyID: Transform3D]
+        /// Sketch entities rotated instead of (or besides) bodies: the
+        /// sketches as they were when the tool opened, with the entity ids to
+        /// move (Exit Sketch with an axis line and edges picked).
+        var sketchBaselines: [(sketch: Sketch, ids: Set<UUID>)] = []
+        /// The sketch line the axis was taken from (sketch-edge rotations),
+        /// so re-picking a rotating line can swap it back into the moved set.
+        var axisEntityID: UUID?
 
         var hasAxis: Bool { axisPoint != nil && axisDirection != nil }
     }
@@ -4157,6 +4164,10 @@ final class EditorViewModel {
 
     func cancelRotateAxis() {
         if let state = rotateAxisState {
+            if !state.sketchBaselines.isEmpty {
+                restoreModelSketchBaselines(state.sketchBaselines)
+                modelSketchSplitIdentities.removeAll()
+            }
             session.preview { document in
                 for (id, original) in state.before {
                     if let index = document.bodyIndex(of: id) {
@@ -4202,6 +4213,25 @@ final class EditorViewModel {
                 }
             }
         }
+        guard !state.sketchBaselines.isEmpty else { return }
+        // Start from the baselines each time so a split-off preview from an
+        // earlier angle never lingers.
+        restoreModelSketchBaselines(state.sketchBaselines)
+        let motion = ModelSketchMotion(
+            rotation: simd_quatd(angle: radians, axis: direction), pivot: point)
+        switch transformedModelSketches(motion, baselines: state.sketchBaselines) {
+        case let .sketches(updated, added):
+            session.preview { document in
+                for (id, sketch) in updated {
+                    if let index = document.sketches.firstIndex(where: { $0.id == id }) {
+                        document.sketches[index] = sketch
+                    }
+                }
+                for sketch in added { document.sketches.append(sketch) }
+            }
+        case .refused(let reason):
+            showNotice(reason)
+        }
     }
 
     /// Drag while the axis is set scrubs the angle in 5° steps.
@@ -4227,6 +4257,10 @@ final class EditorViewModel {
             return
         }
         let radians: Double = state.angleDegrees * Double.pi / 180
+        if !state.sketchBaselines.isEmpty {
+            commitRotateAxisSketches(state, point: point, direction: direction, radians: radians)
+            return
+        }
         var after = [BodyID: Transform3D]()
         for (id, original) in state.before {
             after[id] = original.rotated(
@@ -4239,11 +4273,39 @@ final class EditorViewModel {
         session.save()
     }
 
+    /// Commit a sketch-entity rotation: one undo step titled "Rotate".
+    private func commitRotateAxisSketches(
+        _ state: RotateAxisState, point: SIMD3<Double>, direction: SIMD3<Double>, radians: Double
+    ) {
+        // The preview mutated the sketches in place; put the baselines back
+        // so the command's before/after are the truth and undo lands home.
+        restoreModelSketchBaselines(state.sketchBaselines)
+        rotateAxisState = nil
+        mode = .idle
+        let motion = ModelSketchMotion(
+            rotation: simd_quatd(angle: radians, axis: direction), pivot: point)
+        switch transformedModelSketches(motion, baselines: state.sketchBaselines) {
+        case let .sketches(updated, added):
+            commitModelSketchTransform(updated: updated, added: added,
+                                       baselines: state.sketchBaselines, title: L("Rotate"))
+        case .refused(let reason):
+            modelSketchSplitIdentities.removeAll()
+            showNotice(reason)
+        }
+        session.save()
+    }
+
     /// Tap while rotating: with no axis yet, a sketch LINE sets it; with the
     /// axis set, tapping empty space commits (the shared grid convention).
+    /// A rotation of sketch edges keeps re-picking: a tap on another line
+    /// there moves the axis.
     private func handleRotateAxisTap(ray: Ray) {
         guard let state = rotateAxisState else {
             mode = .idle
+            return
+        }
+        if !state.sketchBaselines.isEmpty {
+            repickSketchRotateAxis(state, ray: ray)
             return
         }
         if state.hasAxis {
@@ -4260,23 +4322,64 @@ final class EditorViewModel {
         rotateAxisState = updated
     }
 
+    /// Sketch-edge rotation: a tap on a line moves the axis there, hit-tested
+    /// against where the lines were BEFORE the preview turned them. Picking
+    /// one of the rotating lines swaps it with the old axis line, which joins
+    /// the moved set. A tap off every line commits.
+    private func repickSketchRotateAxis(_ state: RotateAxisState, ray: Ray) {
+        let baselineByID = Dictionary(state.sketchBaselines.map { ($0.sketch.id, $0.sketch) },
+                                      uniquingKeysWith: { a, _ in a })
+        // The preview's split-off copies reuse the moved ids at their turned
+        // position: never pick from them.
+        let previewIDs = Set(modelSketchSplitIdentities.values.map(\.id))
+        let sketches = session.document.sketches
+            .filter { !previewIDs.contains($0.id) }
+            .map { baselineByID[$0.id] ?? $0 }
+        guard let hit = nearestSketchLine(to: ray, in: sketches) else {
+            if state.hasAxis { commitRotateAxis() }
+            return
+        }
+        let a = hit.plane.toWorld(hit.a)
+        let direction = hit.plane.toWorld(hit.b) - a
+        guard simd_length(direction) > 1e-9 else { return }
+        var updated = state
+        if hit.id != state.axisEntityID {
+            // Every pick but the axis turns: the new axis leaves the moved
+            // set and the old axis line, wherever the new one is, joins it.
+            for index in updated.sketchBaselines.indices {
+                updated.sketchBaselines[index].ids.remove(hit.id)
+                if let old = state.axisEntityID,
+                   updated.sketchBaselines[index].sketch.entities.contains(where: { $0.id == old }) {
+                    updated.sketchBaselines[index].ids.insert(old)
+                }
+            }
+            // The axis was the only thing left to turn: keep the old axis.
+            guard updated.sketchBaselines.contains(where: { !$0.ids.isEmpty }) else { return }
+        }
+        updated.axisPoint = a
+        updated.axisDirection = simd_normalize(direction)
+        updated.axisEntityID = hit.id
+        rotateAxisState = updated
+        applyRotateAxisPreview()
+    }
+
     /// Nearest LINE entity under the ray across visible sketches.
     private func nearestSketchLine(
-        to ray: Ray
-    ) -> (a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane)? {
+        to ray: Ray, in sketches: [Sketch]? = nil
+    ) -> (id: UUID, a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane)? {
         let tolerance = SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
-        var best: (a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane, distance: Double)?
-        for sketch in session.document.sketches where !sketch.isHidden {
+        var best: (id: UUID, a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane, distance: Double)?
+        for sketch in sketches ?? session.document.sketches where !sketch.isHidden {
             guard let local = localPoint(of: ray, on: sketch.plane) else { continue }
             for entity in sketch.entities {
-                guard case .line(_, let a, let b) = entity else { continue }
+                guard case .line(let id, let a, let b) = entity else { continue }
                 let d = Self.distanceToSegment(local, a: a, b: b)
                 if d <= tolerance, best == nil || d < best!.distance {
-                    best = (a, b, sketch.plane, d)
+                    best = (id, a, b, sketch.plane, d)
                 }
             }
         }
-        return best.map { ($0.a, $0.b, $0.plane) }
+        return best.map { ($0.id, $0.a, $0.b, $0.plane) }
     }
 
     // MARK: - Translate (spec §5.2) & Align (spec §5.5 v1)
@@ -8683,15 +8786,32 @@ final class EditorViewModel {
                       to: raw, in: sketch.entities, tolerance: entityPickTolerance
                   )
             else { return }
-            selectedSketchEntityIDs = ProfileDetector.connectedEntityIDs(
+            selectedSketchEntityIDs.formUnion(ProfileDetector.connectedEntityIDs(
                 from: hit.entity.id, in: sketch.entities
-            )
+            ))
+            sketchSelectionPicked = true
             return
         }
         // "You can also double-tap on the rectangle."
         if case .pickingSketchPlane(let tool) = mode {
             handlePlanePick(ray: ray, tool: tool)
             return
+        }
+        // A Pencil double-tap on a sketch line enters that sketch (no tool, the
+        // camera stays) with its whole contour selected.
+        if tapInput == .pencil, !selectionAdditive {
+            switch mode {
+            case .idle, .selected, .faceSelected, .editingPrimitive:
+                let occluder = min(HitTester.pickBody(ray: ray, in: scene)?.distance ?? .infinity,
+                                   imageHit(ray: ray)?.distance ?? .infinity)
+                if let hit = sketchOutlineHit(ray: ray, occluderDepth: occluder) {
+                    cancelTool()
+                    selectedImageID = nil
+                    enterSketchSelecting(hit, contour: true)
+                    return
+                }
+            default: break
+            }
         }
         // Double-tap an existing sketch (its region or its lines): edit THAT
         // sketch (the reference app). Only empty plane makes a new one.
@@ -8772,15 +8892,11 @@ final class EditorViewModel {
         // extrusion. Respect depth so hidden-behind-body sketches cannot steal taps.
         let imageDepth = imageHit(ray: ray)?.distance
         let occluderDepth = min(bodyHit?.distance ?? .infinity, imageDepth ?? .infinity)
-        if let hit = SketchHitTester.nearestEntity(
-            along: ray, in: session.document.sketches,
-            tolerance: modelSketchPickTolerance, maximumDepth: occluderDepth
-        ) {
+        if let hit = sketchOutlineHit(ray: ray, occluderDepth: occluderDepth) {
             cancelTool()
             selection.removeAll()
             selectedImageID = nil
-            selectedSketchEntityIDs = [hit.entity.id]
-            mode = .idle
+            enterSketchSelecting(hit, contour: false)
             return
         }
 
@@ -14495,6 +14611,13 @@ final class EditorViewModel {
             selectSketchGeometryTap(at: raw, in: sketch)
             return
         }
+        // …and a tap inside a closed shape (off every line and point) picks
+        // the whole shape.
+        if Self.isShapeDrawingTool(tool), !sketchTapPlacementPending,
+           let sketch = activeSketch, let raw = rawSketchPoint(from: ray),
+           toggleSketchRegionSelection(at: raw, in: sketch) {
+            return
+        }
         if tool == .rect {
             handleRectangleTap(ray: ray)
             return
@@ -14512,9 +14635,22 @@ final class EditorViewModel {
             return
         }
         if tool == .offset {
-            // A tap on empty space is not "clear the pick" here — the picks
-            // are the tool's whole state and the bar is the way out.
-            handleSketchOffsetTap(ray: ray)
+            // A tap that hits no entity ends the action, like an empty-grid
+            // tap completes Extrude: a non-zero previewed offset commits,
+            // then the tool is deselected (nothing picked: just deselected).
+            if !handleSketchOffsetTap(ray: ray) {
+                // A tap on the arrow itself is not a tap away.
+                if let raw = rawSketchPoint(from: ray), let handle = sketchOffsetHandle,
+                   SketchOffsetHandle.hitDistance(
+                       from: raw, placement: handle, distance: sketchOffsetDistance,
+                       worldPerPoint: worldPerPoint) <= sketchOffsetHandleTolerance {
+                    return
+                }
+                if canCommitSketchOffset, abs(sketchOffsetDistance) > 1e-9 {
+                    commitSketchOffset()
+                }
+                deselectSketchTool()
+            }
             return
         }
         if tool == .text {
@@ -14543,6 +14679,11 @@ final class EditorViewModel {
         clearChain() // a tap ends line chaining (other tools)
         guard let sketch = activeSketch, let raw = rawSketchPoint(from: ray) else { return }
         if !selectSketchGeometryTap(at: raw, in: sketch) {
+            // Inside a closed shape: toggle the whole shape.
+            if toggleSketchRegionSelection(at: raw, in: sketch) { return }
+            // Other sketches' entities aren't pickable here; hitting one is
+            // not an empty tap, so the current picks stay.
+            if otherSketchEntityUnder(ray: ray) { return }
             // Empty tap: clear the current sketch selection.
             selectedSketchEntityIDs.removeAll()
             selectedSketchPoints.removeAll()
@@ -14629,6 +14770,69 @@ final class EditorViewModel {
             return true
         }
         return false
+    }
+
+    /// Tap inside a closed region of the active sketch (off its lines and
+    /// points): add every boundary entity of the region to the selection, or
+    /// remove them all when they were already selected. The ray was already
+    /// intersected with the sketch plane, so any camera angle works.
+    @discardableResult
+    private func toggleSketchRegionSelection(at raw: SIMD2<Double>, in sketch: Sketch) -> Bool {
+        guard let profile = ProfileDetector.profiles(at: raw, in: sketch).first,
+              !profile.sourceEntityIDs.isEmpty else { return false }
+        let ids = profile.sourceEntityIDs
+        editingDimension = nil
+        selectedConstraintID = nil
+        selectedDimensionID = nil
+        selectedRectangleCorner = nil
+        sketchSelectionPicked = true
+        if ids.isSubset(of: selectedSketchEntityIDs) {
+            selectedSketchEntityIDs.subtract(ids)
+        } else {
+            selectedSketchEntityIDs.formUnion(ids)
+        }
+        return true
+    }
+
+    /// True when the ray lands on an entity of a visible sketch other than
+    /// the one being edited.
+    private func otherSketchEntityUnder(ray: Ray) -> Bool {
+        guard case .sketching(let active, _) = mode else { return false }
+        let others = session.document.sketches.filter { $0.id != active }
+        // A line hidden behind a solid or an image doesn't count.
+        let occluder = min(HitTester.pickBody(ray: ray, in: scene)?.distance ?? .infinity,
+                           imageHit(ray: ray)?.distance ?? .infinity)
+        return SketchHitTester.nearestEntity(
+            along: ray, in: others, tolerance: modelSketchPickTolerance,
+            maximumDepth: occluder) != nil
+    }
+
+    /// The sketch and entity whose outline is under the ray, not hidden
+    /// behind `occluderDepth`.
+    private func sketchOutlineHit(
+        ray: Ray, occluderDepth: Float
+    ) -> (sketchID: SketchID, entityID: UUID)? {
+        guard let hit = SketchHitTester.nearestEntity(
+            along: ray, in: session.document.sketches,
+            tolerance: modelSketchPickTolerance, maximumDepth: occluderDepth
+        ), let owner = session.document.sketches.first(where: { sketch in
+            sketch.entities.contains { $0.id == hit.entity.id }
+        }) else { return nil }
+        return (owner.id, hit.entity.id)
+    }
+
+    /// Body mode: enter the sketch owning the tapped outline with no tool
+    /// armed and the camera where it is, selecting the entity (or, for a
+    /// Pencil double-tap, its whole connected contour).
+    private func enterSketchSelecting(
+        _ hit: (sketchID: SketchID, entityID: UUID), contour: Bool
+    ) {
+        openItemSketch(hit.sketchID, moveCamera: false)
+        guard let sketch = activeSketch else { return }
+        selectedSketchEntityIDs = contour
+            ? ProfileDetector.connectedEntityIDs(from: hit.entityID, in: sketch.entities)
+            : [hit.entityID]
+        sketchSelectionPicked = true
     }
 
     /// Trim (spec §1.14): delete the tapped span between the entity's nearest
@@ -16342,6 +16546,103 @@ final class EditorViewModel {
     /// Degrees off head-on past which a sketch plane is too edge-on to draw on.
     static let grazingSketchAngle: Double = 80
 
+    /// The user-facing Exit Sketch (rail button, Escape). With entities picked
+    /// it keeps them and chooses the follow-up tool: whole closed shapes stay
+    /// selected for the Move/Rotate gizmo; a straight line plus other edges
+    /// opens Rotate Around Axis with that line as the axis; anything else
+    /// stays selected for the gizmo. Internal exits call `finishSketch()`.
+    func exitSketch() {
+        guard case .sketching = mode, let sketch = activeSketch else {
+            finishSketch()
+            return
+        }
+        let live = Set(sketch.entities.map(\.id))
+        let picked = selectedSketchEntityIDs.intersection(live)
+        let order = selectedSketchEntityOrder.filter { picked.contains($0) }
+            + sketch.entities.map(\.id).filter { picked.contains($0) && !selectedSketchEntityOrder.contains($0) }
+        finishSketch()
+        guard !picked.isEmpty, case .idle = mode else { return }
+        selectedSketchEntityIDs = picked
+        if Self.selectionIsWholeClosedShapes(picked, in: sketch) { return }
+        guard let (axisID, remainder) = Self.rotationAxisChoice(order: order, in: sketch),
+              case let .line(_, a, b)? = sketch.entities.first(where: { $0.id == axisID })
+        else { return }
+        let start = sketch.plane.toWorld(a)
+        let direction = sketch.plane.toWorld(b) - start
+        guard simd_length(direction) > 1e-9 else { return }
+        var state = RotateAxisState(before: [:])
+        state.axisPoint = start
+        state.axisDirection = simd_normalize(direction)
+        state.sketchBaselines = [(sketch, remainder)]
+        state.axisEntityID = axisID
+        rotateAxisState = state
+        mode = .rotatingAroundAxis
+    }
+
+    /// Every picked entity belongs to a fully picked closed contour: its
+    /// connected component is picked entirely and is exactly the boundary of
+    /// the closed regions it forms.
+    nonisolated static func selectionIsWholeClosedShapes(_ picked: Set<UUID>, in sketch: Sketch) -> Bool {
+        guard !picked.isEmpty else { return false }
+        let profiles = ProfileDetector.detectProfiles(in: sketch)
+        var checked = Set<UUID>()
+        for id in picked where !checked.contains(id) {
+            let component = ProfileDetector.connectedEntityIDs(from: id, in: sketch.entities)
+            checked.formUnion(component)
+            guard component.isSubset(of: picked) else { return false }
+            var covered = Set<UUID>()
+            for profile in profiles where profile.sourceEntityIDs.isSubset(of: component) {
+                covered.formUnion(profile.sourceEntityIDs)
+            }
+            guard covered == component else { return false }
+        }
+        return true
+    }
+
+    /// The line that can serve as a rotation axis for the rest of the picks
+    /// (non-empty remainder, not all collinear with it). A line sharing an
+    /// endpoint with the remainder (a hinge) wins; ties go by pick order.
+    nonisolated static func rotationAxisChoice(
+        order: [UUID], in sketch: Sketch
+    ) -> (axis: UUID, remainder: Set<UUID>)? {
+        let byID = Dictionary(uniqueKeysWithValues: sketch.entities.map { ($0.id, $0) })
+        func endpoints(_ e: SketchEntity) -> [SIMD2<Double>] {
+            switch e {
+            case let .line(_, a, b): return [a, b]
+            case let .arc(_, c, r, s, t):
+                return [SketchEntity.arcPoint(center: c, radius: r, angle: s),
+                        SketchEntity.arcPoint(center: c, radius: r, angle: t)]
+            case let .spline(_, pts, closed):
+                guard !closed, let f = pts.first, let l = pts.last else { return [] }
+                return [f, l]
+            default: return []
+            }
+        }
+        var valid: [(id: UUID, remainder: Set<UUID>, hinge: Bool)] = []
+        for id in order {
+            guard case let .line(_, a, b)? = byID[id], simd_length(b - a) > 1e-9 else { continue }
+            let rest = Set(order).subtracting([id])
+            guard !rest.isEmpty else { continue }
+            let dir = simd_normalize(b - a)
+            func offLine(_ p: SIMD2<Double>) -> Bool {
+                let d = p - a
+                return abs(d.x * dir.y - d.y * dir.x) > 1e-6
+            }
+            let restEntities = rest.compactMap { byID[$0] }
+            let nonCollinear = restEntities.contains { e in
+                if case .line(_, let p, let q) = e { return offLine(p) || offLine(q) }
+                return true
+            }
+            guard nonCollinear else { continue }
+            let hinge = restEntities.contains { e in
+                endpoints(e).contains { simd_distance($0, a) < 1e-6 || simd_distance($0, b) < 1e-6 }
+            }
+            valid.append((id, rest, hinge))
+        }
+        guard let choice = valid.first(where: \.hinge) ?? valid.first else { return nil }
+        return (choice.id, choice.remainder)
+    }
+
     func finishSketch() {
         let itemSelectionToRetain: Set<UUID> = {
             guard let sketch = activeSketch, itemSelectedSketchID == sketch.id,
@@ -16535,9 +16836,9 @@ final class EditorViewModel {
         return loops
     }
 
-    func beginSketchStroke(ray: Ray) -> Bool {
+    func beginSketchStroke(ray: Ray, isPencil: Bool = false) -> Bool {
         guard !isPickingSymmetryAxis else { return false }
-        guard case .sketching(_, let tool) = mode,
+        guard case .sketching(let sketchID, var tool) = mode,
               let raw = rawSketchPoint(from: ray)
         else { return false }
         editingDimension = nil
@@ -16599,8 +16900,15 @@ final class EditorViewModel {
             if let sketch = activeSketch, beginSketchEntityDrag(at: raw, in: sketch) { return true }
         }
 
-        // No drawing tool armed: empty-space drags orbit the camera so the
-        // sketch can be viewed from an angle (the reference app).
+        // No drawing tool armed: a Pencil drag off any geometry arms Line/Arc
+        // and draws with this same drag; a finger drag orbits the camera so
+        // the sketch can be viewed from an angle (the reference app).
+        if tool == nil, isPencil {
+            syncLineArcMode(for: .line)
+            lineArcMode = .automatic
+            mode = .sketching(sketchID, tool: .line)
+            tool = .line
+        }
         guard tool != nil else { return false }
         // A new drawing stroke drops the picked spline points.
         selectedSplinePoints = []
@@ -21481,7 +21789,9 @@ final class EditorViewModel {
     /// `tool` is armed on entry: the double-tap reopen arms Line/Arc like a
     /// new sketch; the Items row, dimension and constraint entries pass nil,
     /// since they select or edit what is already there.
-    func openItemSketch(_ id: SketchID, arming tool: SketchTool? = nil) {
+    /// `moveCamera: false` keeps the view where it is (a tap on a sketch line
+    /// seen from a 3D angle).
+    func openItemSketch(_ id: SketchID, arming tool: SketchTool? = nil, moveCamera: Bool = true) {
         guard let sketch = session.document.sketches.first(where: { $0.id == id }) else { return }
         if case .sketching(let current, _) = mode, current == id { return }
         if case .sketching = mode { finishSketch() }
@@ -21494,7 +21804,7 @@ final class EditorViewModel {
         syncLineArcMode(for: tool)
         sketchConstructionMode = false
         mode = .sketching(id, tool: tool)
-        cameraControl?.moveCameraHeadOn(to: sketch.plane)
+        if moveCamera { cameraControl?.moveCameraHeadOn(to: sketch.plane) }
     }
 
     func setItemHidden(_ item: DocumentItemRef, hidden: Bool) {

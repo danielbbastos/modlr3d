@@ -27,16 +27,39 @@ nonisolated enum SketchOffsetHandle {
     /// draws tip ± this along the normal, and the hit test grabs the same span.
     static let arrowHalfLengthPoints: Double = 30
 
-    /// Sketch-local distance from `point` to the arrow as drawn: the shaft
-    /// from the anchor to the tip, plus the double arrow centred on the tip
-    /// (± `arrowHalfLengthPoints`, converted with `worldPerPoint`).
+    /// The drawn double arrow in sketch-local space: the extrude pull arrow's
+    /// outline, `2 * arrowHalfLengthPoints` long, centred on `tip` and lying
+    /// along `normal`.
+    static func arrowOutline(tip: SIMD2<Double>, normal: SIMD2<Double>,
+                             worldPerPoint: Double) -> [SIMD2<Double>] {
+        GizmoSlab.pullArrowOutline2D(
+            centre: CGPoint(x: tip.x, y: tip.y), direction: CGVector(dx: normal.x, dy: normal.y),
+            length: CGFloat(2 * arrowHalfLengthPoints * worldPerPoint)
+        ).map { SIMD2(Double($0.x), Double($0.y)) }
+    }
+
+    /// Sketch-local distance from `point` to the arrow as drawn: the dotted
+    /// guide from the anchor to the tip, plus the filled double arrow centred
+    /// on the tip (zero inside it, converted with `worldPerPoint`).
     static func hitDistance(from point: SIMD2<Double>, placement: Placement,
                             distance: Double, worldPerPoint: Double) -> Double {
         let tip = placement.tip(distance: distance)
-        let half = placement.normal * (arrowHalfLengthPoints * worldPerPoint)
         let shaft = SketchHitTester.distanceToSegment(point, a: placement.anchor, b: tip)
-        let arrow = SketchHitTester.distanceToSegment(point, a: tip - half, b: tip + half)
-        return min(shaft, arrow)
+        let outline = arrowOutline(tip: tip, normal: placement.normal, worldPerPoint: worldPerPoint)
+        guard outline.count >= 3 else { return shaft }
+        var inside = false
+        var edge = Double.infinity
+        var j = outline.count - 1
+        for i in 0..<outline.count {
+            let p = outline[i], q = outline[j]
+            if (p.y > point.y) != (q.y > point.y),
+               point.x < (q.x - p.x) * (point.y - p.y) / (q.y - p.y) + p.x {
+                inside.toggle()
+            }
+            edge = min(edge, SketchHitTester.distanceToSegment(point, a: p, b: q))
+            j = i
+        }
+        return min(shaft, inside ? 0 : edge)
     }
 
     /// True when every id is in the same endpoint-connected chain.

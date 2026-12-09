@@ -13,6 +13,7 @@
 //  `MoveGizmoOverlay` projects and paints them.
 //
 
+import CoreGraphics
 import simd
 
 nonisolated struct GizmoSlab: Equatable {
@@ -114,6 +115,39 @@ nonisolated struct GizmoSlab: Equatable {
     static let pullArrowHeadHalf: Float = 0.105
     static let pullArrowShaftHalf: Float = 0.04
 
+    /// The ten corners of the double arrow (along its axis, across it), in
+    /// gizmo units, centred on the origin. The 3D handle and the flat 2D
+    /// copy (`pullArrowOutline2D`) both read this, so they cannot drift.
+    static var pullArrowProfile: [(along: Float, side: Float)] {
+        let half = pullArrowLength / 2
+        let neck = half - pullArrowHeadLength
+        return [
+            (half, 0), (neck, pullArrowHeadHalf), (neck, pullArrowShaftHalf),
+            (-neck, pullArrowShaftHalf), (-neck, pullArrowHeadHalf), (-half, 0),
+            (-neck, -pullArrowHeadHalf), (-neck, -pullArrowShaftHalf),
+            (neck, -pullArrowShaftHalf), (neck, -pullArrowHeadHalf),
+        ]
+    }
+
+    /// Corner rounding radius of the pull arrow, gizmo units.
+    static let pullArrowCornerRadius: Float = 0.016
+
+    /// The pull arrow flat in 2D (screen space): the same ten corners,
+    /// scaled so its total length is `length`, centred on `centre` and
+    /// pointing along the unit `direction`. Unrounded; round with
+    /// `pullArrowCornerRadius * length / pullArrowLength`.
+    static func pullArrowOutline2D(centre: CGPoint, direction: CGVector, length: CGFloat) -> [CGPoint] {
+        let len = hypot(direction.dx, direction.dy)
+        guard len > 1e-9 else { return [] }
+        let ux = direction.dx / len, uy = direction.dy / len
+        let scale = length / CGFloat(pullArrowLength)
+        return pullArrowProfile.map { corner in
+            let along = CGFloat(corner.along) * scale, side = CGFloat(corner.side) * scale
+            return CGPoint(x: centre.x + ux * along - uy * side,
+                           y: centre.y + uy * along + ux * side)
+        }
+    }
+
     /// The pull handle: a double-headed arrow centred on `centre`, lying
     /// along `axis` (the way the drag moves), in world space with `unit`
     /// world units per gizmo unit. It lies in the plane through its axis
@@ -132,13 +166,7 @@ nonisolated struct GizmoSlab: Equatable {
         func pt(_ along: Float, _ side: Float) -> SIMD3<Float> {
             centre + (a * along + across * side) * unit
         }
-        let neck = half - pullArrowHeadLength
-        let corners = [
-            pt(half, 0), pt(neck, pullArrowHeadHalf), pt(neck, pullArrowShaftHalf),
-            pt(-neck, pullArrowShaftHalf), pt(-neck, pullArrowHeadHalf), pt(-half, 0),
-            pt(-neck, -pullArrowHeadHalf), pt(-neck, -pullArrowShaftHalf),
-            pt(neck, -pullArrowShaftHalf), pt(neck, -pullArrowHeadHalf),
-        ]
+        let corners = pullArrowProfile.map { pt($0.along, $0.side) }
         return GizmoSlab(outline: rounded(corners, radius: 0.016 * unit, normal: normal),
                          normal: normal, thickness: thickness * unit)
     }

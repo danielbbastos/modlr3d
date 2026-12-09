@@ -519,7 +519,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         // finger drag after a Pencil was seen already returned above, so a
         // finger reaching here is a finger-only user, who draws with it.
         if viewModel.mode.isSketching {
-            return viewModel.beginSketchStroke(ray: ray)
+            return viewModel.beginSketchStroke(ray: ray, isPencil: isPencil)
         }
 
         // Extruding: drags adjust the pull distance / revolve angle.

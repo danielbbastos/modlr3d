@@ -356,6 +356,12 @@ field (`SketchOffsetHandle`, `SketchOffsetHandleOverlay`). A distance the
 kernel cannot offset turns the arrow red and says "Can't offset edges at
 this distance."; Cancel / Done (Escape / Return) appear once a source
 exists. Tests: `SketchOffsetHandleTests`.
+**Offset round 2 (2026-12-09, feat/sketch-edge-selection):** the arrow is the
+extrude pull arrow's shape drawn flat (shared `GizmoSlab.pullArrowProfile` /
+`pullArrowOutline2D`), filled with a 0.6 pt outline and a dotted guide from
+the source; the grab zone is the filled outline plus the guide. A tap that
+hits no entity ends the action: a non-zero valid preview commits, then the
+tool is deselected. Tests: `SketchSelectionOverhaulTests`.
 **Missing:** loop-arrow disambiguation when the picked item is shared by multiple loops —
 today the sign of the distance chooses the side.
 **Feasibility:** [mesh-kernel OK] (polyline/arc offsetting is 2D geometry)
@@ -374,7 +380,17 @@ selection gizmo: a move handle + rotate ring at the selection centroid
 (`sketchGizmoSegments`, `beginSketchGizmoDrag`, `SketchTransform`), a Copy
 chip that turns blue and drags duplicates (`sketchCopyOnDrag`), and
 double-tap selecting the connected chain via endpoint adjacency
-(`ProfileDetector.connectedEntityIDs`). Missing: dimension labels on the
+(`ProfileDetector.connectedEntityIDs`) — added to the selection, not
+replacing it (2026-12-09). Taps are additive (a selected edge deselects);
+a tap inside a closed shape toggles the whole shape, from any camera angle.
+**Exit Sketch with a selection (2026-12-09, `exitSketch`):** the picks stay
+selected and a follow-up tool is chosen — whole closed shapes keep the
+model-mode Move/Rotate gizmo; a straight line plus other edges that can turn
+about it opens Rotate Around Axis on sketch entities (that line the axis, a
+hinge line preferred; a subset tilted off its plane splits into a new sketch,
+one undo step); anything else keeps Move/Rotate. With no tool armed, a Pencil
+drag off geometry arms Line/Arc and draws; a finger drag orbits.
+Missing: dimension labels on the
 gizmo, between-plane moves via center tiles.
 **Feasibility:** [mesh-kernel OK]; copy-that-loses-constraints details
 [needs constraint solver]
@@ -1781,9 +1797,11 @@ editing that sketch without rotating the camera.
 **Status:** 🟡 partial — tap = planar face selection with orange highlight
 (`selectFaceOrBody` + `FaceTopology`), fallback to whole body on curved
 regions; double-click: Pencil/pointer = whole body, a finger double-tap on a planar face (or the grid) starts a sketch there instead (`startSketchFromFingerDoubleTap`); tap empty = deselect; sketch elements are
-tap-selectable while in sketch mode (`selectedSketchEntityIDs`). Missing:
-edge selection, multi-select, highlight-through-occluders,
-jump-into-sketch-on-tap from 3D.
+tap-selectable while in sketch mode (`selectedSketchEntityIDs`). A tap on a
+sketch line from 3D enters that sketch with no tool armed and the camera
+unchanged, selecting the line; a Pencil double-tap selects its whole contour
+(2026-12-09). In sketch mode only the active sketch's entities are pickable;
+a tap on another sketch's line keeps the picks. Missing: highlight-through-occluders.
 **Feasibility:** [mesh-kernel OK]
 
 ### 8.2 Area (box) selection + filters
