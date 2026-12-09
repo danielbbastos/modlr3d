@@ -16782,7 +16782,8 @@ final class EditorViewModel {
         LineArcConstruction.detectCurvedStroke(
             samples: strokeRawSamples,
             minChord: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minChord,
-            minBowDistance: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minBow) != nil
+            minBowDistance: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minBow,
+            minLegLength: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minLeg) != nil
     }
 
     private func resolveLineArcStrokeEntity(

@@ -28,4 +28,19 @@ final class LineArcThresholdTests: XCTestCase {
         XCTAssertNotNil(LineArcConstruction.initialStrokeTangent(
             samples: samples, minDistance: t.minTangent))
     }
+
+    /// A small pen-down hook (under the 8pt leg floor) before a real arc must
+    /// not read as a shake and block the arc for the rest of the stroke.
+    func testSmallPenDownHookDoesNotBlockArc() {
+        let t = EditorViewModel.lineArcThresholds(worldPerPoint: 0.01)
+        // Hook: forward 0.03, back 0.025 (3pt / 2.5pt at 0.01 mm/pt), then a half circle.
+        var samples: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(0.03, 0), SIMD2(0.005, 0)]
+        samples += (1...24).map { i in
+            let a = Double.pi * Double(i) / 24
+            return SIMD2(1 - cos(a), sin(a))
+        }
+        XCTAssertNotNil(LineArcConstruction.detectCurvedStroke(
+            samples: samples, minChord: t.minChord, minBowDistance: t.minBow,
+            minLegLength: t.minLeg))
+    }
 }

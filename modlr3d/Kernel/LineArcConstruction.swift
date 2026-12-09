@@ -239,7 +239,9 @@ nonisolated enum LineArcConstruction {
     /// Detects a distinctly curved stroke and returns the sample with maximum
     /// perpendicular bow from the chord `start → end`. A stroke that reverses
     /// (a shake) is not a curve; arcs past 180° (samples beyond the chord's
-    /// ends) still are. `minLegLength` defaults to a tenth of the chord.
+    /// ends) still are. Reversal legs are at least a tenth of the chord and at
+    /// least `minLegLength` (a screen-size floor, so a small pen-down hook or
+    /// tremor does not count as a shake and block the arc for the stroke).
     static func detectCurvedStroke(
         samples: [SIMD2<Double>],
         minChord: Double,
@@ -254,7 +256,7 @@ nonisolated enum LineArcConstruction {
         let chordVec = end - start
         let chord = simd_length(chordVec)
         guard chord >= minChord, chord > 1e-6 else { return nil }
-        if containsReversal(samples: samples, minLegLength: minLegLength ?? chord * 0.1) { return nil }
+        if containsReversal(samples: samples, minLegLength: max(chord * 0.1, minLegLength ?? 0)) { return nil }
         let dir = chordVec / chord
         let normal = SIMD2(-dir.y, dir.x)
 
