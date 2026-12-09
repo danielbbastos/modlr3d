@@ -64,6 +64,22 @@ final class SketchIdentityTests: XCTestCase {
         XCTAssertEqual(vm.session.document.sketches.count, 3)
     }
 
+    func testVisibleSketchOnPlanePicksTheNewestVisibleCoplanarOne() {
+        let lifted = SketchPlane(origin: SIMD3(0, 5, 0), xAxis: SketchPlane.ground.xAxis,
+                                 yAxis: SketchPlane.ground.yAxis)
+        let older = Sketch(name: "Older", plane: .ground)
+        let newer = Sketch(name: "Newer", plane: .ground)
+        var hidden = Sketch(name: "Hidden", plane: .ground)
+        hidden.isHidden = true
+        let above = Sketch(name: "Above", plane: lifted)
+        let flipped = SketchPlane.readable(origin: .zero, normal: -SketchPlane.ground.normal)
+        XCTAssertEqual(EditorViewModel.visibleSketch(onPlane: .ground, in: [older, newer, hidden, above])?.id,
+                       newer.id, "hidden and parallel sketches are skipped")
+        XCTAssertEqual(EditorViewModel.visibleSketch(onPlane: flipped, in: [older])?.id, older.id,
+                       "the same plane facing the other way")
+        XCTAssertNil(EditorViewModel.visibleSketch(onPlane: .ground, in: [hidden, above]))
+    }
+
     func testEmptyNewEntryDoesNotUnhideOrRemoveExistingSketch() throws {
         let vm = try makeViewModel()
         var original = Sketch(name: "Consumed", plane: .ground,
