@@ -4329,7 +4329,12 @@ final class EditorViewModel {
     private func repickSketchRotateAxis(_ state: RotateAxisState, ray: Ray) {
         let baselineByID = Dictionary(state.sketchBaselines.map { ($0.sketch.id, $0.sketch) },
                                       uniquingKeysWith: { a, _ in a })
-        let sketches = session.document.sketches.map { baselineByID[$0.id] ?? $0 }
+        // The preview's split-off copies reuse the moved ids at their turned
+        // position: never pick from them.
+        let previewIDs = Set(modelSketchSplitIdentities.values.map(\.id))
+        let sketches = session.document.sketches
+            .filter { !previewIDs.contains($0.id) }
+            .map { baselineByID[$0.id] ?? $0 }
         guard let hit = nearestSketchLine(to: ray, in: sketches) else {
             if state.hasAxis { commitRotateAxis() }
             return
@@ -4338,16 +4343,18 @@ final class EditorViewModel {
         let direction = hit.plane.toWorld(hit.b) - a
         guard simd_length(direction) > 1e-9 else { return }
         var updated = state
-        if let index = updated.sketchBaselines.firstIndex(where: { $0.ids.contains(hit.id) }) {
-            var ids = updated.sketchBaselines[index].ids
-            ids.remove(hit.id)
-            if let old = updated.axisEntityID,
-               updated.sketchBaselines[index].sketch.entities.contains(where: { $0.id == old }) {
-                ids.insert(old)
+        if hit.id != state.axisEntityID {
+            // Every pick but the axis turns: the new axis leaves the moved
+            // set and the old axis line, wherever the new one is, joins it.
+            for index in updated.sketchBaselines.indices {
+                updated.sketchBaselines[index].ids.remove(hit.id)
+                if let old = state.axisEntityID,
+                   updated.sketchBaselines[index].sketch.entities.contains(where: { $0.id == old }) {
+                    updated.sketchBaselines[index].ids.insert(old)
+                }
             }
             // The axis was the only thing left to turn: keep the old axis.
-            guard !ids.isEmpty else { return }
-            updated.sketchBaselines[index].ids = ids
+            guard updated.sketchBaselines.contains(where: { !$0.ids.isEmpty }) else { return }
         }
         updated.axisPoint = a
         updated.axisDirection = simd_normalize(direction)

@@ -345,6 +345,42 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(try sketch(vm, s.id), s)
     }
 
+    func testRepickIgnoresThePreviewsTurnedCopy() throws {
+        let (vm, _) = try makeViewModel()
+        let axis = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(4, 0))
+        let arm = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(0, 3))
+        let s = seed(vm, [axis, arm])
+        vm.openItemSketch(s.id)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id])
+        vm.exitSketch()
+        vm.setRotateAngle(90)
+        XCTAssertEqual(vm.session.document.sketches.count, 2, "the arm is previewed in a split copy")
+        // Tap the arm where the preview shows it, standing up off the ground.
+        let target = SIMD3<Double>(0, 1.5, 0)
+        let from = target + SIMD3(6, 8, 5)
+        vm.handle(.tap(ray: Ray(origin: SIMD3<Float>(from),
+                                direction: SIMD3<Float>(simd_normalize(target - from)))))
+        XCTAssertNotEqual(vm.rotateAxisState?.axisEntityID, arm.id, "the turned copy isn't pickable")
+    }
+
+    func testRepickingAnOutsideLineTurnsTheOldAxisToo() throws {
+        let (vm, _) = try makeViewModel()
+        let axis = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(4, 0))
+        let arm = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(0, 3))
+        let s = seed(vm, [axis, arm])
+        let outside = SketchEntity.line(id: UUID(), a: SIMD2(20, 0), b: SIMD2(20, 6))
+        seed(vm, [outside], name: "B")
+        vm.openItemSketch(s.id)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id])
+        vm.exitSketch()
+        vm.handle(.tap(ray: oblique(SIMD2(20, 3))))
+        let state = try XCTUnwrap(vm.rotateAxisState)
+        XCTAssertEqual(state.axisEntityID, outside.id)
+        XCTAssertEqual(state.sketchBaselines.first?.ids, [axis.id, arm.id], "every pick but the axis turns")
+        vm.cancelRotateAxis()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
     // MARK: Pencil drag with no tool
 
     func testPencilDragWithNoToolArmsLineArcAndDraws() throws {
