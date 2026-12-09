@@ -228,6 +228,8 @@ struct EditorView: View {
     /// The visible bottom bar content's frame (global coordinates), measured
     /// on the bar views themselves, not their full-width container.
     @State private var bottomBarFrame: CGRect?
+    /// The Offset Edge bar's distance field (focused by the arrow label).
+    @FocusState private var sketchOffsetFieldFocused: Bool
     /// The viewport's safe-area bottom edge (global y), measured in `chromeSideStage`.
     @State private var safeAreaBottomY: CGFloat = 0
     /// The corner clusters' resting frames (global); only their x-extent is
@@ -527,6 +529,9 @@ struct EditorView: View {
             switch tool {
             case .text: return L("Tap to place text")
             case .project: return L("Tap a body to project its edges")
+            case .offset:
+                return viewModel.hasSketchOffsetSource
+                    ? L("Drag the arrow or tap its value") : L("Select edges to create an offset.")
             case nil:
                 if viewModel.sketchTransformActive {
                     return viewModel.selectedSketchEntityIDs.isEmpty
@@ -952,7 +957,7 @@ struct EditorView: View {
         return AdaptiveBar(style: .capsule, spacing: 12) {
             Image(systemName: "square.on.square.dashed")
             Text(picked == 0
-                 ? "Tap sketch geometry to offset"
+                 ? "Select edges to create an offset."
                  : "\(picked) selected")
                 .font(.subheadline)
                 .fixedSize()
@@ -975,19 +980,29 @@ struct EditorView: View {
                 .frame(width: 64)
                 .multilineTextAlignment(.trailing)
                 .keyboardType(.numbersAndPunctuation)
+                .focused($sketchOffsetFieldFocused)
                 .accessibilityIdentifier("SketchOffsetDistanceField")
+                // Tapping the arrow's value label types the distance here.
+                .onChange(of: viewModel.sketchOffsetEntryRequest) { _, _ in
+                    sketchOffsetFieldFocused = true
+                }
             Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
         } actions: {
-            Button("Cancel") { viewModel.cancelSketchOffset() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("SketchOffsetCancel")
-            Button("Apply") { viewModel.commitSketchOffset() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.canCommitSketchOffset)
-                .accessibilityIdentifier("SketchOffsetApply")
+            // Cancel / Done only once there is a source; the tool stays armed
+            // after either. Escape = Cancel, Return = Done.
+            if viewModel.hasSketchOffsetSource {
+                Button("Cancel") { viewModel.cancelSketchOffsetSource() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("SketchOffsetCancel")
+                Button("Done") { viewModel.commitSketchOffset() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!viewModel.canCommitSketchOffset)
+                    .accessibilityIdentifier("SketchOffsetDone")
+            }
         }
     }
 
@@ -1467,6 +1482,7 @@ struct EditorView: View {
                 // ZStack, so the modifier chain stays type-checkable.
                 ZStack {
                     ExtrudeGizmoOverlay(viewModel: viewModel)
+                    SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)
                     PinnedMeasurementsOverlay(viewModel: viewModel)
                     TutorialOverlay(viewModel: viewModel)

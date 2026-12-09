@@ -665,7 +665,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                     return true
                 }
             }
-            return false   // drags off the handles orbit; the face stays put
+            // Off the handles a Pencil drag sketches on the plane under it;
+            // a finger drag orbits and the face stays put.
+            return viewModel.beginSketchFromPencilDrag(ray: ray, isPencil: isPencil)
         }
 
         // Offer the drag to the gizmo when a body is selected. The part is
@@ -692,10 +694,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             }
         }
 
-        // A drag on a sketch region orbits. (It used to push/pull the region
-        // into an extrude, which hijacked orbit drags that started over a
-        // profile; extrude from a tap and the arrow instead.)
-        return false
+        // Body mode: a Pencil drag starts a sketch under the pen and draws
+        // (the reference app). A finger drag on a sketch region orbits. (It used to
+        // push/pull the region into an extrude, which hijacked orbit drags
+        // that started over a profile; extrude from a tap and the arrow
+        // instead.)
+        return viewModel.beginSketchFromPencilDrag(ray: ray, isPencil: isPencil)
     }
 
     func gestureDragChanged(at point: CGPoint) {

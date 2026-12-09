@@ -346,8 +346,17 @@ Chain expansion (Chain walks `ProfileDetector.connectedEntityIDs`, and
 returns in SKETCH order because the mitring walk depends on it); the offset
 itself is the existing unit-tested `SketchOffset`. Covered by
 `SketchOffsetSelectionTests` + `SketchOffsetUITests`.
-**Missing:** the drag gizmo (distance is typed, as with Shell), and
-loop-arrow disambiguation when the picked item is shared by multiple loops —
+**Offset rework (2026-12-09):** Chain is the default; a tap takes the tapped
+edge's whole chain (another chain replaces it), and a selection made before
+arming Offset becomes the source (a non-chain set shows "Selected edges must
+form a single chain."). A double-headed arrow at the tap point (or the
+chain's midpoint) along the offset normal sets the signed distance by drag,
+either side, grid-snapped, with a value label that focuses the distance
+field (`SketchOffsetHandle`, `SketchOffsetHandleOverlay`). A distance the
+kernel cannot offset turns the arrow red and says "Can't offset edges at
+this distance."; Cancel / Done (Escape / Return) appear once a source
+exists. Tests: `SketchOffsetHandleTests`.
+**Missing:** loop-arrow disambiguation when the picked item is shared by multiple loops —
 today the sign of the distance chooses the side.
 **Feasibility:** [mesh-kernel OK] (polyline/arc offsetting is 2D geometry)
 
@@ -1949,6 +1958,11 @@ longer shown by it. The constraints rail is compact (36×32 cells, 22pt
 glyphs, 40pt row pitch) and on the view cube's side starts below the cube,
 folding rows that do not fit into More. Automatic Line/Arc detection uses
 screen distances only, so arcs work when zoomed in on a fine grid.
+**Pencil starts a sketch (2026-12-09):** in body mode an Apple Pencil drag
+(not a finger) starts a sketch on the face or construction plane under the
+pen, else the work/grid plane, with Line/Arc armed and without moving the
+camera, and the same drag draws (`beginSketchFromPencilDrag`,
+`PencilSketchDragTests`).
 Missing: the real menu taxonomy,
 modes cluster, context menus, command search, Share/More menus.
 **Feasibility:** [mesh-kernel OK]
