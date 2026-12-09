@@ -604,6 +604,30 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         }
     }
 
+    func testOrbitedSketchFillsItsRegionsAndATapInsideArmsExtrude() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 10, 6))
+        vm.openItemSketch(s.id)
+        vm.mode = .sketching(s.id, tool: .line)
+        XCTAssertTrue(vm.scene.profileFills.isEmpty, "flat: regions stay clear")
+        vm.lookAtSketchAvailable = true // orbited off head-on
+        XCTAssertFalse(vm.scene.profileFills.isEmpty, "seen in 3D: the region fills")
+        vm.handle(.tap(ray: down(SIMD2(5, 3))))
+        guard case .extruding = vm.mode else { return XCTFail("expected Extrude, got \(vm.mode)") }
+        XCTAssertNil(vm.activeSketch)
+    }
+
+    func testOrbitedSketchEdgeTapStillSelectsTheEdge() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 10, 6))
+        vm.openItemSketch(s.id)
+        vm.mode = .sketching(s.id, tool: .line)
+        vm.lookAtSketchAvailable = true
+        vm.handle(.tap(ray: down(SIMD2(10, 3))))
+        XCTAssertEqual(vm.activeSketch?.id, s.id)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [s.entities[1].id])
+    }
+
     func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
         let (vm, _) = try makeViewModel()
         let snap = AppSettings.shared.snapToGrid

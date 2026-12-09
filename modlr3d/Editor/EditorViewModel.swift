@@ -1912,7 +1912,10 @@ final class EditorViewModel {
             // including reference profiles belonging to other sketch items.
             // An armed profile tool adds its explicit selection fill below;
             // do not tint every region merely because its boundary is closed.
-            if activeSketchID == nil {
+            // Orbited out of the flat view, the open sketch's own regions
+            // fill again: they read as shapes, and a tap inside one leaves
+            // the sketch with Extrude armed (`handleSketchTap`).
+            if activeSketchID == nil || (sketch.id == activeSketchID && sketchRegionsShown) {
                 scene.profileFills.append(contentsOf: fillBatches(for: sketch))
             }
         }
@@ -8219,6 +8222,10 @@ final class EditorViewModel {
         return lookAtSketchAvailable || (AppSettings.shared.flatSketchView && !sketchFlat.isFlat)
     }
 
+    /// The open sketch is seen in 3D (orbited off its flat view): its closed
+    /// regions show their fill and a tap inside one starts Extrude.
+    var sketchRegionsShown: Bool { showsNormalToSketch }
+
     // MARK: - Display modes & Isolate (spec §16.2/§16.4, plan §B12)
 
     /// Viewport shading mode; mirrored into the scene every rebuild. Not
@@ -14458,6 +14465,19 @@ final class EditorViewModel {
             return
         }
         if !selectedSplinePoints.isEmpty { selectedSplinePoints = [] }
+        // Seen in 3D, a tap inside one of this sketch's filled regions (off
+        // every line and point, nothing part-drawn) leaves the sketch and
+        // arms Extrude on that region, as the same tap does outside it.
+        if sketchRegionsShown, tool == nil || Self.isShapeDrawingTool(tool),
+           !sketchTapPlacementPending, splinePreviewPoints.isEmpty,
+           let sketch = activeSketch, let raw = rawSketchPoint(from: ray),
+           !sketchGeometryHit(at: raw, in: sketch),
+           let fill = profileHit(ray: ray), fill.sketchID == sketch.id {
+            finishSketch()
+            selectedImageID = nil
+            startExtrude(with: fill)
+            return
+        }
         // A drawing tool armed and nothing part-placed: a tap on existing
         // geometry SELECTS it (shape, edge, corner or centre) — the user's
         // pick has priority over starting a new shape there.
