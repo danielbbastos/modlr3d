@@ -309,7 +309,7 @@ struct ToolPaletteView: View {
     private var exitItem: ToolItem {
         ToolItem(id: "ExitSketch", label: L("Exit Sketching"), icon: "xmark",
                  accessibilityID: "ExitSketchButton",
-                 run: { viewModel.finishSketch() }, iconKind: .exitSketch)
+                 run: { viewModel.exitSketch() }, iconKind: .exitSketch)
     }
 
     private func toggleColumn(_ kind: ColumnKind) {

@@ -132,7 +132,7 @@ struct CommandShortcutsView: View {
                     .keyboardShortcut(.cancelAction)
                     .accessibilityHidden(true)
             } else if viewModel.canExitSketchWithEscape {
-                Button { viewModel.finishSketch() } label: { EmptyView() }
+                Button { viewModel.exitSketch() } label: { EmptyView() }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityHidden(true)
             }
