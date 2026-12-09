@@ -590,6 +590,20 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertGreaterThan(previewSegmentCount(), 2, "a construction stroke previews dashed")
     }
 
+    func testArcEndsShowPointDots() throws {
+        let (vm, _) = try makeViewModel()
+        let arc = SketchEntity.arc(id: UUID(), center: .zero, radius: 5, startAngle: 0, endAngle: .pi / 2)
+        // Its start shares a line's end: that end keeps one dot, not two.
+        let joined = line(SIMD2(5, 0), SIMD2(10, 0))
+        let s = seed(vm, [arc, joined])
+        vm.openItemSketch(s.id)
+        let ends = vm.sketchPointMarkers.map(\.world)
+        for local in [SIMD2<Double>(5, 0), SIMD2(0, 5)] {
+            let w = SIMD3<Float>(s.plane.toWorld(local))
+            XCTAssertEqual(ends.filter { simd_distance($0, w) < 1e-4 }.count, 1, "\(local)")
+        }
+    }
+
     func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
         let (vm, _) = try makeViewModel()
         let snap = AppSettings.shared.snapToGrid

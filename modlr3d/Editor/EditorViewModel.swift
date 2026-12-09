@@ -13161,7 +13161,7 @@ final class EditorViewModel {
             return []
         }
         if let cache = pointMarkerCache, cache.changeCount == cc, cache.sketchID == sketch.id {
-            return cache.markers
+            return cache.markers + arcEndMarkers(in: sketch, besides: cache.markers)
         }
         let analysis = SketchSolverBridge.pointStateAnalysis(sketch)
         let states = analysis.points
@@ -13188,6 +13188,28 @@ final class EditorViewModel {
             }
         }
         pointMarkerCache = (cc, sketch.id, out)
+        return out + arcEndMarkers(in: sketch, besides: out)
+    }
+
+    /// An arc is solved as centre, radius and sweep, so its ends are not
+    /// solver points of their own; they still get the dot every other end
+    /// shows. An end already marked (a joined line or spline end) keeps that
+    /// marker. Green once the arc is fully defined (the memoised report, so
+    /// not cached with the solver points: the report lands later).
+    private func arcEndMarkers(in sketch: Sketch, besides existing: [SketchPointMarker]) -> [SketchPointMarker] {
+        let defined = definitionMemo.flatMap { $0.sketch == sketch ? $0.report.states : nil } ?? [:]
+        var out: [SketchPointMarker] = []
+        for case let .arc(id, center, radius, start, end) in sketch.entities {
+            for (role, angle) in [(PointRole.endpointA, start), (.endpointB, end)] {
+                let w = SIMD3<Float>(sketch.plane.toWorld(
+                    SketchEntity.arcPoint(center: center, radius: radius, angle: angle)))
+                if existing.contains(where: { simd_distance($0.world, w) < 1e-4 })
+                    || out.contains(where: { simd_distance($0.world, w) < 1e-4 }) { continue }
+                out.append(SketchPointMarker(
+                    id: "\(id):\(role.rawValue)", world: w,
+                    state: defined[id] == true ? .constrained : .free, isRectangleCorner: false))
+            }
+        }
         return out
     }
 
