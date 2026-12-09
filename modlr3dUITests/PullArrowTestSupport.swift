@@ -154,11 +154,14 @@ extension XCTestCase {
         // Body mode: the Sketch button enters a sketch on the grid plane
         // straight away with Line/Arc armed; then arm the tool on the
         // sketch rail.
+        // Already sketching: just arm the tool (re-tapping SketchGroup would
+        // not be a fresh start, and Line may need re-arming after another tool).
+        let alreadySketching = app.buttons["ExitSketchButton"].exists
         let sketch = app.buttons["SketchGroup"]
-        if sketch.exists && sketch.isHittable {
+        if !alreadySketching, sketch.exists, sketch.isHittable {
             sketch.tap()
             _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
-            if label == "Line" { return }
+            if label == "Line" { return } // Line/Arc is armed on entry
         }
         tapPaletteTool(app, group: "Sketch", label: label)
     }

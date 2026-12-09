@@ -38,7 +38,6 @@ final class DragSolveUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")
-        p(0.8, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         p(0.35, 0.55).press(forDuration: 0.15, thenDragTo: p(0.65, 0.55))

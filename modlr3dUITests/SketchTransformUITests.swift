@@ -175,7 +175,6 @@ final class SketchTransformUITests: XCTestCase {
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        p(0.8, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         p(0.35, 0.42).press(forDuration: 0.15, thenDragTo: p(0.65, 0.42))

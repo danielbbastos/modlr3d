@@ -93,7 +93,6 @@ final class SettingsUITests: XCTestCase {
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        p(0.80, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
@@ -215,7 +214,6 @@ final class SettingsUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .portrait
         startSketchTool(app, "Line")
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {

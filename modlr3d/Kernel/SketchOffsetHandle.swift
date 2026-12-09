@@ -23,6 +23,22 @@ nonisolated enum SketchOffsetHandle {
         func tip(distance: Double) -> SIMD2<Double> { anchor + normal * distance }
     }
 
+    /// Half the drawn double arrow's on-screen length, in points: the overlay
+    /// draws tip ± this along the normal, and the hit test grabs the same span.
+    static let arrowHalfLengthPoints: Double = 30
+
+    /// Sketch-local distance from `point` to the arrow as drawn: the shaft
+    /// from the anchor to the tip, plus the double arrow centred on the tip
+    /// (± `arrowHalfLengthPoints`, converted with `worldPerPoint`).
+    static func hitDistance(from point: SIMD2<Double>, placement: Placement,
+                            distance: Double, worldPerPoint: Double) -> Double {
+        let tip = placement.tip(distance: distance)
+        let half = placement.normal * (arrowHalfLengthPoints * worldPerPoint)
+        let shaft = SketchHitTester.distanceToSegment(point, a: placement.anchor, b: tip)
+        let arrow = SketchHitTester.distanceToSegment(point, a: tip - half, b: tip + half)
+        return min(shaft, arrow)
+    }
+
     /// True when every id is in the same endpoint-connected chain.
     static func formsSingleChain(_ ids: Set<UUID>, in entities: [SketchEntity]) -> Bool {
         guard let first = ids.first else { return false }

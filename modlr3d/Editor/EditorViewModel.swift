@@ -15240,8 +15240,17 @@ final class EditorViewModel {
     /// chain. Changing it re-expands the existing picks rather than clearing
     /// them, so flipping the type after picking does the obvious thing.
     var sketchOffsetType: SketchOffsetType = .chain {
-        didSet { if oldValue != sketchOffsetType { recomputeSketchOffsetPreview() } }
+        didSet {
+            guard oldValue != sketchOffsetType else { return }
+            // The expansion changed: re-plant the arrow on the new source
+            // (from the original tap, else the midpoint) as well as the preview.
+            setSketchOffsetSource(sketchOffsetSeedIDs, near: sketchOffsetTapPoint)
+        }
     }
+
+    /// Where the user tapped to pick the source (nil for a preselection):
+    /// the arrow is re-planted from here when the offset type changes.
+    private var sketchOffsetTapPoint: SIMD2<Double>?
 
     /// Signed offset distance. Negative offsets inward on a closed profile;
     /// on an open chain the sign picks the side (see `SketchOffset`).
@@ -15345,6 +15354,7 @@ final class EditorViewModel {
     /// Replace the source; the arrow lands at `point` (or the midpoint).
     private func setSketchOffsetSource(_ seeds: Set<UUID>, near point: SIMD2<Double>?) {
         sketchOffsetSeedIDs = seeds
+        sketchOffsetTapPoint = point
         let sources = sketchOffsetSourceEntities
         let at = point ?? SketchOffsetHandle.midpoint(of: sources)
         sketchOffsetHandle = at.flatMap { SketchOffsetHandle.placement(for: sources, near: $0) }
@@ -15357,10 +15367,11 @@ final class EditorViewModel {
     /// A drag starting on the arrow scrubs the distance. False = not on it.
     func beginSketchOffsetHandleDrag(raw: SIMD2<Double>) -> Bool {
         guard case .sketching(_, .offset) = mode, let handle = sketchOffsetHandle else { return false }
-        let tip = handle.tip(distance: sketchOffsetDistance)
-        // The whole shaft from the source to the tip is grabbable.
-        let d = SketchHitTester.distanceToSegment(raw, a: handle.anchor, b: tip)
-        guard min(d, simd_distance(raw, tip)) <= sketchOffsetHandleTolerance else { return false }
+        // What is drawn is grabbable: the shaft from the source to the tip
+        // and the double arrow centred on the tip.
+        let d = SketchOffsetHandle.hitDistance(
+            from: raw, placement: handle, distance: sketchOffsetDistance, worldPerPoint: worldPerPoint)
+        guard d <= sketchOffsetHandleTolerance else { return false }
         sketchOffsetDrag = (sketchOffsetDistance, raw, false)
         return true
     }
@@ -15426,6 +15437,7 @@ final class EditorViewModel {
     /// paths that write to `selection` make Delete delete the wrong thing).
     func resetSketchOffsetState() {
         sketchOffsetSeedIDs = []
+        sketchOffsetTapPoint = nil
         sketchOffsetPreview = []
         sketchOffsetHandle = nil
         sketchOffsetFailed = false

@@ -86,6 +86,24 @@ final class SketchOffsetHandleTests: XCTestCase {
             accuracy: 1e-12)
     }
 
+    /// The grab zone is what the overlay draws: the anchor→tip shaft plus
+    /// the double arrow of ± `arrowHalfLengthPoints` centred on the tip.
+    func testHitDistanceCoversTheDrawnArrowAndShaft() {
+        let placement = SketchOffsetHandle.Placement(anchor: SIMD2(0, 0), normal: SIMD2(0, 1))
+        let wpp = 0.1 // 30 pt half-arrow = 3 mm
+        func d(_ p: SIMD2<Double>) -> Double {
+            SketchOffsetHandle.hitDistance(from: p, placement: placement, distance: 1, worldPerPoint: wpp)
+        }
+        XCTAssertEqual(d(SIMD2(0, 0.5)), 0, accuracy: 1e-12)   // on the shaft
+        XCTAssertEqual(d(SIMD2(0, 3.9)), 0, accuracy: 1e-12)   // outer arrowhead (tip 1 + 2.9)
+        XCTAssertEqual(d(SIMD2(0, -1.9)), 0, accuracy: 1e-12)  // inner arrowhead, past the anchor
+        XCTAssertEqual(d(SIMD2(0, 6)), 2, accuracy: 1e-12)     // beyond the drawn end (1 + 3)
+        XCTAssertEqual(d(SIMD2(0.5, 3)), 0.5, accuracy: 1e-12) // sideways off the arrow
+        // The span scales with zoom: same point, closer camera, now outside.
+        XCTAssertEqual(SketchOffsetHandle.hitDistance(
+            from: SIMD2(0, 3.9), placement: placement, distance: 1, worldPerPoint: 0.01), 2.6, accuracy: 1e-12)
+    }
+
     // MARK: - View model
 
     private func makeViewModel() throws -> EditorViewModel {
@@ -186,6 +204,38 @@ final class SketchOffsetHandleTests: XCTestCase {
         XCTAssertFalse(vm.isDraggingSketchOffsetHandle)
         // A drag off the arrow does not grab it.
         XCTAssertFalse(vm.beginSketchStroke(ray: ray(vm, SIMD2(40, 40))))
+    }
+
+    /// Flipping Single↔Chain re-plants the arrow on the new expansion from
+    /// the original tap point (and from the midpoint for a preselection).
+    func testTypeChangeRecomputesTheHandlePlacement() throws {
+        let vm = try makeViewModel()
+        let (sq, _) = sketchWithSquare(vm)
+        vm.startSketch(tool: .offset)
+        let tap = SIMD2<Double>(10, 3)
+        vm.handleSketchOffsetTap(ray: ray(vm, tap))
+        XCTAssertEqual(vm.sketchOffsetSourceEntities.count, 4)
+        vm.sketchOffsetType = .single
+        XCTAssertEqual(vm.sketchOffsetSourceEntities.map(\.id), [sq[1].id])
+        let single = try XCTUnwrap(SketchOffsetHandle.placement(for: vm.sketchOffsetSourceEntities, near: tap))
+        XCTAssertEqual(vm.sketchOffsetHandle, single)
+        vm.sketchOffsetType = .chain
+        let chain = try XCTUnwrap(SketchOffsetHandle.placement(for: vm.sketchOffsetSourceEntities, near: tap))
+        XCTAssertEqual(vm.sketchOffsetHandle, chain)
+        XCTAssertEqual(chain.anchor.y, 3, accuracy: 1e-6)
+
+        // Preselection: re-planted from the new source's midpoint.
+        vm.cancelSketchOffsetSource()
+        vm.startSketch(tool: nil)
+        vm.selectedSketchEntityIDs = [sq[2].id]
+        vm.sketchOffsetType = .single
+        vm.startSketch(tool: .offset)
+        XCTAssertEqual(vm.sketchOffsetSourceEntities.map(\.id), [sq[2].id])
+        vm.sketchOffsetType = .chain
+        let sources = vm.sketchOffsetSourceEntities
+        XCTAssertEqual(sources.count, 4)
+        let mid = try XCTUnwrap(SketchOffsetHandle.midpoint(of: sources))
+        XCTAssertEqual(vm.sketchOffsetHandle, SketchOffsetHandle.placement(for: sources, near: mid))
     }
 
     func testDoneCommitsOneUndoStepAndKeepsTheToolArmed() throws {

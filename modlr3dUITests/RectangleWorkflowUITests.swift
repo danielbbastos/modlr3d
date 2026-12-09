@@ -13,7 +13,6 @@ final class RectangleWorkflowUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
-        p(app, 0.8, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // automatic camera flight after choosing the plane
         XCTAssertFalse(app.buttons["LookAtSketch"].exists,
@@ -144,7 +143,6 @@ final class RectangleWorkflowUITests: XCTestCase {
         card.tap()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
-        p(app, 0.8, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         p(app, 0.35, 0.65).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.82))

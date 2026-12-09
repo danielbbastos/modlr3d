@@ -201,16 +201,7 @@ nonisolated enum LineArcConstruction {
         minLegLength: Double
     ) -> Bool {
         guard samples.count >= 4, minLegLength > 0 else { return false }
-        var legs: [SIMD2<Double>] = []
-        var anchor = samples[0]
-        for pt in samples.dropFirst() {
-            let delta = pt - anchor
-            let len = simd_length(delta)
-            if len >= minLegLength {
-                legs.append(delta / len)
-                anchor = pt
-            }
-        }
+        let legs = directionLegs(samples: samples, minLegLength: minLegLength)
         guard legs.count >= 3 else { return false }
         let n = legs.count
         let u0 = legs[n - 3]
@@ -219,13 +210,42 @@ nonisolated enum LineArcConstruction {
         return simd_dot(u0, u1) < -0.35 && simd_dot(u1, u2) < -0.35
     }
 
+    /// Unit directions of the stroke's legs: a new leg starts once the pen
+    /// has moved `minLegLength` from the previous leg's start, so jitter
+    /// shorter than that never registers as a turn.
+    static func directionLegs(samples: [SIMD2<Double>], minLegLength: Double) -> [SIMD2<Double>] {
+        guard let first = samples.first, minLegLength > 0 else { return [] }
+        var legs: [SIMD2<Double>] = []
+        var anchor = first
+        for pt in samples.dropFirst() {
+            let delta = pt - anchor
+            let len = simd_length(delta)
+            if len >= minLegLength {
+                legs.append(delta / len)
+                anchor = pt
+            }
+        }
+        return legs
+    }
+
+    /// True when two consecutive legs point (roughly) opposite ways — the
+    /// signature of a back-and-forth shake. A smooth arc only ever turns a
+    /// little between consecutive legs, however far it sweeps in total.
+    static func containsReversal(samples: [SIMD2<Double>], minLegLength: Double) -> Bool {
+        let legs = directionLegs(samples: samples, minLegLength: minLegLength)
+        return zip(legs, legs.dropFirst()).contains { simd_dot($0, $1) < -0.35 }
+    }
+
     /// Detects a distinctly curved stroke and returns the sample with maximum
-    /// perpendicular bow from the chord `start → end`.
+    /// perpendicular bow from the chord `start → end`. A stroke that reverses
+    /// (a shake) is not a curve; arcs past 180° (samples beyond the chord's
+    /// ends) still are. `minLegLength` defaults to a tenth of the chord.
     static func detectCurvedStroke(
         samples: [SIMD2<Double>],
         minChord: Double,
         minBowRatio: Double = 0.18,
-        minBowDistance: Double
+        minBowDistance: Double,
+        minLegLength: Double? = nil
     ) -> SIMD2<Double>? {
         guard samples.count >= 3,
               let start = samples.first,
@@ -234,6 +254,7 @@ nonisolated enum LineArcConstruction {
         let chordVec = end - start
         let chord = simd_length(chordVec)
         guard chord >= minChord, chord > 1e-6 else { return nil }
+        if containsReversal(samples: samples, minLegLength: minLegLength ?? chord * 0.1) { return nil }
         let dir = chordVec / chord
         let normal = SIMD2(-dir.y, dir.x)
 
@@ -241,10 +262,6 @@ nonisolated enum LineArcConstruction {
         var maxPerp: Double = 0
         for sample in samples.dropFirst().dropLast() {
             let rel = sample - start
-            // A bow lies between the ends along the chord; a sample beyond
-            // them is a back-and-forth (shake) overshoot, not a curve.
-            let along = simd_dot(rel, dir)
-            guard along >= 0, along <= chord else { continue }
             let perp = abs(simd_dot(rel, normal))
             if perp > maxPerp {
                 maxPerp = perp

@@ -17,7 +17,7 @@ struct SketchOffsetHandleOverlay: View {
     @Bindable var viewModel: EditorViewModel
 
     /// Half the arrow's on-screen length, in points.
-    private static let halfLength: CGFloat = 30
+    private static let halfLength = CGFloat(SketchOffsetHandle.arrowHalfLengthPoints)
     /// How far the pill floats off the arrow, sideways.
     private static let labelGap: CGFloat = 34
 
