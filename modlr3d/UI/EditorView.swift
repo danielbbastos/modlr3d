@@ -1781,6 +1781,7 @@ struct EditorView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Trim")
+                    .accessibilityAddTraits(trimArmed ? .isSelected : [])
                     .accessibilityIdentifier("TrimButton")
                 }
             }

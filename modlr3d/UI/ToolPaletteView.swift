@@ -273,9 +273,15 @@ struct ToolPaletteView: View {
         let visible = SketchRailLayout.visibleDrawCount(
             drawCount: draw.count, available: availableHeight,
             rowPitch: Self.rowPitch, fixedHeight: Self.sketchFixedHeight)
+        // An armed sketch tool decides the swap: arming a main tool restores
+        // the rail even while a Symbol insert or Mirror pick is still pending.
+        // Only with no tool armed does such a pending More tool take the slot.
+        let toolRows = draw + more.prefix(3) // Text, Offset Edge, Project
+        let active = viewModel.mode.sketchTool != nil
+            ? toolRows.first(where: Self.isActive)?.id
+            : all.first(where: Self.isActive)?.id
         let split = SketchRailLayout.split(draw: draw.map(\.id), more: more.map(\.id),
-                                           visibleDraw: visible,
-                                           active: all.first(where: Self.isActive)?.id)
+                                           visibleDraw: visible, active: active)
         let hidden = split.more.compactMap { byID[$0] }
         let shown: [PaletteEntry] = [.item(exitItem), .item(constructItem), .divider]
             + split.rail.compactMap { byID[$0] } + [.item(moreItem)]
