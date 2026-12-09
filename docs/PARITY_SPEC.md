@@ -610,6 +610,10 @@ or the bare ground starts the sketch there with a head-on camera animation
 face also offers "Sketch" directly (`startSketch` reads the face plane).
 Each entry makes a new sketch, even on a coincident plane (a deliberate
 choice, though the reference app reuses one right after), and re-opening an auto-hidden sketch makes it visible again (`beginSketch`).
+A new sketch, or one re-opened by a double-tap, opens with the Line/Arc
+tool armed, so the first drag draws; tapping it off selects, edits or
+orbits. Opening a sketch from its Items row, a dimension or a constraint
+keeps no tool armed.
 A finger double-tap on the grid, a planar face or a construction plane
 starts a sketch; hover + Space does with a pointer; Sketch shows the three
 rectangles at once. The cube and named views define a plane. Normal to Sketch
@@ -684,7 +688,11 @@ midpoints and runs of straight edges, and the centers of closed curves (a
 hole's rim offers its center, not its facets) — then to the grid. The
 Snapping settings toggle Grid, Sketch Guide Lines, Sketch Guidepoints, Face
 Guidepoints and Distant Edges, and Snapping Hints name the snap. Distant
-edges apply in any view, not only orthogonal ones. Missing: entity–entity
+edges apply in any view, not only orthogonal ones. Rectangle, Circle, Ellipse,
+Polygon and Arc strokes, the Three-Point height and dragged points of
+non-spline entities snap like a spline point drag: existing points first,
+else each axis catches another entity's key point (ends, centres, corners;
+Guide Lines) or a grid line (Grid), with thin violet guide rays. Missing: entity–entity
 intersection points, the Show Guide Points toggle, guideline memory,
 dynamic grid resolution.
 **Feasibility:** snapping [mesh-kernel OK]; guide-created constraints

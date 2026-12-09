@@ -56,7 +56,8 @@ enum EditorMode: Equatable {
     /// A sketch tool is armed but no plane is chosen yet: the origin plane
     /// tiles are shown; tapping one (or a face/construction plane/the ground)
     /// starts the sketch there.
-    /// `tool` nil: Sketch itself was pressed; the sketch opens with no tool.
+    /// `tool` nil: Sketch itself was pressed; the sketch opens with
+    /// the Line/Arc tool armed.
     case pickingSketchPlane(tool: SketchTool?)
     /// Sketching on a plane. `tool: nil` = no drawing tool armed (the active
     /// tool was tapped off): taps select, drags on geometry edit, and
