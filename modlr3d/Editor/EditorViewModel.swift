@@ -1939,8 +1939,13 @@ final class EditorViewModel {
                 // edge (native orange), not a new blue stroke or committed edge.
                 let releasedRectangleBaseline = rectangleType == .threePoint
                     && rectangleBaseline != nil && rectanglePreview.count == 1
+                // Construction mode: the stroke being drawn is already
+                // dashed, as the construction geometry it will become.
                 scene.sketchLines.append(SketchLineBatch(
-                    segments: SketchTessellator.segments(for: pendings, on: sketch.plane),
+                    segments: sketchConstructionMode
+                        ? SketchTessellator.dashedSegments(for: pendings, on: sketch.plane,
+                                                           worldUnitsPerPoint: worldPerPoint)
+                        : SketchTessellator.segments(for: pendings, on: sketch.plane),
                     color: releasedRectangleBaseline ? SIMD4<Float>(1.0, 0.60, 0.0, 1) : pendingColor
                 ))
                 let arcReferences = pendings.compactMap { entity -> SketchEntity? in
@@ -14530,6 +14535,9 @@ final class EditorViewModel {
     private func selectSketchGeometryTap(
         at raw: SIMD2<Double>, in sketch: Sketch
     ) -> Bool {
+        lastSketchGeometryTap = SketchHitTester.nearestEntity(
+            to: raw, in: sketch.entities, tolerance: entityPickTolerance)
+            .map { (entityID: $0.entity.id, sketchID: sketch.id, time: Date()) }
         editingDimension = nil
         // Tapping geometry clears any constraint/dimension glyph selection.
         selectedConstraintID = nil
@@ -16346,11 +16354,17 @@ final class EditorViewModel {
         )
     }
 
-    /// An unselected plane-based entry creates an independent sketch, even on
-    /// a coincident plane. Continue an existing sketch through its item/outline
-    /// instead; geometric coincidence alone is not document identity.
+    /// A plane-based entry opens the visible sketch already on that plane
+    /// (the reference app); only an empty plane gets a new sketch.
     private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?,
                              moveCamera: Bool = true) {
+        // A visible sketch already on this plane opens instead of a new empty
+        // one beside it (the reference app): its shapes stay editable, with their
+        // points and constraints.
+        if let existing = Self.visibleSketch(onPlane: plane, in: session.document.sketches) {
+            openItemSketch(existing.id, arming: requested ?? .line, moveCamera: moveCamera)
+            return
+        }
         // Entering a sketch arms the Line/Arc tool when none was chosen
         // (Sketch itself was pressed), so the first drag draws.
         let tool = requested ?? .line
@@ -16371,6 +16385,17 @@ final class EditorViewModel {
         if moveCamera, let control = cameraControl {
             control.moveCameraHeadOn(to: sketch.plane)
             lookAtSketchAvailable = false
+        }
+    }
+
+    /// The newest visible sketch lying in `plane` (either facing), if any.
+    nonisolated static func visibleSketch(onPlane plane: SketchPlane, in sketches: [Sketch]) -> Sketch? {
+        let normal = simd_normalize(plane.normal)
+        return sketches.last { sketch in
+            guard !sketch.isHidden else { return false }
+            let other = simd_normalize(sketch.plane.normal)
+            return abs(simd_dot(normal, other)) > 1 - 1e-9
+                && abs(simd_dot(sketch.plane.origin - plane.origin, normal)) < 1e-6
         }
     }
 
@@ -19643,7 +19668,25 @@ final class EditorViewModel {
     /// A label belonging to another sketch is a readout until that sketch is
     /// open — `commitDimensionEdit` and the solver both require it to be
     /// active — so enter it first, exactly as tapping the sketch in Items does.
+    /// The entity the last sketch tap landed on, and when: a quick second
+    /// tap on the length label that tap just brought up is the second half
+    /// of a double-tap, not a request to type a length.
+    private var lastSketchGeometryTap: (entityID: UUID, sketchID: SketchID, time: Date)?
+    static let sketchDoubleTapWindow: TimeInterval = 0.4
+
     func beginDimensionEdit(_ label: SketchDimensionLabel) {
+        if let tap = lastSketchGeometryTap, tap.sketchID == label.sketchID,
+           Date().timeIntervalSince(tap.time) <= Self.sketchDoubleTapWindow,
+           label.refs.contains(where: { $0.entityID == tap.entityID }),
+           let sketch = activeSketch, sketch.id == tap.sketchID {
+            // The label sits over the line, so the second tap of a
+            // double-tap lands on it: select the whole contour instead.
+            lastSketchGeometryTap = nil
+            selectedSketchEntityIDs.formUnion(ProfileDetector.connectedEntityIDs(
+                from: tap.entityID, in: sketch.entities))
+            sketchSelectionPicked = true
+            return
+        }
         if activeSketch?.id != label.sketchID {
             openItemSketch(label.sketchID)
             guard activeSketch?.id == label.sketchID else { return }

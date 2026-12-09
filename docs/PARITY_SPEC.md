@@ -640,8 +640,10 @@ work/grid plane) shows the THREE world-plane tiles at the origin
 or the bare ground starts the sketch there with a head-on camera animation
 (`handlePlanePick`, `moveCameraHeadOn` for arbitrary planes); a selected
 face also offers "Sketch" directly (`startSketch` reads the face plane).
-Each entry makes a new sketch, even on a coincident plane (a deliberate
-choice, though the reference app reuses one right after), and re-opening an auto-hidden sketch makes it visible again (`beginSketch`).
+An entry on a plane that already holds a visible sketch opens that sketch
+(the newest, if several) with its shapes editable, as the reference app does
+(since 2026-12-09; `beginSketch` → `visibleSketch(onPlane:)`); only an empty
+plane, or one whose sketches are all hidden, gets a new sketch.
 A new sketch, or one re-opened by a double-tap, opens with the Line/Arc
 tool armed, so the first drag draws; tapping it off selects, edits or
 orbits. Opening a sketch from its Items row, a dimension or a constraint

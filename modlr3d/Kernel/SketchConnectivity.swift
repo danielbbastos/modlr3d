@@ -4,7 +4,7 @@
 //
 //  Endpoint connectivity over sketch entities (plan §B6): double-tapping an
 //  entity selects its whole connected chain. Lines and arcs connect through
-//  shared (quantized) endpoints; closed entities (circles, rects, ellipses,
+//  shared endpoints (within the profile weld tolerance); closed entities (circles, rects, ellipses,
 //  polygons) have no endpoints and form single-entity islands.
 //
 
@@ -18,14 +18,6 @@ nonisolated extension ProfileDetector {
     static func connectedEntityIDs(
         from startID: UUID, in entities: [SketchEntity]
     ) -> Set<UUID> {
-        struct NodeKey: Hashable {
-            let x, y: Int64
-            init(_ p: SIMD2<Double>) {
-                x = MeshQuantize.key64(p.x, quantum: 1e-6)
-                y = MeshQuantize.key64(p.y, quantum: 1e-6)
-            }
-        }
-
         func endpoints(of entity: SketchEntity) -> [SIMD2<Double>] {
             switch entity {
             case let .line(_, a, b):
@@ -47,21 +39,46 @@ nonisolated extension ProfileDetector {
             }
         }
 
-        var entityIDsAtNode: [NodeKey: [UUID]] = [:]
-        var nodesOfEntity: [UUID: [NodeKey]] = [:]
+        // Endpoints join within the same weld tolerance profile detection
+        // uses, so a contour that fills as one region also selects as one
+        // (solver residue and arc trig leave ends a hair apart). A grid of
+        // weld-sized cells finds the near ends without comparing all pairs.
+        let tolerance = endpointWeldTolerance
+        struct Cell: Hashable { let x, y: Int64 }
+        func cell(_ p: SIMD2<Double>) -> Cell {
+            Cell(x: Int64((p.x / tolerance).rounded(.down)), y: Int64((p.y / tolerance).rounded(.down)))
+        }
+        var ends: [(point: SIMD2<Double>, id: UUID)] = []
+        var endsInCell: [Cell: [Int]] = [:]
+        var endsOfEntity: [UUID: [Int]] = [:]
         for entity in entities {
-            let keys = endpoints(of: entity).map(NodeKey.init)
-            nodesOfEntity[entity.id] = keys
-            for key in keys {
-                entityIDsAtNode[key, default: []].append(entity.id)
+            for point in endpoints(of: entity) {
+                let index = ends.count
+                ends.append((point, entity.id))
+                endsInCell[cell(point), default: []].append(index)
+                endsOfEntity[entity.id, default: []].append(index)
             }
+        }
+        func neighbors(of index: Int) -> [UUID] {
+            let point = ends[index].point
+            let home = cell(point)
+            var found: [UUID] = []
+            for dx in -1...1 {
+                for dy in -1...1 {
+                    for other in endsInCell[Cell(x: home.x + Int64(dx), y: home.y + Int64(dy))] ?? []
+                    where simd_distance(ends[other].point, point) <= tolerance {
+                        found.append(ends[other].id)
+                    }
+                }
+            }
+            return found
         }
 
         var visited: Set<UUID> = [startID]
         var queue = [startID]
         while let id = queue.popLast() {
-            for key in nodesOfEntity[id] ?? [] {
-                for neighbor in entityIDsAtNode[key] ?? [] where !visited.contains(neighbor) {
+            for end in endsOfEntity[id] ?? [] {
+                for neighbor in neighbors(of: end) where !visited.contains(neighbor) {
                     visited.insert(neighbor)
                     queue.append(neighbor)
                 }

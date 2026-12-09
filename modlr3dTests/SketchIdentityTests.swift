@@ -27,29 +27,41 @@ final class SketchIdentityTests: XCTestCase {
         return sketch
     }
 
-    func testNewCoplanarEntryKeepsSeparateOwnershipAndUndo() throws {
+    func testCoplanarEntryReopensTheVisibleSketchOnThatPlane() throws {
         let vm = try makeViewModel()
         let first = try enterGround(vm)
         let circle = SketchEntity.circle(id: UUID(), center: .zero, radius: 2)
         vm.session.perform(AddSketchEntityCommand(sketchID: first.id, entity: circle))
         vm.finishSketch()
-        let second = try enterGround(vm)
-        XCTAssertNotEqual(first.id, second.id)
-        XCTAssertNotEqual(first.name, second.name)
-        XCTAssertTrue(second.entities.isEmpty)
+        // the reference app: the plane's sketch opens, its shapes editable again.
+        let again = try enterGround(vm)
+        XCTAssertEqual(again.id, first.id)
+        XCTAssertEqual(again.entities, [circle])
         let line = SketchEntity.line(id: UUID(), a: SIMD2(10, 10), b: SIMD2(20, 10))
-        vm.session.perform(AddSketchEntityCommand(sketchID: second.id, entity: line))
+        vm.session.perform(AddSketchEntityCommand(sketchID: again.id, entity: line))
         vm.finishSketch()
-        XCTAssertEqual(vm.session.document.sketches.first { $0.id == first.id }?.entities, [circle])
-        XCTAssertEqual(vm.session.document.sketches.first { $0.id == second.id }?.entities, [line])
+        XCTAssertEqual(vm.session.document.sketches.count, 1)
+        XCTAssertEqual(vm.session.document.sketches.first?.entities, [circle, line])
         vm.undo()
-        XCTAssertEqual(vm.session.document.sketches.first { $0.id == first.id }?.entities, [circle])
-        XCTAssertTrue(vm.session.document.sketches.first { $0.id == second.id }!.entities.isEmpty)
+        XCTAssertEqual(vm.session.document.sketches.first?.entities, [circle])
         vm.redo()
-        XCTAssertEqual(vm.session.document.sketches.first { $0.id == second.id }?.entities, [line])
-        let decoded = try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(vm.session.document.sketches[1]))
-        XCTAssertEqual(decoded.id, second.id)
-        XCTAssertEqual(decoded.entities, [line])
+        XCTAssertEqual(vm.session.document.sketches.first?.entities, [circle, line])
+    }
+
+    func testCoplanarEntryOpensTheNewestOfSeveralSketches() throws {
+        let vm = try makeViewModel()
+        let older = Sketch(name: "Older", plane: .ground,
+            entities: [.circle(id: UUID(), center: .zero, radius: 2)])
+        let newer = Sketch(name: "Newer", plane: .ground,
+            entities: [.circle(id: UUID(), center: SIMD2(9, 0), radius: 2)])
+        let lifted = Sketch(name: "Lifted",
+            plane: SketchPlane(origin: SIMD3(0, 5, 0), xAxis: SketchPlane.ground.xAxis,
+                               yAxis: SketchPlane.ground.yAxis),
+            entities: [.circle(id: UUID(), center: .zero, radius: 1)])
+        for sketch in [older, newer, lifted] { vm.session.perform(AddSketchCommand(sketch: sketch)) }
+        XCTAssertEqual(try enterGround(vm).id, newer.id, "a parallel plane above is not this plane")
+        vm.finishSketch()
+        XCTAssertEqual(vm.session.document.sketches.count, 3)
     }
 
     func testEmptyNewEntryDoesNotUnhideOrRemoveExistingSketch() throws {
@@ -67,7 +79,10 @@ final class SketchIdentityTests: XCTestCase {
 
     func testNewEntryItemsRowFollowsGeometryWithoutRemovingHistoryIdentity() throws {
         let vm = try makeViewModel()
-        let persisted = Sketch(name: "Persisted empty", plane: .ground)
+        // On another plane: the ground entry makes a fresh sketch.
+        let persisted = Sketch(name: "Persisted empty",
+            plane: SketchPlane(origin: SIMD3(0, 5, 0), xAxis: SketchPlane.ground.xAxis,
+                               yAxis: SketchPlane.ground.yAxis))
         vm.session.perform(AddSketchCommand(sketch: persisted))
         let fresh = try enterGround(vm)
         XCTAssertEqual(vm.itemSketches.map(\.id), [persisted.id])
@@ -179,8 +194,12 @@ final class SketchIdentityTests: XCTestCase {
         vm.session.perform(AddSketchCommand(sketch: reference))
         XCTAssertFalse(vm.scene.profileFills.isEmpty,
                        "Closed regions remain visible for model-mode extrusion")
+        // A newer coplanar sketch is the one the ground entry opens.
+        let newer = Sketch(name: "Newer", plane: .ground,
+            entities: [.line(id: UUID(), a: SIMD2(5, 5), b: SIMD2(9, 5))])
+        vm.session.perform(AddSketchCommand(sketch: newer))
         let active = try enterGround(vm)
-        XCTAssertNotEqual(active.id, reference.id)
+        XCTAssertEqual(active.id, newer.id)
         XCTAssertTrue(vm.scene.profileFills.isEmpty,
                       "An inactive coplanar circle must not appear as a filled active region")
         XCTAssertFalse(vm.scene.sketchLines.isEmpty, "Reference outlines remain visible")

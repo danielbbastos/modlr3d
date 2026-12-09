@@ -545,6 +545,51 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(try sketch(vm, s.id), s)
     }
 
+    func testContourJoinsEndsWithinTheWeldToleranceOnly() {
+        // Solver residue leaves ends a hair apart: still one contour, as the
+        // filled region is. A real gap is not.
+        let a = line(SIMD2(0, 0), SIMD2(4, 0))
+        let b = line(SIMD2(4.00004, 0.00003), SIMD2(4, 3))
+        let c = line(SIMD2(4, 3), SIMD2(0, 0.00005))
+        let far = line(SIMD2(4.01, 3), SIMD2(8, 3))
+        let ids = ProfileDetector.connectedEntityIDs(from: a.id, in: [a, b, c, far])
+        XCTAssertEqual(ids, [a.id, b.id, c.id])
+    }
+
+    func testSecondTapOnTheJustShownLengthLabelSelectsTheContour() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 10, 6))
+        vm.openItemSketch(s.id)
+        vm.mode = .sketching(s.id, tool: .line)
+        vm.handle(.tap(ray: down(SIMD2(10, 3))))
+        let tapped = s.entities[1].id
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [tapped])
+        let label = try XCTUnwrap(vm.sketchDimensionLabels.first {
+            $0.refs.contains { $0.entityID == tapped } })
+        vm.beginDimensionEdit(label) // the double-tap's second tap
+        XCTAssertNil(vm.editingDimension, "no keypad")
+        XCTAssertEqual(vm.selectedSketchEntityIDs, Set(s.entities.map(\.id)))
+    }
+
+    func testConstructionModeDashesTheStrokeBeingDrawn() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, [])
+        vm.openItemSketch(s.id)
+        vm.mode = .sketching(s.id, tool: .line)
+        func previewSegmentCount() -> Int {
+            vm.scene.sketchLines.filter { $0.color == SIMD4<Float>(0.20, 0.48, 0.95, 1) }
+                .map(\.segments.count).reduce(0, +)
+        }
+        XCTAssertTrue(vm.beginSketchStroke(ray: down(SIMD2(0, 0))))
+        vm.updateSketchStroke(ray: down(SIMD2(40, 0)))
+        XCTAssertEqual(previewSegmentCount(), 2, "a plain stroke previews solid")
+        vm.endSketchStroke(ray: down(SIMD2(40, 0)))
+        vm.sketchConstructionMode = true
+        XCTAssertTrue(vm.beginSketchStroke(ray: down(SIMD2(0, 10))))
+        vm.updateSketchStroke(ray: down(SIMD2(40, 10)))
+        XCTAssertGreaterThan(previewSegmentCount(), 2, "a construction stroke previews dashed")
+    }
+
     func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
         let (vm, _) = try makeViewModel()
         let snap = AppSettings.shared.snapToGrid
