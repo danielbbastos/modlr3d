@@ -742,6 +742,18 @@ constraint is selected) and Dimension (`DimensionButton`, with the
 windows fold all of it into one `ConstraintRailMenu`. The Shift+letter
 shortcuts are registered in `CommandShortcutsView.constraintShortcuts`
 whenever sketching (C/H/V/P/E/Q/R/O/M/Y/T/L/K), independent of the panel.
+**Constraints rail (2026-12-08, round 4):** the panel is now an icon rail on
+the right edge mirroring the sketch rail: line-and-dot constraint glyphs
+(`SketchToolIconKind.constraint`), labels outside the bar on the left, and a
+disabled row shows what it needs ("Select two lines"). The seven common
+relations come first, then Disconnect, Dimension and Delete Constraint; More
+(`ConstraintRailMore`) and Settings (`ConstraintRailSettings`) stay pinned at
+the bottom. When the rail is taller than the room between the top hint and
+the corner cluster, the rows that do not fit move into the More column
+(`ConstraintRailLayout.split`, `ConstraintRailLayoutTests`). The rail insets
+past an open Items/Assistant panel instead of sitting under it. Any tap in
+the rail or its More column closes the column; a column taller than the room
+scrolls instead of running off-screen (the sketch rail's columns too).
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 
@@ -1890,7 +1902,22 @@ Rectangle. Tapping the armed Rectangle opens Diagonal/Center/Three-Point, as
 Line/Arc and Spline open theirs. Offset is labelled "Offset Edge". Constrain
 and Dimension left the sketch rail for the Constraints panel (§3). Rail
 padding is tightened, and the top bar's Home icon is inset to balance the
-capsule. Missing: the real menu taxonomy,
+capsule. **Sketch chrome round 4 (2026-12-08):** the Line/Arc, Spline,
+Rectangle and More options open as a second vertical column right beside the
+rail (same tiles and labels, mode glyphs; ids `LineArcMode-*`, `SplineType-*`,
+`RectangleType-*`), and every main-rail label hides while a column is open.
+Exit Sketch is the rail's first row (pencil struck through,
+`ExitSketchButton`) above a divider; the "Sketching on ground plane" pill, its
+Exit Sketching button and the rectangle-type dropdown are gone. When the rail
+would run into the bottom-left corner cluster, the rows that do not fit move
+behind a More row at its foot (`RailOverflow`, `RailOverflowTests`). The armed
+tool's glyph, name + mode and instruction sit in one hint pill at the top
+edge (`SketchHint`, `SketchHintTests`), with state chips and Cancel buttons at
+its right; Normal to Sketch is its own button under it (plane-with-normal
+glyph, `LookAtSketch`). While sketching, Delete sits right of Undo|Redo
+(`DeleteButton`). The gizmo/sketch/section badges and the bottom bars inset
+past open side panels so they no longer overlap the Items panel.
+Missing: the real menu taxonomy,
 modes cluster, context menus, command search, Share/More menus.
 **Feasibility:** [mesh-kernel OK]
 

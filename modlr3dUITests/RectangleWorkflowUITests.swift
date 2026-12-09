@@ -14,7 +14,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
         p(app, 0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // automatic camera flight after choosing the plane
         XCTAssertFalse(app.buttons["LookAtSketch"].exists,
                        "Sketch entry should align the camera without a second action")
@@ -24,10 +24,9 @@ final class RectangleWorkflowUITests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
     private func type(_ app: XCUIApplication, _ name: String) {
-        // The armed Rectangle button itself opens Diagonal/Center/Three-Point.
-        app.buttons["Rect"].tap()
-        app.buttons["RectangleType-" + name].tap()
-        sleep(1) // menu dismissal completes before the first canvas point
+        // The rectangle mode column (Diagonal/Center/Three-Point) sits beside the rail.
+        chooseSketchMode(app, rail: "Rect", cell: "RectangleType-" + name)
+        sleep(1) // column dismissal completes before the first canvas point
     }
     private func attach(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
@@ -133,7 +132,7 @@ final class RectangleWorkflowUITests: XCTestCase {
     func testGalleryReopenedDesignCanUndoNewRectangle() {
         let app = start()
         p(app, 0.35, 0.35).press(forDuration: 0.15, thenDragTo: p(app, 0.55, 0.48))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Designs"].waitForExistence(timeout: 5))
         app.terminate()
@@ -146,7 +145,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
         p(app, 0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         p(app, 0.35, 0.65).press(forDuration: 0.15, thenDragTo: p(app, 0.65, 0.82))
         let labels = app.buttons.matching(identifier: "DimensionLabel")
@@ -159,7 +158,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         XCTAssertTrue(labels.firstMatch.waitForNonExistence(timeout: 3),
                       "Undo in a gallery-reopened project must remove the newly drawn rectangle")
         attach(app, "gallery-undo-before-profile-check")
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         p(app, 0.5, 0.74).tap()
         XCTAssertFalse(app.buttons["Extrude"].exists,
                        "Undo must remove the profile, not only clear selection")
@@ -295,7 +294,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         for c in half { app.buttons["Keypad-\(c)"].tap() }
         app.buttons["KeypadCommit"].tap()
         attach(app, "reverse-diagonal-half-width-left-side")
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         // Inside the resized rectangle near the left side. Center-based or
         // first-corner/right-anchored shrinking leaves this point outside.
         p(app, 0.39, 0.47).tap()
@@ -403,7 +402,7 @@ final class RectangleWorkflowUITests: XCTestCase {
             || XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: centerLock)], timeout: 3) == .completed)
         XCTAssertEqual(app.buttons.matching(identifier: "DimensionLabel").count, 0)
         attach(app, "released-center-locked")
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         // This is inside the reflected quadrant, not a diagonal rectangle
         // starting at (.52, .48).
         p(app, 0.45, 0.42).tap()
@@ -421,7 +420,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "DimensionLabel").count, 2)
         XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
         attach(app, "three-point-rectangle")
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         p(app, 0.46, 0.515).tap()
         XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3))
     }
@@ -471,7 +470,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         p(app, 0.5, 0.4).press(forDuration: 0.3, thenDragTo: p(app, 0.5, 0.35))
         sleep(1)
         attach(app, "single-rectangle-edge-after-gizmo")
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         p(app, 0.5, 0.5).tap()
         XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3),
                       "Moved baseline must remain connected to an extrudable closed profile")
@@ -679,7 +678,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         p(app, 0.58, 0.65).tap()
         XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         app.buttons["UndoButton"].tap()
         p(app, 0.46, 0.515).tap()
         XCTAssertFalse(app.buttons["Extrude"].exists, "One undo removes the whole rectangle")

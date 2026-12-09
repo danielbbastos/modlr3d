@@ -48,7 +48,7 @@ final class ParityWalkthroughUITests: XCTestCase {
 
         // Ground sketch: rect + circle inside (hole) + polygon beside
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.35))
@@ -61,7 +61,7 @@ final class ParityWalkthroughUITests: XCTestCase {
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.50)))
         snap("03-sketch-rect-hole-polygon-fills")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         sleep(1)
         snap("04-fills-after-exit")
     }
@@ -73,12 +73,12 @@ final class ParityWalkthroughUITests: XCTestCase {
         startSketchTool(app, "Rect")
         _ = app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        _ = app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3)
+        _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
         lookAtSketch(app)
         sleep(2)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.40))
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.58)))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         sleep(1)
 
         // Tap the fill: full extrude bar (badge, symmetric, revolve/sweep/loft)
@@ -161,7 +161,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         startSketchTool(app, "Rect")
         _ = app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        _ = app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3)
+        _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
         lookAtSketch(app)
         sleep(2)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.40))
@@ -169,7 +169,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         startSketchTool(app, "Line")
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.35))
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.62)))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         sleep(1)
 
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.47)).tap()
@@ -320,7 +320,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         startSketchTool(app, "Line")
         _ = app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        _ = app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3)
+        _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
         lookAtSketch(app)
         sleep(2)
 
@@ -335,8 +335,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         sleep(1)
         point(0.47, 0.48).tap()
         sleep(1)
-        app.buttons["SymbolGroup"].tap()
-        app.buttons["MakeSymbolButton"].tap()
+        tapRailItem(app, id: "MakeSymbolButton")
         let alert = app.alerts["Make Symbol"]
         XCTAssertTrue(alert.waitForExistence(timeout: 3))
         snap("25-make-symbol-prompt")
@@ -346,8 +345,8 @@ final class ParityWalkthroughUITests: XCTestCase {
         alert.buttons["Create"].tap()
 
         // Insert arms tap-to-place; two taps stamp two instances.
-        app.buttons["SymbolGroup"].tap()
         let insertMenu = app.buttons["InsertSymbolMenu"]
+        revealRailItem(app, insertMenu)
         XCTAssertTrue(insertMenu.waitForExistence(timeout: 3))
         insertMenu.tap()
         let choice = app.buttons["Bracket"].firstMatch
@@ -372,7 +371,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         startSketchTool(app, tool)
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
     }
@@ -500,7 +499,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         sleep(1)
         snap("29-sketch-fully-defined-green")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
     }
 
     /// Dimensions tranche: selecting a line surfaces its editable length label;
@@ -559,6 +558,6 @@ final class ParityWalkthroughUITests: XCTestCase {
                       "The line should be driven to length 20")
         snap("31-dimension-driven-length")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
     }
 }

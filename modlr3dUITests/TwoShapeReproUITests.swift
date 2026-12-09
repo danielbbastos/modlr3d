@@ -17,7 +17,7 @@ final class TwoShapeReproUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
         w.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
@@ -30,14 +30,9 @@ final class TwoShapeReproUITests: XCTestCase {
         initialBadge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForExistence(timeout: 3))
         app.buttons["Rect"].firstMatch.tap()
-        // The armed Rectangle button opens its type menu: close it unchosen.
-        if app.buttons["RectangleType-diagonal"].waitForExistence(timeout: 1) {
-            app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
-            _ = app.buttons["RectangleType-diagonal"].waitForNonExistence(timeout: 2)
-        }
         XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
         XCTAssertFalse(app.buttons["Keypad-7"].firstMatch.exists)
-        XCTAssertTrue(app.buttons["Exit Sketching"].exists)
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists)
         // Reopen a candidate's editor, then exit with it still open.
         let badge = app.buttons["DimensionLabel"].firstMatch
         XCTAssertTrue(badge.waitForExistence(timeout: 3))
@@ -49,7 +44,7 @@ final class TwoShapeReproUITests: XCTestCase {
         let afterTap = XCTAttachment(screenshot: app.screenshot())
         afterTap.name = "rectangle-after-reopen"; afterTap.lifetime = .keepAlways; add(afterTap)
         XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForExistence(timeout: 3))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
         XCTAssertFalse(app.buttons["Keypad-7"].firstMatch.exists)
     }
@@ -64,7 +59,7 @@ final class TwoShapeReproUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         w.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2); lookAtSketch(app)
 
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
@@ -72,7 +67,7 @@ final class TwoShapeReproUITests: XCTestCase {
         }
         p(0.35, 0.35).press(forDuration: 0.15, thenDragTo: p(0.62, 0.60))
         sleep(1)
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].exists, "alive after shape 1")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists, "alive after shape 1")
         // Rectangle release no longer auto-opens the pad; explicitly open it
         // so this still exercises dismissal of a real pending editor.
         let badge = app.buttons["DimensionLabel"].firstMatch
@@ -82,7 +77,7 @@ final class TwoShapeReproUITests: XCTestCase {
 
         startSketchTool(app, "Circle")
         sleep(1)
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].exists, "alive after tool switch")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists, "alive after tool switch")
 
         // The regression this test exists for: the size card a freshly drawn
         // shape opens used to survive arming the next tool, so the next stroke
@@ -98,8 +93,8 @@ final class TwoShapeReproUITests: XCTestCase {
         sleep(2)
         let a = XCTAttachment(screenshot: app.screenshot())
         a.name = "at-failure"; a.lifetime = .keepAlways; add(a)
-        let alive = app.staticTexts["Sketching on ground plane"].exists
-        let anyEditorChrome = app.buttons["Exit Sketching"].exists
+        let alive = app.buttons["ExitSketchButton"].exists
+        let anyEditorChrome = app.buttons["ExitSketchButton"].exists
             || app.buttons.matching(identifier: "SketchGroup").count > 0
         print("REPRO alive-after-shape-2=\(alive) editorChrome=\(anyEditorChrome) "
               + "keypadKeys=\(app.buttons.matching(identifier: "Keypad-7").count)")

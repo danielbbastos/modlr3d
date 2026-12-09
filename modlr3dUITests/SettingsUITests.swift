@@ -94,7 +94,7 @@ final class SettingsUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
         p(0.80, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
 
@@ -217,7 +217,7 @@ final class SettingsUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         startSketchTool(app, "Line")
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
@@ -344,11 +344,11 @@ final class SettingsUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.80, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
         p(0.32, 0.32).press(forDuration: 0.15, thenDragTo: p(0.68, 0.62))
-        app.buttons["Exit Sketching"].tap(); sleep(1)
+        app.buttons["ExitSketchButton"].tap(); sleep(1)
         p(0.45, 0.45).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         typeExtrudeHeight(app); sleep(1)

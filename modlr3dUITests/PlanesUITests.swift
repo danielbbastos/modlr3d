@@ -40,7 +40,7 @@ final class PlanesUITests: XCTestCase {
 
         // Tapping the bare ground (away from the tiles) starts a ground sketch.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Tapping the ground should start sketching there")
         lookAtSketch(app)
         sleep(2) // camera animation
@@ -52,8 +52,8 @@ final class PlanesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["UndoButton"].isEnabled,
                       "Drawing on the picked plane should commit an undoable entity")
 
-        app.buttons["Exit Sketching"].tap()
-        XCTAssertFalse(app.staticTexts["Sketching on ground plane"].exists)
+        app.buttons["ExitSketchButton"].tap()
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
     }
 
     func testWorldTileTapStartsSketchOnThatPlane() throws {
@@ -70,12 +70,12 @@ final class PlanesUITests: XCTestCase {
         // The XY tile (front plane) projects right-and-up of screen center
         // under the default camera.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.39)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Tapping a plane tile should start sketching on that (non-ground) plane")
         lookAtSketch(app)
 
-        app.buttons["Exit Sketching"].tap()
-        XCTAssertFalse(app.staticTexts["Sketching on plane"].exists)
+        app.buttons["ExitSketchButton"].tap()
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
     }
 
     func testCoplanarNewSketchAndNamedContinuationStaySeparate() throws {
@@ -91,11 +91,11 @@ final class PlanesUITests: XCTestCase {
             startSketchTool(app, "Line")
             XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
             p(0.80, 0.78).tap()
-            XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+            XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
             lookAtSketch(app)
             sleep(1)
             p(0.40, y).press(forDuration: 0.15, thenDragTo: p(0.60, y))
-            app.buttons["Exit Sketching"].tap()
+            app.buttons["ExitSketchButton"].tap()
         }
         app.buttons["ItemsButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["ItemName-Sketch 1"].firstMatch.waitForExistence(timeout: 3))
@@ -109,7 +109,7 @@ final class PlanesUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Choose a sketch plane"].exists,
                        "Explicit item entry must continue that sketch")
         p(0.40, 0.55).press(forDuration: 0.15, thenDragTo: p(0.60, 0.55))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         app.buttons["ItemsButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["ItemName-Sketch 2"].firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any)["ItemName-Sketch 3"].firstMatch.exists)
@@ -140,13 +140,13 @@ final class PlanesUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].exists,
                       "A curved wall should be refused and leave the picker up")
-        XCTAssertFalse(app.staticTexts["Sketching on plane"].exists)
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
 
         // The flat top cap is a sketch plane.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "The planar cap should start the sketch")
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
     }
 
     /// Help article, "Touch and pen": Sketch shows the three rectangles.
@@ -168,7 +168,7 @@ final class PlanesUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).doubleTap()
-        XCTAssertTrue(app.buttons["Exit Sketching"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 4))
     }
 
     /// Help article: double-tap a planar surface starts sketching on it.
@@ -197,7 +197,7 @@ final class PlanesUITests: XCTestCase {
         startSketchTool(app, "Line")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // head-on camera flight
         XCTAssertFalse(app.buttons["LookAtSketch"].exists,
                        "Entry is head-on, so Look at Sketch is not offered yet")
@@ -208,7 +208,7 @@ final class PlanesUITests: XCTestCase {
         XCTAssertTrue(top.waitForExistence(timeout: 3))
         top.tap()
         sleep(1)
-        XCTAssertTrue(app.buttons["Exit Sketching"].exists, "Top keeps a ground sketch")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists, "Top keeps a ground sketch")
         XCTAssertFalse(app.buttons["LookAtSketch"].exists)
 
         // A free orbit keeps the sketch and offers Look at Sketch.
@@ -219,7 +219,7 @@ final class PlanesUITests: XCTestCase {
                    thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: 0.84)))
         XCTAssertTrue(app.buttons["LookAtSketch"].waitForExistence(timeout: 4),
                       "An orbit while sketching should offer Look at Sketch")
-        XCTAssertTrue(app.buttons["Exit Sketching"].exists, "The sketch stays active through an orbit")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists, "The sketch stays active through an orbit")
         app.buttons["LookAtSketch"].tap()
         sleep(2) // camera flight back
         XCTAssertFalse(app.buttons["LookAtSketch"].exists)
@@ -230,9 +230,9 @@ final class PlanesUITests: XCTestCase {
         XCTAssertTrue(isometric.waitForExistence(timeout: 3))
         isometric.tap()
         sleep(2)
-        XCTAssertFalse(app.buttons["Exit Sketching"].exists,
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists,
                        "A named view off the sketch plane should end the sketch")
-        XCTAssertFalse(app.staticTexts["Sketching on ground plane"].exists)
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists)
     }
 
     func testSketchOnFaceThenExtrudeNewBody() throws {
@@ -256,7 +256,7 @@ final class PlanesUITests: XCTestCase {
 
         // A sketch tool with a face selected sketches ON that face.
         startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Sketching on plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch tools should start on the selected face's plane")
         lookAtSketch(app)
         sleep(2) // head-on camera animation
@@ -267,7 +267,7 @@ final class PlanesUITests: XCTestCase {
         start.press(forDuration: 0.15, thenDragTo: end)
         XCTAssertTrue(app.buttons["UndoButton"].isEnabled)
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
 
         // Tap the new fill (coincident with the top face): Extrude starts.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.50)).tap()

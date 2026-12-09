@@ -22,7 +22,7 @@ final class SplineUITests: XCTestCase {
         startSketchTool(app, "Spline")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation
         lookAtSketch(app)
         return window
@@ -62,12 +62,7 @@ final class SplineUITests: XCTestCase {
         app.launch()
         let window = sketchSpline(app)
 
-        let menu = app.buttons["SplineTypeMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 3))
-        menu.tap()
-        let control = app.buttons["SplineType-control"]
-        XCTAssertTrue(control.waitForExistence(timeout: 3))
-        control.tap()
+        chooseSketchMode(app, rail: "Spline", cell: "SplineType-control")
 
         let corners = [(0.38, 0.40), (0.62, 0.40), (0.62, 0.60), (0.38, 0.60)]
         for i in corners.indices {
@@ -76,7 +71,7 @@ final class SplineUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["UndoButton"].waitForEnabled(timeout: 3))
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50)).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5),
                       "A closed spline bounds a region that extrudes")

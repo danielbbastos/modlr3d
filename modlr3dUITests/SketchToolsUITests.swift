@@ -31,7 +31,7 @@ final class SketchToolsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
 
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch status bar should appear")
         lookAtSketch(app)
 
@@ -80,8 +80,8 @@ final class SketchToolsUITests: XCTestCase {
         XCTAssertTrue(undo.isEnabled, "The polygon command should remain after undoing the ellipse")
         app.buttons["RedoButton"].tap()
 
-        app.buttons["Exit Sketching"].tap()
-        XCTAssertFalse(app.staticTexts["Sketching on ground plane"].exists,
+        app.buttons["ExitSketchButton"].tap()
+        XCTAssertFalse(app.buttons["ExitSketchButton"].exists,
                        "Exiting should dismiss the sketch status bar")
 
         // Tap inside the polygon: profile detection should open Extrude.

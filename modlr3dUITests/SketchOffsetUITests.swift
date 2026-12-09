@@ -54,7 +54,7 @@ final class SketchOffsetUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         lookAtSketch(app)
         sleep(2)
 
@@ -92,7 +92,7 @@ final class SketchOffsetUITests: XCTestCase {
 
         // The offset is real geometry: leaving the sketch, the band between the
         // two rectangles is its own closed region and can be extruded.
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.34)).tap()
         XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 5),
                       "The offset should produce a profile the extrude bar recognises")

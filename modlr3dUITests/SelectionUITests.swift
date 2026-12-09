@@ -55,21 +55,21 @@ final class SelectionUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.45))
             .press(forDuration: 0.15, thenDragTo:
                 window.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.45)))
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         app.buttons["ItemsButton"].tap()
         let name = app.descendants(matching: .any)["ItemName-Sketch 1"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 3))
         name.tap()
         XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 2),
                        "Sketch name entry must not begin Rename")
-        XCTAssertTrue(app.buttons["Exit Sketching"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "The named sketch must be opened for editing")
         // SwiftUI forwards this container identifier to its static-text leaves.
         let lengthValue = app.staticTexts.matching(identifier: "SelectionInfoBar")
             .matching(NSPredicate(format: "label != 'Length'")).firstMatch
         XCTAssertTrue(lengthValue.waitForExistence(timeout: 3))
         let selectedLength = lengthValue.label
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
         XCTAssertTrue(app.staticTexts["Edges"].waitForExistence(timeout: 3),
                       "Model-mode Items selection retains its edge-count feedback")
         XCTAssertTrue(app.staticTexts[selectedLength].exists,

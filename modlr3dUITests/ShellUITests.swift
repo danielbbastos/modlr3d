@@ -29,11 +29,11 @@ final class ShellUITests: XCTestCase {
         startSketchTool(app, "Rect")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.80, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)
         p(0.32, 0.32).press(forDuration: 0.15, thenDragTo: p(0.68, 0.62))
-        app.buttons["Exit Sketching"].tap(); sleep(1)
+        app.buttons["ExitSketchButton"].tap(); sleep(1)
         p(0.45, 0.45).tap()   // arm extrude on the region
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         // Type a real height — the 2 mm default extrude leaves nothing for a

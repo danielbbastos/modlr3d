@@ -30,7 +30,7 @@ final class SymbolUITests: XCTestCase {
         // Plane pickers appear; tapping the bare ground starts there.
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch status bar should appear")
         lookAtSketch(app)
         sleep(2) // let the head-on camera animation settle
@@ -50,8 +50,8 @@ final class SymbolUITests: XCTestCase {
         sleep(1)
 
         // Make Symbol "Bracket" through the name prompt (Symbol flyout).
-        app.buttons["SymbolGroup"].tap()
         let makeButton = app.buttons["MakeSymbolButton"]
+        revealRailItem(app, makeButton)
         XCTAssertTrue(makeButton.waitForExistence(timeout: 3))
         XCTAssertTrue(makeButton.isEnabled,
                       "Selecting sketch entities should enable Make Symbol")
@@ -66,8 +66,8 @@ final class SymbolUITests: XCTestCase {
         alert.buttons["Create"].tap()
 
         // Insert Symbol lists "Bracket"; choosing it arms tap-to-place.
-        app.buttons["SymbolGroup"].tap()
         let insertMenu = app.buttons["InsertSymbolMenu"]
+        revealRailItem(app, insertMenu)
         XCTAssertTrue(insertMenu.waitForExistence(timeout: 3))
         XCTAssertTrue(insertMenu.isEnabled,
                       "Creating a symbol should enable Insert Symbol")
@@ -89,7 +89,7 @@ final class SymbolUITests: XCTestCase {
         XCTAssertFalse(app.buttons["InsertSymbolDone"].exists,
                        "Done should exit symbol placement")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
 
         // Items panel: Symbols section lists "Bracket"; rename it.
         app.buttons["ItemsButton"].tap()

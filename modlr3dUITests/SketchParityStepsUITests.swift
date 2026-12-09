@@ -41,7 +41,7 @@ final class SketchParityStepsUITests: XCTestCase {
         startSketchTool(app, tool)
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         // Square the camera up and PROVE it. Screen coordinates only map to the
         // sketch plane's angles head-on: obliquely, a 1.6° drag on screen is a
@@ -186,12 +186,12 @@ final class SketchParityStepsUITests: XCTestCase {
         // …and tapping it must not take the app down.
         circle.tap(); sleep(2)
         shot(app, "after-tool-switch")
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].exists,
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists,
                       "still in the sketch after switching tools")
         point(w, 0.48, 0.47).press(forDuration: 0.15, thenDragTo: point(w, 0.54, 0.51))
         sleep(2)
         shot(app, "after-second-shape")
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].exists,
+        XCTAssertTrue(app.buttons["ExitSketchButton"].exists,
                       "still alive after drawing a second shape")
     }
 }

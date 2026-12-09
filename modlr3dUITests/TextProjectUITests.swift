@@ -51,7 +51,7 @@ final class TextProjectUITests: XCTestCase {
         XCTAssertTrue(undo.isEnabled,
                       "Adding text should commit one undoable command")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
 
         // Tap the left stroke of the 'O' ring — its fill proves the glyph
         // loops closed into profiles; Extrude opens. The exact screen spot

@@ -8,6 +8,8 @@ enum SketchToolIconKind: Equatable {
     case rectangle(RectangleType)
     case circle, ellipse, polygon
     case offsetEdge, project, mirror, symbol, delete
+    case exitSketch, normalToSketch, more, trim, text, construct, dimension, disconnect
+    case constraint(SketchConstraintKind)
 
     /// The tool's name in the rail label beside the bar.
     var railTitle: String {
@@ -23,6 +25,33 @@ enum SketchToolIconKind: Equatable {
         case .mirror: L("Mirror")
         case .symbol: L("Symbol")
         case .delete: L("Delete")
+        case .exitSketch: L("Exit Sketch")
+        case .normalToSketch: L("Normal to Sketch")
+        case .more: L("More")
+        case .trim: L("Trim")
+        case .text: L("Text")
+        case .construct: L("Construct")
+        case .dimension: L("Dimension")
+        case .disconnect: L("Disconnect")
+        case .constraint(let kind): Self.constraintTitle(kind)
+        }
+    }
+
+    static func constraintTitle(_ kind: SketchConstraintKind) -> String {
+        switch kind {
+        case .coincident: L("Coincident")
+        case .horizontal: L("Horizontal")
+        case .vertical: L("Vertical")
+        case .parallel: L("Parallel")
+        case .perpendicular: L("Perpendicular")
+        case .tangent: L("Tangent")
+        case .fixed: L("Lock")
+        case .equalLength: L("Equal Length")
+        case .equalRadius: L("Equal Radius")
+        case .concentric: L("Concentric")
+        case .midpoint: L("Midpoint")
+        case .symmetric: L("Symmetric")
+        case .colinear: L("Collinear")
         }
     }
 
@@ -32,7 +61,7 @@ enum SketchToolIconKind: Equatable {
         case .lineArc(let mode): mode.title
         case .spline(let type): type.title
         case .rectangle(let type): type.title
-        case .circle, .ellipse, .polygon, .offsetEdge, .project, .mirror, .symbol, .delete: nil
+        default: nil
         }
     }
 }
@@ -207,8 +236,98 @@ struct SketchToolIcon: View {
                         g.poly([(12, 12), (14, 36), (30, 36), (32, 12)]),
                         g.poly([(19, 18), (19, 30)]),
                         g.poly([(25, 18), (25, 30)])]
+        case .exitSketch:
+            r.shapes = [g.poly([(10, 34), (12, 26), (26, 12), (32, 18), (18, 32)], closed: true),
+                        g.poly([(23, 15), (29, 21)])]
+            r.fixed = [g.poly([(7, 7), (37, 37)])]
+        case .normalToSketch:
+            r.shapes = [g.poly([(5, 34), (13, 25), (39, 25), (31, 34)], closed: true),
+                        g.poly([(22, 29.5), (22, 8)]),
+                        g.poly([(17, 13), (22, 8), (27, 13)])]
+            r.dots = [(22, 29.5)]
+            r.dotRadius = 2.2
+        case .more:
+            r.dots = [(11, 22), (22, 22), (33, 22)]
+            r.dotRadius = 2.8
+        case .trim:
+            r.shapes = [g.poly([(7, 24), (28, 24)]), g.poly([(28, 8), (28, 36)])]
+            r.fixed = [g.poly([(28, 24), (38, 24)])]
+            r.dots = [(28, 24)]
+        case .text:
+            r.shapes = [g.poly([(11, 11), (33, 11)]), g.poly([(22, 11), (22, 34)]),
+                        g.poly([(17, 34), (27, 34)])]
+            r.thin = [g.poly([(11, 11), (11, 15)]), g.poly([(33, 11), (33, 15)])]
+        case .construct:
+            r.fixed = [rect]
+            r.dots = [(8, 32), (36, 12)]
+        case .dimension:
+            r.shapes = [g.poly([(8, 28), (36, 28)])]
+            r.thin = [g.poly([(8, 22), (8, 34)]), g.poly([(36, 22), (36, 34)]),
+                      g.poly([(13, 25), (8, 28), (13, 31)]), g.poly([(31, 25), (36, 28), (31, 31)])]
+        case .disconnect:
+            r.shapes = [g.poly([(6, 32), (18, 24)]), g.poly([(26, 20), (38, 12)])]
+            r.dots = [(18, 24), (26, 20)]
+            r.dotRadius = 2.4
+        case .constraint(let kind):
+            constraintParts(kind, g, &r)
         }
         return r
+    }
+
+    /// Constraint glyphs (right rail). Exhaustive over the solver's kinds.
+    fileprivate static func constraintParts(_ kind: SketchConstraintKind, _ g: Glyph, _ r: inout Parts) {
+        switch kind {
+        case .coincident:
+            r.shapes = [g.poly([(7, 31), (22, 22)]), g.poly([(22, 22), (31, 7)])]
+            r.dots = [(22, 22)]; r.dotRadius = 3.4
+        case .horizontal:
+            r.fixed = [g.poly([(9, 30), (35, 14)])]
+            r.shapes = [g.poly([(9, 30), (35, 30)])]
+            r.dots = [(9, 30), (35, 30)]
+        case .vertical:
+            r.fixed = [g.poly([(14, 35), (30, 9)])]
+            r.shapes = [g.poly([(14, 35), (14, 9)])]
+            r.dots = [(14, 35), (14, 9)]
+        case .parallel:
+            r.shapes = [g.poly([(7, 25), (25, 7)]), g.poly([(19, 37), (37, 19)])]
+        case .perpendicular:
+            r.shapes = [g.poly([(8, 34), (37, 34)]), g.poly([(15, 34), (15, 7)])]
+            r.thin = [g.poly([(15, 27), (22, 27), (22, 34)])]
+        case .tangent:
+            r.shapes = [g.ellipse(19, 25, 11, 11), g.poly([(4, 14), (38, 14)])]
+            r.dots = [(19, 14)]
+        case .fixed:
+            var shackle = g.poly([(16, 21), (16, 16)])
+            shackle.addPath(arcPath(from: g.p(16, 16), to: g.p(28, 16), radius: 6 * g.s))
+            shackle.addLine(to: g.p(28, 16))
+            shackle.addLine(to: g.p(28, 21))
+            r.shapes = [g.poly([(12, 21), (32, 21), (32, 36), (12, 36)], closed: true), shackle]
+            r.dots = [(22, 28.5)]; r.dotRadius = 2.2
+        case .equalLength:
+            r.shapes = [g.poly([(7, 14), (37, 14)]), g.poly([(7, 30), (37, 30)])]
+            r.thin = [g.poly([(19.5, 10), (21.5, 18)]), g.poly([(23.5, 10), (25.5, 18)]),
+                      g.poly([(19.5, 26), (21.5, 34)]), g.poly([(23.5, 26), (25.5, 34)])]
+        case .equalRadius:
+            r.shapes = [g.ellipse(12, 22, 8, 8), g.ellipse(32, 22, 8, 8)]
+            r.guides = [g.poly([(12, 22), (17.7, 16.3)]), g.poly([(32, 22), (37.7, 16.3)])]
+            r.dots = [(12, 22), (32, 22)]; r.dotRadius = 2.2
+        case .concentric:
+            r.shapes = [g.ellipse(22, 22, 14, 14), g.ellipse(22, 22, 7, 7)]
+            r.dots = [(22, 22)]; r.dotRadius = 2.4
+        case .midpoint:
+            r.shapes = [g.poly([(7, 33), (37, 11)])]
+            r.thin = [g.poly([(5.2, 30.6), (8.8, 35.4)]), g.poly([(35.2, 8.6), (38.8, 13.4)])]
+            r.dots = [(22, 22)]; r.dotRadius = 3.4
+        case .symmetric:
+            r.fixed = [g.poly([(22, 4), (22, 40)])]
+            r.guides = [g.poly([(10, 15), (34, 15)])]
+            r.shapes = [g.poly([(7, 32), (15, 24)]), g.poly([(37, 32), (29, 24)])]
+            r.dots = [(10, 15), (34, 15)]
+        case .colinear:
+            r.shapes = [g.poly([(6, 35), (17, 26)]), g.poly([(27, 18), (38, 9)])]
+            r.fixed = [g.poly([(17, 26), (27, 18)])]
+            r.dots = [(17, 26), (27, 18)]; r.dotRadius = 2.2
+        }
     }
 
     /// SVG `A r r 0 0 1` (small arc, clockwise on a y-down screen) from a to b.
@@ -226,5 +345,32 @@ struct SketchToolIcon: View {
         path.addArc(center: CGPoint(x: cx, y: cy), radius: r,
                     startAngle: .radians(start), endAngle: .radians(end), clockwise: false)
         return path
+    }
+}
+
+/// A rail row's caption beside the bar: the tool name, plus an optional
+/// smaller secondary line (the current submode, or a constraint's
+/// prerequisite), on a small material tile so it reads over the viewport.
+struct RailLabel: View {
+    let title: String
+    let mode: String?
+    let trailing: Bool
+    var dimmed: Bool = false
+
+    var body: some View {
+        VStack(alignment: trailing ? .trailing : .leading, spacing: 0) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(dimmed ? .secondary : .primary)
+            if let mode {
+                Text(mode)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
     }
 }

@@ -46,7 +46,7 @@ final class ConstraintRailUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
         p(0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2); lookAtSketch(app)
         p(0.49, 0.35).press(forDuration: 0.15, thenDragTo: p(0.49, 0.73))
         if circles {
@@ -101,7 +101,7 @@ final class ConstraintRailUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
         p(0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2); lookAtSketch(app)
         let parallel = app.buttons["ConstraintRail-parallel"]
         XCTAssertTrue(parallel.exists)

@@ -56,7 +56,7 @@ final class SketchTransformUITests: XCTestCase {
         // Plane pickers appear; tapping the bare ground starts there.
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch status bar should appear")
         lookAtSketch(app)
         sleep(2) // let the head-on camera animation settle
@@ -111,7 +111,7 @@ final class SketchTransformUITests: XCTestCase {
         XCTAssertFalse(undo.isEnabled,
                        "Line + line + gizmo move should be exactly three undo steps")
 
-        app.buttons["Exit Sketching"].tap()
+        app.buttons["ExitSketchButton"].tap()
     }
 
     /// A mixed selection (line + circle) offers Move/Rotate for exact values
@@ -130,7 +130,7 @@ final class SketchTransformUITests: XCTestCase {
         startSketchTool(app, "Line")
         XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         p(0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // head-on camera flight
 
         // A line and a circle, both by drag (Circle drags centre → radius).
@@ -180,7 +180,7 @@ final class SketchTransformUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
         p(0.8, 0.78).tap()
-        XCTAssertTrue(app.staticTexts["Sketching on ground plane"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         p(0.35, 0.42).press(forDuration: 0.15, thenDragTo: p(0.65, 0.42))
         sleep(1)
