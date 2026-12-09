@@ -735,6 +735,58 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(try sketch(vm, s.id), s)
     }
 
+    func testWorldAxisTurnsTheOldAxisLineWithTheRest() throws {
+        let (vm, _) = try makeViewModel()
+        let (s, axis, arm) = hingeSketch(vm)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id])
+        vm.beginRotateTool()
+        XCTAssertEqual(vm.rotateAxisState?.axisEntityID, axis.id)
+        XCTAssertEqual(vm.rotateAxisState?.sketchBaselines.first?.ids, [arm.id])
+        vm.setRotateWorldAxis(.y)
+        let state = try XCTUnwrap(vm.rotateAxisState)
+        XCTAssertNil(state.axisEntityID)
+        XCTAssertEqual(state.sketchBaselines.first?.ids, [axis.id, arm.id], "the old axis line turns too")
+        vm.setRotateAngle(90)
+        XCTAssertNotEqual(try sketch(vm, s.id).plane, s.plane,
+                          "with the axis line back in, the whole sketch turns on its frame")
+        vm.cancelRotateAxis()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testTiltedCopyRemapsInsideConstraintsAndDimensionsOnly() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(1, 1), SIMD2(4, 1))
+        let b = line(SIMD2(1, 3), SIMD2(4, 3))
+        let c = line(SIMD2(0, 8), SIMD2(3, 8))
+        var source = Sketch(name: "S", plane: .ground, entities: [a, b, c])
+        source.constraints = [
+            SketchConstraint(kind: .horizontal, refs: [ConstraintRef(entityID: a.id, role: .whole)]),
+            SketchConstraint(kind: .parallel, refs: [ConstraintRef(entityID: a.id, role: .whole),
+                                                     ConstraintRef(entityID: c.id, role: .whole)]),
+        ]
+        source.dimensions = [SketchDimension(kind: .distance, refs: [
+            .init(entityID: b.id, role: .endpointA), .init(entityID: b.id, role: .endpointB)], value: 3)]
+        vm.session.perform(AddSketchCommand(sketch: source))
+        vm.selectSketchEntitiesInOrder([a.id, b.id])
+        vm.beginRotateTool()
+        vm.setRotateWorldAxis(.x)
+        vm.copyOnDrag = true
+        vm.setRotateAngle(90)
+        vm.commitRotateAxis()
+        XCTAssertEqual(try sketch(vm, source.id), source, "originals untouched")
+        let copy = try XCTUnwrap(vm.session.document.sketches.first { $0.id != source.id })
+        let copyIDs = Set(copy.entities.map(\.id))
+        XCTAssertEqual(copyIDs.count, 2)
+        XCTAssertTrue(copyIDs.isDisjoint(with: [a.id, b.id, c.id]))
+        XCTAssertEqual(copy.constraints.map(\.kind), [.horizontal], "only constraints wholly inside the copy")
+        XCTAssertTrue(copy.constraints.allSatisfy { $0.refs.allSatisfy { copyIDs.contains($0.entityID) } })
+        XCTAssertEqual(copy.dimensions.count, 1)
+        XCTAssertTrue(copy.dimensions[0].refs.allSatisfy { copyIDs.contains($0.entityID) })
+        vm.undo()
+        XCTAssertEqual(vm.session.document.sketches.count, 1)
+        XCTAssertEqual(try sketch(vm, source.id), source)
+    }
+
     func testCopyBadgeIsAvailableWhileRotatingSketchEntities() throws {
         let (vm, _) = try makeViewModel()
         let (_, axis, arm) = hingeSketch(vm)
