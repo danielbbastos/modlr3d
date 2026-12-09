@@ -50,5 +50,11 @@ final class SketchHintTests: XCTestCase {
         XCTAssertEqual(SketchHint.iconKind(tool: .rect, lineArcMode: .line, splineType: .fit, rectangleType: .center),
                        .rectangle(.center))
         XCTAssertNil(SketchHint.iconKind(tool: nil, lineArcMode: .line, splineType: .fit, rectangleType: .center))
+        // Trim and Text use SF Symbols rather than custom glyphs.
+        XCTAssertNil(SketchHint.iconKind(tool: .trim, lineArcMode: .line, splineType: .fit, rectangleType: .center))
+        XCTAssertNil(SketchHint.iconKind(tool: .text, lineArcMode: .line, splineType: .fit, rectangleType: .center))
+        XCTAssertEqual(SketchHint.systemImage(tool: .trim), "scissors")
+        XCTAssertEqual(SketchHint.systemImage(tool: .text), "textformat")
+        XCTAssertNil(SketchHint.systemImage(tool: .line))
     }
 }

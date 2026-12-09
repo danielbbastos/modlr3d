@@ -567,6 +567,11 @@ struct EditorView: View {
                     if let icon {
                         SketchToolIcon(kind: icon, selected: true, color: SelectedToolStyle.amber)
                             .frame(width: 20, height: 20)
+                    } else if let symbol = SketchHint.systemImage(tool: tool) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(SelectedToolStyle.amber)
+                            .frame(width: 20, height: 20)
                     }
                     if let title {
                         Text(title).font(.subheadline.weight(.semibold))
@@ -1759,6 +1764,24 @@ struct EditorView: View {
                     .disabled(!canDelete)
                     .accessibilityLabel("Delete")
                     .accessibilityIdentifier("DeleteButton")
+
+                    // Trim lives here, beside Delete, rather than on the rail.
+                    let trimArmed: Bool = {
+                        if case .sketching(_, .trim) = viewModel.mode { return true }
+                        return false
+                    }()
+                    Button {
+                        if trimArmed { viewModel.deselectSketchTool() } else { viewModel.startSketch(tool: .trim) }
+                    } label: {
+                        Image(systemName: "scissors")
+                            .font(.system(size: 17, weight: .regular))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .chromeChip(selected: trimArmed)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Trim")
+                    .accessibilityIdentifier("TrimButton")
                 }
             }
         }

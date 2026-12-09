@@ -50,3 +50,42 @@ enum ConstraintRailLayout {
         CGFloat(visible) * rowPitch + 12 + 9 + 80 + 30 + (visible > commonCount ? 19 : 0)
     }
 }
+
+/// The sketch rail's split: Exit and Construct, then a fixed run of draw
+/// tools, then More. Every other tool lives in the More column. While a More
+/// tool is active it takes the last draw slot (the displaced tool moves into
+/// More in its place) so the armed tool stays visible on the rail.
+enum SketchRailLayout {
+    /// Rows that are always on the rail besides the draw tools: Exit, Construct, More.
+    static let pinnedRows = 3
+
+    struct Split: Equatable {
+        /// Draw-slot ids shown on the rail, in order.
+        var rail: [String]
+        /// Ids in the More column, in order.
+        var more: [String]
+    }
+
+    /// How many draw tools fit. `available` <= 0 means unknown: all of them.
+    /// Always at least one, so there is a swap slot.
+    static func visibleDrawCount(drawCount: Int, available: CGFloat,
+                                 rowPitch: CGFloat, fixedHeight: CGFloat) -> Int {
+        guard available > 0, drawCount > 0 else { return max(drawCount, 0) }
+        let fit = RailOverflow.fitCount(available: available, rowPitch: rowPitch,
+                                        fixedHeight: fixedHeight)
+        return min(max(fit - pinnedRows, 1), drawCount)
+    }
+
+    /// `active` is the active tool's id, if any. When it sits in the More
+    /// column it swaps with the last rail slot.
+    static func split(draw: [String], more: [String], visibleDraw: Int, active: String?) -> Split {
+        let n = min(max(visibleDraw, 0), draw.count)
+        var rail = Array(draw.prefix(n))
+        var column = Array(draw.dropFirst(n)) + more
+        if let active, let i = column.firstIndex(of: active), let last = rail.last {
+            rail[rail.count - 1] = active
+            column[i] = last
+        }
+        return Split(rail: rail, more: column)
+    }
+}

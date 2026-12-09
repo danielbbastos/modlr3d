@@ -101,7 +101,7 @@ final class SketchEditUITests: XCTestCase {
         sleep(1)
 
         // Trim B between the crossing and the moved endpoint.
-        let trimButton = app.buttons.containing(.staticText, identifier: "Trim").firstMatch
+        let trimButton = app.buttons["TrimButton"]
         XCTAssertTrue(trimButton.exists)
         trimButton.tap()
         // Tap the moved half of the diagonal, between its crossing of the

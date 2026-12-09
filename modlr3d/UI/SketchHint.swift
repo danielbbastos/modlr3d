@@ -20,8 +20,8 @@ enum SketchHint {
         case .circle: return SketchToolIconKind.circle.railTitle
         case .ellipse: return SketchToolIconKind.ellipse.railTitle
         case .polygon: return SketchToolIconKind.polygon.railTitle
-        case .trim: return SketchToolIconKind.trim.railTitle
-        case .text: return SketchToolIconKind.text.railTitle
+        case .trim: return L("Trim")
+        case .text: return L("Text")
         case .project: return SketchToolIconKind.project.railTitle
         case .offset: return SketchToolIconKind.offsetEdge.railTitle
         }
@@ -52,10 +52,19 @@ enum SketchHint {
         case .circle: return .circle
         case .ellipse: return .ellipse
         case .polygon: return .polygon
-        case .trim: return .trim
-        case .text: return .text
+        // Trim and Text use SF Symbols (`systemImage(tool:)`), not custom glyphs.
+        case .trim, .text: return nil
         case .project: return .project
         case .offset: return .offsetEdge
+        }
+    }
+
+    /// The SF Symbol for armed tools that have no custom glyph.
+    static func systemImage(tool: SketchTool?) -> String? {
+        switch tool {
+        case .trim: "scissors"
+        case .text: "textformat"
+        default: nil
         }
     }
 }
