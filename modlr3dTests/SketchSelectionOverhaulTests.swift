@@ -516,6 +516,35 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(try sketch(vm, s.id), s)
     }
 
+    func testWithLineArmedDraggingAPickedEdgeMovesTheWholePickedShape() throws {
+        let (vm, _) = try makeViewModel()
+        let snap = AppSettings.shared.snapToGrid
+        AppSettings.shared.snapToGrid = false
+        defer { AppSettings.shared.snapToGrid = snap }
+        let s = seed(vm, square(0, 0, 10, 6))
+        vm.openItemSketch(s.id)
+        vm.mode = .sketching(s.id, tool: .line)
+        // Pick every edge by tapping it, as the double-tapped contour does.
+        for mid in [SIMD2<Double>(5, 0), SIMD2(10, 3), SIMD2(5, 6), SIMD2(0, 3)] {
+            vm.handle(.tap(ray: down(mid)))
+        }
+        XCTAssertEqual(vm.selectedSketchEntityIDs, Set(s.entities.map(\.id)))
+        XCTAssertTrue(vm.sketchSelectionPicked)
+        let depth = vm.session.undoStack.undoCommands.count
+        XCTAssertTrue(dragSketch(vm, from: SIMD2(10, 3), to: SIMD2(13, 5)))
+        let moved = try sketch(vm, s.id)
+        XCTAssertEqual(moved.entities.count, 4, "the drag drew nothing")
+        for (before, after) in zip(s.entities, moved.entities) {
+            guard case let .line(_, a0, b0) = before, case let .line(_, a1, b1) = after else { return XCTFail() }
+            XCTAssertEqual(simd_distance(a1, a0 + SIMD2(3, 2)), 0, accuracy: 1e-6, "every edge moves, not just the dragged one")
+            XCTAssertEqual(simd_distance(b1, b0 + SIMD2(3, 2)), 0, accuracy: 1e-6)
+        }
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1)
+        XCTAssertEqual(vm.mode, .sketching(s.id, tool: .line), "Line/Arc stays armed")
+        vm.undo()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
     func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
         let (vm, _) = try makeViewModel()
         let snap = AppSettings.shared.snapToGrid

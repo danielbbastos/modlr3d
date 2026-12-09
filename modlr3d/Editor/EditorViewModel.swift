@@ -16700,6 +16700,10 @@ final class EditorViewModel {
                 pendingEntity = nil
                 return true
             }
+            // Several entities picked (a double-tapped contour): a drag on
+            // any of them moves them all, as with no tool armed — not just
+            // the edge under the pen, which would tear the shape apart.
+            if selectedRectangleCorner == nil, beginSketchSelectionMove(at: raw) { return true }
             let corner = selectedRectangleCorner
             if beginSketchEntityDrag(at: raw, in: sketch) {
                 // Keep the corner showing as selected while it is dragged.
