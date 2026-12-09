@@ -2582,7 +2582,10 @@ final class EditorViewModel {
     /// (set by `beginMoveTool` and Exit Sketch): the Move/Rotate gizmo is up
     /// and the palette shows the tool as selected. Cleared when the selection
     /// empties or another mode starts.
-    var modelSketchMoveToolArmed = false
+    var modelSketchMoveToolArmed = false {
+        // However the sketch Move tool ends, its Copy badge ends with it.
+        didSet { if oldValue, !modelSketchMoveToolArmed { copyOnDrag = false } }
+    }
 
     /// A palette group (by id, e.g. "Transform") the tool palette should open
     /// as a column; the palette consumes it (sets it back to nil).
@@ -3953,6 +3956,20 @@ final class EditorViewModel {
                 copy.circleRadiusDirections = Dictionary(uniqueKeysWithValues: sketch.circleRadiusDirections.compactMap { key, value in
                     idMap[key].map { ($0, value) }
                 })
+                // The rest of what makes the sketch behave the same: spline
+                // designs, disconnected corners and rectangle bookkeeping.
+                copy.splineDesigns = Dictionary(uniqueKeysWithValues: sketch.splineDesigns.compactMap { key, value in
+                    idMap[key].map { ($0, value) }
+                })
+                copy.disconnectedEndpoints = sketch.disconnectedEndpoints.filter(inside).map(remap)
+                copy.rectangleSizingAnchors = Dictionary(uniqueKeysWithValues: sketch.rectangleSizingAnchors.compactMap { key, value in
+                    idMap[key].map { ($0, value) }
+                })
+                copy.rotatedRectangleEdges = Dictionary(uniqueKeysWithValues: sketch.rotatedRectangleEdges.compactMap { key, edges in
+                    guard let newKey = idMap[key] else { return nil }
+                    let mapped = edges.compactMap { idMap[$0] }
+                    return mapped.count == edges.count ? (newKey, mapped) : nil
+                })
                 added.append(copy)
                 continue
             }
@@ -4284,7 +4301,12 @@ final class EditorViewModel {
                 }
             }
         }
+        let wasSketchRotate = rotateAxisState?.sketchBaselines.isEmpty == false
         rotateAxisState = nil
+        // Its Copy badge goes with the tool; left on, the next body move
+        // would duplicate without the badge showing. (After the state is
+        // gone, so the badge's own re-preview doesn't fire.)
+        if wasSketchRotate { copyOnDrag = false }
         if case .rotatingAroundAxis = mode {
             mode = .idle
         }
@@ -8172,6 +8194,11 @@ final class EditorViewModel {
         if !sketchFlat.isFlat {
             sketchFlat.requestFlat()
             if orthographicBeforeSketch != nil, !orthographicEnabled { setOrthographic(true) }
+            // The camera flies head-on on the side it is on now: cut the
+            // model on that side, not the side the sketch was opened from.
+            if sketchKeptNormal != nil {
+                sketchKeptNormal = Self.keptSide(of: plane, eye: cameraControl?.cameraEyePosition)
+            }
         }
         cameraControl?.moveCameraHeadOn(to: plane)
     }

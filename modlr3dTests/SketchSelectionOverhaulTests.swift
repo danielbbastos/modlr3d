@@ -21,6 +21,8 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         var worldUnitsPerPoint = 0.01
         var headOnMoves = 0
         var offAxis = 0.0
+        var eye: SIMD3<Double>?
+        var cameraEyePosition: SIMD3<Double>? { eye }
         func fitScene() {}
         func moveCameraHeadOn(to plane: SketchPlane) { headOnMoves += 1 }
         func animateToStandardView(_ view: StandardView) {}
@@ -706,6 +708,70 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertNotNil(vm.gizmoOrigin, "the Move gizmo's badges show on a sketch selection")
         vm.beginRotateTool()
         XCTAssertTrue(vm.isRotatingModelSketches, "the Copy badge stays up while Rotate is open on sketches")
+    }
+
+    func testCancellingASketchRotateOrMoveSwitchesCopyOff() throws {
+        let (vm, _) = try makeViewModel()
+        let (s, axis, arm) = hingeSketch(vm)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id])
+        vm.beginRotateTool()
+        vm.copyOnDrag = true
+        vm.setRotateAngle(90)
+        vm.cancelRotateTool()
+        XCTAssertFalse(vm.copyOnDrag, "Copy can't outlive its hidden badge")
+        XCTAssertEqual(vm.session.document.sketches.count, 1)
+        XCTAssertEqual(try sketch(vm, s.id), s)
+
+        vm.selectSketchEntitiesInOrder([arm.id])
+        vm.beginMoveTool()
+        vm.copyOnDrag = true
+        vm.cancelMoveTool()
+        XCTAssertFalse(vm.copyOnDrag)
+        vm.selectSketchEntitiesInOrder([arm.id])
+        vm.beginMoveTool()
+        vm.copyOnDrag = true
+        vm.selectedSketchEntityIDs = [] // deselecting also ends the tool
+        XCTAssertFalse(vm.copyOnDrag)
+    }
+
+    func testWholeSketchCopyKeepsSplineDesignsAndDisconnectedCorners() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(0, 0), SIMD2(4, 0))
+        let b = line(SIMD2(4, 0), SIMD2(4, 3))
+        let spline = SketchEntity.spline(id: UUID(), points: [SIMD2(0, 5), SIMD2(2, 7), SIMD2(4, 5)], closed: false)
+        var source = Sketch(name: "S", plane: .ground, entities: [a, b, spline])
+        source.splineDesigns[spline.id] = SplineDesign(
+            type: .fit, points: [SIMD2(0, 5), SIMD2(2, 7), SIMD2(4, 5)], closed: false)
+        source.disconnectedEndpoints = [ConstraintRef(entityID: a.id, role: .endpointB)]
+        vm.session.perform(AddSketchCommand(sketch: source))
+        vm.selectedSketchEntityIDs = Set(source.entities.map(\.id))
+        vm.copyOnDrag = true
+        vm.beginMove()
+        vm.updateMove(delta: SIMD3(10, 0, 0))
+        vm.endMove()
+        let copy = try XCTUnwrap(vm.session.document.sketches.first { $0.id != source.id })
+        let copiedSpline = try XCTUnwrap(copy.entities.first { if case .spline = $0 { return true }; return false })
+        XCTAssertEqual(copy.splineDesigns[copiedSpline.id], source.splineDesigns[spline.id])
+        XCTAssertEqual(copy.disconnectedEndpoints.count, 1)
+        XCTAssertTrue(copy.entities.contains { $0.id == copy.disconnectedEndpoints[0].entityID })
+    }
+
+    func testNormalToSketchCutsOnTheSideTheCameraIsOn() throws {
+        let settings = AppSettings.shared
+        let saved = (settings.flatSketchView, settings.sketchHidesFront)
+        defer { settings.flatSketchView = saved.0; settings.sketchHidesFront = saved.1 }
+        settings.flatSketchView = true
+        settings.sketchHidesFront = true
+        let (vm, camera) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 4, 3))
+        camera.eye = SIMD3(0, 10, 0)
+        vm.openItemSketch(s.id)
+        XCTAssertEqual(vm.sketchKeptNormal, SIMD3(0, -1, 0))
+        vm.sketchCameraMoved(offAxisDegrees: 0)
+        vm.sketchCameraMoved(offAxisDegrees: 60)
+        camera.eye = SIMD3(0, -10, 0) // orbited round underneath
+        vm.lookAtSketch()
+        XCTAssertEqual(vm.sketchKeptNormal, SIMD3(0, 1, 0))
     }
 
     // MARK: Arrow outline
