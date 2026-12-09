@@ -701,6 +701,40 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(try sketch(vm, s.id), s)
     }
 
+    func testRotateCopyKeepsItsIdsAcrossPreviewsAndStaysInPlaneSketches() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(1, 1), SIMD2(4, 1))
+        let b = line(SIMD2(6, 1), SIMD2(9, 1))
+        let c = line(SIMD2(0, 8), SIMD2(3, 8))
+        let s = seed(vm, [a, b, c])
+        vm.selectSketchEntitiesInOrder([a.id, b.id])
+        vm.beginRotateTool()
+        vm.setRotateWorldAxis(.y) // the ground's normal: an in-plane turn
+        vm.copyOnDrag = true
+
+        // Tilting about X previews the copy as a new sketch...
+        vm.setRotateWorldAxis(.x)
+        vm.setRotateAngle(30)
+        let first = try XCTUnwrap(vm.session.document.sketches.first { $0.id != s.id })
+        vm.setRotateAngle(60)
+        let second = try XCTUnwrap(vm.session.document.sketches.first { $0.id != s.id })
+        XCTAssertEqual(vm.session.document.sketches.count, 2, "one preview sketch, not one per step")
+        XCTAssertEqual(first.id, second.id, "the preview keeps one identity")
+        XCTAssertEqual(first.entities.map(\.id), second.entities.map(\.id), "copy ids are stable")
+        XCTAssertEqual(try sketch(vm, s.id), s, "originals untouched while previewing")
+
+        // ...while an in-plane turn adds the copies to the same sketch.
+        vm.setRotateWorldAxis(.y)
+        vm.setRotateAngle(90)
+        XCTAssertEqual(vm.session.document.sketches.count, 1)
+        vm.commitRotateAxis()
+        let after = try sketch(vm, s.id)
+        XCTAssertEqual(after.entities.count, 5)
+        XCTAssertEqual(Array(after.entities.prefix(3)), s.entities)
+        vm.undo()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
     func testCopyBadgeIsAvailableWhileRotatingSketchEntities() throws {
         let (vm, _) = try makeViewModel()
         let (_, axis, arm) = hingeSketch(vm)
