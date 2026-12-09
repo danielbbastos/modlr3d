@@ -10235,6 +10235,9 @@ final class EditorViewModel {
         var isCylinderRadial: Bool { cylinderFace != nil }
         /// The arrow offsets the face (no Boolean) rather than extruding it.
         var isOffsetFace: Bool { !offsetTargets.isEmpty && !faceExtrudes }
+        /// The bar's Extrude on a flat face: the face's prism with a
+        /// Boolean, like a sketch profile's, not the face moved.
+        var extrudesFacePrism: Bool { faceExtrudes && !offsetTargets.isEmpty && !curvedRegion }
         /// Radius / Diameter on one round: the round is re-made at a new
         /// radius, still tangent, instead of its surface being offset.
         var reblendsFace: Bool {
@@ -10481,7 +10484,11 @@ final class EditorViewModel {
         case .extrude(let distance):
             // Face push/pull: preview the whole modified body so the viewport
             // matches the committed result (no overlapping-prism z-fighting).
-            if context.isFaceOperation {
+            // The Offset Face bar's Extrude switch is the reference app's Extrude
+            // instead: the face's own prism, added pulled out and cut pushed
+            // in, previewed as that prism (below) — moving the face with
+            // its round is what Offset Face does.
+            if context.isFaceOperation, !context.extrudesFacePrism {
                 context.previewReplacesSource = true
                 if abs(distance) <= 1e-4 {
                     facePreviewJobs.discardAll()
@@ -10535,6 +10542,8 @@ final class EditorViewModel {
                 meshFacePreview(&context, distance: distance)
                 return
             }
+            // A prism shows beside its body, never in its place.
+            context.previewReplacesSource = false
             var solid = KernelOps.extrude(
                 profile: context.profile,
                 holes: context.holes,
@@ -10929,7 +10938,8 @@ final class EditorViewModel {
 
         // Face push/pull modifies its own body directly (coincident-wall-safe
         // truncation/extension), not via a same-cross-section boolean.
-        if context.isFaceOperation, context.booleanOverride == .auto {
+        if context.isFaceOperation, context.booleanOverride == .auto,
+           !context.extrudesFacePrism {
             commitFaceOperation(context, distance: distance)
             return
         }
@@ -11136,7 +11146,9 @@ final class EditorViewModel {
     nonisolated struct FacePreviewInputs: Sendable {
         nonisolated enum Op: Sendable {
             /// Offset Face: the picked faces moved `local` mm (body-local).
-            case offset(points: [SIMD3<Double>], local: Double)
+            /// `flat` is the one flat face picked, checked by
+            /// `OCCTKernel.checkedOffsetFacesResultWithAncestry`.
+            case offset(points: [SIMD3<Double>], local: Double, flat: PlanarFace?)
             /// Offset Face's Radius / Diameter on a round: re-made at `radius`.
             case reblend(points: [SIMD3<Double>], radius: Double)
             /// Planar push/pull, `local` mm along the face normal.
@@ -11168,10 +11180,11 @@ final class EditorViewModel {
             let built: Result<BRepHandle, OCCTOpError>
             var name = source.name
             switch inputs.op {
-            case let .offset(points, local):
-                built = OCCTKernel.offsetFacesResult(
+            case let .offset(points, local, flat):
+                built = OCCTKernel.checkedOffsetFacesResultWithAncestry(
                     brep, at: points, distance: local, tolerance: OCCTKernel.matchTolerance(for: brep),
-                    capturingFailure: forCommit, deadlineSeconds: deadline)
+                    flat: flat, render: source.render,
+                    capturingFailure: forCommit, deadlineSeconds: deadline).map(\.handle)
             case let .reblend(points, radius):
                 built = OCCTKernel.reblendResult(
                     brep, at: points, radius: radius, tolerance: OCCTKernel.matchTolerance(for: brep),
@@ -11689,7 +11702,13 @@ final class EditorViewModel {
             }
             op = .reblend(points: points, radius: radius)
         } else {
-            op = .offset(points: points, local: local)
+            // One flat face: its outline, for the checked offset.
+            let flat = context.offsetTargets.count == 1 && !context.curvedRegion
+                ? context.faceTriangles.first.flatMap {
+                    FaceTopology.planarFace(in: source.render, seedTriangle: $0)
+                }
+                : nil
+            op = .offset(points: points, local: local, flat: flat)
         }
         return .success(FacePreviewInputs(source: source, distance: distance,
                                           isOffsetFace: true, op: op))

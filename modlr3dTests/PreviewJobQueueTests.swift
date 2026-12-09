@@ -110,7 +110,7 @@ final class PreviewJobQueueTests: XCTestCase {
         let source = try fixtureBody()
         let inputs = EditorViewModel.FacePreviewInputs(
             source: source, distance: -1.0, isOffsetFace: true,
-            op: .offset(points: [SIMD3(2.15, 0.4, 4.1)], local: -1.0))
+            op: .offset(points: [SIMD3(2.15, 0.4, 4.1)], local: -1.0, flat: nil))
         let ticket = PreviewKernelGate.ticket()
         PreviewKernelGate.revokeAndDrain()
         let outcome = EditorViewModel.buildFacePreview(
@@ -137,7 +137,7 @@ final class PreviewJobQueueTests: XCTestCase {
         let source = try fixtureBody()
         let inputs = EditorViewModel.FacePreviewInputs(
             source: source, distance: -1.0, isOffsetFace: true,
-            op: .offset(points: [SIMD3(2.15, 0.4, 4.1)], local: -1.0))
+            op: .offset(points: [SIMD3(2.15, 0.4, 4.1)], local: -1.0, flat: nil))
         let id = BodyID()
         let background = await Task.detached(priority: .userInitiated) {
             (isOnMainThread(),

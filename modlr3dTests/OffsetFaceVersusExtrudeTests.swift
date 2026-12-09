@@ -1,0 +1,130 @@
+//
+//  OffsetFaceVersusExtrudeTests.swift
+//  modlr3dTests
+//
+//  The armrest lid's rim strip ends in a 6.3 mm² flat cap with a round along
+//  its bottom edge (report 2026-12-09, compared with the reference app):
+//  - Offset Face moves that cap along its normal and the round goes with it.
+//    BRepOffset instead followed the tangent rounds over the whole part and
+//    offset every face by the distance;
+//  - the bar's Extrude switch adds or cuts the cap's own prism (the round
+//    stays), instead of moving the face like Offset Face.
+//
+
+import XCTest
+import SwiftData
+import simd
+@testable import modlr3d
+
+@MainActor
+final class OffsetFaceVersusExtrudeTests: XCTestCase {
+
+    private static var retained: [AnyObject] = []
+    private static let plateURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/STEP/armrest-base-plate.step")
+
+    private func plate() throws -> Body {
+        let handle = try XCTUnwrap(OCCTKernel.readSTEP(from: Self.plateURL).first)
+        return try XCTUnwrap(STEPKit.body(from: handle, name: "plate", revision: 1))
+    }
+
+    /// The strip's end cap at z = 17, facing −z.
+    private func endCap(of body: Body) throws -> PlanarFace {
+        let mesh = body.render
+        var seen = Set<Int>()
+        for t in 0..<mesh.triangleCount where !seen.contains(t) {
+            guard let face = FaceTopology.planarFace(in: mesh, seedTriangle: t) else {
+                seen.insert(t)
+                continue
+            }
+            seen.formUnion(face.triangles)
+            let c = KernelOps.faceCentroidPoint(face)
+            if face.normal.z < -0.99, abs(c.z - 17) < 0.01, c.x < 4.5 { return face }
+        }
+        throw XCTSkip("no end cap at z = 17")
+    }
+
+    func testOffsetOfTheEndCapMovesOnlyTheCapAndItsRound() throws {
+        let body = try plate()
+        let brep = try XCTUnwrap(body.brep)
+        let cap = try endCap(of: body)
+        let before = OCCTKernel.volume(brep)
+        let point = KernelOps.faceCentroidPoint(cap)
+        let tolerance = OCCTKernel.matchTolerance(for: brep)
+        // What BRepOffset alone does: every face moves, the body grows on
+        // all sides — the check must turn that down.
+        if case let .success(raw) = OCCTKernel.offsetFacesResult(
+            brep, at: [point], distance: 2, tolerance: tolerance) {
+            XCTAssertFalse(OCCTKernel.offsetMovedOnlyTheFace(
+                before: brep, after: raw, face: cap, render: body.render, distance: 2))
+        }
+        let pushed = try OCCTKernel.pushPullResult(
+            brep, face: cap, render: body.render, distance: 2).get()
+        let expected = OCCTKernel.volume(pushed) - before
+        for d in [2.0, -2.0] {
+            let moved = try OCCTKernel.checkedOffsetFacesResultWithAncestry(
+                brep, at: [point], distance: d, tolerance: tolerance,
+                flat: cap, render: body.render).get().handle
+            XCTAssertTrue(OCCTKernel.healthReport(for: moved).isValid)
+            XCTAssertEqual(OCCTKernel.volume(moved) - before, d > 0 ? expected : -expected,
+                           accuracy: 0.05, "cap + its round, \(d) mm")
+            XCTAssertEqual(OCCTKernel.bounds(moved)?.max.x ?? 0,
+                           OCCTKernel.bounds(brep)?.max.x ?? 1, accuracy: 1e-6,
+                           "the rest of the body did not move")
+        }
+    }
+
+    private func editor() throws -> (EditorViewModel, Body) {
+        let schema = Schema([Project.self, PersistedBody.self, PersistedSketch.self,
+                             PersistedPlane.self, PersistedImage.self, PersistedSymbol.self])
+        let container = try ModelContainer(for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "Offset vs Extrude")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retained.append(vm)
+        vm.importSTEP(data: try Data(contentsOf: Self.plateURL), fileName: "plate.step")
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        return (vm, body)
+    }
+
+    /// Tap the cap from in front of it: the tool opens on Offset Face.
+    private func tapCap(_ vm: EditorViewModel, _ body: Body) throws {
+        let c = KernelOps.faceCentroidPoint(try endCap(of: body))
+        let target = SIMD3<Float>(Float(c.x), Float(c.y), Float(c.z))
+        vm.mode = .idle
+        vm.handle(.tap(ray: Ray(origin: target + SIMD3(0, 0, -40), direction: SIMD3(0, 0, 1))))
+        guard case .faceSelected = vm.mode else { return XCTFail("got \(vm.mode)") }
+    }
+
+    func testTappedCapOffsetsWithoutGrowingTheWholeBody() throws {
+        let (vm, body) = try editor()
+        let before = OCCTKernel.volume(try XCTUnwrap(body.brep))
+        try tapCap(vm, body)
+        XCTAssertEqual(vm.toolOutline?.offsetFace, true)
+        vm.setExtrudeDistance(2)
+        vm.commitTool()
+        let after = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id }?.brep)
+        let added = OCCTKernel.volume(after) - before
+        XCTAssertGreaterThan(added, 6.29 * 2, "the cap's prism and more: the round came along")
+        XCTAssertLessThan(added, 6.29 * 2 * 1.5, "not the whole body offset")
+    }
+
+    func testExtrudeSwitchCutsTheCapsPrismAndShowsItBesideTheBody() throws {
+        let (vm, body) = try editor()
+        let before = OCCTKernel.volume(try XCTUnwrap(body.brep))
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        vm.setExtrudeDistance(-2)
+        let context = try XCTUnwrap(vm.toolContext)
+        XCTAssertFalse(context.previewReplacesSource, "a prism preview, the body still shown")
+        let box = try XCTUnwrap(context.preview?.render.localAABB)
+        XCTAssertEqual(Double(box.max.z - box.min.z), 2, accuracy: 0.01, "the cap's 2 mm prism")
+        vm.commitTool()
+        let after = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id }?.brep)
+        let removed = before - OCCTKernel.volume(after)
+        XCTAssertEqual(removed, 6.29 * 2, accuracy: 0.2, "only the prism: the round stays")
+    }
+}

@@ -984,8 +984,17 @@ still tangent (`FeatureKind.blendRadius`); a chamfer's bevel opens on
 Offset; both are selected whole, and Edit Fillet / Edit Chamfer in the bar
 reopens the blend feature (the reference app, 2026-12-03). A flat outermost face
 pushed in past what BRepOffset follows is cut along the moved plane.
-Extrude stays one switch away in the bar (one flat face only) for a new body
-or a cut through; Command Search ▸ Offset Face switches a selected face back.
+One flat face's offset is checked (`OCCTKernel.checkedOffsetFacesResultWithAncestry`,
+2026-12-09): when the volume change is not within ¼–4× area × distance —
+BRepOffset following the tangent rounds from the armrest lid's 6 mm² strip end
+over the whole part and offsetting every face — the face is moved with the
+push/pull kernel instead (its round goes with it); a refusal stays a refusal.
+Replay runs the same check.
+Extrude stays one switch away in the bar (one flat face only), and it is
+the reference app's Extrude, not a moved face: the face's own prism, previewed beside
+the body, added when pulled out and cut when pushed in (Auto Boolean), so a
+round along its edge stays (`ToolContext.extrudesFacePrism`, 2026-12-09).
+Command Search ▸ Offset Face switches a selected face back.
 Gaps: a mesh-only body keeps the old push/pull (nothing to offset); faces a
 `FaceSignature` cannot describe (cone, sphere, torus, B-spline) offset only on
 a body without history — on a feature-owned body the commit is refused, since

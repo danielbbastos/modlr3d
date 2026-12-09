@@ -2032,6 +2032,7 @@ nonisolated extension FeatureGraph {
 
         let table = state.faceTables[body.id]
         var points = [SIMD3<Double>]()
+        var flats: [PlanarFace] = []
         for ref in faceRefs {
             guard let resolved = state.naming.resolve(ref, in: body, table: table),
                   let point = OffsetFaceKit.samplePoint(on: resolved, in: body.render)
@@ -2041,13 +2042,16 @@ nonisolated extension FeatureGraph {
             }
             proposeUpgrade(node, ref: ref, resolved: resolved, into: &state)
             points.append(point)
+            if let planar = resolved.planar { flats.append(planar) }
         }
 
         let moved: BRepHandle
         let ancestry: ShapeAncestry
-        switch OCCTKernel.offsetFacesResultWithAncestry(
+        // One flat face replays the same checked offset the tool committed.
+        switch OCCTKernel.checkedOffsetFacesResultWithAncestry(
             brep, at: points, distance: distance,
-            tolerance: OCCTKernel.matchTolerance(for: brep)) {
+            tolerance: OCCTKernel.matchTolerance(for: brep),
+            flat: faceRefs.count == 1 ? flats.first : nil, render: body.render) {
         case let .success((handle, history)):
             moved = handle
             ancestry = history
