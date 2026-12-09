@@ -294,6 +294,57 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(vm.mode, .sketching(s.id, tool: nil))
     }
 
+    func testOffsetTapOnTheArrowIsNotATapAway() throws {
+        let (vm, _) = try makeViewModel()
+        let s = offsetSetup(vm)
+        vm.handle(.tap(ray: oblique(SIMD2(2, 0))))
+        let handle = try XCTUnwrap(vm.sketchOffsetHandle)
+        let before = vm.activeSketch!.entities.count
+        vm.handle(.tap(ray: oblique(handle.tip(distance: vm.sketchOffsetDistance))))
+        XCTAssertEqual(vm.mode, .sketching(s.id, tool: .offset), "the arrow keeps the tool")
+        XCTAssertTrue(vm.hasSketchOffsetSource)
+        XCTAssertEqual(vm.activeSketch!.entities.count, before, "nothing committed")
+    }
+
+    func testOtherSketchLineBehindABodyDoesNotBlockTheClear() throws {
+        let (vm, _) = try makeViewModel()
+        let a = seed(vm, square(0, 0, 4, 3), name: "A")
+        seed(vm, square(10, 0, 4, 3), name: "B")
+        var transform = Transform3D()
+        transform.translation = SIMD3(12, 3, 0)
+        vm.session.perform(AddBodyCommand(body: Body(
+            name: "Box", transform: transform,
+            euclidMesh: .primitive(.box(width: 20, depth: 20, height: 2)), revision: 1)))
+        vm.openItemSketch(a.id)
+        vm.mode = .sketching(a.id, tool: nil)
+        vm.selectedSketchEntityIDs = [a.entities[0].id]
+        vm.handle(.tap(ray: oblique(SIMD2(12, 0))))
+        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty, "a hidden line is an empty tap")
+    }
+
+    func testRepickingARotatingLineSwapsItWithTheOldAxis() throws {
+        let (vm, _) = try makeViewModel()
+        let axis = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(4, 0))
+        let arm = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(0, 3))
+        let top = SketchEntity.line(id: UUID(), a: SIMD2(0, 3), b: SIMD2(4, 3))
+        let s = seed(vm, [axis, arm, top])
+        vm.openItemSketch(s.id)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id, top.id])
+        vm.exitSketch()
+        XCTAssertEqual(vm.rotateAxisState?.axisEntityID, axis.id)
+        vm.setRotateAngle(90)
+        // The arm has turned away; tap where it WAS.
+        vm.handle(.tap(ray: oblique(SIMD2(0, 1.5))))
+        let state = try XCTUnwrap(vm.rotateAxisState)
+        XCTAssertEqual(vm.mode, .rotatingAroundAxis)
+        XCTAssertEqual(state.axisEntityID, arm.id)
+        XCTAssertEqual(state.sketchBaselines.first?.ids, [axis.id, top.id])
+        let dir = try XCTUnwrap(state.axisDirection)
+        XCTAssertEqual(abs(simd_dot(dir, SIMD3(0, 0, 1))), 1, accuracy: 1e-9)
+        vm.cancelRotateAxis()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
     // MARK: Pencil drag with no tool
 
     func testPencilDragWithNoToolArmsLineArcAndDraws() throws {

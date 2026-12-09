@@ -4134,6 +4134,9 @@ final class EditorViewModel {
         /// sketches as they were when the tool opened, with the entity ids to
         /// move (Exit Sketch with an axis line and edges picked).
         var sketchBaselines: [(sketch: Sketch, ids: Set<UUID>)] = []
+        /// The sketch line the axis was taken from (sketch-edge rotations),
+        /// so re-picking a rotating line can swap it back into the moved set.
+        var axisEntityID: UUID?
 
         var hasAxis: Bool { axisPoint != nil && axisDirection != nil }
     }
@@ -4301,7 +4304,11 @@ final class EditorViewModel {
             mode = .idle
             return
         }
-        if state.hasAxis, state.sketchBaselines.isEmpty || nearestSketchLine(to: ray) == nil {
+        if !state.sketchBaselines.isEmpty {
+            repickSketchRotateAxis(state, ray: ray)
+            return
+        }
+        if state.hasAxis {
             commitRotateAxis()
             return
         }
@@ -4313,26 +4320,59 @@ final class EditorViewModel {
         updated.axisPoint = a
         updated.axisDirection = simd_normalize(direction)
         rotateAxisState = updated
-        if !state.sketchBaselines.isEmpty { applyRotateAxisPreview() }
+    }
+
+    /// Sketch-edge rotation: a tap on a line moves the axis there, hit-tested
+    /// against where the lines were BEFORE the preview turned them. Picking
+    /// one of the rotating lines swaps it with the old axis line, which joins
+    /// the moved set. A tap off every line commits.
+    private func repickSketchRotateAxis(_ state: RotateAxisState, ray: Ray) {
+        let baselineByID = Dictionary(state.sketchBaselines.map { ($0.sketch.id, $0.sketch) },
+                                      uniquingKeysWith: { a, _ in a })
+        let sketches = session.document.sketches.map { baselineByID[$0.id] ?? $0 }
+        guard let hit = nearestSketchLine(to: ray, in: sketches) else {
+            if state.hasAxis { commitRotateAxis() }
+            return
+        }
+        let a = hit.plane.toWorld(hit.a)
+        let direction = hit.plane.toWorld(hit.b) - a
+        guard simd_length(direction) > 1e-9 else { return }
+        var updated = state
+        if let index = updated.sketchBaselines.firstIndex(where: { $0.ids.contains(hit.id) }) {
+            var ids = updated.sketchBaselines[index].ids
+            ids.remove(hit.id)
+            if let old = updated.axisEntityID,
+               updated.sketchBaselines[index].sketch.entities.contains(where: { $0.id == old }) {
+                ids.insert(old)
+            }
+            // The axis was the only thing left to turn: keep the old axis.
+            guard !ids.isEmpty else { return }
+            updated.sketchBaselines[index].ids = ids
+        }
+        updated.axisPoint = a
+        updated.axisDirection = simd_normalize(direction)
+        updated.axisEntityID = hit.id
+        rotateAxisState = updated
+        applyRotateAxisPreview()
     }
 
     /// Nearest LINE entity under the ray across visible sketches.
     private func nearestSketchLine(
-        to ray: Ray
-    ) -> (a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane)? {
+        to ray: Ray, in sketches: [Sketch]? = nil
+    ) -> (id: UUID, a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane)? {
         let tolerance = SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
-        var best: (a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane, distance: Double)?
-        for sketch in session.document.sketches where !sketch.isHidden {
+        var best: (id: UUID, a: SIMD2<Double>, b: SIMD2<Double>, plane: SketchPlane, distance: Double)?
+        for sketch in sketches ?? session.document.sketches where !sketch.isHidden {
             guard let local = localPoint(of: ray, on: sketch.plane) else { continue }
             for entity in sketch.entities {
-                guard case .line(_, let a, let b) = entity else { continue }
+                guard case .line(let id, let a, let b) = entity else { continue }
                 let d = Self.distanceToSegment(local, a: a, b: b)
                 if d <= tolerance, best == nil || d < best!.distance {
-                    best = (a, b, sketch.plane, d)
+                    best = (id, a, b, sketch.plane, d)
                 }
             }
         }
-        return best.map { ($0.a, $0.b, $0.plane) }
+        return best.map { ($0.id, $0.a, $0.b, $0.plane) }
     }
 
     // MARK: - Translate (spec §5.2) & Align (spec §5.5 v1)
@@ -14592,6 +14632,13 @@ final class EditorViewModel {
             // tap completes Extrude: a non-zero previewed offset commits,
             // then the tool is deselected (nothing picked: just deselected).
             if !handleSketchOffsetTap(ray: ray) {
+                // A tap on the arrow itself is not a tap away.
+                if let raw = rawSketchPoint(from: ray), let handle = sketchOffsetHandle,
+                   SketchOffsetHandle.hitDistance(
+                       from: raw, placement: handle, distance: sketchOffsetDistance,
+                       worldPerPoint: worldPerPoint) <= sketchOffsetHandleTolerance {
+                    return
+                }
                 if canCommitSketchOffset, abs(sketchOffsetDistance) > 1e-9 {
                     commitSketchOffset()
                 }
@@ -14745,8 +14792,12 @@ final class EditorViewModel {
     private func otherSketchEntityUnder(ray: Ray) -> Bool {
         guard case .sketching(let active, _) = mode else { return false }
         let others = session.document.sketches.filter { $0.id != active }
+        // A line hidden behind a solid or an image doesn't count.
+        let occluder = min(HitTester.pickBody(ray: ray, in: scene)?.distance ?? .infinity,
+                           imageHit(ray: ray)?.distance ?? .infinity)
         return SketchHitTester.nearestEntity(
-            along: ray, in: others, tolerance: modelSketchPickTolerance) != nil
+            along: ray, in: others, tolerance: modelSketchPickTolerance,
+            maximumDepth: occluder) != nil
     }
 
     /// The sketch and entity whose outline is under the ray, not hidden
@@ -16516,6 +16567,7 @@ final class EditorViewModel {
         state.axisPoint = start
         state.axisDirection = simd_normalize(direction)
         state.sketchBaselines = [(sketch, remainder)]
+        state.axisEntityID = axisID
         rotateAxisState = state
         mode = .rotatingAroundAxis
     }
