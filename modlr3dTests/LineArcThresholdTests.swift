@@ -33,12 +33,16 @@ final class LineArcThresholdTests: XCTestCase {
     /// not read as a shake and block the arc for the rest of the stroke.
     func testSmallPenDownHookDoesNotBlockArc() {
         let t = EditorViewModel.lineArcThresholds(worldPerPoint: 0.01)
-        // Hook: forward 0.03, back 0.025 (3pt / 2.5pt at 0.01 mm/pt), then a half circle.
-        var samples: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(0.03, 0), SIMD2(0.005, 0)]
+        // A 0.5 mm half circle: a tenth of its chord (0.05) is under the 8pt
+        // floor (0.08), and the 0.06 hook sits between the two.
+        var samples: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(0.06, 0), SIMD2(0, 0)]
         samples += (1...24).map { i in
             let a = Double.pi * Double(i) / 24
-            return SIMD2(1 - cos(a), sin(a))
+            return SIMD2(0.25 - 0.25 * cos(a), 0.25 * sin(a))
         }
+        // Without the floor the hook reads as a shake and blocks the arc.
+        XCTAssertNil(LineArcConstruction.detectCurvedStroke(
+            samples: samples, minChord: t.minChord, minBowDistance: t.minBow))
         XCTAssertNotNil(LineArcConstruction.detectCurvedStroke(
             samples: samples, minChord: t.minChord, minBowDistance: t.minBow,
             minLegLength: t.minLeg))
