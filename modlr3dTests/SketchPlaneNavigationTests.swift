@@ -67,4 +67,17 @@ final class SketchPlaneNavigationTests: XCTestCase {
         tracker.cameraMoved(offAxisDegrees: 0.2, leaveDegrees: 10)
         XCTAssertTrue(tracker.isFlat)
     }
+
+    func testEnteringWhereTheCameraIsStartsIn3DUntilItLands() {
+        var tracker = Nav.FlatTracker(enteringAtOffAxisDegrees: 45, leaveDegrees: 10)
+        XCTAssertFalse(tracker.isFlat)
+        tracker.cameraMoved(offAxisDegrees: 30, leaveDegrees: 10)
+        XCTAssertFalse(tracker.isFlat)
+        tracker.cameraMoved(offAxisDegrees: 0.2, leaveDegrees: 10)
+        XCTAssertTrue(tracker.isFlat)
+        tracker.cameraMoved(offAxisDegrees: 20, leaveDegrees: 10)
+        XCTAssertFalse(tracker.isFlat, "settled, so orbiting away leaves again")
+        // Already (near) head-on: flat at once, like a normal entry.
+        XCTAssertTrue(Nav.FlatTracker(enteringAtOffAxisDegrees: 3, leaveDegrees: 10).isFlat)
+    }
 }

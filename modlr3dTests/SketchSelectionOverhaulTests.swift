@@ -20,13 +20,14 @@ final class SketchSelectionOverhaulTests: XCTestCase {
     private final class SpyCamera: ViewportCameraControl {
         var worldUnitsPerPoint = 0.01
         var headOnMoves = 0
+        var offAxis = 0.0
         func fitScene() {}
         func moveCameraHeadOn(to plane: SketchPlane) { headOnMoves += 1 }
         func animateToStandardView(_ view: StandardView) {}
         func setProjection(orthographic: Bool) {}
         func fitTo(bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) {}
         func worldToScreenPoint(_ world: SIMD3<Double>) -> CGPoint? { nil }
-        func offAxisDegrees(to plane: SketchPlane) -> Double { 0 }
+        func offAxisDegrees(to plane: SketchPlane) -> Double { offAxis }
         func orientationCubeLabels() -> [OrientationCube.FaceLabel] { [] }
         func gizmoWorldScale(at origin: SIMD3<Float>) -> Float { 1 }
     }
@@ -113,6 +114,28 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         // An empty tap still clears.
         vm.handle(.tap(ray: oblique(SIMD2(40, 40))))
         XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+    }
+
+    func testLineTapFromAnOrbitedViewKeepsPerspectiveUntilHeadOn() throws {
+        let settings = AppSettings.shared
+        let savedFlat = settings.flatSketchView
+        defer { settings.flatSketchView = savedFlat }
+        settings.flatSketchView = true
+        let (vm, camera) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 4, 3))
+        camera.offAxis = 45
+        vm.handle(.tap(ray: oblique(SIMD2(2, 0))))
+        XCTAssertEqual(vm.mode, .sketching(s.id, tool: nil))
+        XCTAssertFalse(vm.orthographicEnabled, "the camera stayed in 3D, so does the projection")
+        XCTAssertFalse(vm.sketchFlat.isFlat)
+        // Landing head-on brings the flat view; leaving the sketch restores.
+        vm.sketchCameraMoved(offAxisDegrees: 0)
+        XCTAssertTrue(vm.orthographicEnabled)
+        vm.exitSketch()
+        XCTAssertFalse(vm.orthographicEnabled)
+        // A normal entry (the camera flies head-on) still goes flat at once.
+        vm.openItemSketch(s.id)
+        XCTAssertTrue(vm.orthographicEnabled)
     }
 
     func testBodyModeRegionTapStillStartsExtrude() throws {

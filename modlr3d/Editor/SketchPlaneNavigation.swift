@@ -47,6 +47,17 @@ nonisolated enum SketchPlaneNavigation {
         private(set) var settled = false
         private(set) var isFlat = true
 
+        init() {}
+
+        /// A sketch opened where the camera already is (no head-on move):
+        /// off the plane it starts in 3D, and landing head-on flattens it.
+        init(enteringAtOffAxisDegrees degrees: Double, leaveDegrees: Double) {
+            if degrees > leaveDegrees {
+                settled = true
+                isFlat = false
+            }
+        }
+
         mutating func cameraMoved(offAxisDegrees: Double, leaveDegrees: Double) {
             if offAxisDegrees < Self.landedDegrees {
                 settled = true

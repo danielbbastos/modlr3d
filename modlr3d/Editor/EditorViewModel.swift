@@ -7861,6 +7861,10 @@ final class EditorViewModel {
     }
 
     /// Called whenever the editor enters, leaves or switches sketches.
+    /// Set around a sketch entry that leaves the camera where it is.
+    @ObservationIgnored
+    private var sketchEntryKeepsCamera = false
+
     private func sketchViewChanged() {
         // A sketch takes over from a plane view (it restores the projection
         // first, so leaving the sketch later goes back to the user's own).
@@ -7874,10 +7878,18 @@ final class EditorViewModel {
             return
         }
         let settings = AppSettings.shared
-        sketchFlat = .init()
+        // Entered where the camera already is (a sketch-line tap seen from
+        // 3D, a Pencil drag): off the plane, it starts in 3D — perspective
+        // kept, nothing cut — until the view lands head-on.
+        if sketchEntryKeepsCamera, let camera = cameraControl {
+            sketchFlat = .init(enteringAtOffAxisDegrees: camera.offAxisDegrees(to: plane),
+                               leaveDegrees: Self.lookAtSketchThresholdDegrees)
+        } else {
+            sketchFlat = .init()
+        }
         if settings.flatSketchView {
             if orthographicBeforeSketch == nil { orthographicBeforeSketch = orthographicEnabled }
-            if !orthographicEnabled { setOrthographic(true) }
+            if sketchFlat.isFlat, !orthographicEnabled { setOrthographic(true) }
         }
         sketchKeptNormal = settings.sketchHidesFront
             ? Self.keptSide(of: plane, eye: cameraControl?.cameraEyePosition)
@@ -16530,7 +16542,9 @@ final class EditorViewModel {
         let sketch = Sketch(name: session.document.uniqueSketchName(), plane: plane)
         session.preview { $0.sketches.append(sketch) }
         provisionalSketch = (sketch.id, session.undoStack.undoCommands.count)
+        sketchEntryKeepsCamera = !moveCamera
         mode = .sketching(sketch.id, tool: tool)
+        sketchEntryKeepsCamera = false
         // Direct reference verification (2026-09-07): choosing a sketch plane
         // enters its normal drawing view. Do not require a second Look at
         // Sketch action before the user can place geometry predictably.
@@ -21803,7 +21817,9 @@ final class EditorViewModel {
         selection.removeAll()
         syncLineArcMode(for: tool)
         sketchConstructionMode = false
+        sketchEntryKeepsCamera = !moveCamera
         mode = .sketching(id, tool: tool)
+        sketchEntryKeepsCamera = false
         if moveCamera { cameraControl?.moveCameraHeadOn(to: sketch.plane) }
     }
 
