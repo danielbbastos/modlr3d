@@ -68,16 +68,30 @@ final class SketchPlaneNavigationTests: XCTestCase {
         XCTAssertTrue(tracker.isFlat)
     }
 
-    func testEnteringWhereTheCameraIsStartsIn3DUntilItLands() {
-        var tracker = Nav.FlatTracker(enteringAtOffAxisDegrees: 45, leaveDegrees: 10)
-        XCTAssertFalse(tracker.isFlat)
-        tracker.cameraMoved(offAxisDegrees: 30, leaveDegrees: 10)
-        XCTAssertFalse(tracker.isFlat)
-        tracker.cameraMoved(offAxisDegrees: 0.2, leaveDegrees: 10)
+    func testSketchTrackerLeavesOnOrbitAndReturnsOnlyOnRequest() {
+        var tracker = Nav.FlatTracker(relands: false)
+        tracker.cameraMoved(offAxisDegrees: 40, leaveDegrees: 10) // the flight in
         XCTAssertTrue(tracker.isFlat)
+        tracker.cameraMoved(offAxisDegrees: 0, leaveDegrees: 10)
         tracker.cameraMoved(offAxisDegrees: 20, leaveDegrees: 10)
-        XCTAssertFalse(tracker.isFlat, "settled, so orbiting away leaves again")
-        // Already (near) head-on: flat at once, like a normal entry.
-        XCTAssertTrue(Nav.FlatTracker(enteringAtOffAxisDegrees: 3, leaveDegrees: 10).isFlat)
+        XCTAssertFalse(tracker.isFlat, "an orbit leaves the flat view")
+        tracker.cameraMoved(offAxisDegrees: 0.2, leaveDegrees: 10)
+        XCTAssertFalse(tracker.isFlat, "passing head-on does not bring it back")
+        tracker.requestFlat() // Normal to Sketch
+        XCTAssertTrue(tracker.isFlat)
+        tracker.cameraMoved(offAxisDegrees: 30, leaveDegrees: 10)
+        XCTAssertTrue(tracker.isFlat, "its flight in stays flat")
+        tracker.cameraMoved(offAxisDegrees: 0, leaveDegrees: 10)
+        tracker.cameraMoved(offAxisDegrees: 15, leaveDegrees: 10)
+        XCTAssertFalse(tracker.isFlat)
+    }
+
+    func testKeepingViewStaysUntilRequested() {
+        var tracker = Nav.FlatTracker.keepingView
+        XCTAssertFalse(tracker.isFlat)
+        tracker.cameraMoved(offAxisDegrees: 0, leaveDegrees: 10)
+        XCTAssertFalse(tracker.isFlat)
+        tracker.requestFlat()
+        XCTAssertTrue(tracker.isFlat)
     }
 }

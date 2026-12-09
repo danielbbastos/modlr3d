@@ -469,98 +469,7 @@ final class ConstraintApplyTests: XCTestCase {
         }
     }
 
-    func testTypedArcRotationUsesVisibleBoundsPivot() throws {
-        let vm = try makeViewModel(), id = UUID()
-        let arc = SketchEntity.arc(id: id, center: .zero, radius: 2,
-                                  startAngle: -.pi / 2, endAngle: .pi / 2)
-        let sketch = openSketch(vm, entities: [arc])
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertEqual(vm.sketchSelectionCentroid!.x, 1, accuracy: 1e-8)
-        XCTAssertEqual(vm.sketchSelectionCentroid!.y, 0, accuracy: 1e-8)
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "45 deg"))
-        guard case let .arc(_, center, radius, start, end) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(center.x, 1 - sqrt(0.5), accuracy: 1e-5)
-        XCTAssertEqual(center.y, -sqrt(0.5), accuracy: 1e-5)
-        XCTAssertEqual(radius, 2, accuracy: 1e-5)
-        XCTAssertEqual(start, -.pi / 4, accuracy: 1e-5)
-        XCTAssertEqual(SketchEntity.arcSweep(startAngle: start, endAngle: end), .pi, accuracy: 1e-5)
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch?.entities, [arc])
-    }
-
-    func testReferencedRectangleRotationDoesNotDiscardIntentOrAddHistory() throws {
-        for hasDimension in [false, true] {
-            let vm = try makeViewModel(), id = UUID()
-            var sketch = Sketch(plane: .ground, entities: [.rect(id: id, min: .zero, max: SIMD2(4, 3))])
-            sketch.rectangleSizingAnchors[id] = .minMin
-            if hasDimension {
-                sketch.dimensions = [.init(kind: .horizontal, refs: [
-                    .init(entityID: id, role: .endpointA), .init(entityID: id, role: .endpointB)
-                ], value: 4, displayExpression: "(2+2) mm")]
-            } else {
-                sketch.constraints = [.init(kind: .fixed, refs: [.init(entityID: id, role: .center)])]
-            }
-            vm.session.perform(AddSketchCommand(sketch: sketch))
-            vm.mode = .sketching(sketch.id, tool: nil)
-            vm.selectedSketchEntityIDs = [id]
-            vm.sketchTransformActive = true
-            XCTAssertFalse(vm.commitSketchTransformControl(.rotation, text: "45"))
-            vm.updateSketchTransformControl(.rotation, value: 30)
-            vm.endSketchTransformControl()
-            XCTAssertEqual(vm.activeSketch?.entities, sketch.entities)
-            XCTAssertEqual(vm.activeSketch?.dimensions, sketch.dimensions)
-            XCTAssertEqual(vm.activeSketch?.constraints, sketch.constraints)
-            vm.session.undo()
-            XCTAssertNil(vm.activeSketch, "Rejected rotation must not insert a history step")
-        }
-    }
-
-    func testMigratedCenterAndCornerLockRejectsSizeWithoutModalOrHistory() throws {
-        let vm = try makeViewModel(), id = UUID()
-        var sketch = Sketch(plane: .ground, entities: [.rect(id: id, min: SIMD2(2, 3), max: SIMD2(6, 5))])
-        sketch.rectangleSizingAnchors[id] = .center
-        sketch.constraints = [.init(kind: .fixed, refs: [.init(entityID: id, role: .center)])]
-        let refs: [ConstraintRef] = [.init(entityID: id, role: .endpointA), .init(entityID: id, role: .endpointB)]
-        sketch.dimensions = [.init(kind: .horizontal, refs: refs, value: 4),
-                             .init(kind: .vertical, refs: refs, value: 2)]
-        vm.session.perform(AddSketchCommand(sketch: sketch))
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "35"))
-        vm.sketchTransformActive = false
-        let rotated = try XCTUnwrap(vm.activeSketch)
-        vm.selectedSketchEntityIDs = []
-        vm.selectedSketchPoints = [.init(entityID: rotated.entities[0].id, role: .endpointA)]
-        vm.applyConstraint(.fixed)
-        let locked = try XCTUnwrap(vm.activeSketch)
-        XCTAssertGreaterThan(locked.constraints.count, rotated.constraints.count)
-        let cornerLock = try XCTUnwrap(locked.constraints.first { !rotated.constraints.contains($0) })
-        XCTAssertTrue(vm.canUnlockSketchSelection)
-        XCTAssertFalse(vm.sketchConstraintGlyphs.contains { $0.id == cornerLock.id })
-        let cornerMarkers = vm.sketchPointMarkers.filter { $0.isRectangleCorner }
-        XCTAssertEqual(cornerMarkers.count, 8, "Both endpoint references on all four migrated sides stay hollow")
-        XCTAssertTrue(cornerMarkers.allSatisfy { $0.state != .free })
-        vm.selectedConstraintID = cornerLock.id
-        XCTAssertTrue(vm.sketchConstraintGlyphs.contains { $0.id == cornerLock.id }, "Explicit constraint inspection stays available")
-        vm.selectedConstraintID = nil
-        vm.beginDimensionEdit(try XCTUnwrap(vm.sketchDimensionLabels.first { $0.dimensionID == sketch.dimensions[0].id }))
-        vm.commitDimensionEdit("5 mm")
-        XCTAssertEqual(vm.activeSketch, locked, "Refusal preserves exact geometry and saved constraints/dimensions")
-        XCTAssertNil(vm.editingDimension)
-        XCTAssertNil(vm.errorMessage, "Expected conflict must not require dismissing a modal alert")
-        XCTAssertEqual(vm.selectedSketchPoints.count, 1, "Refusal retains the selected corner")
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertEqual(vm.notice, "This constraint would conflict with existing ones.")
-        vm.undo()
-        XCTAssertEqual(vm.activeSketch, rotated, "Rejected size must not consume Undo; remove corner Lock")
-        vm.redo()
-        XCTAssertEqual(vm.activeSketch, locked)
-    }
-
-    func testCenterRectangleRotationMigratesIntentInOneUndoStep() throws {
+    func testDirectCornerDragRotatesCenterRectangleAndMigratesIntent() throws {
         let vm = try makeViewModel(), id = UUID()
         var sketch = Sketch(plane: .ground, entities: [.rect(id: id, min: SIMD2(2, 3), max: SIMD2(6, 5))])
         sketch.rectangleSizingAnchors[id] = .center
@@ -571,40 +480,6 @@ final class ConstraintApplyTests: XCTestCase {
         vm.session.perform(AddSketchCommand(sketch: sketch))
         vm.mode = .sketching(sketch.id, tool: nil)
         vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "45"))
-        let rotated = try XCTUnwrap(vm.activeSketch)
-        XCTAssertEqual(rotated.entities.count, 4)
-        XCTAssertEqual(rotated.dimensions.map(\.id), sketch.dimensions.map(\.id))
-        XCTAssertEqual(rotated.dimensions.map(\.value), [4, 2])
-        XCTAssertEqual(rotated.dimensions.first?.displayExpression, "(2+2) mm")
-        XCTAssertTrue(rotated.constraints.contains(sketch.constraints[0]))
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "90"))
-        let reedited = try XCTUnwrap(vm.activeSketch)
-        XCTAssertNotEqual(reedited.entities, rotated.entities)
-        XCTAssertEqual(reedited.dimensions, rotated.dimensions)
-        XCTAssertEqual(reedited.rotatedRectangleEdges, rotated.rotatedRectangleEdges)
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch, rotated, "Retained angle re-edit is a separate exact Undo step")
-        let center = try XCTUnwrap(vm.sketchRectangleCenterMarkers.first)
-        XCTAssertEqual(center.state, .locked)
-        XCTAssertLessThan(simd_distance(center.world, SIMD3<Float>(sketch.plane.toWorld(SIMD2(4, 4)))), 1e-5)
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch, sketch)
-        vm.session.redo()
-        XCTAssertEqual(vm.activeSketch, rotated)
-        XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(rotated)), rotated)
-        vm.selectedSketchEntityIDs = Set(rotated.entities.map(\.id))
-        let widthLabel = try XCTUnwrap(vm.sketchDimensionLabels.first { $0.dimensionID == sketch.dimensions[0].id })
-        vm.beginDimensionEdit(widthLabel)
-        vm.commitDimensionEdit("1")
-        XCTAssertEqual(vm.activeSketch?.dimensions.count, 2, "Edit existing driving size, never add a duplicate")
-        XCTAssertEqual(vm.activeSketch?.dimensions.map(\.id), sketch.dimensions.map(\.id))
-        XCTAssertEqual(vm.activeSketch?.dimensions.map(\.value), [1, 2])
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch, rotated)
-        vm.session.undo()
-        vm.sketchTransformActive = false
         vm.selectedSketchEntityIDs = []
         func ray(_ p: SIMD2<Double>) -> Ray {
             Ray(origin: SIMD3<Float>(sketch.plane.toWorld(p) + sketch.plane.normal * 10),
@@ -615,7 +490,6 @@ final class ConstraintApplyTests: XCTestCase {
         vm.endSketchStroke(ray: ray(SIMD2(4 + sqrt(5), 4)))
         let direct = try XCTUnwrap(vm.activeSketch)
         XCTAssertEqual(direct.entities.count, 4)
-        XCTAssertTrue(vm.usesExplicitSketchTransform, "Migrated rectangle must not show a default transform ring")
         XCTAssertEqual(direct.dimensions.map(\.id), sketch.dimensions.map(\.id))
         XCTAssertTrue(direct.constraints.contains(sketch.constraints[0]))
         guard case let .line(edgeID, corner, _) = direct.entities[0] else { return XCTFail("Expected migrated edge") }
@@ -628,7 +502,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertTrue(vm.beginSketchStroke(ray: ray(corner)))
         vm.updateSketchStroke(ray: ray(nextCorner))
         vm.endSketchStroke(ray: ray(nextCorner))
-        XCTAssertTrue(vm.usesExplicitSketchTransform, "Reselected migrated corner must not expose a default ring")
         XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty, "Corner drag must not select an entire edge")
         XCTAssertEqual(vm.selectedSketchPoints.count, 1)
         XCTAssertNotNil(vm.selectedMigratedRectangleCornerMarker)
@@ -657,35 +530,6 @@ final class ConstraintApplyTests: XCTestCase {
         ]))
         vm.session.undo()
         XCTAssertEqual(vm.activeSketch, sketch, "Undo must restore rectangle sizing metadata too")
-    }
-
-    func testRetainedTransformReeditUsesOriginalPivotAndSeparateUndo() throws {
-        let vm = try makeViewModel(), id = UUID()
-        let arc = SketchEntity.arc(id: id, center: .zero, radius: 2,
-                                  startAngle: -.pi / 2, endAngle: .pi / 2)
-        let sketch = openSketch(vm, entities: [arc])
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "45"))
-        let first = vm.activeSketch!.entities
-        XCTAssertEqual(vm.retainedSketchTransformValue(.rotation), 45)
-        XCTAssertEqual(vm.sketchSelectionCentroid!.x, 1, accuracy: 1e-6)
-        XCTAssertEqual(vm.sketchSelectionCentroid!.y, 0, accuracy: 1e-6)
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "90"))
-        guard case let .arc(_, center, radius, start, _) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(center.x, 1, accuracy: 1e-5)
-        XCTAssertEqual(center.y, -1, accuracy: 1e-5)
-        XCTAssertEqual(radius, 2, accuracy: 1e-5)
-        XCTAssertEqual(start, 0, accuracy: 1e-5)
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch?.entities, first)
-        vm.session.redo()
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "0"))
-        guard case let .arc(_, restored, _, _, _) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(simd_length(restored), 0, accuracy: 1e-5)
-        vm.sketchTransformActive = false
-        XCTAssertNil(vm.retainedSketchTransformValue(.rotation))
     }
 
     func testMigratedRectangleCenterUnlockAndDragPreserveDimensions() throws {
@@ -717,32 +561,6 @@ final class ConstraintApplyTests: XCTestCase {
         vm.session.undo()
         vm.session.undo()
         XCTAssertEqual(vm.activeSketch, sketch)
-    }
-
-    func testRotatedSketchAxisMovementPreservesFrameAndAbsoluteReedit() throws {
-        let vm = try makeViewModel(), id = UUID()
-        let arc = SketchEntity.arc(id: id, center: .zero, radius: 2,
-                                  startAngle: -.pi / 2, endAngle: .pi / 2)
-        let sketch = openSketch(vm, entities: [arc])
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "45"))
-        guard case let .arc(_, rotated, _, _, _) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertTrue(vm.commitSketchTransformControl(.x, text: "2 mm"))
-        guard case let .arc(_, moved, radius, _, _) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(moved.x - rotated.x, sqrt(2), accuracy: 1e-5)
-        XCTAssertEqual(moved.y - rotated.y, sqrt(2), accuracy: 1e-5)
-        XCTAssertEqual(radius, 2, accuracy: 1e-5)
-        XCTAssertEqual(vm.sketchTransformFrameAngle, .pi / 4, accuracy: 1e-8)
-        XCTAssertEqual(vm.sketchSelectionCentroid!.x, 1 + sqrt(2), accuracy: 1e-5)
-        XCTAssertTrue(vm.commitSketchTransformControl(.x, text: "4 mm"))
-        guard case let .arc(_, edited, _, _, _) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(edited.x - rotated.x, 2 * sqrt(2), accuracy: 1e-5)
-        XCTAssertEqual(edited.y - rotated.y, 2 * sqrt(2), accuracy: 1e-5)
-        vm.session.undo()
-        guard case let .arc(_, undone, _, _, _) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(simd_length(undone - moved), 0, accuracy: 1e-5)
     }
 
     func testDiameterLabelPlacementTransientThenSavedUndoableWithoutGeometryChange() throws {
@@ -840,180 +658,6 @@ final class ConstraintApplyTests: XCTestCase {
         vm.session.undo()
         XCTAssertNil(vm.activeSketch?.dimensions.first?.labelOffset, "the drag is one undo step")
         XCTAssertEqual(vm.activeSketch?.entities, geometry)
-    }
-
-    func testCircularTransformHidesTemporaryReadoutsButKeepsDrivenDimensions() throws {
-        let priorAlwaysShow = AppSettings.shared.alwaysShowDimensions
-        let priorCircular = AppSettings.shared.circularAnnotations
-        AppSettings.shared.alwaysShowDimensions = true
-        AppSettings.shared.circularAnnotations = .radiusAndDiameter
-        defer {
-            AppSettings.shared.alwaysShowDimensions = priorAlwaysShow
-            AppSettings.shared.circularAnnotations = priorCircular
-        }
-        for isArc in [false, true] {
-            let vm = try makeViewModel(), id = UUID()
-            let entity: SketchEntity = isArc
-                ? .arc(id: id, center: .zero, radius: 2, startAngle: 0, endAngle: .pi / 2)
-                : .circle(id: id, center: .zero, radius: 2)
-            let sketch = openSketch(vm, entities: [entity])
-            vm.mode = .sketching(sketch.id, tool: nil)
-            vm.selectedSketchEntityIDs = [id]
-            XCTAssertEqual(vm.sketchDimensionLabels.count, isArc ? 2 : 1)
-            vm.sketchTransformActive = true
-            XCTAssertTrue(vm.sketchDimensionLabels.isEmpty)
-            vm.sketchTransformActive = false
-            XCTAssertEqual(vm.sketchDimensionLabels.count, isArc ? 2 : 1)
-            vm.beginDimensionForSelection()
-            vm.commitDimensionEdit(isArc ? "2 mm" : "4 mm")
-            let stored = try XCTUnwrap(vm.activeSketch?.dimensions.first)
-            vm.sketchTransformActive = true
-            XCTAssertEqual(vm.sketchDimensionLabels.map(\.dimensionID), [stored.id])
-            let label = try XCTUnwrap(vm.sketchDimensionLabels.first)
-            vm.beginDimensionEdit(label)
-            XCTAssertEqual(vm.editingDimension?.dimensionID, stored.id)
-            vm.cancelDimensionEdit()
-            XCTAssertEqual(vm.sketchDimensionLabels.map(\.dimensionID), [stored.id])
-            XCTAssertEqual(vm.activeSketch?.entities, [entity])
-        }
-    }
-
-    func testSketchHistoryClearsSelectionButKeepsTransformArmed() throws {
-        let vm = try makeViewModel(), id = UUID()
-        let circle = SketchEntity.circle(id: id, center: .zero, radius: 2)
-        let sketch = openSketch(vm, entities: [circle])
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.x, text: "1 mm"))
-        let moved = vm.activeSketch!.entities
-        vm.undo()
-        XCTAssertTrue(vm.sketchTransformActive)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertNil(vm.retainedSketchTransformValue(.x))
-        XCTAssertEqual(vm.activeSketch?.entities, [circle])
-        vm.redo()
-        XCTAssertTrue(vm.sketchTransformActive)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertEqual(vm.activeSketch?.entities, moved)
-        vm.selectedSketchEntityIDs = [id]
-        XCTAssertTrue(vm.sketchTransformActive)
-        vm.mode = .sketching(sketch.id, tool: .line)
-        XCTAssertFalse(vm.sketchTransformActive)
-    }
-
-    func testCircleRotationRetainsFrameWithoutGeometryPerturbationOrHistoryFallthrough() throws {
-        let vm = try makeViewModel(), id = UUID()
-        let circle = SketchEntity.circle(id: id, center: SIMD2(2, 3), radius: 4)
-        let sketch = openSketch(vm, entities: [circle])
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [id]
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "45"))
-        XCTAssertEqual(vm.activeSketch?.entities, [circle])
-        XCTAssertEqual(vm.sketchTransformFrameAngle, .pi / 4, accuracy: 1e-8)
-        XCTAssertEqual(vm.retainedSketchTransformValue(.rotation), 45)
-        vm.undo()
-        XCTAssertTrue(vm.sketchTransformActive)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertEqual(vm.activeSketch?.entities, [circle], "Undo the frame, not circle creation")
-        vm.redo()
-        XCTAssertEqual(vm.activeSketch?.entities, [circle])
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.rotation, text: "45"))
-        XCTAssertTrue(vm.commitSketchTransformControl(.x, text: "2 mm"))
-        guard case let .circle(_, center, radius) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(center.x, 2 + sqrt(2), accuracy: 1e-5)
-        XCTAssertEqual(center.y, 3 + sqrt(2), accuracy: 1e-5)
-        XCTAssertEqual(radius, 4, accuracy: 1e-5)
-    }
-
-    func testExactSketchAxisInputPreservesDiameterAndLocksAndHistory() throws {
-        let vm = try makeViewModel(), id = UUID()
-        let circle = SketchEntity.circle(id: id, center: SIMD2(2, 3), radius: 4)
-        let sketch = openSketch(vm, entities: [circle])
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [id]
-        vm.sketchTransformActive = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.y, text: "2 cm"))
-        guard case let .circle(_, center, radius) = vm.activeSketch?.entities.first else { return XCTFail() }
-        XCTAssertEqual(center.x, 2, accuracy: 1e-5)
-        XCTAssertEqual(center.y, 23, accuracy: 1e-5)
-        XCTAssertEqual(radius, 4, accuracy: 1e-5)
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch?.entities, [circle])
-        vm.session.redo()
-        let moved = vm.activeSketch!.entities
-        vm.session.perform(AddSketchConstraintCommand(sketchID: sketch.id,
-            constraint: .init(kind: .fixed, refs: [.init(entityID: id, role: .whole)])))
-        XCTAssertTrue(vm.commitSketchTransformControl(.x, text: "5 mm"))
-        XCTAssertEqual(vm.activeSketch?.entities, moved)
-        XCTAssertFalse(vm.commitSketchTransformControl(.x, text: "5 deg"))
-        XCTAssertFalse(vm.commitSketchTransformControl(.rotation, text: "5 cm"))
-        XCTAssertEqual(vm.activeSketch?.entities, moved)
-    }
-
-    func testMixedLineAndCircleTransformCopyOffAndOnRemainIndependentThroughHistory() throws {
-        let vm = try makeViewModel()
-        let line = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(4, 0))
-        let circle = SketchEntity.circle(id: UUID(), center: SIMD2(8, 2), radius: 1.5)
-        let sketch = openSketch(vm, entities: [line, circle])
-        vm.mode = .sketching(sketch.id, tool: nil)
-        vm.selectedSketchEntityIDs = [line.id, circle.id]
-        vm.sketchTransformActive = true
-        func assertGeometry(_ actual: [SketchEntity], _ expected: [SketchEntity],
-                            file: StaticString = #filePath, line sourceLine: UInt = #line) {
-            XCTAssertEqual(actual.count, expected.count, file: file, line: sourceLine)
-            for (lhs, rhs) in zip(actual, expected) {
-                XCTAssertEqual(lhs.id, rhs.id, file: file, line: sourceLine)
-                XCTAssertEqual(EditorViewModel.entityCenter(lhs).x,
-                               EditorViewModel.entityCenter(rhs).x,
-                               accuracy: 1e-8, file: file, line: sourceLine)
-                XCTAssertEqual(EditorViewModel.entityCenter(lhs).y,
-                               EditorViewModel.entityCenter(rhs).y,
-                               accuracy: 1e-8, file: file, line: sourceLine)
-            }
-        }
-
-        XCTAssertTrue(vm.commitSketchTransformControl(.x, text: "3 mm"))
-        let moved = SketchTransform.translate(entities: [line, circle], by: SIMD2(3, 0))
-        assertGeometry(try XCTUnwrap(vm.activeSketch).entities, moved)
-        XCTAssertEqual(vm.activeSketch?.entities.count, 2, "Copy off moves the selected sources")
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch, sketch)
-        vm.session.redo()
-        assertGeometry(try XCTUnwrap(vm.activeSketch).entities, moved)
-        vm.session.undo()
-
-        vm.selectedSketchEntityIDs = [line.id, circle.id]
-        vm.sketchTransformActive = true
-        vm.sketchCopyOnDrag = true
-        XCTAssertTrue(vm.commitSketchTransformControl(.y, text: "2 mm"))
-        let copiedAndMoved = try XCTUnwrap(vm.activeSketch)
-        XCTAssertEqual(copiedAndMoved.entities.count, 4)
-        XCTAssertEqual(Array(copiedAndMoved.entities.prefix(2)), [line, circle],
-                       "Copy on must leave both mixed-selection sources in place")
-        XCTAssertEqual(Set(copiedAndMoved.entities.suffix(2).map(\.id)), vm.selectedSketchEntityIDs)
-        let translatedCopies = SketchTransform.translate(
-            entities: Array(copiedAndMoved.entities.suffix(2)), by: SIMD2(0, -2))
-        for (actual, expected) in zip(
-            translatedCopies.map { EditorViewModel.entityCenter($0) },
-            [EditorViewModel.entityCenter(line), EditorViewModel.entityCenter(circle)]
-        ) {
-            XCTAssertEqual(actual.x, expected.x, accuracy: 1e-8)
-            XCTAssertEqual(actual.y, expected.y, accuracy: 1e-8)
-        }
-
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch?.entities.count, 4,
-                       "First Undo restores the new copy to its creation position")
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch, sketch, "Second Undo removes the mixed copy atomically")
-        vm.session.redo()
-        vm.session.redo()
-        XCTAssertEqual(vm.activeSketch, copiedAndMoved)
     }
 
     func testUnlockSelectedRectangleSidePreservesOtherLocksAndHistory() throws {
@@ -1140,44 +784,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertNil(vm.activeSnapLabel)
         vm.session.undo()
         XCTAssertNil(vm.activeSketch, "Hover must not add an undoable edit")
-    }
-
-    func testCopiedLinesRemainIndependentThroughHistoryAndReload() throws {
-        let vm = try makeViewModel()
-        let a = line(SIMD2(0, 0), SIMD2(10, 0))
-        let b = line(SIMD2(10, 0), SIMD2(10, 5))
-        let original = Sketch(plane: .ground, entities: [a, b])
-        vm.session.perform(AddSketchCommand(sketch: original))
-        vm.mode = .sketching(original.id, tool: nil)
-        let copies = vm.duplicateSketchEntities([a, b], in: original.id)
-        let copied = try XCTUnwrap(vm.activeSketch)
-        let reopened = try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(copied))
-        let targets = SketchTransform.translate(entities: copies, by: SIMD2(0, 3))
-        let moved = try XCTUnwrap(SketchSolverBridge.solveLineTransform(reopened, targets: targets))
-        XCTAssertEqual(Array(moved.prefix(2)), original.entities, "Copy must not move sources")
-        for index in copies.indices {
-            guard case let .line(_, a, b) = moved[index + 2],
-                  case let .line(_, c, d) = targets[index] else { return XCTFail("Expected line") }
-            XCTAssertLessThan(simd_distance(a, c), 1e-4)
-            XCTAssertLessThan(simd_distance(b, d), 1e-4)
-        }
-        XCTAssertEqual(copied.constraints.filter { $0.kind == .coincident }.count, 1)
-        vm.session.undo()
-        XCTAssertEqual(vm.activeSketch, original)
-        vm.session.redo()
-        XCTAssertEqual(vm.activeSketch, copied)
-    }
-
-    func testCopyDoesNotReconnectPreviouslyDisconnectedSources() throws {
-        let vm = try makeViewModel()
-        let a = line(SIMD2(0, 0), SIMD2(10, 0))
-        let b = line(SIMD2(10, 0), SIMD2(10, 5))
-        var original = Sketch(plane: .ground, entities: [a, b])
-        original.disconnectedEndpoints = [.init(entityID: a.id, role: .endpointB)]
-        vm.session.perform(AddSketchCommand(sketch: original))
-        vm.mode = .sketching(original.id, tool: nil)
-        _ = vm.duplicateSketchEntities([a, b], in: original.id)
-        XCTAssertTrue(try XCTUnwrap(vm.activeSketch).constraints.isEmpty)
     }
 
     func testDisconnectPreservesDimensionsAndIndependentMovementThroughHistoryAndReload() throws {

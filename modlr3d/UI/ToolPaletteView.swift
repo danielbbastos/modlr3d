@@ -5,7 +5,7 @@
 //  Floating left tool palette, the reference app style. Context-sensitive: sketch tools
 //  show only while sketching, body/3D tools only otherwise. Tools are described
 //  as `ToolItem`s; related ones collapse into `ToolGroup`s that expand into a
-//  floating flyout row of icon buttons beside the palette.
+//  vertical labelled column beside the palette.
 //
 
 import SwiftUI
@@ -146,7 +146,12 @@ struct ToolPaletteView: View {
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { flyoutOverlay }
         .overlay(alignment: paletteOnRight ? .topTrailing : .topLeading) { columnOverlay }
         // A context flip (enter/leave sketch) closes any open flyout.
-        .onChange(of: viewModel.mode.isSketching) { _, _ in dismissFlyouts() }
+        .onChange(of: viewModel.mode.isSketching) { _, _ in
+            // Exit Sketch may ask for a group to open in the same pass.
+            if viewModel.openPaletteGroupRequest == nil { dismissFlyouts() }
+        }
+        .onChange(of: viewModel.openPaletteGroupRequest) { _, request in openRequestedGroup(request) }
+        .onAppear { openRequestedGroup(viewModel.openPaletteGroupRequest) }
         // Arming another tool closes a column that belongs to the old one.
         .onChange(of: viewModel.mode.sketchTool) { _, tool in
             guard let open = openColumn else { return }
@@ -160,6 +165,16 @@ struct ToolPaletteView: View {
     /// A column is open and its anchor row is on the rail.
     private var columnIsShowing: Bool {
         openColumn.map { rowFrames[columnAnchorID($0)] != nil } ?? false
+    }
+
+    /// Open the group a view-model action asked for (Exit Sketch opens
+    /// Transform with the armed tool selected), then consume the request.
+    private func openRequestedGroup(_ request: String?) {
+        guard let request else { return }
+        viewModel.openPaletteGroupRequest = nil
+        guard !viewModel.mode.isSketching else { return }
+        openColumn = nil
+        withAnimation(.snappy(duration: 0.18)) { expandedGroupID = request }
     }
 
     private func dismissFlyouts() {
@@ -388,11 +403,11 @@ struct ToolPaletteView: View {
                              cancel: { viewModel.cancelPlanePickPrompt() }),
             toggleItem(L("Move"), "arrow.up.and.down.and.arrow.left.and.right", "TranslateButton",
                        active: viewModel.isMoveToolActive,
-                       enabled: !viewModel.selection.isEmpty,
+                       enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches,
                        begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() }),
             toggleItem(L("Rotate"), "arrow.clockwise", "RotateAxisButton",
                        active: viewModel.isRotateToolActive,
-                       enabled: !viewModel.selection.isEmpty,
+                       enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches,
                        begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() }),
             toggleItem(L("Align"), "point.3.connected.trianglepath.dotted", "AlignButton",
                        active: isMode { if case .aligning = $0 { return true }; return false },
@@ -641,51 +656,55 @@ struct ToolPaletteView: View {
     @ViewBuilder
     private var columnOverlay: some View {
         if let kind = openColumn, let anchor = rowFrames[columnAnchorID(kind)] {
-            let cells = columnCells(kind)
-            let n = cells.count
-            let fullHeight = CGFloat(n) * Self.cellHeight + CGFloat(max(n - 1, 0)) * 10 + 12
-            // The palette is centred in a region `availableHeight` tall, so its
-            // top sits `slack` below that region's top. Offsets are relative to
-            // the palette's top; keep the column inside the region, and scroll
-            // it when it is taller than the region (short split-view windows).
-            let region = availableHeight > 0 ? availableHeight : paletteSize.height
-            let slack = max((region - paletteSize.height) / 2, 0)
-            let height = min(fullHeight, region)
-            let wanted = kind == .more ? anchor.maxY + 6 - height : anchor.minY - 6
-            let top = min(max(wanted, -slack), region - slack - height)
-            let bar = VStack(spacing: 10) {
-                ForEach(cells) { $0.content }
-            }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 4)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-            .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
-            let labels = VStack(alignment: paletteOnRight ? .trailing : .leading, spacing: 10) {
-                ForEach(cells) { cell in
-                    RailLabel(title: cell.title, mode: cell.mode, trailing: paletteOnRight)
-                        .fixedSize()
-                        .frame(height: Self.cellHeight)
-                }
-            }
-            .padding(.vertical, 6)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            let column = HStack(alignment: .top, spacing: 8) {
-                if paletteOnRight { labels; bar } else { bar; labels }
-            }
-            .fixedSize()
-            Group {
-                if fullHeight > region {
-                    ScrollView(.vertical, showsIndicators: false) { column }
-                        .frame(height: height)
-                        .fixedSize(horizontal: true, vertical: false)
-                } else {
-                    column
-                }
-            }
-            .offset(x: paletteOnRight ? -(paletteSize.width + 8) : paletteSize.width + 8, y: top)
-            .transition(.opacity)
+            columnView(columnCells(kind), anchor: anchor, growsUp: kind == .more)
         }
+    }
+
+    /// A column of labelled cells beside the rail, level with `anchor`.
+    private func columnView(_ cells: [ColumnCell], anchor: CGRect, growsUp: Bool) -> some View {
+        let n = cells.count
+        let fullHeight = CGFloat(n) * Self.cellHeight + CGFloat(max(n - 1, 0)) * 10 + 12
+        // The palette is centred in a region `availableHeight` tall, so its
+        // top sits `slack` below that region's top. Offsets are relative to
+        // the palette's top; keep the column inside the region, and scroll
+        // it when it is taller than the region (short split-view windows).
+        let region = availableHeight > 0 ? availableHeight : paletteSize.height
+        let slack = max((region - paletteSize.height) / 2, 0)
+        let height = min(fullHeight, region)
+        let wanted = growsUp ? anchor.maxY + 6 - height : anchor.minY - 6
+        let top = min(max(wanted, -slack), region - slack - height)
+        let bar = VStack(spacing: 10) {
+            ForEach(cells) { $0.content }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+        let labels = VStack(alignment: paletteOnRight ? .trailing : .leading, spacing: 10) {
+            ForEach(cells) { cell in
+                RailLabel(title: cell.title, mode: cell.mode, trailing: paletteOnRight)
+                    .fixedSize()
+                    .frame(height: Self.cellHeight)
+            }
+        }
+        .padding(.vertical, 6)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        let column = HStack(alignment: .top, spacing: 8) {
+            if paletteOnRight { labels; bar } else { bar; labels }
+        }
+        .fixedSize()
+        return Group {
+            if fullHeight > region {
+                ScrollView(.vertical, showsIndicators: false) { column }
+                    .frame(height: height)
+                    .fixedSize(horizontal: true, vertical: false)
+            } else {
+                column
+            }
+        }
+        .offset(x: paletteOnRight ? -(paletteSize.width + 8) : paletteSize.width + 8, y: top)
+        .transition(.opacity)
     }
 
     // MARK: - Group button + flyout
@@ -731,23 +750,19 @@ struct ToolPaletteView: View {
         .accessibilityIdentifier(group.id + "Group")
     }
 
+    /// A group's menu: a vertical, labelled column (the sketch rail's look)
+    /// beside the group's row, one row per tool.
     @ViewBuilder
     private var flyoutOverlay: some View {
         if let id = expandedGroupID,
            let group = currentGroups.first(where: { $0.id == id }),
            let frame = groupFrames[id] {
-            HStack(spacing: 4) {
-                ForEach(group.items) { item in
-                    toolView(item, inFlyout: true)
-                }
+            let cells = group.items.map { item -> ColumnCell in
+                let label = rowLabel(.item(item))
+                return ColumnCell(id: item.id, title: label.title, mode: label.mode,
+                                  content: AnyView(toolView(item, inFlyout: true)))
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
-            .fixedSize()
-            .offset(x: paletteOnRight ? -(frame.width + 10) : frame.maxX + 10, y: frame.minY)
-            .transition(.move(edge: .leading).combined(with: .opacity))
+            columnView(cells, anchor: frame, growsUp: false)
         }
     }
 

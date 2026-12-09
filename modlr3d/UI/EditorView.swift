@@ -533,10 +533,6 @@ struct EditorView: View {
                 return viewModel.hasSketchOffsetSource
                     ? L("Drag the arrow or tap its value") : L("Select edges to create an offset.")
             case nil:
-                if viewModel.sketchTransformActive {
-                    return viewModel.selectedSketchEntityIDs.isEmpty
-                        ? L("Select sketch geometry to move or rotate") : L("Drag an arrow or tap for an exact value")
-                }
                 return L("Drag to orbit — pick a tool to draw")
             default: break
             }
@@ -603,7 +599,7 @@ struct EditorView: View {
             }
 
             // Shown when the camera drifted >10° off head-on.
-            if viewModel.lookAtSketchAvailable {
+            if viewModel.showsNormalToSketch {
                 Button {
                     viewModel.lookAtSketch()
                 } label: {
@@ -1447,11 +1443,6 @@ struct EditorView: View {
             }
             .overlay {
                 if !viewModel.isPickingSymmetryAxis {
-                    SketchTransformControlsOverlay(viewModel: viewModel)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                }
-                if !viewModel.isPickingSymmetryAxis {
                     SketchRadialHandleOverlay(viewModel: viewModel)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
@@ -1495,7 +1486,7 @@ struct EditorView: View {
                 CommandShortcutsView(viewModel: viewModel)
             }
             .overlay(alignment: settings.paletteOnRight ? .leading : .trailing) {
-                if viewModel.mode.isSketching, !viewModel.sketchTransformActive, !viewModel.isPickingSymmetryAxis {
+                if viewModel.mode.isSketching, !viewModel.isPickingSymmetryAxis {
                     let railTop = ConstraintRailLayout.topInset(onTrailingSide: !settings.paletteOnRight)
                     SketchConstraintRail(viewModel: viewModel,
                                          availableHeight: max(viewportHeight - railTop - aboveCornerCluster, 0))
@@ -1830,8 +1821,9 @@ struct EditorView: View {
         content
             .overlay(alignment: .bottomTrailing) {
                 // Copy badge (spec §5.1): next gizmo drag moves a duplicate.
-                if viewModel.gizmoOrigin != nil {
+                if viewModel.gizmoOrigin != nil || viewModel.isRotatingModelSketches {
                   HStack(spacing: 10) {
+                    if viewModel.gizmoOrigin != nil {
                     // "Move the gizmo" mode (tap the pivot): say what a touch
                     // does now, and how to leave (iPad, 2026-09-14).
                     if viewModel.gizmoRepositionArmed {
@@ -1888,6 +1880,7 @@ struct EditorView: View {
                         .accessibilityIdentifier("OrientBadge")
                         .accessibilityValue(viewModel.gizmoAutoOrient ? "on" : "off")
                     }
+                    }
                     Button {
                         viewModel.copyOnDrag.toggle()
                     } label: {
@@ -1899,40 +1892,6 @@ struct EditorView: View {
                     .background(.regularMaterial, in: Capsule())
                     .accessibilityIdentifier("CopyBadge")
                   }
-                    // Beside an open Items/Assistant panel, not on top of it.
-                    .padding(.trailing, rightInset(viewModel) + 2)
-                    .padding(.bottom, bottomBarInset)
-                } else if viewModel.mode.isSketching, viewModel.mode.sketchTool == nil,
-                          viewModel.editingDimension == nil,
-                          (!viewModel.selectedSketchEntityIDs.isEmpty || viewModel.sketchTransformActive) {
-                    // Sketch Copy chip (spec §1.10): the next selection-gizmo
-                    // drag moves/rotates duplicates.
-                    HStack {
-                    // Any selection can opt into exact values (the reference app: Move/Rotate
-                    // offers arrows plus a keypad for whatever is selected); a
-                    // mixed selection used to have only the drag gizmo.
-                    if !viewModel.selectedSketchEntityIDs.isEmpty || viewModel.sketchTransformActive {
-                        Button(viewModel.sketchTransformActive ? "Done" : "Move/Rotate") {
-                            viewModel.sketchTransformActive.toggle()
-                        }
-                        .buttonStyle(.bordered)
-                        .background(.regularMaterial, in: Capsule())
-                        .accessibilityIdentifier("SketchTransformMode")
-                    }
-                    Button {
-                        if viewModel.usesExplicitSketchTransform { viewModel.sketchTransformActive = true }
-                        viewModel.sketchCopyOnDrag.toggle()
-                    } label: {
-                        Label("Copy", systemImage: "plus.square.on.square")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(viewModel.sketchCopyOnDrag ? Color.blue : Color.secondary)
-                    .background(.regularMaterial, in: Capsule())
-                    .accessibilityIdentifier("SketchCopyBadge")
-                    .disabled(viewModel.selectedSketchEntityIDs.isEmpty)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
                     // Beside an open Items/Assistant panel, not on top of it.
                     .padding(.trailing, rightInset(viewModel) + 2)
                     .padding(.bottom, bottomBarInset)

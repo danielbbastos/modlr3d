@@ -124,11 +124,6 @@ struct SketchConstraintOverlay: View {
            }) {
             original.y += 40
         }
-        guard viewModel.sketchTransformActive,
-              let sketch = viewModel.activeSketch, sketch.id == sketchID,
-              let centroid = viewModel.sketchSelectionCentroid,
-              let center = viewModel.cameraControl?.worldToScreenPoint(sketch.plane.toWorld(centroid)),
-              abs(original.x - center.x) < 44, abs(original.y - center.y) < 44 else { return original }
-        return CGPoint(x: center.x - 58, y: center.y + 24 + offset)
+        return original
     }
 }

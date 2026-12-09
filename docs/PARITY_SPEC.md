@@ -375,23 +375,29 @@ Complete by selecting empty grid area. Direct manipulation without the tool:
 elements/edges/points can simply be dragged. With the default view, dragging
 the gizmo center tiles moves a sketch along/between planes.
 **Status:** 🟡 partial — direct manipulation (drag edits an entity, control
-points win, one coalesced `UpdateSketchEntityCommand` per drag) PLUS the
-selection gizmo: a move handle + rotate ring at the selection centroid
-(`sketchGizmoSegments`, `beginSketchGizmoDrag`, `SketchTransform`), a Copy
-chip that turns blue and drags duplicates (`sketchCopyOnDrag`), and
+points win, one coalesced `UpdateSketchEntityCommand` per drag), a drag on
+a selected entity of a 2+ selection moving the whole selection
+(`beginSketchSelectionMove`, `SketchTransform`), and
 double-tap selecting the connected chain via endpoint adjacency
 (`ProfileDetector.connectedEntityIDs`) — added to the selection, not
 replacing it (2026-12-09). Taps are additive (a selected edge deselects);
 a tap inside a closed shape toggles the whole shape, from any camera angle.
 **Exit Sketch with a selection (2026-12-09, `exitSketch`):** the picks stay
-selected and a follow-up tool is chosen — whole closed shapes keep the
-model-mode Move/Rotate gizmo; a straight line plus other edges that can turn
-about it opens Rotate Around Axis on sketch entities (that line the axis, a
-hinge line preferred; a subset tilted off its plane splits into a new sketch,
-one undo step); anything else keeps Move/Rotate. With no tool armed, a Pencil
-drag off geometry arms Line/Arc and draws; a finger drag orbits.
-Missing: dimension labels on the
-gizmo, between-plane moves via center tiles.
+selected and the Transform menu opens (a vertical labelled column, like the
+sketch rail's) with a tool armed — whole closed shapes, or any other
+segments, arm Move (the model-mode Move/Rotate gizmo); a straight line plus
+other edges that can turn about it arms Rotate Around Axis on sketch entities
+(that line the axis, a hinge line preferred; a subset tilted off its plane
+splits into a new sketch, one undo step). Transform ▸ Move / Rotate also
+take a sketch selection directly, and the body-mode Copy badge applies to
+them (copies added, originals kept, one undo step). With no tool armed, a
+Pencil drag off geometry arms Line/Arc and draws; a finger drag orbits.
+**Sketch gizmo removed (2026-12-09):** in sketch mode there is no selection
+gizmo and no Move/Rotate / Copy chips: moving is select, then drag — a drag
+on any selected entity of a 2+ selection translates the whole selection
+(solver-aware, one undo step); move/rotate/copy by value happen after Exit
+Sketch in the Transform tools.
+Missing: between-plane moves via center tiles.
 **Feasibility:** [mesh-kernel OK]; copy-that-loses-constraints details
 [needs constraint solver]
 
@@ -1677,7 +1683,14 @@ drags transform, and drags starting over a filled profile begin a pull
 to the `ViewportView.gestureDragBegan` delegate first and falls back to
 orbit only when no tool claims it). Mid-sketch orbit: tapping the ACTIVE
 sketch tool deselects it (`deselectSketchTool`, `tool: nil`), after which
-empty-space drags orbit and "Normal to Sketch" restores head-on. That
+empty-space drags orbit and "Normal to Sketch" restores head-on.
+Sketch projection (Settings ▸ Flat View While Sketching, 2026-12-09, as
+the reference app): entering a sketch flies head-on into orthographic; an orbit drops
+to perspective for the rest of the sketch (passing head-on again does not
+restore it); Normal to Sketch flies head-on and restores orthographic. A
+sketch opened from a 3D line tap keeps the exact view and projection, with
+Normal to Sketch offered; Exit restores the user's projection
+(`FlatTracker(relands:)`, `keepingView`, `requestFlat`). That
 mirrors the reference app's own
 convention, so the level stands (`TurntableCamera.orbit/pan/zoom`);
 double-tap empty space fits the scene. The Apple Pencil now draws sketch

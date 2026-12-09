@@ -126,39 +126,6 @@ struct SketchDimensionOverlay: View {
                    high: size.height - 110 - editorSize.height / 2))
     }
 
-    /// Keep dimension badges clear of selected geometry's central control
-    /// region, including while a draw tool hides the manipulation gizmo.
-    /// Otherwise line-length badges collide with the line/constraint anchor.
-    private var selectionAnchorPoint: CGPoint? {
-        guard let centroid = viewModel.sketchSelectionCentroid,
-              let plane = viewModel.activeSketch?.plane else { return nil }
-        return project(plane.toWorld(centroid))
-    }
-
-    /// Points; roughly the handle's own touch target.
-    private static let gizmoHandleRadius: CGFloat = 34
-
-    /// Nudge a label clear of the gizmo handle rather than hiding it: for a
-    /// single selected line the two coincide exactly (the handle sits at the
-    /// centroid, which is also where the length reads), and suppressing the
-    /// label there would make the dimension untappable precisely when it is
-    /// most likely to be edited. Offsetting keeps both reachable.
-    private func clearOfGizmo(_ point: CGPoint, along start: CGPoint,
-                              _ end: CGPoint) -> CGPoint {
-        guard let handle = selectionAnchorPoint,
-              hypot(point.x - handle.x, point.y - handle.y) < Self.gizmoHandleRadius
-        else { return point }
-        let dx = end.x - start.x, dy = end.y - start.y
-        let length = hypot(dx, dy)
-        guard length > 1 else {
-            return CGPoint(x: point.x, y: point.y - Self.gizmoHandleRadius)
-        }
-        // Perpendicular to the dimension line, so the label still reads as
-        // belonging to it.
-        return CGPoint(x: point.x - dy / length * Self.gizmoHandleRadius,
-                       y: point.y + dx / length * Self.gizmoHandleRadius)
-    }
-
     @ViewBuilder
     private func labelView(_ label: EditorViewModel.SketchDimensionLabel,
                            in size: CGSize) -> some View {
@@ -300,7 +267,6 @@ struct SketchDimensionOverlay: View {
             // badge gives way to the field, which `body` positions.
             EmptyView()
         } else if let radial, label.isCircleRadius,
-                  !viewModel.sketchTransformActive,
                   (viewModel.mode.sketchTool == .circle || label.hasCircleRadiusDirection),
                   let dimensionID = label.dimensionID,
                   viewModel.selectedDimensionID == dimensionID {
@@ -369,7 +335,7 @@ struct SketchDimensionOverlay: View {
         let dragAnchor: CGPoint = diameter?.anchor ?? linear?.anchor ?? anchor
         let dragMask: GestureMask = diameter != nil || linear != nil ? .all : .none
         let fallback: CGPoint = linear.map { badgeWithinCanvas($0.anchor, in: size) }
-            ?? clearOfGizmo(anchor, along: start, end)
+            ?? anchor
         let placed: CGPoint = arc?.anchor ?? radial?.anchor ?? diameter?.anchor ?? fallback
         let position: CGPoint = label.isPolygonSideCount
             ? polygonCountAnchor(start: start, end: end, in: size) : placed
@@ -553,7 +519,7 @@ struct SketchDimensionOverlay: View {
                                  y: (center.y + tip.y) / 2 - CGFloat(cos(angle)) * 20), angle)
         }
         var extensionLength: CGFloat = 220
-        let rail: CGFloat = viewModel.sketchTransformActive ? 16 : railInset
+        let rail: CGFloat = railInset
         let left: CGFloat = AppSettings.shared.paletteOnRight ? rail : 96
         let right: CGFloat = AppSettings.shared.paletteOnRight ? 96 : rail
         let textWidth = (text as NSString).size(withAttributes: [
@@ -581,7 +547,7 @@ struct SketchDimensionOverlay: View {
 
     private func diameterLayout(_ start: CGPoint, _ end: CGPoint, anchor: CGPoint,
                                 text: String, sketchID: SketchID, manualAnchor: CGPoint?, in size: CGSize) -> SketchDiameterDimensionLayout? {
-        let rail: CGFloat = viewModel.mode.isSketching && !viewModel.sketchTransformActive ? 184 : 16
+        let rail: CGFloat = viewModel.mode.isSketching ? 184 : 16
         let left = AppSettings.shared.paletteOnRight ? rail : 96
         let right = AppSettings.shared.paletteOnRight ? 96 : rail
         let bounds = CGRect(x: left, y: 140, width: max(1, size.width - left - right),
@@ -594,9 +560,9 @@ struct SketchDimensionOverlay: View {
         let headOn = viewModel.session.document.sketches.first(where: { $0.id == sketchID })
             .map { (viewModel.cameraControl?.offAxisDegrees(to: $0.plane) ?? 90) < 1.1 } ?? false
         return SketchDiameterDimensionLayout.make(start: start, end: end, anchor: anchor,
-            clearance: viewModel.sketchTransformActive ? 60 : 20,
+            clearance: 20,
             available: bounds, textWidth: width, allowVertical: headOn, manualAnchor: manualAnchor,
-            preferVertical: !viewModel.sketchTransformActive && viewModel.mode.sketchTool != .circle
+            preferVertical: viewModel.mode.sketchTool != .circle
                 && viewModel.selectedCircleCenterID == nil && viewModel.retainedCircleCenterReadoutID == nil)
     }
 

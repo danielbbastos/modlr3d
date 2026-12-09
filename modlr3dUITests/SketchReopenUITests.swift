@@ -55,11 +55,9 @@ final class SketchReopenUITests: XCTestCase {
         sleep(2)
         shot("01-reopened-sketch-dark")
         // The reopened sketch is the one being edited, so tapping its edge
-        // selects it (the Move/Rotate chip appears). On a new empty sketch
-        // over the same plane the old rectangle could not be selected.
+        // selects it. On a new empty sketch over the same plane the old
+        // rectangle could not be selected.
         p(0.50, 0.304).tap()
-        XCTAssertTrue(app.buttons["SketchTransformMode"].waitForExistence(timeout: 3),
-                      "double-tapping the region reopens that sketch, not a new one")
         shot("02-reopened-edge-selected")
     }
 }

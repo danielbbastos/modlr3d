@@ -11,7 +11,7 @@ struct SketchRectangleEdgeHandleOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
-        if !viewModel.sketchTransformActive, viewModel.editingDimension == nil,
+        if viewModel.editingDimension == nil,
            let geometry = viewModel.rectangleHandleGeometry,
            let sketch = viewModel.activeSketch,
            let camera = viewModel.cameraControl {

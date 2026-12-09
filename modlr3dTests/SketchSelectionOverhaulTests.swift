@@ -128,13 +128,25 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(vm.mode, .sketching(s.id, tool: nil))
         XCTAssertFalse(vm.orthographicEnabled, "the camera stayed in 3D, so does the projection")
         XCTAssertFalse(vm.sketchFlat.isFlat)
-        // Landing head-on brings the flat view; leaving the sketch restores.
+        XCTAssertTrue(vm.showsNormalToSketch)
+        // Passing head-on keeps perspective; Normal to Sketch flattens.
         vm.sketchCameraMoved(offAxisDegrees: 0)
+        XCTAssertFalse(vm.orthographicEnabled)
+        vm.lookAtSketch()
         XCTAssertTrue(vm.orthographicEnabled)
+        XCTAssertEqual(camera.headOnMoves, 1)
         vm.exitSketch()
         XCTAssertFalse(vm.orthographicEnabled)
-        // A normal entry (the camera flies head-on) still goes flat at once.
+        // A normal entry (the camera flies head-on) still goes flat at once;
+        // an orbit leaves it and coming back head-on doesn't restore it.
         vm.openItemSketch(s.id)
+        XCTAssertTrue(vm.orthographicEnabled)
+        vm.sketchCameraMoved(offAxisDegrees: 0)
+        vm.sketchCameraMoved(offAxisDegrees: 30)
+        XCTAssertFalse(vm.orthographicEnabled)
+        vm.sketchCameraMoved(offAxisDegrees: 0)
+        XCTAssertFalse(vm.orthographicEnabled)
+        vm.lookAtSketch()
         XCTAssertTrue(vm.orthographicEnabled)
     }
 
@@ -204,6 +216,9 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(vm.mode, .idle)
         XCTAssertEqual(vm.selectedSketchEntityIDs, Set(s.entities.map(\.id)))
         XCTAssertTrue(vm.hasModelSketchSelection)
+        XCTAssertTrue(vm.isMoveToolActive, "whole shapes arm Transform > Move")
+        XCTAssertFalse(vm.isRotateToolActive)
+        XCTAssertEqual(vm.openPaletteGroupRequest, "Transform")
     }
 
     func testExitWithNothingSelectedIsPlain() throws {
@@ -213,6 +228,8 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         vm.exitSketch()
         XCTAssertEqual(vm.mode, .idle)
         XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertFalse(vm.isMoveToolActive)
+        XCTAssertNil(vm.openPaletteGroupRequest)
     }
 
     func testExitWithLoneOpenEdgesStaysIdleWithTheSelection() throws {
@@ -225,6 +242,8 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         vm.exitSketch()
         XCTAssertEqual(vm.mode, .idle, "collinear remainder cannot hinge on the axis")
         XCTAssertEqual(vm.selectedSketchEntityIDs, [l1.id, l2.id])
+        XCTAssertTrue(vm.isMoveToolActive, "open edges with no hinge arm Transform > Move")
+        XCTAssertEqual(vm.openPaletteGroupRequest, "Transform")
     }
 
     private func hingeSketch(_ vm: EditorViewModel) -> (Sketch, SketchEntity, SketchEntity) {
@@ -245,6 +264,9 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         let dir = try XCTUnwrap(state.axisDirection)
         XCTAssertEqual(simd_distance(dir, SIMD3(1, 0, 0)), 0, accuracy: 1e-9)
         XCTAssertEqual(state.sketchBaselines.first?.ids, [arm.id])
+        XCTAssertTrue(vm.isRotateToolActive, "the hinge case arms Transform > Rotate")
+        XCTAssertFalse(vm.isMoveToolActive)
+        XCTAssertEqual(vm.openPaletteGroupRequest, "Transform")
 
         // Preview tilts the arm off the plane (split sketch), cancel restores.
         vm.setRotateAngle(90)
@@ -434,6 +456,256 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         vm.mode = .sketching(s.id, tool: nil)
         _ = vm.beginSketchStroke(ray: oblique(SIMD2(2, 0)), isPencil: true)
         XCTAssertEqual(vm.mode, .sketching(s.id, tool: nil))
+    }
+
+    // MARK: Pen drag on a selection, no gizmo
+
+    /// A straight-down ray through ground-plane local `p`.
+    private func down(_ p: SIMD2<Double>) -> Ray {
+        Ray(origin: SIMD3<Float>(SketchPlane.ground.toWorld(p) + SIMD3(0, 10, 0)),
+            direction: SIMD3(0, -1, 0))
+    }
+
+    private func line(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> SketchEntity {
+        .line(id: UUID(), a: a, b: b)
+    }
+
+    private func endpoints(_ vm: EditorViewModel, _ id: UUID) -> [SIMD2<Double>] {
+        guard case let .line(_, a, b)? = vm.activeSketch?.entities.first(where: { $0.id == id }) else { return [] }
+        return [a, b]
+    }
+
+    private func dragSketch(_ vm: EditorViewModel, from a: SIMD2<Double>, to b: SIMD2<Double>) -> Bool {
+        let began = vm.beginSketchStroke(ray: down(a))
+        vm.updateSketchStroke(ray: down(b))
+        vm.endSketchStroke(ray: down(b))
+        return began
+    }
+
+    /// Three loose lines in one sketch, open for editing with no tool armed.
+    private func looseLines(_ vm: EditorViewModel) -> (Sketch, [SketchEntity]) {
+        let ls = [line(SIMD2(0, 0), SIMD2(4, 0)), line(SIMD2(10, 0), SIMD2(14, 0)),
+                  line(SIMD2(0, 8), SIMD2(4, 8))]
+        let s = seed(vm, ls)
+        vm.openItemSketch(s.id)
+        vm.mode = .sketching(s.id, tool: nil)
+        return (s, ls)
+    }
+
+    func testDraggingASelectedEntityOfAMultiSelectionMovesThemAllInOneUndoStep() throws {
+        let (vm, _) = try makeViewModel()
+        let snap = AppSettings.shared.snapToGrid
+        AppSettings.shared.snapToGrid = false
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (s, ls) = looseLines(vm)
+        vm.selectSketchEntitiesInOrder([ls[0].id, ls[1].id])
+        let depth = vm.session.undoStack.undoCommands.count
+        XCTAssertTrue(dragSketch(vm, from: SIMD2(2, 0), to: SIMD2(2, 5)))
+        for (id, expected) in [(ls[0].id, [SIMD2<Double>(0, 5), SIMD2(4, 5)]),
+                               (ls[1].id, [SIMD2<Double>(10, 5), SIMD2(14, 5)])] {
+            for (got, want) in zip(endpoints(vm, id), expected) {
+                XCTAssertEqual(simd_distance(got, want), 0, accuracy: 1e-6)
+            }
+        }
+        XCTAssertEqual(endpoints(vm, ls[2].id), [SIMD2(0, 8), SIMD2(4, 8)], "unselected line stays")
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [ls[0].id, ls[1].id], "selection survives the drag")
+        vm.undo()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
+        let (vm, _) = try makeViewModel()
+        let snap = AppSettings.shared.snapToGrid
+        AppSettings.shared.snapToGrid = false
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (_, ls) = looseLines(vm)
+        vm.selectSketchEntitiesInOrder([ls[0].id, ls[1].id])
+        XCTAssertTrue(dragSketch(vm, from: SIMD2(2, 8), to: SIMD2(2, 6)))
+        XCTAssertEqual(endpoints(vm, ls[2].id), [SIMD2(0, 6), SIMD2(4, 6)])
+        XCTAssertEqual(endpoints(vm, ls[0].id), [SIMD2(0, 0), SIMD2(4, 0)])
+        XCTAssertEqual(endpoints(vm, ls[1].id), [SIMD2(10, 0), SIMD2(14, 0)])
+    }
+
+    func testDraggingTheOnlySelectedEntityKeepsTheSingleEntityDrag() throws {
+        let (vm, _) = try makeViewModel()
+        let snap = AppSettings.shared.snapToGrid
+        AppSettings.shared.snapToGrid = false
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (_, ls) = looseLines(vm)
+        vm.selectSketchEntitiesInOrder([ls[0].id])
+        XCTAssertTrue(dragSketch(vm, from: SIMD2(2, 0), to: SIMD2(2, 3)))
+        XCTAssertEqual(endpoints(vm, ls[0].id), [SIMD2(0, 3), SIMD2(4, 3)])
+        XCTAssertEqual(endpoints(vm, ls[1].id), [SIMD2(10, 0), SIMD2(14, 0)])
+    }
+
+    func testNoSelectionGizmoIsDrawnWhileSketching() throws {
+        let (vm, _) = try makeViewModel()
+        let (_, ls) = looseLines(vm)
+        let gizmoBlue = SIMD4<Float>(0.0, 0.60, 1.0, 1)
+        vm.selectSketchEntitiesInOrder([ls[0].id, ls[1].id])
+        XCTAssertFalse(vm.scene.sketchLines.contains { $0.color == gizmoBlue })
+        XCTAssertFalse(vm.scene.sketchLines.contains { $0.segments.count >= 96 },
+                       "no rotate ring (48 segments) around the selection")
+    }
+
+    // MARK: Transform tools on sketch selections
+
+    func testBeginMoveToolWithASketchSelectionArmsAndCancelDropsTheSelection() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, [line(SIMD2(0, 0), SIMD2(4, 0)), line(SIMD2(0, 3), SIMD2(4, 3))])
+        vm.selectedSketchEntityIDs = [s.entities[0].id]
+        XCTAssertTrue(vm.canTransformModelSketches)
+        XCTAssertFalse(vm.isMoveToolActive)
+        vm.beginMoveTool()
+        XCTAssertTrue(vm.isMoveToolActive)
+        vm.cancelMoveTool()
+        XCTAssertFalse(vm.isMoveToolActive)
+        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        vm.selectedSketchEntityIDs = [s.entities[0].id]
+        vm.beginMoveTool()
+        vm.selectedSketchEntityIDs = []
+        vm.selectedSketchEntityIDs = [s.entities[1].id]
+        XCTAssertFalse(vm.isMoveToolActive, "emptying the selection disarms the tool")
+    }
+
+    func testBeginRotateToolWithAHingeUsesTheAxis() throws {
+        let (vm, _) = try makeViewModel()
+        let (s, axis, arm) = hingeSketch(vm)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id])
+        vm.beginRotateTool()
+        XCTAssertTrue(vm.isRotateToolActive)
+        let state = try XCTUnwrap(vm.rotateAxisState)
+        XCTAssertTrue(state.hasAxis)
+        XCTAssertEqual(state.axisEntityID, axis.id)
+        XCTAssertEqual(state.sketchBaselines.first?.ids, [arm.id])
+        vm.cancelRotateTool()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testBeginRotateToolWithNoAxisAmongThePicksWaitsForAnAxisTap() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(0, 0), SIMD2(4, 0))
+        let b = line(SIMD2(10, 0), SIMD2(14, 0))
+        let c = line(SIMD2(0, 5), SIMD2(4, 5))
+        let s = seed(vm, [a, b, c])
+        vm.selectSketchEntitiesInOrder([a.id, b.id])
+        vm.beginRotateTool()
+        XCTAssertEqual(vm.mode, .rotatingAroundAxis)
+        var state = try XCTUnwrap(vm.rotateAxisState)
+        XCTAssertFalse(state.hasAxis, "collinear picks have no usable axis")
+        XCTAssertEqual(state.sketchBaselines.first?.ids, [a.id, b.id])
+        vm.setRotateAngle(30) // ignored until an axis exists
+        XCTAssertEqual(try sketch(vm, s.id), s)
+
+        // Tap the unselected line: it becomes the axis and the picks preview.
+        vm.handle(.tap(ray: down(SIMD2(2, 5))))
+        state = try XCTUnwrap(vm.rotateAxisState)
+        XCTAssertTrue(state.hasAxis)
+        XCTAssertEqual(state.axisEntityID, c.id)
+        vm.setRotateAngle(90)
+        XCTAssertEqual(vm.session.document.sketches.count, 2, "picks tilted off the plane preview as a split")
+        let depth = vm.session.undoStack.undoCommands.count
+        vm.commitRotateAxis()
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1)
+        XCTAssertEqual(vm.session.document.sketches.count, 2)
+        vm.undo()
+        XCTAssertEqual(vm.session.document.sketches.count, 1)
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testBeginRotateToolWithNoAxisAcceptsAWorldAxis() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(1, 1), SIMD2(4, 1))
+        let b = line(SIMD2(6, 1), SIMD2(9, 1))
+        let s = seed(vm, [a, b])
+        vm.selectSketchEntitiesInOrder([a.id, b.id])
+        vm.beginRotateTool()
+        XCTAssertFalse(try XCTUnwrap(vm.rotateAxisState).hasAxis)
+        vm.setRotateWorldAxis(.x)
+        XCTAssertTrue(try XCTUnwrap(vm.rotateAxisState).hasAxis)
+        vm.setRotateAngle(90)
+        XCTAssertNotEqual(try sketch(vm, s.id).plane, s.plane, "the whole sketch turns with its frame")
+        vm.cancelRotateAxis()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    // MARK: Copy badge on sketch selections
+
+    func testCopyOnGizmoMoveAddsMovedCopiesAndLeavesTheOriginals() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(0, 0), SIMD2(4, 0))
+        let b = line(SIMD2(0, 3), SIMD2(4, 3))
+        let s = seed(vm, [a, b])
+        vm.selectedSketchEntityIDs = [a.id]
+        vm.copyOnDrag = true
+        let depth = vm.session.undoStack.undoCommands.count
+        vm.beginMove()
+        vm.updateMove(delta: SIMD3(0, 0, -5)) // +5 in sketch v
+        vm.endMove()
+        let after = try sketch(vm, s.id)
+        XCTAssertEqual(after.entities.count, 3)
+        XCTAssertEqual(Array(after.entities.prefix(2)), s.entities, "originals untouched")
+        guard case let .line(copyID, p, q) = try XCTUnwrap(after.entities.last) else { return XCTFail() }
+        XCTAssertNotEqual(copyID, a.id)
+        XCTAssertEqual(simd_distance(p, SIMD2(0, 5)), 0, accuracy: 1e-9)
+        XCTAssertEqual(simd_distance(q, SIMD2(4, 5)), 0, accuracy: 1e-9)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [copyID])
+        XCTAssertFalse(vm.copyOnDrag, "the badge resets after the drag")
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1)
+        vm.undo()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testCopyOnGizmoMoveOfAWholeSketchAddsANewSketch() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 4, 3))
+        vm.selectedSketchEntityIDs = Set(s.entities.map(\.id))
+        vm.copyOnDrag = true
+        vm.beginMove()
+        vm.updateMove(delta: SIMD3(6, 0, 0))
+        vm.endMove()
+        XCTAssertEqual(vm.session.document.sketches.count, 2)
+        XCTAssertEqual(try sketch(vm, s.id), s, "the original sketch is untouched")
+        let copy = try XCTUnwrap(vm.session.document.sketches.first { $0.id != s.id })
+        XCTAssertEqual(copy.entities.count, 4)
+        XCTAssertTrue(Set(copy.entities.map(\.id)).isDisjoint(with: s.entities.map(\.id)), "new entity ids")
+        XCTAssertEqual(simd_distance(copy.plane.origin, SIMD3(6, 0, 0)), 0, accuracy: 1e-9)
+        vm.undo()
+        XCTAssertEqual(vm.session.document.sketches.count, 1)
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testCopyOnRotateAroundAxisCommitsACopyAndKeepsTheOriginals() throws {
+        let (vm, _) = try makeViewModel()
+        let (s, axis, arm) = hingeSketch(vm)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id])
+        vm.beginRotateTool()
+        XCTAssertTrue(vm.isRotatingModelSketches)
+        vm.copyOnDrag = true
+        vm.setRotateAngle(90)
+        XCTAssertEqual(try sketch(vm, s.id), s, "the preview leaves the originals in place")
+        XCTAssertEqual(vm.session.document.sketches.count, 2, "the preview shows the copy")
+        let depth = vm.session.undoStack.undoCommands.count
+        vm.commitRotateAxis()
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1)
+        XCTAssertEqual(vm.session.document.sketches.count, 2)
+        XCTAssertEqual(try sketch(vm, s.id), s)
+        let copy = try XCTUnwrap(vm.session.document.sketches.first { $0.id != s.id })
+        XCTAssertNotEqual(copy.entities.first?.id, arm.id)
+        XCTAssertFalse(vm.copyOnDrag)
+        vm.undo()
+        XCTAssertEqual(vm.session.document.sketches.count, 1)
+        XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testCopyBadgeIsAvailableWhileRotatingSketchEntities() throws {
+        let (vm, _) = try makeViewModel()
+        let (_, axis, arm) = hingeSketch(vm)
+        vm.selectSketchEntitiesInOrder([axis.id, arm.id])
+        XCTAssertNotNil(vm.gizmoOrigin, "the Move gizmo's badges show on a sketch selection")
+        vm.beginRotateTool()
+        XCTAssertTrue(vm.isRotatingModelSketches, "the Copy badge stays up while Rotate is open on sketches")
     }
 
     // MARK: Arrow outline
