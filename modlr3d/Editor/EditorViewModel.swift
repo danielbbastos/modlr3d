@@ -1790,7 +1790,9 @@ final class EditorViewModel {
             // A spline a stroke is extending draws ghosted (below), under
             // the live curve, instead of in its normal pass.
             let ghostID = sketch.id == activeSketchID ? splineStroke?.entityID : nil
-            let drawn = sketch.entities.filter { $0.id != ghostID }
+            // Outside the sketch, lines that bound only used-up regions go.
+            let consumed = sketch.id == activeSketchID ? [] : consumedEntityIDs(of: sketch)
+            let drawn = sketch.entities.filter { $0.id != ghostID && !consumed.contains($0.id) }
             if let ghostID, let ghost = sketch.entities.first(where: { $0.id == ghostID }) {
                 scene.sketchLines.append(SketchLineBatch(
                     segments: SketchTessellator.segments(for: [ghost], on: sketch.plane),
@@ -7402,15 +7404,49 @@ final class EditorViewModel {
     // MARK: - Profile fills (cached per sketch content)
 
     private var fillCache: [SketchID: (
-        entities: [SketchEntity], construction: Set<UUID>, batches: [SketchFillBatch]
+        entities: [SketchEntity], construction: Set<UUID>, seeds: [SIMD2<Double>],
+        batches: [SketchFillBatch], consumed: Set<UUID>
     )] = [:]
 
+    /// Seed points of the regions live features were built from.
+    private func featureSeeds(of sketchID: SketchID) -> [SIMD2<Double>] {
+        session.document.features.nodes
+            .filter { !$0.suppressed }
+            .flatMap { $0.kind.profileRefs }
+            .filter { $0.sketchID == sketchID }
+            .compactMap(\.seedPoint)
+    }
+
+    /// Outside the sketch, a region a feature was built from is used up: it
+    /// no longer fills, and the lines that bound only used regions are not
+    /// drawn, so moving the body does not uncover its old shape (the reference app
+    /// hides a used sketch; here the plane's other shapes stay visible).
     private func fillBatches(for sketch: Sketch) -> [SketchFillBatch] {
+        sketchFill(for: sketch).batches
+    }
+
+    private func consumedEntityIDs(of sketch: Sketch) -> Set<UUID> {
+        sketchFill(for: sketch).consumed
+    }
+
+    private func sketchFill(for sketch: Sketch) -> (batches: [SketchFillBatch], consumed: Set<UUID>) {
+        let seeds = featureSeeds(of: sketch.id)
         if let cached = fillCache[sketch.id], cached.entities == sketch.entities,
-           cached.construction == sketch.constructionEntityIDs {
-            return cached.batches
+           cached.construction == sketch.constructionEntityIDs, cached.seeds == seeds {
+            return (cached.batches, cached.consumed)
         }
-        let profiles = ProfileDetector.detectProfiles(in: sketch)
+        let all = ProfileDetector.detectProfiles(in: sketch)
+        let seeded = Set(seeds.compactMap { seed in
+            all.filter { $0.contains(seed) }.min { abs($0.area) < abs($1.area) }?.id
+        })
+        var bounding: [UUID: Bool] = [:] // entity → bounds only used regions
+        for profile in all {
+            for id in profile.sourceEntityIDs {
+                bounding[id] = (bounding[id] ?? true) && seeded.contains(profile.id)
+            }
+        }
+        let consumed = Set(bounding.filter(\.value).keys)
+        let profiles = all.filter { !seeded.contains($0.id) }
         var batches: [SketchFillBatch] = []
         let fillColor = SIMD4<Float>(0.36, 0.58, 0.92, 0.28)
         for profile in profiles {
@@ -7422,8 +7458,8 @@ final class EditorViewModel {
                 batches.append(SketchFillBatch(triangles: triangles, color: fillColor))
             }
         }
-        fillCache[sketch.id] = (sketch.entities, sketch.constructionEntityIDs, batches)
-        return batches
+        fillCache[sketch.id] = (sketch.entities, sketch.constructionEntityIDs, seeds, batches, consumed)
+        return (batches, consumed)
     }
 
     // MARK: - Toolbar actions
@@ -10354,6 +10390,11 @@ final class EditorViewModel {
             if best == nil || t < best!.distance {
                 let all = ProfileDetector.detectProfiles(in: sketch)
                 let holes = ProfileDetector.holes(of: innermost, among: all)
+                // A used-up region is not drawn outside its sketch, so it is
+                // not there to tap either (re-picks pass includeHidden).
+                if !includeHidden, !mode.isSketching, featureSeeds(of: sketch.id).contains(where: { seed in
+                    innermost.contains(seed) && !holes.contains { $0.contains(seed) }
+                }) { continue }
                 best = (innermost, holes, plane, sketch.id, t)
             }
         }
@@ -14712,8 +14753,16 @@ final class EditorViewModel {
     private func sketchOutlineHit(
         ray: Ray, occluderDepth: Float
     ) -> (sketchID: SketchID, entityID: UUID)? {
+        // Lines of used-up regions are not drawn, so they can't be tapped.
+        let pickable = session.document.sketches.map { sketch -> Sketch in
+            let consumed = consumedEntityIDs(of: sketch)
+            guard !consumed.isEmpty else { return sketch }
+            var visible = sketch
+            visible.entities.removeAll { consumed.contains($0.id) }
+            return visible
+        }
         guard let hit = SketchHitTester.nearestEntity(
-            along: ray, in: session.document.sketches,
+            along: ray, in: pickable,
             tolerance: modelSketchPickTolerance, maximumDepth: occluderDepth
         ), let owner = session.document.sketches.first(where: { sketch in
             sketch.entities.contains { $0.id == hit.entity.id }

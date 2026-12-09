@@ -641,6 +641,24 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(vm.emptyCanvasTapCount, start + 1)
     }
 
+    func testAnExtrudedRegionStopsFillingAndItsLinesGoButTheOtherShapeStays() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 10, 6) + square(30, 0, 8, 8))
+        vm.mode = .idle
+        XCTAssertEqual(vm.scene.profileFills.count, 2)
+        vm.handle(.tap(ray: down(SIMD2(5, 3))))
+        guard case .extruding = vm.mode else { return XCTFail("expected Extrude, got \(vm.mode)") }
+        vm.setExtrudeDistance(5)
+        vm.commitTool()
+        XCTAssertEqual(vm.session.document.bodies.count, 1)
+        let sketch = try XCTUnwrap(vm.session.document.sketches.first { $0.id == s.id })
+        XCTAssertFalse(sketch.isHidden, "the other square still needs it")
+        XCTAssertEqual(vm.scene.profileFills.count, 1, "the used square no longer fills")
+        // The used square's lines are gone; the other square's 4 remain.
+        let lineSegments = vm.scene.sketchLines.map(\.segments.count).reduce(0, +)
+        XCTAssertEqual(lineSegments, 4 * 2)
+    }
+
     func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
         let (vm, _) = try makeViewModel()
         let snap = AppSettings.shared.snapToGrid
