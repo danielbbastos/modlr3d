@@ -555,8 +555,14 @@ struct EditorView: View {
         let icon = SketchHint.iconKind(tool: tool, lineArcMode: viewModel.lineArcMode,
                                        splineType: viewModel.splineType,
                                        rectangleType: viewModel.rectangleType)
+        // The state chip and cancel buttons show even with no tool armed: a
+        // conflicting system must always say so (drags spring back otherwise).
+        let hasState = viewModel.sketchSolveConflict
+            || viewModel.sketchDefinitionStatus?.fullyDefined == true
+            || viewModel.sketchAxisPickCancel != nil
+            || (tool == .rect && viewModel.hasPendingRectangle)
         return VStack(spacing: 8) {
-            if title != nil || instruction != nil {
+            if title != nil || instruction != nil || hasState {
                 HStack(spacing: 12) {
                     if let icon {
                         SketchToolIcon(kind: icon, selected: true, color: SelectedToolStyle.amber)
