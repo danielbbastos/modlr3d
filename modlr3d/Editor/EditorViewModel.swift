@@ -7801,6 +7801,7 @@ final class EditorViewModel {
     func handle(_ event: ViewportEvent) {
         switch event {
         case .tap(let ray):
+            if tapHitsNothing(ray) { emptyCanvasTapCount &+= 1 }
             handleTap(ray: ray)
         case .doubleTap(let ray):
             handleDoubleTap(ray: ray)
@@ -7809,6 +7810,21 @@ final class EditorViewModel {
 
     func fitView() {
         cameraControl?.fitScene()
+    }
+
+    /// Counts taps on empty canvas: no body, sketch line, point or filled
+    /// region under the finger. Every open rail menu closes on one.
+    private(set) var emptyCanvasTapCount = 0
+
+    private func tapHitsNothing(_ ray: Ray) -> Bool {
+        if HitTester.pickBody(ray: ray, in: scene) != nil { return false }
+        if profileHit(ray: ray) != nil { return false }
+        if sketchOutlineHit(ray: ray, occluderDepth: .infinity) != nil { return false }
+        if let sketch = activeSketch, let raw = rawSketchPoint(from: ray) {
+            if sketchGeometryHit(at: raw, in: sketch) { return false }
+            if !ProfileDetector.profiles(at: raw, in: sketch).isEmpty { return false }
+        }
+        return true
     }
 
     // MARK: - Views popover (standard views + projection, spec §7.3)

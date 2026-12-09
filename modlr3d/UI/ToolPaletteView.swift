@@ -159,6 +159,10 @@ struct ToolPaletteView: View {
             if viewModel.openPaletteGroupRequest == nil { dismissFlyouts() }
         }
         .onChange(of: viewModel.openPaletteGroupRequest) { _, request in openRequestedGroup(request) }
+        // A tap on empty canvas closes any open group or column.
+        .onChange(of: viewModel.emptyCanvasTapCount) { _, _ in
+            withAnimation(.snappy(duration: 0.18)) { dismissFlyouts() }
+        }
         .onAppear { openRequestedGroup(viewModel.openPaletteGroupRequest) }
         // Arming another tool closes a column that belongs to the old one.
         .onChange(of: viewModel.mode.sketchTool) { _, tool in

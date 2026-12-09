@@ -628,6 +628,19 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(vm.selectedSketchEntityIDs, [s.entities[1].id])
     }
 
+    func testOnlyAnEmptyCanvasTapCountsAsEmpty() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 10, 6))
+        vm.openItemSketch(s.id)
+        vm.mode = .sketching(s.id, tool: nil)
+        let start = vm.emptyCanvasTapCount
+        vm.handle(.tap(ray: down(SIMD2(10, 3)))) // an edge
+        vm.handle(.tap(ray: down(SIMD2(5, 3))))  // inside the square
+        XCTAssertEqual(vm.emptyCanvasTapCount, start)
+        vm.handle(.tap(ray: down(SIMD2(60, 60)))) // empty grid
+        XCTAssertEqual(vm.emptyCanvasTapCount, start + 1)
+    }
+
     func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
         let (vm, _) = try makeViewModel()
         let snap = AppSettings.shared.snapToGrid
