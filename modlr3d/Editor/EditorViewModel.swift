@@ -7425,7 +7425,7 @@ final class EditorViewModel {
         sketchFill(for: sketch).batches
     }
 
-    private func consumedEntityIDs(of sketch: Sketch) -> Set<UUID> {
+    func consumedEntityIDs(of sketch: Sketch) -> Set<UUID> {
         sketchFill(for: sketch).consumed
     }
 

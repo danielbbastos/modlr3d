@@ -659,6 +659,25 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(lineSegments, 4 * 2)
     }
 
+    func testAnEdgeSharedWithAnUnusedRegionStays() throws {
+        // A 18 × 6 rectangle split at x = 10: the bottom, top and divider
+        // also bound the right-hand region, so extruding the left one hides
+        // only its own left edge.
+        let (vm, _) = try makeViewModel()
+        let left = line(SIMD2(0, 0), SIMD2(0, 6))
+        let s = seed(vm, [line(SIMD2(0, 0), SIMD2(18, 0)), line(SIMD2(18, 0), SIMD2(18, 6)),
+                          line(SIMD2(18, 6), SIMD2(0, 6)), left, line(SIMD2(10, 0), SIMD2(10, 6))])
+        vm.mode = .idle
+        XCTAssertEqual(vm.scene.profileFills.count, 2)
+        vm.handle(.tap(ray: down(SIMD2(5, 3))))
+        guard case .extruding = vm.mode else { return XCTFail("expected Extrude, got \(vm.mode)") }
+        vm.setExtrudeDistance(5)
+        vm.commitTool()
+        let after = try sketch(vm, s.id)
+        XCTAssertEqual(vm.consumedEntityIDs(of: after), [left.id])
+        XCTAssertEqual(vm.scene.profileFills.count, 1, "the right region still fills")
+    }
+
     func testDraggingAnUnselectedEntityOnlyMovesThatEntity() throws {
         let (vm, _) = try makeViewModel()
         let snap = AppSettings.shared.snapToGrid
@@ -876,6 +895,33 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(Array(after.entities.prefix(3)), s.entities)
         vm.undo()
         XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testACopyKeepsOnlyTheConstraintsWhollyInsideItRemapped() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(1, 1), SIMD2(4, 1))
+        let b = line(SIMD2(6, 1), SIMD2(9, 1))
+        let c = line(SIMD2(0, 8), SIMD2(3, 8))
+        var source = Sketch(name: "S", plane: .ground, entities: [a, b, c])
+        source.constraints = [
+            SketchConstraint(kind: .horizontal, refs: [ConstraintRef(entityID: a.id, role: .whole)]),
+            SketchConstraint(kind: .parallel, refs: [ConstraintRef(entityID: a.id, role: .whole),
+                                                     ConstraintRef(entityID: c.id, role: .whole)]),
+        ]
+        vm.session.perform(AddSketchCommand(sketch: source))
+        vm.selectSketchEntitiesInOrder([a.id, b.id])
+        vm.beginRotateTool()
+        vm.setRotateWorldAxis(.x) // tilts: the copy is a sketch of its own
+        vm.copyOnDrag = true
+        vm.setRotateAngle(30)
+        vm.commitRotateAxis()
+        let copy = try XCTUnwrap(vm.session.document.sketches.first { $0.id != source.id })
+        XCTAssertEqual(copy.entities.count, 2)
+        let copyOfA = try XCTUnwrap(copy.entities.first).id
+        XCTAssertNotEqual(copyOfA, a.id)
+        XCTAssertEqual(copy.constraints.map(\.kind), [.horizontal], "the one reaching c is dropped")
+        XCTAssertEqual(copy.constraints.first?.refs.map(\.entityID), [copyOfA])
+        XCTAssertEqual(try sketch(vm, source.id).constraints, source.constraints)
     }
 
     func testWorldAxisTurnsTheOldAxisLineWithTheRest() throws {
