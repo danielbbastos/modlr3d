@@ -399,12 +399,23 @@ extension OCCTKernel {
         let offset = offsetFacesResultWithAncestry(
             handle, at: points, distance: distance, tolerance: tolerance,
             capturingFailure: capturingFailure, deadlineSeconds: deadlineSeconds)
-        guard let flat, case let .success(built) = offset,
-              !offsetMovedOnlyTheFace(before: handle, after: built.handle, face: flat,
-                                      render: render, distance: distance)
+        guard let flat else { return offset }
+        if case let .success(built) = offset,
+           offsetMovedOnlyTheFace(before: handle, after: built.handle, face: flat,
+                                  render: render, distance: distance) {
+            return offset
+        }
+        // BRepOffset either moved the whole body or threw (on a part whose
+        // rounds chain all the way round it, it gives up past ~2 mm). Moving
+        // the one face is what was asked: push/pull does that, and its result
+        // must pass the same check, so a cut past the far side stays refused.
+        guard case let .success(pushed) = pushPullResult(handle, face: flat, render: render,
+                                                         distance: distance),
+              volume(pushed) > 0,
+              offsetMovedOnlyTheFace(before: handle, after: pushed, face: flat,
+                                     render: render, distance: distance)
         else { return offset }
-        return pushPullResult(handle, face: flat, render: render, distance: distance)
-            .map { ($0, ShapeAncestry(rows: [])) }
+        return .success((pushed, ShapeAncestry(rows: [])))
     }
 
     /// True when `after` differs from `before` by what moving `face`

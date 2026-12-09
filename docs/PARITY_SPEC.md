@@ -988,7 +988,9 @@ One flat face's offset is checked (`OCCTKernel.checkedOffsetFacesResultWithAnces
 2026-12-09): when the volume change is not within ¼–4× area × distance —
 BRepOffset following the tangent rounds from the armrest lid's 6 mm² strip end
 over the whole part and offsetting every face — the face is moved with the
-push/pull kernel instead (its round goes with it); a refusal stays a refusal.
+push/pull kernel instead (its round goes with it). When BRepOffset throws (on
+the lid, from 2.5 mm on) push/pull is tried too and kept only if it passes the
+same check, so a cut past the far side is still refused.
 Replay runs the same check.
 Extrude stays one switch away in the bar (one flat face only), and it is
 the reference app's Extrude, not a moved face: the face's own prism, previewed beside

@@ -62,13 +62,15 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         let pushed = try OCCTKernel.pushPullResult(
             brep, face: cap, render: body.render, distance: 2).get()
         let expected = OCCTKernel.volume(pushed) - before
-        for d in [2.0, -2.0] {
+        // Past ~2 mm BRepOffset throws on this part; the cap still moves
+        // (report 2026-12-09: "only works for about 2mm").
+        for d in [2.0, -2.0, 6.0, -6.0, 15.0] {
             let moved = try OCCTKernel.checkedOffsetFacesResultWithAncestry(
                 brep, at: [point], distance: d, tolerance: tolerance,
                 flat: cap, render: body.render).get().handle
             XCTAssertTrue(OCCTKernel.healthReport(for: moved).isValid)
-            XCTAssertEqual(OCCTKernel.volume(moved) - before, d > 0 ? expected : -expected,
-                           accuracy: 0.05, "cap + its round, \(d) mm")
+            XCTAssertEqual(OCCTKernel.volume(moved) - before, expected * d / 2,
+                           accuracy: 0.05 * abs(d), "cap + its round, \(d) mm")
             XCTAssertEqual(OCCTKernel.bounds(moved)?.max.x ?? 0,
                            OCCTKernel.bounds(brep)?.max.x ?? 1, accuracy: 1e-6,
                            "the rest of the body did not move")
