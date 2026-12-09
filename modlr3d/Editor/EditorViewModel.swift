@@ -12605,7 +12605,9 @@ final class EditorViewModel {
         if let dimension = rectangleBaselineDimension {
             after.dimensions.append(dimension)
         }
-        session.perform(ReplaceSketchGeometryCommand(title: L("Draw Rectangle"), before: before, after: after))
+        session.perform(asDrawnGeometry(
+            ReplaceSketchGeometryCommand(title: L("Draw Rectangle"), before: before, after: after),
+            sketchID: sketchID))
         clearRectanglePlacement()
         // Keep the whole completed rectangle selected, exposing its two
         // adjacent lengths without automatically opening a keypad.
@@ -15302,11 +15304,11 @@ final class EditorViewModel {
         else { return }
         // Offsetting ADDS geometry, so downstream profiles keep resolving; the
         // sketch rebuild still runs so a dependent feature sees the new loop.
-        session.performWithSketchRebuild(AddSketchEntitiesCommand(
+        session.performWithSketchRebuild(asDrawnGeometry(AddSketchEntitiesCommand(
             sketchID: sketchID,
             entities: sketchOffsetPreview,
             title: L("Offset Edge")
-        ), sketchID: sketchID)
+        ), sketchID: sketchID), sketchID: sketchID)
         resetSketchOffsetState()
     }
 
@@ -15589,6 +15591,16 @@ final class EditorViewModel {
         lastShakeToggleSampleCount = 0
         strokeGuideHeading = SIMD2(1, 1)
         strokeGuideLastRaw = nil
+    }
+
+    /// Automatic Line/Arc detection distances, in screen points only. Fixed
+    /// millimetre floors (2 mm chord, 1 mm bow, 0.5 mm legs) made arcs
+    /// impossible when zoomed in on a fine grid: a fresh design at a 0.05 mm
+    /// grid draws sub-millimetre strokes, so a bowed stroke never switched.
+    nonisolated static func lineArcThresholds(worldPerPoint: Double)
+        -> (minLeg: Double, minChord: Double, minBow: Double, minTangent: Double) {
+        let w = max(worldPerPoint, 1e-9)
+        return (8 * w, 24 * w, 12 * w, 6 * w)
     }
 
     private func syncLineArcMode(for tool: SketchTool?) {
@@ -15969,10 +15981,10 @@ final class EditorViewModel {
             beginSketch(on: defined, tool: tool)
             return
         }
-        // No plane yet: show the origin plane tiles. Tapping one — or a
-        // planar face, a construction plane, or the bare ground — starts
-        // the sketch there.
-        mode = .pickingSketchPlane(tool: tool)
+        // No plane chosen: sketch straight away on the work plane or the
+        // grid's plane (as a double-tap on empty space does) rather than
+        // stranding the user on plane tiles.
+        beginSketch(on: workPlane ?? gridPosition.plane, tool: tool)
     }
 
     /// Tap the active tool off (palette toggle, same pattern as CreateTool):
@@ -16151,6 +16163,7 @@ final class EditorViewModel {
         // (Sketch itself was pressed), so the first drag draws.
         let tool = requested ?? .line
         syncLineArcMode(for: tool)
+        sketchConstructionMode = false
         let sketch = Sketch(name: session.document.uniqueSketchName(), plane: plane)
         session.preview { $0.sketches.append(sketch) }
         provisionalSketch = (sketch.id, session.undoStack.undoCommands.count)
@@ -16176,6 +16189,7 @@ final class EditorViewModel {
             return selectedSketchEntityIDs
         }()
         itemSelectedSketchID = nil
+        sketchConstructionMode = false
         cancelSymmetryAxisPick()
         clearRectanglePlacement()
         clearSplinePlacement()
@@ -16580,7 +16594,7 @@ final class EditorViewModel {
     }
 
     private func updateAutomaticLineArcDetection() {
-        let minLeg = max(0.5, 8 * worldPerPoint)
+        let minLeg = Self.lineArcThresholds(worldPerPoint: worldPerPoint).minLeg
         let sinceToggle = Array(strokeRawSamples.dropFirst(lastShakeToggleSampleCount))
         if sinceToggle.count >= 4,
            LineArcConstruction.detectShakeToggle(
@@ -16597,8 +16611,9 @@ final class EditorViewModel {
     /// Automatic mode: the stroke has bowed enough to read as an arc.
     private func strokeLooksCurved() -> Bool {
         LineArcConstruction.detectCurvedStroke(
-            samples: strokeRawSamples, minChord: max(2.0, 24 * worldPerPoint),
-            minBowDistance: max(1.0, 12 * worldPerPoint)) != nil
+            samples: strokeRawSamples,
+            minChord: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minChord,
+            minBowDistance: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minBow) != nil
     }
 
     private func resolveLineArcStrokeEntity(
@@ -16613,7 +16628,8 @@ final class EditorViewModel {
         } else if let frozen = strokeFrozenTangent {
             tangent = frozen
         } else if let initial = LineArcConstruction.initialStrokeTangent(
-            samples: strokeRawSamples, minDistance: max(0.5, 6 * worldPerPoint)) {
+            samples: strokeRawSamples,
+            minDistance: Self.lineArcThresholds(worldPerPoint: worldPerPoint).minTangent) {
             strokeFrozenTangent = initial
             tangent = initial
         } else {
@@ -16805,11 +16821,11 @@ final class EditorViewModel {
             for: entity, sketchID: sketchID, in: sketch
         )
         if constraintCommands.isEmpty {
-            session.perform(addEntity)
+            session.perform(asDrawnGeometry(addEntity, sketchID: sketchID))
         } else {
-            session.perform(CompositeCommand(
+            session.perform(asDrawnGeometry(CompositeCommand(
                 title: L("Draw"), commands: [addEntity] + constraintCommands
-            ))
+            ), sketchID: sketchID))
         }
         // Keep the completed segment's measured length visible without
         // opening the keypad or ending line chaining (live the reference app comparison).
@@ -17063,12 +17079,12 @@ final class EditorViewModel {
             errorMessage = L("No outlines for that text — try different content or a larger height.")
             return
         }
-        session.perform(CompositeCommand(
+        session.perform(asDrawnGeometry(CompositeCommand(
             title: L("Text"),
             commands: [AddSketchEntitiesCommand(
                 sketchID: sketchID, entities: entities, title: L("Text")
             )]
-        ))
+        ), sketchID: sketchID))
     }
 
     // MARK: - Project (plan §B8, spec §1.13 v1: unlinked body → sketch plane)
@@ -17087,12 +17103,12 @@ final class EditorViewModel {
             errorMessage = L("Nothing to project — the body has no edges to flatten onto this plane.")
             return
         }
-        session.perform(CompositeCommand(
+        session.perform(asDrawnGeometry(CompositeCommand(
             title: L("Project"),
             commands: [AddSketchEntitiesCommand(
                 sketchID: sketchID, entities: entities, title: L("Project")
             )]
-        ))
+        ), sketchID: sketchID))
     }
 
     // MARK: - Symbols (plan §B16, spec §1.16)
@@ -19755,6 +19771,44 @@ final class EditorViewModel {
         return selectedSketchEntityIDs.allSatisfy { sketch.isConstruction($0) }
     }
 
+    /// Construct mode (sketch rail toggle): while on, everything the drawing
+    /// tools commit arrives as construction geometry in the same undo step.
+    /// Reset when a sketch is finished or another one is entered.
+    var sketchConstructionMode = false
+
+    /// The Construct button: flips the mode, and applies the new state to a
+    /// picked selection (one undo step) so "make this construction" still works.
+    func toggleSketchConstructionMode() {
+        guard case .sketching(let sketchID, _) = mode else { return }
+        sketchConstructionMode.toggle()
+        guard let sketch = activeSketch, !selectedSketchEntityIDs.isEmpty else { return }
+        let command = SetConstructionCommand(
+            sketchID: sketchID, entityIDs: selectedSketchEntityIDs,
+            isConstruction: sketchConstructionMode, sketch: sketch
+        )
+        guard !command.changedIDs.isEmpty else { return }
+        session.perform(command)
+    }
+
+    /// Wraps a drawing commit so, in Construct mode, the entities it adds are
+    /// flagged construction inside the same undo step. The new IDs are found
+    /// by applying the command to a scratch copy of the document.
+    func asDrawnGeometry(_ command: DocumentCommand, sketchID: SketchID) -> DocumentCommand {
+        guard sketchConstructionMode,
+              let before = session.document.sketches.first(where: { $0.id == sketchID })
+        else { return command }
+        var scratch = session.document
+        command.apply(to: &scratch)
+        guard let after = scratch.sketches.first(where: { $0.id == sketchID }) else { return command }
+        let old = Set(before.entities.map(\.id))
+        let added = Set(after.entities.map(\.id)).subtracting(old)
+        guard !added.isEmpty else { return command }
+        return CompositeCommand(title: command.title, commands: [
+            command,
+            SetConstructionCommand(sketchID: sketchID, entityIDs: added, isConstruction: true, sketch: after),
+        ])
+    }
+
     /// Bulk toggle on the selection: mixed/regular → all construction;
     /// all-construction → all regular.
     func toggleConstructionOnSelection() {
@@ -21263,6 +21317,7 @@ final class EditorViewModel {
         selectedImageID = nil
         selection.removeAll()
         syncLineArcMode(for: tool)
+        sketchConstructionMode = false
         mode = .sketching(id, tool: tool)
         cameraControl?.moveCameraHeadOn(to: sketch.plane)
     }

@@ -241,6 +241,10 @@ nonisolated enum LineArcConstruction {
         var maxPerp: Double = 0
         for sample in samples.dropFirst().dropLast() {
             let rel = sample - start
+            // A bow lies between the ends along the chord; a sample beyond
+            // them is a back-and-forth (shake) overshoot, not a curve.
+            let along = simd_dot(rel, dir)
+            guard along >= 0, along <= chord else { continue }
             let perp = abs(simd_dot(rel, normal))
             if perp > maxPerp {
                 maxPerp = perp

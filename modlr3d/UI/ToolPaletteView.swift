@@ -238,7 +238,7 @@ struct ToolPaletteView: View {
     }
 
     private var bodyEntries: [PaletteEntry] {
-        [.group(sketchGroup), .group(modifyGroup), .group(transformGroup), .group(combineGroup),
+        [.item(sketchItem), .group(modifyGroup), .group(transformGroup), .group(combineGroup),
          .group(constructGroup), .item(measureItem), .item(materialItem),
          .item(deleteItem)]
     }
@@ -324,11 +324,14 @@ struct ToolPaletteView: View {
 
     // MARK: - Groups
 
-    private var sketchGroup: ToolGroup {
-        ToolGroup(id: "Sketch", label: L("Sketch"), icon: "pencil.line", items: drawItems + [
-            textItem,
-            sketchTool(L("Project"), "square.on.square.dashed", .project),
-        ])
+    /// Body mode's Sketch: one button that enters a sketch at once (on the
+    /// selected plane/face, else the work or grid plane) with Line/Arc armed;
+    /// the rail then switches to the sketch tools. The id keeps "SketchGroup"
+    /// for the UI tests that look for it.
+    private var sketchItem: ToolItem {
+        ToolItem(id: "Sketch", label: L("Sketch"), icon: "pencil.line",
+                 accessibilityID: "SketchGroup",
+                 run: { viewModel.startSketch(tool: nil) })
     }
 
     private var modifyGroup: ToolGroup {
@@ -482,9 +485,9 @@ struct ToolPaletteView: View {
 
     private var constructItem: ToolItem {
         ToolItem(id: "Construct", label: L("Construct"), icon: "square.dashed",
-                 enabled: viewModel.mode.isSketching && !viewModel.selectedSketchEntityIDs.isEmpty,
-                 active: viewModel.selectionIsConstruction, accessibilityID: "ConstructionButton",
-                 run: { viewModel.toggleConstructionOnSelection() },
+                 enabled: viewModel.mode.isSketching,
+                 active: viewModel.sketchConstructionMode, accessibilityID: "ConstructionButton",
+                 run: { viewModel.toggleSketchConstructionMode() },
                  iconKind: .construct)
     }
 

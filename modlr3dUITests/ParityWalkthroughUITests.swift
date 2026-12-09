@@ -43,7 +43,6 @@ final class ParityWalkthroughUITests: XCTestCase {
 
         // Plane pickers
         startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         snap("02-plane-pickers")
 
         // Ground sketch: rect + circle inside (hole) + polygon beside
@@ -369,8 +368,6 @@ final class ParityWalkthroughUITests: XCTestCase {
         _ app: XCUIApplication, window: XCUIElement, tool: String
     ) {
         startSketchTool(app, tool)
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
         lookAtSketch(app)

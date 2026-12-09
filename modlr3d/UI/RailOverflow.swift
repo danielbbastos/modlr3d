@@ -25,15 +25,34 @@ enum RailOverflow {
 enum ConstraintRailLayout {
     /// Rows before the divider that follows Lock.
     static let commonCount = 7
-    static let rowPitch: CGFloat = 50
-    /// Padding (12), the divider above the pinned rows (9), More and Settings
-    /// (40 each) and the spacing around them (30), plus the middle divider's
-    /// 19 held back so it can never push the rail over.
-    static let fixedHeight: CGFloat = 12 + 9 + 80 + 30 + 19
+    /// Compact cells so the rail clears the view cube on iPad: a 36×32 cell
+    /// with a 22pt glyph, rows `spacing` apart.
+    static let cellWidth: CGFloat = 36
+    static let cellHeight: CGFloat = 32
+    static let glyphSize: CGFloat = 22
+    static let spacing: CGFloat = 8
+    static let rowPitch: CGFloat = cellHeight + spacing // 40
+    /// Rail padding (12) and the divider above the pinned rows (1 + 8).
+    private static let chrome: CGFloat = 12 + 9
+    /// More and Settings (a cell each) and the spacing around them (3).
+    private static let pinned: CGFloat = 2 * cellHeight + 3 * spacing
+    /// The middle divider and its spacing (1 + 8 + spacing).
+    static let middleDivider: CGFloat = 9 + spacing
+    /// Chrome and pinned rows, plus the middle divider held back so it can
+    /// never push the rail over.
+    static let fixedHeight: CGFloat = chrome + pinned + middleDivider
 
     struct Split: Equatable {
         var visible: Int
         var showsMiddleDivider: Bool
+    }
+
+    /// The rail's top inset: below the toolbar chrome (72) on the leading
+    /// side; on the trailing side, below the view cube (rendered at
+    /// `OrientationCube.rect`, top-trailing) plus a small gap, so rows
+    /// overflow into More instead of overlapping the cube.
+    static func topInset(onTrailingSide: Bool) -> CGFloat {
+        onTrailingSide ? OrientationCube.topInset + OrientationCube.sizePoints + 8 : 72
     }
 
     /// `available` <= 0 means unknown: every row shows.
@@ -47,7 +66,7 @@ enum ConstraintRailLayout {
 
     /// The rail's height for `visible` rows (with the middle divider when shown).
     static func railHeight(visible: Int) -> CGFloat {
-        CGFloat(visible) * rowPitch + 12 + 9 + 80 + 30 + (visible > commonCount ? 19 : 0)
+        CGFloat(visible) * rowPitch + chrome + pinned + (visible > commonCount ? middleDivider : 0)
     }
 }
 

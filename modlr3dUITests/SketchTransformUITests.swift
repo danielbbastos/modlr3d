@@ -54,8 +54,6 @@ final class SketchTransformUITests: XCTestCase {
         startSketchTool(app, "Line")
 
         // Plane pickers appear; tapping the bare ground starts there.
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch status bar should appear")
         lookAtSketch(app)
@@ -128,8 +126,6 @@ final class SketchTransformUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        p(0.8, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // head-on camera flight
 

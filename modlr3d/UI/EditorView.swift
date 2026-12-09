@@ -1480,14 +1480,16 @@ struct EditorView: View {
             }
             .overlay(alignment: settings.paletteOnRight ? .leading : .trailing) {
                 if viewModel.mode.isSketching, !viewModel.sketchTransformActive, !viewModel.isPickingSymmetryAxis {
+                    let railTop = ConstraintRailLayout.topInset(onTrailingSide: !settings.paletteOnRight)
                     SketchConstraintRail(viewModel: viewModel,
-                                         availableHeight: max(viewportHeight - 72 - aboveCornerCluster, 0))
+                                         availableHeight: max(viewportHeight - railTop - aboveCornerCluster, 0))
                         // Inset past an open side panel (Items / Assistant on the
                         // right, History on the left), like the palette and corner
                         // clusters: at a bare 14pt the rail sat under the Items panel.
                         .padding(settings.paletteOnRight ? .leading : .trailing,
                                  settings.paletteOnRight ? leftInset(viewModel) : rightInset(viewModel))
-                        .padding(.top, 72)
+                        // Below the view cube when on its (trailing) side.
+                        .padding(.top, railTop)
                         // Clear of the corner cluster on its side.
                         .padding(.bottom, aboveCornerCluster)
                 }

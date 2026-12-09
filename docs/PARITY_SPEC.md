@@ -601,8 +601,9 @@ moves the sketch with it ("Sketch with design history"). "Normal to Sketch" butt
 restores the head-on view after orbiting mid-sketch. Each sketch is an item in
 the Items Manager and a step in History; continuing on the same plane
 immediately after edits the same sketch item, otherwise a new item is created.
-**Status:** 🟡 partial — the plane-definition mechanisms exist: selecting a
-sketch tool with no plane shows the THREE world-plane tiles at the origin
+**Status:** 🟡 partial — the plane-definition mechanisms exist: the plane picker
+(no longer reached from the Sketch button, which since 2026-12-09 starts on the
+work/grid plane) shows the THREE world-plane tiles at the origin
 ("Choose a sketch plane", `PlanePicking.worldTiles` rendered by
 `GizmoRenderer`); tapping a tile, a planar body face, a construction plane,
 or the bare ground starts the sketch there with a head-on camera animation
@@ -827,6 +828,12 @@ regular; one undoable `SetConstructionCommand`); construction entities
 render dashed (`SketchTessellator.dashedSegments`), are excluded from
 `ProfileDetector` fills, and are the PREFERRED candidates when picking a
 revolve axis. Persisted per sketch with backward-compatible decoding.
+**Construct mode (2026-12-09):** the sketch rail's Construct is an on/off
+mode (`sketchConstructionMode`): while on, everything the drawing tools
+commit (lines, arcs, rectangles, circles, ellipses, polygons, splines, text,
+project, offset) arrives as construction in the same undo step
+(`asDrawnGeometry`); toggling it with a picked selection also sets that
+selection. It resets when the sketch is exited or another is entered.
 **Feasibility:** [mesh-kernel OK] (a flag on `SketchEntity` + `ProfileDetector`
 exclusion + dashed rendering — no solver needed)
 
@@ -1934,6 +1941,14 @@ and the rail returns to normal once a main tool is armed
 (`SketchRailLayout`, `SketchRailLayoutTests`). Trim is a chip right of Delete
 (`TrimButton`, scissors). Trim and Text keep their SF Symbol icons (scissors,
 textformat). On short screens trailing draw tools fold into More first.
+**Sketch button and compact constraints rail (2026-12-09):** in body mode
+"Sketch" is one button: it starts a sketch at once (selected construction
+plane or face first, else the work plane / grid plane) with Line/Arc armed,
+and the rail stays the sketch rail until Exit Sketch; the plane tiles are no
+longer shown by it. The constraints rail is compact (36×32 cells, 22pt
+glyphs, 40pt row pitch) and on the view cube's side starts below the cube,
+folding rows that do not fit into More. Automatic Line/Arc detection uses
+screen distances only, so arcs work when zoomed in on a fine grid.
 Missing: the real menu taxonomy,
 modes cluster, context menus, command search, Share/More menus.
 **Feasibility:** [mesh-kernel OK]

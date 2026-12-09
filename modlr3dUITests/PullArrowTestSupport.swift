@@ -151,6 +151,15 @@ extension XCTestCase {
 
     /// Start a sketch by choosing a draw tool from the body-mode Sketch flyout.
     func startSketchTool(_ app: XCUIApplication, _ label: String) {
+        // Body mode: the Sketch button enters a sketch on the grid plane
+        // straight away with Line/Arc armed; then arm the tool on the
+        // sketch rail.
+        let sketch = app.buttons["SketchGroup"]
+        if sketch.exists && sketch.isHittable {
+            sketch.tap()
+            _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
+            if label == "Line" { return }
+        }
         tapPaletteTool(app, group: "Sketch", label: label)
     }
 

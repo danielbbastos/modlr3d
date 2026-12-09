@@ -24,8 +24,6 @@ final class FilletLeakUITests: XCTestCase {
                          _ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat,
                          tapAt: (CGFloat, CGFloat)) {
         startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        p(w, 0.80, 0.78).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2); lookAtSketch(app)
         p(w, x0, y0).press(forDuration: 0.15, thenDragTo: p(w, x1, y1))

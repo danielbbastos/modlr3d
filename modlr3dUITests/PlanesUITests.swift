@@ -65,7 +65,6 @@ final class PlanesUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
 
         // The XY tile (front plane) projects right-and-up of screen center
         // under the default camera.
@@ -89,8 +88,6 @@ final class PlanesUITests: XCTestCase {
         }
         for y in [CGFloat(0.45), CGFloat(0.65)] {
             startSketchTool(app, "Line")
-            XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-            p(0.80, 0.78).tap()
             XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
             lookAtSketch(app)
             sleep(1)
@@ -130,7 +127,6 @@ final class PlanesUITests: XCTestCase {
         let window = app.windows.firstMatch
 
         startSketchTool(app, "Line")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
 
         // The front-left wall, clear of the origin tiles: they are drawn over
         // the model, so a tap on one picks that tile even where the wall is
@@ -157,7 +153,6 @@ final class PlanesUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         app.buttons["SketchGroup"].tap()
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
     }
 
     /// Help article, "Touch and pen": double-tap the grid starts sketching.
@@ -195,8 +190,6 @@ final class PlanesUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.78)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // head-on camera flight
         XCTAssertFalse(app.buttons["LookAtSketch"].exists,

@@ -346,15 +346,17 @@ struct RailLabel: View {
     let mode: String?
     let trailing: Bool
     var dimmed: Bool = false
+    /// Smaller type for the compact constraint rail.
+    var compact: Bool = false
 
     var body: some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: compact ? 10 : 11, weight: .medium))
                 .foregroundStyle(dimmed ? .secondary : .primary)
             if let mode {
                 Text(mode)
-                    .font(.system(size: 9))
+                    .font(.system(size: compact ? 8 : 9))
                     .foregroundStyle(.secondary)
             }
         }

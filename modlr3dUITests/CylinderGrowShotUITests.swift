@@ -23,7 +23,6 @@ final class CylinderGrowShotUITests: XCTestCase {
 
         // Circle → cylinder.
         startSketchTool(app, "Circle")
-        XCTAssertTrue(app.staticTexts["Choose a sketch plane"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: 0.80)).tap()
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2)
