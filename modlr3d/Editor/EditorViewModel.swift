@@ -12621,7 +12621,13 @@ final class EditorViewModel {
         // Three-Point: once a DRAGGED baseline is down, a tap sets the height
         // (as a second drag would). A tap never starts a rectangle.
         if rectangleType == .threePoint, let base = rectangleBaseline {
-            placeThreePointRectangle(from: base.a, to: point, sketchID: sketchID)
+            var height = point
+            if let raw = rawSketchPoint(from: ray) {
+                height = strokeGuideSnappedPoint(raw: raw, start: base.b).point
+            }
+            activeGuides = []
+            resetLineArcStrokeState()
+            placeThreePointRectangle(from: base.a, to: height, sketchID: sketchID)
             return
         }
         // Otherwise a tap with the tool armed selects the corner, edge or
@@ -13345,6 +13351,98 @@ final class EditorViewModel {
             return .init(kind: kind, a: point, b: point + unit * reach)
         }
         return (point, guides)
+    }
+
+    /// Key points a guide-snapped point lines up with: line and arc ends,
+    /// centres, rectangle corners and spline design points (the baked ends
+    /// when a spline has no stored design). Entities in `excluding` are
+    /// skipped (the one being dragged).
+    nonisolated static func sketchReferencePoints(in sketch: Sketch,
+                                                  excluding: Set<UUID> = []) -> [SIMD2<Double>] {
+        var points: [SIMD2<Double>] = []
+        for entity in sketch.entities where !excluding.contains(entity.id) {
+            switch entity {
+            case let .line(_, a, b):
+                points += [a, b]
+            case let .rect(_, lo, hi):
+                points += [lo, SIMD2(hi.x, lo.y), hi, SIMD2(lo.x, hi.y)]
+            case let .circle(_, center, _), let .ellipse(_, center, _, _, _),
+                 let .polygon(_, center, _, _, _):
+                points.append(center)
+            case let .arc(_, center, radius, start, end):
+                points += [center,
+                           SketchEntity.arcPoint(center: center, radius: radius, angle: start),
+                           SketchEntity.arcPoint(center: center, radius: radius, angle: end)]
+            case let .spline(id, baked, _):
+                if let design = sketch.splineDesigns[id] {
+                    points += design.points
+                } else {
+                    points += [baked.first, baked.last].compactMap { $0 }
+                }
+            }
+        }
+        return points
+    }
+
+    /// Drawing tools whose moving point uses the violet axis guides
+    /// (`splineDragSnap`): every drawing tool but Line (its own H/V
+    /// inference guides) and Spline (handled by its own stroke).
+    nonisolated static func usesAxisGuideSnap(_ tool: SketchTool?) -> Bool {
+        tool == .rect || tool == .circle || tool == .ellipse || tool == .polygon || tool == .arc
+    }
+
+    /// The one snap for a moving sketch point outside Line and Spline:
+    /// existing geometry's points first (SnapEngine, grid off), otherwise
+    /// each axis catches a reference point (`snapToSketchGuidelines`) or a
+    /// grid line (`snapToGrid`) through `splineDragSnap`, with its violet
+    /// guides. Sets the snap chip; the caller owns `activeGuides`.
+    private func axisGuideSnappedPoint(
+        raw: SIMD2<Double>, in sketch: Sketch?, faceLoops: [[SIMD2<Double>]] = [],
+        distant: DistantSnapGeometry = .empty, excluding: Set<UUID> = [],
+        extraReferences: [SIMD2<Double>] = [], heading: SIMD2<Double>
+    ) -> (point: SIMD2<Double>, guides: [AutoConstraintEngine.Guide]) {
+        var options = sketchSnapOptions
+        options.grid = false
+        let snap = SnapEngine.snap(raw, in: sketch, faceLoops: faceLoops, distant: distant,
+                                   options: options, tolerance: sketchSnapTolerance)
+        if snap.snappedToPoint {
+            activeSnap = (snap.kind, snap.point)
+            return (snap.point, [])
+        }
+        activeSnap = nil
+        let references = AppSettings.shared.snapToSketchGuidelines
+            ? (sketch.map { Self.sketchReferencePoints(in: $0, excluding: excluding) } ?? []) + extraReferences
+            : []
+        let caught = Self.splineDragSnap(
+            raw, references: references,
+            gridStep: AppSettings.shared.snapToGrid ? gridSpacingMM : nil,
+            gridWindow: gridCaptureWindow, referenceWindow: sketchSnapTolerance,
+            heading: heading, reach: 4000 * worldPerPoint)
+        return (caught.point, caught.guides)
+    }
+
+    /// Per-stroke heading (±1 per axis) and last raw point for the axis
+    /// guides of a drawing stroke or a Three-Point height preview.
+    private var strokeGuideHeading = SIMD2<Double>(1, 1)
+    private var strokeGuideLastRaw: SIMD2<Double>?
+
+    private func trackStrokeGuideHeading(_ raw: SIMD2<Double>) {
+        if let last = strokeGuideLastRaw {
+            let move = raw - last
+            if abs(move.x) > 1e-9 { strokeGuideHeading.x = move.x > 0 ? 1 : -1 }
+            if abs(move.y) > 1e-9 { strokeGuideHeading.y = move.y > 0 ? 1 : -1 }
+        }
+        strokeGuideLastRaw = raw
+    }
+
+    /// A drawing stroke's moving point for the axis-guide tools.
+    private func strokeGuideSnappedPoint(raw: SIMD2<Double>, start: SIMD2<Double>?)
+        -> (point: SIMD2<Double>, guides: [AutoConstraintEngine.Guide]) {
+        trackStrokeGuideHeading(raw)
+        return axisGuideSnappedPoint(
+            raw: raw, in: activeSketch, faceLoops: activeFaceSnapLoops(),
+            distant: activeDistantSnap(), extraReferences: start.map { [$0] } ?? [],
+            heading: strokeGuideHeading)
     }
 
     /// Secondary guide lines (spline control polygons and design points, the
@@ -15367,8 +15465,19 @@ final class EditorViewModel {
                 plane: sketch.plane,
                 entities: sketch.entities.filter { $0.id != drag.before.id }
             )
-            let point = SnapEngine.snap(raw, in: others, options: sketchSnapOptions, tolerance: sketchSnapTolerance).point
-            after = SketchHitTester.applying(control, at: point, to: drag.before)
+            // Points first, else each axis catches the rest of the sketch's
+            // key points or a grid line, with violet guides (as a spline
+            // point drag does).
+            if let last = drag.lastRaw {
+                let move = raw - last
+                if abs(move.x) > 1e-9 { drag.heading.x = move.x > 0 ? 1 : -1 }
+                if abs(move.y) > 1e-9 { drag.heading.y = move.y > 0 ? 1 : -1 }
+            }
+            drag.lastRaw = raw
+            sketchEntityDrag = drag
+            let guided = axisGuideSnappedPoint(raw: raw, in: others, heading: drag.heading)
+            activeGuides = guided.guides
+            after = SketchHitTester.applying(control, at: guided.point, to: drag.before)
         } else {
             // Body translate: grid-capture each axis, like the extrude drag.
             var delta = raw - drag.grabPoint
@@ -15478,6 +15587,8 @@ final class EditorViewModel {
         strokeFrozenTangent = nil
         automaticStrokeDrawsArc = false
         lastShakeToggleSampleCount = 0
+        strokeGuideHeading = SIMD2(1, 1)
+        strokeGuideLastRaw = nil
     }
 
     private func syncLineArcMode(for tool: SketchTool?) {
@@ -15661,13 +15772,21 @@ final class EditorViewModel {
         if mode.sketchTool == .rect, hasPendingRectangle {
             let before = rectanglePreview
             let previousEntity = pendingEntity
-            if let ray, let point = sketchPoint(from: ray) {
+            if let ray, var point = sketchPoint(from: ray) {
+                // The height point snaps like a drawing stroke (violet axis
+                // guides); the tap in `handleRectangleTap` commits the same.
+                if let raw = rawSketchPoint(from: ray) {
+                    let guided = strokeGuideSnappedPoint(raw: raw, start: rectangleBaseline?.b)
+                    point = guided.point
+                    activeGuides = guided.guides
+                }
                 sketchStrokeCurrent = point
                 if rectangleType == .threePoint, let start = rectangleBaseline?.a {
                     updateRectanglePreview(from: start, to: point)
                 }
             } else {
                 pendingEntity = nil
+                activeGuides = []
                 rectanglePreview = rectangleBaseline.map {
                     [.line(id: rectangleIDs[0], a: $0.a, b: $0.b)]
                 } ?? []
@@ -16027,7 +16146,10 @@ final class EditorViewModel {
     /// An unselected plane-based entry creates an independent sketch, even on
     /// a coincident plane. Continue an existing sketch through its item/outline
     /// instead; geometric coincidence alone is not document identity.
-    private func beginSketch(on plane: SketchPlane, tool: SketchTool?) {
+    private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?) {
+        // Entering a sketch arms the Line/Arc tool when none was chosen
+        // (Sketch itself was pressed), so the first drag draws.
+        let tool = requested ?? .line
         syncLineArcMode(for: tool)
         let sketch = Sketch(name: session.document.uniqueSketchName(), plane: plane)
         session.preview { $0.sketches.append(sketch) }
@@ -16393,6 +16515,12 @@ final class EditorViewModel {
             updateSplineStroke(pen: current, raw: rawSketchPoint(from: ray))
             return
         }
+        var axisGuided: (point: SIMD2<Double>, guides: [AutoConstraintEngine.Guide])?
+        if Self.usesAxisGuideSnap(tool), let rawPoint = rawSketchPoint(from: ray) {
+            let guided = strokeGuideSnappedPoint(raw: rawPoint, start: start)
+            axisGuided = guided
+            current = guided.point
+        }
         if (tool == .line || tool == .arc), let rawPoint = rawSketchPoint(from: ray) {
             if strokeRawSamples.last.map({ simd_length(rawPoint - $0) > 1e-4 }) ?? true {
                 strokeRawSamples.append(rawPoint)
@@ -16445,6 +16573,11 @@ final class EditorViewModel {
             pendingEntity = entity
         } else {
             pendingEntity = makeEntity(tool: tool, from: start, to: current)
+        }
+        // Axis guides show only when no point snap (inference) moved the
+        // point off them.
+        if let axisGuided, current == axisGuided.point {
+            activeGuides += axisGuided.guides
         }
     }
 
@@ -16559,6 +16692,10 @@ final class EditorViewModel {
               let sketch = activeSketch
         else { return }
         var end = sketchPoint(from: ray) ?? start
+        // Same snap as the last preview frame, so release commits what showed.
+        if Self.usesAxisGuideSnap(tool), let raw = rawSketchPoint(from: ray) {
+            end = strokeGuideSnappedPoint(raw: raw, start: start).point
+        }
         if tool == .spline {
             // The live segment end is snapped like `updateSketchStroke`'s (no
             // auto-constraint inference), and release commits that same point.
@@ -21122,9 +21259,10 @@ final class EditorViewModel {
         cancelTool()
         selectedImageID = nil
         selection.removeAll()
-        // Re-opening an existing sketch starts with no tool armed (the reference app):
-        // taps select, drags edit or orbit; arm a tool from the palette to draw.
-        mode = .sketching(id, tool: nil)
+        // Re-opening an existing sketch arms the Line/Arc tool, like a new
+        // sketch: drags draw; tap the tool off to select, edit or orbit.
+        syncLineArcMode(for: .line)
+        mode = .sketching(id, tool: .line)
         cameraControl?.moveCameraHeadOn(to: sketch.plane)
     }
 
