@@ -644,6 +644,18 @@ An entry on a plane that already holds a visible sketch opens that sketch
 (the newest, if several) with its shapes editable, as the reference app does
 (since 2026-12-09; `beginSketch` → `visibleSketch(onPlane:)`); only an empty
 plane, or one whose sketches are all hidden, gets a new sketch.
+The sketch rail (2026-12-09) runs Exit Sketch, the Sketch button, the draw
+tools, More (Polygon now lives there), then Construct on its own below a
+divider (a modifier, amber with "On" while on). The Sketch button shows the
+sketch's name, plane and shape count, an amber count when other visible
+sketches share the plane, and opens a column: Rename, Move to Plane (tap a
+flat face, construction plane or the ground; `changeSketchPlane`), Project
+Edges (More ▸ Project), Merge Sketches (only with coplanar sketches; maps
+every entity, constraint and dimension into this sketch's frame and
+re-points features in one undo step, `SketchMerge`), and New Sketch on Same
+Plane (`beginSketch(reuseExisting: false)`). While orbited out of the flat
+view the open sketch's regions fill, and a tap inside one leaves the sketch
+with Extrude armed.
 A new sketch, or one re-opened by a double-tap, opens with the Line/Arc
 tool armed, so the first drag draws; tapping it off selects, edits or
 orbits. Opening a sketch from its Items row, a dimension or a constraint

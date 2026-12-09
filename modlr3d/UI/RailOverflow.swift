@@ -70,13 +70,14 @@ enum ConstraintRailLayout {
     }
 }
 
-/// The sketch rail's split: Exit and Construct, then a fixed run of draw
-/// tools, then More. Every other tool lives in the More column. While a More
+/// The sketch rail's split: Exit and the Sketch button, then a fixed run of
+/// draw tools, then More and Construct. Every other tool lives in the More column. While a More
 /// tool is active it takes the last draw slot (the displaced tool moves into
 /// More in its place) so the armed tool stays visible on the rail.
 enum SketchRailLayout {
-    /// Rows that are always on the rail besides the draw tools: Exit, Construct, More.
-    static let pinnedRows = 3
+    /// Rows that are always on the rail besides the draw tools: Exit, the
+    /// Sketch button, More and Construct.
+    static let pinnedRows = 4
 
     struct Split: Equatable {
         /// Draw-slot ids shown on the rail, in order.

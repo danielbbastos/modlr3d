@@ -7501,6 +7501,7 @@ final class EditorViewModel {
     func undo() {
         if isPickingSymmetryAxis { cancelSymmetryAxisPick(); return }
         if isPickingSketchMirrorAxis { cancelSketchMirrorPick(); return }
+        if isPickingSketchHostPlane { cancelMoveSketchToPlane(); return }
         if hasPendingRectangle { clearRectanglePlacement(); return }
         // Native three-point construction leaves drawing mode when Undo
         // changes committed history. Pending-placement cancellation above
@@ -14434,6 +14435,10 @@ final class EditorViewModel {
     /// entities to offset; other tools toggle entity selection, or finalize/
     /// clear pending state on empty space.
     private func handleSketchTap(ray: Ray, tool: SketchTool?) {
+        if isPickingSketchHostPlane {
+            completeMoveSketchToPlane(ray: ray)
+            return
+        }
         if isPickingSketchMirrorAxis {
             // Any line in the sketch, construction lines included; a miss
             // keeps waiting (Cancel on the prompt, or Undo, leaves).
@@ -16398,12 +16403,15 @@ final class EditorViewModel {
 
     /// A plane-based entry opens the visible sketch already on that plane
     /// (the reference app); only an empty plane gets a new sketch.
+    /// `reuseExisting: false` (Sketch menu ▸ New Sketch on Same Plane) always starts a
+    /// separate sketch, even beside a visible one on the same plane.
     private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?,
-                             moveCamera: Bool = true) {
+                             moveCamera: Bool = true, reuseExisting: Bool = true) {
         // A visible sketch already on this plane opens instead of a new empty
         // one beside it (the reference app): its shapes stay editable, with their
         // points and constraints.
-        if let existing = Self.visibleSketch(onPlane: plane, in: session.document.sketches) {
+        if reuseExisting,
+           let existing = Self.visibleSketch(onPlane: plane, in: session.document.sketches) {
             openItemSketch(existing.id, arming: requested ?? .line, moveCamera: moveCamera)
             return
         }
@@ -16550,6 +16558,7 @@ final class EditorViewModel {
         itemSelectedSketchID = nil
         sketchConstructionMode = false
         cancelSymmetryAxisPick()
+        isPickingSketchHostPlane = false
         clearRectanglePlacement()
         clearSplinePlacement()
         selectedSplinePoints = []
@@ -17640,6 +17649,126 @@ final class EditorViewModel {
         session.save()
     }
 
+    // MARK: - Sketch menu (sketch rail ▸ Sketch button)
+
+    /// Every visible sketch lying in `plane` (either facing), oldest first.
+    nonisolated static func visibleSketches(onPlane plane: SketchPlane, in sketches: [Sketch]) -> [Sketch] {
+        sketches.filter { !$0.isHidden && SketchTransform.frameMap(from: $0.plane, to: plane) != nil }
+    }
+
+    /// The other visible sketches sharing the active sketch's plane: the
+    /// Sketch button's badge, and what Merge Sketches folds in.
+    var otherSketchesOnActivePlane: [Sketch] {
+        guard let sketch = activeSketch else { return [] }
+        return Self.visibleSketches(onPlane: sketch.plane, in: session.document.sketches)
+            .filter { $0.id != sketch.id }
+    }
+
+    /// The Sketch button's "N shapes": connected groups of non-construction
+    /// entities (a closed rectangle of four lines is one shape, a lone circle
+    /// another), so the count reads the way the user drew, not per segment.
+    nonisolated static func shapeCount(of sketch: Sketch) -> Int {
+        let entities = sketch.regularEntities
+        var seen = Set<UUID>()
+        var count = 0
+        for entity in entities where !seen.contains(entity.id) {
+            seen.formUnion(ProfileDetector.connectedEntityIDs(from: entity.id, in: entities))
+            count += 1
+        }
+        return count
+    }
+
+    /// The Sketch button's plane label: an origin plane by its view name, a
+    /// construction plane as such, anything else (a face) as custom.
+    nonisolated static func planeName(of plane: SketchPlane, constructionPlanes: [ConstructionPlane]) -> String {
+        let n = simd_normalize(plane.normal)
+        if abs(simd_dot(plane.origin, n)) < 1e-6 {
+            if abs(abs(n.y) - 1) < 1e-9 { return L("Top plane") }
+            if abs(abs(n.z) - 1) < 1e-9 { return L("Front plane") }
+            if abs(abs(n.x) - 1) < 1e-9 { return L("Right plane") }
+        }
+        if constructionPlanes.contains(where: { SketchTransform.frameMap(from: $0.plane, to: plane) != nil }) {
+            return L("Construction plane")
+        }
+        return L("Custom plane")
+    }
+
+    /// Sketch ▸ Rename: shows the name prompt for the active sketch.
+    var showRenameSketchPrompt = false
+
+    func renameActiveSketch(to name: String) {
+        guard let sketch = activeSketch else { return }
+        renameItem(.sketch(sketch.id), to: name)
+        session.save()
+    }
+
+    /// Sketch ▸ Move to Plane: waiting for a tap on a flat face, a
+    /// construction plane or the ground to re-host the active sketch on.
+    private(set) var isPickingSketchHostPlane = false
+
+    func beginMoveSketchToPlane() {
+        guard mode.isSketching, activeSketch != nil else { return }
+        cancelSymmetryAxisPick()
+        cancelSketchMirrorPick()
+        isPickingSketchHostPlane = true
+    }
+
+    func cancelMoveSketchToPlane() {
+        isPickingSketchHostPlane = false
+    }
+
+    /// The pick's tap: a plane re-hosts the sketch (one undo step, features
+    /// follow) and the camera turns head-on to it; a curved wall keeps
+    /// waiting; empty sky, or the plane it is already on, ends the pick.
+    private func completeMoveSketchToPlane(ray: Ray) {
+        guard let sketch = activeSketch else {
+            isPickingSketchHostPlane = false
+            return
+        }
+        switch sketchTarget(under: ray, originTiles: false) {
+        case .refused:
+            return
+        case .nothing:
+            isPickingSketchHostPlane = false
+        case .plane(let plane):
+            isPickingSketchHostPlane = false
+            guard SketchTransform.frameMap(from: sketch.plane, to: plane) == nil else { return }
+            changeSketchPlane(of: sketch.id, to: plane)
+            cameraControl?.moveCameraHeadOn(to: plane)
+        }
+    }
+
+    /// Sketch ▸ Merge Sketches: fold every other visible sketch on this
+    /// plane into the active one in one undo step (`SketchMerge`). Features
+    /// built from them follow and rebuild in the same step. Refuses, with
+    /// the reason, rather than drop or reshape geometry.
+    func mergeSketchesOnActivePlane() {
+        guard let target = activeSketch else { return }
+        let sources = otherSketchesOnActivePlane
+        guard !sources.isEmpty else { return }
+        switch SketchMerge.merge(sources, into: target, features: session.document.features) {
+        case .failure(let failure):
+            errorMessage = failure.message
+        case .success(let result):
+            let ids = Set(sources.map(\.id))
+            guard let command = MergeSketchesCommand(
+                target: target.id, sources: ids, merged: result.merged,
+                features: result.features, document: session.document)
+            else { return }
+            session.performWithSketchRebuild(command, sketchIDs: ids.union([target.id]))
+            session.save()
+        }
+    }
+
+    /// Sketch ▸ New Sketch on Same Plane: finish this sketch and start a separate,
+    /// empty one on the same plane with Line armed; the camera stays.
+    func newSketchHere() {
+        guard let sketch = activeSketch else { return }
+        let plane = sketch.plane
+        finishSketch()
+        beginSketch(on: plane, tool: .line, moveCamera: false, reuseExisting: false)
+    }
+
     /// Two similar entities retain their operands while the user chooses an axis.
     /// This is transient interaction state, never document geometry or history.
     private(set) var pendingSymmetryEntityIDs: [UUID] = []
@@ -18716,12 +18845,14 @@ final class EditorViewModel {
     var sketchAxisPickCancel: (title: String, id: String)? {
         if isPickingSymmetryAxis { return ("Cancel Symmetry", "CancelSymmetry") }
         if isPickingSketchMirrorAxis { return ("Cancel Mirror", "CancelSketchMirror") }
+        if isPickingSketchHostPlane { return ("Cancel", "CancelMoveSketchToPlane") }
         return nil
     }
 
     func cancelSketchAxisPick() {
         cancelSymmetryAxisPick()
         cancelSketchMirrorPick()
+        cancelMoveSketchToPlane()
     }
 
     /// The tapped line becomes the mirror axis. If it was part of the

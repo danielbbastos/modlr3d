@@ -1761,3 +1761,49 @@ struct RemoveSymbolCommand: DocumentCommand {
         document.symbols.insert(symbol, at: min(index, document.symbols.count))
     }
 }
+
+/// Sketch menu ▸ Merge Sketches (`SketchMerge`): the target takes every
+/// source's content, the emptied sources leave the document, and features
+/// that named a source now name the target — one undo step. Snapshots, so
+/// revert puts each source back at its own index.
+struct MergeSketchesCommand: DocumentCommand {
+    let title = L("Merge Sketches")
+    let before: Sketch
+    let after: Sketch
+    /// The merged-away sketches with their indices, ascending.
+    let removed: [(index: Int, sketch: Sketch)]
+    let featuresBefore: FeatureGraph
+    let featuresAfter: FeatureGraph
+
+    init?(target: SketchID, sources: Set<SketchID>, merged: Sketch,
+          features: FeatureGraph, document: DesignDocument) {
+        guard let current = document.sketches.first(where: { $0.id == target }) else { return nil }
+        before = current
+        after = merged
+        removed = document.sketches.enumerated()
+            .filter { sources.contains($0.element.id) && $0.element.id != target }
+            .map { (index: $0.offset, sketch: $0.element) }
+        guard !removed.isEmpty else { return nil }
+        featuresBefore = document.features
+        featuresAfter = features
+    }
+
+    func apply(to document: inout DesignDocument) {
+        let gone = Set(removed.map(\.sketch.id))
+        document.sketches.removeAll { gone.contains($0.id) }
+        if let i = document.sketches.firstIndex(where: { $0.id == after.id }) {
+            document.sketches[i] = after
+        }
+        document.features = featuresAfter
+    }
+
+    func revert(in document: inout DesignDocument) {
+        if let i = document.sketches.firstIndex(where: { $0.id == before.id }) {
+            document.sketches[i] = before
+        }
+        for entry in removed {
+            document.sketches.insert(entry.sketch, at: min(entry.index, document.sketches.count))
+        }
+        document.features = featuresBefore
+    }
+}

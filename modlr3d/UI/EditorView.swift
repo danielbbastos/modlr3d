@@ -388,6 +388,7 @@ struct EditorView: View {
 
     /// Draft name for the Make Symbol prompt (plan §B16).
     @State private var symbolNameDraft = ""
+    @State private var sketchNameDraft = ""
     /// Export ▸ Save Version…: the name being typed, and the notice after.
     @State private var showSaveVersion = false
     @State private var versionNameDraft = ""
@@ -531,6 +532,7 @@ struct EditorView: View {
     private func sketchStatusText(_ viewModel: EditorViewModel) -> String? {
         if viewModel.isPickingSymmetryAxis { return L("Select a line for the axis of symmetry") }
         if viewModel.isPickingSketchMirrorAxis { return L("Tap a line to mirror across") }
+        if viewModel.isPickingSketchHostPlane { return L("Tap a flat face, a construction plane or the ground") }
         guard viewModel.activeSketch != nil else { return nil }
         if case .sketching(_, let tool) = viewModel.mode {
             switch tool {
@@ -603,6 +605,7 @@ struct EditorView: View {
     @ViewBuilder
     private func sketchHintPill(_ viewModel: EditorViewModel, width: CGFloat?) -> some View {
         let picking = viewModel.isPickingSymmetryAxis || viewModel.isPickingSketchMirrorAxis
+            || viewModel.isPickingSketchHostPlane
         let tool = picking ? nil : viewModel.mode.sketchTool
         let title = SketchHint.title(tool: tool, lineArcMode: viewModel.lineArcMode,
                                      splineType: viewModel.splineType,
@@ -3017,6 +3020,23 @@ struct EditorView: View {
                 }
             } message: {
                 Text("Save the selected sketch entities as a reusable symbol.")
+            }
+            .alert(
+                "Rename Sketch",
+                isPresented: Binding(
+                    get: { viewModel.showRenameSketchPrompt },
+                    set: { viewModel.showRenameSketchPrompt = $0 }
+                )
+            ) {
+                // Sketch menu ▸ Rename: an empty name or Cancel keeps the old one
+                // (`renameItem` ignores blanks).
+                TextField("Name", text: $sketchNameDraft)
+                    .accessibilityIdentifier("RenameSketchField")
+                Button("OK") { viewModel.renameActiveSketch(to: sketchNameDraft) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .onChange(of: viewModel.showRenameSketchPrompt) { _, showing in
+                if showing { sketchNameDraft = viewModel.activeSketch?.name ?? "" }
             }
             .alert(
                 "Something Went Wrong",
