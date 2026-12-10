@@ -150,6 +150,25 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertFalse(vm.beginReferenceEdit(box.id))
     }
 
+    /// Release no longer waits for the kernel: spin the run loop until the
+    /// value let go at has landed.
+    private func settle(_ vm: EditorViewModel) {
+        waitUntil("release settled") { !vm.isSettlingFaceDrag }
+    }
+
+    /// Spin the main run loop until `done` holds.
+    private func waitUntil(_ what: String, timeout: TimeInterval = 20,
+                           _ done: @escaping () -> Bool) {
+        let landed = expectation(description: what)
+        func poll() {
+            if done() { landed.fulfill() } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [landed], timeout: timeout)
+    }
+
     func testOffsetFaceBackgroundDragSettlesToExactOCCTOnRelease() throws {
         try XCTSkipUnless(OCCTKernel.useOCCTAsSourceOfTruth, "offset face is B-rep only")
         let vm = try makeViewModel()
@@ -187,6 +206,7 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-0.2)
         vm.endToolDrag()
+        settle(vm)
 
         let settled = try XCTUnwrap(vm.toolContext?.preview)
         let settledBrep = try XCTUnwrap(settled.brep, "release must settle to exact OCCT B-rep")
@@ -202,6 +222,7 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-50)
         vm.endToolDrag()
+        settle(vm)
         XCTAssertNotNil(vm.toolContext?.preview?.brep, "release past limit after prior exact preview preserves exact B-rep")
         XCTAssertEqual(vm.toolContext?.isPendingValid, true)
         XCTAssertEqual(vm.toolContext?.distance ?? 0, -0.2, accuracy: 1e-6)
@@ -213,6 +234,7 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-50)
         vm.endToolDrag()
+        settle(vm)
         XCTAssertNil(vm.toolContext?.preview, "release past limit with no prior exact preview clears preview")
         XCTAssertEqual(vm.toolContext?.isPendingValid, false)
         XCTAssertNotNil(vm.offsetFaceRefusal)
@@ -224,12 +246,14 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(-0.2)
         vm.endToolDrag()
+        settle(vm)
         XCTAssertNotNil(vm.toolContext?.preview?.brep)
 
         XCTAssertTrue(vm.beginToolDrag(ray: dragRay))
         vm.setExtrudeDistance(0)
         XCTAssertNil(vm.toolContext?.preview)
         vm.endToolDrag()
+        settle(vm)
         XCTAssertNil(vm.toolContext?.preview, "zero-distance drag must not restore the prior exact preview")
         XCTAssertEqual(vm.toolContext?.isPendingValid, true)
     }

@@ -10217,6 +10217,9 @@ final class EditorViewModel {
         /// it keeps that preview on screen with the arrow red (the reference app), and
         /// letting go returns to it.
         var lastBuiltDistance: Double?
+        /// The source body's `meshRevision` the Offset Face preview was
+        /// built from: the commit reuses the preview only for that source.
+        var previewSourceRevision: UInt64?
         /// The fillet or chamfer feature that made the picked face, when one
         /// did: the bar's Edit Fillet / Edit Chamfer reopens it (its edges, all
         /// of them, at a new size).
@@ -10296,6 +10299,9 @@ final class EditorViewModel {
                 isDraggingFace = false
                 faceDragInBackground = false
                 facePreviewIsStale = false
+                // A face commit waiting for the kernel belongs to the tool
+                // that just closed: abandon it.
+                abandonFaceCommit()
                 // A background preview still running belongs to the tool
                 // that just closed.
                 settleFacePreviewJobs()
@@ -10529,7 +10535,9 @@ final class EditorViewModel {
                         Self.buildFacePreview($0, id: toolPreviewID,
                                               revision: context.previewRevision, forCommit: false)
                     }
-                    applyOffsetFaceOutcome(outcome, distance: distance, to: &context)
+                    applyOffsetFaceOutcome(outcome, distance: distance,
+                                           sourceRevision: try? inputs.get().source.meshRevision,
+                                           to: &context)
                     return
                 }
                 // An analytic body previews the commit's own kernel result, so
@@ -10781,7 +10789,8 @@ final class EditorViewModel {
     }
 
     func setExtrudeDistance(_ distance: Double) {
-        guard var context = toolContext, case .extrude(let current) = context.kind else { return }
+        guard var context = toolContext, case .extrude(let current) = context.kind,
+              !isComputingFaceCommit else { return }
         // A pan delivers `.changed` at up to the display rate; snapping and
         // sub-pixel jitter make many consecutive events resolve to the SAME
         // distance. Skip the (expensive) CSG rebuild when nothing moved so the
@@ -10936,10 +10945,13 @@ final class EditorViewModel {
 
     /// Commits whichever profile tool is active (extrude or revolve).
     func commitTool() {
+        // A commit already waiting for the kernel: further input is ignored.
+        guard !isComputingFaceCommit else { return }
         cachedPullWorldBody = nil
         // A late background preview must neither land on the committed
-        // body nor run the kernel while the commit does.
-        settleFacePreviewJobs()
+        // body nor run the kernel while the commit does. Offset Face
+        // handles its own jobs without waiting for them (`commitOffsetFace`).
+        if !(toolContext?.isOffsetFace ?? false) { settleFacePreviewJobs() }
         guard let context = toolContext else {
             cancelTool()
             return
@@ -11225,6 +11237,20 @@ final class EditorViewModel {
             op: .pushPull(face: face, local: distance / max(source.transform.scale, 1e-6)))
     }
 
+    #if DEBUG
+    /// Test hook: how many face-preview kernel builds ran, and how many of
+    /// them on the main thread.
+    nonisolated enum FacePreviewDebug {
+        private static let state = OSAllocatedUnfairLock(initialState: (all: 0, main: 0))
+        static func record() {
+            let onMain = Thread.isMainThread
+            state.withLock { $0.all += 1; if onMain { $0.main += 1 } }
+        }
+        static var counts: (all: Int, main: Int) { state.withLock { $0 } }
+        static func reset() { state.withLock { $0 = (0, 0) } }
+    }
+    #endif
+
     /// A face preview's inputs, snapshotted on the main actor so the kernel
     /// call can run anywhere (`buildFacePreview`).
     nonisolated struct FacePreviewInputs: Sendable {
@@ -11268,6 +11294,9 @@ final class EditorViewModel {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
         return PreviewKernelGate.run(ticket) { () -> Result<Body, OCCTOpError> in
+            #if DEBUG
+            FacePreviewDebug.record()
+            #endif
             let deadline = forCommit ? 10.0 : 1.5
             let built: Result<BRepHandle, OCCTOpError>
             var name = source.name
@@ -11318,12 +11347,13 @@ final class EditorViewModel {
 
     /// Show an Offset Face result (or refusal) in the tool.
     private func applyOffsetFaceOutcome(_ outcome: Result<Body, OCCTOpError>, distance: Double,
-                                        to context: inout ToolContext) {
+                                        sourceRevision: UInt64?, to context: inout ToolContext) {
         switch outcome {
         case let .success(body):
             context.preview = body
             context.isPendingValid = true
             context.lastBuiltDistance = distance
+            context.previewSourceRevision = sourceRevision
             offsetFaceRefusal = nil
             // Where each face should now be: moved by the offset,
             // or where it was for a re-made round.
@@ -11389,8 +11419,24 @@ final class EditorViewModel {
     /// A face drag is on: its previews run in the background. Cleared at
     /// the drag's end, which settles the value let go at on the spot.
     private var faceDragInBackground = false
+    /// The Offset Face drag has ended and its last background request is
+    /// still outstanding: the value let go at lands through
+    /// `finishFacePreviewJob`, which then runs the rest of the release
+    /// (`finishFaceDragSettle`). The main actor never waits for it.
+    private(set) var isSettlingFaceDrag = false
+    /// The distance of the newest request handed to `facePreviewJobs`.
+    private var latestFaceRequestDistance: Double?
+    /// A face commit is waiting for the kernel (a preview job landing, or its
+    /// own off-main-actor build): the "Computing…" card shows meanwhile and
+    /// further commit / drag input is ignored.
+    private(set) var isComputingFaceCommit = false
+    /// The tapped commit finds a background job outstanding for exactly its
+    /// distance: it completes from `finishFacePreviewJob` with that result.
+    private var faceCommitWhenReady = false
+    private var faceCommitToken: CancelToken?
 
     private func submitFacePreview(_ inputs: FacePreviewInputs) {
+        latestFaceRequestDistance = inputs.distance
         if let job = facePreviewJobs.submit(inputs) { startFacePreviewJob(job) }
     }
 
@@ -11411,6 +11457,19 @@ final class EditorViewModel {
                                       outcome: Result<Body, OCCTOpError>) {
         let (show, next) = facePreviewJobs.finish(job.id)
         if let next { startFacePreviewJob(next) }
+        // Whatever the result, an idle queue ends a release that waited for
+        // it and lets a commit that waited for it go on.
+        defer {
+            if facePreviewJobs.isIdle {
+                if isSettlingFaceDrag { finishFaceDragSettle() }
+                if faceCommitWhenReady {
+                    faceCommitWhenReady = false
+                    isComputingFaceCommit = false
+                    faceCommitToken = nil
+                    commitTool()
+                }
+            }
+        }
         let request = job.request
         // Late for a tool that has since closed, changed body or switched
         // between Offset Face and push/pull: drop it.
@@ -11429,7 +11488,8 @@ final class EditorViewModel {
         if request.isPrism {
             applyFacePrismOutcome(stamped, distance: request.distance, to: &context)
         } else if request.isOffsetFace {
-            applyOffsetFaceOutcome(stamped, distance: request.distance, to: &context)
+            applyOffsetFaceOutcome(stamped, distance: request.distance,
+                                   sourceRevision: request.source.meshRevision, to: &context)
         } else if case let .success(exact) = stamped {
             context.preview = exact
             context.isPendingValid = true
@@ -11440,11 +11500,70 @@ final class EditorViewModel {
         toolContext = context
     }
 
+    /// The rest of an Offset Face drag's release, once its last request has
+    /// landed: a refusal no longer holds the last result, and letting go
+    /// past the limit (red arrow) goes back to the last distance that built.
+    private func finishFaceDragSettle() {
+        isSettlingFaceDrag = false
+        isDraggingFace = false
+        facePreviewIsStale = false
+        guard var context = toolContext, context.isFaceOperation, !context.isPendingValid,
+              let last = context.lastBuiltDistance, case .extrude(let current) = context.kind,
+              abs(current - last) > 1e-6 else { return }
+        if context.isOffsetFace, !context.extrudesFacePrism, context.preview != nil {
+            // The held preview IS the result at `last`: no kernel call.
+            context.kind = .extrude(distance: last)
+            context.isPendingValid = true
+            offsetFaceRefusal = nil
+            toolContext = context
+        } else {
+            setExtrudeDistance(last)
+        }
+    }
+
+    /// Release of an Offset Face drag without waiting for the kernel: the
+    /// request already running or waiting (every drag move submitted one)
+    /// lands in the background; one more is submitted only when none covers
+    /// the value let go at. False when this is not that case (push/pull, the
+    /// face prism, a throttled frame) and the caller settles on the spot.
+    private func beginSettlingOffsetFaceDrag() -> Bool {
+        guard var context = toolContext, context.isOffsetFace, !context.extrudesFacePrism,
+              !facePreviewIsStale, case .extrude(let current) = context.kind else { return false }
+        if abs(current) > 1e-4 {
+            let covered: Bool
+            if !facePreviewJobs.isIdle {
+                covered = latestFaceRequestDistance.map { abs($0 - current) < 1e-6 } ?? false
+            } else if context.isPendingValid {
+                covered = context.lastBuiltDistance.map { abs($0 - current) < 1e-6 } ?? false
+            } else {
+                covered = true // refused already: the tail goes back to the last build
+            }
+            if !covered {
+                faceDragInBackground = true
+                rebuildToolPreview(&context)
+                faceDragInBackground = false
+                toolContext = context
+            }
+        }
+        if facePreviewJobs.isIdle {
+            finishFaceDragSettle()
+        } else {
+            isSettlingFaceDrag = true
+        }
+        return true
+    }
+
     /// Drop the face drag's queued and running previews: one not yet at the
     /// kernel never reaches it, one already there is waited for. The main
     /// actor is about to compute on the spot, commit or close the tool.
     private func settleFacePreviewJobs() {
         facePreviewJobs.discardAll()
+        latestFaceRequestDistance = nil
+        // Whatever a release was waiting for is dropped with it.
+        if isSettlingFaceDrag {
+            isSettlingFaceDrag = false
+            isDraggingFace = false
+        }
         PreviewKernelGate.revokeAndDrain()
     }
 
@@ -11831,28 +11950,121 @@ final class EditorViewModel {
             cancelTool()
             return
         }
+        // Refuse up front an offset the body's history could not record.
+        guard offsetFaceCommitPlan(context, source: source) != nil else { return }
+        // The preview the arrow shows is this very result: keep it. Only the
+        // kernel call is expensive, and it already ran.
+        if let built = reusableOffsetFacePreview(context, source: source, distance: distance) {
+            performOffsetFaceCommit(context, distance: distance, source: source, after: built)
+            return
+        }
+        let inputs: FacePreviewInputs
+        switch offsetFaceInputs(context, distance: distance) {
+        case let .success(value):
+            inputs = value
+        case let .failure(error):
+            reportFailure(L("The face could not be offset: \(error.message)."))
+            return
+        }
+        // A background job for exactly this distance is outstanding: wait
+        // for it (the overlay shows) and commit from its result.
+        if !facePreviewJobs.isIdle,
+           let latest = latestFaceRequestDistance, abs(latest - distance) < 1e-9 {
+            faceCommitWhenReady = true
+            isComputingFaceCommit = true
+            faceCommitToken = CancelToken()
+            return
+        }
+        // Otherwise the kernel runs off the main actor, behind any preview
+        // job still holding the gate: nothing here waits for it.
+        facePreviewJobs.discardAll()
+        latestFaceRequestDistance = nil
+        isSettlingFaceDrag = false
+        isDraggingFace = false
+        PreviewKernelGate.revoke()
+        let token = CancelToken()
+        faceCommitToken = token
+        isComputingFaceCommit = true
+        let dispatchedChangeCount = session.changeCount
+        let id = source.id
+        Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                Self.buildFacePreview(inputs, id: id, revision: 0, forCommit: true)
+            }.value
+            guard let self, !token.isCancelled else { return }
+            self.isComputingFaceCommit = false
+            self.faceCommitToken = nil
+            // The tool, its value and the document must be what they were.
+            guard let current = self.toolContext, current.isOffsetFace,
+                  current.sourceBody == context.sourceBody,
+                  case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
+                  self.session.changeCount == dispatchedChangeCount,
+                  let live = self.session.document.body(with: id),
+                  live.meshRevision == source.meshRevision else { return }
+            switch outcome {
+            case let .success(after):
+                self.performOffsetFaceCommit(current, distance: distance, source: live, after: after)
+            case let .failure(error):
+                // The tool stays armed so the distance can be changed.
+                self.reportFailure(L("The face could not be offset: \(error.message)."))
+            }
+        }
+    }
+
+    /// Abandon a commit waiting for the kernel ("Cancel" on the card, or the
+    /// tool closing): its result is dropped and the tool stays as it is.
+    func cancelFaceCommit() {
+        abandonFaceCommit()
+    }
+
+    private func abandonFaceCommit() {
+        faceCommitToken?.isCancelled = true
+        faceCommitToken = nil
+        faceCommitWhenReady = false
+        isComputingFaceCommit = false
+    }
+
+    /// The Offset Face preview as the commit's body, when it is exactly what
+    /// a fresh build would give: a kernel result for this distance, built
+    /// from this source. Same B-rep and render mesh, under the source's id,
+    /// name and transform, with the revision a commit build has.
+    private func reusableOffsetFacePreview(_ context: ToolContext, source: Body,
+                                           distance: Double) -> Body? {
+        guard context.isPendingValid, !context.extrudesFacePrism, context.previewReplacesSource,
+              let built = context.lastBuiltDistance, abs(built - distance) < 1e-9,
+              context.previewSourceRevision == source.meshRevision,
+              let preview = context.preview, let brep = preview.brep else { return nil }
+        var body = Body(id: source.id, name: source.name, transform: source.transform,
+                        primitive: nil, render: preview.render, revision: 0)
+        body.edges = preview.edges
+        body.brep = brep
+        body.euclid = nil
+        return body
+    }
+
+    /// Where the offset is recorded, or nil (after saying why) when a body
+    /// with a history cannot record it.
+    private func offsetFaceCommitPlan(_ context: ToolContext, source: Body)
+        -> (owner: FeatureNode?, refs: [FaceRef]?)? {
         // A feature-owned body is rebuilt from its history on every upstream
         // edit, undo or reload: an offset that cannot be recorded there would
         // vanish at the next rebuild. Only flat and cylindrical faces have a
         // `FaceSignature` to record, so refuse the others up front.
-        let owner = featureNode(owning: sourceID)
+        let owner = featureNode(owning: source.id)
         let refs = owner.flatMap { offsetFaceRefs(context, source: source, creator: $0.id) }
         if owner != nil, refs == nil {
             reportFailure(context.blendFeature?.kind == .fillet
                 ? L("This round can't be recorded in the history, so the change would be lost at the next rebuild. Use Edit Fillet to change its radius.")
                 : L("Only flat and cylindrical faces can be offset on a body with a history: this face could not be recorded, so the offset would be lost at the next rebuild."))
-            return
+            return nil
         }
-        let after: Body
-        switch offsetFaceResult(context, distance: distance, id: source.id, revision: 0,
-                                forCommit: true) {
-        case let .success(body):
-            after = body
-        case let .failure(error):
-            // The tool stays armed so the distance can be changed.
-            reportFailure(L("The face could not be offset: \(error.message)."))
-            return
-        }
+        return (owner, refs)
+    }
+
+    private func performOffsetFaceCommit(_ context: ToolContext, distance: Double,
+                                         source: Body, after: Body) {
+        guard let (owner, refs) = offsetFaceCommitPlan(context, source: source) else { return }
+        let sourceID = source.id
         let title = L("Offset Face")
         let replace = ReplaceBodyCommand(title: title, before: source, after: after)
         let local = distance / max(source.transform.scale, 1e-6)
@@ -12735,7 +12947,8 @@ final class EditorViewModel {
     private static let revolveDegreesPerWorldUnit: Double = 30
 
     func beginToolDrag(ray: Ray) -> Bool {
-        guard let context = toolContext else { return false }
+        guard let context = toolContext, !isComputingFaceCommit else { return false }
+        isSettlingFaceDrag = false
         // Start each drag with a clean cache so the first preview frame rebuilds
         // from the current source (not a body memoised during a prior commit).
         cachedPullWorldBody = nil
@@ -12811,10 +13024,14 @@ final class EditorViewModel {
         // ("select an empty area of the grid to complete the tool").
         extrudeDragAnchor = nil
         cachedPullWorldBody = nil
+        // Offset Face: the request in flight lands in the background and
+        // the rest of the release follows it (`finishFaceDragSettle`).
+        let wasBackground = faceDragInBackground
+        faceDragInBackground = false
+        if wasBackground, beginSettlingOffsetFaceDrag() { return }
         // The background preview, or a throttled mesh one, may lag the
         // finger: drop what is in flight and settle the value let go at on
         // the spot — still as a drag, so a refusal holds the last result.
-        faceDragInBackground = false
         let behind = facePreviewJobs.isBehind || facePreviewIsStale
         settleFacePreviewJobs()
         if behind, var context = toolContext, context.isFaceOperation {

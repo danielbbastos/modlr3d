@@ -134,7 +134,15 @@ nonisolated enum PreviewKernelGate {
     /// holds the lock now (if any) to finish. Afterwards no job started
     /// before this call touches the kernel.
     static func revokeAndDrain() {
-        generation.bump()
+        revoke()
         run {}
+    }
+
+    /// Revoke every ticket handed out so far without waiting: a job that has
+    /// not reached the lock yet builds nothing; one that holds it finishes
+    /// in the background. Never blocks, so the main actor may call it; work
+    /// the caller then starts under `run` queues behind the running job.
+    static func revoke() {
+        generation.bump()
     }
 }
