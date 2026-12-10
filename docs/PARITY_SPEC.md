@@ -375,23 +375,29 @@ Complete by selecting empty grid area. Direct manipulation without the tool:
 elements/edges/points can simply be dragged. With the default view, dragging
 the gizmo center tiles moves a sketch along/between planes.
 **Status:** 🟡 partial — direct manipulation (drag edits an entity, control
-points win, one coalesced `UpdateSketchEntityCommand` per drag) PLUS the
-selection gizmo: a move handle + rotate ring at the selection centroid
-(`sketchGizmoSegments`, `beginSketchGizmoDrag`, `SketchTransform`), a Copy
-chip that turns blue and drags duplicates (`sketchCopyOnDrag`), and
+points win, one coalesced `UpdateSketchEntityCommand` per drag), a drag on
+a selected entity of a 2+ selection moving the whole selection
+(`beginSketchSelectionMove`, `SketchTransform`), and
 double-tap selecting the connected chain via endpoint adjacency
 (`ProfileDetector.connectedEntityIDs`) — added to the selection, not
 replacing it (2026-12-09). Taps are additive (a selected edge deselects);
 a tap inside a closed shape toggles the whole shape, from any camera angle.
 **Exit Sketch with a selection (2026-12-09, `exitSketch`):** the picks stay
-selected and a follow-up tool is chosen — whole closed shapes keep the
-model-mode Move/Rotate gizmo; a straight line plus other edges that can turn
-about it opens Rotate Around Axis on sketch entities (that line the axis, a
-hinge line preferred; a subset tilted off its plane splits into a new sketch,
-one undo step); anything else keeps Move/Rotate. With no tool armed, a Pencil
-drag off geometry arms Line/Arc and draws; a finger drag orbits.
-Missing: dimension labels on the
-gizmo, between-plane moves via center tiles.
+selected and the Transform menu opens (a vertical labelled column, like the
+sketch rail's) with a tool armed — whole closed shapes, or any other
+segments, arm Move (the model-mode Move/Rotate gizmo); a straight line plus
+other edges that can turn about it arms Rotate Around Axis on sketch entities
+(that line the axis, a hinge line preferred; a subset tilted off its plane
+splits into a new sketch, one undo step). Transform ▸ Move / Rotate also
+take a sketch selection directly, and the body-mode Copy badge applies to
+them (copies added, originals kept, one undo step). With no tool armed, a
+Pencil drag off geometry arms Line/Arc and draws; a finger drag orbits.
+**Sketch gizmo removed (2026-12-09):** in sketch mode there is no selection
+gizmo and no Move/Rotate / Copy chips: moving is select, then drag — a drag
+on any selected entity of a 2+ selection translates the whole selection
+(solver-aware, one undo step); move/rotate/copy by value happen after Exit
+Sketch in the Transform tools.
+Missing: between-plane moves via center tiles.
 **Feasibility:** [mesh-kernel OK]; copy-that-loses-constraints details
 [needs constraint solver]
 
@@ -634,8 +640,22 @@ work/grid plane) shows the THREE world-plane tiles at the origin
 or the bare ground starts the sketch there with a head-on camera animation
 (`handlePlanePick`, `moveCameraHeadOn` for arbitrary planes); a selected
 face also offers "Sketch" directly (`startSketch` reads the face plane).
-Each entry makes a new sketch, even on a coincident plane (a deliberate
-choice, though the reference app reuses one right after), and re-opening an auto-hidden sketch makes it visible again (`beginSketch`).
+An entry on a plane that already holds a visible sketch opens that sketch
+(the newest, if several) with its shapes editable, as the reference app does
+(since 2026-12-09; `beginSketch` → `visibleSketch(onPlane:)`); only an empty
+plane, or one whose sketches are all hidden, gets a new sketch.
+The sketch rail (2026-12-09) runs Exit Sketch, the Sketch button, the draw
+tools, More (Polygon now lives there), then Construct on its own below a
+divider (a modifier, amber with "On" while on). The Sketch button shows the
+sketch's name, plane and shape count, an amber count when other visible
+sketches share the plane, and opens a column: Rename, Move to Plane (tap a
+flat face, construction plane or the ground; `changeSketchPlane`), Project
+Edges (More ▸ Project), Merge Sketches (only with coplanar sketches; maps
+every entity, constraint and dimension into this sketch's frame and
+re-points features in one undo step, `SketchMerge`), and New Sketch on Same
+Plane (`beginSketch(reuseExisting: false)`). While orbited out of the flat
+view the open sketch's regions fill, and a tap inside one leaves the sketch
+with Extrude armed.
 A new sketch, or one re-opened by a double-tap, opens with the Line/Arc
 tool armed, so the first drag draws; tapping it off selects, edits or
 orbits. Opening a sketch from its Items row, a dimension or a constraint
@@ -964,8 +984,27 @@ still tangent (`FeatureKind.blendRadius`); a chamfer's bevel opens on
 Offset; both are selected whole, and Edit Fillet / Edit Chamfer in the bar
 reopens the blend feature (the reference app, 2026-12-03). A flat outermost face
 pushed in past what BRepOffset follows is cut along the moved plane.
-Extrude stays one switch away in the bar (one flat face only) for a new body
-or a cut through; Command Search ▸ Offset Face switches a selected face back.
+One flat face's offset is checked (`OCCTKernel.checkedOffsetFacesResultWithAncestry`,
+2026-12-09): when the volume change is not within ¼–4× area × distance —
+BRepOffset following the tangent rounds from the armrest lid's 6 mm² strip end
+over the whole part and offsetting every face — the face is moved with the
+push/pull kernel instead (its round goes with it). When BRepOffset throws (on
+the lid, from 2.5 mm on) push/pull is tried too and kept only if it passes the
+same check, so a cut past the far side is still refused. Push/pull carries a
+round along by removing it, moving the face and rounding the moved edge
+again; where that edge's ends meet other rounds (the slot wall under the
+lid's boss) the round's own material moves with the face instead
+(2026-12-10).
+Replay runs the same check.
+Extrude stays one switch away in the bar (one flat face only), and it is
+the reference app's Extrude, not a moved face: the face's own prism, added when pulled
+out and cut when pushed in (Auto Boolean), so a round along its edge stays
+(`ToolContext.extrudesFacePrism`, 2026-12-09). The preview is the exact
+Boolean result with the old shape ghosted, as the reference app shows it (2026-12-10);
+New Body / Intersect, or an OCCT refusal, show the plain prism.
+Offset Face replay that falls back to push/pull carries face labels forward
+geometrically, as a Push/Pull replay does.
+Command Search ▸ Offset Face switches a selected face back.
 Gaps: a mesh-only body keeps the old push/pull (nothing to offset); faces a
 `FaceSignature` cannot describe (cone, sphere, torus, B-spline) offset only on
 a body without history — on a feature-owned body the commit is refused, since
@@ -1677,7 +1716,14 @@ drags transform, and drags starting over a filled profile begin a pull
 to the `ViewportView.gestureDragBegan` delegate first and falls back to
 orbit only when no tool claims it). Mid-sketch orbit: tapping the ACTIVE
 sketch tool deselects it (`deselectSketchTool`, `tool: nil`), after which
-empty-space drags orbit and "Normal to Sketch" restores head-on. That
+empty-space drags orbit and "Normal to Sketch" restores head-on.
+Sketch projection (Settings ▸ Flat View While Sketching, 2026-12-09, as
+the reference app): entering a sketch flies head-on into orthographic; an orbit drops
+to perspective for the rest of the sketch (passing head-on again does not
+restore it); Normal to Sketch flies head-on and restores orthographic. A
+sketch opened from a 3D line tap keeps the exact view and projection, with
+Normal to Sketch offered; Exit restores the user's projection
+(`FlatTracker(relands:)`, `keepingView`, `requestFlat`). That
 mirrors the reference app's own
 convention, so the level stands (`TurntableCamera.orbit/pan/zoom`);
 double-tap empty space fits the scene. The Apple Pencil now draws sketch

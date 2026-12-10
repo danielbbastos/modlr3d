@@ -10,7 +10,7 @@ struct SketchRadialHandleOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
-        if !viewModel.sketchTransformActive, viewModel.editingDimension == nil,
+        if viewModel.editingDimension == nil,
            let entity = viewModel.selectedSingleRadialEntity,
            let geometry = radialGeometry(entity),
            let plane = viewModel.activeSketch?.plane,

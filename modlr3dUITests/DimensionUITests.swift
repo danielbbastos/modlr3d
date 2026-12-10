@@ -475,75 +475,6 @@ final class DimensionUITests: XCTestCase {
         ))
     }
 
-    func testSketchAxisTypedMoveCancelAndUndo() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment["M3D_FRESH"] = "1"
-        app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launch()
-        let window = app.windows.firstMatch
-        startGroundSketch(app, window: window, tool: "Circle")
-        func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
-            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
-        }
-        p(0.5, 0.6).press(forDuration: 0.15, thenDragTo: p(0.6, 0.6))
-        sleep(1)
-        tapPaletteTool(app, group: "Sketch", label: "Circle")
-        let label = app.buttons["DimensionLabel"].firstMatch
-        XCTAssertTrue(label.waitForExistence(timeout: 3))
-        let value = label.label
-        let center = app.descendants(matching: .any)["CircleCenterControl"].firstMatch
-        XCTAssertTrue(center.waitForExistence(timeout: 3))
-        let beforeCenter = center.frame
-        let radial = app.descendants(matching: .any)
-            .matching(identifier: "SketchCircleRadiusHandle").firstMatch
-        XCTAssertTrue(radial.waitForExistence(timeout: 3))
-        // The circle handle anchor is 30 points beyond its top rim. Save the
-        // painted rim coordinate before Undo clears selection and the handle.
-        let reselect = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
-            dx: radial.frame.midX - window.frame.minX,
-            dy: radial.frame.midY - window.frame.minY + 30
-        ))
-        let mode = app.buttons["SketchTransformMode"]
-        mode.tap()
-        let y = app.buttons["SketchTransform-y"]
-        XCTAssertTrue(y.waitForExistence(timeout: 3))
-        y.tap()
-        XCTAssertTrue(app.textFields["SketchTransformField"].waitForExistence(timeout: 3))
-        app.buttons["Keypad-1"].tap()
-        app.buttons["SketchTransformCancel"].tap()
-        mode.tap()
-        XCTAssertEqual(center.frame.midX, beforeCenter.midX, accuracy: 3)
-        XCTAssertEqual(center.frame.midY, beforeCenter.midY, accuracy: 3)
-        mode.tap()
-        y.tap()
-        app.buttons["Keypad-1"].tap()
-        app.buttons["KeypadCommit"].tap()
-        XCTAssertTrue(app.buttons["SketchTransformValue-y"].waitForExistence(timeout: 3))
-        app.buttons["UndoButton"].tap()
-        sleep(1)
-        XCTAssertEqual(mode.label, "Done")
-        XCTAssertFalse(app.buttons["SketchTransformValue-y"].exists)
-        XCTAssertFalse(y.exists)
-        XCTAssertFalse(app.buttons["ConstraintRailSettings"].exists)
-        reselect.tap()
-        XCTAssertTrue(y.waitForExistence(timeout: 3), "Reselection must resume the armed transform")
-        XCTAssertEqual(mode.label, "Done")
-        mode.tap()
-        XCTAssertTrue(app.buttons["ConstraintRailSettings"].waitForExistence(timeout: 3))
-        XCTAssertEqual(center.frame.midX, beforeCenter.midX, accuracy: 3)
-        XCTAssertEqual(center.frame.midY, beforeCenter.midY, accuracy: 3)
-        app.buttons["RedoButton"].tap()
-        XCTAssertEqual(mode.label, "Move/Rotate")
-        XCTAssertEqual(label.label, value)
-        XCTAssertEqual(center.frame.midX, beforeCenter.midX, accuracy: 3)
-        XCTAssertLessThan(center.frame.midY, beforeCenter.midY - 20)
-        attach(app, "sketch-typed-y-move-diameter-preserved")
-        app.buttons["UndoButton"].tap()
-        XCTAssertEqual(center.frame.midY, beforeCenter.midY, accuracy: 3)
-        app.buttons["RedoButton"].tap()
-        XCTAssertLessThan(center.frame.midY, beforeCenter.midY - 20)
-    }
-
     func testFreshCircleCenterDragMovesGeometryNotDiameterAnnotation() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
@@ -735,90 +666,6 @@ final class DimensionUITests: XCTestCase {
         attach(app, "circle-radius-one-point-five-to-diameter-three-editor")
     }
 
-    func testCircleExplicitCenterMoveRemainsClearOfDiameterButton() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment["M3D_FRESH"] = "1"
-        app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launch()
-        let window = app.windows.firstMatch
-        startGroundSketch(app, window: window, tool: "Circle")
-        func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
-            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
-        }
-        p(0.5, 0.6).press(forDuration: 0.15, thenDragTo: p(0.6, 0.6))
-        tapPaletteTool(app, group: "Sketch", label: "Circle")
-        let label = app.buttons["DimensionLabel"].firstMatch
-        XCTAssertTrue(label.waitForExistence(timeout: 3))
-        let value = label.label
-        let original = label.frame
-        let mode = app.buttons["SketchTransformMode"]
-        mode.tap()
-        XCTAssertFalse(label.exists, "Free diameter readout is hidden during explicit Move/Rotate")
-        p(0.5, 0.6).press(forDuration: 0.3, thenDragTo: p(0.5, 0.5))
-        XCTAssertFalse(app.textFields["DimensionField"].exists)
-        mode.tap()
-        XCTAssertEqual(label.label, value)
-        XCTAssertLessThan(label.frame.midY, original.midY - 50, "Painted center must actually move the circle")
-        attach(app, "circle-painted-center-moved-diameter-retained")
-        app.buttons["UndoButton"].tap()
-        XCTAssertEqual(label.frame.midY, original.midY, accuracy: 3)
-        app.buttons["RedoButton"].tap()
-        XCTAssertLessThan(label.frame.midY, original.midY - 50)
-        label.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.textFields["DimensionField"].waitForExistence(timeout: 3))
-    }
-
-    func testArcCopyRetainsExplicitTransformMode() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment["M3D_FRESH"] = "1"
-        app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launch()
-        let window = app.windows.firstMatch
-        startGroundSketch(app, window: window, tool: "Line")
-        chooseLineArcMode(app, "arc")
-        func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
-            window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
-        }
-        p(0.3, 0.55).press(forDuration: 0.15, thenDragTo: p(0.65, 0.55))
-        p(0.48, 0.42).tap()
-        sleep(1)
-        if app.buttons["KeypadCommit"].exists { app.buttons["KeypadCommit"].tap() }
-        sleep(1)
-        // Disarm Arc: the "a" shortcut toggles the armed Arc tool off.
-        app.typeKey("a", modifierFlags: [])
-        // Committing the third point does not select the saved arc. The point
-        // used to define it is guaranteed to lie on the resulting curve.
-        p(0.48, 0.42).tap()
-        sleep(1)
-        let labels = app.buttons.matching(identifier: "DimensionLabel")
-        let radius = labels.matching(NSPredicate(format: "label BEGINSWITH %@", "R")).firstMatch
-        XCTAssertTrue(radius.waitForExistence(timeout: 3))
-        let originalRadius = radius.label
-        let radialHandle = app.descendants(matching: .any).matching(identifier: "SketchArcRadiusHandle").firstMatch
-        app.buttons["SketchCopyBadge"].tap()
-        XCTAssertFalse(radialHandle.exists)
-        // Explicit arc transform uses its visible bounds center: halfway
-        // between the 45-degree sagitta and the chord, not circle center.
-        let centerY = 0.485
-        p(0.475, centerY).press(forDuration: 0.2, thenDragTo: p(0.595, centerY))
-        sleep(1)
-        XCTAssertEqual(app.buttons["SketchTransformMode"].label, "Done")
-        XCTAssertFalse(radialHandle.exists, "Copy must not dismiss explicit Move/Rotate")
-        XCTAssertFalse(radius.exists, "Free arc radius is hidden during the explicit Copy transform")
-        attach(app, "arc-copy-transform-retained")
-        app.buttons["SketchTransformMode"].tap()
-        XCTAssertTrue(radialHandle.waitForExistence(timeout: 3))
-        XCTAssertEqual(radius.label, originalRadius)
-        let copiedFrame = radialHandle.frame
-        app.buttons["UndoButton"].tap() // copied arc translation
-        sleep(1)
-        XCTAssertLessThan(radialHandle.frame.midX, copiedFrame.midX - 20,
-                          "Undo must restore the copied arc to its original location")
-        app.buttons["RedoButton"].tap()
-        sleep(1)
-        XCTAssertEqual(radialHandle.frame.midX, copiedFrame.midX, accuracy: 2)
-    }
-
     func testArcTwoTapEndpointsExposeEditableCommittedArc() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
@@ -915,11 +762,6 @@ final class DimensionUITests: XCTestCase {
         drivenGrab.press(forDuration: 0.15, thenDragTo: drivenGrab.withOffset(CGVector(dx: 0, dy: 40)))
         XCTAssertEqual(radius.label, beforeRadius)
         XCTAssertTrue(app.staticTexts["Locked or constrained sketch parts can't be moved."].exists)
-        let transformMode = app.buttons["SketchTransformMode"]
-        transformMode.tap()
-        XCTAssertFalse(handle.exists)
-        transformMode.tap()
-        XCTAssertTrue(handle.waitForExistence(timeout: 3))
         angle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.textFields["DimensionField"].waitForExistence(timeout: 3))
         app.buttons["Keypad-9"].tap(); app.buttons["Keypad-0"].tap()

@@ -1097,7 +1097,17 @@ nonisolated enum OCCTKernel {
         for group in groups {
             guard case let .success(rounded) = filletResult(
                 result, at: group.points, radius: group.radius, tolerance: tolerance)
-            else { return nil }
+            else {
+                // A round whose ends run into other rounds (the slot under the
+                // armrest lid's boss, 2026-12-10) cannot be re-made on its own.
+                // Move the round's own material with the face instead: what
+                // rounding took off (or put on), shifted by the push.
+                guard let carried = movingRoundMaterial(
+                    original: handle, stripped: stripped, moved: moved, by: n * distance)
+                else { return nil }
+                result = carried
+                break
+            }
             result = rounded
         }
         // Trust the result only when it looks like what was asked: a valid
@@ -1109,6 +1119,28 @@ nonisolated enum OCCTKernel {
               faceTypeCounts(result).cylindrical == faceTypeCounts(handle).cylindrical,
               (volume(result) - volume(handle)) * distance > 0
         else { return nil }
+        return result
+    }
+
+    /// `moved` (the round-free body after the push) with the rounds'
+    /// material moved along with the face: `original − stripped` (what a
+    /// concave round added) unioned in and `stripped − original` (what a
+    /// convex round took off) cut out, both shifted by `shift`.
+    private static func movingRoundMaterial(
+        original: BRepHandle, stripped: BRepHandle, moved: BRepHandle, by shift: SIMD3<Double>
+    ) -> BRepHandle? {
+        let move = Transform3D(translation: shift)
+        var result = moved
+        if let removed = boolean(stripped, original, op: 1), volume(removed) > 1e-9 {
+            guard let shifted = transformed(removed, by: move),
+                  let cut = boolean(result, shifted, op: 1) else { return nil }
+            result = cut
+        }
+        if let added = boolean(original, stripped, op: 1), volume(added) > 1e-9 {
+            guard let shifted = transformed(added, by: move),
+                  let joined = boolean(result, shifted, op: 0) else { return nil }
+            result = joined
+        }
         return result
     }
 

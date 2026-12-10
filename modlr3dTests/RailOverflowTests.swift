@@ -64,47 +64,56 @@ final class ConstraintRailLayoutTests: XCTestCase {
 }
 
 final class SketchRailLayoutTests: XCTestCase {
-    private let draw = ["Line", "Spline", "Rect", "Circle", "Ellipse", "Polygon"]
-    private let more = ["Text", "Offset", "Project", "Mirror", "Symbol"]
+    // Polygon lives in the More column (first row), not among the draw tools.
+    private let draw = ["Line", "Spline", "Rect", "Circle", "Ellipse"]
+    private let more = ["Polygon", "Text", "Offset", "Project", "Mirror", "Symbol"]
 
     func testDefaultLayout() {
-        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 6, active: nil)
+        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 5, active: nil)
         XCTAssertEqual(s, .init(rail: draw, more: more))
     }
 
     func testMainToolActiveKeepsDefault() {
-        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 6, active: "Circle")
+        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 5, active: "Circle")
         XCTAssertEqual(s, .init(rail: draw, more: more))
     }
 
     func testMoreToolSwapsIntoLastSlot() {
-        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 6, active: "Project")
-        XCTAssertEqual(s.rail, ["Line", "Spline", "Rect", "Circle", "Ellipse", "Project"])
-        XCTAssertEqual(s.more, ["Text", "Offset", "Polygon", "Mirror", "Symbol"])
+        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 5, active: "Project")
+        XCTAssertEqual(s.rail, ["Line", "Spline", "Rect", "Circle", "Project"])
+        XCTAssertEqual(s.more, ["Polygon", "Text", "Offset", "Ellipse", "Mirror", "Symbol"])
+    }
+
+    func testArmedPolygonSwapsOntoTheRail() {
+        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 5, active: "Polygon")
+        XCTAssertEqual(s.rail, ["Line", "Spline", "Rect", "Circle", "Polygon"])
+        XCTAssertEqual(s.more, ["Ellipse", "Text", "Offset", "Project", "Mirror", "Symbol"])
     }
 
     func testSwitchingBetweenMoreToolsReusesTheSameSlot() {
-        let a = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 6, active: "Text")
-        let b = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 6, active: "Symbol")
+        let a = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 5, active: "Text")
+        let b = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 5, active: "Symbol")
         XCTAssertEqual(a.rail.last, "Text")
         XCTAssertEqual(b.rail.last, "Symbol")
-        XCTAssertEqual(b.more, ["Text", "Offset", "Project", "Mirror", "Polygon"])
-        XCTAssertEqual(Array(b.rail.prefix(5)), Array(draw.prefix(5)))
+        XCTAssertEqual(b.more, ["Polygon", "Text", "Offset", "Project", "Mirror", "Ellipse"])
+        XCTAssertEqual(Array(b.rail.prefix(4)), Array(draw.prefix(4)))
     }
 
     func testCompactFoldsTrailingDrawToolsAndSwapsLastShown() {
-        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 4, active: nil)
-        XCTAssertEqual(s.rail, ["Line", "Spline", "Rect", "Circle"])
-        XCTAssertEqual(s.more, ["Ellipse", "Polygon"] + more)
-        let t = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 4, active: "Polygon")
-        XCTAssertEqual(t.rail, ["Line", "Spline", "Rect", "Polygon"])
-        XCTAssertEqual(t.more, ["Ellipse", "Circle"] + more)
+        let s = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 3, active: nil)
+        XCTAssertEqual(s.rail, ["Line", "Spline", "Rect"])
+        XCTAssertEqual(s.more, ["Circle", "Ellipse"] + more)
+        let t = SketchRailLayout.split(draw: draw, more: more, visibleDraw: 3, active: "Polygon")
+        XCTAssertEqual(t.rail, ["Line", "Spline", "Polygon"])
+        XCTAssertEqual(t.more, ["Circle", "Ellipse", "Rect"] + more.dropFirst())
     }
 
+    /// Four pinned rows now: Exit, the Sketch button, More and Construct.
     func testVisibleDrawCount() {
-        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 6, available: 0, rowPitch: 50, fixedHeight: 21), 6)
-        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 6, available: 9 * 50 + 21, rowPitch: 50, fixedHeight: 21), 6)
-        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 6, available: 7 * 50 + 21, rowPitch: 50, fixedHeight: 21), 4)
-        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 6, available: 60, rowPitch: 50, fixedHeight: 21), 1)
+        XCTAssertEqual(SketchRailLayout.pinnedRows, 4)
+        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 5, available: 0, rowPitch: 50, fixedHeight: 40), 5)
+        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 5, available: 9 * 50 + 40, rowPitch: 50, fixedHeight: 40), 5)
+        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 5, available: 7 * 50 + 40, rowPitch: 50, fixedHeight: 40), 3)
+        XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 5, available: 60, rowPitch: 50, fixedHeight: 40), 1)
     }
 }

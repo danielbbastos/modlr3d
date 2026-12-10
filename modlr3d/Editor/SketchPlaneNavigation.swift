@@ -46,11 +46,34 @@ nonisolated enum SketchPlaneNavigation {
         static let landedDegrees: Double = 1
         private(set) var settled = false
         private(set) var isFlat = true
+        /// Plane views flatten again whenever the camera lands head-on. A
+        /// sketch does not (the reference app): once an orbit leaves the flat view,
+        /// only Normal to Sketch (`requestFlat`) brings it back.
+        private(set) var relands = true
+
+        init(relands: Bool = true) { self.relands = relands }
+
+        /// A sketch opened where the camera already is (a sketch-line tap
+        /// from 3D): it keeps that view until Normal to Sketch.
+        static var keepingView: FlatTracker {
+            var tracker = FlatTracker(relands: false)
+            tracker.settled = true
+            tracker.isFlat = false
+            return tracker
+        }
+
+        /// Normal to Sketch: flat at once, for the flight in and after it.
+        mutating func requestFlat() {
+            isFlat = true
+            settled = false
+        }
 
         mutating func cameraMoved(offAxisDegrees: Double, leaveDegrees: Double) {
             if offAxisDegrees < Self.landedDegrees {
-                settled = true
-                isFlat = true
+                if isFlat || relands {
+                    settled = true
+                    isFlat = true
+                }
             } else if settled, offAxisDegrees > leaveDegrees {
                 isFlat = false
             }

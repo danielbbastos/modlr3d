@@ -34,7 +34,13 @@ struct SketchConstraintRail: View {
     ]
 
     var body: some View {
-        if sizeClass == .compact { compactMenu } else { expandedRail }
+        Group {
+            if sizeClass == .compact { compactMenu } else { expandedRail }
+        }
+        // A tap on empty canvas closes the More column, like the left rail's.
+        .onChange(of: viewModel.emptyCanvasTapCount) { _, _ in
+            withAnimation(.snappy(duration: 0.18)) { moreOpen = false }
+        }
     }
 
     private enum Row: Identifiable {

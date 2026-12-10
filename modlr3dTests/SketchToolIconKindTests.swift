@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import modlr3d
 
 /// The rail label beside each sketch tool: its name, plus the current
@@ -55,5 +56,24 @@ final class SketchToolIconKindTests: XCTestCase {
             XCTAssertEqual(SketchToolIconKind.constraint(kind).railTitle, title)
             XCTAssertNil(SketchToolIconKind.constraint(kind).modeTitle)
         }
+    }
+
+    func testSketchMenuKindsHaveTitlesAndNoModeLine() {
+        let expected: [(SketchToolIconKind, String)] = [
+            (.sketchMenu, "Sketch"), (.renameSketch, "Rename"), (.moveSketchToPlane, "Move to Plane"),
+            (.mergeSketches, "Merge Sketches"), (.newSketchHere, "New Sketch on Same Plane"),
+        ]
+        for (kind, title) in expected {
+            XCTAssertEqual(kind.railTitle, title)
+            XCTAssertNil(kind.modeTitle)
+        }
+    }
+
+    func testHandGlyphIsAClosedPathWithCreases() {
+        XCTAssertFalse(SketchToolIcon.handPath.isEmpty)
+        XCTAssertFalse(SketchToolIcon.handCreases.isEmpty)
+        let box = SketchToolIcon.handPath.boundingRect
+        XCTAssertEqual(box.minY, -1, accuracy: 0.01, "fingertip at the top")
+        XCTAssertEqual(box.maxY, 21.5, accuracy: 0.01)
     }
 }

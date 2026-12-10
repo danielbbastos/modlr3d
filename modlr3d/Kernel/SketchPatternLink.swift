@@ -146,7 +146,7 @@ nonisolated enum SketchPatternKit {
     }
 
     /// Re-stamp an entity with a specific ID (regeneration mints fresh ones).
-    private static func withID(_ entity: SketchEntity, _ id: UUID) -> SketchEntity {
+    static func withID(_ entity: SketchEntity, _ id: UUID) -> SketchEntity {
         switch entity {
         case let .line(_, a, b): .line(id: id, a: a, b: b)
         case let .rect(_, lo, hi): .rect(id: id, min: lo, max: hi)

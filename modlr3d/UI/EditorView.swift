@@ -205,6 +205,13 @@ struct EditorView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel: EditorViewModel?
+    /// The top bar's Home/title group, in window space, and how far the
+    /// trailing icons reach in from the right edge: the sketch hint hangs
+    /// between them. Zero until laid out.
+    @State private var toolbarLeadingFrame: CGRect = .zero
+    @State private var toolbarTrailingReach: CGFloat = 0
+    /// The sketch hint's one-line width, to tell whether it fits centred.
+    @State private var sketchHintIdealWidth: CGFloat = 0
     @State private var exportDocument: ExportDocument?
     @State private var showItemsPanel = false
     /// The built-in assistant (#119): its conversation, and whether its
@@ -381,6 +388,7 @@ struct EditorView: View {
 
     /// Draft name for the Make Symbol prompt (plan §B16).
     @State private var symbolNameDraft = ""
+    @State private var sketchNameDraft = ""
     /// Export ▸ Save Version…: the name being typed, and the notice after.
     @State private var showSaveVersion = false
     @State private var versionNameDraft = ""
@@ -524,6 +532,7 @@ struct EditorView: View {
     private func sketchStatusText(_ viewModel: EditorViewModel) -> String? {
         if viewModel.isPickingSymmetryAxis { return L("Select a line for the axis of symmetry") }
         if viewModel.isPickingSketchMirrorAxis { return L("Tap a line to mirror across") }
+        if viewModel.isPickingSketchHostPlane { return L("Tap a flat face, a construction plane or the ground") }
         guard viewModel.activeSketch != nil else { return nil }
         if case .sketching(_, let tool) = viewModel.mode {
             switch tool {
@@ -533,10 +542,6 @@ struct EditorView: View {
                 return viewModel.hasSketchOffsetSource
                     ? L("Drag the arrow or tap its value") : L("Select edges to create an offset.")
             case nil:
-                if viewModel.sketchTransformActive {
-                    return viewModel.selectedSketchEntityIDs.isEmpty
-                        ? L("Select sketch geometry to move or rotate") : L("Drag an arrow or tap for an exact value")
-                }
                 return L("Drag to orbit — pick a tool to draw")
             default: break
             }
@@ -547,7 +552,60 @@ struct EditorView: View {
     /// The sketch hint: one pill with the armed tool's glyph, name and
     /// instruction, and the Normal to Sketch button beneath it.
     private func sketchHint(_ viewModel: EditorViewModel) -> some View {
+        VStack(spacing: 8) {
+            sketchHintPill(viewModel, width: nil)
+            normalToSketchButton(viewModel)
+        }
+        .padding(.top, 8)
+    }
+
+    /// The hint sits in the top bar's row once both groups are measured.
+    private var sketchHintInTopBar: Bool {
+        toolbarLeadingFrame.width > 0 && toolbarTrailingReach > 0
+    }
+
+    /// The sketch hint hung from the top edge, in the top bar's row: centred
+    /// on the screen on one line when that clears both groups of buttons,
+    /// otherwise as wide as the free middle with the instruction wrapped.
+    @ViewBuilder
+    private func topBarSketchHint(_ viewModel: EditorViewModel) -> some View {
+        if viewModel.mode.isSketching, viewModel.pendingSymbol == nil, sketchHintInTopBar {
+            GeometryReader { proxy in
+                let frame = proxy.frame(in: .global)
+                // The glass capsules reach ~12 pt past their content.
+                let inset: CGFloat = 24
+                let gapMin = toolbarLeadingFrame.maxX - frame.minX + inset
+                let gapMax = frame.width - toolbarTrailingReach - inset
+                let mid = frame.width / 2
+                let half = min(mid - gapMin, gapMax - mid)
+                let centred = sketchHintIdealWidth > 0 && sketchHintIdealWidth <= half * 2
+                let width = centred ? sketchHintIdealWidth : max(0, gapMax - gapMin)
+                let centerX = centred ? mid : (gapMin + gapMax) / 2
+                sketchHintPill(viewModel, width: centred ? nil : width)
+                    .frame(width: width)
+                    .offset(x: centerX - width / 2)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    // Level with the top bar's 44 pt glass capsules.
+                    .padding(.top, max(0, toolbarLeadingFrame.midY - frame.minY - 22))
+                    .background(alignment: .topLeading) {
+                        sketchHintPill(viewModel, width: nil)
+                            .fixedSize()
+                            .hidden()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                                sketchHintIdealWidth = $0
+                            }
+                    }
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    /// One rounded pill: the armed tool's glyph and name on the first line,
+    /// the instruction wrapped beneath. `width` caps it (nil: one line wide).
+    @ViewBuilder
+    private func sketchHintPill(_ viewModel: EditorViewModel, width: CGFloat?) -> some View {
         let picking = viewModel.isPickingSymmetryAxis || viewModel.isPickingSketchMirrorAxis
+            || viewModel.isPickingSketchHostPlane
         let tool = picking ? nil : viewModel.mode.sketchTool
         let title = SketchHint.title(tool: tool, lineArcMode: viewModel.lineArcMode,
                                      splineType: viewModel.splineType,
@@ -566,8 +624,8 @@ struct EditorView: View {
             || viewModel.sketchDefinitionStatus?.fullyDefined == true
             || viewModel.sketchAxisPickCancel != nil
             || (tool == .rect && viewModel.hasPendingRectangle)
-        return VStack(spacing: 8) {
-            if title != nil || instruction != nil || hasState {
+        if title != nil || instruction != nil || hasState {
+            VStack(spacing: 2) {
                 HStack(spacing: 12) {
                     if let icon {
                         SketchToolIcon(kind: icon, selected: true, color: SelectedToolStyle.amber)
@@ -581,11 +639,6 @@ struct EditorView: View {
                     if let title {
                         Text(title).font(.subheadline.weight(.semibold))
                     }
-                    if let instruction {
-                        Text(instruction).font(.subheadline).foregroundStyle(.secondary)
-                            .accessibilityIdentifier(tool == .spline ? "SplineInstruction"
-                                : (tool == .line || tool == .arc) ? "LineArcInstruction" : "SketchInstruction")
-                    }
                     sketchStateChip(viewModel)
                     if tool == .rect, viewModel.hasPendingRectangle {
                         Button("Cancel Rectangle") { viewModel.clearRectanglePlacement() }
@@ -596,34 +649,45 @@ struct EditorView: View {
                             .accessibilityIdentifier(cancel.id)
                     }
                 }
+                if let instruction {
+                    Text(instruction).font(.subheadline).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(tool == .spline ? "SplineInstruction"
+                            : (tool == .line || tool == .arc) ? "LineArcInstruction" : "SketchInstruction")
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .frame(maxWidth: width)
+            .fixedSize(horizontal: width == nil, vertical: false)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+        }
+    }
+
+    /// Shown when the camera left the head-on view.
+    @ViewBuilder
+    private func normalToSketchButton(_ viewModel: EditorViewModel) -> some View {
+        if viewModel.showsNormalToSketch {
+            Button {
+                viewModel.lookAtSketch()
+            } label: {
+                HStack(spacing: 8) {
+                    SketchToolIcon(kind: .normalToSketch, selected: true, color: SelectedToolStyle.amber)
+                        .frame(width: 22, height: 22)
+                    Text("Normal to Sketch").font(.subheadline.weight(.medium))
+                }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .frame(minHeight: 44)
                 .background(.regularMaterial, in: Capsule())
                 .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
+                .contentShape(Capsule())
             }
-
-            // Shown when the camera drifted >10° off head-on.
-            if viewModel.lookAtSketchAvailable {
-                Button {
-                    viewModel.lookAtSketch()
-                } label: {
-                    HStack(spacing: 8) {
-                        SketchToolIcon(kind: .normalToSketch, selected: true, color: SelectedToolStyle.amber)
-                            .frame(width: 22, height: 22)
-                        Text("Normal to Sketch").font(.subheadline.weight(.medium))
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-                    .background(.regularMaterial, in: Capsule())
-                    .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.primary)
-                .accessibilityIdentifier("LookAtSketch")
-            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("LookAtSketch")
         }
-        .padding(.top, 8)
     }
 
     private func statusPill(
@@ -1447,11 +1511,6 @@ struct EditorView: View {
             }
             .overlay {
                 if !viewModel.isPickingSymmetryAxis {
-                    SketchTransformControlsOverlay(viewModel: viewModel)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                }
-                if !viewModel.isPickingSymmetryAxis {
                     SketchRadialHandleOverlay(viewModel: viewModel)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
@@ -1495,7 +1554,7 @@ struct EditorView: View {
                 CommandShortcutsView(viewModel: viewModel)
             }
             .overlay(alignment: settings.paletteOnRight ? .leading : .trailing) {
-                if viewModel.mode.isSketching, !viewModel.sketchTransformActive, !viewModel.isPickingSymmetryAxis {
+                if viewModel.mode.isSketching, !viewModel.isPickingSymmetryAxis {
                     let railTop = ConstraintRailLayout.topInset(onTrailingSide: !settings.paletteOnRight)
                     SketchConstraintRail(viewModel: viewModel,
                                          availableHeight: max(viewportHeight - railTop - aboveCornerCluster, 0))
@@ -1830,8 +1889,9 @@ struct EditorView: View {
         content
             .overlay(alignment: .bottomTrailing) {
                 // Copy badge (spec §5.1): next gizmo drag moves a duplicate.
-                if viewModel.gizmoOrigin != nil {
+                if viewModel.gizmoOrigin != nil || viewModel.isRotatingModelSketches {
                   HStack(spacing: 10) {
+                    if viewModel.gizmoOrigin != nil {
                     // "Move the gizmo" mode (tap the pivot): say what a touch
                     // does now, and how to leave (iPad, 2026-09-14).
                     if viewModel.gizmoRepositionArmed {
@@ -1888,6 +1948,7 @@ struct EditorView: View {
                         .accessibilityIdentifier("OrientBadge")
                         .accessibilityValue(viewModel.gizmoAutoOrient ? "on" : "off")
                     }
+                    }
                     Button {
                         viewModel.copyOnDrag.toggle()
                     } label: {
@@ -1899,40 +1960,6 @@ struct EditorView: View {
                     .background(.regularMaterial, in: Capsule())
                     .accessibilityIdentifier("CopyBadge")
                   }
-                    // Beside an open Items/Assistant panel, not on top of it.
-                    .padding(.trailing, rightInset(viewModel) + 2)
-                    .padding(.bottom, bottomBarInset)
-                } else if viewModel.mode.isSketching, viewModel.mode.sketchTool == nil,
-                          viewModel.editingDimension == nil,
-                          (!viewModel.selectedSketchEntityIDs.isEmpty || viewModel.sketchTransformActive) {
-                    // Sketch Copy chip (spec §1.10): the next selection-gizmo
-                    // drag moves/rotates duplicates.
-                    HStack {
-                    // Any selection can opt into exact values (the reference app: Move/Rotate
-                    // offers arrows plus a keypad for whatever is selected); a
-                    // mixed selection used to have only the drag gizmo.
-                    if !viewModel.selectedSketchEntityIDs.isEmpty || viewModel.sketchTransformActive {
-                        Button(viewModel.sketchTransformActive ? "Done" : "Move/Rotate") {
-                            viewModel.sketchTransformActive.toggle()
-                        }
-                        .buttonStyle(.bordered)
-                        .background(.regularMaterial, in: Capsule())
-                        .accessibilityIdentifier("SketchTransformMode")
-                    }
-                    Button {
-                        if viewModel.usesExplicitSketchTransform { viewModel.sketchTransformActive = true }
-                        viewModel.sketchCopyOnDrag.toggle()
-                    } label: {
-                        Label("Copy", systemImage: "plus.square.on.square")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(viewModel.sketchCopyOnDrag ? Color.blue : Color.secondary)
-                    .background(.regularMaterial, in: Capsule())
-                    .accessibilityIdentifier("SketchCopyBadge")
-                    .disabled(viewModel.selectedSketchEntityIDs.isEmpty)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
                     // Beside an open Items/Assistant panel, not on top of it.
                     .padding(.trailing, rightInset(viewModel) + 2)
                     .padding(.bottom, bottomBarInset)
@@ -2022,7 +2049,11 @@ struct EditorView: View {
                         .accessibilityIdentifier("InsertSymbolDone")
                     }
                 } else if viewModel.mode.isSketching {
-                    sketchHint(viewModel)
+                    if sketchHintInTopBar {
+                        normalToSketchButton(viewModel).padding(.top, 8)
+                    } else {
+                        sketchHint(viewModel)
+                    }
                 } else if case .pickingSketchPlane = viewModel.mode {
                     statusPill(
                         icon: "square.3.layers.3d",
@@ -2326,6 +2357,13 @@ struct EditorView: View {
                         .accessibilityHint("Renames the design")
                         .accessibilityIdentifier("DesignTitleButton")
                     }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        toolbarLeadingFrame = $0
+                    }
+                    // The trailing icons are plain bar buttons SwiftUI can't
+                    // measure: read how far they reach in from the bar's
+                    // right edge through UIKit, from this hosted view.
+                    .background(NavigationBarTrailingProbe { toolbarTrailingReach = $0 })
                 }
                 // The name sits beside Home instead of centred.
                 ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
@@ -2392,6 +2430,8 @@ struct EditorView: View {
                     .accessibilityIdentifier("MoreMenu")
                 }
             }
+            // The sketch hint hangs from the top edge, in the top bar's row.
+            .overlay(alignment: .top) { topBarSketchHint(viewModel) }
             .dismissibleSheet(isPresented: $showSettings) {
                 SettingsView(settings: AppSettings.shared)
             }
@@ -2982,6 +3022,23 @@ struct EditorView: View {
                 Text("Save the selected sketch entities as a reusable symbol.")
             }
             .alert(
+                "Rename Sketch",
+                isPresented: Binding(
+                    get: { viewModel.showRenameSketchPrompt },
+                    set: { viewModel.showRenameSketchPrompt = $0 }
+                )
+            ) {
+                // Sketch menu ▸ Rename: an empty name or Cancel keeps the old one
+                // (`renameItem` ignores blanks).
+                TextField("Name", text: $sketchNameDraft)
+                    .accessibilityIdentifier("RenameSketchField")
+                Button("OK") { viewModel.renameActiveSketch(to: sketchNameDraft) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .onChange(of: viewModel.showRenameSketchPrompt) { _, showing in
+                if showing { sketchNameDraft = viewModel.activeSketch?.name ?? "" }
+            }
+            .alert(
                 "Something Went Wrong",
                 isPresented: Binding(
                     get: { viewModel.errorMessage != nil },
@@ -3008,6 +3065,62 @@ struct EditorView: View {
 /// bar turns any `Label` into a bare icon whatever its style, so the titled
 /// form is a plain stack — with a `Text`, so the "…" overflow menu still
 /// lists the button by name (gotcha 58).
+/// Finds the navigation bar it sits in and reports how far the bar's
+/// trailing buttons reach in from its right edge, after each layout.
+private struct NavigationBarTrailingProbe: UIViewRepresentable {
+    let onReach: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.onReach = onReach
+        return view
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.onReach = onReach
+        view.report()
+    }
+
+    final class ProbeView: UIView {
+        var onReach: ((CGFloat) -> Void)?
+        override func layoutSubviews() { super.layoutSubviews(); report() }
+        override func didMoveToWindow() { super.didMoveToWindow(); report() }
+
+        func report() {
+            // After the bar has placed its items.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let bar = self.navigationBar else { return }
+                let mid = bar.bounds.midX
+                var minX = CGFloat.infinity
+                func visit(_ view: UIView) {
+                    for sub in view.subviews where !sub.isHidden && sub.alpha > 0.01 {
+                        if sub is UIControl {
+                            let frame = sub.convert(sub.bounds, to: bar)
+                            if frame.minX > mid { minX = min(minX, frame.minX) }
+                        } else {
+                            visit(sub)
+                        }
+                    }
+                }
+                visit(bar)
+                guard minX.isFinite else { return }
+                let reach = bar.bounds.maxX - minX
+                if reach > 0 { self.onReach?(reach) }
+            }
+        }
+
+        private var navigationBar: UINavigationBar? {
+            var view = superview
+            while let current = view {
+                if let bar = current as? UINavigationBar { return bar }
+                view = current.superview
+            }
+            return nil
+        }
+    }
+}
+
 private struct ToolbarLabel: View {
     let title: String
     let systemImage: String

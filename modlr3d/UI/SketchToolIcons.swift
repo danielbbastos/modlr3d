@@ -9,6 +9,8 @@ enum SketchToolIconKind: Equatable {
     case circle, ellipse, polygon
     case offsetEdge, project, mirror, symbol, delete
     case exitSketch, normalToSketch, more, construct, dimension, disconnect
+    /// The sketch rail's Sketch button and the rows of the menu it opens.
+    case sketchMenu, renameSketch, moveSketchToPlane, mergeSketches, newSketchHere
     case constraint(SketchConstraintKind)
 
     /// The tool's name in the rail label beside the bar.
@@ -31,6 +33,11 @@ enum SketchToolIconKind: Equatable {
         case .construct: L("Construct")
         case .dimension: L("Dimension")
         case .disconnect: L("Disconnect")
+        case .sketchMenu: L("Sketch")
+        case .renameSketch: L("Rename")
+        case .moveSketchToPlane: L("Move to Plane")
+        case .mergeSketches: L("Merge Sketches")
+        case .newSketchHere: L("New Sketch on Same Plane")
         case .constraint(let kind): Self.constraintTitle(kind)
         }
     }
@@ -82,6 +89,14 @@ struct SketchToolIcon: View {
             for p in parts.thin { g.stroke(p, width: 1.2) }
             for p in parts.shapes { g.stroke(p, width: 2.2) }
             for d in parts.dots { g.dot(d.0, d.1, r: parts.dotRadius) }
+            for p in parts.punched {
+                // Clear the strokes beneath (the glyph's own layer, so the
+                // button's plain or amber background shows through), then outline.
+                var c = ctx; c.blendMode = .destinationOut
+                c.fill(p, with: .color(.black))
+                g.stroke(p, width: 1.8)
+            }
+            for p in parts.punchedThin { g.stroke(p, width: 1.2) }
         }
     }
 
@@ -93,6 +108,10 @@ struct SketchToolIcon: View {
         var thin: [Path] = []
         var dots: [(CGFloat, CGFloat)] = []
         var dotRadius: CGFloat = 2.7
+        /// Drawn last: each path first erases what lies under it (an overlapping
+        /// hand covering the square's edge), then is stroked; `punchedThin` are
+        /// thin details on top of those.
+        var punched: [Path] = [], punchedThin: [Path] = []
     }
 
     /// Maps 44×44 design coordinates into the canvas and draws strokes/dots.
@@ -131,6 +150,12 @@ struct SketchToolIcon: View {
             for q in pts.dropFirst() { path.addLine(to: p(q.0, q.1)) }
             if closed { path.closeSubpath() }
             return path
+        }
+
+        /// A path built in design (or a glyph's own local) coordinates, placed
+        /// by `t` (an SVG-style transform into design space), then into the canvas.
+        func design(_ path: Path, _ t: CGAffineTransform = .identity) -> Path {
+            path.applying(t.concatenating(CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: ox, ty: oy)))
         }
 
         func ellipse(_ cx: CGFloat, _ cy: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> Path {
@@ -210,14 +235,18 @@ struct SketchToolIcon: View {
             r.shapes = [hexagon(7.5)]
             r.fixed = [hexagon(15.5)]
         case .project:
-            // A body's bottom edges dropped onto the sketch plane: the cube is
-            // thin context; the projected edges match the footprint's weight.
-            r.thin = [g.poly([(22, 4), (31, 8.5), (22, 13), (13, 8.5)], closed: true),
-                      g.poly([(13, 8.5), (13, 17.5)]), g.poly([(31, 8.5), (31, 17.5)]),
-                      g.poly([(22, 13), (22, 22)])]
-            r.shapes = [g.poly([(13, 17.5), (22, 22), (31, 17.5)]),
-                        g.poly([(13, 32), (22, 27.5), (31, 32), (22, 36.5)], closed: true)]
-            r.fixed = [g.poly([(13, 17.5), (13, 32)]), g.poly([(31, 17.5), (31, 32)])]
+            // A cylinder's footprint dropped onto the sketch plane: the body is
+            // thin context, the projected circle the shape.
+            var front = Path()
+            for k in 0...24 {
+                let a = CGFloat.pi - CGFloat.pi * CGFloat(k) / 24
+                let q = g.p(22 + 10 * cos(a), 19 + 4 * sin(a))
+                if k == 0 { front.move(to: q) } else { front.addLine(to: q) }
+            }
+            r.thin = [g.ellipse(22, 9, 10, 4), g.poly([(12, 9), (12, 19)]),
+                      g.poly([(32, 9), (32, 19)]), front]
+            r.guides = [g.poly([(12, 19), (12, 31)]), g.poly([(32, 19), (32, 31)])]
+            r.shapes = [g.ellipse(22, 31, 10, 4)]
         case .mirror:
             r.shapes = [g.poly([(18, 12), (6, 32), (18, 32)], closed: true),
                         g.poly([(26, 12), (38, 32), (26, 32)], closed: true)]
@@ -258,6 +287,44 @@ struct SketchToolIcon: View {
             r.shapes = [g.poly([(6, 32), (18, 24)]), g.poly([(26, 20), (38, 12)])]
             r.dots = [(18, 24), (26, 20)]
             r.dotRadius = 2.4
+        case .sketchMenu:
+            // A frame with the sketch's origin and axes.
+            r.shapes = [g.poly([(6, 12), (6, 6), (12, 6)]), g.poly([(32, 6), (38, 6), (38, 12)]),
+                        g.poly([(38, 32), (38, 38), (32, 38)]), g.poly([(12, 38), (6, 38), (6, 32)])]
+            r.thin = [g.poly([(14, 30), (30, 30)]), g.poly([(14, 30), (14, 14)])]
+            r.dots = [(14, 30)]
+            r.dotRadius = 2.4
+        case .renameSketch:
+            r.shapes = [g.poly([(5, 14), (29, 14), (39, 22), (29, 30), (5, 30)], closed: true)]
+            r.thin = [g.poly([(10, 22), (21, 22)])]
+            r.dots = [(30, 22)]
+            r.dotRadius = 2.0
+        case .moveSketchToPlane:
+            r.shapes = [g.poly([(5, 5), (27, 5), (27, 27), (5, 27)], closed: true)]
+            let t = CGAffineTransform(scaleX: 0.95, y: 0.95)
+                .concatenating(CGAffineTransform(rotationAngle: -38 * .pi / 180))
+                .concatenating(CGAffineTransform(translationX: 20, y: 19))
+            r.punched = [g.design(handPath, t)]
+            r.punchedThin = [g.design(handCreases, t)]
+        case .mergeSketches:
+            r.shapes = [g.poly([(6, 10), (22, 22)]), g.poly([(6, 34), (22, 22)]),
+                        g.poly([(22, 22), (38, 22)]), g.poly([(33, 17), (38, 22), (33, 27)])]
+            r.dots = [(6, 10), (6, 34), (22, 22)]
+            r.dotRadius = 2.4
+        case .newSketchHere:
+            r.fixed = [g.poly([(4, 4), (40, 4), (40, 40), (4, 40)], closed: true)]
+            let t = CGAffineTransform(translationX: -23, y: -20)
+                .concatenating(CGAffineTransform(scaleX: 0.7, y: 0.7))
+                .concatenating(CGAffineTransform(translationX: 22, y: 22))
+            func local(_ pts: [(CGFloat, CGFloat)], closed: Bool = false) -> Path {
+                var path = Path()
+                path.addLines(pts.map { CGPoint(x: $0.0, y: $0.1) })
+                if closed { path.closeSubpath() }
+                return g.design(path, t)
+            }
+            r.shapes = [local([(8, 36), (10, 28), (24, 14), (30, 20), (16, 34)], closed: true),
+                        local([(21, 17), (27, 23)]),
+                        local([(33, 4), (33, 14)]), local([(28, 9), (38, 9)])]
         case .constraint(let kind):
             constraintParts(kind, g, &r)
         }
@@ -320,6 +387,33 @@ struct SketchToolIcon: View {
         }
     }
 
+    /// A pointing hand in its own coordinates: fingertip at the origin,
+    /// pointing up, body below. Reusable so other glyphs can place it.
+    static var handPath: Path {
+        var h = Path()
+        func q(_ cx: CGFloat, _ cy: CGFloat, _ x: CGFloat, _ y: CGFloat) {
+            h.addQuadCurve(to: CGPoint(x: x, y: y), control: CGPoint(x: cx, y: cy))
+        }
+        func l(_ x: CGFloat, _ y: CGFloat) { h.addLine(to: CGPoint(x: x, y: y)) }
+        h.move(to: CGPoint(x: -2.5, y: 14.5))
+        l(-2.5, 1.5); q(-2.5, -1, 0, -1); q(2.5, -1, 2.5, 1.5)
+        l(2.5, 9); q(2.5, 7, 4.3, 7); q(6.1, 7, 6.1, 9)
+        l(6.1, 10); q(6.1, 8.3, 7.9, 8.3); q(9.7, 8.3, 9.7, 10.3)
+        l(9.7, 15.5); q(9.7, 21.5, 4, 21.5)
+        l(0, 21.5); q(-3.5, 21.5, -5.6, 18.6)
+        l(-8.6, 14); q(-9.6, 12, -7.9, 11.2); q(-6.3, 10.6, -4.9, 12.2)
+        h.closeSubpath()
+        return h
+    }
+
+    /// The knuckle creases inside `handPath`, same coordinates.
+    static var handCreases: Path {
+        var c = Path()
+        c.move(to: CGPoint(x: 2.5, y: 9)); c.addLine(to: CGPoint(x: 2.5, y: 12))
+        c.move(to: CGPoint(x: 6.1, y: 10)); c.addLine(to: CGPoint(x: 6.1, y: 12.5))
+        return c
+    }
+
     /// SVG `A r r 0 0 1` (small arc, clockwise on a y-down screen) from a to b.
     private static func arcPath(from a: CGPoint, to b: CGPoint, radius r: CGFloat) -> Path {
         let mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
@@ -348,12 +442,25 @@ struct RailLabel: View {
     var dimmed: Bool = false
     /// Smaller type for the compact constraint rail.
     var compact: Bool = false
+    /// An amber count capsule beside the title (the Sketch button: other
+    /// sketches on the same plane).
+    var badge: Int? = nil
 
     var body: some View {
         VStack(alignment: trailing ? .trailing : .leading, spacing: 0) {
-            Text(title)
-                .font(.system(size: compact ? 10 : 11, weight: .medium))
-                .foregroundStyle(dimmed ? .secondary : .primary)
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: compact ? 10 : 11, weight: .medium))
+                    .foregroundStyle(dimmed ? .secondary : .primary)
+                if let badge {
+                    Text("\(badge)")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(SelectedToolStyle.amber, in: Capsule())
+                }
+            }
             if let mode {
                 Text(mode)
                     .font(.system(size: compact ? 8 : 9))

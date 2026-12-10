@@ -379,3 +379,59 @@ nonisolated extension OCCTKernel {
                          ShapeAncestry(history)))
     }
 }
+
+nonisolated extension OCCTKernel {
+    /// Offset Face on ONE flat face, checked against what moving that face
+    /// can do: its volume change stays within a few times area × distance
+    /// (neighbours that lean in or out make it more or less than exactly
+    /// that). BRepOffset can follow tangent rounds from a small face across
+    /// the whole part and offset every face — the armrest lid's 6 mm² strip
+    /// end grew the body 2 mm on all sides, 2026-12-09 — or move a larger
+    /// coplanar face. Then the face is moved with the push/pull kernel
+    /// instead (a refusal stays a refusal: past the limit is past it): the face moves along its normal, a round
+    /// along its edge goes with it, and the neighbours follow (the reference app).
+    /// A nil `flat` (a curved face, several faces) is the plain offset.
+    static func checkedOffsetFacesResultWithAncestry(
+        _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,
+        tolerance: Double, flat: PlanarFace?, render: RenderMesh,
+        capturingFailure: Bool = true, deadlineSeconds: Double = 0
+    ) -> Result<(handle: BRepHandle, ancestry: ShapeAncestry), OCCTOpError> {
+        let offset = offsetFacesResultWithAncestry(
+            handle, at: points, distance: distance, tolerance: tolerance,
+            capturingFailure: capturingFailure, deadlineSeconds: deadlineSeconds)
+        guard let flat else { return offset }
+        if case let .success(built) = offset,
+           offsetMovedOnlyTheFace(before: handle, after: built.handle, face: flat,
+                                  render: render, distance: distance) {
+            return offset
+        }
+        // BRepOffset either moved the whole body or threw (on a part whose
+        // rounds chain all the way round it, it gives up past ~2 mm). Moving
+        // the one face is what was asked: push/pull does that, and its result
+        // must pass the same check, so a cut past the far side stays refused.
+        guard case let .success(pushed) = pushPullResult(handle, face: flat, render: render,
+                                                         distance: distance),
+              volume(pushed) > 0,
+              offsetMovedOnlyTheFace(before: handle, after: pushed, face: flat,
+                                     render: render, distance: distance)
+        else { return offset }
+        // Push/pull keeps no kernel history: empty rows tell the replay to
+        // carry names forward geometrically instead (FeatureGraph offsetFace).
+        return .success((pushed, ShapeAncestry(rows: [])))
+    }
+
+    /// True when `after` differs from `before` by what moving `face`
+    /// `distance` along its normal can account for: the right sign, and
+    /// between a quarter and four times area × |distance|.
+    static func offsetMovedOnlyTheFace(
+        before: BRepHandle, after: BRepHandle, face: PlanarFace, render: RenderMesh,
+        distance: Double
+    ) -> Bool {
+        let area = MeasureKit.faceArea(render, triangles: face.triangles)
+        guard area > 1e-9 else { return true }
+        let change = volume(after) - volume(before)
+        let expected = area * abs(distance)
+        return change * distance > 0
+            && abs(change) >= expected * 0.25 && abs(change) <= expected * 4
+    }
+}

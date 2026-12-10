@@ -100,9 +100,8 @@ final class EditorViewModel {
             }
             // A sketch Mirror's line pick belongs to the sketch it started in.
             if mode.sketchID != oldValue.sketchID { pendingSketchMirrorIDs = [] }
-            if !mode.isSketching || mode.sketchTool != nil { sketchTransformActive = false }
             // An Items plane selection lives only while idle.
-            if mode != .idle { selectedPlaneID = nil }
+            if mode != .idle { selectedPlaneID = nil; modelSketchMoveToolArmed = false }
         }
     }
     var selection: Set<BodyID> = []
@@ -1777,7 +1776,6 @@ final class EditorViewModel {
         // or the separate manipulation control.
         let selectedColor = mode.sketchTool == nil || sketchSelectionPicked
             ? SIMD4<Float>(1.0, 0.60, 0.0, 1) : pendingColor
-        let manipulationColor = SIMD4<Float>(0.0, 0.60, 1.0, 1)
         let definedColor = Self.definedSketchColor
         let underDefinedColor = Self.underDefinedSketchColor
         // Hidden sketches are skipped — except the one being edited.
@@ -1792,7 +1790,9 @@ final class EditorViewModel {
             // A spline a stroke is extending draws ghosted (below), under
             // the live curve, instead of in its normal pass.
             let ghostID = sketch.id == activeSketchID ? splineStroke?.entityID : nil
-            let drawn = sketch.entities.filter { $0.id != ghostID }
+            // Outside the sketch, lines that bound only used-up regions go.
+            let consumed = sketch.id == activeSketchID ? [] : consumedEntityIDs(of: sketch)
+            let drawn = sketch.entities.filter { $0.id != ghostID && !consumed.contains($0.id) }
             if let ghostID, let ghost = sketch.entities.first(where: { $0.id == ghostID }) {
                 scene.sketchLines.append(SketchLineBatch(
                     segments: SketchTessellator.segments(for: [ghost], on: sketch.plane),
@@ -1914,7 +1914,10 @@ final class EditorViewModel {
             // including reference profiles belonging to other sketch items.
             // An armed profile tool adds its explicit selection fill below;
             // do not tint every region merely because its boundary is closed.
-            if activeSketchID == nil {
+            // Orbited out of the flat view, the open sketch's own regions
+            // fill again: they read as shapes, and a tap inside one leaves
+            // the sketch with Extrude armed (`handleSketchTap`).
+            if activeSketchID == nil || (sketch.id == activeSketchID && sketchRegionsShown) {
                 scene.profileFills.append(contentsOf: fillBatches(for: sketch))
             }
         }
@@ -1941,8 +1944,13 @@ final class EditorViewModel {
                 // edge (native orange), not a new blue stroke or committed edge.
                 let releasedRectangleBaseline = rectangleType == .threePoint
                     && rectangleBaseline != nil && rectanglePreview.count == 1
+                // Construction mode: the stroke being drawn is already
+                // dashed, as the construction geometry it will become.
                 scene.sketchLines.append(SketchLineBatch(
-                    segments: SketchTessellator.segments(for: pendings, on: sketch.plane),
+                    segments: sketchConstructionMode
+                        ? SketchTessellator.dashedSegments(for: pendings, on: sketch.plane,
+                                                           worldUnitsPerPoint: worldPerPoint)
+                        : SketchTessellator.segments(for: pendings, on: sketch.plane),
                     color: releasedRectangleBaseline ? SIMD4<Float>(1.0, 0.60, 0.0, 1) : pendingColor
                 ))
                 let arcReferences = pendings.compactMap { entity -> SketchEntity? in
@@ -2005,15 +2013,6 @@ final class EditorViewModel {
                         color: pendingColor
                     ))
                 }
-            }
-            // Selection gizmo (plan §B6, spec §1.10): move handle at the
-            // selection centroid plus a rotate ring around it.
-            if mode.sketchTool == nil, !usesExplicitSketchTransform, !sketchTransformActive,
-               let centroid = sketchSelectionCentroid {
-                scene.sketchLines.append(SketchLineBatch(
-                    segments: sketchGizmoSegments(centroid: centroid, plane: sketch.plane),
-                    color: manipulationColor
-                ))
             }
             if mode.sketchTool == .rect,
                let anchor = rectangleBaseline?.a ?? sketchStrokeStart {
@@ -2580,7 +2579,27 @@ final class EditorViewModel {
 
     /// Copy badge (spec §5.1): when on, the next gizmo drag duplicates the
     /// selection and moves the copy. Resets after each drag.
-    var copyOnDrag = false
+    var copyOnDrag = false {
+        didSet {
+            // A sketch rotation previews the copy it will commit.
+            if oldValue != copyOnDrag, rotateAxisState?.sketchBaselines.isEmpty == false {
+                applyRotateAxisPreview()
+            }
+        }
+    }
+
+    /// Transform ▸ Move is armed for the sketch entities picked in model mode
+    /// (set by `beginMoveTool` and Exit Sketch): the Move/Rotate gizmo is up
+    /// and the palette shows the tool as selected. Cleared when the selection
+    /// empties or another mode starts.
+    var modelSketchMoveToolArmed = false {
+        // However the sketch Move tool ends, its Copy badge ends with it.
+        didSet { if oldValue, !modelSketchMoveToolArmed { copyOnDrag = false } }
+    }
+
+    /// A palette group (by id, e.g. "Transform") the tool palette should open
+    /// as a column; the palette consumes it (sets it back to nil).
+    var openPaletteGroupRequest: String?
 
     /// World-space delta of the gizmo drag in flight — what the on-gizmo
     /// distance pill reads. nil when no handle is being dragged.
@@ -3223,7 +3242,7 @@ final class EditorViewModel {
             return
         }
         // Sketch entities selected in model mode: the gizmo moves them
-        // (QA-24). Copy-on-drag is a whole-body affordance here too.
+        // (QA-24); the Copy badge makes the drag add moved copies instead.
         if selection.isEmpty, beginModelSketchMove() {
             axisEntryPart = nil
             scaleEntryActive = false
@@ -3708,12 +3727,14 @@ final class EditorViewModel {
         if selection.isEmpty, let origin = gizmoOrigin {
             let targets = modelSketchSelection
             guard !targets.isEmpty else { return }
-            copyOnDrag = false // whole-body affordance, as for drags
+            let copy = copyOnDrag
+            copyOnDrag = false
             let pivot = SIMD3(Double(origin.x), Double(origin.y), Double(origin.z))
             switch transformedModelSketches(
-                ModelSketchMotion(translation: axis * distance, pivot: pivot), baselines: targets) {
+                ModelSketchMotion(translation: axis * distance, pivot: pivot), baselines: targets, copy: copy) {
             case let .sketches(updated, added):
-                commitModelSketchTransform(updated: updated, added: added, baselines: targets, title: L("Move"))
+                commitModelSketchTransform(updated: updated, added: added, baselines: targets,
+                                           title: copy ? L("Copy") : L("Move"), copy: copy)
             case .refused(let reason):
                 modelSketchSplitIdentities.removeAll()
                 showNotice(reason)
@@ -3818,8 +3839,10 @@ final class EditorViewModel {
     }
 
     private func transformedModelSketches(
-        _ motion: ModelSketchMotion, baselines: [(sketch: Sketch, ids: Set<UUID>)]
+        _ motion: ModelSketchMotion, baselines: [(sketch: Sketch, ids: Set<UUID>)],
+        copy: Bool = false
     ) -> ModelSketchTransformOutcome {
+        if copy { return copiedModelSketches(motion, baselines: baselines) }
         var result: [SketchID: Sketch] = [:]
         var added: [Sketch] = []
         for (sketch, ids) in baselines {
@@ -3895,9 +3918,106 @@ final class EditorViewModel {
         return .sketches(updated: result, added: added)
     }
 
+    /// The Copy badge's version of `transformedModelSketches`: the originals
+    /// stay exactly as they are and moved copies (fresh entity ids, stable for
+    /// the whole drag) are added. A whole sketch becomes a new sketch on the
+    /// moved frame; a subset stays in its sketch when the motion keeps it on
+    /// the plane, else becomes a new sketch on the moved frame.
+    private func copiedModelSketches(
+        _ motion: ModelSketchMotion, baselines: [(sketch: Sketch, ids: Set<UUID>)]
+    ) -> ModelSketchTransformOutcome {
+        var updated: [SketchID: Sketch] = [:]
+        var added: [Sketch] = []
+        for (sketch, ids) in baselines {
+            let plane = sketch.plane
+            let normal = simd_normalize(plane.normal)
+            let movedPlane = SketchPlane(origin: motion.apply(plane.origin),
+                                         xAxis: motion.applyDirection(plane.xAxis),
+                                         yAxis: motion.applyDirection(plane.yAxis))
+            let sources = sketch.entities.filter { ids.contains($0.id) }
+            let idMap = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, modelSketchCopyID(for: $0.id)) })
+            func remap(_ ref: ConstraintRef) -> ConstraintRef {
+                var ref = ref
+                ref.entityID = idMap[ref.entityID] ?? ref.entityID
+                return ref
+            }
+            let inside: (ConstraintRef) -> Bool = { ids.contains($0.entityID) }
+            let tilts = abs(simd_dot(motion.applyDirection(normal), normal)) < 1 - 1e-9
+            let leaves = abs(simd_dot(motion.apply(plane.origin) - plane.origin, normal)) > 1e-9
+            let wholeSketch = ids.count == sketch.entities.count
+            if wholeSketch || tilts || leaves {
+                // Same local geometry on the moved frame, under new ids.
+                var copy = Sketch(
+                    id: splitSketchID(for: sketch.id), name: splitSketchName(for: sketch.id),
+                    plane: movedPlane,
+                    entities: sources.map { SketchPatternKit.withID($0, idMap[$0.id]!) },
+                    constructionEntityIDs: Set(sketch.constructionEntityIDs.intersection(ids).compactMap { idMap[$0] }),
+                    constraints: sketch.constraints.filter { $0.refs.allSatisfy(inside) }.map {
+                        SketchConstraint(kind: $0.kind, refs: $0.refs.map(remap), circleTangency: $0.circleTangency)
+                    },
+                    dimensions: sketch.dimensions.filter { $0.refs.allSatisfy(inside) }.map {
+                        var d = $0
+                        d.refs = $0.refs.map(remap)
+                        return d
+                    },
+                    lineDimensionKinds: Dictionary(uniqueKeysWithValues: sketch.lineDimensionKinds.compactMap { key, value in
+                        idMap[key].map { ($0, value) }
+                    }))
+                copy.circleRadiusDirections = Dictionary(uniqueKeysWithValues: sketch.circleRadiusDirections.compactMap { key, value in
+                    idMap[key].map { ($0, value) }
+                })
+                // The rest of what makes the sketch behave the same: spline
+                // designs, disconnected corners and rectangle bookkeeping.
+                copy.splineDesigns = Dictionary(uniqueKeysWithValues: sketch.splineDesigns.compactMap { key, value in
+                    idMap[key].map { ($0, value) }
+                })
+                copy.disconnectedEndpoints = sketch.disconnectedEndpoints.filter(inside).map(remap)
+                copy.rectangleSizingAnchors = Dictionary(uniqueKeysWithValues: sketch.rectangleSizingAnchors.compactMap { key, value in
+                    idMap[key].map { ($0, value) }
+                })
+                copy.rotatedRectangleEdges = Dictionary(uniqueKeysWithValues: sketch.rotatedRectangleEdges.compactMap { key, edges in
+                    guard let newKey = idMap[key] else { return nil }
+                    let mapped = edges.compactMap { idMap[$0] }
+                    return mapped.count == edges.count ? (newKey, mapped) : nil
+                })
+                added.append(copy)
+                continue
+            }
+            // On-plane: the copies join the original sketch, unconstrained.
+            let xImage = motion.applyDirection(plane.xAxis)
+            let angle = atan2(simd_dot(simd_cross(plane.xAxis, xImage), normal),
+                              simd_dot(plane.xAxis, xImage))
+            let localPivot = plane.toLocal(motion.pivot)
+            let localShift = SIMD2(simd_dot(motion.translation, plane.xAxis),
+                                   simd_dot(motion.translation, plane.yAxis))
+            var targets = abs(angle) > 1e-12
+                ? SketchTransform.rotate(entities: sources, about: localPivot, angle: angle)
+                : sources
+            guard targets.count == sources.count else {
+                return .refused(L("Rotate a rectangle inside its sketch"))
+            }
+            targets = SketchTransform.translate(entities: targets, by: localShift)
+            var grown = sketch
+            grown.entities += zip(sources, targets).map { SketchPatternKit.withID($1, idMap[$0.id]!) }
+            updated[sketch.id] = grown
+        }
+        return .sketches(updated: updated, added: added)
+    }
+
+    /// Copies keep one id per source for the whole drag, like split sketches.
+    private var modelSketchCopyIDs: [UUID: UUID] = [:]
+    private func modelSketchCopyID(for source: UUID) -> UUID {
+        if let existing = modelSketchCopyIDs[source] { return existing }
+        let fresh = UUID()
+        modelSketchCopyIDs[source] = fresh
+        return fresh
+    }
+
     /// A split-off sketch keeps one identity and name for the whole drag, so
     /// the live preview and the committed result are the same sketch.
-    private var modelSketchSplitIdentities: [SketchID: (id: SketchID, name: String)] = [:]
+    private var modelSketchSplitIdentities: [SketchID: (id: SketchID, name: String)] = [:] {
+        didSet { if modelSketchSplitIdentities.isEmpty { modelSketchCopyIDs.removeAll() } }
+    }
 
     private func splitSketchID(for source: SketchID) -> SketchID {
         if let existing = modelSketchSplitIdentities[source] { return existing.id }
@@ -3915,13 +4035,20 @@ final class EditorViewModel {
     /// on it (what the native probe showed: dependents re-evaluate).
     private func commitModelSketchTransform(
         updated sketches: [SketchID: Sketch], added: [Sketch],
-        baselines: [(sketch: Sketch, ids: Set<UUID>)], title: String
+        baselines: [(sketch: Sketch, ids: Set<UUID>)], title: String, copy: Bool = false
     ) {
         var commands: [DocumentCommand] = []
         var ids = Set<SketchID>()
+        let copyIDs = Set(modelSketchCopyIDs.values)
         for (sketch, selected) in baselines {
             guard let after = sketches[sketch.id], after != sketch else { continue }
-            if after.entities.count < sketch.entities.count {
+            if after.entities.count > sketch.entities.count {
+                // Copies joined their own sketch; the originals are untouched.
+                let known = Set(sketch.entities.map(\.id))
+                for entity in after.entities where !known.contains(entity.id) {
+                    commands.append(AddSketchEntityCommand(sketchID: sketch.id, entity: entity))
+                }
+            } else if after.entities.count < sketch.entities.count {
                 // The subset left for a new sketch (appended below).
                 commands.append(RemoveSketchEntitiesCommand(ids: selected, sketch: sketch))
             } else {
@@ -3943,12 +4070,19 @@ final class EditorViewModel {
         guard !commands.isEmpty else { return }
         session.performWithSketchRebuild(
             CompositeCommand(title: title, commands: commands), sketchIDs: ids)
+        if copy {
+            // The copies are what the gizmo follows from here on.
+            let live = Set(session.document.sketches.flatMap { $0.entities.map(\.id) })
+            selectedSketchEntityIDs = copyIDs.intersection(live)
+        }
         session.save()
     }
 
     private struct ModelSketchMove {
         var baselines: [(sketch: Sketch, ids: Set<UUID>)]
         var pivot: SIMD3<Double>
+        /// Copy badge was on when the drag began: add copies, keep originals.
+        var copy = false
         var result: (updated: [SketchID: Sketch], added: [Sketch])?
         var title = L("Move")
         var noticeShown = false
@@ -3958,9 +4092,11 @@ final class EditorViewModel {
     private func beginModelSketchMove() -> Bool {
         let targets = modelSketchSelection
         guard !targets.isEmpty, let origin = gizmoOrigin else { return false }
+        modelSketchCopyIDs.removeAll() // fresh copy ids for each drag
         modelSketchMove = ModelSketchMove(
             baselines: targets,
-            pivot: SIMD3(Double(origin.x), Double(origin.y), Double(origin.z)))
+            pivot: SIMD3(Double(origin.x), Double(origin.y), Double(origin.z)),
+            copy: copyOnDrag)
         return true
     }
 
@@ -3979,8 +4115,8 @@ final class EditorViewModel {
     /// Live drag preview, outside the undo stack like the body gizmo's.
     private func previewModelSketchMotion(_ motion: ModelSketchMotion, title: String) {
         guard var move = modelSketchMove else { return }
-        move.title = title
-        switch transformedModelSketches(motion, baselines: move.baselines) {
+        move.title = move.copy ? L("Copy") : title
+        switch transformedModelSketches(motion, baselines: move.baselines, copy: move.copy) {
         case let .sketches(updated, added):
             move.result = (updated, added)
             // A split previewed earlier in the drag goes away once the
@@ -4026,7 +4162,7 @@ final class EditorViewModel {
             return
         }
         commitModelSketchTransform(updated: result.updated, added: result.added,
-                                   baselines: move.baselines, title: move.title)
+                                   baselines: move.baselines, title: move.title, copy: move.copy)
     }
 
     // MARK: - Scale (uniform, about the body pivot — spec §5.4 v1)
@@ -4176,7 +4312,12 @@ final class EditorViewModel {
                 }
             }
         }
+        let wasSketchRotate = rotateAxisState?.sketchBaselines.isEmpty == false
         rotateAxisState = nil
+        // Its Copy badge goes with the tool; left on, the next body move
+        // would duplicate without the badge showing. (After the state is
+        // gone, so the badge's own re-preview doesn't fire.)
+        if wasSketchRotate { copyOnDrag = false }
         if case .rotatingAroundAxis = mode {
             mode = .idle
         }
@@ -4185,6 +4326,14 @@ final class EditorViewModel {
     /// World-axis button in the pill: the axis runs through the origin.
     func setRotateWorldAxis(_ axis: PatternState.Axis) {
         guard var state = rotateAxisState else { return }
+        // A sketch line that was the axis turns with the rest again.
+        if let old = state.axisEntityID {
+            for index in state.sketchBaselines.indices
+            where state.sketchBaselines[index].sketch.entities.contains(where: { $0.id == old }) {
+                state.sketchBaselines[index].ids.insert(old)
+            }
+            state.axisEntityID = nil
+        }
         state.axisPoint = .zero
         state.axisDirection = axis.direction
         rotateAxisState = state
@@ -4219,7 +4368,7 @@ final class EditorViewModel {
         restoreModelSketchBaselines(state.sketchBaselines)
         let motion = ModelSketchMotion(
             rotation: simd_quatd(angle: radians, axis: direction), pivot: point)
-        switch transformedModelSketches(motion, baselines: state.sketchBaselines) {
+        switch transformedModelSketches(motion, baselines: state.sketchBaselines, copy: copyOnDrag) {
         case let .sketches(updated, added):
             session.preview { document in
                 for (id, sketch) in updated {
@@ -4284,10 +4433,15 @@ final class EditorViewModel {
         mode = .idle
         let motion = ModelSketchMotion(
             rotation: simd_quatd(angle: radians, axis: direction), pivot: point)
-        switch transformedModelSketches(motion, baselines: state.sketchBaselines) {
+        let copy = copyOnDrag
+        // The badge ends with the tool, refused or not (a refusal leaves no
+        // tool to show it, and the next drag would copy unseen).
+        copyOnDrag = false
+        switch transformedModelSketches(motion, baselines: state.sketchBaselines, copy: copy) {
         case let .sketches(updated, added):
             commitModelSketchTransform(updated: updated, added: added,
-                                       baselines: state.sketchBaselines, title: L("Rotate"))
+                                       baselines: state.sketchBaselines,
+                                       title: copy ? L("Copy") : L("Rotate"), copy: copy)
         case .refused(let reason):
             modelSketchSplitIdentities.removeAll()
             showNotice(reason)
@@ -4411,11 +4565,13 @@ final class EditorViewModel {
     /// only the extrude arrow until Move is chosen). On any other selection it
     /// falls back to the point-to-point Translate.
     func beginMoveTool() {
-        // Sketch entities in model mode already show the Move/Rotate gizmo
-        // (QA-24); the menu entry just makes sure nothing else is armed.
-        if selection.isEmpty, hasModelSketchSelection {
+        // Sketch entities in model mode show the Move/Rotate gizmo (QA-24);
+        // the menu entry arms it (and drops a sketch rotation in flight).
+        if selection.isEmpty, canTransformModelSketches {
+            if rotateAxisState?.sketchBaselines.isEmpty == false { cancelRotateAxis() }
             axisEntryPart = nil
             scaleEntryActive = false
+            modelSketchMoveToolArmed = hasModelSketchSelection
             return
         }
         // A curved face has no plane to shear along. Say so rather than silently
@@ -4436,9 +4592,24 @@ final class EditorViewModel {
         beginTranslatePick()
     }
 
+    /// Sketch entities picked in model mode that Transform ▸ Move / Rotate can
+    /// act on: the gizmo is up, or a sketch rotation is open on them.
+    var canTransformModelSketches: Bool {
+        hasModelSketchSelection || rotateAxisState?.sketchBaselines.isEmpty == false
+    }
+
+    /// Rotate Around Axis is open on sketch entities (the Copy badge applies).
+    var isRotatingModelSketches: Bool { rotateAxisState?.sketchBaselines.isEmpty == false }
+
     func cancelMoveTool() {
         if faceMoveActive {
             faceMoveActive = false
+            return
+        }
+        // Like cancelling the body Move tool: the tool and its selection go.
+        if modelSketchMoveToolArmed {
+            modelSketchMoveToolArmed = false
+            selectedSketchEntityIDs = []
             return
         }
         cancelTranslate()
@@ -4447,6 +4618,7 @@ final class EditorViewModel {
     /// True while the Move tool is armed (face-shear gizmo or body translate).
     var isMoveToolActive: Bool {
         if faceMoveActive { return true }
+        if modelSketchMoveToolArmed, hasModelSketchSelection { return true }
         if case .translating = mode { return true }
         return false
     }
@@ -4497,7 +4669,52 @@ final class EditorViewModel {
             faceRotateActive = true
             return
         }
+        if selection.isEmpty, hasModelSketchSelection {
+            beginModelSketchRotate()
+            return
+        }
         beginRotateAxisPick()
+    }
+
+    /// Rotate Around Axis on the sketch entities picked in model mode. An axis
+    /// among the picks (see `rotationAxisChoice`) is used with the rest as
+    /// targets; otherwise the tool opens with no axis and every pick as a
+    /// target, waiting for a sketch-line tap or a world-axis button.
+    private func beginModelSketchRotate() {
+        let targets = modelSketchSelection
+        guard !targets.isEmpty else { return }
+        modelSketchCopyIDs.removeAll() // fresh copy ids for each rotation
+        cancelTransientPicks()
+        axisEntryPart = nil
+        scaleEntryActive = false
+        modelSketchMoveToolArmed = false
+        rotateAxisState = Self.sketchRotateState(for: targets, order: selectedSketchEntityOrder)
+        mode = .rotatingAroundAxis
+    }
+
+    /// Rotate state for sketch picks. Picks that form a line (axis) plus other
+    /// edges that can turn about it start with that axis set; whole closed
+    /// shapes, or picks with no usable line, start with no axis.
+    private static func sketchRotateState(
+        for targets: [(sketch: Sketch, ids: Set<UUID>)], order: [UUID]
+    ) -> RotateAxisState {
+        var state = RotateAxisState(before: [:])
+        state.sketchBaselines = targets
+        guard targets.count == 1, let (sketch, picked) = targets.first,
+              !selectionIsWholeClosedShapes(picked, in: sketch) else { return state }
+        let ordered = order.filter { picked.contains($0) }
+            + sketch.entities.map(\.id).filter { picked.contains($0) && !order.contains($0) }
+        guard let (axisID, remainder) = rotationAxisChoice(order: ordered, in: sketch),
+              case let .line(_, a, b)? = sketch.entities.first(where: { $0.id == axisID })
+        else { return state }
+        let start = sketch.plane.toWorld(a)
+        let direction = sketch.plane.toWorld(b) - start
+        guard simd_length(direction) > 1e-9 else { return state }
+        state.axisPoint = start
+        state.axisDirection = simd_normalize(direction)
+        state.sketchBaselines = [(sketch, remainder)]
+        state.axisEntityID = axisID
+        return state
     }
 
     func cancelRotateTool() {
@@ -7187,15 +7404,62 @@ final class EditorViewModel {
     // MARK: - Profile fills (cached per sketch content)
 
     private var fillCache: [SketchID: (
-        entities: [SketchEntity], construction: Set<UUID>, batches: [SketchFillBatch]
+        entities: [SketchEntity], construction: Set<UUID>, seeds: [SIMD2<Double>],
+        batches: [SketchFillBatch], consumed: Set<UUID>
     )] = [:]
 
-    private func fillBatches(for sketch: Sketch) -> [SketchFillBatch] {
-        if let cached = fillCache[sketch.id], cached.entities == sketch.entities,
-           cached.construction == sketch.constructionEntityIDs {
-            return cached.batches
+    /// Every sketch's feature seeds, indexed once per document change: the
+    /// scene rebuild and each tap ask per sketch, and a fresh walk of the
+    /// feature graph per ask was O(sketches × features).
+    @ObservationIgnored
+    private var featureSeedIndex: (changeCount: Int, seeds: [SketchID: [SIMD2<Double>]])?
+
+    /// Seed points of the regions live features were built from.
+    private func featureSeeds(of sketchID: SketchID) -> [SIMD2<Double>] {
+        let cc = session.changeCount
+        if let index = featureSeedIndex, index.changeCount == cc {
+            return index.seeds[sketchID] ?? []
         }
-        let profiles = ProfileDetector.detectProfiles(in: sketch)
+        var seeds: [SketchID: [SIMD2<Double>]] = [:]
+        for node in session.document.features.nodes where !node.suppressed {
+            for ref in node.kind.profileRefs {
+                if let seed = ref.seedPoint { seeds[ref.sketchID, default: []].append(seed) }
+            }
+        }
+        featureSeedIndex = (cc, seeds)
+        return seeds[sketchID] ?? []
+    }
+
+    /// Outside the sketch, a region a feature was built from is used up: it
+    /// no longer fills, and the lines that bound only used regions are not
+    /// drawn, so moving the body does not uncover its old shape (the reference app
+    /// hides a used sketch; here the plane's other shapes stay visible).
+    private func fillBatches(for sketch: Sketch) -> [SketchFillBatch] {
+        sketchFill(for: sketch).batches
+    }
+
+    func consumedEntityIDs(of sketch: Sketch) -> Set<UUID> {
+        sketchFill(for: sketch).consumed
+    }
+
+    private func sketchFill(for sketch: Sketch) -> (batches: [SketchFillBatch], consumed: Set<UUID>) {
+        let seeds = featureSeeds(of: sketch.id)
+        if let cached = fillCache[sketch.id], cached.entities == sketch.entities,
+           cached.construction == sketch.constructionEntityIDs, cached.seeds == seeds {
+            return (cached.batches, cached.consumed)
+        }
+        let all = ProfileDetector.detectProfiles(in: sketch)
+        let seeded = Set(seeds.compactMap { seed in
+            all.filter { $0.contains(seed) }.min { abs($0.area) < abs($1.area) }?.id
+        })
+        var bounding: [UUID: Bool] = [:] // entity → bounds only used regions
+        for profile in all {
+            for id in profile.sourceEntityIDs {
+                bounding[id] = (bounding[id] ?? true) && seeded.contains(profile.id)
+            }
+        }
+        let consumed = Set(bounding.filter(\.value).keys)
+        let profiles = all.filter { !seeded.contains($0.id) }
         var batches: [SketchFillBatch] = []
         let fillColor = SIMD4<Float>(0.36, 0.58, 0.92, 0.28)
         for profile in profiles {
@@ -7207,8 +7471,8 @@ final class EditorViewModel {
                 batches.append(SketchFillBatch(triangles: triangles, color: fillColor))
             }
         }
-        fillCache[sketch.id] = (sketch.entities, sketch.constructionEntityIDs, batches)
-        return batches
+        fillCache[sketch.id] = (sketch.entities, sketch.constructionEntityIDs, seeds, batches, consumed)
+        return (batches, consumed)
     }
 
     // MARK: - Toolbar actions
@@ -7286,6 +7550,7 @@ final class EditorViewModel {
     func undo() {
         if isPickingSymmetryAxis { cancelSymmetryAxisPick(); return }
         if isPickingSketchMirrorAxis { cancelSketchMirrorPick(); return }
+        if isPickingSketchHostPlane { cancelMoveSketchToPlane(); return }
         if hasPendingRectangle { clearRectanglePlacement(); return }
         // Native three-point construction leaves drawing mode when Undo
         // changes committed history. Pending-placement cancellation above
@@ -7305,7 +7570,7 @@ final class EditorViewModel {
         }
         // Direct radius Unlock while Circle is armed clears/disarms on native
         // Undo. Keep this scoped to that command, not radial drag/transform history.
-        if mode.sketchTool == .circle, !sketchTransformActive,
+        if mode.sketchTool == .circle,
            let removal = session.undoStack.undoCommands.last as? RemoveSketchDimensionCommand,
            removal.sketchID == activeSketch?.id, removal.dimension.kind == .radius,
            removal.dimension.refs.count == 1,
@@ -7425,7 +7690,7 @@ final class EditorViewModel {
     /// The paired disarmed-circle numeric workflow clears its rim/readout on
     /// commit and history. Do not apply this to free radial drags or transforms.
     private func clearCircleNumericSelection(for command: DocumentCommand?) {
-        guard mode.isSketching, mode.sketchTool == nil, !sketchTransformActive,
+        guard mode.isSketching, mode.sketchTool == nil,
               let sketch = activeSketch, let command else { return }
         func affectsSelectedCircle(_ command: DocumentCommand) -> Bool {
             if let group = command as? CompositeCommand {
@@ -7487,16 +7752,6 @@ final class EditorViewModel {
             selectedConstraintID = nil
             editingDimension = nil
         }
-        // Native drops the operation selection/value but keeps Move/Rotate
-        // armed: selecting another sketch entity restores transform controls.
-        if sketchTransformActive {
-            selectedSketchEntityIDs.removeAll()
-            selectedSketchPoints.removeAll()
-            retainedSketchTransform = nil
-            sketchCopyOnDrag = false
-            editingDimension = nil
-        }
-        activeSketchTransformControl = nil
         clearRectanglePlacement()
         if case .rotatingAroundAxis = mode { cancelRotateAxis() }
         if case .pickingBlendEdges = mode {
@@ -7595,6 +7850,7 @@ final class EditorViewModel {
     func handle(_ event: ViewportEvent) {
         switch event {
         case .tap(let ray):
+            if tapHitsNothing(ray) { emptyCanvasTapCount &+= 1 }
             handleTap(ray: ray)
         case .doubleTap(let ray):
             handleDoubleTap(ray: ray)
@@ -7603,6 +7859,21 @@ final class EditorViewModel {
 
     func fitView() {
         cameraControl?.fitScene()
+    }
+
+    /// Counts taps on empty canvas: no body, sketch line, point or filled
+    /// region under the finger. Every open rail menu closes on one.
+    private(set) var emptyCanvasTapCount = 0
+
+    private func tapHitsNothing(_ ray: Ray) -> Bool {
+        if HitTester.pickBody(ray: ray, in: scene) != nil { return false }
+        if profileHit(ray: ray) != nil { return false }
+        if sketchOutlineHit(ray: ray, occluderDepth: .infinity) != nil { return false }
+        if let sketch = activeSketch, let raw = rawSketchPoint(from: ray) {
+            if sketchGeometryHit(at: raw, in: sketch) { return false }
+            if !ProfileDetector.profiles(at: raw, in: sketch).isEmpty { return false }
+        }
+        return true
     }
 
     // MARK: - Views popover (standard views + projection, spec §7.3)
@@ -7861,6 +8132,10 @@ final class EditorViewModel {
     }
 
     /// Called whenever the editor enters, leaves or switches sketches.
+    /// Set around a sketch entry that leaves the camera where it is.
+    @ObservationIgnored
+    private var sketchEntryKeepsCamera = false
+
     private func sketchViewChanged() {
         // A sketch takes over from a plane view (it restores the projection
         // first, so leaving the sketch later goes back to the user's own).
@@ -7874,10 +8149,14 @@ final class EditorViewModel {
             return
         }
         let settings = AppSettings.shared
-        sketchFlat = .init()
+        // the reference app: entering flies head-on into the flat view; an orbit
+        // leaves it for good and only Normal to Sketch brings it back.
+        // Entered where the camera already is (a sketch-line tap seen from
+        // 3D, a Pencil drag): that exact view is kept until Normal to Sketch.
+        sketchFlat = sketchEntryKeepsCamera ? .keepingView : .init(relands: false)
         if settings.flatSketchView {
             if orthographicBeforeSketch == nil { orthographicBeforeSketch = orthographicEnabled }
-            if !orthographicEnabled { setOrthographic(true) }
+            if sketchFlat.isFlat, !orthographicEnabled { setOrthographic(true) }
         }
         sketchKeptNormal = settings.sketchHidesFront
             ? Self.keptSide(of: plane, eye: cameraControl?.cameraEyePosition)
@@ -7990,8 +8269,28 @@ final class EditorViewModel {
     /// Re-aim the camera head-on at the active sketch plane.
     func lookAtSketch() {
         guard let plane = activeSketch?.plane else { return }
+        if !sketchFlat.isFlat {
+            sketchFlat.requestFlat()
+            if orthographicBeforeSketch != nil, !orthographicEnabled { setOrthographic(true) }
+            // The camera flies head-on on the side it is on now: cut the
+            // model on that side, not the side the sketch was opened from.
+            if sketchKeptNormal != nil {
+                sketchKeptNormal = Self.keptSide(of: plane, eye: cameraControl?.cameraEyePosition)
+            }
+        }
         cameraControl?.moveCameraHeadOn(to: plane)
     }
+
+    /// Normal to Sketch is offered off head-on, and also head-on while the
+    /// sketch is out of its flat view (entered from 3D, or orbited and back).
+    var showsNormalToSketch: Bool {
+        guard mode.isSketching else { return false }
+        return lookAtSketchAvailable || (AppSettings.shared.flatSketchView && !sketchFlat.isFlat)
+    }
+
+    /// The open sketch is seen in 3D (orbited off its flat view): its closed
+    /// regions show their fill and a tap inside one starts Extrude.
+    var sketchRegionsShown: Bool { showsNormalToSketch }
 
     // MARK: - Display modes & Isolate (spec §16.2/§16.4, plan §B12)
 
@@ -9949,6 +10248,12 @@ final class EditorViewModel {
         var isCylinderRadial: Bool { cylinderFace != nil }
         /// The arrow offsets the face (no Boolean) rather than extruding it.
         var isOffsetFace: Bool { !offsetTargets.isEmpty && !faceExtrudes }
+        /// The bar's Extrude on a flat face: the face's prism with a
+        /// Boolean, like a sketch profile's, not the face moved.
+        var extrudesFacePrism: Bool { faceExtrudes && !offsetTargets.isEmpty && !curvedRegion }
+        /// With `extrudesFacePrism`, the prism the commit adds or cuts, while
+        /// `preview` shows the body it leaves (`applyFacePrismOutcome`).
+        var prismTool: Body?
         /// Radius / Diameter on one round: the round is re-made at a new
         /// radius, still tangent, instead of its surface being offset.
         var reblendsFace: Bool {
@@ -10104,6 +10409,11 @@ final class EditorViewModel {
             if best == nil || t < best!.distance {
                 let all = ProfileDetector.detectProfiles(in: sketch)
                 let holes = ProfileDetector.holes(of: innermost, among: all)
+                // A used-up region is not drawn outside its sketch, so it is
+                // not there to tap either (re-picks pass includeHidden).
+                if !includeHidden, !mode.isSketching, featureSeeds(of: sketch.id).contains(where: { seed in
+                    innermost.contains(seed) && !holes.contains { $0.contains(seed) }
+                }) { continue }
                 best = (innermost, holes, plane, sketch.id, t)
             }
         }
@@ -10190,7 +10500,11 @@ final class EditorViewModel {
         case .extrude(let distance):
             // Face push/pull: preview the whole modified body so the viewport
             // matches the committed result (no overlapping-prism z-fighting).
-            if context.isFaceOperation {
+            // The Offset Face bar's Extrude switch is the reference app's Extrude
+            // instead: the face's own prism, added pulled out and cut pushed
+            // in, previewed as that prism (below) — moving the face with
+            // its round is what Offset Face does.
+            if context.isFaceOperation, !context.extrudesFacePrism {
                 context.previewReplacesSource = true
                 if abs(distance) <= 1e-4 {
                     facePreviewJobs.discardAll()
@@ -10244,6 +10558,10 @@ final class EditorViewModel {
                 meshFacePreview(&context, distance: distance)
                 return
             }
+            // A prism shows beside its body, never in its place — except the
+            // face's own prism, whose result is shown below.
+            context.previewReplacesSource = false
+            context.prismTool = nil
             var solid = KernelOps.extrude(
                 profile: context.profile,
                 holes: context.holes,
@@ -10295,6 +10613,72 @@ final class EditorViewModel {
             euclidMesh: mesh,
             revision: context.previewRevision
         )
+        // The Offset Face bar's Extrude: show what the Boolean leaves, the
+        // old shape ghosted, as the reference app does (report 2026-12-10) — not the
+        // prism drawn over an untouched body. The kernel runs like every
+        // face preview: in the background during a drag, gated otherwise.
+        if context.extrudesFacePrism, case let .extrude(distance) = context.kind {
+            context.prismTool = context.preview
+            if let inputs = facePrismInputs(context, distance: distance) {
+                if faceDragInBackground {
+                    // Hold the last result (or the prism) until this lands.
+                    if let shown = toolContext, shown.extrudesFacePrism,
+                       shown.previewReplacesSource, let held = shown.preview {
+                        context.preview = held
+                        context.previewReplacesSource = true
+                    }
+                    submitFacePreview(inputs)
+                    return
+                }
+                settleFacePreviewJobs()
+                applyFacePrismOutcome(
+                    Self.buildFacePreview(inputs, id: toolPreviewID, revision: context.previewRevision,
+                                          forCommit: false),
+                    distance: distance, to: &context)
+            }
+        }
+    }
+
+    /// The kernel inputs of a face-prism Extrude preview; nil when the body
+    /// has no B-rep or the Result is New Body or Intersect (the plain prism
+    /// preview then stays).
+    private func facePrismInputs(_ context: ToolContext, distance: Double) -> FacePreviewInputs? {
+        let kind: BooleanKind
+        switch context.booleanOverride {
+        case .auto: kind = distance > 0 ? .union : .subtract
+        case .union: kind = .union
+        case .subtract: kind = .subtract
+        case .newBody, .intersect: return nil
+        }
+        guard OCCTKernel.useOCCTAsSourceOfTruth, abs(distance) > 1e-4,
+              let sourceID = context.sourceBody,
+              let source = session.document.body(with: sourceID), source.brep != nil
+        else { return nil }
+        let z = OCCTKernel.extrudeZRange(distance: distance, symmetric: context.symmetric,
+                                         cut: kind == .subtract)
+        return FacePreviewInputs(
+            source: source, distance: distance, isOffsetFace: false,
+            op: .prism(outer: context.profile.loop, conic: OCCTKernel.ConicSpec(context.profile.kind),
+                       segments: context.profile.segments,
+                       holes: OCCTKernel.extrudeHoles(context.holes), plane: context.plane,
+                       zMin: z.zMin, zMax: z.zMax, booleanOp: OCCTKernel.booleanOp(kind)),
+            isPrism: true)
+    }
+
+    /// Show a face-prism Extrude result: the body it leaves, in place of the
+    /// body; a refusal shows the plain prism beside it instead.
+    private func applyFacePrismOutcome(_ outcome: Result<Body, OCCTOpError>, distance: Double,
+                                       to context: inout ToolContext) {
+        switch outcome {
+        case let .success(body):
+            context.preview = body
+            context.previewReplacesSource = true
+            context.lastBuiltDistance = distance
+        case .failure:
+            context.preview = context.prismTool
+            context.previewReplacesSource = false
+            context.lastBuiltDistance = nil
+        }
     }
 
     /// Operation-validity feedback (spec §18), throttled to preview rebuilds.
@@ -10638,7 +11022,8 @@ final class EditorViewModel {
 
         // Face push/pull modifies its own body directly (coincident-wall-safe
         // truncation/extension), not via a same-cross-section boolean.
-        if context.isFaceOperation, context.booleanOverride == .auto {
+        if context.isFaceOperation, context.booleanOverride == .auto,
+           !context.extrudesFacePrism {
             commitFaceOperation(context, distance: distance)
             return
         }
@@ -10651,7 +11036,7 @@ final class EditorViewModel {
         let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
 
         commitToolResult(
-            preview: preview,
+            preview: context.prismTool ?? preview,
             mergeTool: overlapExtrudeTool(context, distance: distance),
             sample: sample,
             title: L("Extrude"),
@@ -10845,17 +11230,27 @@ final class EditorViewModel {
     nonisolated struct FacePreviewInputs: Sendable {
         nonisolated enum Op: Sendable {
             /// Offset Face: the picked faces moved `local` mm (body-local).
-            case offset(points: [SIMD3<Double>], local: Double)
+            /// `flat` is the one flat face picked, checked by
+            /// `OCCTKernel.checkedOffsetFacesResultWithAncestry`.
+            case offset(points: [SIMD3<Double>], local: Double, flat: PlanarFace?)
             /// Offset Face's Radius / Diameter on a round: re-made at `radius`.
             case reblend(points: [SIMD3<Double>], radius: Double)
             /// Planar push/pull, `local` mm along the face normal.
             case pushPull(face: PlanarFace, local: Double)
+            /// The Offset Face bar's Extrude: the body (placed in world)
+            /// with the face's prism, `zMin…zMax` along `plane`'s normal,
+            /// added or cut (`booleanOp`). The result is in world space.
+            case prism(outer: [SIMD2<Double>], conic: OCCTKernel.ConicSpec?,
+                       segments: [Profile.Segment], holes: [OCCTKernel.ExtrudeHole],
+                       plane: SketchPlane, zMin: Double, zMax: Double, booleanOp: Int)
         }
         let source: Body
         /// The world distance asked for (what `lastBuiltDistance` records).
         let distance: Double
         let isOffsetFace: Bool
         let op: Op
+        /// A face-prism Extrude preview (told apart from push/pull's).
+        var isPrism = false
     }
 
     /// The kernel call behind a face preview or commit, and the mesh of its
@@ -10876,11 +11271,13 @@ final class EditorViewModel {
             let deadline = forCommit ? 10.0 : 1.5
             let built: Result<BRepHandle, OCCTOpError>
             var name = source.name
+            var transform = source.transform
             switch inputs.op {
-            case let .offset(points, local):
-                built = OCCTKernel.offsetFacesResult(
+            case let .offset(points, local, flat):
+                built = OCCTKernel.checkedOffsetFacesResultWithAncestry(
                     brep, at: points, distance: local, tolerance: OCCTKernel.matchTolerance(for: brep),
-                    capturingFailure: forCommit, deadlineSeconds: deadline)
+                    flat: flat, render: source.render,
+                    capturingFailure: forCommit, deadlineSeconds: deadline).map(\.handle)
             case let .reblend(points, radius):
                 built = OCCTKernel.reblendResult(
                     brep, at: points, radius: radius, tolerance: OCCTKernel.matchTolerance(for: brep),
@@ -10889,10 +11286,21 @@ final class EditorViewModel {
                 name = "Tool Preview"
                 built = OCCTKernel.pushPullResult(brep, face: face, render: source.render,
                                                   distance: local, cachingRoundStrip: true)
+            case let .prism(outer, conic, segments, holes, plane, zMin, zMax, op):
+                transform = .identity
+                if let placed = OCCTKernel.transformed(brep, by: source.transform),
+                   let prism = OCCTKernel.extrudeShape(
+                       outerLoop: outer, outerConic: conic, holes: holes, zMin: zMin, zMax: zMax,
+                       origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis,
+                       normal: plane.normal, outerSegments: segments) {
+                    built = OCCTKernel.booleanResult(placed, prism, op: op).map(\.handle)
+                } else {
+                    built = .failure(.kernelRefused(L("the face's prism could not be built")))
+                }
             }
             switch built {
             case let .success(handle):
-                var body = Body(id: id, name: name, transform: source.transform,
+                var body = Body(id: id, name: name, transform: transform,
                                 primitive: nil,
                                 euclidMesh: Euclid.Mesh([]),
                                 revision: revision)
@@ -11009,7 +11417,8 @@ final class EditorViewModel {
         guard show, var context = toolContext, context.isFaceOperation,
               case .extrude(let current) = context.kind, abs(current) > 1e-4,
               context.sourceBody == request.source.id,
-              context.isOffsetFace == request.isOffsetFace else { return }
+              context.isOffsetFace == request.isOffsetFace,
+              context.extrudesFacePrism == request.isPrism else { return }
         context.previewRevision += 1
         let revision = context.previewRevision
         let stamped = outcome.map { body -> Body in
@@ -11017,7 +11426,9 @@ final class EditorViewModel {
             body.meshRevision = revision
             return body
         }
-        if request.isOffsetFace {
+        if request.isPrism {
+            applyFacePrismOutcome(stamped, distance: request.distance, to: &context)
+        } else if request.isOffsetFace {
             applyOffsetFaceOutcome(stamped, distance: request.distance, to: &context)
         } else if case let .success(exact) = stamped {
             context.preview = exact
@@ -11398,7 +11809,13 @@ final class EditorViewModel {
             }
             op = .reblend(points: points, radius: radius)
         } else {
-            op = .offset(points: points, local: local)
+            // One flat face: its outline, for the checked offset.
+            let flat = context.offsetTargets.count == 1 && !context.curvedRegion
+                ? context.faceTriangles.first.flatMap {
+                    FaceTopology.planarFace(in: source.render, seedTriangle: $0)
+                }
+                : nil
+            op = .offset(points: points, local: local, flat: flat)
         }
         return .success(FacePreviewInputs(source: source, distance: distance,
                                           isOffsetFace: true, op: op))
@@ -12935,7 +13352,7 @@ final class EditorViewModel {
             return []
         }
         if let cache = pointMarkerCache, cache.changeCount == cc, cache.sketchID == sketch.id {
-            return cache.markers
+            return cache.markers + arcEndMarkers(in: sketch, besides: cache.markers)
         }
         let analysis = SketchSolverBridge.pointStateAnalysis(sketch)
         let states = analysis.points
@@ -12962,8 +13379,47 @@ final class EditorViewModel {
             }
         }
         pointMarkerCache = (cc, sketch.id, out)
-        return out
+        return out + arcEndMarkers(in: sketch, besides: out)
     }
+
+    /// An arc is solved as centre, radius and sweep, so its ends are not
+    /// solver points of their own; they still get the dot every other end
+    /// shows. An end already marked (a joined line or spline end) keeps that
+    /// marker. Green once the arc is fully defined (the memoised report, so
+    /// not cached with the solver points: the report lands later).
+    private func arcEndMarkers(in sketch: Sketch, besides existing: [SketchPointMarker]) -> [SketchPointMarker] {
+        let defined = definitionMemo.flatMap { $0.sketch == sketch ? $0.report.states : nil } ?? [:]
+        // Where the ends are changes only with the document; only their
+        // colour waits on the memoised definition report.
+        let cc = session.changeCount
+        let ends: [(id: UUID, role: PointRole, world: SIMD3<Float>)]
+        if let cache = arcEndCache, cache.changeCount == cc, cache.sketchID == sketch.id {
+            ends = cache.ends
+        } else {
+            var found: [(id: UUID, role: PointRole, world: SIMD3<Float>)] = []
+            for case let .arc(id, center, radius, start, end) in sketch.entities {
+                for (role, angle) in [(PointRole.endpointA, start), (.endpointB, end)] {
+                    let w = SIMD3<Float>(sketch.plane.toWorld(
+                        SketchEntity.arcPoint(center: center, radius: radius, angle: angle)))
+                    if existing.contains(where: { simd_distance($0.world, w) < 1e-4 })
+                        || found.contains(where: { simd_distance($0.world, w) < 1e-4 }) { continue }
+                    found.append((id, role, w))
+                }
+            }
+            arcEndCache = (cc, sketch.id, found)
+            ends = found
+        }
+        return ends.map {
+            SketchPointMarker(id: "\($0.id):\($0.role.rawValue)", world: $0.world,
+                              state: defined[$0.id] == true ? .constrained : .free,
+                              isRectangleCorner: false)
+        }
+    }
+
+    /// `arcEndMarkers`' positions for one document change and sketch.
+    @ObservationIgnored
+    private var arcEndCache: (changeCount: Int, sketchID: SketchID,
+                              ends: [(id: UUID, role: PointRole, world: SIMD3<Float>)])?
 
     /// Rectangle centers are rigid-translation controls, not independent
     /// solver points. Keep them separate from endpoint constraint markers.
@@ -12975,7 +13431,7 @@ final class EditorViewModel {
             (mode.sketchTool == .rect && (rectangleType == .center || rectangleType == .threePoint)))
             && !hasPendingRectangle && pendingEntity == nil
         guard mode.isSketching, mode.sketchTool == nil || releasedCenter,
-              editingDimension == nil, !sketchTransformActive else { return [] }
+              editingDimension == nil else { return [] }
         return (sketchRectangleCenterMarkers + sketchCircleCenterMarkers).filter(\.isSelected)
     }
 
@@ -13075,6 +13531,7 @@ final class EditorViewModel {
     var selectedSketchEntityIDs: Set<UUID> = [] {
         didSet {
             reconcileSketchSelectionOrder(added: selectedSketchEntityIDs.subtracting(oldValue))
+            if selectedSketchEntityIDs.isEmpty { modelSketchMoveToolArmed = false }
             retainedCircleCenterReadoutID = nil
             // A spline point is picked without selecting its spline; only
             // deselecting that spline drops the pick.
@@ -13085,9 +13542,7 @@ final class EditorViewModel {
             }
             if oldValue != selectedSketchEntityIDs {
                 itemSelectedSketchID = nil
-                retainedSketchTransform = nil
                 temporaryDiameterLabelOffsets.removeAll()
-                if mode.sketchTool != nil { sketchTransformActive = false }
                 sketchRadialDrag = nil
                 selectedAxisRectangleEdge = nil
             }
@@ -13794,148 +14249,6 @@ final class EditorViewModel {
         SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
     }
 
-    // MARK: - Sketch Move/Rotate gizmo (plan §B6, spec §1.10)
-
-    /// Copy chip while sketching (spec §1.10): the next gizmo drag
-    /// moves/rotates duplicates of the selection. Resets after each drag.
-    var sketchCopyOnDrag = false
-    var sketchTransformActive = false {
-        didSet { if !sketchTransformActive { retainedSketchTransform = nil } }
-    }
-
-    private struct RetainedSketchTransform {
-        var control: SketchTransformControl
-        var value: Double
-        var drag: SketchGizmoDrag
-        var result: Sketch
-    }
-    private var retainedSketchTransform: RetainedSketchTransform?
-    private var activeSketchTransformControl: SketchTransformControl?
-    private var activeSketchTransformValue = 0.0
-
-    private var validRetainedSketchTransform: RetainedSketchTransform? {
-        guard sketchTransformActive, let retained = retainedSketchTransform,
-              let sketch = activeSketch, sketch.id == retained.result.id,
-              sketch.entities == retained.result.entities,
-              sketch.constraints == retained.result.constraints,
-              selectedSketchEntityIDs == Set(retained.drag.originals.map(\.id)) else { return nil }
-        return retained
-    }
-
-    func retainedSketchTransformValue(_ control: SketchTransformControl) -> Double? {
-        guard let retained = validRetainedSketchTransform, retained.control == control else { return nil }
-        return retained.value
-    }
-
-    var sketchTransformFrameAngle: Double {
-        if let drag = sketchGizmoDrag, let control = activeSketchTransformControl {
-            return drag.frameAngle + (control == .rotation ? activeSketchTransformValue * .pi / 180 : 0)
-        }
-        guard let retained = validRetainedSketchTransform else { return 0 }
-        return retained.drag.frameAngle + (retained.control == .rotation ? retained.value * .pi / 180 : 0)
-    }
-
-    private func sketchTransformOffset(_ control: SketchTransformControl, value: Double, angle: Double) -> SIMD2<Double> {
-        control == .x ? SIMD2(cos(angle), sin(angle)) * value : SIMD2(-sin(angle), cos(angle)) * value
-    }
-
-    enum SketchTransformControl: String, CaseIterable {
-        case x, y, rotation
-        var title: String { self == .rotation ? L("Angle") : (self == .x ? "X" : "Y") }
-    }
-
-    /// The overlay supplies signed plane-axis distance or degrees, independent
-    /// of zoom. Reuse the same baseline, Copy and coalesced history as canvas drags.
-    private var rotationWouldDiscardRectangleReferences: Bool {
-        guard !sketchCopyOnDrag, let sketch = activeSketch else { return false }
-        if selectedSketchEntityIDs.count == 1, let id = selectedSketchEntityIDs.first,
-           RectangleConstruction.prepareCenterRotation(sketch, id: id,
-                edgeIDs: [id, UUID(), UUID(), UUID()]) != nil { return false }
-        let ids = Set(sketch.entities.compactMap { entity -> UUID? in
-            guard selectedSketchEntityIDs.contains(entity.id), case .rect = entity else { return nil }
-            return entity.id
-        })
-        return sketch.constraints.contains { $0.refs.contains { ids.contains($0.entityID) } }
-            || sketch.dimensions.contains { $0.refs.contains { ids.contains($0.entityID) } }
-    }
-
-    func updateSketchTransformControl(_ control: SketchTransformControl, value: Double) {
-        guard value.isFinite, sketchTransformActive, let center = sketchSelectionCentroid else { return }
-        if control == .rotation, rotationWouldDiscardRectangleReferences {
-            showNotice(L("Rotation of dimensioned or constrained rectangles isn't supported yet."))
-            return
-        }
-        if sketchGizmoDrag == nil {
-            if let retained = validRetainedSketchTransform, retained.control == control, !sketchCopyOnDrag {
-                var resumed = retained.drag
-                resumed.pushed = false
-                resumed.undoEntities = activeSketch?.entities
-                if resumed.replacementBefore != nil { resumed.replacementBefore = activeSketch }
-                sketchGizmoDrag = resumed
-            } else {
-                let frameAngle = sketchTransformFrameAngle
-                retainedSketchTransform = nil
-                let grab = control == .rotation ? center + SIMD2(1, 0) : center
-                guard beginSketchGizmoDrag(at: grab, forcedKind: control == .rotation ? .rotate : .move) else { return }
-                // Starting a different local-axis operation keeps the accepted
-                // frame and pivot rather than recomputing the new geometry bounds.
-                sketchGizmoDrag?.frameAngle = frameAngle
-                sketchGizmoDrag?.pivot = center
-            }
-        }
-        activeSketchTransformControl = control
-        activeSketchTransformValue = value
-        guard let drag = sketchGizmoDrag else { return }
-        let raw: SIMD2<Double>
-        switch control {
-        case .x, .y:
-            raw = drag.grabPoint + sketchTransformOffset(control, value: value, angle: drag.frameAngle)
-        case .rotation:
-            let angle = value * .pi / 180
-            raw = drag.pivot + SIMD2(cos(angle), sin(angle))
-        }
-        updateSketchGizmoDrag(raw: raw, quantize: false)
-    }
-
-    func endSketchTransformControl() {
-        guard let drag = sketchGizmoDrag else { return }
-        sketchGizmoDrag = nil
-        if drag.pushed {
-            session.rebuildForSketchChange(drag.sketchID)
-            session.save()
-            if let control = activeSketchTransformControl, let result = activeSketch,
-               drag.originals.allSatisfy({
-                   switch $0 { case .line, .circle, .arc: return true; default: return false }
-               }) {
-                retainedSketchTransform = RetainedSketchTransform(control: control,
-                    value: activeSketchTransformValue, drag: drag, result: result)
-            }
-        }
-        activeSketchTransformControl = nil
-    }
-
-    @discardableResult
-    func commitSketchTransformControl(_ control: SketchTransformControl, text: String) -> Bool {
-        if control == .rotation, rotationWouldDiscardRectangleReferences {
-            showNotice(L("Rotation of dimensioned or constrained rectangles isn't supported yet."))
-            return false
-        }
-        guard let parsed = ExpressionEvaluator.evaluate(text, variables: session.variableValues()), parsed.isFinite else {
-            showNotice(L("Enter a valid distance or angle."))
-            return false
-        }
-        let suffix = NumericKeypad.trailingUnit(in: text)
-        guard control == .rotation ? (suffix == nil || suffix == "deg") : suffix != "deg" else {
-            showNotice(L("Use an angle for rotation or a length for movement."))
-            return false
-        }
-        let value = control == .rotation ? parsed :
-            (Self.lengthUnit(forSuffix: suffix) ?? AppSettings.shared.unit).mm(fromDisplay: parsed)
-        if abs(value) > 1e-10 || retainedSketchTransformValue(control) != nil { updateSketchTransformControl(control, value: value) }
-        endSketchTransformControl()
-        return true
-    }
-
     var selectedSingleRadialEntity: SketchEntity? {
         guard mode.isSketching, sketchToolKeepsSelectionHandles,
               selectedSketchEntityIDs.count == 1,
@@ -14064,21 +14377,6 @@ final class EditorViewModel {
         selectedSingleRadialEntity != nil || rectangleHandleGeometry != nil
     }
 
-    /// Native single-line selection exposes its dimension, not the transform
-    /// gizmo. Keep direct body/endpoint dragging; Move/Rotate or Copy opts in.
-    var usesExplicitSketchTransform: Bool {
-        if hasContextualSketchHandle || selectedMigratedRectangleCornerEdges != nil { return true }
-        if selectedSketchPoints.isEmpty, let sketch = activeSketch,
-           sketch.rotatedRectangleEdges.values.contains(where: { Set($0) == selectedSketchEntityIDs }) {
-            return true
-        }
-        guard selectedSketchEntityIDs.count == 1, selectedSketchPoints.isEmpty,
-              let entity = selectedSketchEntities.first else { return false }
-        if case .line = entity { return true }
-        if case .rect = entity { return true }
-        return false
-    }
-
     private struct RectangleEdgeDrag {
         var sketch: Sketch
         var edge: SketchEntity
@@ -14199,9 +14497,8 @@ final class EditorViewModel {
 
     private enum SketchGizmoDragKind { case move, rotate }
 
-    /// A drag on the sketch selection gizmo: the handle translates the
-    /// selected entities, the ring rotates them about the centroid. One
-    /// command per drag (perform once, then amend-coalesce).
+    /// A pen drag that moves the selected entities (or rotates a migrated
+    /// rectangle by its corner). One command per drag (perform once, then amend-coalesce).
     private struct SketchGizmoDrag {
         var kind: SketchGizmoDragKind
         var sketchID: SketchID
@@ -14215,52 +14512,8 @@ final class EditorViewModel {
         var undoEntities: [SketchEntity]?
         var replacementBefore: Sketch?
         var directRectangleCorner = false
-        var frameAngle = 0.0
     }
     private var sketchGizmoDrag: SketchGizmoDrag?
-
-    /// Gizmo dimensions in plane units (floored for constant screen size).
-    private var sketchGizmoHandleRadius: Double { sketchTransformActive ? 22 * worldPerPoint : max(0.4, 22 * worldPerPoint) }
-    private var sketchGizmoRingRadius: Double { max(1.4, 64 * worldPerPoint) }
-    private var sketchGizmoRingWidth: Double { max(0.35, 16 * worldPerPoint) }
-
-    /// Centroid of the selected sketch entities (gizmo anchor), plane-local.
-    var sketchSelectionCentroid: SIMD2<Double>? {
-        if let drag = sketchGizmoDrag, let control = activeSketchTransformControl {
-            return control == .rotation ? drag.pivot : drag.pivot + sketchTransformOffset(control,
-                value: activeSketchTransformValue, angle: drag.frameAngle)
-        }
-        if let retained = validRetainedSketchTransform {
-            return retained.control == .rotation ? retained.drag.pivot : retained.drag.pivot + sketchTransformOffset(retained.control,
-                value: retained.value, angle: retained.drag.frameAngle)
-        }
-        guard let sketch = activeSketch else { return nil }
-        let selected = sketch.entities.filter { selectedSketchEntityIDs.contains($0.id) }
-        guard !selected.isEmpty else { return nil }
-        if sketchTransformActive, selected.count == 1 {
-            return Self.explicitSketchTransformCenter(selected[0])
-        }
-        let sum = selected.reduce(SIMD2<Double>.zero) { $0 + Self.entityCenter($1) }
-        return sum / Double(selected.count)
-    }
-
-    /// Native's initial single-arc transform pivot is the visible arc bounds,
-    /// not the center of its supporting circle. Include cardinal extrema so
-    /// short/major arcs and angle seams do not depend on tessellation density.
-    nonisolated static func explicitSketchTransformCenter(_ entity: SketchEntity) -> SIMD2<Double> {
-        guard case let .arc(_, center, radius, start, end) = entity else { return entityCenter(entity) }
-        let sweep = SketchEntity.arcSweep(startAngle: start, endAngle: end)
-        var angles = [start, end]
-        for cardinal in [0.0, Double.pi / 2, Double.pi, 3 * Double.pi / 2] {
-            var offset = (cardinal - start).truncatingRemainder(dividingBy: 2 * .pi)
-            if offset < 0 { offset += 2 * .pi }
-            if offset <= sweep + 1e-10 { angles.append(cardinal) }
-        }
-        let points = angles.map { SketchEntity.arcPoint(center: center, radius: radius, angle: $0) }
-        let lo = points.reduce(points[0]) { simd_min($0, $1) }
-        let hi = points.reduce(points[0]) { simd_max($0, $1) }
-        return (lo + hi) / 2
-    }
 
     nonisolated static func entityCenter(_ entity: SketchEntity) -> SIMD2<Double> {
         switch entity {
@@ -14276,207 +14529,27 @@ final class EditorViewModel {
         }
     }
 
-    /// Overlay line segments for the selection gizmo: a cross + diamond
-    /// handle at the centroid and the surrounding rotate ring.
-    private func sketchGizmoSegments(
-        centroid: SIMD2<Double>, plane: SketchPlane
-    ) -> [SIMD3<Float>] {
-        guard !isPickingSymmetryAxis else { return [] }
-        func world(_ p: SIMD2<Double>) -> SIMD3<Float> {
-            let w = plane.toWorld(p)
-            return SIMD3(Float(w.x), Float(w.y), Float(w.z))
-        }
-        var segments: [SIMD3<Float>] = []
-        let r = sketchGizmoHandleRadius
-        segments += [
-            world(centroid - SIMD2(r, 0)), world(centroid + SIMD2(r, 0)),
-            world(centroid - SIMD2(0, r)), world(centroid + SIMD2(0, r)),
-        ]
-        let diamond = [SIMD2(r, 0.0), SIMD2(0.0, r), SIMD2(-r, 0.0), SIMD2(0.0, -r)]
-        for i in 0..<4 {
-            segments.append(world(centroid + diamond[i]))
-            segments.append(world(centroid + diamond[(i + 1) % 4]))
-        }
-        let ring = sketchGizmoRingRadius
-        let ringSegments = 48
-        for i in 0..<ringSegments {
-            let t0 = Double(i) / Double(ringSegments) * 2 * .pi
-            let t1 = Double(i + 1) / Double(ringSegments) * 2 * .pi
-            segments.append(world(centroid + SIMD2(cos(t0), sin(t0)) * ring))
-            segments.append(world(centroid + SIMD2(cos(t1), sin(t1)) * ring))
-        }
-        return segments
-    }
-
-    /// A drag starting on the selection gizmo claims the stroke: the center
-    /// handle translates, the ring rotates. Copy chip duplicates first.
-    private func beginSketchGizmoDrag(at raw: SIMD2<Double>, forcedKind: SketchGizmoDragKind? = nil) -> Bool {
-        guard !usesExplicitSketchTransform || sketchTransformActive else { return false }
+    /// A drag that starts on an already-selected entity while 2+ entities
+    /// are selected rigidly translates the whole selection (one undo step,
+    /// solver-aware). Anything else falls through to the single-entity drag.
+    private func beginSketchSelectionMove(at raw: SIMD2<Double>) -> Bool {
         guard case .sketching(let sketchID, _) = mode,
-              !selectedSketchEntityIDs.isEmpty,
-              let centroid = sketchSelectionCentroid,
-              let sketch = activeSketch
-        else { return false }
-        let distance = simd_length(raw - centroid)
-        let kind: SketchGizmoDragKind
-        if let forcedKind {
-            kind = forcedKind
-        } else if distance <= sketchGizmoHandleRadius {
-            kind = .move
-        } else if !sketchTransformActive, abs(distance - sketchGizmoRingRadius) <= sketchGizmoRingWidth {
-            kind = .rotate
-        } else {
-            return false
-        }
-        var entities = sketch.entities.filter { selectedSketchEntityIDs.contains($0.id) }
-        guard !entities.isEmpty else { return false }
-
-        if kind == .rotate, !sketchCopyOnDrag, entities.count == 1,
-           let id = entities.first?.id,
-           let prepared = RectangleConstruction.prepareCenterRotation(sketch, id: id,
-                edgeIDs: [id, UUID(), UUID(), UUID()]),
-           let edges = RectangleConstruction.dimensionEdges(containing: id, in: prepared) {
-            sketchGizmoDrag = SketchGizmoDrag(kind: kind, sketchID: sketchID,
-                originals: prepared.entities.filter { edges.contains($0.id) },
-                baselineSketch: prepared, pivot: centroid, grabPoint: raw,
-                replacementBefore: sketch)
-            sketchStrokeStart = nil
-            pendingEntity = nil
-            return true
-        }
-
-        // Decomposition currently removes the primitive and its references.
-        // Consume the gesture without changing history until rotation can
-        // migrate those references, rather than silently losing saved intent.
-        if kind == .rotate, rotationWouldDiscardRectangleReferences {
-            showNotice(L("Rotation of dimensioned or constrained rectangles isn't supported yet."))
-            return true
-        }
-
-        // Copy chip: duplicate first; the drag then moves the copies.
-        if sketchCopyOnDrag {
-            sketchCopyOnDrag = false
-            let retainTransformMode = sketchTransformActive
-            entities = duplicateSketchEntities(entities, in: sketchID)
-            // The copied IDs are a continuation of this explicit operation,
-            // not a new canvas selection that should dismiss Move/Rotate.
-            sketchTransformActive = retainTransformMode
-        }
-
-        // Rotation decomposes rects into 4 lines once, up front, so every
-        // later step maps entities one-to-one (amend-friendly commands).
-        let containsRect = entities.contains {
-            if case .rect = $0 { return true }
-            return false
-        }
-        if kind == .rotate, containsRect {
-            entities = decomposeSelectedRects(entities, in: sketchID)
-        }
-
+              selectedSketchEntityIDs.count >= 2,
+              let sketch = activeSketch else { return false }
+        let hit = SketchHitTester.nearestControlPoint(
+            to: raw, in: sketch.entities, tolerance: controlPointTolerance)?.entity
+            ?? SketchHitTester.nearestEntity(
+                to: raw, in: sketch.entities, tolerance: entityPickTolerance)?.entity
+        guard let hit, selectedSketchEntityIDs.contains(hit.id) else { return false }
+        let entities = sketch.entities.filter { selectedSketchEntityIDs.contains($0.id) }
+        guard entities.count >= 2 else { return false }
+        let sum = entities.reduce(SIMD2<Double>.zero) { $0 + Self.entityCenter($1) }
         sketchGizmoDrag = SketchGizmoDrag(
-            kind: kind,
-            sketchID: sketchID,
-            originals: entities,
-            baselineSketch: activeSketch ?? sketch,
-            pivot: centroid,
-            grabPoint: raw
-        )
+            kind: .move, sketchID: sketchID, originals: entities,
+            baselineSketch: sketch, pivot: sum / Double(entities.count), grabPoint: raw)
         sketchStrokeStart = nil
         pendingEntity = nil
         return true
-    }
-
-    /// Clone `entities` with fresh IDs in one undo step; the copies become
-    /// the selection and the drag baseline.
-    func duplicateSketchEntities(
-        _ entities: [SketchEntity], in sketchID: SketchID
-    ) -> [SketchEntity] {
-        var copies: [SketchEntity] = []
-        var sourceIDs: [UUID: UUID] = [:]
-        var commands: [DocumentCommand] = []
-        for entity in entities {
-            for copy in PatternKit.transformed(entity, by: .identity) {
-                copies.append(copy)
-                sourceIDs[copy.id] = entity.id
-                commands.append(AddSketchEntityCommand(sketchID: sketchID, entity: copy))
-            }
-        }
-        guard !commands.isEmpty else { return entities }
-        // Copies initially overlap their sources. Prevent the solver's proximity
-        // weld from moving originals along with them, including after undo/reopen.
-        // Preserve coincident joins *within* the copied line group explicitly.
-        if let sketch = activeSketch {
-            var slots: [(ConstraintRef, SIMD2<Double>)] = []
-            for copy in copies {
-                if case let .line(id, a, b) = copy {
-                    slots.append((.init(entityID: id, role: .endpointA), a))
-                    slots.append((.init(entityID: id, role: .endpointB), b))
-                }
-            }
-            if !slots.isEmpty {
-                var constraints = sketch.constraints
-                for i in slots.indices {
-                    for j in slots.indices where j > i {
-                        if slots[i].0.entityID != slots[j].0.entityID,
-                           simd_distance(slots[i].1, slots[j].1) < 1e-6 {
-                            guard let firstID = sourceIDs[slots[i].0.entityID],
-                                  let secondID = sourceIDs[slots[j].0.entityID] else { continue }
-                            let first = ConstraintRef(entityID: firstID, role: slots[i].0.role)
-                            let second = ConstraintRef(entityID: secondID, role: slots[j].0.role)
-                            let explicitlyJoined = sketch.constraints.contains {
-                                $0.kind == .coincident && $0.refs.contains(first) && $0.refs.contains(second)
-                            }
-                            guard explicitlyJoined || (!sketch.disconnectedEndpoints.contains(first)
-                                && !sketch.disconnectedEndpoints.contains(second)) else { continue }
-                            constraints.append(.init(kind: .coincident,
-                                refs: [slots[i].0, slots[j].0]))
-                        }
-                    }
-                }
-                commands.append(DisconnectSketchEndpointsCommand(sketchID: sketchID,
-                    beforeConstraints: sketch.constraints, afterConstraints: constraints,
-                    beforeEndpoints: sketch.disconnectedEndpoints,
-                    afterEndpoints: sketch.disconnectedEndpoints + slots.map { $0.0 }))
-            }
-        }
-        session.perform(commands.count == 1
-            ? commands[0]
-            : CompositeCommand(title: L("Copy"), commands: commands))
-        selectedSketchEntityIDs = Set(copies.map(\.id))
-        return copies
-    }
-
-    /// Replace each selected rect with its 4 edge lines (one undo step); the
-    /// first line inherits the rect's ID, like SketchTransform.rotate.
-    private func decomposeSelectedRects(
-        _ entities: [SketchEntity], in sketchID: SketchID
-    ) -> [SketchEntity] {
-        guard let sketch = activeSketch else { return entities }
-        var result: [SketchEntity] = []
-        var commands: [DocumentCommand] = []
-        for entity in entities {
-            guard case let .rect(id, lo, hi) = entity else {
-                result.append(entity)
-                continue
-            }
-            let corners = [lo, SIMD2(hi.x, lo.y), hi, SIMD2(lo.x, hi.y)]
-            var lines: [SketchEntity] = []
-            for i in 0..<4 {
-                lines.append(.line(
-                    id: i == 0 ? id : UUID(),
-                    a: corners[i], b: corners[(i + 1) % 4]
-                ))
-            }
-            commands.append(RemoveSketchEntitiesCommand(ids: [id], sketch: sketch))
-            for line in lines {
-                commands.append(AddSketchEntityCommand(sketchID: sketchID, entity: line))
-            }
-            result.append(contentsOf: lines)
-        }
-        guard !commands.isEmpty else { return entities }
-        session.perform(CompositeCommand(title: L("Rotate"), commands: commands))
-        selectedSketchEntityIDs = Set(result.map(\.id))
-        return result
     }
 
     private func updateSketchGizmoDrag(raw: SIMD2<Double>, quantize: Bool = true) {
@@ -14521,16 +14594,7 @@ final class EditorViewModel {
                 drag.showedBlockedNotice = true
                 sketchGizmoDrag = drag
             }
-            // A circle rotated about its center has unchanged geometry, but
-            // native retains the rotated operation frame and an Undo step.
-            // Record that accepted operation without perturbing its center,
-            // radius, or constraints just to force a geometric difference.
-            let circleFrameOnly = activeSketchTransformControl == .rotation
-                && drag.originals.count == 1
-                && drag.originals.allSatisfy { if case .circle = $0 { return true }; return false }
-                && after == drag.originals
-                && retainedSketchTransform?.value != activeSketchTransformValue
-            guard solved != (drag.undoEntities ?? drag.baselineSketch.entities) || drag.pushed || circleFrameOnly else { return }
+            guard solved != (drag.undoEntities ?? drag.baselineSketch.entities) || drag.pushed else { return }
             let command: DocumentCommand
             if let before = drag.replacementBefore {
                 var migrated = drag.baselineSketch
@@ -14571,6 +14635,10 @@ final class EditorViewModel {
     /// entities to offset; other tools toggle entity selection, or finalize/
     /// clear pending state on empty space.
     private func handleSketchTap(ray: Ray, tool: SketchTool?) {
+        if isPickingSketchHostPlane {
+            completeMoveSketchToPlane(ray: ray)
+            return
+        }
         if isPickingSketchMirrorAxis {
             // Any line in the sketch, construction lines included; a miss
             // keeps waiting (Cancel on the prompt, or Undo, leaves).
@@ -14602,6 +14670,19 @@ final class EditorViewModel {
             return
         }
         if !selectedSplinePoints.isEmpty { selectedSplinePoints = [] }
+        // Seen in 3D, a tap inside one of this sketch's filled regions (off
+        // every line and point, nothing part-drawn) leaves the sketch and
+        // arms Extrude on that region, as the same tap does outside it.
+        if sketchRegionsShown, tool == nil || Self.isShapeDrawingTool(tool),
+           !sketchTapPlacementPending, splinePreviewPoints.isEmpty,
+           let sketch = activeSketch, let raw = rawSketchPoint(from: ray),
+           !sketchGeometryHit(at: raw, in: sketch),
+           let fill = profileHit(ray: ray), fill.sketchID == sketch.id {
+            finishSketch()
+            selectedImageID = nil
+            startExtrude(with: fill)
+            return
+        }
         // A drawing tool armed and nothing part-placed: a tap on existing
         // geometry SELECTS it (shape, edge, corner or centre) — the user's
         // pick has priority over starting a new shape there.
@@ -14701,6 +14782,9 @@ final class EditorViewModel {
     private func selectSketchGeometryTap(
         at raw: SIMD2<Double>, in sketch: Sketch
     ) -> Bool {
+        lastSketchGeometryTap = SketchHitTester.nearestEntity(
+            to: raw, in: sketch.entities, tolerance: entityPickTolerance)
+            .map { (entityID: $0.entity.id, sketchID: sketch.id, time: Date()) }
         editingDimension = nil
         // Tapping geometry clears any constraint/dimension glyph selection.
         selectedConstraintID = nil
@@ -14812,8 +14896,16 @@ final class EditorViewModel {
     private func sketchOutlineHit(
         ray: Ray, occluderDepth: Float
     ) -> (sketchID: SketchID, entityID: UUID)? {
+        // Lines of used-up regions are not drawn, so they can't be tapped.
+        let pickable = session.document.sketches.map { sketch -> Sketch in
+            let consumed = consumedEntityIDs(of: sketch)
+            guard !consumed.isEmpty else { return sketch }
+            var visible = sketch
+            visible.entities.removeAll { consumed.contains($0.id) }
+            return visible
+        }
         guard let hit = SketchHitTester.nearestEntity(
-            along: ray, in: session.document.sketches,
+            along: ray, in: pickable,
             tolerance: modelSketchPickTolerance, maximumDepth: occluderDepth
         ), let owner = session.document.sketches.first(where: { sketch in
             sketch.entities.contains { $0.id == hit.entity.id }
@@ -16030,7 +16122,7 @@ final class EditorViewModel {
     /// Tool input and contextual operations own Escape ahead of this fallback.
     var canExitSketchWithEscape: Bool {
         mode.isSketching && mode.sketchTool == nil && editingDimension == nil &&
-        !sketchTransformActive && pendingSymbolID == nil &&
+        pendingSymbolID == nil &&
         selectedSketchEntityIDs.isEmpty && selectedSketchPoints.isEmpty &&
         selectedConstraintID == nil && selectedDimensionID == nil
     }
@@ -16517,11 +16609,20 @@ final class EditorViewModel {
         )
     }
 
-    /// An unselected plane-based entry creates an independent sketch, even on
-    /// a coincident plane. Continue an existing sketch through its item/outline
-    /// instead; geometric coincidence alone is not document identity.
+    /// A plane-based entry opens the visible sketch already on that plane
+    /// (the reference app); only an empty plane gets a new sketch.
+    /// `reuseExisting: false` (Sketch menu ▸ New Sketch on Same Plane) always starts a
+    /// separate sketch, even beside a visible one on the same plane.
     private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?,
-                             moveCamera: Bool = true) {
+                             moveCamera: Bool = true, reuseExisting: Bool = true) {
+        // A visible sketch already on this plane opens instead of a new empty
+        // one beside it (the reference app): its shapes stay editable, with their
+        // points and constraints.
+        if reuseExisting,
+           let existing = Self.visibleSketch(onPlane: plane, in: session.document.sketches) {
+            openItemSketch(existing.id, arming: requested ?? .line, moveCamera: moveCamera)
+            return
+        }
         // Entering a sketch arms the Line/Arc tool when none was chosen
         // (Sketch itself was pressed), so the first drag draws.
         let tool = requested ?? .line
@@ -16530,7 +16631,9 @@ final class EditorViewModel {
         let sketch = Sketch(name: session.document.uniqueSketchName(), plane: plane)
         session.preview { $0.sketches.append(sketch) }
         provisionalSketch = (sketch.id, session.undoStack.undoCommands.count)
+        sketchEntryKeepsCamera = !moveCamera
         mode = .sketching(sketch.id, tool: tool)
+        sketchEntryKeepsCamera = false
         // Direct reference verification (2026-09-07): choosing a sketch plane
         // enters its normal drawing view. Do not require a second Look at
         // Sketch action before the user can place geometry predictably.
@@ -16540,6 +16643,17 @@ final class EditorViewModel {
         if moveCamera, let control = cameraControl {
             control.moveCameraHeadOn(to: sketch.plane)
             lookAtSketchAvailable = false
+        }
+    }
+
+    /// The newest visible sketch lying in `plane` (either facing), if any.
+    nonisolated static func visibleSketch(onPlane plane: SketchPlane, in sketches: [Sketch]) -> Sketch? {
+        let normal = simd_normalize(plane.normal)
+        return sketches.last { sketch in
+            guard !sketch.isHidden else { return false }
+            let other = simd_normalize(sketch.plane.normal)
+            return abs(simd_dot(normal, other)) > 1 - 1e-9
+                && abs(simd_dot(sketch.plane.origin - plane.origin, normal)) < 1e-6
         }
     }
 
@@ -16558,25 +16672,24 @@ final class EditorViewModel {
         }
         let live = Set(sketch.entities.map(\.id))
         let picked = selectedSketchEntityIDs.intersection(live)
-        let order = selectedSketchEntityOrder.filter { picked.contains($0) }
-            + sketch.entities.map(\.id).filter { picked.contains($0) && !selectedSketchEntityOrder.contains($0) }
+        let order = selectedSketchEntityOrder
         finishSketch()
         guard !picked.isEmpty, case .idle = mode else { return }
         selectedSketchEntityIDs = picked
-        if Self.selectionIsWholeClosedShapes(picked, in: sketch) { return }
-        guard let (axisID, remainder) = Self.rotationAxisChoice(order: order, in: sketch),
-              case let .line(_, a, b)? = sketch.entities.first(where: { $0.id == axisID })
-        else { return }
-        let start = sketch.plane.toWorld(a)
-        let direction = sketch.plane.toWorld(b) - start
-        guard simd_length(direction) > 1e-9 else { return }
-        var state = RotateAxisState(before: [:])
-        state.axisPoint = start
-        state.axisDirection = simd_normalize(direction)
-        state.sketchBaselines = [(sketch, remainder)]
-        state.axisEntityID = axisID
-        rotateAxisState = state
-        mode = .rotatingAroundAxis
+        // Transform ▸ Rotate when one line can be the axis for the rest;
+        // otherwise (whole shapes, open edges) Transform ▸ Move. Either way
+        // the Transform column opens with that tool selected.
+        if !Self.selectionIsWholeClosedShapes(picked, in: sketch) {
+            let state = Self.sketchRotateState(for: [(sketch, picked)], order: order)
+            if state.hasAxis {
+                rotateAxisState = state
+                mode = .rotatingAroundAxis
+                openPaletteGroupRequest = "Transform"
+                return
+            }
+        }
+        modelSketchMoveToolArmed = true
+        openPaletteGroupRequest = "Transform"
     }
 
     /// Every picked entity belongs to a fully picked closed contour: its
@@ -16653,6 +16766,7 @@ final class EditorViewModel {
         itemSelectedSketchID = nil
         sketchConstructionMode = false
         cancelSymmetryAxisPick()
+        isPickingSketchHostPlane = false
         clearRectanglePlacement()
         clearSplinePlacement()
         selectedSplinePoints = []
@@ -16667,8 +16781,6 @@ final class EditorViewModel {
         pendingInferredConstraints = []
         sketchEntityDrag = nil
         sketchGizmoDrag = nil
-        sketchCopyOnDrag = false
-        sketchTransformActive = false
         sketchRadialDrag = nil
         sketchSolveConflict = false
         sketchConflictAttribution = .init()
@@ -16876,6 +16988,10 @@ final class EditorViewModel {
                 pendingEntity = nil
                 return true
             }
+            // Several entities picked (a double-tapped contour): a drag on
+            // any of them moves them all, as with no tool armed — not just
+            // the edge under the pen, which would tear the shape apart.
+            if selectedRectangleCorner == nil, beginSketchSelectionMove(at: raw) { return true }
             let corner = selectedRectangleCorner
             if beginSketchEntityDrag(at: raw, in: sketch) {
                 // Keep the corner showing as selected while it is dragged.
@@ -16896,7 +17012,7 @@ final class EditorViewModel {
         // An armed drawing tool owns the stroke, even on existing geometry.
         // Toggle it off to drag points, entities, or the selection gizmo.
         if tool == nil {
-            if beginSketchGizmoDrag(at: raw) { return true }
+            if beginSketchSelectionMove(at: raw) { return true }
             if let sketch = activeSketch, beginSketchEntityDrag(at: raw, in: sketch) { return true }
         }
 
@@ -17739,6 +17855,126 @@ final class EditorViewModel {
         session.performWithSketchRebuild(ChangeSketchPlaneCommand(
             sketchID: sketchID, before: sketch.plane, after: plane), sketchID: sketchID)
         session.save()
+    }
+
+    // MARK: - Sketch menu (sketch rail ▸ Sketch button)
+
+    /// Every visible sketch lying in `plane` (either facing), oldest first.
+    nonisolated static func visibleSketches(onPlane plane: SketchPlane, in sketches: [Sketch]) -> [Sketch] {
+        sketches.filter { !$0.isHidden && SketchTransform.frameMap(from: $0.plane, to: plane) != nil }
+    }
+
+    /// The other visible sketches sharing the active sketch's plane: the
+    /// Sketch button's badge, and what Merge Sketches folds in.
+    var otherSketchesOnActivePlane: [Sketch] {
+        guard let sketch = activeSketch else { return [] }
+        return Self.visibleSketches(onPlane: sketch.plane, in: session.document.sketches)
+            .filter { $0.id != sketch.id }
+    }
+
+    /// The Sketch button's "N shapes": connected groups of non-construction
+    /// entities (a closed rectangle of four lines is one shape, a lone circle
+    /// another), so the count reads the way the user drew, not per segment.
+    nonisolated static func shapeCount(of sketch: Sketch) -> Int {
+        let entities = sketch.regularEntities
+        var seen = Set<UUID>()
+        var count = 0
+        for entity in entities where !seen.contains(entity.id) {
+            seen.formUnion(ProfileDetector.connectedEntityIDs(from: entity.id, in: entities))
+            count += 1
+        }
+        return count
+    }
+
+    /// The Sketch button's plane label: an origin plane by its view name, a
+    /// construction plane as such, anything else (a face) as custom.
+    nonisolated static func planeName(of plane: SketchPlane, constructionPlanes: [ConstructionPlane]) -> String {
+        let n = simd_normalize(plane.normal)
+        if abs(simd_dot(plane.origin, n)) < 1e-6 {
+            if abs(abs(n.y) - 1) < 1e-9 { return L("Top plane") }
+            if abs(abs(n.z) - 1) < 1e-9 { return L("Front plane") }
+            if abs(abs(n.x) - 1) < 1e-9 { return L("Right plane") }
+        }
+        if constructionPlanes.contains(where: { SketchTransform.frameMap(from: $0.plane, to: plane) != nil }) {
+            return L("Construction plane")
+        }
+        return L("Custom plane")
+    }
+
+    /// Sketch ▸ Rename: shows the name prompt for the active sketch.
+    var showRenameSketchPrompt = false
+
+    func renameActiveSketch(to name: String) {
+        guard let sketch = activeSketch else { return }
+        renameItem(.sketch(sketch.id), to: name)
+        session.save()
+    }
+
+    /// Sketch ▸ Move to Plane: waiting for a tap on a flat face, a
+    /// construction plane or the ground to re-host the active sketch on.
+    private(set) var isPickingSketchHostPlane = false
+
+    func beginMoveSketchToPlane() {
+        guard mode.isSketching, activeSketch != nil else { return }
+        cancelSymmetryAxisPick()
+        cancelSketchMirrorPick()
+        isPickingSketchHostPlane = true
+    }
+
+    func cancelMoveSketchToPlane() {
+        isPickingSketchHostPlane = false
+    }
+
+    /// The pick's tap: a plane re-hosts the sketch (one undo step, features
+    /// follow) and the camera turns head-on to it; a curved wall keeps
+    /// waiting; empty sky, or the plane it is already on, ends the pick.
+    private func completeMoveSketchToPlane(ray: Ray) {
+        guard let sketch = activeSketch else {
+            isPickingSketchHostPlane = false
+            return
+        }
+        switch sketchTarget(under: ray, originTiles: false) {
+        case .refused:
+            return
+        case .nothing:
+            isPickingSketchHostPlane = false
+        case .plane(let plane):
+            isPickingSketchHostPlane = false
+            guard SketchTransform.frameMap(from: sketch.plane, to: plane) == nil else { return }
+            changeSketchPlane(of: sketch.id, to: plane)
+            cameraControl?.moveCameraHeadOn(to: plane)
+        }
+    }
+
+    /// Sketch ▸ Merge Sketches: fold every other visible sketch on this
+    /// plane into the active one in one undo step (`SketchMerge`). Features
+    /// built from them follow and rebuild in the same step. Refuses, with
+    /// the reason, rather than drop or reshape geometry.
+    func mergeSketchesOnActivePlane() {
+        guard let target = activeSketch else { return }
+        let sources = otherSketchesOnActivePlane
+        guard !sources.isEmpty else { return }
+        switch SketchMerge.merge(sources, into: target, features: session.document.features) {
+        case .failure(let failure):
+            errorMessage = failure.message
+        case .success(let result):
+            let ids = Set(sources.map(\.id))
+            guard let command = MergeSketchesCommand(
+                target: target.id, sources: ids, merged: result.merged,
+                features: result.features, document: session.document)
+            else { return }
+            session.performWithSketchRebuild(command, sketchIDs: ids.union([target.id]))
+            session.save()
+        }
+    }
+
+    /// Sketch ▸ New Sketch on Same Plane: finish this sketch and start a separate,
+    /// empty one on the same plane with Line armed; the camera stays.
+    func newSketchHere() {
+        guard let sketch = activeSketch else { return }
+        let plane = sketch.plane
+        finishSketch()
+        beginSketch(on: plane, tool: .line, moveCamera: false, reuseExisting: false)
     }
 
     /// Two similar entities retain their operands while the user chooses an axis.
@@ -18817,12 +19053,14 @@ final class EditorViewModel {
     var sketchAxisPickCancel: (title: String, id: String)? {
         if isPickingSymmetryAxis { return ("Cancel Symmetry", "CancelSymmetry") }
         if isPickingSketchMirrorAxis { return ("Cancel Mirror", "CancelSketchMirror") }
+        if isPickingSketchHostPlane { return ("Cancel", "CancelMoveSketchToPlane") }
         return nil
     }
 
     func cancelSketchAxisPick() {
         cancelSymmetryAxisPick()
         cancelSketchMirrorPick()
+        cancelMoveSketchToPlane()
     }
 
     /// The tapped line becomes the mirror axis. If it was part of the
@@ -19344,7 +19582,7 @@ final class EditorViewModel {
     /// replaces its type/value in place rather than adding another driver.
     func canChooseLineDimensionKind(_ label: SketchDimensionLabel) -> Bool {
         guard label.isStandaloneLineLength,
-              editingDimension == nil, !sketchTransformActive,
+              editingDimension == nil,
               let sketch = activeSketch, let candidate = dimensionCandidate else { return false }
         let dimensions = sketch.dimensions.filter {
             $0.refs.count == label.refs.count && $0.refs.allSatisfy(label.refs.contains)
@@ -19721,15 +19959,6 @@ final class EditorViewModel {
         // Live candidate — skip if an existing dimension already covers the
         // same refs+kind (so we don't double-draw once it's committed).
         func appendCandidate(id: String, kind: DimensionKind, refs: [ConstraintRef]) {
-            // Native hides temporary circle/arc size readouts in Move/Rotate,
-            // but saved driving dimensions above remain visible and editable.
-            if sketchTransformActive, editingDimension == nil, refs.count == 1,
-               let ref = refs.first, let entity = sketchEntity(ref.entityID, in: sketch) {
-                switch entity {
-                case .circle, .arc: return
-                default: break
-                }
-            }
             // An opposite side shares the rectangle's saved driving size;
             // don't add a third temporary label over the same size family.
             if kind == .distance, refs.count == 2, refs[0].entityID == refs[1].entityID,
@@ -19777,7 +20006,7 @@ final class EditorViewModel {
         }
         // Side count is a construction property, not a driving radius dimension.
         // Keep it available even when the polygon already has a saved radius.
-        if selectedSketchEntityIDs.count == 1, !sketchTransformActive,
+        if selectedSketchEntityIDs.count == 1,
            let id = selectedSketchEntityIDs.first,
            case let .polygon(_, center, radius, sides, rotation)? = sketchEntity(id, in: sketch) {
             let extent = sides.isMultiple(of: 2) ? radius : radius * cos(.pi / Double(sides))
@@ -19820,7 +20049,25 @@ final class EditorViewModel {
     /// A label belonging to another sketch is a readout until that sketch is
     /// open — `commitDimensionEdit` and the solver both require it to be
     /// active — so enter it first, exactly as tapping the sketch in Items does.
+    /// The entity the last sketch tap landed on, and when: a quick second
+    /// tap on the length label that tap just brought up is the second half
+    /// of a double-tap, not a request to type a length.
+    private var lastSketchGeometryTap: (entityID: UUID, sketchID: SketchID, time: Date)?
+    static let sketchDoubleTapWindow: TimeInterval = 0.4
+
     func beginDimensionEdit(_ label: SketchDimensionLabel) {
+        if let tap = lastSketchGeometryTap, tap.sketchID == label.sketchID,
+           Date().timeIntervalSince(tap.time) <= Self.sketchDoubleTapWindow,
+           label.refs.contains(where: { $0.entityID == tap.entityID }),
+           let sketch = activeSketch, sketch.id == tap.sketchID {
+            // The label sits over the line, so the second tap of a
+            // double-tap lands on it: select the whole contour instead.
+            lastSketchGeometryTap = nil
+            selectedSketchEntityIDs.formUnion(ProfileDetector.connectedEntityIDs(
+                from: tap.entityID, in: sketch.entities))
+            sketchSelectionPicked = true
+            return
+        }
         if activeSketch?.id != label.sketchID {
             openItemSketch(label.sketchID)
             guard activeSketch?.id == label.sketchID else { return }
@@ -20223,7 +20470,7 @@ final class EditorViewModel {
            case .circle? = sketchEntity(id, in: sketch) {
             selectedDimensionID = dimensionCommitLocked ? candidateDimensionID : nil
         }
-        if mode.sketchTool == nil, !sketchTransformActive,
+        if mode.sketchTool == nil,
            edit.refs.count == 1, edit.kind == .radius || edit.kind == .diameter,
            let id = edit.refs.first?.entityID,
            case .circle? = sketchEntity(id, in: sketch) {
@@ -21803,7 +22050,9 @@ final class EditorViewModel {
         selection.removeAll()
         syncLineArcMode(for: tool)
         sketchConstructionMode = false
+        sketchEntryKeepsCamera = !moveCamera
         mode = .sketching(id, tool: tool)
+        sketchEntryKeepsCamera = false
         if moveCamera { cameraControl?.moveCameraHeadOn(to: sketch.plane) }
     }
 

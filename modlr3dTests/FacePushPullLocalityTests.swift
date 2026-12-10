@@ -60,8 +60,9 @@ final class FacePushPullLocalityTests: XCTestCase {
                 // face).
                 let added = OCCTKernel.volume(handle) - before
                 // A face with a round along an edge carries it (the end cap:
-                // +20 %); pulling the wrong, larger face is off by multiples.
-                if added < 0.97 * area * 0.5 || added > 1.3 * area * 0.5 {
+                // +20 %, the slot wall under the boss: +30 %); pulling the
+                // wrong, larger face is off by multiples.
+                if added < 0.97 * area * 0.5 || added > 1.35 * area * 0.5 {
                     failures.append(String(format:
                         "n=(%.2f,%.2f,%.2f) area %.3f: added %.3f, expected %.3f",
                         n.x, n.y, n.z, area, added, area * 0.5))

@@ -457,8 +457,10 @@ final class DocumentSession {
         }
         var preview = document
         command.apply(to: &preview)
+        // The preview's graph: a command may re-point features itself (Merge
+        // Sketches); for every other command it is the live graph unchanged.
         performRebuild(
-            document.features,
+            preview.features,
             leadingCommands: [command],
             title: command.title,
             sketches: preview.sketches
