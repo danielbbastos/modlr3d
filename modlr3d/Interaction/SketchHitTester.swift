@@ -189,7 +189,11 @@ nonisolated enum SketchHitTester {
             return [(.endpointA, a), (.endpointB, b)]
         case let .rect(_, lo, hi):
             return [(.endpointA, lo), (.endpointB, hi)]
-        case let .circle(_, center, _), let .arc(_, center, _, _, _),
+        case let .arc(_, center, radius, start, end):
+            return [(.center, center),
+                    (.endpointA, SketchEntity.arcPoint(center: center, radius: radius, angle: start)),
+                    (.endpointB, SketchEntity.arcPoint(center: center, radius: radius, angle: end))]
+        case let .circle(_, center, _),
              let .ellipse(_, center, _, _, _), let .polygon(_, center, _, _, _):
             return [(.center, center)]
         case let .spline(_, points, closed):

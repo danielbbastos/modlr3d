@@ -21,9 +21,11 @@
 //  `nullSpaceAnalysis`).
 //
 //  Scope notes (v1):
-//   - Arc sweep is a scalar; its starting direction stays fixed. Ellipse angles
-//     and radii are not solve variables. Arc endpoints are still not welded
-//     (documented limitation).
+//   - An arc has three solver points (`.center`, `.endpointA` = start,
+//     `.endpointB` = end) plus radius and sweep scalars, tied together by
+//     intrinsic residuals (endpoints on the circle, sweep = end - start angle),
+//     so arc ends weld to line ends like any endpoint. Ellipse angles and radii
+//     are not solve variables.
 //   - `.coincident` between two points welds them; `.coincident` of a point to a
 //     whole line is lowered to a `ColinearPointConstraint` (point-on-line).
 //
@@ -72,22 +74,60 @@ nonisolated enum SketchSolverBridge {
         knownDOF: Int? = nil,
         preservingRectangleCorner: UUID? = nil,
         preservingLineDirection: UUID? = nil,
-        preservingTangentCircle: (circle: UUID, line: UUID)? = nil
+        preservingTangentCircle: (circle: UUID, line: UUID)? = nil,
+        dragRole: PointRole? = nil
     ) -> Outcome {
         let sys = buildSystem(from: sketch, movingEntity: movingEntity, dragTarget: dragTarget,
                               preservingRectangleCorner: preservingRectangleCorner,
                               preservingLineDirection: preservingLineDirection,
-                              preservingTangentCircle: preservingTangentCircle)
+                              preservingTangentCircle: preservingTangentCircle,
+                              dragRole: dragRole)
         guard !sys.initial.isEmpty else {
             return Outcome(entities: sketch.entities, dof: 0,
                            converged: true, structuralResidual: 0)
         }
 
-        let result = ConstraintSolver.solve(
+        var result = ConstraintSolver.solve(
             initial: sys.initial,
             fixed: sys.fixed,
             constraints: sys.solveConstraints
         )
+        // Not on drag frames: four extra solves per tick is too much for a
+        // pointer move, and the drag pull already decides the free motion.
+        if movingEntity == nil, !sys.softPreferences.isEmpty {
+            // Rigid-motion tie-break: solve with weak arc-shape preferences,
+            // then project back onto the structural system alone. A second
+            // round removes the small drift the first projection introduces.
+            var state = sys.initial
+            var projectedOK = true
+            for _ in 0..<2 {
+                let biased = ConstraintSolver.solve(
+                    initial: state, fixed: sys.fixed,
+                    constraints: sys.solveConstraints + sys.softPreferences, tolerance: 1e-16)
+                let projected = ConstraintSolver.solve(
+                    initial: biased.variables, fixed: sys.fixed, constraints: sys.solveConstraints)
+                projectedOK = projected.converged
+                state = projected.variables
+                if !projectedOK { break }
+            }
+            if projectedOK {
+                let norm = sys.solveConstraints.flatMap { $0.residuals(state) }
+                    .reduce(0.0) { $0 + $1 * $1 }.squareRoot()
+                if norm <= result.residualNorm + 1e-9 {
+                    result.variables = state
+                    result.converged = true
+                    result.residualNorm = norm
+                }
+            }
+        }
+        if movingEntity == nil, !sys.preferredFixed.isEmpty {
+            let preferred = ConstraintSolver.solve(
+                initial: sys.initial,
+                fixed: sys.fixed.union(sys.preferredFixed),
+                constraints: sys.solveConstraints
+            )
+            if preferred.converged, preferred.residualNorm <= 1e-8 { result = preferred }
+        }
         var solved = result.variables
         var converged = result.converged
         func structuralResidual(_ variables: [Double]) -> Double {
@@ -127,9 +167,8 @@ nonisolated enum SketchSolverBridge {
     }
 
     /// Solve rigid line/circle/arc intent against the original saved constraints.
-    /// Arc orientation is carried separately from the center/sweep solver slots;
-    /// a whole-arc Lock retains the original orientation as well as its center.
-    /// Arc endpoint welding remains unsupported by the underlying sketch solver.
+    /// Arc targets pull the center and both endpoints, so orientation comes
+    /// from the solve; a whole-arc Lock pins all of them.
     static func solvePointTransform(_ sketch: Sketch, targets: [SketchEntity],
                                     preservingLineID: UUID? = nil) -> [SketchEntity]? {
         guard !targets.isEmpty, targets.allSatisfy({
@@ -155,16 +194,7 @@ nonisolated enum SketchSolverBridge {
         let residual = sys.structural.flatMap { $0.residuals(projected.variables) }
             .reduce(0.0) { $0 + $1 * $1 }.squareRoot()
         guard projected.converged, residual <= 1e-5 else { return nil }
-        let wholeLocked = Set(sketch.constraints.filter { $0.kind == .fixed }
-            .flatMap { $0.refs }.filter { $0.role == .whole }.map { $0.entityID })
-        var oriented = sketch.entities
-        for case let .arc(id, _, _, targetStart, _) in targets where !wholeLocked.contains(id) {
-            guard let index = oriented.firstIndex(where: { $0.id == id }),
-                  case let .arc(_, center, radius, start, end) = oriented[index] else { return nil }
-            oriented[index] = .arc(id: id, center: center, radius: radius,
-                startAngle: targetStart, endAngle: targetStart + SketchEntity.arcSweep(startAngle: start, endAngle: end))
-        }
-        return writeBack(oriented, sys: sys, vars: projected.variables)
+        return writeBack(sketch.entities, sys: sys, vars: projected.variables)
     }
 
     /// A rectangle center drag is rigid translation, including for an
@@ -320,6 +350,7 @@ nonisolated enum SketchSolverBridge {
             constraints: sys.structural
         ).variables
         var out = ConflictAttribution()
+        var badArcs = Set<UUID>()
         for (i, constraint) in sys.structural.enumerated() {
             var sumSquares = 0.0
             for r in constraint.residuals(solved) { sumSquares += r * r }
@@ -327,6 +358,20 @@ nonisolated enum SketchSolverBridge {
             switch sys.structuralSources[i] {
             case .constraint(let id): out.constraintIDs.insert(id)
             case .dimension(let id): out.dimensionIDs.insert(id)
+            case .geometry(let arcID): badArcs.insert(arcID)
+            }
+        }
+        if out.isEmpty, !badArcs.isEmpty {
+            // Only intrinsic arc rows fail: blame whatever pins or sizes those arcs.
+            // Deliberately limited to Locks and dimensions on the arc itself; a clash
+            // routed through another relation (e.g. Tangent to a locked line) can
+            // still come back empty.
+            for c in sketch.constraints
+            where c.kind == .fixed && c.refs.contains(where: { badArcs.contains($0.entityID) }) {
+                out.constraintIDs.insert(c.id)
+            }
+            for d in sketch.dimensions where d.refs.contains(where: { badArcs.contains($0.entityID) }) {
+                out.dimensionIDs.insert(d.id)
             }
         }
         return out
@@ -456,6 +501,8 @@ nonisolated enum SketchSolverBridge {
     private enum ConflictSource {
         case constraint(UUID)
         case dimension(UUID)
+        /// Intrinsic entity geometry (arc endpoint/sweep links); never a user object.
+        case geometry(UUID)
     }
 
     /// The lowered numeric problem plus the maps needed to write results back
@@ -463,6 +510,12 @@ nonisolated enum SketchSolverBridge {
     private struct System {
         var initial: [Double]
         var fixed: Set<Int>
+        /// Transient preference (never part of the DOF analysis): an arc angle
+        /// dimension edit keeps the arc's center, radius and start ray.
+        var preferredFixed: Set<Int> = []
+        /// Weak transient preferences that keep untouched arc geometry rigid
+        /// (endpoint angles, radius); only break ties among free motions.
+        var softPreferences: [any ConstraintResidual] = []
         var pointCount: Int
         var pointIndex: [SlotKey: Int]
         var radiusVar: [UUID: Int]
@@ -489,8 +542,12 @@ nonisolated enum SketchSolverBridge {
                     RawSlot(entityID: id, role: .endpointB, position: mx, endpointLike: true)]
         case let .circle(id, c, _):
             return [RawSlot(entityID: id, role: .center, position: c, endpointLike: false)]
-        case let .arc(id, c, _, _, _):
-            return [RawSlot(entityID: id, role: .center, position: c, endpointLike: false)]
+        case let .arc(id, c, r, sa, ea):
+            return [RawSlot(entityID: id, role: .center, position: c, endpointLike: false),
+                    RawSlot(entityID: id, role: .endpointA,
+                            position: SketchEntity.arcPoint(center: c, radius: r, angle: sa), endpointLike: true),
+                    RawSlot(entityID: id, role: .endpointB,
+                            position: SketchEntity.arcPoint(center: c, radius: r, angle: ea), endpointLike: true)]
         case let .ellipse(id, c, _, _, _):
             return [RawSlot(entityID: id, role: .center, position: c, endpointLike: false)]
         case let .polygon(id, c, _, _, _):
@@ -524,7 +581,8 @@ nonisolated enum SketchSolverBridge {
         dragTarget: SIMD2<Double>?,
         preservingRectangleCorner: UUID? = nil,
         preservingLineDirection: UUID? = nil,
-        preservingTangentCircle: (circle: UUID, line: UUID)? = nil
+        preservingTangentCircle: (circle: UUID, line: UUID)? = nil,
+        dragRole: PointRole? = nil
     ) -> System {
         // 1. Raw point slots for every entity.
         var slots: [RawSlot] = []
@@ -598,7 +656,7 @@ nonisolated enum SketchSolverBridge {
             }
         }
 
-        // Arc angle dimensions drive sweep while retaining the starting ray.
+        // Arc sweep scalar: driven by angle dimensions, linked to the endpoints.
         var arcSweepVar: [UUID: Int] = [:]
         for case let .arc(id, _, _, start, end) in sketch.entities {
             arcSweepVar[id] = 2 * pointCount + scalarValues.count
@@ -709,6 +767,20 @@ nonisolated enum SketchSolverBridge {
                 lower(PointProjectionConstraint(p: center,
                     origin: SIMD2(initial[2*center], initial[2*center+1]),
                     direction: simd_normalize(delta)))
+            }
+        }
+        // Intrinsic arc geometry: endpoints on the circle, sweep tied to them.
+        var softPreferences: [any ConstraintResidual] = []
+        for case let .arc(id, _, r0, sa0, ea0) in sketch.entities {
+            if let c = pIdx(id, .center), let s = pIdx(id, .endpointA), let e = pIdx(id, .endpointB),
+               let rv = radiusVar[id], let sv = arcSweepVar[id] {
+                currentSource = .geometry(id)
+                lower(ArcEndpointOnCircleConstraint(p: s, center: c, radiusVar: rv))
+                lower(ArcEndpointOnCircleConstraint(p: e, center: c, radiusVar: rv))
+                lower(ArcSweepLinkConstraint(start: s, end: e, center: c, sweepVar: sv))
+                softPreferences.append(ArcRigidPreference(
+                    start: s, end: e, center: c, radiusVar: rv, sweepVar: sv,
+                    radius: r0, startAngle: sa0, endAngle: ea0))
             }
         }
         func appendAlign(_ refs: [ConstraintRef], horizontal: Bool) {
@@ -887,6 +959,7 @@ nonisolated enum SketchSolverBridge {
             }
         }
 
+        var preferredFixed = Set<Int>()
         for d in sketch.dimensions {
             currentSource = .dimension(d.id)
             switch d.kind {
@@ -903,6 +976,11 @@ nonisolated enum SketchSolverBridge {
             case .angle:
                 if d.refs.count == 1, let ref = d.refs.first, let av = arcSweepVar[ref.entityID] {
                     lower(ArcSweepConstraint(sweepVar: av, sweep: d.value))
+                    if let c = pIdx(ref.entityID, .center), let s = pIdx(ref.entityID, .endpointA),
+                       let rv = radiusVar[ref.entityID] {
+                        for pi in [c, s] { preferredFixed.insert(2 * pi); preferredFixed.insert(2 * pi + 1) }
+                        preferredFixed.insert(rv)
+                    }
                 } else if let (a1, b1, a2, b2) = twoLines(d.refs) {
                     lower(AngleConstraint(l1A: a1, l1B: b1, l2A: a2, l2B: b2, angle: d.value))
                 }
@@ -923,19 +1001,39 @@ nonisolated enum SketchSolverBridge {
         var solveConstraints = structural
         if let mid = movingEntity, let target = dragTarget,
            let pts = entityPoints[mid], !pts.isEmpty {
-            var best = pts[0]
-            var bestD = Double.greatestFiniteMagnitude
-            for pi in pts {
-                let pos = SIMD2(initial[2 * pi], initial[2 * pi + 1])
-                let dd = simd_distance(pos, target)
-                if dd < bestD { bestD = dd; best = pi }
+            func pos(_ pi: Int) -> SIMD2<Double> { SIMD2(initial[2 * pi], initial[2 * pi + 1]) }
+            let isArc = sketch.entities.contains {
+                if case .arc(let id, _, _, _, _) = $0 { return id == mid }
+                return false
             }
-            solveConstraints.append(FixedPointConstraint(p: best, target: target))
+            if isArc, dragRole == .center, let c = pIdx(mid, .center) {
+                // Rigid translation: pull center and both ends by the same delta.
+                // A locked center can't translate: pull nothing else, or the ends
+                // would swing the arc around the pinned center instead of holding.
+                let delta = target - pos(c)
+                let centerLocked = fixed.contains(2 * c) || fixed.contains(2 * c + 1)
+                for role in centerLocked ? [PointRole.center] : [.center, .endpointA, .endpointB] {
+                    guard let pi = pIdx(mid, role) else { continue }
+                    solveConstraints.append(FixedPointConstraint(p: pi, target: pos(pi) + delta))
+                }
+            } else if let role = dragRole, let pi = pIdx(mid, role) {
+                solveConstraints.append(FixedPointConstraint(p: pi, target: target))
+            } else {
+                var best = pts[0]
+                var bestD = Double.greatestFiniteMagnitude
+                for pi in pts {
+                    let dd = simd_distance(pos(pi), target)
+                    if dd < bestD { bestD = dd; best = pi }
+                }
+                solveConstraints.append(FixedPointConstraint(p: best, target: target))
+            }
         }
 
         return System(
             initial: initial,
             fixed: fixed,
+            preferredFixed: preferredFixed.subtracting(fixed),
+            softPreferences: softPreferences,
             pointCount: pointCount,
             pointIndex: pointIndex,
             radiusVar: radiusVar,
@@ -954,41 +1052,55 @@ nonisolated enum SketchSolverBridge {
         sys: System,
         vars: [Double]
     ) -> [SketchEntity] {
-        func pt(_ id: UUID, _ role: PointRole) -> SIMD2<Double>? {
+        // Solver round-off (the arc tie-break passes nudge untouched geometry by
+        // ~1e-13) must not count as an edit: it would add no-op entity updates
+        // to the undo step and rebuild dependent features for nothing.
+        let noise = 1e-9
+        func solved(_ id: UUID, _ role: PointRole) -> SIMD2<Double>? {
             guard let idx = sys.pointIndex[SlotKey(entityID: id, role: role)] else { return nil }
             return SIMD2(vars[2 * idx], vars[2 * idx + 1])
         }
-        func rad(_ id: UUID, _ fallback: Double) -> Double {
-            guard let rv = sys.radiusVar[id] else { return fallback }
+        func pt(_ id: UUID, _ role: PointRole, _ old: SIMD2<Double>) -> SIMD2<Double> {
+            guard let new = solved(id, role), simd_distance(new, old) > noise else { return old }
+            return new
+        }
+        func rad(_ id: UUID, _ old: Double) -> Double {
+            guard let rv = sys.radiusVar[id], abs(abs(vars[rv]) - old) > noise else { return old }
             return abs(vars[rv])
         }
         return entities.map { e in
             switch e {
             case let .line(id, a, b):
-                return .line(id: id, a: pt(id, .endpointA) ?? a, b: pt(id, .endpointB) ?? b)
+                return .line(id: id, a: pt(id, .endpointA, a), b: pt(id, .endpointB, b))
             case let .rect(id, mn, mx):
-                return .rect(id: id, min: pt(id, .endpointA) ?? mn, max: pt(id, .endpointB) ?? mx)
+                return .rect(id: id, min: pt(id, .endpointA, mn), max: pt(id, .endpointB, mx))
             case let .circle(id, c, r):
-                return .circle(id: id, center: pt(id, .center) ?? c, radius: rad(id, r))
+                return .circle(id: id, center: pt(id, .center, c), radius: rad(id, r))
             case let .arc(id, c, r, sa, ea):
+                guard let sv = sys.arcSweepVar[id] else { return e }
                 let oldSweep = SketchEntity.arcSweep(startAngle: sa, endAngle: ea)
-                let sweep = sys.arcSweepVar[id].map { vars[$0] } ?? oldSweep
-                // Avoid representation-only changes to untouched wrapped arcs.
-                let end = abs(sweep - oldSweep) > 1e-10 ? sa + sweep : ea
-                return .arc(id: id, center: pt(id, .center) ?? c, radius: rad(id, r),
-                            startAngle: sa, endAngle: end)
+                let oldStart = SketchEntity.arcPoint(center: c, radius: r, angle: sa)
+                let center = pt(id, .center, c)
+                let sp = pt(id, .endpointA, oldStart)
+                if center == c, sp == oldStart, rad(id, r) == r, abs(vars[sv] - oldSweep) <= noise {
+                    return e
+                }
+                let d = sp - center
+                let delta = atan2(sin(atan2(d.y, d.x) - sa), cos(atan2(d.y, d.x) - sa))
+                let start = sa + delta
+                return .arc(id: id, center: center, radius: rad(id, r),
+                            startAngle: start, endAngle: start + vars[sv])
             case let .ellipse(id, c, rx, ry, rot):
-                return .ellipse(id: id, center: pt(id, .center) ?? c, radiusX: rx, radiusY: ry, rotation: rot)
+                return .ellipse(id: id, center: pt(id, .center, c), radiusX: rx, radiusY: ry, rotation: rot)
             case let .polygon(id, c, r, sides, rot):
-                return .polygon(id: id, center: pt(id, .center) ?? c, radius: rad(id, r),
+                return .polygon(id: id, center: pt(id, .center, c), radius: rad(id, r),
                                 sides: sides, rotation: rot)
             case let .spline(id, points, closed):
                 // Move the ends the solver placed; interior points ride along by
                 // the same translation so the curve is not distorted.
-                guard !closed, points.count >= 2,
-                      let a = pt(id, .endpointA) ?? points.first,
-                      let b = pt(id, .endpointB) ?? points.last
-                else { return e }
+                guard !closed, let first = points.first, let last = points.last,
+                      points.count >= 2 else { return e }
+                let a = pt(id, .endpointA, first), b = pt(id, .endpointB, last)
                 var moved = points
                 moved[0] = a
                 moved[moved.count - 1] = b

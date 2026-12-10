@@ -15921,6 +15921,16 @@ final class EditorViewModel {
         }
     }
 
+    /// Solver point role a grabbed control moves; nil keeps the nearest-point pull.
+    static func solverRole(for control: SketchHitTester.ControlKind?) -> PointRole? {
+        switch control {
+        case .center: return .center
+        case .arcStart, .lineStart: return .endpointA
+        case .arcEnd, .lineEnd: return .endpointB
+        default: return nil
+        }
+    }
+
     /// Solve-on-edit drag frame (plan §C1): pull the grabbed control point
     /// toward the drag target through the constraint solver, then coalesce the
     /// whole solved sketch into ONE amendable `UpdateSketchEntitiesCommand`.
@@ -15943,7 +15953,8 @@ final class EditorViewModel {
         baselineSketch.entities = drag.baseline
         let outcome = SketchSolverBridge.solveOutcome(
             baselineSketch, movingEntity: drag.before.id, dragTarget: target,
-            knownDOF: drag.structuralDOF
+            knownDOF: drag.structuralDOF,
+            dragRole: Self.solverRole(for: drag.control)
         )
         // Conflicting constraint system: the solver's output is a best-fit
         // COMPROMISE that satisfies nothing, and amending it into the
@@ -18148,7 +18159,7 @@ final class EditorViewModel {
         guard ref.role == .endpointA || ref.role == .endpointB,
               let entity = sketch.entities.first(where: { $0.id == ref.entityID }) else { return false }
         switch entity {
-        case .line, .rect: return true
+        case .line, .rect, .arc: return true
         case let .spline(_, points, closed): return !closed && points.count >= 2
         default: return false
         }
@@ -19280,6 +19291,10 @@ final class EditorViewModel {
         case let (.rect(_, _, mx), .endpointB): return mx
         case let (.rect(_, lo, hi), .center): return (lo + hi) / 2
         case let (.line(_, a, b), .whole): return (a + b) / 2
+        case let (.arc(_, c, r, start, _), .endpointA):
+            return SketchEntity.arcPoint(center: c, radius: r, angle: start)
+        case let (.arc(_, c, r, _, end), .endpointB):
+            return SketchEntity.arcPoint(center: c, radius: r, angle: end)
         default:
             switch e {
             case let .circle(_, c, _), let .arc(_, c, _, _, _),

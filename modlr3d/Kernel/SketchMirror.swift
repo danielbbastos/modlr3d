@@ -99,10 +99,22 @@ nonisolated extension SketchEntity {
     var symmetricPointRoles: [PointRole] {
         switch self {
         case .line, .rect: return [.endpointA, .endpointB]
-        case .circle, .arc, .ellipse, .polygon: return [.center]
+        case .arc: return [.center, .endpointA, .endpointB]
+        case .circle, .ellipse, .polygon: return [.center]
         // An open spline exposes its ends, matching `mutableSlots`; a closed
         // one has no distinguished point pair to mirror.
         case let .spline(_, _, closed): return closed ? [] : [.endpointA, .endpointB]
+        }
+    }
+
+    /// The role on a reflected copy that corresponds to `role` on this entity.
+    /// A mirrored arc swaps start/end (reflection flips orientation).
+    func mirroredRole(for role: PointRole) -> PointRole {
+        guard case .arc = self else { return role }
+        switch role {
+        case .endpointA: return .endpointB
+        case .endpointB: return .endpointA
+        default: return role
         }
     }
 
@@ -116,6 +128,8 @@ nonisolated extension SketchEntity {
         case let (.rect(_, _, mx), .endpointB): return mx
         case let (.circle(_, c, _), .center): return c
         case let (.arc(_, c, _, _, _), .center): return c
+        case let (.arc(_, c, r, sa, _), .endpointA): return SketchEntity.arcPoint(center: c, radius: r, angle: sa)
+        case let (.arc(_, c, r, _, ea), .endpointB): return SketchEntity.arcPoint(center: c, radius: r, angle: ea)
         case let (.ellipse(_, c, _, _, _), .center): return c
         case let (.polygon(_, c, _, _, _), .center): return c
         default: return nil
