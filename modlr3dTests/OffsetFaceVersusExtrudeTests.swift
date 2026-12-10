@@ -348,9 +348,17 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         try tapCap(vm, body)
         XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
         EditorViewModel.FacePreviewDebug.reset()
-        EditorViewModel.FacePreviewDebug.previewBuildDelay = 3
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 1
         vm.setExtrudeDistance(2)
         waitUntil("the job has its copy") { EditorViewModel.FacePreviewDebug.previewCopies >= 1 }
+    }
+
+    /// The abandoned slow job finishes before the test ends, so its build
+    /// cannot land in the next test's counters.
+    private func waitForAbandonedPreviews() {
+        waitUntil("abandoned previews finish") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+        }
     }
 
     func testCancelToolNeverWaitsForASlowPreview() throws {
@@ -362,6 +370,7 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
         XCTAssertNil(vm.toolContext)
         XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+        waitForAbandonedPreviews()
     }
 
     func testUndoAndRedoNeverWaitForASlowPreview() throws {
@@ -380,6 +389,7 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         started = Date()
         vm.undo()
         XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "undo")
+        waitForAbandonedPreviews()
     }
 
     func testTypedValueNeverWaitsForASlowPreview() throws {

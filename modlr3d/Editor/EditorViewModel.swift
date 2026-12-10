@@ -10537,6 +10537,9 @@ final class EditorViewModel {
                     if offsetFaceValueTyped, case let .success(inputs) = inputs {
                         // A typed value: nothing newer-looking than it may
                         // be shown, and nothing here waits for the kernel.
+                        // It lands like a released drag's last frame
+                        // (`finishFaceDragSettle`), which also ends any drag
+                        // state — none can be on while a value is typed.
                         facePreviewJobs.discardAll()
                         PreviewKernelGate.revoke()
                         submitFacePreview(inputs)
@@ -11260,6 +11263,14 @@ final class EditorViewModel {
         /// Deep copies made for Offset Face previews (`FacePreviewSourceCopy`).
         static var previewCopies: Int { copies.withLock { $0 } }
         static func recordPreviewCopy() { copies.withLock { $0 += 1 } }
+        /// Background face preview jobs (given a `sourceCopy`) still inside
+        /// `buildFacePreview`, abandoned ones included: a test waits for zero
+        /// so a slow job it left behind cannot count builds in the next test.
+        /// Not cleared by `reset()`, which would let it go negative.
+        private static let inFlight = OSAllocatedUnfairLock(initialState: 0)
+        static var previewJobsInFlight: Int { inFlight.withLock { $0 } }
+        static func previewJobBegan() { inFlight.withLock { $0 += 1 } }
+        static func previewJobEnded() { inFlight.withLock { $0 -= 1 } }
         /// Seconds an Offset Face preview job sleeps once it has its copy and
         /// passed the ticket check, outside the gate, before its kernel call.
         nonisolated(unsafe) static var previewBuildDelay: Double = 0
@@ -11291,13 +11302,16 @@ final class EditorViewModel {
         private let lock = NSLock()
         private var entry: (source: BRepHandle, copy: BRepHandle)?
         init() {}
-        func copy(of source: BRepHandle) -> BRepHandle? {
+        /// The cached copy of `source`, or `make`'s, cached when it succeeds.
+        /// One lock around lookup and copy, so two callers could never make
+        /// two copies (the main actor never takes this lock).
+        func copy(of source: BRepHandle,
+                  orMake make: () -> Result<BRepHandle, OCCTOpError>) -> Result<BRepHandle, OCCTOpError> {
             lock.lock(); defer { lock.unlock() }
-            if let entry, entry.source === source { return entry.copy }
-            return nil
-        }
-        func store(_ copy: BRepHandle, of source: BRepHandle) {
-            lock.lock(); entry = (source, copy); lock.unlock()
+            if let entry, entry.source === source { return .success(entry.copy) }
+            let made = make()
+            if case let .success(copy) = made { entry = (source, copy) }
+            return made
         }
     }
 
@@ -11352,6 +11366,11 @@ final class EditorViewModel {
                                              sourceCopy: FacePreviewSourceCopy? = nil)
         -> Result<Body, OCCTOpError> {
         let source = inputs.source
+        #if DEBUG
+        let isPreviewJob = sourceCopy != nil
+        if isPreviewJob { FacePreviewDebug.previewJobBegan() }
+        defer { if isPreviewJob { FacePreviewDebug.previewJobEnded() } }
+        #endif
         guard let liveBrep = source.brep else {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
@@ -11378,8 +11397,7 @@ final class EditorViewModel {
             case .pushPull, .prism: usesCopy = false
             }
             if usesCopy {
-                var copy = cache.copy(of: liveBrep)
-                if copy == nil {
+                let cached = cache.copy(of: liveBrep) {
                     // The deep copy reads the live body: under the gate.
                     guard let made = PreviewKernelGate.run(ticket, { () -> BRepHandle? in
                         #if DEBUG
@@ -11390,10 +11408,14 @@ final class EditorViewModel {
                     guard let made else {
                         return .failure(.kernelRefused(L("the body could not be copied for the offset")))
                     }
-                    cache.store(made, of: liveBrep)
-                    copy = made
+                    return .success(made)
                 }
-                guard PreviewKernelGate.isCurrent(ticket), let copy else {
+                let copy: BRepHandle
+                switch cached {
+                case let .success(value): copy = value
+                case let .failure(error): return .failure(error)
+                }
+                guard PreviewKernelGate.isCurrent(ticket) else {
                     return .failure(.kernelRefused(L("superseded")))
                 }
                 #if DEBUG
