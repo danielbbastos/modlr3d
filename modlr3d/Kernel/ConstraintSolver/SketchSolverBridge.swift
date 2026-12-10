@@ -363,6 +363,9 @@ nonisolated enum SketchSolverBridge {
         }
         if out.isEmpty, !badArcs.isEmpty {
             // Only intrinsic arc rows fail: blame whatever pins or sizes those arcs.
+            // Deliberately limited to Locks and dimensions on the arc itself; a clash
+            // routed through another relation (e.g. Tangent to a locked line) can
+            // still come back empty.
             for c in sketch.constraints
             where c.kind == .fixed && c.refs.contains(where: { badArcs.contains($0.entityID) }) {
                 out.constraintIDs.insert(c.id)
@@ -1005,8 +1008,11 @@ nonisolated enum SketchSolverBridge {
             }
             if isArc, dragRole == .center, let c = pIdx(mid, .center) {
                 // Rigid translation: pull center and both ends by the same delta.
+                // A locked center can't translate: pull nothing else, or the ends
+                // would swing the arc around the pinned center instead of holding.
                 let delta = target - pos(c)
-                for role in [PointRole.center, .endpointA, .endpointB] {
+                let centerLocked = fixed.contains(2 * c) || fixed.contains(2 * c + 1)
+                for role in centerLocked ? [PointRole.center] : [.center, .endpointA, .endpointB] {
                     guard let pi = pIdx(mid, role) else { continue }
                     solveConstraints.append(FixedPointConstraint(p: pi, target: pos(pi) + delta))
                 }

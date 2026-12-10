@@ -44,6 +44,18 @@ final class ArcReviewFixTests: XCTestCase {
         XCTAssertEqual(SketchEntity.arcSweep(startAngle: a.sa, endAngle: a.ea), .pi / 2, accuracy: 1e-6)
     }
 
+    func testCenterDragOfLockedCenterArcLeavesArcUnchanged() {
+        var (s, arc, _) = dragSketch()
+        s.constraints.append(SketchConstraint(kind: .fixed, refs: [.init(entityID: arc, role: .center)]))
+        let out = SketchSolverBridge.solveOutcome(
+            s, movingEntity: arc, dragTarget: SIMD2(2.5, 0.5), dragRole: .center)
+        let before = arcParts(s.entities[0]), after = arcParts(out.entities[0])
+        XCTAssertEqual(simd_distance(after.c, before.c), 0, accuracy: 1e-9)
+        XCTAssertEqual(after.r, before.r, accuracy: 1e-9)
+        XCTAssertEqual(after.sa, before.sa, accuracy: 1e-9, "the arc must not swing around its pinned center")
+        XCTAssertEqual(after.ea, before.ea, accuracy: 1e-9)
+    }
+
     func testEndpointDragReshapesOnlyThatEnd() {
         let (s, arc, _) = dragSketch()
         let target = SIMD2(3 * cos(1.2), 3 * sin(1.2))
