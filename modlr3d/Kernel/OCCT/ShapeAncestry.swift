@@ -380,7 +380,7 @@ nonisolated extension OCCTKernel {
     }
 }
 
-extension OCCTKernel {
+nonisolated extension OCCTKernel {
     /// Offset Face on ONE flat face, checked against what moving that face
     /// can do: its volume change stays within a few times area × distance
     /// (neighbours that lean in or out make it more or less than exactly
@@ -423,7 +423,7 @@ extension OCCTKernel {
     /// True when `after` differs from `before` by what moving `face`
     /// `distance` along its normal can account for: the right sign, and
     /// between a quarter and four times area × |distance|.
-    nonisolated static func offsetMovedOnlyTheFace(
+    static func offsetMovedOnlyTheFace(
         before: BRepHandle, after: BRepHandle, face: PlanarFace, render: RenderMesh,
         distance: Double
     ) -> Bool {

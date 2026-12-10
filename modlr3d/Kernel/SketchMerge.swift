@@ -73,6 +73,7 @@ nonisolated enum SketchMerge {
         else { return .failure(.rectangleCannotTurn) }
         let axisKinds = source.constraints.contains { $0.kind == .horizontal || $0.kind == .vertical }
             || source.dimensions.contains { $0.kind == .horizontal || $0.kind == .vertical }
+            || source.lineDimensionKinds.values.contains { $0 == .horizontal || $0 == .vertical }
         if axisKinds, !map.isAxisAligned { return .failure(.axisRelationCannotTurn) }
         let swap = map.isAxisAligned && map.swapsAxes
         // A reflected arc swaps its start and end, so refs to its ends swap too.
@@ -105,6 +106,16 @@ nonisolated enum SketchMerge {
             if swap, d.kind == .horizontal { d.kind = .vertical }
             else if swap, d.kind == .vertical { d.kind = .horizontal }
             return d
+        }
+        // A line's horizontal / vertical dimension measures along the other
+        // axis once the frame turns a quarter, like the dimensions above.
+        out.lineDimensionKinds = source.lineDimensionKinds.mapValues { kind in
+            guard swap else { return kind }
+            switch kind {
+            case .horizontal: return .vertical
+            case .vertical: return .horizontal
+            default: return kind
+            }
         }
         out.disconnectedEndpoints = source.disconnectedEndpoints.map(ref)
         out.circleRadiusDirections = source.circleRadiusDirections.mapValues(map.vector)

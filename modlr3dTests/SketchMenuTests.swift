@@ -118,6 +118,21 @@ final class SketchFrameMapTests: XCTestCase {
                     Self.flipped.toWorld(SketchEntity.arcPoint(center: SIMD2(0, 3), radius: 1, angle: 0)))
     }
 
+    func testAQuarterTurnSwapsALinesHorizontalAndVerticalDimensionKinds() throws {
+        let a = SketchEntity.line(id: UUID(), a: .zero, b: SIMD2(4, 1))
+        let b = SketchEntity.line(id: UUID(), a: SIMD2(0, 2), b: SIMD2(1, 5))
+        var source = Sketch(name: "S", plane: Self.turned, entities: [a, b])
+        source.lineDimensionKinds = [a.id: .horizontal, b.id: .vertical]
+        let merged = try SketchMerge.merge([source], into: Sketch(name: "T", plane: .ground),
+                                           features: FeatureGraph()).get().merged
+        XCTAssertEqual(merged.lineDimensionKinds, [a.id: .vertical, b.id: .horizontal])
+        // An odd turn cannot keep them at all.
+        let s = 1 / sqrt(2.0)
+        source.plane = SketchPlane(origin: .zero, xAxis: SIMD3(s, 0, -s), yAxis: SIMD3(-s, 0, -s))
+        XCTAssertEqual(SketchMerge.merge([source], into: Sketch(plane: .ground), features: FeatureGraph()).failureValue,
+                       .axisRelationCannotTurn)
+    }
+
     func testMergeRefusesAxisRelationsUnderAnOddTurn() {
         let s = 1 / sqrt(2.0)
         let odd = SketchPlane(origin: .zero, xAxis: SIMD3(s, 0, -s), yAxis: SIMD3(-s, 0, -s))
