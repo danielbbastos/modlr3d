@@ -10239,7 +10239,7 @@ final class EditorViewModel {
         /// Boolean, like a sketch profile's, not the face moved.
         var extrudesFacePrism: Bool { faceExtrudes && !offsetTargets.isEmpty && !curvedRegion }
         /// With `extrudesFacePrism`, the prism the commit adds or cuts, while
-        /// `preview` shows the body it leaves (`facePrismResult`).
+        /// `preview` shows the body it leaves (`applyFacePrismOutcome`).
         var prismTool: Body?
         /// Radius / Diameter on one round: the round is re-made at a new
         /// radius, still tangent, instead of its surface being offset.
@@ -10602,20 +10602,34 @@ final class EditorViewModel {
         )
         // The Offset Face bar's Extrude: show what the Boolean leaves, the
         // old shape ghosted, as the reference app does (report 2026-12-10) — not the
-        // prism drawn over an untouched body.
-        if context.extrudesFacePrism, case let .extrude(distance) = context.kind,
-           let result = facePrismResult(context, distance: distance) {
+        // prism drawn over an untouched body. The kernel runs like every
+        // face preview: in the background during a drag, gated otherwise.
+        if context.extrudesFacePrism, case let .extrude(distance) = context.kind {
             context.prismTool = context.preview
-            context.preview = result
-            context.previewReplacesSource = true
+            if let inputs = facePrismInputs(context, distance: distance) {
+                if faceDragInBackground {
+                    // Hold the last result (or the prism) until this lands.
+                    if let shown = toolContext, shown.extrudesFacePrism,
+                       shown.previewReplacesSource, let held = shown.preview {
+                        context.preview = held
+                        context.previewReplacesSource = true
+                    }
+                    submitFacePreview(inputs)
+                    return
+                }
+                settleFacePreviewJobs()
+                applyFacePrismOutcome(
+                    Self.buildFacePreview(inputs, id: toolPreviewID, revision: context.previewRevision,
+                                          forCommit: false),
+                    distance: distance, to: &context)
+            }
         }
     }
 
-    /// The source body with the face's prism added (pulled out) or cut
-    /// (pushed in), exact, in world space; nil when the body has no B-rep,
-    /// the Result is New Body or Intersect, or OCCT refuses — the plain
-    /// prism preview then stays.
-    private func facePrismResult(_ context: ToolContext, distance: Double) -> Body? {
+    /// The kernel inputs of a face-prism Extrude preview; nil when the body
+    /// has no B-rep or the Result is New Body or Intersect (the plain prism
+    /// preview then stays).
+    private func facePrismInputs(_ context: ToolContext, distance: Double) -> FacePreviewInputs? {
         let kind: BooleanKind
         switch context.booleanOverride {
         case .auto: kind = distance > 0 ? .union : .subtract
@@ -10625,23 +10639,33 @@ final class EditorViewModel {
         }
         guard OCCTKernel.useOCCTAsSourceOfTruth, abs(distance) > 1e-4,
               let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID), let brep = source.brep,
-              let placed = OCCTKernel.transformed(brep, by: source.transform)
+              let source = session.document.body(with: sourceID), source.brep != nil
         else { return nil }
-        let plane = context.plane
         let z = OCCTKernel.extrudeZRange(distance: distance, symmetric: context.symmetric,
                                          cut: kind == .subtract)
-        guard let prism = OCCTKernel.extrudeShape(
-                outerLoop: context.profile.loop, outerConic: OCCTKernel.ConicSpec(context.profile.kind),
-                holes: OCCTKernel.extrudeHoles(context.holes), zMin: z.zMin, zMax: z.zMax,
-                origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis, normal: plane.normal,
-                outerSegments: context.profile.segments),
-              case let .success(outcome) = OCCTKernel.booleanResult(
-                placed, prism, op: OCCTKernel.booleanOp(kind))
-        else { return nil }
-        var body = Body(id: toolPreviewID, name: source.name, transform: .identity, primitive: nil,
-                        euclidMesh: Euclid.Mesh([]), revision: context.previewRevision)
-        return body.adoptBRep(outcome.handle) ? body : nil
+        return FacePreviewInputs(
+            source: source, distance: distance, isOffsetFace: false,
+            op: .prism(outer: context.profile.loop, conic: OCCTKernel.ConicSpec(context.profile.kind),
+                       segments: context.profile.segments,
+                       holes: OCCTKernel.extrudeHoles(context.holes), plane: context.plane,
+                       zMin: z.zMin, zMax: z.zMax, booleanOp: OCCTKernel.booleanOp(kind)),
+            isPrism: true)
+    }
+
+    /// Show a face-prism Extrude result: the body it leaves, in place of the
+    /// body; a refusal shows the plain prism beside it instead.
+    private func applyFacePrismOutcome(_ outcome: Result<Body, OCCTOpError>, distance: Double,
+                                       to context: inout ToolContext) {
+        switch outcome {
+        case let .success(body):
+            context.preview = body
+            context.previewReplacesSource = true
+            context.lastBuiltDistance = distance
+        case .failure:
+            context.preview = context.prismTool
+            context.previewReplacesSource = false
+            context.lastBuiltDistance = nil
+        }
     }
 
     /// Operation-validity feedback (spec §18), throttled to preview rebuilds.
@@ -11200,12 +11224,20 @@ final class EditorViewModel {
             case reblend(points: [SIMD3<Double>], radius: Double)
             /// Planar push/pull, `local` mm along the face normal.
             case pushPull(face: PlanarFace, local: Double)
+            /// The Offset Face bar's Extrude: the body (placed in world)
+            /// with the face's prism, `zMin…zMax` along `plane`'s normal,
+            /// added or cut (`booleanOp`). The result is in world space.
+            case prism(outer: [SIMD2<Double>], conic: OCCTKernel.ConicSpec?,
+                       segments: [Profile.Segment], holes: [OCCTKernel.ExtrudeHole],
+                       plane: SketchPlane, zMin: Double, zMax: Double, booleanOp: Int)
         }
         let source: Body
         /// The world distance asked for (what `lastBuiltDistance` records).
         let distance: Double
         let isOffsetFace: Bool
         let op: Op
+        /// A face-prism Extrude preview (told apart from push/pull's).
+        var isPrism = false
     }
 
     /// The kernel call behind a face preview or commit, and the mesh of its
@@ -11226,6 +11258,7 @@ final class EditorViewModel {
             let deadline = forCommit ? 10.0 : 1.5
             let built: Result<BRepHandle, OCCTOpError>
             var name = source.name
+            var transform = source.transform
             switch inputs.op {
             case let .offset(points, local, flat):
                 built = OCCTKernel.checkedOffsetFacesResultWithAncestry(
@@ -11240,10 +11273,21 @@ final class EditorViewModel {
                 name = "Tool Preview"
                 built = OCCTKernel.pushPullResult(brep, face: face, render: source.render,
                                                   distance: local, cachingRoundStrip: true)
+            case let .prism(outer, conic, segments, holes, plane, zMin, zMax, op):
+                transform = .identity
+                if let placed = OCCTKernel.transformed(brep, by: source.transform),
+                   let prism = OCCTKernel.extrudeShape(
+                       outerLoop: outer, outerConic: conic, holes: holes, zMin: zMin, zMax: zMax,
+                       origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis,
+                       normal: plane.normal, outerSegments: segments) {
+                    built = OCCTKernel.booleanResult(placed, prism, op: op).map(\.handle)
+                } else {
+                    built = .failure(.kernelRefused(L("the face's prism could not be built")))
+                }
             }
             switch built {
             case let .success(handle):
-                var body = Body(id: id, name: name, transform: source.transform,
+                var body = Body(id: id, name: name, transform: transform,
                                 primitive: nil,
                                 euclidMesh: Euclid.Mesh([]),
                                 revision: revision)
@@ -11360,7 +11404,8 @@ final class EditorViewModel {
         guard show, var context = toolContext, context.isFaceOperation,
               case .extrude(let current) = context.kind, abs(current) > 1e-4,
               context.sourceBody == request.source.id,
-              context.isOffsetFace == request.isOffsetFace else { return }
+              context.isOffsetFace == request.isOffsetFace,
+              context.extrudesFacePrism == request.isPrism else { return }
         context.previewRevision += 1
         let revision = context.previewRevision
         let stamped = outcome.map { body -> Body in
@@ -11368,7 +11413,9 @@ final class EditorViewModel {
             body.meshRevision = revision
             return body
         }
-        if request.isOffsetFace {
+        if request.isPrism {
+            applyFacePrismOutcome(stamped, distance: request.distance, to: &context)
+        } else if request.isOffsetFace {
             applyOffsetFaceOutcome(stamped, distance: request.distance, to: &context)
         } else if case let .success(exact) = stamped {
             context.preview = exact

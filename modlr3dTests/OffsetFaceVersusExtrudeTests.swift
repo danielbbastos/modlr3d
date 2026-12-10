@@ -134,4 +134,32 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertEqual(removed, before - OCCTKernel.volume(shown), accuracy: 1e-3)
         XCTAssertEqual(removed, 6.29 * 2, accuracy: 0.2, "only the prism: the round stays")
     }
+
+    func testExtrudeSwitchDragBuildsTheCutBodyInTheBackground() throws {
+        let (vm, body) = try editor()
+        let before = OCCTKernel.volume(try XCTUnwrap(body.brep))
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        let c = KernelOps.faceCentroidPoint(try endCap(of: body))
+        XCTAssertTrue(vm.beginToolDrag(ray: Ray(
+            origin: SIMD3(Float(c.x) - 40, Float(c.y), Float(c.z)), direction: SIMD3(1, 0, 0))))
+        vm.setExtrudeDistance(-1)
+        // The Boolean lands from the background job, not on this call.
+        let landed = expectation(description: "the cut body lands")
+        func poll() {
+            if let shown = vm.toolContext?.preview?.brep, vm.toolContext?.previewReplacesSource == true,
+               abs(before - OCCTKernel.volume(shown) - 6.29) < 0.2 {
+                landed.fulfill()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [landed], timeout: 10)
+        vm.setExtrudeDistance(-2)
+        vm.endToolDrag()
+        let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        XCTAssertEqual(before - OCCTKernel.volume(shown), 6.29 * 2, accuracy: 0.2,
+                       "letting go settles the value on the spot")
+    }
 }
