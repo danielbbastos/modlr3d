@@ -11406,7 +11406,7 @@ final class EditorViewModel {
                         FacePreviewDebug.recordPreviewCopy()
                         #endif
                         return OCCTKernel.deepCopy(liveBrep)
-                    }) else { return .failure(.kernelRefused(L("superseded"))) }
+                    }) else { return .failure(.superseded) }
                     guard let made else {
                         return .failure(.kernelRefused(L("the body could not be copied for the offset")))
                     }
@@ -11418,7 +11418,7 @@ final class EditorViewModel {
                 case let .failure(error): return .failure(error)
                 }
                 guard PreviewKernelGate.isCurrent(ticket) else {
-                    return .failure(.kernelRefused(L("superseded")))
+                    return .failure(.superseded)
                 }
                 #if DEBUG
                 if FacePreviewDebug.previewBuildDelay > 0 {
@@ -11480,7 +11480,7 @@ final class EditorViewModel {
             }
         }
         if onCopy { return compute() }
-        return PreviewKernelGate.run(ticket, compute) ?? .failure(.kernelRefused(L("superseded")))
+        return PreviewKernelGate.run(ticket, compute) ?? .failure(.superseded)
     }
 
     /// Show an Offset Face result (or refusal) in the tool.
@@ -11506,11 +11506,10 @@ final class EditorViewModel {
         case let .failure(reason):
             context.isPendingValid = false
             offsetFaceRefusal = reason.message
-            // A refusal for time (the preview's 1.5 s leash; the bridge's
-            // untranslated wording) is not final: the commit's longer
-            // deadline may still get there.
-            if let sourceRevision, !reason.message.contains("kernel deadline"),
-               reason.message != L("superseded") {
+            // A time-out (the preview's 1.5 s leash) is not final: the
+            // commit's longer deadline may still get there. Nor is a
+            // preview dropped before it built.
+            if let sourceRevision, reason.isFinal {
                 context.offsetFaceRefused = (distance, sourceRevision, reason.message)
             } else {
                 context.offsetFaceRefused = nil

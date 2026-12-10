@@ -1155,10 +1155,11 @@ final class OffsetFaceTests: XCTestCase {
         case .success:
             XCTFail("expected deadline refusal for deadlineSeconds: 1e-9")
         case let .failure(err):
-            if case let .kernelRefused(detail) = err {
+            if case let .timedOut(detail) = err {
                 XCTAssertTrue(detail.contains("deadline"), "unexpected detail: \(detail)")
+                XCTAssertFalse(err.isFinal, "a time-out is not a final refusal")
             } else {
-                XCTFail("expected kernelRefused, got \(err)")
+                XCTFail("expected timedOut, got \(err)")
             }
         }
         XCTAssertEqual(OCCTKernel.volume(block), before, accuracy: 1e-9)

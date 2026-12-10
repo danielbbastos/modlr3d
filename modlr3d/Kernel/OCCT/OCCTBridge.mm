@@ -2526,6 +2526,7 @@ struct M3DPhaseClock {
 
         TopoDS_Shape result;
         std::string errorDump;
+        bool timedOut = false;
         std::vector<M3DHistEdge> histEdges;
         std::vector<TopoDS_Shape> historyInputs;
         historyInputs.reserve(1 + toolShapes.size());
@@ -2550,6 +2551,7 @@ struct M3DPhaseClock {
             if (deadline->Fired()) {
                 // A hang is not cured by more fuzz — abandon the ladder.
                 errorDump = "the operation exceeded the kernel deadline";
+                timedOut = true;
                 break;
             }
             if (builder.IsDone() && !builder.HasErrors()) {
@@ -2575,7 +2577,7 @@ struct M3DPhaseClock {
         }
         clock.lap(kBPBuild);
         if (result.IsNull()) {
-            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+            M3DSetStatus(status, timedOut ? OCCTOpCodeTimedOut : OCCTOpCodeKernelRefused,
                           [NSString stringWithFormat:@"boolean failed: %s",
                            errorDump.c_str()]);
             return nil;
@@ -2800,7 +2802,7 @@ static std::set<Standard_Integer> M3DNearestFaces(
         Handle(Message_ProgressIndicator) progress(deadline);
         defeat.Build(progress->Start());
         if (deadline->Fired()) {
-            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
                           @"the operation exceeded the kernel deadline");
             return nil;
         }
@@ -2918,7 +2920,7 @@ static bool M3DSegEdges(NSData *segs, std::vector<TopoDS_Edge> &out) {
         Handle(Message_ProgressIndicator) progress(deadline);
         splitter.Build(progress->Start());
         if (deadline->Fired()) {
-            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
                           @"the operation exceeded the kernel deadline");
             return nil;
         }
@@ -3274,7 +3276,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
         Handle(Message_ProgressIndicator) progress(deadline);
         M3D_GUARDED(status, "fillet", mk.Build(progress->Start()));
         if (deadline->Fired()) {
-            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
                           @"the operation exceeded the kernel deadline");
             return nil;
         }
@@ -3295,7 +3297,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
                 }
             }
             if (deadline->Fired()) {
-                M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                M3DSetStatus(status, OCCTOpCodeTimedOut,
                               @"the operation exceeded the kernel deadline");
                 return nil;
             }
@@ -3329,7 +3331,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
     Handle(Message_ProgressIndicator) progress(deadline);
     M3D_GUARDED(status, "chamfer", mk.Build(progress->Start()));
     if (deadline->Fired()) {
-        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+        M3DSetStatus(status, OCCTOpCodeTimedOut,
                       @"the operation exceeded the kernel deadline");
         return nil;
     }
@@ -6466,7 +6468,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             Handle(Message_ProgressIndicator) progress(deadline);
             defeat.Build(progress->Start());
             if (deadline->Fired()) {
-                M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                M3DSetStatus(status, OCCTOpCodeTimedOut,
                               @"it took too long (the offset exceeded the kernel deadline) — try a smaller radius");
                 return nil;
             }
@@ -6646,7 +6648,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 filleted = false;
             }
             if (deadline->Fired()) {
-                M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                M3DSetStatus(status, OCCTOpCodeTimedOut,
                               @"it took too long (the offset exceeded the kernel deadline) — try a smaller radius");
                 return nil;
             }
@@ -6990,7 +6992,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         if (made == nullptr && !localPrism && !pushCut && !throughSharp) {
             const bool built = rejected != nil;
             M3DSetStatus(status,
-                          built && code != -3 ? OCCTOpCodeInvalidResult : OCCTOpCodeKernelRefused,
+                          code == -3 ? OCCTOpCodeTimedOut
+                          : built ? OCCTOpCodeInvalidResult : OCCTOpCodeKernelRefused,
                           code == -3
                 ? @"it took too long (the offset exceeded the kernel deadline) — try a smaller distance or fewer faces"
                 : built ? rejected
