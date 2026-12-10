@@ -105,6 +105,32 @@ final class PreviewJobQueueTests: XCTestCase {
         XCTAssertEqual(PreviewKernelGate.run(nil) { 8 }, 8, "the main actor's own calls always run")
     }
 
+    /// `revoke()` never waits for the job holding the lock, yet an old ticket
+    /// skips its body and a ticket taken after it runs.
+    func testRevokeDoesNotBlockAndMakesAnOldTicketSkip() {
+        let old = PreviewKernelGate.ticket()
+        let held = expectation(description: "a job holds the gate")
+        let release = DispatchSemaphore(value: 0)
+        let finished = expectation(description: "the job finished")
+        DispatchQueue.global().async {
+            PreviewKernelGate.run {
+                held.fulfill()
+                release.wait()
+            }
+            finished.fulfill()
+        }
+        wait(for: [held], timeout: 5)
+        let started = Date()
+        PreviewKernelGate.revoke() // would hang here if it drained
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        release.signal()
+        wait(for: [finished], timeout: 5)
+        var ran = false
+        XCTAssertNil(PreviewKernelGate.run(old) { ran = true })
+        XCTAssertFalse(ran)
+        XCTAssertEqual(PreviewKernelGate.run(PreviewKernelGate.ticket()) { 1 }, 1)
+    }
+
     /// The face build honours the ticket: revoked, it builds nothing.
     func testARevokedFacePreviewBuildsNothing() throws {
         let source = try fixtureBody()

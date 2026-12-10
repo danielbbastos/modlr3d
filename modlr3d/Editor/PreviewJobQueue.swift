@@ -20,9 +20,10 @@ import Foundation
 ///   one has already overtaken IS shown when nothing newer is up yet: a
 ///   drag always has a newer request waiting, and holding every result back
 ///   until the finger stopped would freeze the preview for the whole drag.
-/// - `discardAll` (cancel, commit, a tap or typed value computed on the
-///   spot) drops the waiting request and makes the running job's result
-///   stale.
+/// - `discardAll` (cancel, commit, a tap or a push/pull or face-prism
+///   typed value computed on the spot, or an Offset Face typed value about
+///   to be submitted) drops the waiting request and makes the running
+///   job's result stale.
 nonisolated struct PreviewJobQueue<Request> {
     struct Job {
         let id: UInt64
@@ -85,8 +86,12 @@ nonisolated struct PreviewJobQueue<Request> {
 /// writes triangulations into shared `TShape`s, and a preview result shares
 /// the untouched faces of its source), so every access to handles must be
 /// serialised. A background preview job holds this lock for its whole
-/// kernel call and mesh; the main actor takes it around its own preview
-/// kernel calls. Recursive, so a gated helper may call another.
+/// kernel call and mesh (push/pull and face-prism jobs); the main actor
+/// takes it around its own preview kernel calls. Recursive, so a gated
+/// helper may call another. An Offset Face job instead builds on a private
+/// deep copy of its source and holds the gate only for that one copy (it
+/// reads the live body), so draining waits for at most a copy, never for
+/// its kernel build.
 ///
 /// Before the main actor computes on the spot, commits or closes a tool it
 /// calls `revokeAndDrain()`. A job is started from the main actor but its
@@ -115,6 +120,9 @@ nonisolated enum PreviewKernelGate {
 
     static func ticket() -> Ticket { Ticket(generation: generation.read()) }
 
+    /// Whether `ticket` is still unrevoked (never blocks).
+    static func isCurrent(_ ticket: Ticket) -> Bool { ticket.generation == generation.read() }
+
     static func run<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
         defer { lock.unlock() }
@@ -134,7 +142,15 @@ nonisolated enum PreviewKernelGate {
     /// holds the lock now (if any) to finish. Afterwards no job started
     /// before this call touches the kernel.
     static func revokeAndDrain() {
-        generation.bump()
+        revoke()
         run {}
+    }
+
+    /// Revoke every ticket handed out so far without waiting: a job that has
+    /// not reached the lock yet builds nothing; one that holds it finishes
+    /// in the background. Never blocks, so the main actor may call it; work
+    /// the caller then starts under `run` queues behind the running job.
+    static func revoke() {
+        generation.bump()
     }
 }

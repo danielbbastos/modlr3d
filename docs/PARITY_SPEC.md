@@ -1018,6 +1018,22 @@ again; where that edge's ends meet other rounds (the slot wall under the
 lid's boss) the round's own material moves with the face instead
 (2026-12-10).
 Replay runs the same check.
+Neither letting go of the arrow nor committing waits on the kernel
+(2026-12-10; one offset took 4–5 s on a ~20-feature body with rounds, and
+release froze ~8.6 s, commit ~12 s). The request in flight at release lands in
+the background (`isSettlingFaceDrag`; the snap-back past the limit follows
+it). Commit reuses the preview built at that distance from that source, and
+reports a refusal the preview already got there without running the kernel
+again (a preview time-out is not final). A commit that still needs the
+kernel, or one tapped while an older preview is still running, shows the
+"Computing…" card with Cancel while the result lands or is built off the main
+actor on a private copy of the body, which nothing on the main actor waits
+for. Previews run on a private copy of the body too, made once per source
+and tool, so closing the tool, undo/redo and a typed value never wait for a
+preview on the kernel (at most for that one copy); a typed value goes to the
+background like a drag frame and settles the same way, and a commit tapped
+right after it waits for it behind the "Computing…" card. A new preview
+still queues behind one already running (2026-12-10).
 Extrude stays one switch away in the bar (one flat face only), and it is
 the reference app's Extrude, not a moved face: the face's own prism, added when pulled
 out and cut when pushed in (Auto Boolean), so a round along its edge stays

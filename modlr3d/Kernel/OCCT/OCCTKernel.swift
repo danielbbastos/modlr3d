@@ -45,6 +45,21 @@ nonisolated enum OCCTOpError: Error, Equatable {
     case invalidResult(String)
     /// The kernel declined the inputs or threw.
     case kernelRefused(String)
+    /// Abandoned at the kernel deadline: not final, a longer deadline (the
+    /// commit's) may still get there.
+    case timedOut(String)
+    /// A background preview dropped before it built (its ticket was revoked):
+    /// says nothing about the input.
+    case superseded
+
+    /// A refusal the same input would get again: not a time-out, not a
+    /// preview that was dropped.
+    var isFinal: Bool {
+        switch self {
+        case .timedOut, .superseded: return false
+        case .noTargetMatched, .partialResult, .invalidResult, .kernelRefused: return true
+        }
+    }
 
     init(_ status: OCCTOpStatus) {
         let detail = status.detail ?? L("no diagnostic")
@@ -54,6 +69,7 @@ nonisolated enum OCCTOpError: Error, Equatable {
             self = .partialResult(failed: status.failedCount,
                                   requested: status.requestedCount)
         case .invalidResult: self = .invalidResult(detail)
+        case .timedOut: self = .timedOut(detail)
         default: self = .kernelRefused(detail)
         }
     }
@@ -71,8 +87,10 @@ nonisolated enum OCCTOpError: Error, Equatable {
                   + "try a smaller value")
         case let .invalidResult(detail):
             return detail
-        case let .kernelRefused(detail):
+        case let .kernelRefused(detail), let .timedOut(detail):
             return detail
+        case .superseded:
+            return L("superseded")
         }
     }
 }
@@ -452,6 +470,12 @@ nonisolated enum OCCTKernel {
         case .box: return false
         case .cylinder, .sphere: return true
         }
+    }
+
+    /// A private deep copy (fresh TShapes and geometry): work on it shares
+    /// nothing with the original, so it can run outside `PreviewKernelGate`.
+    static func deepCopy(_ handle: BRepHandle) -> BRepHandle? {
+        OCCTBridge.deepCopiedShape(handle.shape).map(BRepHandle.init)
     }
 
     /// Bake a `Body.transform` into a solid. A body's `brep` lives in the SAME
