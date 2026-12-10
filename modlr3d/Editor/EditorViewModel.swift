@@ -7408,13 +7408,26 @@ final class EditorViewModel {
         batches: [SketchFillBatch], consumed: Set<UUID>
     )] = [:]
 
+    /// Every sketch's feature seeds, indexed once per document change: the
+    /// scene rebuild and each tap ask per sketch, and a fresh walk of the
+    /// feature graph per ask was O(sketches × features).
+    @ObservationIgnored
+    private var featureSeedIndex: (changeCount: Int, seeds: [SketchID: [SIMD2<Double>]])?
+
     /// Seed points of the regions live features were built from.
     private func featureSeeds(of sketchID: SketchID) -> [SIMD2<Double>] {
-        session.document.features.nodes
-            .filter { !$0.suppressed }
-            .flatMap { $0.kind.profileRefs }
-            .filter { $0.sketchID == sketchID }
-            .compactMap(\.seedPoint)
+        let cc = session.changeCount
+        if let index = featureSeedIndex, index.changeCount == cc {
+            return index.seeds[sketchID] ?? []
+        }
+        var seeds: [SketchID: [SIMD2<Double>]] = [:]
+        for node in session.document.features.nodes where !node.suppressed {
+            for ref in node.kind.profileRefs {
+                if let seed = ref.seedPoint { seeds[ref.sketchID, default: []].append(seed) }
+            }
+        }
+        featureSeedIndex = (cc, seeds)
+        return seeds[sketchID] ?? []
     }
 
     /// Outside the sketch, a region a feature was built from is used up: it
@@ -13376,20 +13389,37 @@ final class EditorViewModel {
     /// not cached with the solver points: the report lands later).
     private func arcEndMarkers(in sketch: Sketch, besides existing: [SketchPointMarker]) -> [SketchPointMarker] {
         let defined = definitionMemo.flatMap { $0.sketch == sketch ? $0.report.states : nil } ?? [:]
-        var out: [SketchPointMarker] = []
-        for case let .arc(id, center, radius, start, end) in sketch.entities {
-            for (role, angle) in [(PointRole.endpointA, start), (.endpointB, end)] {
-                let w = SIMD3<Float>(sketch.plane.toWorld(
-                    SketchEntity.arcPoint(center: center, radius: radius, angle: angle)))
-                if existing.contains(where: { simd_distance($0.world, w) < 1e-4 })
-                    || out.contains(where: { simd_distance($0.world, w) < 1e-4 }) { continue }
-                out.append(SketchPointMarker(
-                    id: "\(id):\(role.rawValue)", world: w,
-                    state: defined[id] == true ? .constrained : .free, isRectangleCorner: false))
+        // Where the ends are changes only with the document; only their
+        // colour waits on the memoised definition report.
+        let cc = session.changeCount
+        let ends: [(id: UUID, role: PointRole, world: SIMD3<Float>)]
+        if let cache = arcEndCache, cache.changeCount == cc, cache.sketchID == sketch.id {
+            ends = cache.ends
+        } else {
+            var found: [(id: UUID, role: PointRole, world: SIMD3<Float>)] = []
+            for case let .arc(id, center, radius, start, end) in sketch.entities {
+                for (role, angle) in [(PointRole.endpointA, start), (.endpointB, end)] {
+                    let w = SIMD3<Float>(sketch.plane.toWorld(
+                        SketchEntity.arcPoint(center: center, radius: radius, angle: angle)))
+                    if existing.contains(where: { simd_distance($0.world, w) < 1e-4 })
+                        || found.contains(where: { simd_distance($0.world, w) < 1e-4 }) { continue }
+                    found.append((id, role, w))
+                }
             }
+            arcEndCache = (cc, sketch.id, found)
+            ends = found
         }
-        return out
+        return ends.map {
+            SketchPointMarker(id: "\($0.id):\($0.role.rawValue)", world: $0.world,
+                              state: defined[$0.id] == true ? .constrained : .free,
+                              isRectangleCorner: false)
+        }
     }
+
+    /// `arcEndMarkers`' positions for one document change and sketch.
+    @ObservationIgnored
+    private var arcEndCache: (changeCount: Int, sketchID: SketchID,
+                              ends: [(id: UUID, role: PointRole, world: SIMD3<Float>)])?
 
     /// Rectangle centers are rigid-translation controls, not independent
     /// solver points. Keep them separate from endpoint constraint markers.
