@@ -454,6 +454,12 @@ nonisolated enum OCCTKernel {
         }
     }
 
+    /// A private deep copy (fresh TShapes and geometry): work on it shares
+    /// nothing with the original, so it can run outside `PreviewKernelGate`.
+    static func deepCopy(_ handle: BRepHandle) -> BRepHandle? {
+        OCCTBridge.deepCopiedShape(handle.shape).map(BRepHandle.init)
+    }
+
     /// Bake a `Body.transform` into a solid. A body's `brep` lives in the SAME
     /// space as its `render` mesh (body-local), so any op combining two bodies
     /// must place both into a common space first — exactly what

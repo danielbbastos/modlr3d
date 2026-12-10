@@ -305,4 +305,94 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertGreaterThan(OCCTKernel.volume(try XCTUnwrap(
             vm.session.document.bodies.first { $0.id == body.id }?.brep)), before)
     }
+
+    // MARK: Review findings (2026-12-10): nothing waits for an abandoned build
+
+    override func tearDown() {
+        #if DEBUG
+        EditorViewModel.FacePreviewDebug.reset()
+        #endif
+        super.tearDown()
+    }
+
+    private func bodyVolume(_ vm: EditorViewModel, _ id: BodyID) throws -> Double {
+        OCCTKernel.volume(try XCTUnwrap(vm.session.document.bodies.first { $0.id == id }?.brep))
+    }
+
+    func testClosingTheToolAfterCancellingACommitBuildNeverWaitsForIt() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setExtrudeDistance(2)
+        // No reusable preview: the commit builds off the main actor, slowly.
+        vm.toolContext?.previewSourceRevision = nil
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.commitBuildDelay = 3
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit)
+        waitUntil("the build has its private copy") { EditorViewModel.FacePreviewDebug.counts.all >= 1 }
+        vm.cancelFaceCommit()
+        let started = Date()
+        vm.cancelTool()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5,
+                          "the close does not wait for the abandoned build")
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
+
+    func testCommitByReuseWhileAnOlderJobRunsWaitsForTheQueueThenReusesThePreview() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(2)
+        waitUntil("2 mm lands") { vm.toolContext?.lastBuiltDistance == 2 }
+        let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        vm.setExtrudeDistance(5)   // runs on the kernel
+        vm.setExtrudeDistance(2)   // back; the 2 mm result is still the one shown
+        EditorViewModel.FacePreviewDebug.reset()
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit, "the card shows while the older job runs")
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9, "document untouched until idle")
+        waitUntil("the commit completes") { vm.toolContext == nil }
+        XCTAssertFalse(vm.isComputingFaceCommit)
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown, "the 2 mm preview's own B-rep")
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0, "no further build")
+    }
+
+    func testCommitTappedDuringARefusedSettleReportsTheRefusalAndStaysArmed() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(2)
+        waitUntil("2 mm lands") { vm.toolContext?.lastBuiltDistance == 2 }
+        vm.setExtrudeDistance(-1000)
+        vm.endToolDrag()
+        XCTAssertTrue(vm.isSettlingFaceDrag)
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit)
+        waitUntil("settled") { !vm.isComputingFaceCommit && !vm.isSettlingFaceDrag }
+        XCTAssertNotNil(vm.toolContext, "the tool stays armed")
+        XCTAssertTrue(vm.errorMessage?.hasPrefix("The face could not be offset") == true,
+                      "\(vm.errorMessage ?? "nil")")
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9, "no commit at the earlier distance")
+        XCTAssertEqual(vm.toolContext?.distance ?? 0, 2, accuracy: 1e-6, "the arrow still snaps back")
+    }
+
+    func testCommitAtADistanceThePreviewRefusedReportsAtOnceWithoutTheKernel() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setExtrudeDistance(-1000)
+        XCTAssertNotNil(vm.offsetFaceRefusal)
+        EditorViewModel.FacePreviewDebug.reset()
+        vm.commitTool()
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0, "no kernel run")
+        XCTAssertFalse(vm.isComputingFaceCommit)
+        XCTAssertTrue(vm.errorMessage?.hasPrefix("The face could not be offset") == true)
+        XCTAssertNotNil(vm.toolContext)
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
 }

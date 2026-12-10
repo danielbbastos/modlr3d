@@ -2162,6 +2162,19 @@ static void M3DFillLoftHistory(OCCTShapeHistory *history,
     }
 }
 
++ (nullable OCCTShape *)deepCopiedShape:(OCCTShape *)shape {
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    try {
+        BRepBuilderAPI_Copy copy(shape->_shape, /*copyGeom*/ Standard_True, /*copyMesh*/ Standard_False);
+        if (!copy.IsDone() || copy.Shape().IsNull()) return nil;
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = copy.Shape();
+        return out;
+    } catch (...) {
+        return nil;
+    }
+}
+
 + (nullable OCCTShape *)unifiedShape:(OCCTShape *)shape {
     if (shape == nil || shape->_shape.IsNull()) return nil;
     const TopoDS_Shape result = M3DUnified(shape->_shape);

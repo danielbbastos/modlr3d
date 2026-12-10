@@ -10220,6 +10220,10 @@ final class EditorViewModel {
         /// The source body's `meshRevision` the Offset Face preview was
         /// built from: the commit reuses the preview only for that source.
         var previewSourceRevision: UInt64?
+        /// The latest Offset Face preview the kernel refused (not for time):
+        /// a commit at exactly that distance from that source reports it
+        /// without running the kernel again.
+        var offsetFaceRefused: (distance: Double, sourceRevision: UInt64, message: String)?
         /// The fillet or chamfer feature that made the picked face, when one
         /// did: the bar's Edit Fillet / Edit Chamfer reopens it (its edges, all
         /// of them, at a new size).
@@ -11247,7 +11251,10 @@ final class EditorViewModel {
             state.withLock { $0.all += 1; if onMain { $0.main += 1 } }
         }
         static var counts: (all: Int, main: Int) { state.withLock { $0 } }
-        static func reset() { state.withLock { $0 = (0, 0) } }
+        static func reset() { state.withLock { $0 = (0, 0) }; commitBuildDelay = 0 }
+        /// Seconds the off-main commit build sleeps, outside the gate, before
+        /// its kernel call (makes a slow build deterministic in tests).
+        nonisolated(unsafe) static var commitBuildDelay: Double = 0
     }
     #endif
 
@@ -11285,17 +11292,37 @@ final class EditorViewModel {
     /// the preview's 1.5 s and captures a refusal; both leave `euclid` nil
     /// (rebuilt lazily on demand by `euclidMesh()`). A background job passes
     /// its `ticket`: revoked before the kernel was reached, it builds nothing.
+    ///
+    /// `privateCopy` (the off-main commit): the gate is held only to deep-copy
+    /// the source's B-rep; the kernel then runs on that copy OUTSIDE the gate,
+    /// so a drain on the main actor never waits for an abandoned build.
     nonisolated static func buildFacePreview(_ inputs: FacePreviewInputs, id: BodyID,
                                              revision: UInt64, forCommit: Bool,
-                                             ticket: PreviewKernelGate.Ticket? = nil)
+                                             ticket: PreviewKernelGate.Ticket? = nil,
+                                             privateCopy: Bool = false)
         -> Result<Body, OCCTOpError> {
         let source = inputs.source
-        guard let brep = source.brep else {
+        guard let liveBrep = source.brep else {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
-        return PreviewKernelGate.run(ticket) { () -> Result<Body, OCCTOpError> in
+        var brep = liveBrep
+        if privateCopy {
             #if DEBUG
             FacePreviewDebug.record()
+            #endif
+            guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(liveBrep) }) ?? nil else {
+                return .failure(.kernelRefused(L("the body could not be copied for the offset")))
+            }
+            brep = copy
+            #if DEBUG
+            if FacePreviewDebug.commitBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: FacePreviewDebug.commitBuildDelay)
+            }
+            #endif
+        }
+        let compute = { () -> Result<Body, OCCTOpError> in
+            #if DEBUG
+            if !privateCopy { FacePreviewDebug.record() }
             #endif
             let deadline = forCommit ? 10.0 : 1.5
             let built: Result<BRepHandle, OCCTOpError>
@@ -11342,7 +11369,9 @@ final class EditorViewModel {
             case let .failure(error):
                 return .failure(error)
             }
-        } ?? .failure(.kernelRefused(L("superseded")))
+        }
+        if privateCopy { return compute() }
+        return PreviewKernelGate.run(ticket, compute) ?? .failure(.kernelRefused(L("superseded")))
     }
 
     /// Show an Offset Face result (or refusal) in the tool.
@@ -11354,6 +11383,7 @@ final class EditorViewModel {
             context.isPendingValid = true
             context.lastBuiltDistance = distance
             context.previewSourceRevision = sourceRevision
+            context.offsetFaceRefused = nil
             offsetFaceRefusal = nil
             // Where each face should now be: moved by the offset,
             // or where it was for a re-made round.
@@ -11367,6 +11397,15 @@ final class EditorViewModel {
         case let .failure(reason):
             context.isPendingValid = false
             offsetFaceRefusal = reason.message
+            // A refusal for time (the preview's 1.5 s leash; the bridge's
+            // untranslated wording) is not final: the commit's longer
+            // deadline may still get there.
+            if let sourceRevision, !reason.message.contains("kernel deadline"),
+               reason.message != L("superseded") {
+                context.offsetFaceRefused = (distance, sourceRevision, reason.message)
+            } else {
+                context.offsetFaceRefused = nil
+            }
             // Dragged past the limit: hold the last result that
             // built instead of dropping back to the bare body.
             if !(isDraggingFace && context.preview != nil && context.lastBuiltDistance != nil) {
@@ -11433,6 +11472,8 @@ final class EditorViewModel {
     /// The tapped commit finds a background job outstanding for exactly its
     /// distance: it completes from `finishFacePreviewJob` with that result.
     private var faceCommitWhenReady = false
+    /// The distance the waiting commit was tapped at.
+    private var faceCommitDistance: Double?
     private var faceCommitToken: CancelToken?
 
     private func submitFacePreview(_ inputs: FacePreviewInputs) {
@@ -11461,13 +11502,20 @@ final class EditorViewModel {
         // it and lets a commit that waited for it go on.
         defer {
             if facePreviewJobs.isIdle {
-                if isSettlingFaceDrag { finishFaceDragSettle() }
+                // The commit first: it judges the result at the distance it
+                // was tapped at, before a release's snap-back moves the arrow.
                 if faceCommitWhenReady {
+                    let tapped = faceCommitDistance
                     faceCommitWhenReady = false
+                    faceCommitDistance = nil
                     isComputingFaceCommit = false
                     faceCommitToken = nil
-                    commitTool()
+                    if let tapped, let context = toolContext,
+                       case .extrude(let now) = context.kind, abs(now - tapped) < 1e-9 {
+                        commitTool()
+                    }
                 }
+                if isSettlingFaceDrag { finishFaceDragSettle() }
             }
         }
         let request = job.request
@@ -11952,9 +12000,29 @@ final class EditorViewModel {
         }
         // Refuse up front an offset the body's history could not record.
         guard offsetFaceCommitPlan(context, source: source) != nil else { return }
+        // The preview already refused exactly this: say so, no second run.
+        if let refused = context.offsetFaceRefused,
+           abs(refused.distance - distance) < 1e-9,
+           refused.sourceRevision == source.meshRevision {
+            reportFailure(L("The face could not be offset: \(refused.message)."))
+            return
+        }
         // The preview the arrow shows is this very result: keep it. Only the
         // kernel call is expensive, and it already ran.
         if let built = reusableOffsetFacePreview(context, source: source, distance: distance) {
+            // An older preview job still on the kernel: the document must not
+            // change under it, and nothing waits for it. Show the card, stop
+            // anything new and finish from here once the queue is idle.
+            if !facePreviewJobs.isIdle {
+                facePreviewJobs.discardAll()
+                latestFaceRequestDistance = nil
+                PreviewKernelGate.revoke()
+                faceCommitWhenReady = true
+                faceCommitDistance = distance
+                isComputingFaceCommit = true
+                faceCommitToken = CancelToken()
+                return
+            }
             performOffsetFaceCommit(context, distance: distance, source: source, after: built)
             return
         }
@@ -11971,6 +12039,7 @@ final class EditorViewModel {
         if !facePreviewJobs.isIdle,
            let latest = latestFaceRequestDistance, abs(latest - distance) < 1e-9 {
             faceCommitWhenReady = true
+            faceCommitDistance = distance
             isComputingFaceCommit = true
             faceCommitToken = CancelToken()
             return
@@ -11989,7 +12058,8 @@ final class EditorViewModel {
         let id = source.id
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
-                Self.buildFacePreview(inputs, id: id, revision: 0, forCommit: true)
+                Self.buildFacePreview(inputs, id: id, revision: 0, forCommit: true,
+                                      privateCopy: true)
             }.value
             guard let self, !token.isCancelled else { return }
             self.isComputingFaceCommit = false
@@ -12021,6 +12091,7 @@ final class EditorViewModel {
         faceCommitToken?.isCancelled = true
         faceCommitToken = nil
         faceCommitWhenReady = false
+        faceCommitDistance = nil
         isComputingFaceCommit = false
     }
 

@@ -347,6 +347,12 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 + (nullable OCCTShape *)transformedShape:(OCCTShape *)shape
                                   matrix:(NSData *)transform;
 
+/// A deep copy: fresh TShapes AND copied curves and surfaces, without
+/// triangulations (the copy is meshed afresh), so work on the copy never
+/// touches anything the original shares with the document. Nil when the
+/// copy fails.
++ (nullable OCCTShape *)deepCopiedShape:(OCCTShape *)shape;
+
 /// Merge faces that lie on the SAME underlying surface, and the edges between
 /// them. A fuse of two solids meeting on a shared plane leaves both original
 /// faces plus the seam edge, so a box extended by a prism comes back with ten
