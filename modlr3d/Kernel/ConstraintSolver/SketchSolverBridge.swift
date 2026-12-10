@@ -74,12 +74,14 @@ nonisolated enum SketchSolverBridge {
         knownDOF: Int? = nil,
         preservingRectangleCorner: UUID? = nil,
         preservingLineDirection: UUID? = nil,
-        preservingTangentCircle: (circle: UUID, line: UUID)? = nil
+        preservingTangentCircle: (circle: UUID, line: UUID)? = nil,
+        dragRole: PointRole? = nil
     ) -> Outcome {
         let sys = buildSystem(from: sketch, movingEntity: movingEntity, dragTarget: dragTarget,
                               preservingRectangleCorner: preservingRectangleCorner,
                               preservingLineDirection: preservingLineDirection,
-                              preservingTangentCircle: preservingTangentCircle)
+                              preservingTangentCircle: preservingTangentCircle,
+                              dragRole: dragRole)
         guard !sys.initial.isEmpty else {
             return Outcome(entities: sketch.entities, dof: 0,
                            converged: true, structuralResidual: 0)
@@ -348,6 +350,7 @@ nonisolated enum SketchSolverBridge {
             constraints: sys.structural
         ).variables
         var out = ConflictAttribution()
+        var badArcs = Set<UUID>()
         for (i, constraint) in sys.structural.enumerated() {
             var sumSquares = 0.0
             for r in constraint.residuals(solved) { sumSquares += r * r }
@@ -355,7 +358,17 @@ nonisolated enum SketchSolverBridge {
             switch sys.structuralSources[i] {
             case .constraint(let id): out.constraintIDs.insert(id)
             case .dimension(let id): out.dimensionIDs.insert(id)
-            case .geometry: break
+            case .geometry(let arcID): badArcs.insert(arcID)
+            }
+        }
+        if out.isEmpty, !badArcs.isEmpty {
+            // Only intrinsic arc rows fail: blame whatever pins or sizes those arcs.
+            for c in sketch.constraints
+            where c.kind == .fixed && c.refs.contains(where: { badArcs.contains($0.entityID) }) {
+                out.constraintIDs.insert(c.id)
+            }
+            for d in sketch.dimensions where d.refs.contains(where: { badArcs.contains($0.entityID) }) {
+                out.dimensionIDs.insert(d.id)
             }
         }
         return out
@@ -486,7 +499,7 @@ nonisolated enum SketchSolverBridge {
         case constraint(UUID)
         case dimension(UUID)
         /// Intrinsic entity geometry (arc endpoint/sweep links); never a user object.
-        case geometry
+        case geometry(UUID)
     }
 
     /// The lowered numeric problem plus the maps needed to write results back
@@ -565,7 +578,8 @@ nonisolated enum SketchSolverBridge {
         dragTarget: SIMD2<Double>?,
         preservingRectangleCorner: UUID? = nil,
         preservingLineDirection: UUID? = nil,
-        preservingTangentCircle: (circle: UUID, line: UUID)? = nil
+        preservingTangentCircle: (circle: UUID, line: UUID)? = nil,
+        dragRole: PointRole? = nil
     ) -> System {
         // 1. Raw point slots for every entity.
         var slots: [RawSlot] = []
@@ -753,11 +767,11 @@ nonisolated enum SketchSolverBridge {
             }
         }
         // Intrinsic arc geometry: endpoints on the circle, sweep tied to them.
-        currentSource = .geometry
         var softPreferences: [any ConstraintResidual] = []
         for case let .arc(id, _, r0, sa0, ea0) in sketch.entities {
             if let c = pIdx(id, .center), let s = pIdx(id, .endpointA), let e = pIdx(id, .endpointB),
                let rv = radiusVar[id], let sv = arcSweepVar[id] {
+                currentSource = .geometry(id)
                 lower(ArcEndpointOnCircleConstraint(p: s, center: c, radiusVar: rv))
                 lower(ArcEndpointOnCircleConstraint(p: e, center: c, radiusVar: rv))
                 lower(ArcSweepLinkConstraint(start: s, end: e, center: c, sweepVar: sv))
@@ -984,14 +998,29 @@ nonisolated enum SketchSolverBridge {
         var solveConstraints = structural
         if let mid = movingEntity, let target = dragTarget,
            let pts = entityPoints[mid], !pts.isEmpty {
-            var best = pts[0]
-            var bestD = Double.greatestFiniteMagnitude
-            for pi in pts {
-                let pos = SIMD2(initial[2 * pi], initial[2 * pi + 1])
-                let dd = simd_distance(pos, target)
-                if dd < bestD { bestD = dd; best = pi }
+            func pos(_ pi: Int) -> SIMD2<Double> { SIMD2(initial[2 * pi], initial[2 * pi + 1]) }
+            let isArc = sketch.entities.contains {
+                if case .arc(let id, _, _, _, _) = $0 { return id == mid }
+                return false
             }
-            solveConstraints.append(FixedPointConstraint(p: best, target: target))
+            if isArc, dragRole == .center, let c = pIdx(mid, .center) {
+                // Rigid translation: pull center and both ends by the same delta.
+                let delta = target - pos(c)
+                for role in [PointRole.center, .endpointA, .endpointB] {
+                    guard let pi = pIdx(mid, role) else { continue }
+                    solveConstraints.append(FixedPointConstraint(p: pi, target: pos(pi) + delta))
+                }
+            } else if let role = dragRole, let pi = pIdx(mid, role) {
+                solveConstraints.append(FixedPointConstraint(p: pi, target: target))
+            } else {
+                var best = pts[0]
+                var bestD = Double.greatestFiniteMagnitude
+                for pi in pts {
+                    let dd = simd_distance(pos(pi), target)
+                    if dd < bestD { bestD = dd; best = pi }
+                }
+                solveConstraints.append(FixedPointConstraint(p: best, target: target))
+            }
         }
 
         return System(

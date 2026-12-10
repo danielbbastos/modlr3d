@@ -851,8 +851,12 @@ selectable constraint points (Coincident, Lock, Disconnect). Two transient
 preferences, never saved: an arc angle-dimension edit keeps the center, radius
 and start ray when it can, and a weak tie-break (`ArcRigidPreference`, not on
 drag frames) keeps free arcs rigid. Solver round-off below 1e-9 is not
-written back, so untouched geometry is never re-committed.
-(`ArcSolverWeldTests`.) Still open: the solver does not prefer minimal motion
+written back, so untouched geometry is never re-committed. A solved drag
+pulls the grabbed handle's own point (`dragRole`): an arc center drag moves
+the center and both ends together (rigid), an arc end drag moves that end.
+Mirror links an arc's center and its start↔end pair (reflection swaps them),
+and a conflict that only arc geometry rows reveal blames the Locks and
+dimensions on that arc. (`ArcSolverWeldTests`, `ArcReviewFixTests`.) Still open: the solver does not prefer minimal motion
 in general (a free under-defined line can still jump far), and an arc-endpoint drag release does
 not auto-add Coincident.
 **Feasibility:** [needs constraint solver] — solver shipped.

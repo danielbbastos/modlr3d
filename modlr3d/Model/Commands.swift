@@ -889,7 +889,7 @@ struct MirrorSketchEntitiesCommand: DocumentCommand {
                 // still placed correctly, just without a live link. Lines and
                 // centre-based entities reflect role-for-role and are linked.
                 guard let sp = source.symmetricPoint(for: role),
-                      let mp = mirror.symmetricPoint(for: role)
+                      let mp = mirror.symmetricPoint(for: source.mirroredRole(for: role))
                 else { continue }
                 let d = reflectPoint(sp, acrossA: axisA, b: axisB) - mp
                 guard d.x * d.x + d.y * d.y <= 1e-12 else { continue }
@@ -897,7 +897,7 @@ struct MirrorSketchEntitiesCommand: DocumentCommand {
                     kind: .symmetric,
                     refs: [
                         ConstraintRef(entityID: source.id, role: role),
-                        ConstraintRef(entityID: mirror.id, role: role),
+                        ConstraintRef(entityID: mirror.id, role: source.mirroredRole(for: role)),
                         axisRef,
                     ]
                 ))

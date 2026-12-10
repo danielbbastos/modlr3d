@@ -15829,6 +15829,16 @@ final class EditorViewModel {
         }
     }
 
+    /// Solver point role a grabbed control moves; nil keeps the nearest-point pull.
+    static func solverRole(for control: SketchHitTester.ControlKind?) -> PointRole? {
+        switch control {
+        case .center: return .center
+        case .arcStart, .lineStart: return .endpointA
+        case .arcEnd, .lineEnd: return .endpointB
+        default: return nil
+        }
+    }
+
     /// Solve-on-edit drag frame (plan §C1): pull the grabbed control point
     /// toward the drag target through the constraint solver, then coalesce the
     /// whole solved sketch into ONE amendable `UpdateSketchEntitiesCommand`.
@@ -15851,7 +15861,8 @@ final class EditorViewModel {
         baselineSketch.entities = drag.baseline
         let outcome = SketchSolverBridge.solveOutcome(
             baselineSketch, movingEntity: drag.before.id, dragTarget: target,
-            knownDOF: drag.structuralDOF
+            knownDOF: drag.structuralDOF,
+            dragRole: Self.solverRole(for: drag.control)
         )
         // Conflicting constraint system: the solver's output is a best-fit
         // COMPROMISE that satisfies nothing, and amending it into the
