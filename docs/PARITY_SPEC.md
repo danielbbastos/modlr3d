@@ -990,7 +990,11 @@ BRepOffset following the tangent rounds from the armrest lid's 6 mm² strip end
 over the whole part and offsetting every face — the face is moved with the
 push/pull kernel instead (its round goes with it). When BRepOffset throws (on
 the lid, from 2.5 mm on) push/pull is tried too and kept only if it passes the
-same check, so a cut past the far side is still refused.
+same check, so a cut past the far side is still refused. Push/pull carries a
+round along by removing it, moving the face and rounding the moved edge
+again; where that edge's ends meet other rounds (the slot wall under the
+lid's boss) the round's own material moves with the face instead
+(2026-12-10).
 Replay runs the same check.
 Extrude stays one switch away in the bar (one flat face only), and it is
 the reference app's Extrude, not a moved face: the face's own prism, added when pulled

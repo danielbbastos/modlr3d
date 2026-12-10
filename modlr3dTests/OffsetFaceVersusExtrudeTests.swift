@@ -162,4 +162,42 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertEqual(before - OCCTKernel.volume(shown), 6.29 * 2, accuracy: 0.2,
                        "letting go settles the value on the spot")
     }
+
+    /// The slot's back wall under the boss (8 × 1.9 mm, z = 5, facing −z),
+    /// with an R0.6 round along its bottom edge whose ends meet the slot's
+    /// side rounds, so the round cannot be re-made on its own (2026-12-10).
+    private func slotWall(of body: Body) throws -> PlanarFace {
+        let mesh = body.render
+        var seen = Set<Int>()
+        for t in 0..<mesh.triangleCount where !seen.contains(t) {
+            guard let face = FaceTopology.planarFace(in: mesh, seedTriangle: t) else {
+                seen.insert(t)
+                continue
+            }
+            seen.formUnion(face.triangles)
+            let c = KernelOps.faceCentroidPoint(face)
+            if face.normal.z < -0.99, abs(c.z - 5) < 0.01,
+               abs(MeasureKit.faceArea(mesh, triangles: face.triangles) - 15.34) < 0.05 { return face }
+        }
+        throw XCTSkip("no slot wall at z = 5")
+    }
+
+    func testOffsetOfTheSlotWallTakesItsRoundAlong() throws {
+        let body = try plate()
+        let brep = try XCTUnwrap(body.brep)
+        let wall = try slotWall(of: body)
+        let before = OCCTKernel.volume(brep)
+        let roundsBefore = OCCTKernel.faceTypeCounts(brep).cylindrical
+        for d in [-2.4, -7.0, 2.0] {
+            let moved = try OCCTKernel.checkedOffsetFacesResultWithAncestry(
+                brep, at: [KernelOps.faceCentroidPoint(wall)], distance: d,
+                tolerance: OCCTKernel.matchTolerance(for: brep),
+                flat: wall, render: body.render).get().handle
+            XCTAssertTrue(OCCTKernel.healthReport(for: moved).isValid)
+            // The whole 8 × 2.5 mm end moves, round included — not only the
+            // 8 × 1.9 mm flat (15.2 mm³ per mm, the round left behind).
+            XCTAssertEqual(OCCTKernel.volume(moved) - before, 20 * d, accuracy: 0.05, "\(d) mm")
+            XCTAssertEqual(OCCTKernel.faceTypeCounts(moved).cylindrical, roundsBefore, "the round is still there")
+        }
+    }
 }
