@@ -11390,6 +11390,8 @@ final class EditorViewModel {
             #endif
         }
         var onCopy = privateCopy
+        // The copy needs a ticket (a revoked job must not make one); without
+        // one this builds on the live body under the gate, as before.
         if let cache = sourceCopy, !privateCopy, let ticket {
             let usesCopy: Bool
             switch inputs.op {

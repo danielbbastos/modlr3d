@@ -20,9 +20,10 @@ import Foundation
 ///   one has already overtaken IS shown when nothing newer is up yet: a
 ///   drag always has a newer request waiting, and holding every result back
 ///   until the finger stopped would freeze the preview for the whole drag.
-/// - `discardAll` (cancel, commit, a tap or typed value computed on the
-///   spot) drops the waiting request and makes the running job's result
-///   stale.
+/// - `discardAll` (cancel, commit, a tap or a push/pull or face-prism
+///   typed value computed on the spot, or an Offset Face typed value about
+///   to be submitted) drops the waiting request and makes the running
+///   job's result stale.
 nonisolated struct PreviewJobQueue<Request> {
     struct Job {
         let id: UInt64
