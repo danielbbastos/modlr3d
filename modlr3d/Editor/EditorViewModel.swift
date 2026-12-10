@@ -17912,7 +17912,7 @@ final class EditorViewModel {
         guard ref.role == .endpointA || ref.role == .endpointB,
               let entity = sketch.entities.first(where: { $0.id == ref.entityID }) else { return false }
         switch entity {
-        case .line, .rect: return true
+        case .line, .rect, .arc: return true
         case let .spline(_, points, closed): return !closed && points.count >= 2
         default: return false
         }
@@ -19042,6 +19042,10 @@ final class EditorViewModel {
         case let (.rect(_, _, mx), .endpointB): return mx
         case let (.rect(_, lo, hi), .center): return (lo + hi) / 2
         case let (.line(_, a, b), .whole): return (a + b) / 2
+        case let (.arc(_, c, r, start, _), .endpointA):
+            return SketchEntity.arcPoint(center: c, radius: r, angle: start)
+        case let (.arc(_, c, r, _, end), .endpointB):
+            return SketchEntity.arcPoint(center: c, radius: r, angle: end)
         default:
             switch e {
             case let .circle(_, c, _), let .arc(_, c, _, _, _),

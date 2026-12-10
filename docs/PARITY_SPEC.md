@@ -838,6 +838,23 @@ than corrupting the sketch. Missing: Shift+letter shortcuts, drag-to-create
 coincident/midpoint, the violet guide curves for separated operands, the
 filled-center / solid-blue POINT rendering (see §2.1), auto-constrain, and
 Disconnect.
+**Arcs in the solver (2026-12-10):** an arc is no longer just a center,
+radius and sweep with a frozen start angle. `SketchSolverBridge` gives it
+three solver points (`.center`, `.endpointA` = start, `.endpointB` = end)
+plus radius and sweep scalars, tied by intrinsic residuals
+(`ArcEndpointOnCircleConstraint`, `ArcSweepLinkConstraint`; never named in a
+conflict), so arc ends weld to touching line/arc ends like any endpoint. A
+closed profile containing arcs (slot, filleted corner) now stays closed when a
+constraint moves one of its lines; before, Horizontal on a slot side opened a
+2 mm gap and the profile vanished. A free arc reports 5 DOF. Arc endpoints are
+selectable constraint points (Coincident, Lock, Disconnect). Two transient
+preferences, never saved: an arc angle-dimension edit keeps the center, radius
+and start ray when it can, and a weak tie-break (`ArcRigidPreference`, not on
+drag frames) keeps free arcs rigid. Solver round-off below 1e-9 is not
+written back, so untouched geometry is never re-committed.
+(`ArcSolverWeldTests`.) Still open: the solver does not prefer minimal motion
+in general (a free under-defined line can still jump far), and an arc-endpoint drag release does
+not auto-add Coincident.
 **Feasibility:** [needs constraint solver] — solver shipped.
 
 ### 3.3 Make Construction / Make Regular

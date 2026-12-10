@@ -442,6 +442,67 @@ nonisolated struct ArcSweepConstraint: ConstraintResidual {
     func residuals(_ vars: [Double]) -> [Double] { [vars[sweepVar] - sweep] }
 }
 
+/// An arc endpoint lies on the arc's circle: |p - c| - r = 0.
+nonisolated struct ArcEndpointOnCircleConstraint: ConstraintResidual {
+    let p: Int
+    let center: Int
+    let radiusVar: Int
+    var variableIndices: [Int] { pointIndices(p) + pointIndices(center) + [radiusVar] }
+    var residualCount: Int { 1 }
+    func residuals(_ vars: [Double]) -> [Double] {
+        [simd_length(point(vars, p) - point(vars, center)) - abs(vars[radiusVar])]
+    }
+}
+
+/// Keeps the sweep scalar continuous with the endpoint geometry:
+/// wrap(angle(end - c) - angle(start - c) - sweep) = 0.
+nonisolated struct ArcSweepLinkConstraint: ConstraintResidual {
+    let start: Int
+    let end: Int
+    let center: Int
+    let sweepVar: Int
+    var variableIndices: [Int] {
+        pointIndices(start) + pointIndices(end) + pointIndices(center) + [sweepVar]
+    }
+    var residualCount: Int { 1 }
+    func residuals(_ vars: [Double]) -> [Double] {
+        let c = point(vars, center)
+        let s = point(vars, start) - c
+        let e = point(vars, end) - c
+        return [wrapAngle(atan2(e.y, e.x) - atan2(s.y, s.x) - vars[sweepVar])]
+    }
+}
+
+/// Weak transient preference (never a saved constraint): keep an arc's
+/// radius, sweep and endpoint directions as drawn, so motions the structural
+/// system leaves free (e.g. a tangent translating the center) stay rigid.
+nonisolated struct ArcRigidPreference: ConstraintResidual {
+    let start: Int
+    let end: Int
+    let center: Int
+    let radiusVar: Int
+    let sweepVar: Int
+    let radius: Double
+    let startAngle: Double
+    let endAngle: Double
+    static let weight = 1e-3
+    var variableIndices: [Int] {
+        pointIndices(start) + pointIndices(end) + pointIndices(center) + [radiusVar, sweepVar]
+    }
+    var residualCount: Int { 6 }
+    func residuals(_ vars: [Double]) -> [Double] {
+        let c = point(vars, center)
+        let s = point(vars, start) - c
+        let e = point(vars, end) - c
+        let us = SIMD2(cos(startAngle), sin(startAngle)) * radius
+        let ue = SIMD2(cos(endAngle), sin(endAngle)) * radius
+        let w = Self.weight
+        return [(s.x - us.x) * w, (s.y - us.y) * w, (e.x - ue.x) * w, (e.y - ue.y) * w,
+                (vars[radiusVar] - radius) * w,
+                (vars[sweepVar] - SketchEntity.arcSweep(startAngle: startAngle, endAngle: endAngle)) * w]
+    }
+}
+
 /// Transient numeric-edit preference: retain a line direction without fixing its length.
 nonisolated struct LineDirectionConstraint: ConstraintResidual {
     let a: Int
