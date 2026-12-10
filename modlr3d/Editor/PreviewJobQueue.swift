@@ -85,8 +85,12 @@ nonisolated struct PreviewJobQueue<Request> {
 /// writes triangulations into shared `TShape`s, and a preview result shares
 /// the untouched faces of its source), so every access to handles must be
 /// serialised. A background preview job holds this lock for its whole
-/// kernel call and mesh; the main actor takes it around its own preview
-/// kernel calls. Recursive, so a gated helper may call another.
+/// kernel call and mesh (push/pull and face-prism jobs); the main actor
+/// takes it around its own preview kernel calls. Recursive, so a gated
+/// helper may call another. An Offset Face job instead builds on a private
+/// deep copy of its source and holds the gate only for that one copy (it
+/// reads the live body), so draining waits for at most a copy, never for
+/// its kernel build.
 ///
 /// Before the main actor computes on the spot, commits or closes a tool it
 /// calls `revokeAndDrain()`. A job is started from the main actor but its
@@ -114,6 +118,9 @@ nonisolated enum PreviewKernelGate {
     }
 
     static func ticket() -> Ticket { Ticket(generation: generation.read()) }
+
+    /// Whether `ticket` is still unrevoked (never blocks).
+    static func isCurrent(_ ticket: Ticket) -> Bool { ticket.generation == generation.read() }
 
     static func run<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()

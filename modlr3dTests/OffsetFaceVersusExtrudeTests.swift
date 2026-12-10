@@ -340,6 +340,113 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
     }
 
+    // MARK: Offset Face previews run on a private copy: nothing waits for them
+
+    #if DEBUG
+    /// A drag with a slow preview in flight: the job has its copy and sleeps.
+    private func slowDrag(_ vm: EditorViewModel, _ body: Body) throws {
+        try tapCap(vm, body)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 3
+        vm.setExtrudeDistance(2)
+        waitUntil("the job has its copy") { EditorViewModel.FacePreviewDebug.previewCopies >= 1 }
+    }
+
+    func testCancelToolNeverWaitsForASlowPreview() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try slowDrag(vm, body)
+        let started = Date()
+        vm.cancelTool()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
+
+    func testUndoAndRedoNeverWaitForASlowPreview() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body)
+        vm.setExtrudeDistance(2)
+        vm.commitTool()
+        waitUntil("committed") { vm.toolContext == nil }
+        vm.undo()
+        let reopened = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        try slowDrag(vm, reopened)
+        var started = Date()
+        vm.redo()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "redo")
+        try slowDrag(vm, try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id }))
+        started = Date()
+        vm.undo()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "undo")
+    }
+
+    func testTypedValueNeverWaitsForASlowPreview() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try slowDrag(vm, body)
+        let started = Date()
+        XCTAssertTrue(vm.setOffsetFaceDisplayValue(3))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0
+        waitUntil("3 mm lands", timeout: 30) {
+            !vm.isSettlingFaceDrag && vm.toolContext?.lastBuiltDistance == 3
+        }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+        XCTAssertGreaterThan(OCCTKernel.volume(try XCTUnwrap(vm.toolContext?.preview?.brep)), before)
+    }
+
+    func testTypedThenCommitCompletesFromTheBackgroundJob() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        EditorViewModel.FacePreviewDebug.reset()
+        XCTAssertTrue(vm.setOffsetFaceDisplayValue(3))
+        vm.commitTool()
+        waitUntil("the commit completes", timeout: 30) { vm.toolContext == nil }
+        XCTAssertGreaterThan(try bodyVolume(vm, body.id), before)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+    }
+
+    func testTheSourceIsCopiedOnceAcrossDragFramesAndCommitStillReuses() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+        for d in [1.0, 1.5, 2.0] {
+            vm.setExtrudeDistance(d)
+            waitUntil("\(d) lands") { vm.toolContext?.lastBuiltDistance == d }
+        }
+        vm.endToolDrag()
+        waitUntil("settled") { !vm.isSettlingFaceDrag }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.previewCopies, 1)
+        let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        let kernelBuilds = EditorViewModel.FacePreviewDebug.counts.all
+        vm.commitTool()
+        waitUntil("committed") { vm.toolContext == nil }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, kernelBuilds, "no extra build")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown)
+    }
+
+    func testTypedRefusalEndsRedWithoutSnapBackAndCommitReportsAtOnce() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        XCTAssertTrue(vm.setOffsetFaceDisplayValue(-1000))
+        waitUntil("the refusal lands") {
+            !vm.isSettlingFaceDrag && vm.toolContext?.offsetFaceRefused != nil
+        }
+        XCTAssertEqual(vm.toolContext?.isPendingValid, false)
+        XCTAssertEqual(vm.toolContext?.distance ?? 0, -1000, accuracy: 1e-6, "no snap-back")
+        vm.commitTool()
+        XCTAssertFalse(vm.isComputingFaceCommit, "reported at once")
+        XCTAssertTrue(vm.errorMessage?.hasPrefix("The face could not be offset") == true)
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
+    #endif
+
     func testCommitByReuseWhileAnOlderJobRunsWaitsForTheQueueThenReusesThePreview() throws {
         let (vm, body) = try editor()
         let before = try bodyVolume(vm, body.id)

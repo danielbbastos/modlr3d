@@ -10309,6 +10309,7 @@ final class EditorViewModel {
                 // A background preview still running belongs to the tool
                 // that just closed.
                 settleFacePreviewJobs()
+                offsetFaceSourceCopy = FacePreviewSourceCopy()
                 cachedPreviewFace = nil
                 OCCTKernel.forgetPushPullCache()
             }
@@ -10531,6 +10532,15 @@ final class EditorViewModel {
                     // the result lands in `finishFacePreviewJob`.
                     if faceDragInBackground, case let .success(inputs) = inputs {
                         submitFacePreview(inputs)
+                        return
+                    }
+                    if offsetFaceValueTyped, case let .success(inputs) = inputs {
+                        // A typed value: nothing newer-looking than it may
+                        // be shown, and nothing here waits for the kernel.
+                        facePreviewJobs.discardAll()
+                        PreviewKernelGate.revoke()
+                        submitFacePreview(inputs)
+                        isSettlingFaceDrag = true
                         return
                     }
                     settleFacePreviewJobs()
@@ -11246,17 +11256,50 @@ final class EditorViewModel {
     /// them on the main thread.
     nonisolated enum FacePreviewDebug {
         private static let state = OSAllocatedUnfairLock(initialState: (all: 0, main: 0))
+        private static let copies = OSAllocatedUnfairLock(initialState: 0)
+        /// Deep copies made for Offset Face previews (`FacePreviewSourceCopy`).
+        static var previewCopies: Int { copies.withLock { $0 } }
+        static func recordPreviewCopy() { copies.withLock { $0 += 1 } }
+        /// Seconds an Offset Face preview job sleeps once it has its copy and
+        /// passed the ticket check, outside the gate, before its kernel call.
+        nonisolated(unsafe) static var previewBuildDelay: Double = 0
         static func record() {
             let onMain = Thread.isMainThread
             state.withLock { $0.all += 1; if onMain { $0.main += 1 } }
         }
         static var counts: (all: Int, main: Int) { state.withLock { $0 } }
-        static func reset() { state.withLock { $0 = (0, 0) }; commitBuildDelay = 0 }
+        static func reset() {
+            state.withLock { $0 = (0, 0) }; copies.withLock { $0 = 0 }
+            commitBuildDelay = 0; previewBuildDelay = 0
+        }
         /// Seconds the off-main commit build sleeps, outside the gate, before
         /// its kernel call (makes a slow build deterministic in tests).
         nonisolated(unsafe) static var commitBuildDelay: Double = 0
     }
     #endif
+
+    /// The private deep copy of a source B-rep that Offset Face's background
+    /// previews build on, made once per source (matched by identity on the
+    /// live handle, which is kept so the identity cannot be reused). The view
+    /// model owns one per tool and swaps in a fresh one when the tool closes
+    /// or commits, so a job still running for an old tool never shares a copy
+    /// with a new tool's job. Jobs never run concurrently on one copy: the
+    /// queue keeps at most one running per view model (even after `discardAll`,
+    /// the running id stays until `finish`), and the commit's off-main build
+    /// makes its own copy.
+    nonisolated final class FacePreviewSourceCopy: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entry: (source: BRepHandle, copy: BRepHandle)?
+        init() {}
+        func copy(of source: BRepHandle) -> BRepHandle? {
+            lock.lock(); defer { lock.unlock() }
+            if let entry, entry.source === source { return entry.copy }
+            return nil
+        }
+        func store(_ copy: BRepHandle, of source: BRepHandle) {
+            lock.lock(); entry = (source, copy); lock.unlock()
+        }
+    }
 
     /// A face preview's inputs, snapshotted on the main actor so the kernel
     /// call can run anywhere (`buildFacePreview`).
@@ -11296,10 +11339,17 @@ final class EditorViewModel {
     /// `privateCopy` (the off-main commit): the gate is held only to deep-copy
     /// the source's B-rep; the kernel then runs on that copy OUTSIDE the gate,
     /// so a drain on the main actor never waits for an abandoned build.
+    ///
+    /// `sourceCopy` (an Offset Face preview job: `.offset` / `.reblend`): the
+    /// same, but the copy is made at most once per source and kept in the
+    /// cache for the next frame. The gate is held only for the copy; after a
+    /// ticket check the kernel runs on the copy outside it, so closing the
+    /// tool, undo and a typed value never wait for the build.
     nonisolated static func buildFacePreview(_ inputs: FacePreviewInputs, id: BodyID,
                                              revision: UInt64, forCommit: Bool,
                                              ticket: PreviewKernelGate.Ticket? = nil,
-                                             privateCopy: Bool = false)
+                                             privateCopy: Bool = false,
+                                             sourceCopy: FacePreviewSourceCopy? = nil)
         -> Result<Body, OCCTOpError> {
         let source = inputs.source
         guard let liveBrep = source.brep else {
@@ -11319,6 +11369,41 @@ final class EditorViewModel {
                 Thread.sleep(forTimeInterval: FacePreviewDebug.commitBuildDelay)
             }
             #endif
+        }
+        var onCopy = privateCopy
+        if let cache = sourceCopy, !privateCopy, let ticket {
+            let usesCopy: Bool
+            switch inputs.op {
+            case .offset, .reblend: usesCopy = true
+            case .pushPull, .prism: usesCopy = false
+            }
+            if usesCopy {
+                var copy = cache.copy(of: liveBrep)
+                if copy == nil {
+                    // The deep copy reads the live body: under the gate.
+                    guard let made = PreviewKernelGate.run(ticket, { () -> BRepHandle? in
+                        #if DEBUG
+                        FacePreviewDebug.recordPreviewCopy()
+                        #endif
+                        return OCCTKernel.deepCopy(liveBrep)
+                    }) else { return .failure(.kernelRefused(L("superseded"))) }
+                    guard let made else {
+                        return .failure(.kernelRefused(L("the body could not be copied for the offset")))
+                    }
+                    cache.store(made, of: liveBrep)
+                    copy = made
+                }
+                guard PreviewKernelGate.isCurrent(ticket), let copy else {
+                    return .failure(.kernelRefused(L("superseded")))
+                }
+                #if DEBUG
+                if FacePreviewDebug.previewBuildDelay > 0 {
+                    Thread.sleep(forTimeInterval: FacePreviewDebug.previewBuildDelay)
+                }
+                #endif
+                brep = copy
+                onCopy = true
+            }
         }
         let compute = { () -> Result<Body, OCCTOpError> in
             #if DEBUG
@@ -11370,7 +11455,7 @@ final class EditorViewModel {
                 return .failure(error)
             }
         }
-        if privateCopy { return compute() }
+        if onCopy { return compute() }
         return PreviewKernelGate.run(ticket, compute) ?? .failure(.kernelRefused(L("superseded")))
     }
 
@@ -11455,6 +11540,12 @@ final class EditorViewModel {
 
     /// The face drag's kernel previews (latest wins, one running).
     private var facePreviewJobs = PreviewJobQueue<FacePreviewInputs>()
+    /// The private source copy Offset Face's preview jobs build on; replaced
+    /// when the tool closes (jobs capture the instance they started with).
+    private var offsetFaceSourceCopy = FacePreviewSourceCopy()
+    /// `setOffsetFaceDisplayValue` is applying a typed value: its preview
+    /// goes to the background like a drag frame's.
+    private var offsetFaceValueTyped = false
     /// A face drag is on: its previews run in the background. Cleared at
     /// the drag's end, which settles the value let go at on the spot.
     private var faceDragInBackground = false
@@ -11485,10 +11576,11 @@ final class EditorViewModel {
         let id = toolPreviewID
         let request = job.request
         let ticket = PreviewKernelGate.ticket()
+        let cache = offsetFaceSourceCopy
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
-                                      ticket: ticket)
+                                      ticket: ticket, sourceCopy: cache)
             }.value
             self?.finishFacePreviewJob(job, outcome: outcome)
         }
@@ -11602,8 +11694,13 @@ final class EditorViewModel {
     }
 
     /// Drop the face drag's queued and running previews: one not yet at the
-    /// kernel never reaches it, one already there is waited for. The main
-    /// actor is about to compute on the spot, commit or close the tool.
+    /// kernel never reaches it, one holding the gate is waited for. An
+    /// Offset Face job holds the gate only for its one deep copy of the
+    /// source (the copy reads the live body), so the wait is at most that
+    /// copy; its kernel build runs on the copy and is abandoned, never
+    /// waited for. Push/pull and face-prism jobs hold the gate for their
+    /// whole build and are waited for. The main actor is about to compute on
+    /// the spot, commit, undo or close the tool.
     private func settleFacePreviewJobs() {
         facePreviewJobs.discardAll()
         latestFaceRequestDistance = nil
@@ -11929,6 +12026,8 @@ final class EditorViewModel {
     @discardableResult
     func setOffsetFaceDisplayValue(_ value: Double) -> Bool {
         guard let context = toolContext, context.isOffsetFace else { return false }
+        offsetFaceValueTyped = true
+        defer { offsetFaceValueTyped = false }
         guard context.offsetTargets.count == 1, context.offsetDistanceType != .offset else {
             setExtrudeDistance(value)
             return true
