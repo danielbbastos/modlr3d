@@ -1006,7 +1006,10 @@ again (a preview time-out is not final). A commit that still needs the
 kernel, or one tapped while an older preview is still running, shows the
 "Computing…" card with Cancel while the result lands or is built off the main
 actor on a private copy of the body, which nothing on the main actor waits
-for. A typed value still builds its preview on the spot.
+for. Still blocking: a typed value builds its preview on the spot, and
+closing the tool or undo while a drag's preview is on the kernel waits for
+that preview (previews share the body's shapes; running them on a private
+copy too is the next step).
 Extrude stays one switch away in the bar (one flat face only), and it is
 the reference app's Extrude, not a moved face: the face's own prism, added when pulled
 out and cut when pushed in (Auto Boolean), so a round along its edge stays
