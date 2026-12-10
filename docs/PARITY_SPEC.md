@@ -993,9 +993,13 @@ the lid, from 2.5 mm on) push/pull is tried too and kept only if it passes the
 same check, so a cut past the far side is still refused.
 Replay runs the same check.
 Extrude stays one switch away in the bar (one flat face only), and it is
-the reference app's Extrude, not a moved face: the face's own prism, previewed beside
-the body, added when pulled out and cut when pushed in (Auto Boolean), so a
-round along its edge stays (`ToolContext.extrudesFacePrism`, 2026-12-09).
+the reference app's Extrude, not a moved face: the face's own prism, added when pulled
+out and cut when pushed in (Auto Boolean), so a round along its edge stays
+(`ToolContext.extrudesFacePrism`, 2026-12-09). The preview is the exact
+Boolean result with the old shape ghosted, as the reference app shows it (2026-12-10);
+New Body / Intersect, or an OCCT refusal, show the plain prism.
+Offset Face replay that falls back to push/pull carries face labels forward
+geometrically, as a Push/Pull replay does.
 Command Search ▸ Offset Face switches a selected face back.
 Gaps: a mesh-only body keeps the old push/pull (nothing to offset); faces a
 `FaceSignature` cannot describe (cone, sphere, torus, B-spline) offset only on

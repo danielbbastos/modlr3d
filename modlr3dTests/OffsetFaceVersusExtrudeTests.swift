@@ -114,19 +114,24 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertLessThan(added, 6.29 * 2 * 1.5, "not the whole body offset")
     }
 
-    func testExtrudeSwitchCutsTheCapsPrismAndShowsItBesideTheBody() throws {
+    func testExtrudeSwitchCutsTheCapsPrismAndPreviewsTheCutBody() throws {
         let (vm, body) = try editor()
         let before = OCCTKernel.volume(try XCTUnwrap(body.brep))
         try tapCap(vm, body)
         vm.setFaceExtrudes(true)
         vm.setExtrudeDistance(-2)
         let context = try XCTUnwrap(vm.toolContext)
-        XCTAssertFalse(context.previewReplacesSource, "a prism preview, the body still shown")
-        let box = try XCTUnwrap(context.preview?.render.localAABB)
+        // the reference app's preview: the cut body, the old shape ghosted behind it.
+        XCTAssertTrue(context.previewReplacesSource, "the result replaces the body")
+        let shown = try XCTUnwrap(context.preview?.brep)
+        XCTAssertEqual(before - OCCTKernel.volume(shown), 6.29 * 2, accuracy: 0.2,
+                       "the preview is what the commit keeps")
+        let box = try XCTUnwrap(context.prismTool?.render.localAABB)
         XCTAssertEqual(Double(box.max.z - box.min.z), 2, accuracy: 0.01, "the cap's 2 mm prism")
         vm.commitTool()
         let after = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id }?.brep)
         let removed = before - OCCTKernel.volume(after)
+        XCTAssertEqual(removed, before - OCCTKernel.volume(shown), accuracy: 1e-3)
         XCTAssertEqual(removed, 6.29 * 2, accuracy: 0.2, "only the prism: the round stays")
     }
 }

@@ -415,6 +415,8 @@ extension OCCTKernel {
               offsetMovedOnlyTheFace(before: handle, after: pushed, face: flat,
                                      render: render, distance: distance)
         else { return offset }
+        // Push/pull keeps no kernel history: empty rows tell the replay to
+        // carry names forward geometrically instead (FeatureGraph offsetFace).
         return .success((pushed, ShapeAncestry(rows: [])))
     }
 

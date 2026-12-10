@@ -10238,6 +10238,9 @@ final class EditorViewModel {
         /// The bar's Extrude on a flat face: the face's prism with a
         /// Boolean, like a sketch profile's, not the face moved.
         var extrudesFacePrism: Bool { faceExtrudes && !offsetTargets.isEmpty && !curvedRegion }
+        /// With `extrudesFacePrism`, the prism the commit adds or cuts, while
+        /// `preview` shows the body it leaves (`facePrismResult`).
+        var prismTool: Body?
         /// Radius / Diameter on one round: the round is re-made at a new
         /// radius, still tangent, instead of its surface being offset.
         var reblendsFace: Bool {
@@ -10542,8 +10545,10 @@ final class EditorViewModel {
                 meshFacePreview(&context, distance: distance)
                 return
             }
-            // A prism shows beside its body, never in its place.
+            // A prism shows beside its body, never in its place — except the
+            // face's own prism, whose result is shown below.
             context.previewReplacesSource = false
+            context.prismTool = nil
             var solid = KernelOps.extrude(
                 profile: context.profile,
                 holes: context.holes,
@@ -10595,6 +10600,48 @@ final class EditorViewModel {
             euclidMesh: mesh,
             revision: context.previewRevision
         )
+        // The Offset Face bar's Extrude: show what the Boolean leaves, the
+        // old shape ghosted, as the reference app does (report 2026-12-10) — not the
+        // prism drawn over an untouched body.
+        if context.extrudesFacePrism, case let .extrude(distance) = context.kind,
+           let result = facePrismResult(context, distance: distance) {
+            context.prismTool = context.preview
+            context.preview = result
+            context.previewReplacesSource = true
+        }
+    }
+
+    /// The source body with the face's prism added (pulled out) or cut
+    /// (pushed in), exact, in world space; nil when the body has no B-rep,
+    /// the Result is New Body or Intersect, or OCCT refuses — the plain
+    /// prism preview then stays.
+    private func facePrismResult(_ context: ToolContext, distance: Double) -> Body? {
+        let kind: BooleanKind
+        switch context.booleanOverride {
+        case .auto: kind = distance > 0 ? .union : .subtract
+        case .union: kind = .union
+        case .subtract: kind = .subtract
+        case .newBody, .intersect: return nil
+        }
+        guard OCCTKernel.useOCCTAsSourceOfTruth, abs(distance) > 1e-4,
+              let sourceID = context.sourceBody,
+              let source = session.document.body(with: sourceID), let brep = source.brep,
+              let placed = OCCTKernel.transformed(brep, by: source.transform)
+        else { return nil }
+        let plane = context.plane
+        let z = OCCTKernel.extrudeZRange(distance: distance, symmetric: context.symmetric,
+                                         cut: kind == .subtract)
+        guard let prism = OCCTKernel.extrudeShape(
+                outerLoop: context.profile.loop, outerConic: OCCTKernel.ConicSpec(context.profile.kind),
+                holes: OCCTKernel.extrudeHoles(context.holes), zMin: z.zMin, zMax: z.zMax,
+                origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis, normal: plane.normal,
+                outerSegments: context.profile.segments),
+              case let .success(outcome) = OCCTKernel.booleanResult(
+                placed, prism, op: OCCTKernel.booleanOp(kind))
+        else { return nil }
+        var body = Body(id: toolPreviewID, name: source.name, transform: .identity, primitive: nil,
+                        euclidMesh: Euclid.Mesh([]), revision: context.previewRevision)
+        return body.adoptBRep(outcome.handle) ? body : nil
     }
 
     /// Operation-validity feedback (spec §18), throttled to preview rebuilds.
@@ -10952,7 +10999,7 @@ final class EditorViewModel {
         let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
 
         commitToolResult(
-            preview: preview,
+            preview: context.prismTool ?? preview,
             mergeTool: overlapExtrudeTool(context, distance: distance),
             sample: sample,
             title: L("Extrude"),

@@ -2066,6 +2066,13 @@ nonisolated extension FeatureGraph {
             state.errors[node.id] = .emptyGeometry
             return
         }
+        // The push/pull fallback (one flat face, see the checked offset)
+        // has no kernel history: carry the face labels forward geometrically,
+        // exactly as a Push/Pull replay does, so references downstream hold.
+        if ancestry.rows.isEmpty, let table = state.faceTables[body.id] {
+            state.put(result, table: state.naming.propagate(inputs: [table], output: result, op: .pushPull))
+            return
+        }
         let outNames = ElementNaming.composeNames(
             operation: node.id, ancestry: ancestry,
             inputNames: [state.kernelNames[body.id] ?? [:]])
