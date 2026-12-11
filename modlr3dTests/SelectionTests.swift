@@ -174,7 +174,7 @@ final class SelectionTests: XCTestCase {
         return body
     }
 
-    /// the reference app (observed 2026-09-13 on a probe cylinder): a click on a body
+    /// A click on a body
     /// EDGE selects the edge — "1 edge", length and radius readouts — and
     /// offers Chamfer/Fillet. Here that is the blend pick armed with the edge
     /// already chosen; a tap on the face interior still selects the face.
@@ -228,7 +228,7 @@ final class SelectionTests: XCTestCase {
         XCTAssertNil(vm.blendBodyID)
     }
 
-    /// the reference app's Select Through on a curved wall lists the wall faces, the
+    /// Select Through on a curved wall lists the wall faces, the
     /// body and the sketch profile behind (observed 2026-09-13). The clone
     /// used to keep only the body for a curved hit; choosing the wall now
     /// lands where a direct tap lands — a plain cylinder's radial edit.

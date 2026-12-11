@@ -33,7 +33,7 @@ final class SketchIdentityTests: XCTestCase {
         let circle = SketchEntity.circle(id: UUID(), center: .zero, radius: 2)
         vm.session.perform(AddSketchEntityCommand(sketchID: first.id, entity: circle))
         vm.finishSketch()
-        // the reference app: the plane's sketch opens, its shapes editable again.
+        // The plane's sketch opens, its shapes editable again.
         let again = try enterGround(vm)
         XCTAssertEqual(again.id, first.id)
         XCTAssertEqual(again.entities, [circle])

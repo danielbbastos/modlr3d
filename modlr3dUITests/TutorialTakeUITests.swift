@@ -85,7 +85,7 @@ final class TutorialTakeUITests: XCTestCase {
             case "add_samples":
                 app.buttons["WelcomeAddSamplesButton"].tap()
                 XCTAssertTrue(app.navigationBars["Demos"].waitForExistence(timeout: 10))
-            case "open_card":                         // open_card:Motorcycle Wheel
+            case "open_card":                         // open_card:Mounting Plate
                 let card = app.staticTexts[arg].firstMatch
                 XCTAssertTrue(card.waitForExistence(timeout: 5))
                 card.tap()

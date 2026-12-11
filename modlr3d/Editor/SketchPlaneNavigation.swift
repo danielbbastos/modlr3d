@@ -47,7 +47,7 @@ nonisolated enum SketchPlaneNavigation {
         private(set) var settled = false
         private(set) var isFlat = true
         /// Plane views flatten again whenever the camera lands head-on. A
-        /// sketch does not (the reference app): once an orbit leaves the flat view,
+        /// sketch does not: once an orbit leaves the flat view,
         /// only Normal to Sketch (`requestFlat`) brings it back.
         private(set) var relands = true
 

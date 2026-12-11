@@ -2,7 +2,7 @@
 //  LiveDimensionKit.swift
 //  modlr3d
 //
-//  Spec §1.1/§2.2 — the dimensions the reference app shows WHILE you draw: a rectangle
+//  Spec §1.1/§2.2 — the dimensions modlr3d shows WHILE you draw: a rectangle
 //  reads its width and height as you drag, a circle reads Ø, a line reads its
 //  length. They are a readout of the in-progress stroke, not sketch dimensions:
 //  nothing is stored, nothing constrains, and they vanish on release (the
@@ -84,7 +84,7 @@ nonisolated enum LiveDimensionKit {
     /// Live measurements for an in-progress entity.
     ///
     /// `towards` is the cursor's current plane-local position. A circle's
-    /// diameter is drawn along the drag direction, the way the reference app swings it
+    /// diameter is drawn along the drag direction, the way modlr3d swings it
     /// with your finger; without the hint it falls back to horizontal.
     static func dimensions(
         for entity: SketchEntity, towards: SIMD2<Double>? = nil, circleUsesRadius: Bool = false
@@ -101,7 +101,7 @@ nonisolated enum LiveDimensionKit {
             var out = [Dimension]()
             let width = abs(hi.x - lo.x), height = abs(hi.y - lo.y)
             // Width along the bottom edge, pushed DOWN and away from the rect;
-            // height along the left edge, pushed left. Same sides the reference app uses.
+            // height along the left edge, pushed left. Same sides modlr3d uses.
             if width > minimumSpan {
                 out.append(Dimension(
                     id: "width", kind: .length, value: width,

@@ -2,7 +2,7 @@
 //  ExtrudeFlowUITests.swift
 //  modlr3dUITests
 //
-//  The core the reference app loop end-to-end: sketch a rectangle base, exit sketching,
+//  The core loop end-to-end: sketch a rectangle base, exit sketching,
 //  then turn the filled profile into a solid by tapping it (numeric extrude).
 //  A drag on the profile orbits; it does not extrude.
 //

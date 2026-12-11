@@ -1,6 +1,6 @@
 # Modlr — glosario inglés → español (es, neutro internacional)
 
-Fuentes de referencia: versiones oficiales en español de Onshape, Autodesk Fusion, SolidWorks, the reference app y FreeCAD para los términos de CAD; terminología de Apple en español para las palabras estándar de interfaz.
+Fuentes de referencia: terminología CAD habitual en español y FreeCAD para los términos de CAD; terminología de Apple en español para las palabras estándar de interfaz.
 
 ## Convenciones
 

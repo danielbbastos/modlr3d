@@ -52,7 +52,7 @@ nonisolated enum SketchEntity: Identifiable, Codable, Equatable, Sendable {
     case polygon(id: UUID, center: SIMD2<Double>, radius: Double, sides: Int, rotation: Double)
     /// Fit spline (spec §1.4): a smooth curve INTERPOLATING `points` in order.
     /// `closed` joins the last point back to the first. Two points degenerate to
-    /// a straight line, which is what the the reference app fit spline does too.
+    /// a straight line, which is what a fit spline does too.
     case spline(id: UUID, points: [SIMD2<Double>], closed: Bool)
 
     var id: UUID {

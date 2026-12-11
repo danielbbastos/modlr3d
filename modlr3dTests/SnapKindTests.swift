@@ -2,7 +2,7 @@
 //  SnapKindTests.swift
 //  modlr3dTests
 //
-//  Named snaps. the reference app tells you WHICH snap caught the pointer while you
+//  Named snaps. modlr3d tells you WHICH snap caught the pointer while you
 //  draw, so the tests pin the two things that makes possible: the snap knows
 //  what it latched onto, and when several are in range the one a user would
 //  expect wins.
@@ -95,7 +95,7 @@ final class SnapKindTests: XCTestCase {
         XCTAssertEqual(result.point, SIMD2(0, 0))
     }
 
-    // MARK: Rectangle gains edge midpoints (the reference app snaps to them)
+    // MARK: Rectangle gains edge midpoints
 
     func testRectangleEdgeMidpointsAreSnappable() {
         let rect = SketchEntity.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(10, 6))

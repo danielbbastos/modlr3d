@@ -46,7 +46,7 @@ final class WelcomeUITests: XCTestCase {
         // The sheet closes onto the Demos folder with every sample listed.
         XCTAssertTrue(app.navigationBars["Demos"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Crumb-Designs"].exists)
-        for name in ["Motorcycle Wheel", "Mounting Plate", "Glass Bottle", "Plate Cam"] {
+        for name in ["Mounting Plate", "Plate Cam"] {
             XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 3), name)
         }
 

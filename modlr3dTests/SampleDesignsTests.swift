@@ -42,9 +42,9 @@ final class SampleDesignsTests: XCTestCase {
     func testMissingSkipsSamplesAlreadyInTheFolder() {
         let all = SampleDesigns.catalog
         XCTAssertEqual(SampleDesigns.missing(from: [], available: all).map(\.id), all.map(\.id))
-        let installed: Set<String> = [all[0].name, all[2].name]
+        let installed: Set<String> = [all[0].name]
         XCTAssertEqual(SampleDesigns.missing(from: installed, available: all).map(\.id),
-                       [all[1].id, all[3].id])
+                       all.dropFirst().map(\.id))
         XCTAssertTrue(SampleDesigns.missing(from: Set(all.map(\.name)), available: all).isEmpty)
     }
 

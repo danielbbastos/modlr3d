@@ -2,7 +2,7 @@
 //  SnapChipOverlay.swift
 //  modlr3d
 //
-//  The named-snap chip the reference app shows while you draw — "Endpoint", "Midpoint",
+//  The named-snap chip modlr3d shows while you draw — "Endpoint", "Midpoint",
 //  "Center" — floating just above the point that caught the pointer.
 //
 //  It exists because snapping is invisible otherwise: the geometry moves a

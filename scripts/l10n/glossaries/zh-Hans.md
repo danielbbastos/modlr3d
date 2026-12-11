@@ -27,7 +27,7 @@
 | New … | 新建… | 新建项目、新建文件夹 |
 | Edit | 编辑 | |
 | Undo / Redo | 撤销 / 重做 | |
-| Cut / Copy / Paste | 剪切 / 拷贝 / 粘贴 | 拉伸切除的历史记录也用“剪切”（同 Fusion） |
+| Cut / Copy / Paste | 剪切 / 拷贝 / 粘贴 | 拉伸切除的历史记录也用“剪切” |
 | Duplicate | 复制 | |
 | Select / Select All | 选择 / 全选 | |
 | Rename | 重新命名 | |
@@ -168,7 +168,7 @@
 | English | 中文 | 备注 |
 |---|---|---|
 | Extrude | 拉伸 | |
-| Revolve | 旋转 | 特征；与 Rotate 同词（同 Fusion、SOLIDWORKS） |
+| Revolve | 旋转 | 特征；与 Rotate 同词 |
 | Sweep | 扫掠 | |
 | Loft | 放样 | |
 | Fillet | 圆角 | |

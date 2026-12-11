@@ -2,7 +2,7 @@
 //  OffsetFaceTests.swift
 //  modlr3dTests
 //
-//  Offset Face (spec §4.2) — what a tapped face opens, as in the reference app. The
+//  Offset Face (spec §4.2) — what a tapped face opens. The
 //  behaviour that matters is that the NEIGHBOURS follow: a pulled top face
 //  drags a 45° side wall up with it (no step, no Boolean prism), a hole's
 //  wall changes the hole's radius analytically, and a fillet tangent to the
@@ -189,7 +189,7 @@ final class OffsetFaceTests: XCTestCase {
 
     /// A chamfer pushed in far enough to cut into the round beside it takes
     /// faces away, which BRepOffset cannot follow (it threw from −4 on); the
-    /// flat-push cut builds it, as the reference app does (2026-12-03 video: −7, −15).
+    /// flat-push cut builds it (2026-12-03 video: −7, −15).
     func testAChamferPushedIntoTheRoundBesideItStillBuilds() throws {
         let (rounded, _, b) = try roundedBox()
         // Chamfer the edge where the top meets the +x side, 4 back.
@@ -389,7 +389,7 @@ final class OffsetFaceTests: XCTestCase {
     /// Offset (not Radius) on a round moves its whole tangent chain — top,
     /// round, side — and the round is a concentric offset of itself: R5
     /// pushed in 3 is R2, and pushed in 5 or more it is gone and the top and
-    /// side meet in a sharp edge (the reference app, 2026-12-03 recording). BRepOffset
+    /// side meet in a sharp edge. BRepOffset
     /// can't take a round through zero: it handed back a sliver.
     func testARoundPushedPastItsRadiusLeavesASharpEdge() throws {
         let (rounded, onRound, b) = try roundedBox()
@@ -469,7 +469,7 @@ final class OffsetFaceTests: XCTestCase {
     }
 
     /// The recording's part again, deep enough to push the side right out
-    /// (the reference app's video drags it to −150 and back out past +170). Pushed in,
+    /// (video drags it to −150 and back out past +170). Pushed in,
     /// the side is used up and the bevel runs down to the bottom; pulled out,
     /// the growing round uses the bevel up and runs on into the top, which
     /// a fillet can't do (M3DConcentricRoundWedge).

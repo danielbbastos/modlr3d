@@ -3,7 +3,7 @@
 //  modlr3dTests
 //
 //  A gizmo handle the centre dot sits on is hidden (and not grabbable):
-//  the reference app never draws the dot over an arrow or a square.
+//  The dot is never drawn over an arrow or a square.
 //
 
 import XCTest

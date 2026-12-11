@@ -6,7 +6,7 @@
 //  is bound to EditorViewModel.autoConstrainSettings — a master switch gating the
 //  per-inference sub-toggles and an angle-tolerance stepper. "Visibility" is bound
 //  to AppSettings and decides whether dimensions and constraint glyphs persist
-//  outside the sketch being edited (the reference app's "Constraint & Locked Dimension
+//  outside the sketch being edited ("Constraint & Locked Dimension
 //  Visibility"). Presented while viewModel.showConstraintSettings is true; Done
 //  clears that flag.
 //

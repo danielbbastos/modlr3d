@@ -3,7 +3,7 @@
 //  modlr3dTests
 //
 //  QA-24: sketch entities selected in model mode move and rotate through the
-//  Move/Rotate gizmo, as the reference app's do. Observed natively 2026-09-13: a
+//  Move/Rotate gizmo, as do. Observed natively 2026-09-13: a
 //  distance typed on an arrow moved a whole selected sketch along it, the
 //  sketch kept its identity and selection, and Undo restored it.
 //

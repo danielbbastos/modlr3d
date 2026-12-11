@@ -147,7 +147,7 @@ nonisolated struct ItemFolderTree: Sendable {
         return rows
     }
 
-    /// "Folder 1", "Folder 2", … across the whole document (the reference app numbers
+    /// "Folder 1", "Folder 2", … across the whole document (modlr3d numbers
     /// items globally, like sketches).
     func uniqueName(base: String = L("Folder")) -> String {
         let existing = Set(folders.map(\.name))

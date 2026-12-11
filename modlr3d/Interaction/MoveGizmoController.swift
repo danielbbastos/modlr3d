@@ -123,7 +123,7 @@ nonisolated enum GizmoGeometry {
     static let axisHitRadius: Float = 0.16
     static let axisLength: Float = 1.0
     /// Plane handles span [planeMin, planeMax]² on their plane — clustered
-    /// close to the centre (the reference app style), but chunky enough to hit: a tile
+    /// close to the centre, but chunky enough to hit: a tile
     /// seen at an angle projects to a narrow parallelogram, and a near-miss on
     /// a skinny tile used to fall through to something else entirely. They
     /// start 0.20 out (was 0.13) so they stand clear of the centre dot.
@@ -291,7 +291,7 @@ nonisolated struct GizmoDragSession {
 
     /// Angle (radians, in the ring's own basis) where this ring drag was
     /// grabbed. The rotation orbit draws its swept arc from here, so the arc
-    /// starts under the user's finger the way the reference app's does.
+    /// starts under the user's finger the way does.
     var ringStartAngle: Float? {
         guard part.isRing else { return nil }
         return Self.ringAngle(of: basis.local(anchor - startOrigin), part: part)

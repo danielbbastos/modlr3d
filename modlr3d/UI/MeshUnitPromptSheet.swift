@@ -2,7 +2,7 @@
 //  MeshUnitPromptSheet.swift
 //  modlr3d
 //
-//  "Import Units" (the reference app parity): mesh formats either don't record a unit
+//  "Import Units": mesh formats either don't record a unit
 //  (OBJ, STL) or are sometimes exported with the wrong one, so before a
 //  mesh becomes bodies the user sees the model's size under each unit and
 //  picks. The detected unit is preselected; Import applies the choice.

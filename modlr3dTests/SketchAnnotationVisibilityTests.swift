@@ -6,7 +6,7 @@
 //  being edited — so leaving a sketch hid the very values that define it, and a
 //  second sketch's dimensions were never visible at all. `annotatedSketches`
 //  now includes every visible sketch outside editing when "Always Show Dimensions" is on
-//  (the reference app's "Constraint & Locked Dimension Visibility"). These tests pin both
+//  ("Constraint & Locked Dimension Visibility"). These tests pin both
 //  halves, plus the unit-aware label text that replaced a hardcoded " mm".
 //
 
@@ -88,7 +88,7 @@ final class SketchAnnotationVisibilityTests: XCTestCase {
         XCTAssertEqual(vm.sketchDimensionLabels.first?.sketchID, sketch.id)
     }
 
-    /// Off does not mean hidden. the reference app's own wording for the off-state is
+    /// Off does not mean hidden. own wording for the off-state is
     /// "shown based on your current selection", so a selected sketch still
     /// shows what defines it.
     func testOffMeansSelectionBasedNotHidden() throws {
@@ -788,7 +788,7 @@ final class SketchAnnotationVisibilityTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        // Both off out of the box, verified against the running the reference app:
+        // Both off out of the box, by design:
         // annotations follow the selection rather than papering the canvas.
         XCTAssertFalse(AppSettings(defaults: defaults).alwaysShowDimensions)
         XCTAssertFalse(AppSettings(defaults: defaults).alwaysShowConstraints)
@@ -806,7 +806,7 @@ final class SketchAnnotationVisibilityTests: XCTestCase {
 
     // MARK: - A selected rectangle offers BOTH of its dimensions
 
-    /// the reference app shows a rectangle's width AND height at once. modlr3d
+    /// modlr3d shows a rectangle's width AND height at once: it
     /// derives them as two candidates off one selection.
     func testSelectedRectangleOffersWidthAndHeight() throws {
         let vm = try makeViewModel()

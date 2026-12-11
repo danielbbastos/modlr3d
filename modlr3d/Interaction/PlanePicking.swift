@@ -19,7 +19,7 @@ nonisolated struct PlanePickerTile {
     var localMin: SIMD2<Double>
     var localMax: SIMD2<Double>
     var color: SIMD4<Float>
-    /// Origin tiles keep a constant on-screen size (the reference app's plane picker):
+    /// Origin tiles keep a constant on-screen size:
     /// `localMin`/`localMax` are then fractions of the outer edge, and the
     /// renderer (per frame) and the hit test (per tap) both resolve them with
     /// `scaled(by:)` at the camera's world-per-gizmo-unit at the origin.

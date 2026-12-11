@@ -107,7 +107,7 @@ to say about it:
   records one ~27 s take per device from the live DEBUG app and writes
   `marketing/app-store/previews/<device>-preview.mp4` (gitignored with the
   rest of `marketing/`). The take: the welcome sheet, Add Sample Designs,
-  the Demos folder, the Motorcycle Wheel orbiting (front → isometric over
+  the Demos folder, the Plate Cam orbiting (front → isometric over
   the bridge), then a mounting plate built step by step in a new design and
   the History panel opened. Taps go through Peekaboo onto the Simulator
   window (device points × the window scale, measured with the simulator
@@ -195,7 +195,7 @@ why it is still open: it is a project-structure change, not a one-line key.
 The original audit found fillet tearing curved solids — failing destructively
 instead of refusing. Blend work has landed since (`33baa83` stop the crash /
 silent no-op, `de02de9` blends on a B-spline wall "build or refuse cleanly",
-`88cf0dd` a TraceParts wheel fillet/chamfer stress test found no bug), so this
+`88cf0dd` a wheel fillet/chamfer stress test found no bug), so this
 is **probably** fixed, but **the specific twisted-solid case was not re-run for
 this audit**. Reproduce before relying on it: twist a solid, then fillet a
 corner edge, and confirm it either blends or refuses — never tears.

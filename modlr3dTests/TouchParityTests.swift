@@ -2,7 +2,7 @@
 //  TouchParityTests.swift
 //  modlr3dTests
 //
-//  the reference app finger / Pencil parity: the cube's finger-vs-Pencil picks, the
+//  Finger / Pencil touch handling: the cube's finger-vs-Pencil picks, the
 //  chamfered cube, the tripod, the grid's normal axis, Field of View as a
 //  dolly-zoom, and the Finger Taps Select setting.
 //

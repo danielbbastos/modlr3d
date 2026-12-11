@@ -568,7 +568,7 @@ static const double kM3DKernelDeadlineSeconds = 5.0;
 // Deadline for CONSTRUCTIVE builders (boolean/fillet/chamfer/defeaturing).
 // Separate from the mesher/read deadline because a legitimately huge model's
 // boolean deserves more rope than a tessellation — but not infinite rope:
-// the Motorcycle-cover rebuild found a tangent union spinning the MainActor
+// a tangent union in a filleted cover model was found spinning the MainActor
 // FOREVER at 99% CPU (health kept answering — it runs off the listener queue
 // — which is exactly the wedge H1 exists to prevent). A hang also never
 // returns, so it evades failure capture entirely; a deadline turns it into a
@@ -3545,7 +3545,7 @@ static double M3DSpanExactArea(const TopoDS_Face &face) {
                 // has an axis that already points the other way, and the
                 // flag alone reported a revolve's base cap pointing INTO the
                 // body, so a FaceRef minted from it never resolved
-                // (2026-09-02, the glass-bottle shell).
+                // (2026-09-02, a revolved bottle shell).
                 Standard_Real u0 = 0, u1 = 0, v0 = 0, v1 = 0;
                 BRepTools::UVBounds(face, u0, u1, v0, v1);
                 BRepGProp_Face oriented(face);
@@ -4919,7 +4919,7 @@ static void M3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
         // Signed: positive hollows INWARD (the wall lies inside the original
         // surface), negative grows OUTWARD (the original surface becomes the
         // cavity) — the tutorial move for a profile whose grooves are tighter
-        // than any inward wall (2026-09-02, the glass bottle).
+        // than any inward wall (2026-09-02, a revolved bottle).
         const bool outward = thickness < 0;
         const double offset = outward ? fabs(thickness) : -fabs(thickness);
         if (count > 0) {
@@ -5178,7 +5178,7 @@ static bool M3DTangentAlong(const TopoDS_Edge &edge, const TopoDS_Face &a,
 }
 
 // The picked faces plus every face reached from them across tangent edges
-// (the reference app: "tangent faces are included automatically"). 1-based indices
+// ("tangent faces are included automatically"). 1-based indices
 // into `faceMap`.
 static std::set<Standard_Integer> M3DTangentChain(const TopoDS_Shape &solid,
                                                    const TopTools_IndexedMapOfShape &faceMap,
@@ -5238,7 +5238,7 @@ public:
 };
 
 // A flat face pushed IN past where BRepOffset can follow — a chamfer cutting
-// on into the round beside it, which takes faces away (the reference app does it: the
+// on into the round beside it, which takes faces away (modlr3d does it: the
 // round is eaten). Valid when the face is OUTERMOST along its normal (no
 // vertex of the solid beyond its plane: a chamfer, a top): then the offset
 // removes exactly the material beyond the moved plane that is joined to the
@@ -5613,7 +5613,7 @@ static bool M3DRoundIsGone(double newRadius, double tolerance) {
 // `newRadius` from the axis. `t0`…`t1` is the round's extent along the axis.
 // Unlike a fillet it needs no edge and no faces of a given size: when the
 // grown round reaches past a support (a bevel used up), the cylinder simply
-// runs on into whatever face it meets, as the reference app's offset does. Null when
+// runs on into whatever face it meets, as offset does. Null when
 // the planes are parallel.
 static TopoDS_Shape M3DConcentricRoundWedge(const gp_Ax1 &axis, double newRadius,
                                              int convexity, gp_Vec nA, gp_Vec nB,
@@ -5766,8 +5766,8 @@ static bool M3DFilletMatchesExpectedCylinders(
     return sawAnyGenerated;
 }
 
-// Offset Face on a tangent chain that runs through rounds, the way the reference app
-// does it: the rounds are concentric offsets of themselves, so a convex
+// Offset Face on a tangent chain that runs through rounds, the way
+// it should: the rounds are concentric offsets of themselves, so a convex
 // round of radius r becomes r + d (a concave one r − d) — and once that
 // reaches zero the round is gone and its two faces meet in a sharp edge.
 // BRepOffset can't take a round through zero (it hands back a sliver), so:
@@ -6599,7 +6599,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         // When the fillet can't be made — the bigger round is wider than a
         // support (a bevel) beside it — each round is cut in directly: same
         // supports, its axis moved to sit `radius` from both, and the
-        // cylinder runs on into whatever face it meets (the reference app). Only
+        // cylinder runs on into whatever face it meets. Only
         // cylindrical rounds between two flat faces; null otherwise.
         auto byWedges = [&]() -> TopoDS_Shape {
             if (!allWedgeable) return TopoDS_Shape();

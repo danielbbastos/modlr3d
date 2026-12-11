@@ -188,7 +188,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// tilts the solid, the normal axis twists it).
     case rotateFace(face: FaceRef, angle: Expr, axis: PointWrapper)
     /// Draft (taper) an EXISTING face by `angle` degrees about the line where
-    /// it meets the neutral plane — SOLIDWORKS' Draft, the "ALL DRAFT 5°" of a
+    /// it meets the neutral plane — Draft, the "ALL DRAFT 5°" of a
     /// cast part. Positive narrows the body away from the neutral plane.
     /// Distinct from `draftExtrude`, which tapers as it CREATES the prism.
     case draftFace(face: FaceRef, neutralOrigin: PointWrapper,
@@ -204,7 +204,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// surfaces back together, deleting the feature (hole, pocket, boss) they
     /// belong to. B-rep only — a mesh has no surfaces to extend.
     case deleteFace(body: BodyRef, faces: [FaceRef])
-    /// Offset Face (spec §4.2, the reference app's default tool for a picked face):
+    /// Offset Face (spec §4.2, default tool for a picked face):
     /// move `faces` `distance` along their own outward normals — positive
     /// adds material — and let the neighbouring faces extend or trim to meet
     /// them. No Boolean, so it never makes a new body or cuts through.
@@ -213,7 +213,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// chain is found again at every replay, so only the picks are stored.
     /// B-rep only.
     case offsetFace(body: BodyRef, faces: [FaceRef], distance: Expr)
-    /// Offset Face's Radius / Diameter on a round (the reference app): re-make the
+    /// Offset Face's Radius / Diameter on a round: re-make the
     /// blend `faces` — and every round of the same radius tangent to them,
     /// found again at each replay — at `radius`, still tangent to the faces
     /// they round. Not tied to the fillet feature that made them, so it works
@@ -893,7 +893,7 @@ nonisolated extension FeatureGraph {
         // evalBoolean got, applied late to this branch: the Euclid CSG here
         // ran UNCONDITIONALLY and was thrown away whenever OCCT succeeded,
         // and on a dense adopted tessellation it is not merely slow but
-        // UNBOUNDED (the Motorcycle-cover nub union wedged the MainActor
+        // UNBOUNDED (a tangent union in a filleted cover model wedged the MainActor
         // here at 99% CPU, past every kernel deadline, because the spin was
         // never in the kernel).
         //
@@ -2404,7 +2404,7 @@ nonisolated extension FeatureGraph {
         // This branch used to run the Euclid CSG unconditionally and then
         // ASSIGN the OCCT result's brep over it, which was not merely wasted
         // work: it KILLED the app. A loft whose top section sits exactly on
-        // the target's bottom face (the BEG 55 motor end cap, 2026-09-02)
+        // the target's bottom face (a motor end cap, 2026-09-02)
         // hands the Euclid union two coincident coplanar caps whose edges
         // disagree at the 1e-6 level — the target's CSG mesh is rebuilt from
         // Float32 render buffers, the tool's is Double — and the BSP clip

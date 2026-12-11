@@ -29,6 +29,7 @@ Never modify files, stage changes, or run git commit/push. Inspect only the diff
 6. **Repo Guardrails**:
    - No unintended changes to `modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, or `.plans/`.
    - No AI attribution in code, comments, or commit messages.
+   - **No third-party material:** never commit screenshots, video frames, strings, assets or files taken from other software, models rebuilt from someone else's design, or published problem sets; never name other CAD or design software or describe inspecting another app, in code, comments, docs, tests, fixtures, commit messages, branch names or PR titles/bodies (the navigation-preset names are the only exception). Reference material lives in the gitignored `local-reference/` folder. `scripts/check_content_policy.sh` must pass.
 
 ## Output Format
 

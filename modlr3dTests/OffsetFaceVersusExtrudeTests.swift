@@ -3,7 +3,7 @@
 //  modlr3dTests
 //
 //  The armrest lid's rim strip ends in a 6.3 mm² flat cap with a round along
-//  its bottom edge (report 2026-12-09, compared with the reference app):
+//  its bottom edge (report 2026-12-09):
 //  - Offset Face moves that cap along its normal and the round goes with it.
 //    BRepOffset instead followed the tangent rounds over the whole part and
 //    offset every face by the distance;
@@ -121,7 +121,7 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         vm.setFaceExtrudes(true)
         vm.setExtrudeDistance(-2)
         let context = try XCTUnwrap(vm.toolContext)
-        // the reference app's preview: the cut body, the old shape ghosted behind it.
+        // preview: the cut body, the old shape ghosted behind it.
         XCTAssertTrue(context.previewReplacesSource, "the result replaces the body")
         let shown = try XCTUnwrap(context.preview?.brep)
         XCTAssertEqual(before - OCCTKernel.volume(shown), 6.29 * 2, accuracy: 0.2,

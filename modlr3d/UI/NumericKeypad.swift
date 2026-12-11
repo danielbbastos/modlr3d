@@ -2,7 +2,7 @@
 //  NumericKeypad.swift
 //  modlr3d
 //
-//  The on-canvas number pad (the reference app's dimension keypad). A CAD value is typed
+//  The on-canvas number pad. A CAD value is typed
 //  with one thumb over the model, so the system keyboard is the wrong tool: it
 //  covers half an iPad, carries an accessory bar the app does not want, and has
 //  no ÷ or ± where you need them. This pad is compact, sits next to the value
@@ -94,7 +94,7 @@ struct NumericKeypad: View {
         }
     }
 
-    /// Backspace, lock and a double-height commit — the column the reference app puts
+    /// Backspace, lock and a double-height commit — the column modlr3d puts
     /// down the right-hand side.
     private var actionColumn: some View {
         VStack(spacing: Self.gap) {

@@ -2,7 +2,7 @@
  "revision": "1.1",
  "source_commit": "23693fd404e8c7714ae8ed783ff29e04bcac0c6b",
  "coordinate_convention": "right-handed XYZ; X width, Y depth, Z height; intended lengths mm",
- "origin": "Original synthetic QA geometry, not the reference app exports",
+ "origin": "Original synthetic QA geometry, not exports from other software",
  "validation_scope": "OCCT 7.8.1 construction validity, mathematical aggregate volume, STEP re-import validity/count/volume; no app/UI parity execution",
  "files": [
   {

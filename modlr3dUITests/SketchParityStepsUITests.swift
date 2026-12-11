@@ -2,12 +2,11 @@
 //  SketchParityStepsUITests.swift
 //  modlr3dUITests
 //
-//  The sketching steps, each from a FRESH sketch, run exactly as they were run
-//  by hand in the live the reference app on 2026-09-06 so the two can be compared frame
-//  for frame. Chaining all of them into one sketch compounds coordinate error
-//  into geometry neither app would produce, which tests nothing.
+//  The sketching steps, each from a FRESH sketch, run exactly as a person
+//  would run them by hand. Chaining all of them into one sketch compounds
+//  coordinate error into geometry nobody would produce, which tests nothing.
 //
-//  Measured the reference app reference:
+//  Expected behaviour:
 //   • a line ~1.6° off horizontal is NOT snapped flat and gains NO constraint
 //     (0.57° is snapped and constrained, 1.15° and 1.6° are not);
 //   • its length shows while selected, and clicking it opens a number pad
@@ -63,7 +62,7 @@ final class SketchParityStepsUITests: XCTestCase {
         // ~1.6° off horizontal, clear of the origin axes (drawing along an axis
         // snaps to the AXIS, a different rule).
         // ~1.6° off horizontal, clear of the origin axes (drawing along an axis
-        // snaps to the AXIS, a different rule). the reference app leaves this angle alone.
+        // snaps to the AXIS, a different rule). modlr3d leaves this angle alone.
         func dy(_ deg: Double) -> CGFloat { CGFloat(330 * tan(deg * .pi / 180) / 1376) }
         point(w, 0.30, 0.64).press(forDuration: 0.15,
                                    thenDragTo: point(w, 0.62, 0.64 - dy(1.6)))
@@ -72,20 +71,20 @@ final class SketchParityStepsUITests: XCTestCase {
 
         let glyphs = app.buttons.matching(identifier: "ConstraintGlyph")
             .allElementsBoundByIndex.map(\.label)
-        XCTAssertEqual(glyphs, [], "the reference app leaves a 1.6° line alone; so must this")
+        XCTAssertEqual(glyphs, [], "modlr3d leaves a 1.6° line alone; so must this")
 
         // The completed line retains its readout without another selection tap.
         shot(app, "line-2-selected")
         let badge = app.buttons["DimensionLabel"].firstMatch
         XCTAssertTrue(badge.waitForExistence(timeout: 3),
-                      "selecting shows the length, as the reference app does")
+                      "selecting shows the length")
 
         badge.tap(); sleep(1)
         shot(app, "line-3-number-pad")
         XCTAssertTrue(app.buttons["KeypadDelete"].waitForExistence(timeout: 3),
                       "the pad opens, not the system keyboard")
         XCTAssertTrue(app.buttons["DimensionVariables"].exists,
-                      "the field carries the variables affordance the reference app has")
+                      "the field carries the variables affordance")
 
         let field = app.textFields.matching(identifier: "DimensionField").firstMatch
         for _ in 0..<24 where !((field.value as? String) ?? "").isEmpty {

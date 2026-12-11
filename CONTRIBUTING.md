@@ -18,5 +18,11 @@ report and prefer not to work from an outside implementation, so an issue
 that explains what a feature does is more useful to us than a link to a
 branch or fork that does it.
 
+**No third-party material.** Please do not attach or describe material taken
+from other software: no screenshots, video frames, strings, assets or files
+from other apps, no models rebuilt from someone else's design, and no
+published problem sets. Describe the behaviour you want in your own words.
+`scripts/check_content_policy.sh` enforces this on every change.
+
 The source is open under the licence in this repository, and forks are
 welcome.

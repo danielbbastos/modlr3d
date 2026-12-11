@@ -2,7 +2,7 @@
 //  SketchOffsetUITests.swift
 //  modlr3dUITests
 //
-//  Offset Edge in sketch mode (spec §1.9) — the tool the the reference app starter
+//  Offset Edge in sketch mode (spec §1.9) — the tool a starter
 //  tutorial opens with. Draw a rectangle, offset it, and prove the result is
 //  a real second profile by extruding it after leaving the sketch.
 //
@@ -85,7 +85,7 @@ final class SketchOffsetUITests: XCTestCase {
         apply.tap()
 
         // Committing resets the pick but leaves the tool armed for another
-        // offset, matching the reference app.
+        // offset.
         XCTAssertTrue(app.staticTexts["Select edges to create an offset."].waitForExistence(timeout: 3))
         XCTAssertFalse(apply.exists)
 

@@ -81,7 +81,7 @@ nonisolated struct DesignDocument: Sendable {
         return "\(base) \(n)"
     }
 
-    /// Sketches number from 1 ("Sketch 1", "Sketch 2", …), the reference app style.
+    /// Sketches number from 1 ("Sketch 1", "Sketch 2", …).
     func uniqueSketchName(base: String = L("Sketch")) -> String {
         let existing = Set(sketches.map(\.name))
         var n = 1

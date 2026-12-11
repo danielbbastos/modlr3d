@@ -130,7 +130,7 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
     /// heals the surrounding faces over the removed ones (spec §4.16).
     case deleteFace(body: BodyID, faces: [Int])
     /// Draft an EXISTING face about its intersection with a world neutral
-    /// plane (SOLIDWORKS Draft). Positive narrows the body away from that
+    /// plane. Positive narrows the body away from that
     /// plane; the face keeps its neighbours' planes, unlike `rotateFace`.
     case draftFace(body: BodyID, face: Int, neutralOrigin: SIMD3<Double>,
                    neutralNormal: SIMD3<Double>, angleDegrees: Double)
@@ -815,7 +815,7 @@ nonisolated enum AgentExec {
 
     // MARK: Sketch entities
 
-    /// Every `SketchEntity` kind: the four the the reference app format uses (line, arc,
+    /// Every `SketchEntity` kind: the four the document format uses (line, arc,
     /// circle, spline) plus rect/polygon/ellipse — the closed primitives that
     /// let a caller draw a box or a hex without spelling out its edges as a
     /// line loop. `unknown_entity_kind` still names the full set so an

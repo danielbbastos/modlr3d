@@ -1,11 +1,11 @@
 # Building a part BY TOUCH on the iPad simulator — playbook
 
-Written 2026-09-04 while building SOLIDWORKS practice sheets 1.1 and 4.38
+Written 2026-09-04 while building practice parts
 entirely through the palette on the iPad Pro 13" simulator (the
 `mcp__Claude_Code_iOS_Simulator__control` tool: tap / touch_path /
 touch2_path / text). Every coordinate below was verified that day on that
 device in portrait. Companion: `docs/AGENT_CONTROL.md` (the bridge you
-verify with) and `scripts/swpp/touch_record.py` (how a touch build is scored).
+verify with).
 
 ## Coordinates
 
@@ -79,10 +79,3 @@ behind a drawn profile.
   read both snapped endpoints from `/v1/sketches`, delete the probe. The
   snap adds ±0.25 mm per endpoint, so at 5 pt/mm expect ±0.4 % scale —
   good enough for a profile ≤ 100 mm; beyond that, dimension the sketch.
-
-## Scoring
-
-`M3D_PORT=… python3 scripts/swpp/touch_record.py <id> <sheet volume>
---features "…" --note "…"` reads every visible body's B-rep volume, runs
-`/v1/check`, and appends a `mode: touch` row to `scripts/swpp/results.jsonl`
-that `report.py` marks "(by touch)".

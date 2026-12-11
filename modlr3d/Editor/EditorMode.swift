@@ -62,7 +62,7 @@ enum EditorMode: Equatable {
     /// Sketching on a plane. `tool: nil` = no drawing tool armed (the active
     /// tool was tapped off): taps select, drags on geometry edit, and
     /// empty-space drags orbit the camera — so the plane can be viewed from
-    /// any angle mid-sketch (the reference app).
+    /// any angle mid-sketch.
     case sketching(SketchID, tool: SketchTool?)
     /// Pulling a profile into a solid (extrude or revolve tool active).
     case extruding
@@ -173,7 +173,7 @@ enum BooleanKind: String {
     case intersect
 }
 
-/// Manual boolean-result override for the extrude/revolve commit (the reference app's
+/// Manual boolean-result override for the extrude/revolve commit (the
 /// Boolean badge). `.auto` keeps the sample-point behavior.
 enum BooleanOverride: String, CaseIterable {
     case auto = "Auto"

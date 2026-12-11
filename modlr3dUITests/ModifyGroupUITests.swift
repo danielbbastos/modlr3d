@@ -2,7 +2,7 @@
 //  ModifyGroupUITests.swift
 //  modlr3dUITests
 //
-//  Body-mode "Modify" flyout: pick a 3D-create operation first (the reference app-style),
+//  Body-mode "Modify" flyout: pick a 3D-create operation first,
 //  then tap a sketch region to apply it. Verifies the tap-tool-then-region flow
 //  that arms Extrude/Revolve from the palette (not just the fill-tap gesture).
 //

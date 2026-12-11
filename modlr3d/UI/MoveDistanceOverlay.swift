@@ -2,7 +2,7 @@
 //  MoveDistanceOverlay.swift
 //  modlr3d
 //
-//  The move gizmo's value pill (the reference app §5.1). It rides the handle the user
+//  The move gizmo's value pill. It rides the handle the user
 //  grabbed: while a drag is in flight it reads out the distance travelled, and
 //  tapping an arrow (instead of dragging it) turns it into a text field so an
 //  exact distance can be typed — Enter commits the move, ✕ cancels.

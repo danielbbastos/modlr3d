@@ -45,7 +45,7 @@ nonisolated enum KernelOps {
     /// Positive distance pulls along +normal; negative pushes the other way.
     /// The profile face stays on the sketch plane. `symmetric` centers the
     /// solid on the plane instead: `distance` is the per-side value, so the
-    /// total depth is 2× (the reference app's Symmetric sides).
+    /// total depth is 2×.
     static func extrude(
         profile: Profile,
         holes: [Profile] = [],
@@ -167,7 +167,7 @@ nonisolated enum KernelOps {
     /// the sketch plane. `angle` is degrees; >= 360 is a full revolution,
     /// partial angles sweep right-handed about the axis direction (viewed with
     /// the profile on the local +x side). Profiles crossing the axis are
-    /// rejected with an empty mesh (the reference app errors there too).
+    /// rejected with an empty mesh.
     static func revolve(
         profile: Profile,
         holes: [Profile] = [],
@@ -1045,7 +1045,7 @@ nonisolated extension KernelOps {
     }
 
     /// Move a planar face by an arbitrary world-space `delta`, deforming the
-    /// solid — the general the reference app "Move" on a face. Every mesh vertex that
+    /// solid — the general "Move" on a face. Every mesh vertex that
     /// lies ON the face (on its plane and inside its outline, holes excluded)
     /// is translated by `delta`; the side walls that share those vertices skew
     /// to follow, so moving a box's top face laterally turns it into a
@@ -1228,7 +1228,7 @@ nonisolated extension KernelOps {
     }
 
     /// Uniformly scale a planar face about its own centre, deforming the solid —
-    /// the the reference app "Scale" on a face. Every mesh vertex ON the face is scaled by
+    /// the "Scale" on a face. Every mesh vertex ON the face is scaled by
     /// `factor` about the face centroid; because the centroid and those vertices
     /// all lie in the face plane, the scaled vertices stay in-plane, so the face
     /// grows/shrinks in place and the side walls taper to follow (a box top
@@ -1279,7 +1279,7 @@ nonisolated extension KernelOps {
     }
 
     /// Rotate a planar face about an axis line through its own centre, deforming
-    /// the solid — the the reference app "Rotate" on a face. Every mesh vertex ON the face
+    /// the solid — the "Rotate" on a face. Every mesh vertex ON the face
     /// is rotated by `angle` (radians) about the world line through the face
     /// centroid along unit `axis`; the side walls that share those vertices follow.
     ///
@@ -1423,8 +1423,8 @@ nonisolated extension KernelOps {
     }
 
     /// Draft (taper) an existing face by `degrees` about the line where its
-    /// plane meets the neutral plane — the mould-making operation SOLIDWORKS
-    /// calls Draft, and what "ALL DRAFT 5°" on a cast part means.
+    /// plane meets the neutral plane — the mould-making operation
+    /// called Draft, and what "ALL DRAFT 5°" on a cast part means.
     ///
     /// It is a SHEAR, not a rotation, and that distinction is the whole reason
     /// this is not just `rotateFace` with a pivot (which is what it was first

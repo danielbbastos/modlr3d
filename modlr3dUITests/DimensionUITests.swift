@@ -1264,8 +1264,8 @@ final class DimensionUITests: XCTestCase {
 
     // MARK: - Dimensions survive leaving the sketch
 
-    /// What the reference app actually does, verified by driving it on 2026-09-06: with
-    /// "Always Show Dimensions" off (its shipped default), a dimension follows
+    /// The expected behaviour: with
+    /// "Always Show Dimensions" off (the shipped default), a dimension follows
     /// the SELECTION. Leaving the sketch with nothing selected hides it;
     /// selecting the geometry again brings it back, ready to edit. The original
     /// complaint — "dimensions vanish" — is only a bug when selecting cannot
@@ -1302,7 +1302,7 @@ final class DimensionUITests: XCTestCase {
                        "we really did leave sketch mode")
         attach(app, "dimension-after-exit")
 
-        // Leaving the sketch hides it, which matches the reference app's default.
+        // Leaving the sketch hides it, which matches default.
         XCTAssertFalse(app.buttons["DimensionLabel"].firstMatch.exists,
                        "with Always Show off, nothing selected means nothing shown")
 
@@ -1311,7 +1311,7 @@ final class DimensionUITests: XCTestCase {
         sleep(1)
         attach(app, "dimension-after-reselect")
         XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.waitForExistence(timeout: 3),
-                      "selecting the line shows its dimension again, as the reference app does")
+                      "selecting the line shows its dimension again")
         app.buttons["DimensionLabel"].firstMatch.tap()
         XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForExistence(timeout: 3),
                       "the recovered badge opens an editor, not only a readout")

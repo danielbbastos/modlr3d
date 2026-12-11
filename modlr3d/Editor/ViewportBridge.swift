@@ -136,7 +136,7 @@ struct SketchLineBatch {
     var isGuide = false
 }
 
-/// Translucent triangles filling closed sketch profiles (the reference app-style fill).
+/// Translucent triangles filling closed sketch profiles.
 struct SketchFillBatch {
     /// Triangle list: 3 vertices per triangle, world space.
     var triangles: [SIMD3<Float>]
@@ -228,7 +228,7 @@ struct PullArrowState: Equatable {
     var base: SIMD3<Float>? = nil
     /// Where the handle sits along `direction`: +1 just past `origin`,
     /// its near tip touching it (beyond an extrude's cap); 0 centred on
-    /// `origin` (a blend arrow, on the edge at size 0, as in the reference app).
+    /// `origin` (a blend arrow, on the edge at size 0).
     var handleSide: Float = 1
 
     /// Gap between `origin` and the handle's near tip, gizmo units.

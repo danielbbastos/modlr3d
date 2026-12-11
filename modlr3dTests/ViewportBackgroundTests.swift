@@ -2,14 +2,14 @@
 //  ViewportBackgroundTests.swift
 //  modlr3dTests
 //
-//  Dark mode reaches the viewport: the reference app's #191919, not the light grey.
+//  Dark mode reaches the viewport: #191919, not the light grey.
 //
 
 import XCTest
 @testable import modlr3d
 
 final class ViewportBackgroundTests: XCTestCase {
-    func testDarkModeIsReferenceDarkGrey() {
+    func testDarkModeIsDarkGrey() {
         let dark = Renderer.viewportBackground(dark: true)
         XCTAssertEqual(dark.bottom.x, 25.0 / 255, accuracy: 0.01)
         XCTAssertLessThan(dark.top.x, 0.15)

@@ -21,7 +21,7 @@ final class GizmoRenderer {
     private var vertexBuffer: MTLBuffer?
     private var parts: [Part] = []
 
-    // the reference app-style monochrome gizmo: white translate/rotate handles, white
+    // monochrome gizmo: white translate/rotate handles, white
     // plane tiles, a cyan centre dot. Axis identity comes from position, not
     // colour (matches the reference).
     private static let handleWhite = SIMD4<Float>(0.97, 0.97, 0.99, 1)
@@ -98,7 +98,7 @@ final class GizmoRenderer {
             body.modelMatrix = model
             var color = part.color
             if let p = part.part, gizmo.highlighted == p {
-                // Highlight in the reference app blue (arrows/handles are white).
+                // Highlight in the blue (arrows/handles are white).
                 color = SIMD4(0.20, 0.55, 0.95, 1)
             }
             body.baseColor = color
@@ -221,7 +221,7 @@ final class GizmoRenderer {
         vertices.append(contentsOf: [c[0], c[3], c[2]])
     }
 
-    /// A bold curved rotation arrow in the ring's plane — the reference app's rotation
+    /// A bold curved rotation arrow in the ring's plane — rotation
     /// affordance. A thick ~90° arc with a clear arrowhead at each end, sized
     /// to be an obvious grab target (the tiny old glyph was the complaint). The
     /// hit test still uses the full circle at `ringRadius` (forgiving for touch).

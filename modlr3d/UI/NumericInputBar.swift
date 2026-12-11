@@ -536,7 +536,7 @@ struct NumericInputBar: View {
         }
     }
 
-    /// Radial push/pull on a cylinder edits the diameter (the reference app Offset Face).
+    /// Radial push/pull on a cylinder edits the diameter.
     private func diameterBar(radius: Double) -> some View {
         AdaptiveBar {
             Text("Diameter")
@@ -594,7 +594,7 @@ struct NumericInputBar: View {
 
             // End condition: Through All / Up To Next resolve to a distance
             // from the bodies in the document and land in the field, where
-            // the person can still change it (spec: SOLIDWORKS end conditions).
+            // the person can still change it (spec: end conditions).
             Menu {
                 ForEach(ExtrudeEnd.allCases, id: \.self) { end in
                     Button(end.title) {

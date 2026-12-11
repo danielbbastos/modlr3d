@@ -2,7 +2,7 @@
 //  DraftFaceTests.swift
 //  modlr3dTests
 //
-//  Draft of an EXISTING face (SOLIDWORKS "Draft", the "ALL DRAFT 5°" on a cast
+//  Draft of an EXISTING face ("Draft", the "ALL DRAFT 5°" on a cast
 //  part) — a face tilt hinged on the line where the face meets the neutral
 //  plane. Pure geometry on a mesh; no session.
 //

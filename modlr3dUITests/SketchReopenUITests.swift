@@ -2,7 +2,7 @@
 //  SketchReopenUITests.swift
 //  modlr3dUITests
 //
-//  Double-tapping an existing sketch opens THAT sketch for editing (the reference app);
+//  Double-tapping an existing sketch opens THAT sketch for editing;
 //  only a double-tap on empty plane starts a new one. Runs in dark mode so
 //  the screenshots show the sketch lines in their dark-canvas colour.
 //

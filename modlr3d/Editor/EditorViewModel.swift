@@ -162,7 +162,7 @@ final class EditorViewModel {
     var litGizmoPart: GizmoPart? { gizmoHighlight ?? axisEntryPart ?? angleEntryPart }
 
     /// Set once an Apple Pencil has drawn this session. After that, a FINGER
-    /// drag in sketch mode navigates (orbits) instead of drawing — the the reference app
+    /// drag in sketch mode navigates (orbits) instead of drawing — the
     /// split where the Pencil creates and the finger manipulates the view. It
     /// stays false for finger-only users, who keep drawing with a finger.
     var sawApplePencil = false
@@ -1310,7 +1310,7 @@ final class EditorViewModel {
         // edge; it then travels along the bisector by the drag's own
         // distance (in for a chamfer or a fillet from Tools, out for an open
         // pick's fillet), so it stays under the finger and the dotted line
-        // from the edge grows behind it (the reference app).
+        // from the edge grows behind it.
         if case .pickingBlendEdges(let blendKind) = mode, let bodyID = blendBodyID,
            let body = session.document.body(with: bodyID),
            let last = blendSelectedEdges.last {
@@ -1400,7 +1400,7 @@ final class EditorViewModel {
                 selectionState = SelectionStateSelected.rawValue
             }
             // A face selection highlights just the face (bright blue overlay
-            // below), not the whole body — the reference app keeps the body neutral.
+            // below), not the whole body — the body stays neutral.
             if case .faceSelected(let faceBodyID) = mode, faceBodyID == body.id {
                 selectionState = SelectionStateNone.rawValue
             }
@@ -1462,7 +1462,7 @@ final class EditorViewModel {
         // face push/pull preview replaces the source body, so it renders as a
         // solid selected body (the real edited result). Offset Face always
         // shows its result solid with the old shape as the ghost, as
-        // the reference app does: where the result covers the old shape, the ghost's
+        // modlr3d does: where the result covers the old shape, the ghost's
         // edges still show faintly through it.
         if let preview = toolContext?.preview, facePullGrows, toolContext?.isOffsetFace != true {
             scene.bodies.append(BodyDrawable(
@@ -1658,10 +1658,10 @@ final class EditorViewModel {
             }
         }
 
-        // Selected-face highlight (the reference app: tap selects a face). While a flat
+        // Selected-face highlight. While a flat
         // face is pushed/pulled, the highlight RIDES the cap along the pull
         // normal so the selected face stays coloured through the whole drag
-        // (the reference app keeps it lit). Radial cylinder-wall pushes reshape the wall,
+        //. Radial cylinder-wall pushes reshape the wall,
         // so those keep the highlight only at rest.
         if case .faceSelected(let bodyID) = mode,
            let context = toolContext,
@@ -1695,7 +1695,7 @@ final class EditorViewModel {
             }
             if !triangles.isEmpty {
                 // A pale blue, mostly opaque — the selected face reads clearly
-                // against the neutral body (the reference app-style face selection) and
+                // against the neutral body and
                 // the saturated blue push/pull arrow stands out on top of it.
                 scene.profileFills.append(SketchFillBatch(
                     triangles: triangles,
@@ -1767,7 +1767,7 @@ final class EditorViewModel {
         // committed entities by definition state (plan §C4): GREEN when fully
         // defined, BLUE when under-defined.
         // Near-black vanishes on the dark canvas: there the sketches not being
-        // edited draw blue, as the reference app does.
+        // edited draw blue.
         let committedColor = darkCanvas
             ? SIMD4<Float>(0.30, 0.48, 1.0, 1) : SIMD4<Float>(0.15, 0.17, 0.20, 1)
         let pendingColor = SIMD4<Float>(0.20, 0.48, 0.95, 1)
@@ -2402,14 +2402,14 @@ final class EditorViewModel {
         }
         // A selected face shows only the extrude pull-arrow by DEFAULT. The
         // move/scale gizmo appears only after the user picks Move or Scale from
-        // the Transform menu — the the reference app flow, where those are explicit tools,
+        // the Transform menu — the flow where those are explicit tools,
         // not something a face selection auto-shows.
         if case .faceSelected = mode, faceMoveActive || faceScaleActive || faceRotateActive,
            let context = toolContext {
             let c = context.plane.toWorld(context.profile.centroid)
             return SIMD3(Float(c.x), Float(c.y), Float(c.z))
         }
-        // Sketch entities selected in model mode (QA-24): the reference app puts its
+        // Sketch entities selected in model mode (QA-24): modlr3d puts its
         // Move/Rotate gizmo on them too, at the selection's centre.
         if let centroid = modelSketchSelectionCentroid {
             return SIMD3(Float(centroid.x), Float(centroid.y), Float(centroid.z))
@@ -2421,7 +2421,7 @@ final class EditorViewModel {
             return nil
         }
         // The centre of the selection's world bounding box (combined for
-        // several bodies) — where the reference app puts its gizmo, and what a
+        // several bodies) — where modlr3d puts its gizmo, and what a
         // rotation spins about. It used to be each body's local origin, the
         // sketch-plane origin an extruded body was born with: the gizmo sat
         // at the base of a box and a rotation swung the box around its
@@ -2704,8 +2704,8 @@ final class EditorViewModel {
     }
 
     /// After a face move/scale reshapes the body, re-select the SAME face on the
-    /// rebuilt mesh so the active tool stays on the face (the reference app keeps the
-    /// transform live for repeated drags) instead of falling back to the whole
+    /// rebuilt mesh so the active tool stays on the face (the
+    /// transform stays live for repeated drags) instead of falling back to the whole
     /// body. Finds the planar face whose world normal matches `worldNormal` and
     /// whose centroid is nearest `worldCentroid` (a move shifts the centroid by
     /// the drag; a scale about the centroid leaves it put). Returns false when
@@ -2830,7 +2830,7 @@ final class EditorViewModel {
         } else {
             session.perform(replace)
         }
-        // Keep the Move tool live on the SAME face (the reference app leaves it active for
+        // Keep the Move tool live on the SAME face (modlr3d leaves it active for
         // repeated shears): re-resolve the face — shifted by the drag — against
         // the reshaped mesh. If it can't be found, fall back to the whole body.
         let oldCentroid = s.context.plane.toWorld(s.context.profile.centroid)
@@ -3301,7 +3301,7 @@ final class EditorViewModel {
     }
 
     func updateMove(delta: SIMD3<Float>) {
-        // Feeds the distance pill riding the gizmo (the reference app shows the travelled
+        // Feeds the distance pill riding the gizmo (modlr3d shows the travelled
         // distance on the handle as you drag).
         moveDragDelta = delta
         if imageInteractionBaseline != nil {
@@ -3497,7 +3497,7 @@ final class EditorViewModel {
 
     // MARK: - Rotation orbit + exact angle (spec §5.3)
 
-    /// The dashed circle the reference app draws around the body while you rotate, plus
+    /// The dashed circle modlr3d draws around the body while you rotate, plus
     /// the solid arc of how far it has swung. Live during a ring drag, and
     /// also up while an exact angle is being typed.
     struct RotationOrbit: Equatable {
@@ -3520,7 +3520,7 @@ final class EditorViewModel {
     private(set) var angleEntryPart: GizmoPart?
 
     /// World radius of the orbit circle: outside the selection, so the circle
-    /// rings the BODY rather than cutting through it (the reference app draws it that
+    /// rings the BODY rather than cutting through it (modlr3d draws it that
     /// way). Falls back to the gizmo's own size when nothing has bounds.
     var rotationOrbitRadius: Double {
         guard let origin = gizmoOrigin else { return 0 }
@@ -3646,7 +3646,7 @@ final class EditorViewModel {
         axisEntryPart = nil
     }
 
-    /// The value pill riding the move gizmo (the reference app §5.1): the live distance
+    /// The value pill riding the move gizmo: the live distance
     /// while a handle is dragged, or an empty editable field once an arrow has
     /// been TAPPED, so a move can be typed exactly instead of dragged.
     struct MoveDistanceLabel: Equatable {
@@ -3764,8 +3764,8 @@ final class EditorViewModel {
 
     // MARK: - Model-mode sketch Move/Rotate (QA-24)
     //
-    // the reference app offers its Move/Rotate gizmo for sketch edges selected in model
-    // mode. Observed 2026-09-13 on sketch24 (six edges, all of the sketch):
+    // The Move/Rotate gizmo works for sketch edges selected in model
+    // mode. With six edges (all of a sketch):
     // a distance typed on the up arrow moved the edges along it, the sketch
     // kept its identity and selection, History gained no step, an offset
     // plane built downstream re-evaluated (and failed), and Undo restored
@@ -3832,8 +3832,8 @@ final class EditorViewModel {
     private enum ModelSketchTransformOutcome {
         /// `updated`: sketches whose frame or entities changed, by id.
         /// `added`: sketches split off for a subset taken off its plane —
-        /// the reference app makes a new sketch for it (observed 2026-09-13: one edge
-        /// of sketch24 moved along the normal became "Sketch 14").
+        /// a new sketch is made for it (e.g. one edge
+        /// moved along the normal becomes "Sketch 14").
         case sketches(updated: [SketchID: Sketch], added: [Sketch])
         case refused(String)
     }
@@ -5174,7 +5174,7 @@ final class EditorViewModel {
     }
     private var blendPreviewRevision: UInt64 = 0
     /// A drag ran past what the kernel builds: `blendPreview` still shows
-    /// the last size that built (the reference app holds the part there while the
+    /// the last size that built (the part is held there while the
     /// arrow is red) and `blendLastBuilt` is that size. Release goes back
     /// to it. False whenever the preview matches `blendValue`.
     private(set) var blendPreviewHeld = false
@@ -6110,7 +6110,7 @@ final class EditorViewModel {
     /// The body the current shell pick hollows (single-body, like blends).
     var shellBodyID: BodyID?
     /// Planar faces (body-LOCAL space) the user has toggled OPEN. Empty is
-    /// valid: the reference app's whole-body Shell yields an enclosed hollow.
+    /// valid: whole-body Shell yields an enclosed hollow.
     var shellSelectedFaces: [PlanarFace] = []
     /// Editing an existing shell node (History "Edit Faces"): the node, its
     /// consumed-body ref, and the replayed INPUT body the pick and preview
@@ -7432,8 +7432,8 @@ final class EditorViewModel {
 
     /// Outside the sketch, a region a feature was built from is used up: it
     /// no longer fills, and the lines that bound only used regions are not
-    /// drawn, so moving the body does not uncover its old shape (the reference app
-    /// hides a used sketch; here the plane's other shapes stay visible).
+    /// drawn, so moving the body does not uncover its old shape (a used
+    /// sketch hides; the plane's other shapes stay visible).
     private func fillBatches(for sketch: Sketch) -> [SketchFillBatch] {
         sketchFill(for: sketch).batches
     }
@@ -7893,7 +7893,7 @@ final class EditorViewModel {
     static let lookAtSketchThresholdDegrees: Double = 10
 
     func applyStandardView(_ view: StandardView) {
-        // the reference app (observed 2026-09-13, seven trials): a named view that is
+        // A named view that is
         // not the active sketch's head-on view or its underside ends the
         // sketch — Front, Right and the oblique home view all did; Top and
         // Bottom on a ground sketch did not, and free rotation never does.
@@ -8007,7 +8007,7 @@ final class EditorViewModel {
     }
 
     /// A double-tap on the orientation cube: back to the home view, with the
-    /// grid on its default plane (the reference app). An open sketch ends, as any
+    /// grid on its default plane. An open sketch ends, as any
     /// named view that is not head-on to it does.
     func resetToDefaultView() {
         if case .sketching = mode, let plane = activeSketch?.plane,
@@ -8149,7 +8149,7 @@ final class EditorViewModel {
             return
         }
         let settings = AppSettings.shared
-        // the reference app: entering flies head-on into the flat view; an orbit
+        // Entering flies head-on into the flat view; an orbit
         // leaves it for good and only Normal to Sketch brings it back.
         // Entered where the camera already is (a sketch-line tap seen from
         // 3D, a Pencil drag): that exact view is kept until Normal to Sketch.
@@ -8295,7 +8295,7 @@ final class EditorViewModel {
     // MARK: - Display modes & Isolate (spec §16.2/§16.4, plan §B12)
 
     /// Viewport shading mode; mirrored into the scene every rebuild. Not
-    /// persisted — a reopened design starts Shaded, like the reference app.
+    /// persisted — a reopened design starts Shaded.
     var displayMode: DisplayMode = .shaded
 
     /// Extra low-alpha edge pass with a reversed depth test (spec §16.4).
@@ -8992,7 +8992,7 @@ final class EditorViewModel {
         }
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
-            // the reference app: one finger tap on the canvas does nothing — on a solid,
+            // One finger tap on the canvas does nothing — on a solid,
             // on empty space, with or without a selection. The finger
             // navigates (a double-tap sketches); the Pencil selects.
             if fingerTapIgnored { return }
@@ -9113,7 +9113,7 @@ final class EditorViewModel {
             }
         }
         // Double-tap an existing sketch (its region or its lines): edit THAT
-        // sketch (the reference app). Only empty plane makes a new one.
+        // sketch. Only empty plane makes a new one.
         if reopenSketchFromDoubleTap(ray: ray) { return }
         if startSketchFromFingerDoubleTap(ray: ray) { return }
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)
@@ -9135,7 +9135,7 @@ final class EditorViewModel {
             // …and, with a mouse, a flat face turns the camera head-on to it,
             // from the side the user is looking at it from. A curved face
             // only selects. A Pencil double-tap only selects the body
-            // (the reference app): the Pencil picks, it doesn't move the view.
+            //: the Pencil picks, it doesn't move the view.
             if tapInput != .pencil,
                let plane = worldFacePlane(bodyID: hit.bodyID, triangleIndex: hit.triangleIndex) {
                 enterPlane(plane)
@@ -9150,7 +9150,7 @@ final class EditorViewModel {
         }
     }
 
-    /// the reference app: a single tap on a body selects the planar face under it.
+    /// A single tap on a body selects the planar face under it.
     private func selectFaceOrBody(ray: Ray) {
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)
 
@@ -9230,7 +9230,7 @@ final class EditorViewModel {
             }
 
             // An EDGE under the finger selects the edge and offers
-            // Chamfer/Fillet — the reference app's adaptive tool for an edge selection
+            // Chamfer/Fillet — adaptive tool for an edge selection
             // (observed 2026-09-13: "1 edge", length and radius readouts,
             // "Chamfer/Fillet (F)"). Here that is the blend pick with the edge
             // already chosen; the info bar reads the edge count and length.
@@ -9251,14 +9251,14 @@ final class EditorViewModel {
                 return
             }
 
-            // Offset Face (spec §4.2) — the reference app's tool for a picked face. An
+            // Offset Face (spec §4.2) — tool for a picked face. An
             // analytic body offsets any face it can pick, planar or curved:
             // the face moves along its normal, the neighbours extend or trim,
             // tangent faces come along, and there is no Boolean. Extrude is
             // one switch away in the bar. A fillet's round opens on its
             // radius (the round is re-made, still tangent) and a chamfer's
             // bevel on Offset, each selected whole; Edit Fillet / Edit
-            // Chamfer in the bar reopens the feature (the reference app, 2026-12-03).
+            // Chamfer in the bar reopens the feature.
             // A mesh body has no surfaces to offset and keeps the push/pull
             // below.
             if let context = offsetFaceContext(body: body, seedTriangle: hit.triangleIndex) {
@@ -9558,8 +9558,8 @@ final class EditorViewModel {
         var seenFaces: Set<String> = []
         for hit in HitTester.pickAllSurfaces(ray: ray, in: scene) {
             guard let body = session.document.body(with: hit.bodyID) else { continue }
-            // A curved wall is one smooth face (the reference app lists each wall hit as
-            // "Face - Extrusion N"; observed 2026-09-13 on a cylinder), not a
+            // A curved wall is one smooth face (each wall hit lists as
+            // "Face - Extrusion N"), not a
             // collection of flat facets: key it by its whole smooth region.
             let representative: Int
             if let smooth = FaceTopology.smoothRegion(in: body.render, seedTriangle: hit.triangleIndex),
@@ -10193,7 +10193,7 @@ final class EditorViewModel {
         /// assume a plane, so they stay off for it.
         var curvedRegion = false
         /// Offset Face (spec §4.2) — what a tapped face of an analytic body
-        /// opens, as in the reference app: the arrow moves the face along its normal
+        /// opens: the arrow moves the face along its normal
         /// and the neighbours extend or trim, with no Boolean. Kept while
         /// `faceExtrudes` switches the arrow to Extrude, so the bar can switch
         /// back. Empty for a mesh body (nothing to offset) and for sketch
@@ -10208,13 +10208,13 @@ final class EditorViewModel {
         var offsetDistanceType: OffsetFaceKit.DistanceType = .offset
         /// A picked round's centre line, body-local, start and end (empty
         /// otherwise): drawn through the round while the tool is on it, as
-        /// the reference app marks the centre of the radius.
+        /// a mark of the centre of the radius.
         var roundAxis: [SIMD3<Double>] = []
         /// The picked faces in the live preview's mesh (`preview`), so the
         /// highlight follows them as they move or change radius.
         var previewFaceTriangles: [Int] = []
         /// A face push/pull's last distance whose result built. A drag past
-        /// it keeps that preview on screen with the arrow red (the reference app), and
+        /// it keeps that preview on screen with the arrow red, and
         /// letting go returns to it.
         var lastBuiltDistance: Double?
         /// The source body's `meshRevision` the Offset Face preview was
@@ -10382,7 +10382,7 @@ final class EditorViewModel {
     private(set) var toolOutline: ToolOutline?
 
     /// A 3D-create operation armed from the body-mode "Modify" palette group,
-    /// waiting for the user to tap a sketch region to apply it (the reference app: pick
+    /// waiting for the user to tap a sketch region to apply it (pick
     /// the tool, then the profile). Consumed by the next viewport tap.
     var pendingCreateTool: CreateTool?
     /// Present the Helix options sheet — hoisted from `NumericInputBar` so the
@@ -10433,7 +10433,7 @@ final class EditorViewModel {
 
     /// Tap on a filled profile arms the Extrude command at ZERO distance:
     /// just the pull arrow + numeric bar, no geometry until the user drags
-    /// the arrow or types a height (the reference app). Committing at 0 cancels.
+    /// the arrow or types a height. Committing at 0 cancels.
     private func startExtrude(
         with hit: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)
     ) {
@@ -10458,8 +10458,8 @@ final class EditorViewModel {
         }
     }
 
-    /// Body-mode "Modify" group: arm a 3D-create operation (the reference app picks the
-    /// tool first). The next viewport tap on a sketch region applies it.
+    /// Body-mode "Modify" group: arm a 3D-create operation (the tool is picked
+    /// first). The next viewport tap on a sketch region applies it.
     func beginCreate(_ tool: CreateTool) {
         cancelTransientPicks()
         cancelTool()
@@ -10511,7 +10511,7 @@ final class EditorViewModel {
         case .extrude(let distance):
             // Face push/pull: preview the whole modified body so the viewport
             // matches the committed result (no overlapping-prism z-fighting).
-            // The Offset Face bar's Extrude switch is the reference app's Extrude
+            // The Offset Face bar's Extrude switch is Extrude
             // instead: the face's own prism, added pulled out and cut pushed
             // in, previewed as that prism (below) — moving the face with
             // its round is what Offset Face does.
@@ -10639,7 +10639,7 @@ final class EditorViewModel {
             revision: context.previewRevision
         )
         // The Offset Face bar's Extrude: show what the Boolean leaves, the
-        // old shape ghosted, as the reference app does (report 2026-12-10) — not the
+        // old shape ghosted (report 2026-12-10) — not the
         // prism drawn over an untouched body. The kernel runs like every
         // face preview: in the background during a drag, gated otherwise.
         if context.extrudesFacePrism, case let .extrude(distance) = context.kind {
@@ -10818,7 +10818,7 @@ final class EditorViewModel {
         toolContext = context
     }
 
-    // MARK: - Extrude arrow value pill (the reference app on-arrow dimension)
+    // MARK: - Extrude arrow value pill
 
     struct ExtrudeArrowLabel {
         var world: SIMD3<Double>   // arrow-tip world position
@@ -10837,7 +10837,7 @@ final class EditorViewModel {
     var extrudeArrowLabel: ExtrudeArrowLabel? {
         guard let context = toolContext, case .extrude(let distance) = context.kind else { return nil }
         let centroid = context.plane.toWorld(context.profile.centroid)
-        // Anchor the pill at the arrow's midpoint (the reference app centres it on the
+        // Anchor the pill at the arrow's midpoint (centred on the
         // line), nudged just off-axis so it doesn't overlap the shaft.
         let mid = centroid + context.plane.normal * (distance * 0.5)
         let unit = AppSettings.shared.unit
@@ -10850,7 +10850,7 @@ final class EditorViewModel {
         }
         if context.isOffsetFace {
             // Signed: in or out of the solid is the whole point of an offset.
-            // Radius and Diameter read as the reference app's pill does: "R 5", "⌀ 10".
+            // Radius and Diameter read as pill does: "R 5", "⌀ 10".
             let value = offsetFaceDisplayValue ?? distance
             let prefix: String
             switch context.offsetTargets.count == 1 ? context.offsetDistanceType : .offset {
@@ -11057,7 +11057,7 @@ final class EditorViewModel {
             return
         }
 
-        // Automatic boolean (the reference app Extrude): pulled away from a body →
+        // Automatic boolean: pulled away from a body →
         // union; pushed into a body → subtract; touching nothing → new body.
         let n = context.plane.normal
         let sign: Double = distance >= 0 ? 1 : -1
@@ -11880,7 +11880,7 @@ final class EditorViewModel {
         guard OCCTKernel.useOCCTAsSourceOfTruth, let brep = body.brep,
               var target = OffsetFaceKit.target(in: body.render, seedTriangle: seedTriangle)
         else { return nil }
-        // A round opens on its radius (the reference app: "R 5 mm" on a tapped fillet).
+        // A round opens on its radius.
         if target.surface != .planar {
             target.blendRadius = OCCTKernel.blendRadius(
                 brep, at: target.samplePoint, tolerance: OCCTKernel.matchTolerance(for: brep))
@@ -11911,7 +11911,7 @@ final class EditorViewModel {
     }
 
     /// The picked round's centre line in world space while Offset Face is on
-    /// a single round (the reference app draws it through the round, where it was).
+    /// a single round (modlr3d draws it through the round, where it was).
     var offsetRoundAxisLine: (start: SIMD3<Double>, end: SIMD3<Double>)? {
         guard let context = toolContext, context.isOffsetFace,
               context.offsetTargets.count == 1, context.roundAxis.count == 2,
@@ -12365,7 +12365,7 @@ final class EditorViewModel {
         // An EXPLICIT Union is the exception: a boss sketched on a face and
         // extruded away from it touches the body only along that face — zero
         // overlap volume — and "Union" is the user saying "join it anyway".
-        // Found building SOLIDWORKS practice problem 1.1 by touch (2026-09-04):
+        // Found building a practice part by touch (2026-09-04):
         // the stepped tower extruded off the base's face with Result = Union
         // came back as a SECOND body. The flush contact leaves zero-volume
         // sliver polygons in the intersection (the very signal Auto had to
@@ -12555,7 +12555,7 @@ final class EditorViewModel {
         }
 
         var commands: [DocumentCommand] = replacements
-        // the reference app parity (spec §11): sketches auto-hide once a tool consumes
+        // parity (spec §11): sketches auto-hide once a tool consumes
         // them into a body, in the same undo step.
         commands.append(contentsOf: hides)
         // Record the tool's feature node with the resolved boolean intent even
@@ -12659,8 +12659,8 @@ final class EditorViewModel {
         finishToolCommit()
     }
 
-    /// Hide-the-consumed-sketch commands for a committing tool (the reference app
-    /// parity, spec §11): every sketch that fed the new body — the profile's
+    /// Hide-the-consumed-sketch commands for a committing tool
+    /// (spec §11): every sketch that fed the new body — the profile's
     /// sketch, each loft section's, and any sweep-spine sketch — auto-hides
     /// in the same undo step. Face pulls have no sketch, and already-hidden
     /// sketches need no command.
@@ -12822,13 +12822,13 @@ final class EditorViewModel {
     }
 
     /// Commit a chosen revolve axis into the live tool context, or report the
-    /// one failure the reference app also reports.
+    /// one failure.
     private func applyRevolveAxis(_ axis: RevolveAxis, context: ToolContext) {
         var candidate = context
         candidate.kind = .revolve(axis: axis, angle: 360)
         rebuildToolPreview(&candidate)
         guard candidate.preview != nil else {
-            // Profile crosses (or collapses onto) the axis — the reference app errors too.
+            // Profile crosses (or collapses onto) the axis — modlr3d errors too.
             errorMessage = L("The profile crosses the axis line. Pick a line beside the profile.")
             mode = .extruding
             return
@@ -13113,7 +13113,7 @@ final class EditorViewModel {
             return
         }
         // Center the coil so the spine STARTS at the profile centroid — the
-        // profile rides the helix (the reference app: profile at the path start).
+        // profile rides the helix.
         let center = context.profile.centroid - SIMD2(radius, 0)
         let spine = HelixKit.path(
             radius: radius, pitch: pitch, turns: turns,
@@ -13195,7 +13195,7 @@ final class EditorViewModel {
             } else {
                 raw = toolDragStartValue + screenDeltaWorld
             }
-            // Whole steps of the grid size (the reference app).
+            // Whole steps of the grid size.
             let value = gridSnappedLength(raw)
             if case .offsetPlane = context.kind {
                 setOffsetPlaneDistance(value)
@@ -13212,7 +13212,7 @@ final class EditorViewModel {
     }
 
     func endToolDrag() {
-        // the reference app: releasing the drag keeps the dynamic preview so you can
+        // Releasing the drag keeps the dynamic preview so you can
         // refine the value; commit by tapping empty space or the tool button
         // ("select an empty area of the grid to complete the tool").
         extrudeDragAnchor = nil
@@ -13578,7 +13578,7 @@ final class EditorViewModel {
         }
         // Otherwise a tap with the tool armed selects the corner, edge or
         // centre under it so it can be resized right away, with the tool
-        // still armed for the next rectangle (the reference app). An empty tap clears
+        // still armed for the next rectangle. An empty tap clears
         // the selection.
         clearRectanglePlacement()
         if let raw = rawSketchPoint(from: ray), selectSketchGeometryTap(at: raw, in: sketch) { return }
@@ -13601,7 +13601,7 @@ final class EditorViewModel {
     /// Cleared when the stroke ends so the chip never outlives the gesture.
     private(set) var activeSnap: (kind: SnapKind, point: SIMD2<Double>)?
 
-    /// Named snap under the pointer, ready for the overlay to place: the reference app
+    /// Named snap under the pointer, ready for the overlay to place: it
     /// tells you WHICH snap caught you ("Endpoint") so a near miss is obvious
     /// before you commit. Grid snaps remain unlabelled to avoid labelling every stroke.
     var activeSnapLabel: (text: String, world: SIMD3<Double>)? {
@@ -16536,7 +16536,7 @@ final class EditorViewModel {
     }
 
     /// Hardware Return accepts the default/current third-point shape without
-    /// requiring a canvas tap. Native the reference app keeps Arc armed and chains from
+    /// requiring a canvas tap. Arc stays armed and chains from
     /// the accepted endpoint, so this is the same commit path as a third tap.
 
     /// Register the sketch-level Escape only in a settled, unselected state.
@@ -16798,7 +16798,7 @@ final class EditorViewModel {
         cancelTransientPicks()
         selectedImageID = nil
         // Sketch-on-plane: a construction plane selected in Items IS the
-        // sketch plane (the reference app: select the plane, then Sketch).
+        // sketch plane.
         if let plane = selectedPlane {
             selectedPlaneID = nil
             cancelTool()
@@ -16958,7 +16958,7 @@ final class EditorViewModel {
             return true
         case .nothing:
             // Empty space that misses the grid (looking up at the horizon):
-            // the reference app still snaps to the grid's plane and sketches there.
+            // The tool still snaps to the grid's plane and sketches there.
             sketch(on: workPlane ?? gridPosition.plane, tool: nil)
             return true
         case .refused:
@@ -17013,7 +17013,7 @@ final class EditorViewModel {
     /// A body's tapped planar face as a world-space sketch plane. A CURVED
     /// face (a cylinder wall, a blend) is not a sketch plane — `planarFace`
     /// would hand back the single facet under the finger, and a sketch on
-    /// that sliver is never what was meant (the reference app refuses it) — so the
+    /// that sliver is never what was meant — so the
     /// pick is declined and the caller decides what a refused tap does.
     private func worldFacePlane(bodyID: BodyID, triangleIndex: Int) -> SketchPlane? {
         guard let body = session.document.body(with: bodyID),
@@ -17031,13 +17031,13 @@ final class EditorViewModel {
     }
 
     /// A plane-based entry opens the visible sketch already on that plane
-    /// (the reference app); only an empty plane gets a new sketch.
+    ///; only an empty plane gets a new sketch.
     /// `reuseExisting: false` (Sketch menu ▸ New Sketch on Same Plane) always starts a
     /// separate sketch, even beside a visible one on the same plane.
     private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?,
                              moveCamera: Bool = true, reuseExisting: Bool = true) {
         // A visible sketch already on this plane opens instead of a new empty
-        // one beside it (the reference app): its shapes stay editable, with their
+        // one beside it: its shapes stay editable, with their
         // points and constraints.
         if reuseExisting,
            let existing = Self.visibleSketch(onPlane: plane, in: session.document.sketches) {
@@ -17439,7 +17439,7 @@ final class EditorViewModel {
 
         // No drawing tool armed: a Pencil drag off any geometry arms Line/Arc
         // and draws with this same drag; a finger drag orbits the camera so
-        // the sketch can be viewed from an angle (the reference app).
+        // the sketch can be viewed from an angle.
         if tool == nil, isPencil {
             syncLineArcMode(for: .line)
             lineArcMode = .automatic
@@ -17848,7 +17848,7 @@ final class EditorViewModel {
             ), sketchID: sketchID))
         }
         // Keep the completed segment's measured length visible without
-        // opening the keypad or ending line chaining (live the reference app comparison).
+        // opening the keypad or ending line chaining.
         if case .line = entity {
             freshLineSizingID = entity.id
             selectedSketchEntityIDs = [entity.id]
@@ -17863,7 +17863,7 @@ final class EditorViewModel {
     /// kept the pre-solve point: the next tap started from where the finger
     /// had been rather than where the segment now ends, and the closing tap
     /// compared against a start the solver had since shifted. Found drawing
-    /// SOLIDWORKS practice problem 4.38's L-profile by touch (2026-09-04): six
+    /// an L-profile by touch (2026-09-04): six
     /// taps left an open loop with a 2 mm step at one corner and no region to
     /// extrude. Anchoring on the committed geometry keeps a tap-chain
     /// continuous through whatever the solver decides.
@@ -18249,7 +18249,7 @@ final class EditorViewModel {
         }
     }
 
-    /// Adaptive enablement (the reference app rule, spec §3.2): a constraint is offered
+    /// Adaptive enablement: a constraint is offered
     /// only when the current selection supports it.
     // MARK: - Sketch plane (spec §2.4)
 
@@ -19984,7 +19984,7 @@ final class EditorViewModel {
     var canDimensionSelection: Bool { dimensionCandidate != nil }
 
     /// The dimension kinds offered by the adaptive Dimension action. A sloped
-    /// line has three useful measurements in the reference app: its true length plus its
+    /// line has three useful measurements in its true length plus its
     /// horizontal and vertical projections. Axis-aligned lines keep the single
     /// unambiguous length action rather than showing duplicate values.
     var dimensionKindChoices: [DimensionKind] {
@@ -20067,7 +20067,7 @@ final class EditorViewModel {
     /// Sketches whose annotations (dimensions, constraint glyphs) should draw.
     /// Dimensions use the active sketch during editing; otherwise visible sketches
     /// may contribute when the user has
-    /// asked annotations to persist — the reference app's "Constraint & Locked Dimension
+    /// asked annotations to persist — "Constraint & Locked Dimension
     /// Visibility". Without that, leaving a sketch hides the very dimensions
     /// that define it, and a second sketch's dimensions are never visible at all.
     /// The active sketch is included even when hidden, because `openItemSketch`
@@ -20847,7 +20847,7 @@ final class EditorViewModel {
         var solvedEntities = SketchSolverBridge.solveDimensionEdit(
             proposed, dimension: candidate, tolerance: Self.overConstraintTolerance,
             preservingLineID: preferredFarEdge, preservingPoint: freshLinePoint).entities
-        // The lock key (the reference app's "locked dimension"). Locked — the default —
+        // The lock key. Locked — the default —
         // records the value as a driving dimension. Unlocked, the value still
         // drives the solve that runs above, so the geometry lands exactly where
         // it was asked to; it simply is not written down. Unlocking one that
@@ -21743,7 +21743,7 @@ final class EditorViewModel {
     /// Measurements for the current selection, shown in the bottom info strip.
     var selectionMeasurements: [MeasurementRow] {
         _ = session.changeCount
-        // An Items-selected construction plane reads "1 plane" (the reference app).
+        // An Items-selected construction plane reads "1 plane".
         if selectedPlane != nil {
             return [MeasurementRow(label: L("Selected"), value: L("1 plane"))]
         }
@@ -21850,8 +21850,8 @@ final class EditorViewModel {
                     .filter { kinds.contains($0.kind) && !($0.kind == .minDistance && $0.value < 1e-9) }
                     .map { MeasurementRow(label: $0.title, value: Self.formattedReading($0.value, quantity: $0.quantity)) }
             }
-            // Two parallel lines: the reference app adds the distance between them
-            // (observed 2026-09-13: "2 edges  279,925.293 mm  22,558.0444 mm").
+            // Two parallel lines: the readout adds the distance between them
+            // ("2 edges  279,925.293 mm  22,558.0444 mm").
             if let distance = Self.parallelLineDistance(entities) {
                 rows.append(MeasurementRow(label: L("Distance"), value: Self.formattedLength(distance)))
             }
@@ -22244,7 +22244,7 @@ final class EditorViewModel {
     var itemFolderTree: ItemFolderTree { ItemFolderTree(session.document.itemFolders) }
 
     /// New folder. With no explicit members it takes the current body
-    /// selection (the reference app: "create folder from selection").
+    /// selection.
     @discardableResult
     func createItemFolder(named name: String? = nil, in parent: ItemFolderID? = nil,
                           containing keys: [DocumentItemKey]? = nil) -> ItemFolderID {
@@ -22442,7 +22442,7 @@ final class EditorViewModel {
         return session.document.planes.first { $0.id == id }
     }
 
-    /// Plane row tap: select the plane (the reference app) rather than doing nothing;
+    /// Plane row tap: select the plane rather than doing nothing;
     /// Sketch then enters a new sketch on it.
     func selectItemPlane(_ id: ConstructionPlaneID) {
         guard session.document.planes.contains(where: { $0.id == id }) else { return }
@@ -23257,8 +23257,8 @@ final class EditorViewModel {
 
     /// Append a new document variable with a unique default name ("var1",
     /// "var2", …) and expression "0", then re-resolve + fan out to dependents.
-    /// The dimension pad's "Create …" action (the reference app offers
-    /// `Create "length1 = 440.1136"` right in the value field): mint a variable
+    /// The dimension pad's "Create …" action (offered
+    /// as `Create "length1 = 440.1136"` right in the value field): mint a variable
     /// holding `expression` and hand back its name so the field can reference
     /// it. Returns nil if the expression will not evaluate.
     @discardableResult

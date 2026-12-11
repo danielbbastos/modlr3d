@@ -3,7 +3,7 @@
 //  modlr3d
 //
 //  The design library (spec §13.1). Designs live in nested folders
-//  (`ProjectFolder`, the reference app 5.492): a folder sidebar on regular widths,
+//  (`ProjectFolder`): a folder sidebar on regular widths,
 //  breadcrumbs, browser-style Back/Forward (⌘[ / ⌘]), folder cards in the
 //  grid, drag-and-drop of designs and folders onto any folder, and a
 //  "Move to Folder…" picker for the same moves without a drag.

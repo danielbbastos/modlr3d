@@ -4,7 +4,7 @@
     scripts/preview_video.py iphone|ipad [--out marketing/app-store/previews]
 
 One take per device, ~27 s: the welcome screen, Add Sample Designs, the
-Demos folder, the Motorcycle Wheel orbiting, then a mounting plate built
+Demos folder, the Plate Cam orbiting, then a mounting plate built
 step by step in a new design (sketch, extrude, fillets, boss) with the
 History panel opened at the end.
 
@@ -240,9 +240,9 @@ def take(dev, raw):
     time.sleep(1.6)                     # 1. welcome
     control.act("add_samples")
     time.sleep(1.5)                     # 2. Demos folder
-    control.act("wheel_card")
+    control.act("cam_card")
     wait_document()
-    time.sleep(0.6)                     # 3. the wheel
+    time.sleep(0.6)                     # 3. the sample
     cmd("view.front"); time.sleep(1.2)
     cmd("view.isometric"); time.sleep(1.4)
     control.act("back")

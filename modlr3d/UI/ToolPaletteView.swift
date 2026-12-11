@@ -2,7 +2,7 @@
 //  ToolPaletteView.swift
 //  modlr3d
 //
-//  Floating left tool palette, the reference app style. Context-sensitive: sketch tools
+//  Floating left tool palette. Context-sensitive: sketch tools
 //  show only while sketching, body/3D tools only otherwise. Tools are described
 //  as `ToolItem`s; related ones collapse into `ToolGroup`s that expand into a
 //  vertical labelled column beside the palette.

@@ -30,7 +30,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     var darkAppearance = false
 
     /// The modelling background, top and bottom of its gradient. Dark is
-    /// the reference app's near-flat #191919, a touch lighter at the top; light is the
+    /// near-flat #191919, a touch lighter at the top; light is the
     /// app's original pale grey.
     static func viewportBackground(dark: Bool) -> (top: SIMD4<Float>, bottom: SIMD4<Float>) {
         dark
@@ -86,11 +86,11 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     /// Sketch stroke weight, in DRAWABLE PIXELS (`viewportSize` is the drawable,
     /// so this is already device pixels — ~3pt on a 2× display). Metal lines are
-    /// 1px, which reads as a hairline; the reference app's sketch strokes are chunky.
+    /// 1px, which reads as a hairline; sketch strokes are chunky.
     static let sketchStrokeWidthPixels: Float = 6
 
     /// One gizmo unit as a fraction of the half view height. 0.24 drew the
-    /// move gizmo about twice the reference app's size (owner, 2026-12-03); origin
+    /// move gizmo about twice size (owner, 2026-12-03); origin
     /// tiles share the unit and double `originTileGizmoUnits` to stay put.
     static let gizmoViewFraction: Float = 0.18
 
@@ -404,7 +404,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             // material keeps its own opacity.
             // A ghost (the shape before a live face edit) is a darker grey
             // and less faint than a tool preview, so what an edit removes
-            // reads clearly against the result (the reference app's ghost, 2026-12-03).
+            // reads clearly against the result.
             let alpha: Float? = drawable.isGhost ? max(0.3, scene.toolPreviewOpacity * 0.65)
                 : drawable.isTranslucent ? scene.toolPreviewOpacity
                 : mode == .xray ? 0.35 : nil
@@ -916,7 +916,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             frame.backgroundTop = SIMD4(lighting.backgroundTop, 1)
             frame.backgroundBottom = SIMD4(lighting.backgroundBottom, 1)
         }
-        frame.accentColor = SIMD4(0.0, 0.52, 1.0, 1) // the reference app selection blue
+        frame.accentColor = SIMD4(0.0, 0.52, 1.0, 1) // the selection blue
         // The grid follows the zoom (bug report abb6ea37): at a fixed 1 mm
         // pitch and 120 mm fade radius it vanished as soon as the view pulled
         // back to metre scale. The pitch steps by decades so the view always

@@ -5,7 +5,7 @@
 //  With the Diagonal or Center Rectangle armed, rectangles are DRAWN (a
 //  drag); taps no longer place a corner and then the opposite corner. A tap
 //  on existing geometry selects it instead, so it can be resized with the
-//  tool still armed (the reference app).
+//  tool still armed.
 //
 
 import XCTest

@@ -2,7 +2,7 @@
 //  PullArrowTestSupport.swift
 //  modlr3dUITests
 //
-//  the reference app face push/pull is driven ONLY by the floating pull-arrow handle now
+//  Face push/pull is driven ONLY by the floating pull-arrow handle now
 //  (dragging the face itself orbits). These helpers grab that handle by its
 //  accessibility identifier so tests stay robust to the camera angle.
 //
@@ -45,7 +45,7 @@ extension XCTestCase {
         sleep(settle) // camera flight
     }
 
-    // MARK: - Context-sensitive palette (the reference app-style)
+    // MARK: - Context-sensitive palette
     //
     // Tools now live in flyout groups (Sketch/Modify/Transform/Combine in body
     // mode; Constrain/Symbol while sketching) and sketch tools are hidden outside

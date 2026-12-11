@@ -9,7 +9,7 @@ Copy this template per case/device/variant. All fields start unmeasured; no case
 | Run ID / date / tester | |
 | Case ID / model / checkpoint / variant | |
 | Modlr3D commit and build | |
-| the reference app version and export-capable plan | |
+| Reference tool and version | |
 | Device / RAM / OS build / input hardware | |
 | Locale / units / navigation / snapping | |
 | Reference filename / source URL / SHA-256 | |
@@ -20,7 +20,7 @@ Copy this template per case/device/variant. All fields start unmeasured; no case
 
 | Checkpoint | Geometry | Workflow | Editability | Durability | Evidence |
 |---|---|---|---|---|---|
-| P1 reviewed the reference app baseline | NOT RUN | NOT RUN | NOT RUN | NOT RUN | |
+| P1 reviewed reference baseline | NOT RUN | NOT RUN | NOT RUN | NOT RUN | |
 | P2 blank-project construction | NOT RUN | NOT RUN | NOT RUN | NOT RUN | |
 | P3 initial numeric/geometry check | NOT RUN | NOT RUN | NOT RUN | NOT RUN | |
 | P4 parameter/operand change | NOT RUN | NOT RUN | NOT RUN | NOT RUN | |

@@ -54,7 +54,7 @@ nonisolated extension SketchPlane {
     }
 
     /// Same geometric plane (parallel normals, coplanar origins) within
-    /// tolerance — basis vectors may differ. the reference app's rule: continuing on
+    /// tolerance — basis vectors may differ. rule: continuing on
     /// the same plane edits the same sketch item.
     func isCoincident(with other: SketchPlane, tolerance: Double = 1e-4) -> Bool {
         let n = simd_normalize(normal)

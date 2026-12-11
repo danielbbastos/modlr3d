@@ -1,6 +1,6 @@
 # Modlr – Glossar Englisch → Deutsch (de)
 
-Verbindliche Terminologie für App, Web-App und Website. Quellen: deutsche Fassungen von Autodesk Fusion, SolidWorks, Onshape, the reference app und FreeCAD sowie Apples deutsche iOS-/macOS-Terminologie für Standardelemente der Oberfläche.
+Verbindliche Terminologie für App, Web-App und Website. Quellen: gängige deutsche CAD-Terminologie und FreeCAD sowie Apples deutsche iOS-/macOS-Terminologie für Standardelemente der Oberfläche.
 
 ## Stilregeln
 

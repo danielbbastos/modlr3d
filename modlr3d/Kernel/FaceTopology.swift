@@ -4,7 +4,7 @@
 //
 //  Planar-face extraction from triangle meshes: flood-fill coplanar connected
 //  triangles from a picked seed, and recover the face's boundary loops so the
-//  face can be re-extruded (the reference app's push/pull on faces — planar faces only).
+//  face can be re-extruded (push/pull on faces — planar faces only).
 //
 
 import Foundation

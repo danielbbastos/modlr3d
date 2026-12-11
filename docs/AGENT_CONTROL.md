@@ -255,7 +255,7 @@ merged, and loops come largest area first:
 `area` is the shoelace area with sign (a hole traverses the other way);
 an open chain (the plane grazing a face) has `closed:false` and `area:0`.
 This is the tool for checking a rebuild section-for-section against a
-reference cut (the BEG 55 report did that by hand on the reference side
+reference cut (a past report did that by hand on the reference side
 only): `bad_plane` when `normal` is missing or zero; a mesh-only body is
 refused like `/v1/edges`.
 
@@ -589,8 +589,8 @@ polyline is sampled from the same spec, so they agree. Place the profile
 sketch at the helix start, normal to its start tangent
 (`HelixSpec.point(at:)` / `tangent(at:)`); by Pappus the volume is exactly
 section area × turns·√((2πr)² + p²). Bad values return `bad_helix`.
-`scripts/rebuild_helicoil.py` is the worked example (a HELICOIL insert:
-diamond wire on a helix plus its tang, matched to 1e-4).
+A helical wire insert with a tang is a worked example (diamond wire on a
+helix, matched to 1e-4).
 
 **sweep** (`{"op":"feature.sweep","args":{"sketchID":…,"seedPoint":…,
 "spine":[[x,y,z],…]}}` — world-space spine, ≥2 points, same boolean/targets
@@ -605,9 +605,9 @@ interactive tool). What is still missing:
 - **`offsetFace`** over exec — no tutorial recipe needs it yet. (Loft
   landed: `feature.loft`, in the table above.)
 - **Align**, which has no `FeatureKind` at all.
-- **Importing a body.** Several of the reference tutorial models lean on
-  `MaterializeImportedBodies`, and those bodies are Parasolid, which OCCT cannot
-  read at any price.
+- **Importing a body.** Several tutorial models lean on
+  `MaterializeImportedBodies`, and those bodies come from a proprietary kernel
+  format, which OCCT cannot read.
 
 `runCommand` still only ARMS the interactive tools; `/v1/exec` is the way to
 perform a parameterized operation, not a replacement for driving the UI when you

@@ -30,7 +30,7 @@ nonisolated struct AutoConstraintSettings: Codable, Equatable, Sendable {
     /// Angular fallback for inference without a screen-space guide tolerance.
     /// Live line guides use a four-screen-point band (September 10 correction).
     ///
-    /// Measured against the reference app on 2026-09-06 by drawing lines at known angles
+    /// Measured on 2026-09-06 by drawing lines at known angles
     /// and checking whether the committed edge was snapped flat and carried a
     /// constraint badge: 0.57° yes, 1.15° no, 1.6° no. It was 5° here, which is
     /// why a line you meant to draw at a slight angle was grabbed flat and
@@ -85,8 +85,8 @@ nonisolated enum AutoConstraintEngine {
     private static let equalLengthRelativeTolerance: Double = 0.03
     /// …capped in absolute terms at the point-snap tolerance. Inference adds a
     /// REAL constraint the solver then satisfies by moving geometry, and 3 %
-    /// of a part-sized line is millimetres: drawing SOLIDWORKS practice
-    /// problem 4.38's L-profile by touch (2026-09-04), a 98 mm segment next
+    /// of a part-sized line is millimetres: drawing a practice
+    /// problem's L-profile by touch (2026-09-04), a 98 mm segment next
     /// to a 96 mm one was inferred equal and the solve pulled the whole
     /// polyline off its grid (96 → 95.667, 150 → 148.167). Two lengths that
     /// differ by more than a snap step were placed differently on purpose.

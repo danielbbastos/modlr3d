@@ -2,7 +2,7 @@
 //  FaceFlowUITests.swift
 //  modlr3dUITests
 //
-//  the reference app face push/pull: tap a body to select the face under the tap,
+//  Face push/pull: tap a body to select the face under the tap,
 //  drag the face to pull it out (auto-union), and complete the tool.
 //
 

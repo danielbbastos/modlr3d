@@ -2,7 +2,7 @@
 
 Conventions
 
-- Les fonctions de modélisation portent le nom (substantif) en usage dans les versions françaises de Fusion, SolidWorks et Onshape : Extrusion, Révolution, Balayage, Lissage, Congé, Chanfrein, Coque, Dépouille.
+- Les fonctions de modélisation portent le nom (substantif) en usage dans la terminologie CAO française : Extrusion, Révolution, Balayage, Lissage, Congé, Chanfrein, Coque, Dépouille.
 - Les actions (menus, boutons) sont à l’infinitif, avec une majuscule initiale seulement : Supprimer la face, Scinder le corps, Faire pivoter.
 - Les messages s’adressent à l’utilisateur avec « vous » : Touchez…, Faites glisser…, Sélectionnez…
 - Les contraintes, cotes et orientations s’accordent au féminin (une contrainte, une cote) : Horizontale, Verticale, Coïncidente, Tangente, Alignée.

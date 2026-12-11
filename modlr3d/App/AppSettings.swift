@@ -264,7 +264,7 @@ nonisolated enum AnchoredSketchEntity: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Settings ▸ Interface ▸ Selection Extension (spec §8.1, the reference app's macOS
+/// Settings ▸ Interface ▸ Selection Extension (spec §8.1, a macOS
 /// setting): which click adds to the selection.
 nonisolated enum SelectionExtension: String, CaseIterable, Codable, Sendable {
     /// A click selects one item; Shift-click adds or removes (default).
@@ -283,7 +283,7 @@ nonisolated enum SelectionExtension: String, CaseIterable, Codable, Sendable {
     func extends(shift: Bool) -> Bool { self == .click ? !shift : shift }
 }
 
-/// Settings ▸ Interface ▸ Finger Taps Select. the reference app splits the hands: the
+/// Settings ▸ Interface ▸ Finger Taps Select. The hands split: the
 /// finger navigates (one tap on a solid does nothing, a double-tap sketches
 /// on the face) and the Pencil selects. Without a Pencil that would leave no
 /// way to select by touch, so Automatic turns finger selection off only once
@@ -522,7 +522,7 @@ final class AppSettings {
     var theme: AppTheme {
         didSet { defaults.set(theme.rawValue, forKey: Key.theme) }
     }
-    /// the reference app's "interface side": tool palette on the right for left-handed
+    /// The "interface side": tool palette on the right for left-handed
     /// use (panels stay put; only the palette flips).
     var paletteOnRight: Bool {
         didSet { defaults.set(paletteOnRight, forKey: Key.paletteOnRight) }
@@ -539,10 +539,10 @@ final class AppSettings {
         didSet { defaults.set(singleKeyAction.rawValue, forKey: Key.singleKeyAction) }
     }
 
-    /// the reference app's "Constraint & Locked Dimension Visibility": when on, a
+    /// "Constraint & Locked Dimension Visibility": when on, a
     /// sketch's dimensions stay on canvas after you leave the sketch, and every
     /// visible sketch shows its own — not just the one being edited. Off, they
-    /// follow the selection, which is the reference app's shipped default.
+    /// follow the selection, which is the default.
     var alwaysShowDimensions: Bool {
         didSet { defaults.set(alwaysShowDimensions, forKey: Key.alwaysShowDimensions) }
     }
@@ -647,18 +647,17 @@ final class AppSettings {
         antiAliasing = Self.launchSampleCount(defaults: defaults)
         singleKeyAction = defaults.string(forKey: Key.singleKeyAction)
             .flatMap(SingleKeyAction.init) ?? .hotkeys
-        // Both default OFF, verified against the running the reference app: its
+        // Both default OFF, by design: the
         // Constraint Settings ship "Always Show Constraints" and "Always Show
-        // Dimensions" off, with the footer "Logical constraints and locked
-        // dimensions are shown based on your current selection." Off is NOT
+        // Dimensions" off, and annotations follow the current selection. Off is NOT
         // hidden here either — individual annotations follow selected geometry.
         // `object(forKey:)` so an explicit choice survives a
         // relaunch (`bool(forKey:)` cannot tell false from unset).
         alwaysShowDimensions =
             defaults.object(forKey: Key.alwaysShowDimensions) as? Bool ?? false
         // Constraints default OFF: a canvas of ⌖ ∥ ⊥ ◎ badges over every visible
-        // sketch while you are modelling is noise, and the reference app does not do it by
-        // default either. Off still shows annotations referring to selected geometry.
+        // sketch while you are modelling is noise.
+        // Off still shows annotations referring to selected geometry.
         alwaysShowConstraints =
             defaults.object(forKey: Key.alwaysShowConstraints) as? Bool ?? false
         anchoredSketchEntity = defaults.string(forKey: Key.anchoredSketchEntity)

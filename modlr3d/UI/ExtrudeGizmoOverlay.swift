@@ -3,7 +3,7 @@
 //  modlr3d
 //
 //  The pull handle (a 3D double arrow on the drag axis, with a dotted line
-//  back to the face or edge) and the the reference app-style on-arrow value pill for
+//  back to the face or edge) and the on-arrow value pill for
 //  extrude / face push-pull / cylinder
 //  diameter. Rides the pull arrow tip (projected from world each camera move
 //  via `cameraEpoch`); tap the pill to type a value inline (Enter commits, like
@@ -82,7 +82,7 @@ struct ExtrudeGizmoOverlay: View {
     }
 
     /// Offset Face on a round: its centre line, run a little past each end
-    /// (the reference app's violet line through the round's axis). Drawn on top, like
+    /// (violet line through the round's axis). Drawn on top, like
     /// the handle, since the axis lies inside the solid.
     @ViewBuilder
     private var roundAxisLine: some View {
@@ -140,7 +140,7 @@ struct ExtrudeGizmoOverlay: View {
     }
 
     /// The faint dotted line along the drag's axis, from the face or edge
-    /// being modified to the handle (the reference app): it grows behind the arrow as
+    /// being modified to the handle: it grows behind the arrow as
     /// the drag carries it away.
     @ViewBuilder
     private func axisLine(_ anchor: ArrowAnchor) -> some View {
