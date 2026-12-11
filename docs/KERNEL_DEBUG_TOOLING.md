@@ -86,8 +86,8 @@ worked example of the bundle format.
 ## 3b. When the app wedges at 99% CPU: SAMPLE it, don't theorize
 
 `/v1/health` still answering while everything else hangs means the MainActor
-is spinning (health serves off the listener queue by design). The Motorcycle-
-cover rebuild produced exactly that, and two rounds of plausible kernel-side
+is spinning (health serves off the listener queue by design). A filleted-
+cover model produced exactly that, and two rounds of plausible kernel-side
 fixes (op deadlines — kept, they close a real gap) did not move it, because
 the spin was never in the kernel:
 

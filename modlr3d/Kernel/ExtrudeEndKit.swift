@@ -2,7 +2,7 @@
 //  ExtrudeEndKit.swift
 //  modlr3d
 //
-//  Extrude END CONDITIONS beyond a typed distance — SOLIDWORKS' "Through
+//  Extrude END CONDITIONS beyond a typed distance — "Through
 //  All" and "Up To Next", which every rib and most through-cuts are drawn
 //  with. The app's extrude node stays a distance; this kit turns an end
 //  condition into that distance at commit time from the bodies in the

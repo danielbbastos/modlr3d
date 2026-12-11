@@ -4,7 +4,7 @@
 //
 //  A sweep keeps its section NORMAL to the spine and mitres polyline corners,
 //  so a polyline sweep encloses exactly area × length. Found 2026-09-02 while
-//  building a Helicoil: BRepOffsetAPI_MakePipe along a polyline translated the
+//  building a helical coil insert: BRepOffsetAPI_MakePipe along a polyline translated the
 //  profile without turning it — every chord a skewed prism — so V/(A·L) was
 //  the mean of cos(chord angle): 0.69 for a 9-chord quarter arc, 0.5 for one
 //  90° corner, ~0 around a helix, all while BRepCheck called the solid valid.

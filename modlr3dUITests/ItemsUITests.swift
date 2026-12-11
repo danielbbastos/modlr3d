@@ -29,7 +29,7 @@ final class ItemsUITests: XCTestCase {
         app.buttons["ExitSketchButton"].tap()
     }
 
-    /// the reference app: a plane's Items row selects the plane — the row highlights,
+    /// A plane's Items row selects the plane — the row highlights,
     /// the info bar reads "1 plane" — and Sketch then starts on that plane
     /// with no plane picker (QA-01).
     func testPlaneRowSelectsPlaneReadsOnePlaneAndSketchStartsOnIt() throws {
@@ -92,7 +92,7 @@ final class ItemsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sketches"].exists)
         XCTAssertTrue(app.staticTexts["Planes"].exists)
 
-        // the reference app parity (spec §11): extrude auto-hides the sketch it
+        // Spec §11: extrude auto-hides the sketch it
         // consumed, but the row stays listed and the eye toggles it back.
         let sketchEye = app.buttons["ItemEye-Sketch 1"]
         XCTAssertTrue(sketchEye.waitForExistence(timeout: 3),

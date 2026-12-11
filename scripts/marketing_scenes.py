@@ -11,14 +11,13 @@ docs/APP_STORE_READINESS.md.
 Launch each scene in its own titled design, e.g.
 
     SIMCTL_CHILD_M3D_AGENT=1 SIMCTL_CHILD_M3D_AGENT_PORT=8899 \
-    SIMCTL_CHILD_M3D_FRESH=1 SIMCTL_CHILD_M3D_FRESH_NAME="Motorcycle Wheel" \
+    SIMCTL_CHILD_M3D_FRESH=1 SIMCTL_CHILD_M3D_FRESH_NAME="Mounting Plate" \
       xcrun simctl launch <udid> pt.tachyon.modlr
-    M3D_PORT=8899 python3 scripts/marketing_scenes.py wheel
+    M3D_PORT=8899 python3 scripts/marketing_scenes.py plate
 
-Scenes: wheel (hero, and face-on under the Export menu), plate (sketch /
-extrude / history), bottle (revolve + shell). World is Y-up; the ground
-sketch plane is XZ. (Small parts such as the 9 mm Helicoil tessellate too
-coarsely to show; scaling them up does not help.)
+Scenes: plate (sketch / extrude / history). World is Y-up; the ground
+sketch plane is XZ. (Very small parts tessellate too coarsely to show;
+scaling them up does not help.)
 """
 
 import json, os, subprocess, sys, time, urllib.error, urllib.request
@@ -75,35 +74,6 @@ def finish():
         print(f"  {b['name']:<12} {b['id']}  {b['volumeMM3']:,.0f} mm3  brep={b['brep']}")
 
 
-# ---- wheel: the motorcycle-wheel rebuild plus a revolved tyre -----------------
-
-TYRE_R = 478.0
-
-
-def wheel():
-    rebuild("rebuild_wheel.py")
-    rim = bodies()[0]["id"]
-    # Same plane as the wheel section: u = radius along world Z, v = axial along
-    # world X; revolved about v. Bead on the rim barrel (r 321.9), sidewalls
-    # clearing the flanges (r ≤ 359 at |x| 147–159), tread at r 478.
-    sk = X("sketch.create", {"name": "Tyre Section", "origin": [0, 0, 0],
-                             "xAxis": [0, 0, 1], "yAxis": [1, 0, 0]})["sketchID"]
-    side = [(325, 138), (368, 150), (412, 166), (452, 160), (473, 122)]
-    pts = [[u, -v] for u, v in side] + [[TYRE_R, 0]] + [[u, v] for u, v in reversed(side)]
-    X("sketch.addEntities", {"sketchID": sk, "entities": [
-        {"kind": "spline", "points": pts, "closed": False},
-        {"kind": "line", "a": pts[-1], "b": pts[0]}]})
-    tyre = X("feature.revolve", {"sketchID": sk, "seedPoint": [420, 0], "axisPoint": [0, 0],
-                                 "axisDirection": [0, 1], "angleDegrees": 360,
-                                 "boolean": "newBody"})["producedBodyIDs"][0]
-    # Stand it on the ground instead of half-sunk through the grid.
-    for b in (rim, tyre):
-        X("feature.transform", {"bodyID": b, "translation": [0, TYRE_R, 0]})
-    paint([rim], color=[0.80, 0.83, 0.88], metallic=0.35, roughness=0.25)
-    paint([tyre], preset="Rubber")
-    finish()
-
-
 # ---- plate: the Mac listing's mounting plate -----------------------------------
 
 def plate():
@@ -132,16 +102,8 @@ def plate():
     finish()
 
 
-# ---- bottle: revolve + shell + lip fillets --------------------------------------
-
-def bottle():
-    rebuild("rebuild_glass_bottle.py")
-    paint([b["id"] for b in bodies()], color=[0.42, 0.74, 0.66], roughness=0.15)
-    finish()
-
-
 if __name__ == "__main__":
-    scenes = {"wheel": wheel, "plate": plate, "bottle": bottle}
+    scenes = {"plate": plate}
     if len(sys.argv) != 2 or sys.argv[1] not in scenes:
         sys.exit(f"usage: marketing_scenes.py {'|'.join(scenes)}")
     scenes[sys.argv[1]]()

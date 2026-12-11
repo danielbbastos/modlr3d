@@ -5,7 +5,7 @@
 //  Merging same-domain faces after a boolean (ShapeUpgrade_UnifySameDomain)
 //  can break a valid result, and it rewrites edges of the shape it is given
 //  in place, edges the result shares with the operands, the stored bodies.
-//  Practice problem 18.19 in drawing order: the window cut after the Ø13
+//  A reported lever case in drawing order: the window cut after the Ø13
 //  boss came out with an unorientable boss face, and the Ø6 bore through the
 //  boss after it left the part itself invalid, healed to a 12.9 mm tolerance,
 //  with every later cut removing nothing (2026-09-17). The boolean now merges

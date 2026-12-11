@@ -91,7 +91,7 @@ final class PlanesUITests: XCTestCase {
 
     /// A curved wall is not a sketch plane: a finger double-tap on the
     /// cylinder's side starts no sketch; on its flat cap it does (QA-01,
-    /// the reference app sketches on planar faces only).
+    /// sketches start on planar faces only).
     func testFingerDoubleTapRefusesCurvedWallAndAcceptsCap() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
@@ -139,7 +139,7 @@ final class PlanesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Drag to orbit — pick a tool to draw"].waitForExistence(timeout: 4))
     }
 
-    /// Named views while sketching (QA-03, the reference app): the sketch's own
+    /// Named views while sketching (QA-03): the sketch's own
     /// head-on view keeps it; any other named view ends it. A free orbit
     /// keeps it and offers Look at Sketch, which returns head-on.
     func testNamedViewsWhileSketchingKeepOrEndTheSketch() throws {
@@ -177,7 +177,7 @@ final class PlanesUITests: XCTestCase {
         sleep(2) // camera flight back
         XCTAssertFalse(app.buttons["LookAtSketch"].exists)
 
-        // Isometric is not the sketch's view: the sketch ends (the reference app).
+        // Isometric is not the sketch's view: the sketch ends.
         app.buttons["ViewsMenu"].tap()
         let isometric = app.buttons["Isometric"].firstMatch
         XCTAssertTrue(isometric.waitForExistence(timeout: 3))

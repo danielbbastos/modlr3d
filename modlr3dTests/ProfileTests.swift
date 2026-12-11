@@ -405,7 +405,7 @@ final class ProfileTests: XCTestCase {
 }
 
 /// Endpoints that agree to a few microns but not to the node quantum still
-/// close a loop — practice sheet 7.2's spherical cap (2026-09-05): the arc's
+/// close a loop — a spherical cap (2026-09-05): the arc's
 /// angles were derived from a line endpoint rounded to 1e-3, so the arc
 /// started 2e-5 mm off the line and the loop was "unresolved".
 final class ProfileEndpointWeldTests: XCTestCase {
@@ -445,7 +445,7 @@ final class ProfileCrossingOutlineTests: XCTestCase {
     // full circles, and `holes(of:)` (centroid test) took the smaller for a
     // hole of the larger. Extruding the region between them built a face whose
     // inner wire crossed its outer one: an invalid solid with the whole small
-    // circle subtracted (practice sheet 18.8B, repro: 20 043.361 mm³ where the
+    // circle subtracted (reported repro: 20 043.361 mm³ where the
     // region is 20 188.652).
 
     private func makeSketch(_ entities: [SketchEntity]) -> Sketch {
@@ -603,7 +603,7 @@ final class ProfileCrossingOutlineTests: XCTestCase {
         XCTAssertEqual(rest.area, Double.pi * 75, accuracy: Double.pi * 75 * 0.01)
     }
 
-    /// Practice problem 13.9's front sketch: the hull of three R40 tubes,
+    /// A reported case's front sketch: the hull of three R40 tubes,
     /// touching its Ø200 outer circle at three points, is a hole of the
     /// circle. Checked with the tubes as chords (the recipe) and as exact
     /// arcs.

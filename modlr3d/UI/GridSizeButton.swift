@@ -2,8 +2,7 @@
 //  GridSizeButton.swift
 //  modlr3d
 //
-//  The grid size, always on screen beside the viewport (the reference app shows it the
-//  same way): tool drags — extrude, fillet, chamfer, section, move — snap in
+//  The grid size, always on screen beside the viewport: tool drags — extrude, fillet, chamfer, section, move — snap in
 //  steps of exactly this size, so the person has to be able to read it at a
 //  glance. Its menu picks the length unit and locks the grid (View ▸ Grid ▸
 //  Lock Grid Size, which used to be the only way in).

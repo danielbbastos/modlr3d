@@ -284,7 +284,7 @@ final class SelectionUXTests: XCTestCase {
 
     // MARK: - Items plane selection
 
-    /// the reference app: a plane's Items row selects the plane and Sketch then starts
+    /// A plane's Items row selects the plane and Sketch then starts
     /// on it directly (QA-01; the row used to be a no-op).
     func testItemsPlaneRowSelectsPlaneAndSketchStartsOnIt() throws {
         let vm = try makeViewModel()
@@ -294,7 +294,7 @@ final class SelectionUXTests: XCTestCase {
         vm.selectItemPlane(plane.id)
         XCTAssertEqual(vm.selectedPlane?.id, plane.id)
         XCTAssertEqual(vm.mode, .idle)
-        // Info bar reads "1 plane" (the reference app) while the plane is selected.
+        // Info bar reads "1 plane" while the plane is selected.
         XCTAssertEqual(vm.selectionMeasurements.map { "\($0.label): \($0.value)" },
                        ["Selected: 1 plane"])
 
@@ -348,7 +348,7 @@ final class SelectionUXTests: XCTestCase {
 
     // MARK: - Two parallel lines read their distance (QA-29)
 
-    /// the reference app's info bar for two selected parallel lines adds the distance
+    /// info bar for two selected parallel lines adds the distance
     /// between them ("2 edges  279,925.293 mm  22,558.0444 mm", 2026-09-13);
     /// no per-entity dimension labels are drawn for a multi-selection there
     /// or here, so crowded labels cannot occur.
@@ -379,7 +379,7 @@ final class SelectionUXTests: XCTestCase {
 
     // MARK: - Named views while sketching (QA-03)
 
-    /// the reference app: a named view that is not the sketch's head-on view (or its
+    /// A named view that is not the sketch's head-on view (or its
     /// underside) ends the sketch; its own head-on views keep it.
     func testNamedViewEndsSketchUnlessHeadOn() throws {
         let vm = try makeViewModel()
@@ -418,7 +418,7 @@ final class SelectionUXTests: XCTestCase {
 
     // MARK: - Space: sketch on the hovered plane (QA-02)
 
-    /// the reference app: Space with the pointer over a plane or face starts a sketch
+    /// Space with the pointer over a plane or face starts a sketch
     /// there. Nothing hovered, or a curved wall, does nothing.
     func testSpaceStartsSketchOnHoveredPlaneOrFace() throws {
         let vm = try makeViewModel()
@@ -502,8 +502,8 @@ final class SelectionUXTests: XCTestCase {
     // MARK: - Sketch plane picker: face / curved face / miss (QA-01)
 
     /// With a sketch tool armed and no plane chosen: a planar cap is the
-    /// sketch plane, a curved wall is refused and keeps the picker up
-    /// (the reference app sketches on planar faces only), and a bare-grid miss falls
+    /// sketch plane, a curved wall is refused and keeps the picker up,
+    /// and a bare-grid miss falls
     /// back to the ground plane.
     func testPlanePickerAcceptsCapRefusesCurvedWallAndFallsBackToGround() throws {
         let vm = try makeViewModel()

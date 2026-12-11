@@ -188,7 +188,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// tilts the solid, the normal axis twists it).
     case rotateFace(face: FaceRef, angle: Expr, axis: PointWrapper)
     /// Draft (taper) an EXISTING face by `angle` degrees about the line where
-    /// it meets the neutral plane — SOLIDWORKS' Draft, the "ALL DRAFT 5°" of a
+    /// it meets the neutral plane — Draft, the "ALL DRAFT 5°" of a
     /// cast part. Positive narrows the body away from the neutral plane.
     /// Distinct from `draftExtrude`, which tapers as it CREATES the prism.
     case draftFace(face: FaceRef, neutralOrigin: PointWrapper,
@@ -204,7 +204,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// surfaces back together, deleting the feature (hole, pocket, boss) they
     /// belong to. B-rep only — a mesh has no surfaces to extend.
     case deleteFace(body: BodyRef, faces: [FaceRef])
-    /// Offset Face (spec §4.2, the reference app's default tool for a picked face):
+    /// Offset Face (spec §4.2, the default tool for a picked face):
     /// move `faces` `distance` along their own outward normals — positive
     /// adds material — and let the neighbouring faces extend or trim to meet
     /// them. No Boolean, so it never makes a new body or cuts through.
@@ -213,7 +213,7 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// chain is found again at every replay, so only the picks are stored.
     /// B-rep only.
     case offsetFace(body: BodyRef, faces: [FaceRef], distance: Expr)
-    /// Offset Face's Radius / Diameter on a round (the reference app): re-make the
+    /// Offset Face's Radius / Diameter on a round: re-make the
     /// blend `faces` — and every round of the same radius tangent to them,
     /// found again at each replay — at `radius`, still tangent to the faces
     /// they round. Not tied to the fillet feature that made them, so it works
@@ -893,7 +893,7 @@ nonisolated extension FeatureGraph {
         // evalBoolean got, applied late to this branch: the Euclid CSG here
         // ran UNCONDITIONALLY and was thrown away whenever OCCT succeeded,
         // and on a dense adopted tessellation it is not merely slow but
-        // UNBOUNDED (the Motorcycle-cover nub union wedged the MainActor
+        // UNBOUNDED (a tangent union in a filleted cover model wedged the MainActor
         // here at 99% CPU, past every kernel deadline, because the spin was
         // never in the kernel).
         //
@@ -1502,7 +1502,7 @@ nonisolated extension FeatureGraph {
         // real face about its intersection with the neutral plane, so a
         // drafted casting stays analytic — filletable, shellable, exportable —
         // where the mesh path below only shears render polygons and left the
-        // body mesh-only (the Level 12/13 practice sheets stopped there). The
+        // body mesh-only (earlier models stopped there). The
         // picked face is handed to OCCT by a point on it, like the shell's
         // openings. A brep body whose OCCT draft is refused falls through to
         // the mesh path rather than erroring: the mesh result is the same
@@ -1569,7 +1569,7 @@ nonisolated extension FeatureGraph {
         // centroid of the whole face: a full 360° cylinder's facets average
         // to a point ON the axis, whose radial direction is undefined, and
         // every cylindrical draft in the app was silently skipped that way
-        // (found by the Level 12/13 casting sheets, 2026-09-04).
+        // (found 2026-09-04).
         let axis = simd_normalize(cyl.axisDir)
         for t in cyl.triangles where t * 3 + 2 < mesh.indices.count {
             var sum = SIMD3<Double>.zero
@@ -1866,7 +1866,7 @@ nonisolated extension FeatureGraph {
             // centroid, not the outline's: an annular or L-shaped face's
             // outline centroid lies in its hole or outside it, and the shell
             // of every ring-topped hub was refused with "no face within
-            // tolerance of the pick" (Level 13 practice sheets, 2026-09-04).
+            // tolerance of the pick" (2026-09-04).
             let openPoints: [SIMD3<Double>] = openFaces.map {
                 Self.pointOnPlanarFace($0, mesh: body.render)
             }
@@ -2404,7 +2404,7 @@ nonisolated extension FeatureGraph {
         // This branch used to run the Euclid CSG unconditionally and then
         // ASSIGN the OCCT result's brep over it, which was not merely wasted
         // work: it KILLED the app. A loft whose top section sits exactly on
-        // the target's bottom face (the BEG 55 motor end cap, 2026-09-02)
+        // the target's bottom face (a motor end cap, 2026-09-02)
         // hands the Euclid union two coincident coplanar caps whose edges
         // disagree at the 1e-6 level — the target's CSG mesh is rebuilt from
         // Float32 render buffers, the tool's is Double — and the BSP clip
@@ -3062,8 +3062,8 @@ private nonisolated struct EvalState {
             // Several regions can be bounded by the SAME entities — a circle
             // crossed by a rectangle's edge splits into two regions that both
             // list {circle, rect} — so the recorded seed decides between id
-            // matches before the first match is taken on faith (practice
-            // problem 4.38's counterbore, 2026-09-04: the wrong region replayed
+            // matches before the first match is taken on faith (a reported
+            // counterbore, 2026-09-04: the wrong region replayed
             // and the touch commit fell back to a broken mesh).
             let exact = detected.filter { $0.sourceEntityIDs == wanted }
             let supersets = detected.filter { wanted.isSubset(of: $0.sourceEntityIDs) }

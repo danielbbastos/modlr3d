@@ -14,7 +14,7 @@ nonisolated enum SketchTessellator {
     static let circleSegments = 64
 
     /// Triangulated fill for a closed profile (holes cut out), as world-space
-    /// triangles for the viewport overlay. This is the the reference app "fill color"
+    /// triangles for the viewport overlay. This is the "fill color"
     /// affordance showing a region can be pulled into 3D.
     static func fillTriangles(
         for profile: Profile,

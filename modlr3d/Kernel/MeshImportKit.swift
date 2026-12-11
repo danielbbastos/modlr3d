@@ -36,7 +36,7 @@ nonisolated enum MeshImportError: Error, Equatable {
     case empty
 }
 
-/// A length unit a mesh file may have been authored in (the reference app's import
+/// A length unit a mesh file may have been authored in (import
 /// prompt offers the same five).
 nonisolated enum MeshImportUnit: String, CaseIterable, Identifiable, Sendable {
     case millimetres, centimetres, metres, inches, feet

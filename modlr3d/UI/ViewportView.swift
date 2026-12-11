@@ -223,8 +223,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
 
     func gestureTapped(at point: CGPoint) {
         // Orientation cube first: taps on it never reach the model. A finger
-        // lands on the nearest FACE (the reference app ignores edges and corners under
-        // a fingertip); the Pencil or a pointer can pick an edge (a 45° view)
+        // lands on the nearest FACE (edges and corners under
+        // a fingertip are ignored); the Pencil or a pointer can pick an edge (a 45° view)
         // or a corner (an isometric one).
         if let renderer, let view,
            let pose = OrientationCube.hitPose(
@@ -474,7 +474,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         guard let ray = ray(at: point) else { return false }
 
         // Once a Pencil has been used, the Pencil uses tools and the finger
-        // only navigates (the reference app): a finger drag never grabs a pull arrow,
+        // only navigates: a finger drag never grabs a pull arrow,
         // blend arrow, gizmo handle, section arrow or measure point — it
         // orbits. Finger-only users keep every handle.
         if isFinger && viewModel.sawApplePencil {
@@ -515,7 +515,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return true
         }
 
-        // Sketch mode: the Pencil draws, the finger navigates (the reference app). A
+        // Sketch mode: the Pencil draws, the finger navigates. A
         // finger drag after a Pencil was seen already returned above, so a
         // finger reaching here is a finger-only user, who draws with it.
         if viewModel.mode.isSketching {
@@ -580,7 +580,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         }
 
         // Chamfer/Fillet pick: grabbing the edge arrow scrubs the blend size
-        // (drag into the body = bigger, the reference app §4.3); anywhere else orbits.
+        // (drag into the body = bigger, §4.3); anywhere else orbits.
         if case .pickingBlendEdges = viewModel.mode {
             if let arrow = viewModel.pullArrowState,
                hitsPullArrowScreen(point: point, arrow: arrow),
@@ -694,8 +694,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             }
         }
 
-        // Body mode: a Pencil drag starts a sketch under the pen and draws
-        // (the reference app). A finger drag on a sketch region orbits. (It used to
+        // Body mode: a Pencil drag starts a sketch under the pen and draws.
+        // A finger drag on a sketch region orbits. (It used to
         // push/pull the region into an extrude, which hijacked orbit drags
         // that started over a profile; extrude from a tap and the arrow
         // instead.)
@@ -805,7 +805,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         guard let delta = session.translationDelta(for: ray) else { return }
         gizmoDebug("move \(session.part) delta \(delta)")
         // Arrows step by the grid size; the plane squares slide freely in
-        // their plane (smooth placement, as in the reference app).
+        // their plane (smooth placement).
         viewModel.updateMove(delta: session.part.isPlane ? delta : viewModel.gridSnappedMoveDelta(delta))
         sceneDidChange()
     }
@@ -943,7 +943,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         viewModel.cancelHoldSelect()
     }
 
-    /// Apple Pencil double-tap → undo the last action (a the reference app-style shortcut).
+    /// Apple Pencil double-tap → undo the last action.
     func gesturePencilDoubleTapped() {
         viewModel.sawApplePencil = true
         if viewModel.session.undoStack.canUndo || viewModel.hasPendingRectangle {

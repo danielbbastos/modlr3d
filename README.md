@@ -1,8 +1,5 @@
 # Modlr 3D
 
-> Sketch usability work (September 2026): [current implementation status and 42-issue queue](docs/archive/sketch-parity/SKETCH_PARITY_IMPLEMENTATION.md). Earlier parity notes contain historical defaults; both annotation visibility switches currently default off (selection-based).
-
-
 A free, open-source direct-modeling CAD app for iPad, iPhone and Apple silicon
 Macs.
 Built with SwiftUI, a **custom Metal renderer**, and a dual geometry kernel:
@@ -79,10 +76,9 @@ translated: [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
 
 ## Getting started
 
-First launch opens a welcome screen; **Add Sample Designs** puts four
-editable examples (a motorcycle wheel, a mounting plate, a glass bottle
-and a plate cam) into a Demos folder in the gallery. It is always
-available again from the gallery's … menu.
+First launch opens a welcome screen; **Add Sample Designs** puts two
+editable examples (a mounting plate and a plate cam) into a Demos folder in
+the gallery. It is always available again from the gallery's … menu.
 
 **Install [Git LFS](https://git-lfs.com) before cloning.** The prebuilt
 `ThirdParty/OCCT.xcframework` (the OCCT static libs, ~280 MB) is stored via Git
@@ -262,7 +258,7 @@ feature edges come from a 20° dihedral-angle threshold.
 ## Why these choices?
 
 Commercial direct-modeling CAD apps generally pair a licensed proprietary
-kernel — Siemens Parasolid, say — with a renderer written in-house. A licensed
+kernel with a renderer written in-house. A licensed
 kernel isn't an option for an open-source app, so the project started on an open
 mesh library (Euclid) behind a kernel facade (`KernelOps`) that a stronger
 kernel could replace later. That replacement is now underway: **OCCT**, the

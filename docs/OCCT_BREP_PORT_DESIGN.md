@@ -12,8 +12,8 @@ circle is tessellated to a fixed segment count *before* any solid exists
 (`ProfileDetector.circleSegments = 48`), so "extrude a circle" produces a
 48-sided prism, not a cylinder. Fillet/chamfer/shell then operate on those
 facets, so curved-wall results look and behave wrong. There is no mesh-side fix;
-the representation itself must become exact. That is a B-rep kernel — Parasolid
-(commercial) or **OpenCASCADE / OCCT (LGPL)**.
+the representation itself must become exact. That is a B-rep kernel — a commercial one
+ or **OpenCASCADE / OCCT (LGPL)**.
 
 ## Goal / non-goals
 

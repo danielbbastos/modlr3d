@@ -1,6 +1,6 @@
 # Modlr — 한국어(ko) 용어집
 
-기준: Autodesk Fusion · SOLIDWORKS · Onshape · the reference app · FreeCAD 한국어판의 CAD 용어, Apple 한국어 iOS/macOS의 표준 인터페이스 용어, 도면 표제란은 KS 제도 관행.
+기준: 일반적인 한국어 CAD 용어와 FreeCAD 한국어판, Apple 한국어 iOS/macOS의 표준 인터페이스 용어, 도면 표제란은 KS 제도 관행.
 
 문체: 명령·메뉴·버튼은 짧은 명사형(돌출, 모깎기, 삭제). 상태 표시줄·힌트·오류는 합니다/하세요체. 개수는 "바디 3개"처럼 명사 + 수 + 단위. 삽입 값 뒤 조사는 `%@을(를)`, `%@이(가)`, `%@(으)로` 병기형.
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Sketch | 스케치 | |
 | Extrude | 돌출 | |
-| Revolve | 회전 | Fusion·Onshape 관행. Rotate와 같은 낱말이므로 문장에서는 "회전축", "회전 각도"로 구분 |
+| Revolve | 회전 | CAD 관행. Rotate와 같은 낱말이므로 문장에서는 "회전축", "회전 각도"로 구분 |
 | Sweep | 스윕 | |
 | Loft | 로프트 | |
 | Helix | 나선 | Pitch = 피치, Turns = 회전 수 |

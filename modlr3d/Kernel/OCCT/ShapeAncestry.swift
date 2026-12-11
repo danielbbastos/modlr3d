@@ -389,7 +389,7 @@ nonisolated extension OCCTKernel {
     /// end grew the body 2 mm on all sides, 2026-12-09 — or move a larger
     /// coplanar face. Then the face is moved with the push/pull kernel
     /// instead (a refusal stays a refusal: past the limit is past it): the face moves along its normal, a round
-    /// along its edge goes with it, and the neighbours follow (the reference app).
+    /// along its edge goes with it, and the neighbours follow.
     /// A nil `flat` (a curved face, several faces) is the plain offset.
     static func checkedOffsetFacesResultWithAncestry(
         _ handle: BRepHandle, at points: [SIMD3<Double>], distance: Double,

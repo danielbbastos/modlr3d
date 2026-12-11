@@ -156,12 +156,12 @@ nonisolated struct SignatureNaming: TopoNaming {
         // PATHOLOGY BUDGET. This pass is O(faces × inputs), which is fine
         // for the tens-of-faces bodies it was built for — and wedged the
         // MainActor for MINUTES when a tangent-contact fuse tessellated
-        // into tens of thousands of sliver faces (Motorcycle-cover nub,
+        // into tens of thousands of sliver faces (a filleted cover's nub,
         // 2026-09-01, found by sampling the spin). Past the budget every
         // face takes the area-rank fallback role: roles are a resolve
         // TIEBREAK, honest degradation is bounded time, and element names
         // (attached separately) are unaffected. The product is Int64: on
-        // 32-bit Int (the WebAssembly build) the motorcycle-wheel sample's
+        // 32-bit Int (the WebAssembly build) a large wheel-like model's
         // 73,612 × 68,865 overflows and traps (modlr3d-cloud, 2026-10-11).
         if Int64(faces.count) * Int64(max(inputEntries.count, 1)) > Int64(Self.propagateBudget) {
             return FaceTable(entries: faces.enumerated().map { i, face in

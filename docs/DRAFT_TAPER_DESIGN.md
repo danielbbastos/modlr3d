@@ -52,8 +52,8 @@ draft falls back to the polygon path only then.
 
 Real cast and moulded parts have DRAFT: the walls of an extruded feature
 taper by a few degrees so the part releases from the mould. Every catalogue
-and tutorial part that hit this gap named it explicitly — the reference
-Motorcycle-cover's two 10° tapers, the wheel-cutter's −5°, casting features
+and tutorial part that hit this gap named it explicitly — a filleted
+cover's two 10° tapers, the wheel-cutter's −5°, casting features
 generally — and each was rebuilt "extruded straight, taper unexpressed",
 leaving downstream volumes approximate by design. A straight prism is the
 one thing the extrude path cannot vary; this closes it.
@@ -129,7 +129,7 @@ caller gives an angle, not a hand-computed second profile.
   outline has short edges — a 2 mm corner cut, the chords of a tessellated
   round — that an inward offset larger than ~2.4× their length CONSUMES:
   the edge's two mitres cross and its offset copy runs backwards.
-  `ProfileOffset.offsetLoop` used to return nil for any of them (the BEG 55
+  `ProfileOffset.offsetLoop` used to return nil for any of them (a
   motor plate could only be drafted as a rectangle). It now does what every
   kernel does — the edge vanishes and its neighbours meet — with one twist
   the loft imposes: the vertex COUNT must survive because base and offset

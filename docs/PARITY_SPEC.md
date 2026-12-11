@@ -28,11 +28,11 @@ audit against the current source tree.
 - `[mesh-kernel OK]` — achievable with the current Euclid mesh-CSG kernel plus
   app/renderer/UI code. No commercial component required.
 - `[needs constraint solver]` — requires a 2D geometric constraint solver
-  (the reference app uses Siemens D-Cubed; open fallback: planegcs / SolveSpace solver).
+  (open option: planegcs / SolveSpace solver).
 - `[needs history engine]` — requires a parametric feature graph with
   re-evaluation (feature tree, dependency tracking, rebuild).
 - `[needs B-rep kernel]` — requires exact boundary representation
-  (the reference app uses Siemens Parasolid; open fallback: OpenCASCADE).
+  (open option: OpenCASCADE).
 - `[platform/service]` — cloud, account, collaboration, or OS-integration
   work; no geometry involved.
 
@@ -986,7 +986,7 @@ stored radius/diameter value as the offset distance ("may give unexpected
 results"). Workflow: select face(s) → gizmo or numeric → Done / tap empty
 grid.
 **Status:** ✅ done on analytic (B-rep) bodies, 2026-12-02. A tapped face
-opens Offset Face (`selectFaceOrBody` → `offsetFaceContext`), as in the reference app:
+opens Offset Face (`selectFaceOrBody` → `offsetFaceContext`):
 the arrow or the bar's number moves the face along its outward normal, and
 `OCCTBridge offsetFacesOfShape:` re-makes the solid with
 `BRepOffset_MakeOffset` (zero global offset, `SetOffsetOnFace` on the picks,
@@ -1004,7 +1004,7 @@ through the offset's history; the tangent chain is found again on replay.
 A fillet's round opens on Radius and re-makes the round at the new radius,
 still tangent (`FeatureKind.blendRadius`); a chamfer's bevel opens on
 Offset; both are selected whole, and Edit Fillet / Edit Chamfer in the bar
-reopens the blend feature (the reference app, 2026-12-03). A flat outermost face
+reopens the blend feature (2026-12-03). A flat outermost face
 pushed in past what BRepOffset follows is cut along the moved plane.
 One flat face's offset is checked (`OCCTKernel.checkedOffsetFacesResultWithAncestry`,
 2026-12-09): when the volume change is not within ¼–4× area × distance —
@@ -1035,10 +1035,10 @@ background like a drag frame and settles the same way, and a commit tapped
 right after it waits for it behind the "Computing…" card. A new preview
 still queues behind one already running (2026-12-10).
 Extrude stays one switch away in the bar (one flat face only), and it is
-the reference app's Extrude, not a moved face: the face's own prism, added when pulled
+an Extrude, not a moved face: the face's own prism, added when pulled
 out and cut when pushed in (Auto Boolean), so a round along its edge stays
 (`ToolContext.extrudesFacePrism`, 2026-12-09). The preview is the exact
-Boolean result with the old shape ghosted, as the reference app shows it (2026-12-10);
+Boolean result with the old shape ghosted (2026-12-10);
 New Body / Intersect, or an OCCT refusal, show the plain prism.
 Offset Face replay that falls back to push/pull carries face labels forward
 geometrically, as a Push/Pull replay does.
@@ -1717,7 +1717,7 @@ reference variables ("Cap Height / 2", "Pattern Length - Circle Diameter +
 (Circle Diameter/2)"); results recompute on variable change; expressions can
 be copied/pasted between fields. Built-in function library: sqrt, sign,
 floor, ceil, round, abs, mod, min, max, avg, sin/cos/tan/cotan/sec/cosec +
-their inverses + arctan2, pi(), radians(); evaluation uses the Parasolid
+their inverses + arctan2, pi(), radians(); evaluation uses a
 1e-8 tolerance. Unit handling: cross-unit conversion within a type works
 (5mm + 2cm → 25mm); mixing unit TYPES (e.g. length + angle) errors;
 intermediate area/volume results are allowed but the FINAL result must be a
@@ -1743,9 +1743,8 @@ today).
 camera; pinch zooms; with 2-Finger Rotation enabled a two-finger twist rotates
 the view. Pencil never orbits — it draws/selects. Double-tap a face with a
 finger = zoom to face; double-tap the Orientation Cube = reset view. Camera
-never locks up mid-tool. Desktop mappings + Navigation Presets (the reference app
-Default/Classic + Alias/CATIA/NX/Blender/Plasticity/Fusion 360/OnShape/Rhino/
-SketchUp/SolidWorks emulations).
+never locks up mid-tool. Desktop mappings + Navigation Presets (mouse
+schemes compatible with common CAD and DCC apps).
 **Status:** 🟡 partial — two-finger pan and pinch zoom are implemented and
 never blocked; one-finger orbit works from empty grid but IS claimed by
 active tools — sketch-mode drags draw, extrude/face-pull drags pull, gizmo
@@ -1755,8 +1754,8 @@ to the `ViewportView.gestureDragBegan` delegate first and falls back to
 orbit only when no tool claims it). Mid-sketch orbit: tapping the ACTIVE
 sketch tool deselects it (`deselectSketchTool`, `tool: nil`), after which
 empty-space drags orbit and "Normal to Sketch" restores head-on.
-Sketch projection (Settings ▸ Flat View While Sketching, 2026-12-09, as
-the reference app): entering a sketch flies head-on into orthographic; an orbit drops
+Sketch projection (Settings ▸ Flat View While Sketching, 2026-12-09):
+entering a sketch flies head-on into orthographic; an orbit drops
 to perspective for the rest of the sketch (passing head-on again does not
 restore it); Normal to Sketch flies head-on and restores orthographic. A
 sketch opened from a 3D line tap keeps the exact view and projection, with
@@ -1989,7 +1988,7 @@ which are the same behaviors already counted under §4.1, §5.1, and §8.1): no
 suggestion menu or "More" overflow exists anywhere, and the item's core
 deliverable — a menu recommending valid tools — is 0% present. The credited
 conventions: selecting a profile fill jumps into Extrude, a selected face
-opens Offset Face (2026-12-02, the reference app's mapping; Extrude is a switch in its
+opens Offset Face (2026-12-02; Extrude is a switch in its
 bar), a selected body immediately shows the move gizmo, tapping the grid
 commits a profile extrude or a face offset (see §4.1, §4.2). The only genuinely selection-adaptive
 UI is the contextual `NumericInputBar`, the mode-dependent status pill
@@ -2209,13 +2208,11 @@ shared names with History (no history engine).
 ### 12.1 Import
 
 **Spec:** Formats — 2D: DWG, DXF (lines, polylines, beziers, arcs, circles/
-ellipses, polygons; annotations/layers/colors dropped). 3D: X_T/X_B
-(Parasolid), STEP, IGES, STL (reference only), its own native format,
-SLDPRT, SLDASM
-(+ Enterprise: NX, CATIA, Creo, Solid Edge, JT). Images: PNG/JPG/PDF(1 page)/
+ellipses, polygons; annotations/layers/colors dropped). 3D: STEP, IGES, STL (reference only), and proprietary kernel and
+native CAD formats. Images: PNG/JPG/PDF(1 page)/
 TIFF/BMP/ICO/RAW/GIF. Limits: 1 km³ design space. Import Preferences (STEP/
-IGES/CATIA/SolidWorks/Solid Edge): Simplify Geometry, Advanced Healing
-(Parasolid Bodyshop), Healing (HOOPS), Accurate Edge Computation, Sewing,
+IGES and proprietary CAD): Simplify Geometry, Advanced Healing,
+Healing, Accurate Edge Computation, Sewing,
 Import Planar Curves as Sketches. Native-format imports keep editable per-feature
 history; all other formats arrive as a single Import history step. STEP
 assembly hierarchy → nested folders. Mesh rules: booleans work only on closed
@@ -2257,15 +2254,14 @@ everything is a mesh here), DXF (R12/R2000-common subset — LINE, CIRCLE,
 ARC, LW/POLYLINE — landing in a ground-plane sketch as one undo step,
 `DXFKit.importDXF`), and reference images (PNG/JPEG via Photos or
 Files, §6.3), and textured meshes — glTF/GLB, USDZ, OBJ+MTL, .blend, or a
-zip of them (`MeshImportKit`). **Import Units prompt** (the reference app parity):
+zip of them (`MeshImportKit`). **Import Units prompt** (Import Units):
 every mesh pick (STL included) opens `MeshUnitPromptSheet` showing the
 model's size under mm / cm / m / in / ft with the detected unit
 preselected — declared for glTF/USD/Blender, a size guess for OBJ/STL —
 and builds only on Import. Missing: every other format, import
 preferences, assembly folders.
 **Feasibility:** STL/OBJ/3MF/DXF [mesh-kernel OK]; STEP/IGES
-[needs B-rep kernel] (OpenCASCADE); X_T/X_B, SLDPRT/SLDASM, CATIA/NX/Creo/
-Solid Edge/JT — commercial-licensed formats, see IMPLEMENTATION_PLAN;
+[needs B-rep kernel] (OpenCASCADE); proprietary native CAD formats — commercial-licensed, see IMPLEMENTATION_PLAN;
 images [mesh-kernel OK]
 
 ### 12.2 Export
@@ -2341,7 +2337,7 @@ name/date. One-person-at-a-time editing guidance.
 **Status:** 🟡 partial — a project gallery exists: grid of cards with rendered
 thumbnails, create, open, rename (alert), duplicate (with bodies/sketches/
 thumbnail), delete (`ProjectGalleryView`, SwiftData persistence, debounced
-autosave in `DocumentSession`). **Folders** (the reference app 5.492): nested
+autosave in `DocumentSession`). **Folders**: nested
 `ProjectFolder`s with a folder sidebar on regular widths, breadcrumbs,
 browser-style Back/Forward (⌘[ / ⌘]), folder cards showing their counts,
 drag-and-drop of designs and folders onto folder cards / sidebar rows /
@@ -2426,7 +2422,7 @@ shared-link AR [platform/service]
 **Note — subscription plan gating (deliberate scope cut):** the reference app gates
 behavior by plan: Basic is limited to 2 projects and export to
 low-resolution STL/3MF only; Pro unlocks custom mesh export tolerance;
-advanced import formats (NX/CATIA/Creo/Solid Edge/JT) and Vision Pro review
+advanced proprietary import formats and Vision Pro review
 are Enterprise-only. modlr3d implements NO plan gating — every
 implemented feature is unconditionally available — so gated limits are
 recorded here only to explain corpus workflows, not as product logic to
@@ -2867,8 +2863,8 @@ Navigation: presets, 2-Finger Rotation, zoom direction, start screen
 mode (show touches/keys); Sync status + manual sync; About (version, terms,
 usage-data opt-out); Account deletion. Units: mm/cm/m/in/ft; angle decimal or
 fractional.
-**Added (2026-10-12):** Mouse Navigation ▸ Navigation Preset (Modlr3D,
-SOLIDWORKS, Fusion, Onshape — what right / middle drags do, with Shift /
+**Added (2026-10-12):** Mouse Navigation ▸ Navigation Preset (Modlr3D
+and three compatible mouse schemes — what right / middle drags do, with Shift /
 Control) and Reverse Scroll Direction; the mouse wheel now zooms and a
 trackpad's two-finger scroll pans on iPad and Mac. Graphics ▸ Tessellation
 Quality (applies at the next launch). Tutorial Mode ▸ Display Touches and

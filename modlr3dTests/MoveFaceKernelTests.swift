@@ -2,7 +2,7 @@
 //  MoveFaceKernelTests.swift
 //  modlr3dTests
 //
-//  KernelOps.moveFace: the general the reference app "Move" on a face. Translating a
+//  KernelOps.moveFace: the general "Move" on a face. Translating a
 //  face's vertices by a 3D delta deforms the solid — a lateral move shears a
 //  box into a parallelepiped (volume preserved), a normal move thickens it
 //  (volume grows by faceArea·distance, matching push/pull).

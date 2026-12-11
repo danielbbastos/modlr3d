@@ -7,13 +7,13 @@ the cycloidal cam — then pulled back as a `.os3d` archive with
 `GET /v1/archive` and a 512 px viewport PNG for the welcome screen. The app
 keeps the feature history, so a sample opens fully editable.
 
-    scripts/demo_models.py [--udid UDID] [--app PATH] [wheel|plate|bottle|cam …]
+    scripts/demo_models.py [--udid UDID] [--app PATH] [plate|cam …]
 
 Needs a DEBUG build installed on the simulator (`xcodebuild build …` then
 `simctl install`); the script launches it once per sample with M3D_FRESH and
 M3D_AGENT on port 8899, and terminates it afterwards. Re-run after a change
 to the archive format, and check the volumes it prints against the recipes'
-own expectations (rebuild_*.py) before committing the new files.
+own expectations (rebuild_cycloidal_cam.py) before committing the new files.
 """
 
 import argparse, os, subprocess, sys, time, urllib.request
@@ -30,13 +30,10 @@ import marketing_scenes as scenes  # noqa: E402  (reads M3D_PORT at import)
 
 # id (file name) -> (design name, scene)
 SAMPLES = {
-    "wheel":  ("Motorcycle Wheel", "wheel"),
     "plate":  ("Mounting Plate",   "plate"),
-    "bottle": ("Glass Bottle",     "bottle"),
     "cam":    ("Plate Cam",        "cam"),
 }
-FILE_IDS = {"wheel": "motorcycle-wheel", "plate": "mounting-plate",
-            "bottle": "glass-bottle", "cam": "plate-cam"}
+FILE_IDS = {"plate": "mounting-plate", "cam": "plate-cam"}
 
 
 def cam():

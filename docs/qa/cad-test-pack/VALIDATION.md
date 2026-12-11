@@ -8,7 +8,7 @@ The original generator used the repository's OCCT 7.8.1 public APIs to construct
 
 `fixtures/occt_validation.csv` records the actual round-trip measurements, bounds, counts, and surface categories. `fixture_manifest.json` records the intended measurements and SHA-256 checksums. All 32 distributed fixture files matched their recorded sizes and checksums in the final packaging check.
 
-Several construction routes differ from the app exercise: cavity subtraction for the Shell tray, concentric cylinders for the revolved washer, a cylinder for the straight Sweep target, and a cone for the Loft target. Their formulas provide independent mathematical checks. The generator and app share the OCCT kernel family, so these results do not establish independent kernel agreement or the reference app parity.
+Several construction routes differ from the app exercise: cavity subtraction for the Shell tray, concentric cylinders for the revolved washer, a cylinder for the straight Sweep target, and a cone for the Loft target. Their formulas provide independent mathematical checks. The generator and app share the OCCT kernel family, so these results do not establish independent kernel agreement parity.
 
 The standalone Catalyst command-line generator exits after explicitly closing its outputs to avoid a global library teardown crash in that host. This behavior is documented in `tools/README.md` and the source. All geometry checks and STEP transfers finish before that exit. The application was not modified.
 
@@ -37,10 +37,10 @@ All six meet the plan's proposed mesh gates of 0.1% volume error and 0.05 mm dim
 
 ## Work required when executing the plan
 
-Modlr3D and the reference app were not launched to execute these cases during document preparation. No comparative workflow, persistence, device, performance, export, or release pass is claimed. The listed Xcode test commands were not executed.
+Modlr3D was not launched to execute these cases during document preparation. No comparative workflow, persistence, device, performance, export, or release pass is claimed. The listed Xcode test commands were not executed.
 
 The two DXF inputs were authored from explicit geometry and insertion units; receiving-application import and entity preservation remain to be tested. The four NEGATIVE files are deliberately malformed or open and must never be treated as valid benchmark output.
 
-No the reference app native baseline or external tutorial/NIST binary is bundled. Obtain the selected source assets from the plan's links, record the exact version, filename, and checksum, and review the reference measurements before comparison. M15/M16 final native models, curved/advanced variants, old-schema projects, and large stress files require the construction or capture steps in the plan.
+No captured baseline or external NIST binary is bundled. Obtain the selected source assets from the plan's links, record the exact version, filename, and checksum, and review the reference measurements before comparison. M15/M16 final native models, curved/advanced variants, old-schema projects, and large stress files require the construction or capture steps in the plan.
 
 The first developer run should follow the README and sections 1–3 of the test plan, then record actual evidence in a copy of the results template.

@@ -5,7 +5,7 @@
 //  `SelectableEdge.isConvex` on NON-convex solids. The classification used to
 //  compare each edge's outward bisector with the direction from the mesh's
 //  vertex centroid to the edge, which is only sound for a convex solid. On a
-//  T-beam both inside corners came back convex (practice-problem round 6, bug
+//  T-beam both inside corners came back convex (a reported bug,
 //  3, 2026-09-16), so `/v1/edges` reported them convex and the mesh blend path
 //  would cut those corners away instead of filling them.
 //

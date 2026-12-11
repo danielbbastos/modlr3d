@@ -52,7 +52,7 @@ final class TouchKindTracker: UIGestureRecognizer {
 
 /// A sketch handle's drag, routed by what is dragging it: once a Pencil has
 /// been used, a FINGER on a handle orbits the camera (fingers navigate,
-/// the Pencil edits — the reference app); otherwise the handle edits as before.
+/// the Pencil edits); otherwise the handle edits as before.
 /// Decided once per drag, at its first change.
 @MainActor
 final class FingerOrbitDrag {

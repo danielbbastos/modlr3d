@@ -453,7 +453,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                             tolerance:(double)tolerance
                                 status:(nullable OCCTOpStatus *)status;
 
-/// Offset Face (spec §4.2, the reference app's default tool for a picked face): move
+/// Offset Face (spec §4.2, the default tool for a picked face): move
 /// the faces nearest `worldPoints` — and, when `includeTangent`, every face
 /// joined to them across a tangent (G1) edge — `distance` along their own
 /// outward normals, and let the neighbouring faces extend or trim to meet
@@ -492,7 +492,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                          atWorldPoint:(NSData *)worldPoint
                             tolerance:(double)tolerance;
 
-/// Offset Face's Radius / Diameter on a blend (the reference app): give the blend
+/// Offset Face's Radius / Diameter on a blend: give the blend
 /// faces nearest `worldPoints` — with every blend face of the same radius
 /// tangent to them — the new `radius`, keeping them tangent to the faces
 /// they round. The blends are removed (`BRepAlgoAPI_Defeaturing`, the

@@ -10,7 +10,7 @@ Fetch the diff once: `gh pr diff ${PR_NUMBER} --repo ${REPO}`.
 
 Review **the changed lines and enough surrounding context to judge them**. Read a whole file only when a change can't be understood without it. You are not auditing the codebase — you are reviewing a diff.
 
-Skip these paths entirely: `ThirdParty/**`, `docs/archive/**`, `docs/testing/**`, `*.xcstrings`, `*.pbxproj`, images.
+Skip these paths entirely: `ThirdParty/**`, `docs/archive/**`, `*.xcstrings`, `*.pbxproj`, images.
 
 Report real defects, ranked most severe first. Prefer five findings that matter to twenty that don't. Skip style nits. If you find nothing, approve and stop; a clean diff is a normal outcome, not a failure to look hard enough.
 

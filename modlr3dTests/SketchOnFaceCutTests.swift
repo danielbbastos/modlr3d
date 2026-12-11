@@ -2,7 +2,7 @@
 //  SketchOnFaceCutTests.swift
 //  modlr3dTests
 //
-//  The the reference app "draw on a face, extrude through, get a pass-through" flow:
+//  The "draw on a face, extrude through, get a pass-through" flow:
 //  sketch a profile on a solid's face, build the SAME overlap tool the live
 //  extrude commit uses (`KernelOps.overlapExtrudeTool`), and subtract it. The
 //  result must be a genuine through-hole — not a shallow pocket — so the checks

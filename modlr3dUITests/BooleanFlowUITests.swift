@@ -2,7 +2,7 @@
 //  BooleanFlowUITests.swift
 //  modlr3dUITests
 //
-//  Boolean flow, the reference app-style: create two bodies by sketching rectangles and
+//  Boolean flow: create two bodies by sketching rectangles and
 //  extruding them, select one, arm Subtract, tap the other, and verify the
 //  operation completes (tool body consumed, result selected).
 //

@@ -1535,7 +1535,7 @@ struct EditorView: View {
                 }
             }
             .overlay {
-                // the reference app on-arrow value pills: extrude / diameter (§4.1), and
+                // On-arrow value pills: extrude / diameter (§4.1), and
                 // the move gizmo's twin — live drag distance, plus the typed
                 // exact-distance field when an arrow is tapped (§5.1). One
                 // ZStack, so the modifier chain stays type-checkable.
@@ -2736,7 +2736,7 @@ struct EditorView: View {
         let name = url.lastPathComponent
         switch importRequest {
         case .stl, .mesh:
-            // Mesh formats go through the units prompt (the reference app parity):
+            // Mesh formats go through the units prompt:
             // parse now, build only once the user has picked the unit.
             if let probe = viewModel.probeMesh(data: data, fileName: name) {
                 pendingMeshImport = probe

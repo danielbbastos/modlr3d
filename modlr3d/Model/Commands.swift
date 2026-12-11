@@ -1133,7 +1133,7 @@ struct SetRollbackCommand: DocumentCommand {
 /// so one undo restores both the ordering and every affected mesh. `evaluate`
 /// replays nodes in array order, so moving a node earlier than one it references
 /// simply fails that reference (`.brokenRef`) — surfaced as a History error badge
-/// rather than being forbidden (mirrors the reference app). The rollback marker is a
+/// rather than being forbidden. The rollback marker is a
 /// positional COUNT and is intentionally left unchanged by a reorder.
 ///
 /// Both indices are positions in the array AFTER the node is removed for the

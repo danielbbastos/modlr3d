@@ -362,7 +362,7 @@ final class AgentExecTests: XCTestCase {
 
     // MARK: sketch.addEntities
 
-    func testEntityKindsThatThereferenceFormatUses() {
+    func testEntityKindsThatTheDocumentFormatUses() {
         guard case let .addEntities(_, entities, _)? = op("""
         {"op":"sketch.addEntities","args":{"sketchID":"\(sketchUUID)","entities":[
           {"kind":"line","a":[0,0],"b":[10,0]},

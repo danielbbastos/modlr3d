@@ -5,8 +5,8 @@
 //  The seed a profile reference records must lie INSIDE its region, and it
 //  must decide between candidates when entity ids alone cannot. The vertex
 //  average (`centroid`) is not inside a C, an L or a ring — found while
-//  chasing a touch-committed counterbore that replayed wrong (practice
-//  problem 4.38, 2026-09-04).
+//  chasing a touch-committed counterbore that replayed wrong (reported
+//  case, 2026-09-04).
 //
 
 import XCTest

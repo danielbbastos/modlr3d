@@ -3,7 +3,7 @@
 //  modlr3dUITests
 //
 //  The grid size is on screen at all times, an extrude drag moves in whole
-//  steps of it (the reference app), and its menu picks the unit and locks the grid.
+//  steps of it, and its menu picks the unit and locks the grid.
 //  Runs in dark mode so the screenshots also show the sketch dimensions'
 //  white ink on the dark canvas.
 //

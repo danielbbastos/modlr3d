@@ -30,7 +30,7 @@ struct MoveGizmoOverlay: View {
     private static let fill = Color.white
     private static let highlight = Color(red: 0.20, green: 0.52, blue: 1.0)
     private static let pivot = Color(red: 0.20, green: 0.80, blue: 0.85)
-    /// The armed-pivot crosshair (the reference app uses a violet crosshair here).
+    /// The armed-pivot crosshair.
     private static let reposition = Color(red: 0.55, green: 0.36, blue: 0.96)
 
     private let axes: [GizmoPart] = [.xAxis, .yAxis, .zAxis]
@@ -74,7 +74,7 @@ struct MoveGizmoOverlay: View {
 
     // MARK: - Axis scale grip (square head with a stem trailing to the pivot)
 
-    /// A the reference app-style scale grip: a rounded-square head at the axis end with a
+    /// A scale grip: a rounded-square head at the axis end with a
     /// thin rectangular stem trailing back toward the centre pivot, so it reads
     /// as "drag me outward/inward to scale". Drawn outline-behind-fill (like the
     /// arrows) so the whole key shape carries one continuous dark outline.
@@ -87,7 +87,7 @@ struct MoveGizmoOverlay: View {
         }
     }
 
-    /// A the reference app-style scale grip: a rounded-square head at the axis end with
+    /// A scale grip: a rounded-square head at the axis end with
     /// a short stem trailing back toward the pivot.
     static func scaleGripPath(tip: CGPoint, center: CGPoint) -> Path {
         let dx = center.x - tip.x, dy = center.y - tip.y
@@ -142,7 +142,7 @@ struct MoveGizmoOverlay: View {
     static let pivotRadius: CGFloat = 8
 
     /// Whether the centre dot sits on a handle (with its rim). Orbiting can
-    /// swing an arrow or a square behind the centre; the reference app hides it then
+    /// swing an arrow or a square behind the centre; the dot is hidden then
     /// rather than drawing the dot over it, and it can't be grabbed.
     static func pivotCovers(_ shape: Path, center: CGPoint) -> Bool {
         // The dot overlaps the handle once it reaches into the handle's rim
@@ -234,7 +234,7 @@ struct MoveGizmoOverlay: View {
         return max(0, simd_dot(normal, light))
     }
 
-    /// A slab painted as the reference app's: grey walls (two tones from the light),
+    /// A slab painted with grey walls (two tones from the light),
     /// then the white top facing you. Blue when lit. No outline or shadow.
     static func slabView(_ faces: [ProjectedFace], lit: Bool, eye: SIMD3<Float>,
                          up: SIMD3<Float>) -> some View {
@@ -268,12 +268,12 @@ struct MoveGizmoOverlay: View {
         }
     }
 
-    // MARK: - Solid handle look (the reference app: a white slab with grey sides)
+    // MARK: - Solid handle look
 
     /// Width of the grey rim round every handle's white face.
     static let rimWidth: CGFloat = 2.5
 
-    /// One handle drawn the way the reference app's are: a flat white face (blue when
+    /// One handle drawn as a flat white face (blue when
     /// lit) inside an even grey rim — the slab's sides seen round its top —
     /// with no outline, shading or shadow.
     static func solidHandle(_ path: Path, lit: Bool) -> some View {
@@ -383,7 +383,7 @@ struct MoveGizmoOverlay: View {
 
     /// The plane tiles, drawn as the projected quads they actually are: each
     /// square lies in the plane it drags along, so it leans with the model and
-    /// tells the user which way it will move (the reference app draws them the same way).
+    /// tells the user which way it will move.
     /// A screen-aligned square said nothing about its plane — and worse, it
     /// disagreed with the hit test, which is the quad.
     @ViewBuilder

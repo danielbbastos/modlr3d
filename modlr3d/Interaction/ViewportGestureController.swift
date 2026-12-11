@@ -2,8 +2,8 @@
 //  ViewportGestureController.swift
 //  modlr3d
 //
-//  Owns all viewport gesture recognizers and routes them. Navigation rules
-//  (the reference app conventions):
+//  Owns all viewport gesture recognizers and routes them. Navigation rules:
+//
 //  - Two-finger pan and pinch ALWAYS navigate, in every mode.
 //  - One-finger (finger, not Pencil) drag: mode-dependent; orbit by default.
 //  - Pencil never orbits — it draws (sketch mode) or precision-selects.
@@ -19,13 +19,13 @@ import MetalKit
 protocol ViewportGestureDelegate: AnyObject {
     func gestureTapped(at point: CGPoint)
     /// A tap with Shift held or not (Selection Extension, spec §8.1), and
-    /// what made it: the reference app gives a finger and the Pencil different jobs.
+    /// what made it: a finger and the Pencil have different jobs.
     func gestureTapped(at point: CGPoint, shift: Bool, input: TapInputKind)
     func gestureDoubleTapped(at point: CGPoint, input: TapInputKind)
     /// Offered the one-finger drag at `.began`. Return true to claim it
     /// (gizmo drag, sketch stroke); false lets the camera orbit. `isPencil`
     /// distinguishes an Apple Pencil stroke from a finger so sketch mode can
-    /// route drawing to the Pencil and navigation to the finger (the reference app).
+    /// route drawing to the Pencil and navigation to the finger.
     /// `isFinger`: a direct touch (not the Pencil, not a mouse/trackpad
     /// pointer) — once a Pencil has been used, only a finger is held to
     /// navigation.
@@ -52,7 +52,7 @@ protocol ViewportGestureDelegate: AnyObject {
     func gesturePencilDoubleTapped()
 }
 
-/// What made a tap. the reference app gives each a different job: a finger navigates
+/// What made a tap. Each has a different job: a finger navigates
 /// (a double-tap sketches), the Pencil selects; a mouse or trackpad click
 /// selects like the Pencil and keeps the desktop's double-click rules.
 nonisolated enum TapInputKind: Equatable, Sendable {
@@ -163,7 +163,7 @@ final class ViewportGestureController: NSObject {
         view.addGestureRecognizer(mouseDrag)
 
         // Apple Pencil double-tap / squeeze (Pencil 2 / Pro): a quick undo, the
-        // the reference app-style "fix that" shortcut without reaching for the toolbar.
+        // "fix that" shortcut without reaching for the toolbar.
         let pencil = UIPencilInteraction()
         pencil.delegate = self
         view.addInteraction(pencil)

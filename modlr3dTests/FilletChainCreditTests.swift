@@ -5,7 +5,7 @@
 //  ChFi3d credits a tangent chain's blend faces to some of its edges only,
 //  so an edge inside a chain can generate nothing and still be blended. The
 //  bridge counted such an edge as "can't take this size" and refused valid
-//  fillets: practice problem 18.5A's R5 port junctions (2 of 5 edges on a
+//  fillets: a port part's R5 junctions (2 of 5 edges on a
 //  port/body chain, 6 of 22 for every junction at once), and the radius
 //  probe found no size at all (2026-09-16). Pure values over OCCTKernel, on
 //  the committed capture (Fixtures/Captures/port-junction-fillet-chain-credit).

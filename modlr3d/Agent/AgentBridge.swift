@@ -633,7 +633,7 @@ final class AgentBridge {
         // feature built, but ONE when it failed (a rebuild that changes no
         // body commits nothing), while the reply always said `undoSteps: 2`,
         // so a caller undoing twice after a failure also reverted the feature
-        // before it (practice problems round 6, bug 4, 2026-09-16). And one
+        // before it (a reported bug, 2026-09-16). And one
         // undo of a feature that built reverted only its rebuild, leaving the
         // node in History over the old bodies.
         session.recordAndRebuild([node], title: node.name)
@@ -686,7 +686,7 @@ final class AgentBridge {
     /// punches holes named in `holeEntityIDs` (a persisted empty list must
     /// keep meaning "no holes" for old documents), so leaving them off here
     /// silently extruded a ring as its full outer disc — found live by the
-    /// Motorcycle cover's boss band overshooting its volume by exactly the
+    /// a filleted cover's boss band overshooting its volume by exactly the
     /// hole's area.
     private func execProfileRef(sketchID: SketchID, seed: SIMD2<Double>,
                                 in session: DocumentSession) -> ProfileRef {
@@ -994,8 +994,8 @@ final class AgentBridge {
     }
 
     /// GET /v1/sketches — every sketch with its plane and entities, in
-    /// sketch (u, v) millimetres. Added while building the SOLIDWORKS
-    /// practice sheets by touch (2026-09-04): a polyline that would not close
+    /// sketch (u, v) millimetres. Added while building parts
+    /// by touch (2026-09-04): a polyline that would not close
     /// could only be diagnosed from pixels until the entities themselves were
     /// readable.
     private func listSketches(on viewModel: EditorViewModel) -> AgentResponse {
@@ -1281,7 +1281,7 @@ final class AgentBridge {
     }
 
     /// feature.draftFace: taper an existing face about its intersection with a
-    /// world neutral plane (spec: SOLIDWORKS Draft). Recorded as a graph node,
+    /// world neutral plane (spec: Draft). Recorded as a graph node,
     /// so it replays and shows in History like every other feature.
     private func execDraftFace(body bodyID: BodyID, face: Int,
                                neutralOrigin: SIMD3<Double>,

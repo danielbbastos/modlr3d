@@ -1,6 +1,6 @@
-# Modeling Parity Goals — Sketch + Solid
+# Modeling Goals — Sketch + Solid
 
-**Purpose.** A single ordered plan for reaching the reference app parity on the *modeling
+**Purpose.** A single ordered plan for the *modeling
 core*: sketching, constraints, and solid feature operations. This is the "what
 we're building next and when we can call it done" doc.
 
@@ -8,10 +8,9 @@ we're building next and when we can call it done" doc.
 
 | Doc | Role |
 |---|---|
-| `PARITY_SPEC.md` | The **feature-by-feature audit**: every the reference app behaviour, its status, and its feasibility marker. The source of truth for *what a feature must do*. |
+| `PARITY_SPEC.md` | The **feature-by-feature audit**: every behaviour, its status, and its feasibility marker. The source of truth for *what a feature must do*. |
 | `IMPLEMENTATION_PLAN.md` | Phase sequencing for the whole app (incl. platform/services). |
 | `OCCT_BREP_PORT_DESIGN.md` | How the B-rep kernel is being introduced. |
-| `archive/sketch-parity/REFERENCE_SKETCH_PARITY.md` | Sketch + dimension gaps measured against the **shipped the reference app binary** (its own strings and UI recordings), with screenshots. Where this doc says what to build, that one shows what the reference actually does. |
 | **This doc** | Ordered **goals with acceptance criteria** for the modeling core only. |
 
 Do not restate behaviour here — cite the spec section (e.g. §4.3) and state the
@@ -63,13 +62,13 @@ filleted or shelled cylinder reverts to a faceted mesh body. Until the
 modification ops are ported, exactness doesn't survive a real modeling session.
 This is why G1–G3 come first.
 
-### Reality check — driven against the reference app's own tutorials and manual (2026-08-26)
+### Reality check — a tutorial-style walkthrough (2026-08-26)
 
-The reference app's introductory motorcycle-cover tutorial series (parts 2–4:
+An introductory tutorial series for a filleted cover (parts 2–4:
 "Creating complex shapes", "Create basic 3D geometry", "Modify features with
 Design History") was driven step-by-step against our app on the iPad simulator.
-It is a good parity yardstick because it is the *first* thing a new user of
-that app does, so anything missing there is a wall, not a nicety.
+It is a good yardstick because it is the *first* thing a new user
+does, so anything missing there is a wall, not a nicety.
 
 **Held up:** dimension-on-select with typed values driving the solver
 (with one hole until 2026-09-03: a Rect-tool rectangle offered no
@@ -203,7 +202,7 @@ with a new `OCCTKernel.unified`.
 
 **Offset Face: ✅ done 2026-12-02** — `FeatureKind.offsetFace` + `OffsetFaceKit`
 + `OCCTBridge offsetFacesOfShape:` (`BRepOffset_MakeOffset`, per-face offsets
-over a zero global one). A face tap opens it (the reference app's adaptive mapping);
+over a zero global one). A face tap opens it (adaptive mapping);
 neighbours extend/trim, cylindrical faces (holes, bosses, fillets) offset
 analytically, tangent faces come along. Cone, sphere, torus and B-spline faces
 offset only on a body without history (a feature node could not record them). Pulling the top of a prism with a 45° side 5 mm gives 1500 → 1875 mm³
@@ -578,7 +577,7 @@ Today we are strongest on *reachable*, mid on *exact*, and weakest on
 Called out so they don't get mistaken for oversights:
 
 - **Variable-radius and G2 blends** — partial in OCCT; accept the gap.
-- **Parasolid-grade boolean robustness on dirty imported geometry** — OCCT is
+- **Commercial-kernel-grade boolean robustness on dirty imported geometry** — OCCT is
   weaker here; mitigate with shape healing and the Euclid fallback.
 - **Wrap & Emboss** *(§4.15)*, **Replace Face on complex surfaces** — deferred
   until the core above is solid.

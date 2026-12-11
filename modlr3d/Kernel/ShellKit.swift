@@ -32,7 +32,7 @@ import Euclid
 nonisolated extension KernelOps {
 
     /// Hollow `mesh` to a wall of `thickness`, opening `openFaces` (empty =
-    /// fully enclosed hollow, the reference app's whole-body Shell). `mesh` and the
+    /// fully enclosed hollow: whole-body Shell). `mesh` and the
     /// faces share one (body-local) coordinate space. Returns an EMPTY mesh
     /// when the request is degenerate or the thickness eats the body — the
     /// caller treats empty as "invalid thickness" (red-arrow validity).
@@ -44,7 +44,7 @@ nonisolated extension KernelOps {
         guard thickness > 1e-6, !mesh.polygons.isEmpty else { return Euclid.Mesh([]) }
 
         // Every opening must keep a full-width rim: a face narrower than two
-        // walls cannot be opened (the reference app refuses rather than thinning it).
+        // walls cannot be opened.
         for face in openFaces where !openingIsViable(face, thickness: thickness) {
             return Euclid.Mesh([])
         }

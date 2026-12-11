@@ -7,7 +7,7 @@
 //  The registry is a pure, tested catalog of named commands and their chords,
 //  but nothing ever ran one: until this file it had no references outside its
 //  own test target, so every hotkey in the catalog was dead. Driving the
-//  the reference app starter tutorials surfaced that as a real gap — the videos lean on
+//  starter tutorials surfaced that as a real gap — they lean on
 //  "press C for circle, A for arc, T for trim" throughout.
 //
 //  Two halves, split so the interesting one is testable:

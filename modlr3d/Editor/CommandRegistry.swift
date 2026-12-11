@@ -168,7 +168,7 @@ nonisolated struct CommandRegistry: Sendable {
         AppCommand(id: "sketch.arc", title: L("Arc"), category: .sketch, chord: KeyChord("a")),
         AppCommand(id: "sketch.circle", title: L("Circle"), category: .sketch, chord: KeyChord("c")),
         AppCommand(id: "sketch.polygon", title: L("Polygon"), category: .sketch, chord: KeyChord("g")),
-        /// the reference app: Space with the pointer over a plane or face starts a sketch
+        /// Space with the pointer over a plane or face starts a sketch
         /// there (observed live 2026-09-13 on the grid and on a box face).
         AppCommand(id: "sketch.onHoveredPlane", title: L("Sketch on Hovered Plane"), category: .sketch,
                    chord: KeyChord("space")),

@@ -49,7 +49,7 @@ final class ViewMenuFormatTests: XCTestCase {
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 500), 10, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 250), 5, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 106), 1, accuracy: 1e-12,
-                       "the reference app: a view ~100 mm tall shows a 1 mm grid")
+                       "a view ~100 mm tall shows a 1 mm grid")
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 25), 0.5, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 20), 0.1, accuracy: 1e-12)
         XCTAssertEqual(GridScale.spacing(viewHeightMM: 2.5), 0.05, accuracy: 1e-12)

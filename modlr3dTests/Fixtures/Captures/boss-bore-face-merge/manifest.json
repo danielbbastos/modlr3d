@@ -2,7 +2,7 @@
   "version": 1,
   "op": "boolean",
   "date": "2026-09-17T11:53:25Z",
-  "note": "Practice problem 18.19 cut in drawing order: a = the lever with its \u00d813 boss and the window pocket cut after it (3545.524 mm\u00b3), b = the \u00d86 bore tool through the boss (311.018 mm\u00b3). The cut builds valid (3291.055 mm\u00b3). Merging same-domain faces afterwards (ShapeUpgrade_UnifySameDomain, which merged no face) left the result invalid and rewrote edges it shares with a, so a itself became invalid; the heal passed the result with a 12.9 mm tolerance and every later cut on the part removed nothing (2026-09-17). The boolean now merges a copy and keeps the unmerged result when the merge breaks it.",
+  "note": "A reported lever case, cut in drawing order: a = the lever with its \u00d813 boss and the window pocket cut after it (3545.524 mm\u00b3), b = the \u00d86 bore tool through the boss (311.018 mm\u00b3). The cut builds valid (3291.055 mm\u00b3). Merging same-domain faces afterwards (ShapeUpgrade_UnifySameDomain, which merged no face) left the result invalid and rewrote edges it shares with a, so a itself became invalid; the heal passed the result with a 12.9 mm tolerance and every later cut on the part removed nothing (2026-09-17). The boolean now merges a copy and keeps the unmerged result when the merge breaks it.",
   "params": {
     "op": 1
   },

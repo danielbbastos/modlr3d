@@ -24,7 +24,7 @@ Delegate the implementation to a lower-tier coder subagent (`invoke_subagent` wi
 - the goal and exact behavior;
 - the files, types, and functions involved, plus the chosen approach;
 - the unit tests (and benchmarks if applicable) to add or update, and what "done" looks like;
-- rules: geometry through `KernelOps`/`OCCTKernel`, mutations through `DocumentCommand`, editor state through `EditorViewModel`, pure-value unit tests (never `DocumentSession` or `ModelContainer`), reset `DEBUG` switches in `tearDown`/`defer`, and what it must NOT touch (`modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, `.plans/` vs `docs/`, git commit/push, or AI attribution).
+- rules: geometry through `KernelOps`/`OCCTKernel`, mutations through `DocumentCommand`, editor state through `EditorViewModel`, pure-value unit tests (never `DocumentSession` or `ModelContainer`), reset `DEBUG` switches in `tearDown`/`defer`, and what it must NOT touch (`modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, `.plans/` vs `docs/`, git commit/push, and the no-third-party-material rule in Step 6, or AI attribution).
 
 Independent pieces may go to parallel `flash` subagents as long as no two touch the same files. Do not write the bulk of the code in the main session when subagents are available; small fixes found during verification (Step 3) and polish (Step 4) are fine inline.
 
@@ -62,6 +62,7 @@ Every PR that adds or changes behaviour keeps docs in sync in the same commit as
 
 - Recheck `git branch --show-current` before committing: if on `main` or if the branch does not match the task, stop and ask the user to confirm (same rule as Step 1).
 - Double-check `git diff --cached --name-only` contains only the intended files (never `modlr3d.xcodeproj/project.pbxproj`, `modlr3d/Localizable.xcstrings`, `modlr3d.xcodeproj/xcshareddata/`, or `.plans/`).
+- Run `bash scripts/check_content_policy.sh` and fix every hit before committing. **No third-party material:** never commit screenshots, video frames, strings, assets or files taken from other software, models rebuilt from someone else's design, or published problem sets; never name other CAD or design software or describe inspecting another app, in code, comments, docs, tests, fixtures, commit messages, branch names or PR titles/bodies (the navigation-preset names are the only exception). Reference material lives in the gitignored `local-reference/` folder. `scripts/check_content_policy.sh` must pass.
 - Commit with a concise descriptive message. **Never add AI attribution** ("Generated with Claude Code", "Co-Authored-By: Claude", etc.) to commit messages, PR descriptions, or comments.
 
 ## 7. Local Code Review Loop (2 reviewers)
@@ -86,6 +87,7 @@ Before pushing, review `git diff origin/main...HEAD` with two reviewers: this se
 
 - Always push to `origin` (`danielbbastos/modlr3d`) with tracking (`git push -u origin <branch>`).
 - Open the PR against `danielbbastos/modlr3d` `main` (`gh pr create --repo danielbbastos/modlr3d --base main ...`). **Never** commit, push, or open PRs on `upstream` (`laanlabs/openshape3d`).
+- PR title, body and branch name follow the no-third-party-material rule (Step 6); `scripts/check_content_policy.sh` must pass.
 - PR body: concise summary of what & why, verification (exact unit test counts, benchmark numbers if applicable, Release build), **Docs** touched (or `Docs: no change needed — <reason>`), and anything left open. No AI attribution.
 - Merge only when the user says so.
 

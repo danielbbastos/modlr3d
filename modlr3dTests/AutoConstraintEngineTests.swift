@@ -41,7 +41,7 @@ final class AutoConstraintEngineTests: XCTestCase {
 
     func testHorizontalDetectedWithinTolerance() {
         // ~0.57° off horizontal — inside the 1° default, and the angle
-        // the reference app was measured snapping flat.
+        // that snaps flat.
         let r = infer(.line, from: SIMD2(0, 0), to: SIMD2(5, 0.05))
         let c = constraint(r, .horizontal)
         XCTAssertNotNil(c)
@@ -361,13 +361,13 @@ final class AutoConstraintEngineTests: XCTestCase {
         XCTAssertTrue(r.guides.isEmpty)
     }
 
-    /// The tolerance is not arbitrary: the reference app was driven at known angles and
+    /// The tolerance is not arbitrary: lines drawn at known angles
     /// snapped flat at 0.57° but left 1.15° and 1.6° alone. A line drawn at a
     /// deliberate slight angle must survive.
     func testALineJustOutsideToleranceIsLeftAlone() {
         let r = infer(.line, from: SIMD2(0, 0), to: SIMD2(5, 0.1))  // ~1.15°
         XCTAssertNil(constraint(r, .horizontal),
-                     "1.15° is outside the measured the reference app snap")
+                     "1.15° is outside the measured snap")
         XCTAssertEqual(r.snappedPoint, SIMD2(5, 0.1), "and the geometry is untouched")
     }
 }

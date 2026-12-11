@@ -22,7 +22,7 @@ nonisolated enum SweepLoftKit {
     /// spine in world space. The profile is anchored at the spine start:
     /// its plane-local coordinates are taken relative to the projection of
     /// `spine[0]` onto the sketch plane, so a spine starting on the plane
-    /// reproduces the profile exactly at the first section (the reference app's
+    /// reproduces the profile exactly at the first section (the
     /// "profile positioned at the path start"). The section frame is the
     /// sketch-plane basis rotated onto the first tangent, then parallel-
     /// transported along the spine; interior corners get a section on the

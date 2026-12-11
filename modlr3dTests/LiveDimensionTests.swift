@@ -19,7 +19,7 @@ final class LiveDimensionTests: XCTestCase {
         LiveDimensionKit.dimensions(for: entity, towards: towards)
     }
 
-    // MARK: Rectangle — two sides, like the the reference app readout
+    // MARK: Rectangle — two sides
 
     func testRectangleReportsWidthAndHeight() {
         let rect = SketchEntity.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(480, 210))

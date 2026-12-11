@@ -2,7 +2,7 @@
 //  ProjectFolder.swift
 //  modlr3d
 //
-//  Project folders (spec §13.1, the reference app 5.492 "Folders are here"): the
+//  Project folders (spec §13.1): the
 //  gallery organises designs into nested folders with a sidebar, breadcrumbs,
 //  back/forward history and drag-and-drop.
 //

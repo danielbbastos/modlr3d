@@ -670,7 +670,7 @@ private struct DimensionField: View {
     /// rebuilds its labels on every camera move and document revision, and a
     /// view-local copy is discarded whenever that changes this view's identity —
     /// which silently swallowed keypad taps. The edit session owns the text.
-    /// What a variable minted from this field would be called. the reference app names it
+    /// What a variable minted from this field would be called. It is named
     /// after the quantity ("length1"); the kind is the closest thing we have.
     private var suggestedVariableName: String {
         switch viewModel.editingDimension?.kind {
@@ -820,7 +820,7 @@ private struct DimensionField: View {
                 }
 
             Group {
-                // the reference app puts a variables affordance in the value field itself,
+                // A variables affordance sits in the value field itself,
                 // left of the keyboard toggle: it offers to mint a variable from
                 // what you typed, and to reference one you already have.
                 Menu {

@@ -2,7 +2,7 @@
 //  LoftOctagonTests.swift
 //  modlr3dTests
 //
-//  Regression for the BEG 55 motor end cap (2026-09-02): `feature.loft`
+//  Regression for a motor end cap (2026-09-02): `feature.loft`
 //  through two similar octagons on parallel planes, unioned into the
 //  octagonal motor body whose bottom face is the loft's top section, KILLED
 //  the app — the agent connection closed with no response, no crash report,
@@ -30,7 +30,7 @@ final class LoftOctagonTests: XCTestCase {
                        naming: SignatureNaming(), nextRevision: RevisionSource().next)
     }
 
-    // MARK: - The BEG 55 small-motor octagon (scripts/rebuild_beg55.py)
+    // MARK: - A small-motor chamfered octagon
 
     /// Half across-flats 75, corner chamfer 25, centred on x = 0, y = 165.7.
     private static let cy = 165.7

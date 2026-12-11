@@ -53,8 +53,8 @@ final class PreviewTakeUITests: XCTestCase {
                 return
             case "add_samples":
                 app.buttons["WelcomeAddSamplesButton"].tap()
-            case "wheel_card":
-                let card = app.staticTexts["Motorcycle Wheel"].firstMatch
+            case "cam_card":
+                let card = app.staticTexts["Plate Cam"].firstMatch
                 XCTAssertTrue(card.waitForExistence(timeout: 5))
                 card.tap()
             case "back":

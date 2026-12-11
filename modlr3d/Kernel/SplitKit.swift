@@ -34,7 +34,7 @@ nonisolated enum SplitKit {
 
     /// Split `mesh` by a sketch profile (with optional holes): the profile is
     /// extruded through the whole body along the plane normal, both sides
-    /// (the reference app projects splitting tools through the body — no contact
+    /// (splitting tools project through the body — no contact
     /// needed), then intersect/subtract yield the two parts.
     static func split(
         mesh: Euclid.Mesh,

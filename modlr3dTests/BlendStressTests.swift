@@ -3,7 +3,7 @@
 //  modlr3dTests
 //
 //  Regression cover for two blend bugs reported from the app ("chamfer/fillet
-//  do not work like the reference app and crash a lot"), both found by walking the space
+//  do not work and crash a lot"), both found by walking the space
 //  a USER walks rather than the one edge existing tests picked.
 //
 //  1. CRASH — mesh path. A blend larger than the curve it sits on makes the
@@ -18,8 +18,8 @@
 //     badly wrong for a circle, where on a Ø10 rim the samples sit ~2 mm apart
 //     while the match tolerance is 1% of the body diagonal (0.185 mm). Most
 //     taps on a cylinder's rim were therefore rejected as "no edge near here"
-//     and the fillet did nothing at all — which is exactly what "doesn't work
-//     like the reference app" looks like from the outside.
+//     and the fillet did nothing at all — which is exactly what "doesn't work"
+//     looks like from the outside.
 //
 
 import XCTest

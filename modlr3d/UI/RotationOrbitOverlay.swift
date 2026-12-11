@@ -2,7 +2,7 @@
 //  RotationOrbitOverlay.swift
 //  modlr3d
 //
-//  The rotate control's orbit (the reference app §5.3): while a rotation ring is being
+//  The rotate control's orbit: while a rotation ring is being
 //  dragged — or an exact angle typed — a dashed circle is drawn around the
 //  body in the plane of that ring, with a solid arc showing how far it has
 //  swung and a value pill at the arc's leading end. Tapping a ring (instead of

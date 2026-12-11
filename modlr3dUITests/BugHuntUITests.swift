@@ -2,7 +2,7 @@
 //  BugHuntUITests.swift
 //  modlr3dUITests
 //
-//  Exploratory: drive a complex-shape modeling workflow (the reference app-tutorial-style)
+//  Exploratory: drive a complex-shape modeling workflow
 //  and capture screenshots + readouts to surface bugs. Not a pass/fail spec —
 //  screenshots are inspected and readouts logged.
 //

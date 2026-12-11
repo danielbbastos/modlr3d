@@ -96,7 +96,7 @@ final class BlendEditEvalTests: XCTestCase {
     /// delta rides in the body's placement) keeps that placement through an
     /// in-place edit. Every in-place evaluator used to rebuild its output
     /// with `transform: .identity`, so the first fillet after a move snapped
-    /// the body back to where it was drawn — the ROKAE chassis deck (moved
+    /// the body back to where it was drawn — a chassis deck (moved
     /// 154 mm up onto the axes, then corner-rounded) landed back at its
     /// sketch height and the lidar-notch cut that followed removed nothing.
     func testFilletAfterAMoveKeepsThePlacement() throws {
