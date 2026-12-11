@@ -633,7 +633,7 @@ final class AgentBridge {
         // feature built, but ONE when it failed (a rebuild that changes no
         // body commits nothing), while the reply always said `undoSteps: 2`,
         // so a caller undoing twice after a failure also reverted the feature
-        // before it (practice problems round 6, bug 4, 2026-09-16). And one
+        // before it (a reported bug, 2026-09-16). And one
         // undo of a feature that built reverted only its rebuild, leaving the
         // node in History over the old bodies.
         session.recordAndRebuild([node], title: node.name)
@@ -994,8 +994,8 @@ final class AgentBridge {
     }
 
     /// GET /v1/sketches — every sketch with its plane and entities, in
-    /// sketch (u, v) millimetres. Added while building practice
-    /// sheets by touch (2026-09-04): a polyline that would not close
+    /// sketch (u, v) millimetres. Added while building parts
+    /// by touch (2026-09-04): a polyline that would not close
     /// could only be diagnosed from pixels until the entities themselves were
     /// readable.
     private func listSketches(on viewModel: EditorViewModel) -> AgentResponse {

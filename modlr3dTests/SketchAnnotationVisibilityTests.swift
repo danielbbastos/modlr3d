@@ -88,7 +88,7 @@ final class SketchAnnotationVisibilityTests: XCTestCase {
         XCTAssertEqual(vm.sketchDimensionLabels.first?.sketchID, sketch.id)
     }
 
-    /// Off does not mean hidden. own wording for the off-state is
+    /// Off does not mean hidden: the off-state is
     /// "shown based on your current selection", so a selected sketch still
     /// shows what defines it.
     func testOffMeansSelectionBasedNotHidden() throws {
@@ -806,7 +806,7 @@ final class SketchAnnotationVisibilityTests: XCTestCase {
 
     // MARK: - A selected rectangle offers BOTH of its dimensions
 
-    /// modlr3d shows a rectangle's width AND height at once: it
+    /// A selected rectangle shows its width AND height at once: the app
     /// derives them as two candidates off one selection.
     func testSelectedRectangleOffersWidthAndHeight() throws {
         let vm = try makeViewModel()

@@ -77,8 +77,8 @@ translated: [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
 ## Getting started
 
 First launch opens a welcome screen; **Add Sample Designs** puts two
-editable examples (a mounting plate and a plate cam) into a Demos folder in the gallery. It is always
-available again from the gallery's … menu.
+editable examples (a mounting plate and a plate cam) into a Demos folder in
+the gallery. It is always available again from the gallery's … menu.
 
 **Install [Git LFS](https://git-lfs.com) before cloning.** The prebuilt
 `ThirdParty/OCCT.xcframework` (the OCCT static libs, ~280 MB) is stored via Git

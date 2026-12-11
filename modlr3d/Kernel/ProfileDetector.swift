@@ -152,8 +152,8 @@ nonisolated struct Profile: Identifiable {
     /// A point guaranteed to lie INSIDE the region, for seeding a later
     /// re-detection. The vertex average (`centroid`) is not one: on a ring,
     /// a C or an L it falls in the hole or outside the arm — building a
-    /// counterbore whose annulus a rectangular cut had bitten into (practice
-    /// problem 4.38, 2026-09-04), the recorded seed landed in the through
+    /// counterbore whose annulus a rectangular cut had bitten into (reported
+    /// case, 2026-09-04), the recorded seed landed in the through
     /// hole, replay resolved the wrong region and the cut fell back to a
     /// mesh of half the body. Nudging an edge midpoint toward the interior
     /// (the loop is CCW, so the interior is on the left) always finds one.
@@ -449,7 +449,7 @@ nonisolated enum ProfileDetector {
         // node key quantises to 1e-6 mm, which is exact-arithmetic territory:
         // an arc whose angles were derived from a line's rounded endpoint
         // lands 2e-5 mm away from it, and a perfectly good line/arc/line loop
-        // (practice sheet 7.2's spherical cap) came back "profile unresolved".
+        // (a spherical cap) came back "profile unresolved".
         // Anything within a micron is the same junction; a real gap is orders
         // of magnitude larger than that.
         do {
@@ -656,7 +656,7 @@ nonisolated enum ProfileDetector {
         /// half a tessellation step (3.75° at 48 per turn) off the tangent,
         /// enough to swap two curves leaving a node nearly together. A hull
         /// of tube chords touching its Ø200 outer circle at three points came
-        /// out as one region covering the whole disc (practice problem 13.9,
+        /// out as one region covering the whole disc (a reported case,
         /// 2026-09-16). The step is short but not zero, so the order keeps
         /// curvature: of two tangent curves, the tighter one turns away first.
         func outAngles(of chain: Chain) -> (first: Double, last: Double) {
@@ -953,7 +953,7 @@ nonisolated enum ProfileDetector {
     /// ending on a circle, which is how a pie slice or a slot drawn from
     /// circles closes). An even number arriving from one side only touch it:
     /// a hole tangent to its boundary, or a hull of tube chords with a vertex
-    /// on its outer circle (practice problem 13.9). A touching point stays
+    /// on its outer circle (a reported case). A touching point stays
     /// unsplit, as it was before crossings were split: the region between
     /// two curves meeting there tapers to a cusp, the two tessellations cross
     /// inside the cusp, and the self-intersecting loop would be dropped,

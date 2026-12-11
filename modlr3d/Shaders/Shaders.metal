@@ -480,7 +480,7 @@ vertex UnlitOut vertex_edge(
 
 /// Metal's `.line` primitive is always ONE pixel wide, which reads as a hairline
 /// on a Retina display. This expands each segment into a screen-space quad so
-/// sketch strokes have a real, weight.
+/// sketch strokes have a real weight.
 ///
 /// The vertex buffer is the SAME endpoint-pair list the line pipeline uses — the
 /// draw just asks for 6 vertices per segment and this derives which endpoint and

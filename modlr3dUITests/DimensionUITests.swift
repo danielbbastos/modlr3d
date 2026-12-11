@@ -1195,8 +1195,7 @@ final class DimensionUITests: XCTestCase {
         // lands as a one-finger orbit on this viewport (the recording of the
         // 2026-09-13 attempt shows the sketch tilting), which is a harness
         // artefact — the orbit recognizer is capped at one touch. Labels are
-        // screen-sized text by construction; the paired zoom observation is
-        // in testing/sketch-parity-dense-zoom-2026-09-13.md.
+        // screen-sized text by construction.
     }
 
     /// Paired 2026-09-13 (sketch24): dragging a line's dimension label moves
@@ -1302,7 +1301,7 @@ final class DimensionUITests: XCTestCase {
                        "we really did leave sketch mode")
         attach(app, "dimension-after-exit")
 
-        // Leaving the sketch hides it, which matches default.
+        // Leaving the sketch hides it, as by default.
         XCTAssertFalse(app.buttons["DimensionLabel"].firstMatch.exists,
                        "with Always Show off, nothing selected means nothing shown")
 

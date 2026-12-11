@@ -62,7 +62,7 @@ final class SketchParityStepsUITests: XCTestCase {
         // ~1.6° off horizontal, clear of the origin axes (drawing along an axis
         // snaps to the AXIS, a different rule).
         // ~1.6° off horizontal, clear of the origin axes (drawing along an axis
-        // snaps to the AXIS, a different rule). modlr3d leaves this angle alone.
+        // snaps to the AXIS, a different rule). This angle is left alone.
         func dy(_ deg: Double) -> CGFloat { CGFloat(330 * tan(deg * .pi / 180) / 1376) }
         point(w, 0.30, 0.64).press(forDuration: 0.15,
                                    thenDragTo: point(w, 0.62, 0.64 - dy(1.6)))
@@ -71,7 +71,7 @@ final class SketchParityStepsUITests: XCTestCase {
 
         let glyphs = app.buttons.matching(identifier: "ConstraintGlyph")
             .allElementsBoundByIndex.map(\.label)
-        XCTAssertEqual(glyphs, [], "modlr3d leaves a 1.6° line alone; so must this")
+        XCTAssertEqual(glyphs, [], "a 1.6° line is left alone")
 
         // The completed line retains its readout without another selection tap.
         shot(app, "line-2-selected")

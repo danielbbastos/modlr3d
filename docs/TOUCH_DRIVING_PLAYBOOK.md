@@ -1,6 +1,6 @@
 # Building a part BY TOUCH on the iPad simulator — playbook
 
-Written 2026-09-04 while building practice parts
+Written 2026-09-04 while building parts
 entirely through the palette on the iPad Pro 13" simulator (the
 `mcp__Claude_Code_iOS_Simulator__control` tool: tap / touch_path /
 touch2_path / text). Every coordinate below was verified that day on that

@@ -6,7 +6,7 @@
 //  used to keep the midpoint of the FIRST mesh segment that mapped to an
 //  edge, and `EdgeTopology` returns segments in per-process dictionary
 //  order, so a curved edge's midpoint moved from one launch of the app to the
-//  next (practice problem 4.5, 2026-09-16: the hole rim's reported midpoint
+//  next (reported 2026-09-16: the hole rim's reported midpoint
 //  went from (29.1, 45.7) to (26.9, 37.5) on a relaunch). The midpoint is now
 //  the kernel curve's own, halfway along it by arc length.
 //

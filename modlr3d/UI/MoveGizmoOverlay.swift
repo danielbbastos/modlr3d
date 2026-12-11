@@ -142,7 +142,7 @@ struct MoveGizmoOverlay: View {
     static let pivotRadius: CGFloat = 8
 
     /// Whether the centre dot sits on a handle (with its rim). Orbiting can
-    /// swing an arrow or a square behind the centre; modlr3d hides it then
+    /// swing an arrow or a square behind the centre; the dot is hidden then
     /// rather than drawing the dot over it, and it can't be grabbed.
     static func pivotCovers(_ shape: Path, center: CGPoint) -> Bool {
         // The dot overlaps the handle once it reaches into the handle's rim
@@ -273,7 +273,7 @@ struct MoveGizmoOverlay: View {
     /// Width of the grey rim round every handle's white face.
     static let rimWidth: CGFloat = 2.5
 
-    /// One handle drawn the way are: a flat white face (blue when
+    /// One handle drawn as a flat white face (blue when
     /// lit) inside an even grey rim — the slab's sides seen round its top —
     /// with no outline, shading or shadow.
     static func solidHandle(_ path: Path, lit: Bool) -> some View {

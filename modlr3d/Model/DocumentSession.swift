@@ -390,7 +390,7 @@ final class DocumentSession {
     /// Reorder a node to `newIndex` and rebuild everything downstream in one undo
     /// step (History panel drag-to-reorder). `evaluate` replays nodes in array
     /// order, so moving a node before one it references breaks that reference and
-    /// surfaces a `.brokenRef` error on the dependent node (— the
+    /// surfaces a `.brokenRef` error on the dependent node (the
     /// reorder is allowed, the error is shown). The rollback marker is a positional
     /// count and is left unchanged. No-op if the position doesn't actually change.
     func moveFeature(_ id: FeatureID, to newIndex: Int) {

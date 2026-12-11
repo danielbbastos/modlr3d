@@ -3,7 +3,7 @@
 //  modlr3d
 //
 //  The move gizmo's plane squares and arrows as small 3D solids, the way
-//  modlr3d draws them. Picture the gizmo as the inside corner of a cube
+//  they are drawn here. Picture the gizmo as the inside corner of a cube
 //  whose farthest corner is the centre dot: the ground face and the two back
 //  walls. Each square and arrow is a thin slab lying on one of those faces;
 //  you see its white top and the grey side walls turned toward you.

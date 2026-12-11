@@ -278,7 +278,7 @@ static void M3DSetStatus(OCCTOpStatus *status, OCCTOpCode code, NSString *detail
 // MARK: - Crash guard
 //
 // OCCT has a few hardware faults left in it: ChFi3d's corner solver
-// dereferences an empty extrema result on the practice-sheet 4.7 clevis
+// dereferences an empty extrema result on a clevis
 // (an R2 fillet on the concave arcs where a lug cylinder meets the plate's
 // side faces) and took the whole app, and the unsaved document, with it
 // (2026-09-04). A C++ catch cannot see a SIGSEGV, so the builder calls that
@@ -483,7 +483,7 @@ public:
 // tangentially came out exact (188.986 mm³ removed, the hand figure) and
 // valid, until its render mesh made Edge21 `invalidPolygonOnTriangulation`;
 // then /v1/check called the body invalid and every later boolean refused it
-// as "the target solid is invalid" (practice problems round 6, bug 2,
+// as "the target solid is invalid" (a reported bug,
 // 2026-09-16). So when the shape as stored fails and carries a mesh, judge a
 // copy without it. Documents are written without triangulation, so a
 // reloaded body never had this problem.
@@ -2598,7 +2598,7 @@ struct M3DPhaseClock {
         // ShapeUpgrade_UnifySameDomain rewrites edges of the shape it is given
         // in place (safe-input mode does not stop it), and a boolean result
         // shares its untouched sub-shapes with the operands: the stored
-        // bodies. Practice problem 18.19 (2026-09-17): the Ø6 bore through
+        // bodies. A reported case (2026-09-17): the Ø6 bore through
         // a boss whose face a window cut had split built valid; the face
         // merge, which merged nothing, left it invalid and the TARGET BODY
         // invalid too, so the heal passed it with a 12.9 mm tolerance and
@@ -2658,7 +2658,7 @@ struct M3DPhaseClock {
         }
         // A heal that can only pass BRepCheck by loosening the tolerance to
         // part size is not a repair: every later boolean reads the loosened
-        // zone as touching and silently does nothing. Practice problem 18.19
+        // zone as touching and silently does nothing. A reported case
         // (2026-09-16): a window pocket whose floor arc lies on a Ø13 boss,
         // cut after the boss. OCCT gave the coincident R6.5 edge a pcurve
         // 11.5 mm off on the boss face (an invalid result), ShapeFix passed it
@@ -2666,7 +2666,7 @@ struct M3DPhaseClock {
         // cuts removed nothing, reported ok. Refuse here, at the op that made
         // it. Only a HEALED result: OCCT's boolean can return a valid result
         // with a large tolerance of its own, and later booleans on that are
-        // fine (practice problem 15.6's bent pin, 2.44 mm, where cross-holes
+        // fine (a bent pin, 2.44 mm, where cross-holes
         // near and far from the bend remove exactly the reference volume).
         if (!normalized.IsSame(unified)) {
             Bnd_Box resultBounds;
@@ -5238,7 +5238,7 @@ public:
 };
 
 // A flat face pushed IN past where BRepOffset can follow — a chamfer cutting
-// on into the round beside it, which takes faces away (modlr3d does it: the
+// on into the round beside it, which takes faces away (the
 // round is eaten). Valid when the face is OUTERMOST along its normal (no
 // vertex of the solid beyond its plane: a chamfer, a top): then the offset
 // removes exactly the material beyond the moved plane that is joined to the
@@ -5613,7 +5613,7 @@ static bool M3DRoundIsGone(double newRadius, double tolerance) {
 // `newRadius` from the axis. `t0`…`t1` is the round's extent along the axis.
 // Unlike a fillet it needs no edge and no faces of a given size: when the
 // grown round reaches past a support (a bevel used up), the cylinder simply
-// runs on into whatever face it meets, as offset does. Null when
+// runs on into whatever face it meets. Null when
 // the planes are parallel.
 static TopoDS_Shape M3DConcentricRoundWedge(const gp_Ax1 &axis, double newRadius,
                                              int convexity, gp_Vec nA, gp_Vec nB,

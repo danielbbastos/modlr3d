@@ -5,7 +5,7 @@
 //  A fillet over a curved junction comes back from OCCT as a B-spline face
 //  with C0 knots, and BRepOffset refuses C0 geometry before it tries any
 //  join: the body could not be shelled at all ("OCCT offset: C0Geometry",
-//  practice problem 18.23, 2026-09-16). The shell now splits the body at
+//  a reported pipe-junction case, 2026-09-16). The shell now splits the body at
 //  those knots and retries. Pure values over OCCTKernel, on the committed
 //  capture (Fixtures/Captures/filleted-pipe-junction-shell-c0).
 //

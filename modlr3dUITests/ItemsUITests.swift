@@ -92,7 +92,7 @@ final class ItemsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Sketches"].exists)
         XCTAssertTrue(app.staticTexts["Planes"].exists)
 
-        // parity (spec §11): extrude auto-hides the sketch it
+        // Spec §11: extrude auto-hides the sketch it
         // consumed, but the row stays listed and the eye toggles it back.
         let sketchEye = app.buttons["ItemEye-Sketch 1"]
         XCTAssertTrue(sketchEye.waitForExistence(timeout: 3),

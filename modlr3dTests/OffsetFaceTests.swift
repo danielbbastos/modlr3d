@@ -189,7 +189,7 @@ final class OffsetFaceTests: XCTestCase {
 
     /// A chamfer pushed in far enough to cut into the round beside it takes
     /// faces away, which BRepOffset cannot follow (it threw from −4 on); the
-    /// flat-push cut builds it (2026-12-03 video: −7, −15).
+    /// flat-push cut builds it (−7, −15).
     func testAChamferPushedIntoTheRoundBesideItStillBuilds() throws {
         let (rounded, _, b) = try roundedBox()
         // Chamfer the edge where the top meets the +x side, 4 back.
@@ -468,8 +468,8 @@ final class OffsetFaceTests: XCTestCase {
         XCTAssertNotNil(OCCTKernel.deserialize(saved), "the grown round reads back")
     }
 
-    /// The recording's part again, deep enough to push the side right out
-    /// (video drags it to −150 and back out past +170). Pushed in,
+    /// The same part again, deep enough to push the side right out
+    /// (to −150 and back out past +170). Pushed in,
     /// the side is used up and the bevel runs down to the bottom; pulled out,
     /// the growing round uses the bevel up and runs on into the top, which
     /// a fillet can't do (M3DConcentricRoundWedge).

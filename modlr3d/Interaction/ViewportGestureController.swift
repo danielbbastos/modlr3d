@@ -2,8 +2,8 @@
 //  ViewportGestureController.swift
 //  modlr3d
 //
-//  Owns all viewport gesture recognizers and routes them. Navigation rules
-// :
+//  Owns all viewport gesture recognizers and routes them. Navigation rules:
+//
 //  - Two-finger pan and pinch ALWAYS navigate, in every mode.
 //  - One-finger (finger, not Pencil) drag: mode-dependent; orbit by default.
 //  - Pencil never orbits — it draws (sketch mode) or precision-selects.
@@ -19,7 +19,7 @@ import MetalKit
 protocol ViewportGestureDelegate: AnyObject {
     func gestureTapped(at point: CGPoint)
     /// A tap with Shift held or not (Selection Extension, spec §8.1), and
-    /// what made it: modlr3d gives a finger and the Pencil different jobs.
+    /// what made it: a finger and the Pencil have different jobs.
     func gestureTapped(at point: CGPoint, shift: Bool, input: TapInputKind)
     func gestureDoubleTapped(at point: CGPoint, input: TapInputKind)
     /// Offered the one-finger drag at `.began`. Return true to claim it
@@ -52,7 +52,7 @@ protocol ViewportGestureDelegate: AnyObject {
     func gesturePencilDoubleTapped()
 }
 
-/// What made a tap. modlr3d gives each a different job: a finger navigates
+/// What made a tap. Each has a different job: a finger navigates
 /// (a double-tap sketches), the Pencil selects; a mouse or trackpad click
 /// selects like the Pencil and keeps the desktop's double-click rules.
 nonisolated enum TapInputKind: Equatable, Sendable {

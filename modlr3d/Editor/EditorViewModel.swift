@@ -1461,8 +1461,7 @@ final class EditorViewModel {
         // Tool preview (extrude/revolve): translucent accent body — except a
         // face push/pull preview replaces the source body, so it renders as a
         // solid selected body (the real edited result). Offset Face always
-        // shows its result solid with the old shape as the ghost, as
-        // modlr3d does: where the result covers the old shape, the ghost's
+        // shows its result solid with the old shape as the ghost: where the result covers the old shape, the ghost's
         // edges still show faintly through it.
         if let preview = toolContext?.preview, facePullGrows, toolContext?.isOffsetFace != true {
             scene.bodies.append(BodyDrawable(
@@ -1660,8 +1659,8 @@ final class EditorViewModel {
 
         // Selected-face highlight. While a flat
         // face is pushed/pulled, the highlight RIDES the cap along the pull
-        // normal so the selected face stays coloured through the whole drag
-        //. Radial cylinder-wall pushes reshape the wall,
+        // normal so the selected face stays coloured through the whole drag.
+        // Radial cylinder-wall pushes reshape the wall,
         // so those keep the highlight only at rest.
         if case .faceSelected(let bodyID) = mode,
            let context = toolContext,
@@ -2409,8 +2408,8 @@ final class EditorViewModel {
             let c = context.plane.toWorld(context.profile.centroid)
             return SIMD3(Float(c.x), Float(c.y), Float(c.z))
         }
-        // Sketch entities selected in model mode (QA-24): modlr3d puts its
-        // Move/Rotate gizmo on them too, at the selection's centre.
+        // Sketch entities selected in model mode (QA-24): the
+        // Move/Rotate gizmo shows on them too, at the selection's centre.
         if let centroid = modelSketchSelectionCentroid {
             return SIMD3(Float(centroid.x), Float(centroid.y), Float(centroid.z))
         }
@@ -2421,7 +2420,7 @@ final class EditorViewModel {
             return nil
         }
         // The centre of the selection's world bounding box (combined for
-        // several bodies) — where modlr3d puts its gizmo, and what a
+        // several bodies) — where the gizmo sits, and what a
         // rotation spins about. It used to be each body's local origin, the
         // sketch-plane origin an extruded body was born with: the gizmo sat
         // at the base of a box and a rotation swung the box around its
@@ -2830,7 +2829,7 @@ final class EditorViewModel {
         } else {
             session.perform(replace)
         }
-        // Keep the Move tool live on the SAME face (modlr3d leaves it active for
+        // Keep the Move tool live on the SAME face (it stays active for
         // repeated shears): re-resolve the face — shifted by the drag — against
         // the reshaped mesh. If it can't be found, fall back to the whole body.
         let oldCentroid = s.context.plane.toWorld(s.context.profile.centroid)
@@ -3301,8 +3300,8 @@ final class EditorViewModel {
     }
 
     func updateMove(delta: SIMD3<Float>) {
-        // Feeds the distance pill riding the gizmo (modlr3d shows the travelled
-        // distance on the handle as you drag).
+        // Feeds the distance pill riding the gizmo (the travelled
+        // distance shows on the handle as you drag).
         moveDragDelta = delta
         if imageInteractionBaseline != nil {
             updateImageMove(delta: delta)
@@ -3497,7 +3496,7 @@ final class EditorViewModel {
 
     // MARK: - Rotation orbit + exact angle (spec §5.3)
 
-    /// The dashed circle modlr3d draws around the body while you rotate, plus
+    /// The dashed circle drawn around the body while you rotate, plus
     /// the solid arc of how far it has swung. Live during a ring drag, and
     /// also up while an exact angle is being typed.
     struct RotationOrbit: Equatable {
@@ -3520,7 +3519,7 @@ final class EditorViewModel {
     private(set) var angleEntryPart: GizmoPart?
 
     /// World radius of the orbit circle: outside the selection, so the circle
-    /// rings the BODY rather than cutting through it (modlr3d draws it that
+    /// rings the BODY rather than cutting through it (it is drawn that
     /// way). Falls back to the gizmo's own size when nothing has bounds.
     var rotationOrbitRadius: Double {
         guard let origin = gizmoOrigin else { return 0 }
@@ -9134,8 +9133,8 @@ final class EditorViewModel {
             }
             // …and, with a mouse, a flat face turns the camera head-on to it,
             // from the side the user is looking at it from. A curved face
-            // only selects. A Pencil double-tap only selects the body
-            //: the Pencil picks, it doesn't move the view.
+            // only selects. A Pencil double-tap only selects the body:
+            // the Pencil picks, it doesn't move the view.
             if tapInput != .pencil,
                let plane = worldFacePlane(bodyID: hit.bodyID, triangleIndex: hit.triangleIndex) {
                 enterPlane(plane)
@@ -11911,7 +11910,7 @@ final class EditorViewModel {
     }
 
     /// The picked round's centre line in world space while Offset Face is on
-    /// a single round (modlr3d draws it through the round, where it was).
+    /// a single round (it is drawn through the round).
     var offsetRoundAxisLine: (start: SIMD3<Double>, end: SIMD3<Double>)? {
         guard let context = toolContext, context.isOffsetFace,
               context.offsetTargets.count == 1, context.roundAxis.count == 2,
@@ -12365,7 +12364,7 @@ final class EditorViewModel {
         // An EXPLICIT Union is the exception: a boss sketched on a face and
         // extruded away from it touches the body only along that face — zero
         // overlap volume — and "Union" is the user saying "join it anyway".
-        // Found building a practice part by touch (2026-09-04):
+        // Found building a part by touch (2026-09-04):
         // the stepped tower extruded off the base's face with Result = Union
         // came back as a SECOND body. The flush contact leaves zero-volume
         // sliver polygons in the intersection (the very signal Auto had to
@@ -12555,7 +12554,7 @@ final class EditorViewModel {
         }
 
         var commands: [DocumentCommand] = replacements
-        // parity (spec §11): sketches auto-hide once a tool consumes
+        // Spec §11: sketches auto-hide once a tool consumes
         // them into a body, in the same undo step.
         commands.append(contentsOf: hides)
         // Record the tool's feature node with the resolved boolean intent even
@@ -12828,7 +12827,7 @@ final class EditorViewModel {
         candidate.kind = .revolve(axis: axis, angle: 360)
         rebuildToolPreview(&candidate)
         guard candidate.preview != nil else {
-            // Profile crosses (or collapses onto) the axis — modlr3d errors too.
+            // Profile crosses (or collapses onto) the axis, which is an error.
             errorMessage = L("The profile crosses the axis line. Pick a line beside the profile.")
             mode = .extruding
             return
@@ -17030,8 +17029,8 @@ final class EditorViewModel {
         )
     }
 
-    /// A plane-based entry opens the visible sketch already on that plane
-    ///; only an empty plane gets a new sketch.
+    /// A plane-based entry opens the visible sketch already on that plane;
+    /// only an empty plane gets a new sketch.
     /// `reuseExisting: false` (Sketch menu ▸ New Sketch on Same Plane) always starts a
     /// separate sketch, even beside a visible one on the same plane.
     private func beginSketch(on plane: SketchPlane, tool requested: SketchTool?,

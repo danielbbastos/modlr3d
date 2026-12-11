@@ -2,7 +2,7 @@
 //  SnapKindTests.swift
 //  modlr3dTests
 //
-//  Named snaps. modlr3d tells you WHICH snap caught the pointer while you
+//  Named snaps. The app tells you WHICH snap caught the pointer while you
 //  draw, so the tests pin the two things that makes possible: the snap knows
 //  what it latched onto, and when several are in range the one a user would
 //  expect wins.

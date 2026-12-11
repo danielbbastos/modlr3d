@@ -453,7 +453,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                             tolerance:(double)tolerance
                                 status:(nullable OCCTOpStatus *)status;
 
-/// Offset Face (spec §4.2, default tool for a picked face): move
+/// Offset Face (spec §4.2, the default tool for a picked face): move
 /// the faces nearest `worldPoints` — and, when `includeTangent`, every face
 /// joined to them across a tangent (G1) edge — `distance` along their own
 /// outward normals, and let the neighbouring faces extend or trim to meet

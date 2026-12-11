@@ -223,8 +223,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
 
     func gestureTapped(at point: CGPoint) {
         // Orientation cube first: taps on it never reach the model. A finger
-        // lands on the nearest FACE (modlr3d ignores edges and corners under
-        // a fingertip); the Pencil or a pointer can pick an edge (a 45° view)
+        // lands on the nearest FACE (edges and corners under
+        // a fingertip are ignored); the Pencil or a pointer can pick an edge (a 45° view)
         // or a corner (an isometric one).
         if let renderer, let view,
            let pose = OrientationCube.hitPose(
@@ -694,8 +694,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             }
         }
 
-        // Body mode: a Pencil drag starts a sketch under the pen and draws
-        //. A finger drag on a sketch region orbits. (It used to
+        // Body mode: a Pencil drag starts a sketch under the pen and draws.
+        // A finger drag on a sketch region orbits. (It used to
         // push/pull the region into an extrude, which hijacked orbit drags
         // that started over a profile; extrude from a tap and the arrow
         // instead.)

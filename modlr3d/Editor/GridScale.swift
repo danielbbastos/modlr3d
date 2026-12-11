@@ -2,7 +2,7 @@
 //  GridScale.swift
 //  modlr3d
 //
-//  The grid size and the step tool drags snap to (dragging an
+//  The grid size and the step tool drags snap to: dragging an
 //  extrude, fillet or chamfer arrow moves in steps of the current grid size).
 //
 //  Grid sizes are always "round": 1 and 5 times a power of ten — 0.01, 0.05,
@@ -19,7 +19,7 @@ import Foundation
 nonisolated enum GridScale {
     /// How many minor cells the view's height holds at least: the size is
     /// the largest round step that still fits this many times (50–250
-    /// cells). density: a view ~100 mm tall shows a 1 mm grid.
+    /// cells): a view ~100 mm tall shows a 1 mm grid.
     /// (10, then 20, left cells too big to slide and snap a sketch in.) The
     /// grid shader fades minor lines once cells get only a few points wide,
     /// so the dense end of each range reads as detail, not noise.

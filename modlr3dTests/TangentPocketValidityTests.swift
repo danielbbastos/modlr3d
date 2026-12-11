@@ -44,7 +44,7 @@ final class TangentPocketValidityTests: XCTestCase {
         return .arc(id: UUID(), center: c, radius: r, startAngle: a0, endAngle: a0 + sweep)
     }
 
-    /// Round 6's bug 2 repro, from practice problem 18.19's window pocket:
+    /// A reported bug's repro, from a window pocket:
     /// sides x = ±4, top y = 11, R1 corners, and a bottom that follows the
     /// Ø13 boss, joined to the sides by R1 fillets tangent to it.
     private func pocketEntities() -> [SketchEntity] {

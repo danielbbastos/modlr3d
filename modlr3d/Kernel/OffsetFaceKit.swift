@@ -2,7 +2,7 @@
 //  OffsetFaceKit.swift
 //  modlr3d
 //
-//  Offset Face (spec §4.2) — default tool for a picked face. The
+//  Offset Face (spec §4.2) — the default tool for a picked face. The
 //  face moves along its own normal and the faces around it extend or trim to
 //  meet it; there is no Boolean, so it never makes a new body or cuts
 //  through. Planar and curved faces alike: a hole's wall changes its radius,
@@ -75,8 +75,8 @@ nonisolated enum OffsetFaceKit {
         /// Set by the caller from the kernel (`OCCTKernel.blendRadius`).
         var blendRadius: Double? = nil
 
-        /// The distance type the bar opens with: a round opens on its radius
-        ///, anything else on Offset.
+        /// The distance type the bar opens with: a round opens on its radius,
+        /// anything else on Offset.
         var defaultDistanceType: DistanceType { blendRadius != nil ? .radius : .offset }
 
         /// The distance types the bar offers for this face.

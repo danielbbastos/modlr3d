@@ -291,7 +291,7 @@ nonisolated struct GizmoDragSession {
 
     /// Angle (radians, in the ring's own basis) where this ring drag was
     /// grabbed. The rotation orbit draws its swept arc from here, so the arc
-    /// starts under the user's finger the way does.
+    /// starts under the user's finger.
     var ringStartAngle: Float? {
         guard part.isRing else { return nil }
         return Self.ringAngle(of: basis.local(anchor - startOrigin), part: part)

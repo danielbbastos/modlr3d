@@ -7,7 +7,7 @@ import SwiftData
 /// append and rebuild separately: two steps for a feature that built, one for
 /// a feature that failed (its rebuild changed no body, so it committed
 /// nothing), while every reply said 2. A caller undoing twice after a failure
-/// also reverted the feature before it (practice problems round 6, bug 4).
+/// also reverted the feature before it (a reported bug).
 @MainActor
 final class FeatureCommitUndoTests: XCTestCase {
     nonisolated(unsafe) static var retained: [EditorViewModel] = []

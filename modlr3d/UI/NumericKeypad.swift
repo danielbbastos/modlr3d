@@ -94,8 +94,7 @@ struct NumericKeypad: View {
         }
     }
 
-    /// Backspace, lock and a double-height commit — the column modlr3d puts
-    /// down the right-hand side.
+    /// Backspace, lock and a double-height commit — the column down the right-hand side.
     private var actionColumn: some View {
         VStack(spacing: Self.gap) {
             iconKey("delete.left", id: "KeypadDelete", action: backspace)

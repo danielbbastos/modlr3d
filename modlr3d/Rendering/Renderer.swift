@@ -90,7 +90,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     static let sketchStrokeWidthPixels: Float = 6
 
     /// One gizmo unit as a fraction of the half view height. 0.24 drew the
-    /// move gizmo about twice size (owner, 2026-12-03); origin
+    /// move gizmo about twice too big (owner, 2026-12-03); origin
     /// tiles share the unit and double `originTileGizmoUnits` to stay put.
     static let gizmoViewFraction: Float = 0.18
 

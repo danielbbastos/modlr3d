@@ -283,7 +283,7 @@ nonisolated enum SelectionExtension: String, CaseIterable, Codable, Sendable {
     func extends(shift: Bool) -> Bool { self == .click ? !shift : shift }
 }
 
-/// Settings ▸ Interface ▸ Finger Taps Select. The hands split: the
+/// Settings ▸ Interface ▸ Finger Taps Select. The hands have separate jobs: the
 /// finger navigates (one tap on a solid does nothing, a double-tap sketches
 /// on the face) and the Pencil selects. Without a Pencil that would leave no
 /// way to select by touch, so Automatic turns finger selection off only once
@@ -579,8 +579,8 @@ final class AppSettings {
     }
     /// Sketching cuts away the model on the camera's side of the sketch
     /// plane (like a section view), so nothing in front hides the drawing.
-    /// Off by default: the reference keeps the whole model drawn when a
-    /// double-tap opens a sketch on a face (screen recording, 2026-12-02).
+    /// Off by default: the whole model stays drawn when a
+    /// double-tap opens a sketch on a face.
     /// Also governs the cut of a double-clicked face's plane view.
     var sketchHidesFront: Bool {
         didSet { defaults.set(sketchHidesFront, forKey: Key.sketchHidesFront) }
@@ -647,9 +647,8 @@ final class AppSettings {
         antiAliasing = Self.launchSampleCount(defaults: defaults)
         singleKeyAction = defaults.string(forKey: Key.singleKeyAction)
             .flatMap(SingleKeyAction.init) ?? .hotkeys
-        // Both default OFF, by design: the
-        // Constraint Settings ship "Always Show Constraints" and "Always Show
-        // Dimensions" off, and annotations follow the current selection. Off is NOT
+        // Both default OFF: "Always Show Constraints" and "Always Show
+        // Dimensions" ship off, and annotations follow the current selection. Off is NOT
         // hidden here either — individual annotations follow selected geometry.
         // `object(forKey:)` so an explicit choice survives a
         // relaunch (`bool(forKey:)` cannot tell false from unset).

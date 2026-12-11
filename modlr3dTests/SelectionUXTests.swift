@@ -502,8 +502,8 @@ final class SelectionUXTests: XCTestCase {
     // MARK: - Sketch plane picker: face / curved face / miss (QA-01)
 
     /// With a sketch tool armed and no plane chosen: a planar cap is the
-    /// sketch plane, a curved wall is refused and keeps the picker up
-    ///, and a bare-grid miss falls
+    /// sketch plane, a curved wall is refused and keeps the picker up,
+    /// and a bare-grid miss falls
     /// back to the ground plane.
     func testPlanePickerAcceptsCapRefusesCurvedWallAndFallsBackToGround() throws {
         let vm = try makeViewModel()

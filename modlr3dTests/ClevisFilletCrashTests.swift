@@ -2,7 +2,7 @@
 //  ClevisFilletCrashTests.swift
 //  modlr3dTests
 //
-//  Practice sheet 4.7's clevis plate: an R2 fillet on the two concave arcs
+//  A clevis plate: an R2 fillet on the two concave arcs
 //  where the R11 lug cylinder meets the plate's side faces killed the app
 //  (2026-09-04). The captured body is a committed fixture; this pins that the
 //  op either builds or fails TYPED — never takes the process down.

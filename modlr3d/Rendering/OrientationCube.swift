@@ -171,7 +171,7 @@ nonisolated enum OrientationCube {
     /// coordinates, un-rotated by the camera basis.
     ///
     /// `facesOnly` (a fingertip): always the nearest face, never an edge or a
-    /// corner — modlr3d ignores the bevels under a finger, which is too
+    /// corner — the bevels are ignored under a finger, which is too
     /// coarse to aim at them; the Pencil and a pointer pick them (an edge is a
     /// 45° view between its two faces, a corner an isometric one).
     static func hitPose(

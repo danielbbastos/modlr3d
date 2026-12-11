@@ -8,7 +8,7 @@
 import Foundation
 import simd
 
-/// What a snap latched onto. modlr3d names the snap on screen while you draw
+/// What a snap latched onto. The snap is named on screen while you draw
 /// ("Endpoint", "Midpoint", …), which is how you know the point you are about
 /// to commit is the one you meant rather than a near miss.
 nonisolated enum SnapKind: String, Sendable, Equatable, CaseIterable {
@@ -378,7 +378,7 @@ nonisolated enum SnapEngine {
             case let .rect(_, lo, hi):
                 let corners = [lo, SIMD2(hi.x, lo.y), hi, SIMD2(lo.x, hi.y)]
                 for corner in corners { add(corner, .endpoint) }
-                // Edge midpoints: modlr3d snaps to them, and centring geometry
+                // Edge midpoints: snaps reach them, and centring geometry
                 // on a face is the common reason to reach for one.
                 for i in 0..<corners.count {
                     add((corners[i] + corners[(i + 1) % corners.count]) / 2, .midpoint)

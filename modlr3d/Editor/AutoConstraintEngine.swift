@@ -85,8 +85,8 @@ nonisolated enum AutoConstraintEngine {
     private static let equalLengthRelativeTolerance: Double = 0.03
     /// …capped in absolute terms at the point-snap tolerance. Inference adds a
     /// REAL constraint the solver then satisfies by moving geometry, and 3 %
-    /// of a part-sized line is millimetres: drawing a practice
-    /// problem's L-profile by touch (2026-09-04), a 98 mm segment next
+    /// of a part-sized line is millimetres: drawing an
+    /// L-profile by touch (2026-09-04), a 98 mm segment next
     /// to a 96 mm one was inferred equal and the solve pulled the whole
     /// polyline off its grid (96 → 95.667, 150 → 148.167). Two lengths that
     /// differ by more than a snap step were placed differently on purpose.

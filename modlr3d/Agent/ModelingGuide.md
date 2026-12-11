@@ -220,7 +220,7 @@ arc is a run of equal chords turning one way with the tangent points as
 vertices; a rounded corner is one `arc`), extrude the thickness, and add
 what the section missed as its own feature — a round boss on an arm is an
 r-cylinder about the bore's axis unioned in, then the bore cut; the
-C-clamp practice part came out at 0.05 mm mean this way. Then `accuracy`
+C-clamp test part came out at 0.05 mm mean this way. Then `accuracy`
 and `accuracy.image` on every view: when the model's outline shows steps,
 rings or a lump the scan's silhouette does not, the profile is wrong —
 undo, re-sketch it cleaner (fewer points at the agreed radii), and compare
