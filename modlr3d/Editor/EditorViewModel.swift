@@ -11664,6 +11664,7 @@ final class EditorViewModel {
     }
 
     func setExtrudeSymmetric(_ symmetric: Bool) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, case .extrude = context.kind,
               context.symmetric != symmetric
         else { return }
@@ -11673,6 +11674,7 @@ final class EditorViewModel {
     }
 
     func setBooleanOverride(_ result: BooleanOverride) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, context.booleanOverride != result else { return }
         context.booleanOverride = result
         // Validity depends on the pending result kind.
@@ -12726,6 +12728,8 @@ final class EditorViewModel {
             guard let self, self.facePreviewSession.finishDetachedCommit(token) else { return }
             guard let current = self.toolContext, current.extrudesFacePrism,
                   current.sourceBody == context.sourceBody,
+                  current.symmetric == context.symmetric,
+                  current.booleanOverride == context.booleanOverride,
                   case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
                   self.session.changeCount == dispatchedChangeCount,
                   let live = self.session.document.body(with: id),
@@ -12858,6 +12862,7 @@ final class EditorViewModel {
     /// The bar's Edit Fillet / Edit Chamfer: leave Offset Face for the blend
     /// feature that made the face, with its edges and size.
     func editPickedFaceBlend() {
+        guard !isComputingFaceCommit else { return }
         guard let id = toolContext?.blendFeature?.id else { return }
         _ = beginBlendEdit(id)
     }
@@ -12868,7 +12873,9 @@ final class EditorViewModel {
     /// that, so it selects bodies as before.
     private func toggleOffsetFace(hit: PickHit) -> Bool {
         guard case .faceSelected(let bodyID) = mode, var context = toolContext,
-              context.isOffsetFace, hit.bodyID == bodyID,
+              context.isOffsetFace else { return false }
+        guard !isComputingFaceCommit else { return true }
+        guard hit.bodyID == bodyID,
               let body = session.document.body(with: bodyID),
               let target = OffsetFaceKit.target(in: body.render, seedTriangle: hit.triangleIndex)
         else { return false }
@@ -12903,6 +12910,7 @@ final class EditorViewModel {
     /// The bar's Extrude ⇄ Offset Face switch. Extrude needs one flat face
     /// (it builds that face's prism); Offset Face needs a B-rep body.
     func setFaceExtrudes(_ extrudes: Bool) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, !context.offsetTargets.isEmpty,
               context.faceExtrudes != extrudes else { return }
         if extrudes, context.curvedRegion || context.offsetTargets.count > 1 {
@@ -12917,6 +12925,7 @@ final class EditorViewModel {
     }
 
     func setOffsetDistanceType(_ type: OffsetFaceKit.DistanceType) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, context.offsetDistanceType != type,
               context.offsetDistanceTypes.contains(type) else { return }
         let reblended = context.reblendsFace
