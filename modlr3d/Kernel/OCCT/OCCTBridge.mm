@@ -296,13 +296,32 @@ struct M3DSignalScope {
     static constexpr int signals[] = {SIGHUP, SIGINT, SIGQUIT, SIGILL, SIGTRAP, SIGABRT,
                                       SIGFPE, SIGBUS, SIGSEGV, SIGSYS, SIGPIPE, SIGTERM};
     static constexpr int count = sizeof(signals) / sizeof(signals[0]);
-    struct sigaction saved[count];
+    static std::mutex &mutex() {
+        static std::mutex m;
+        return m;
+    }
+    static int &depth() {
+        static int d = 0;
+        return d;
+    }
+    static struct sigaction *saved() {
+        static struct sigaction s[count];
+        return s;
+    }
     M3DSignalScope() {
-        for (int i = 0; i < count; i++) sigaction(signals[i], nullptr, &saved[i]);
-        OSD::SetSignal(OSD_SignalMode_Set, Standard_False);
+        std::lock_guard<std::mutex> lock(mutex());
+        if (depth()++ == 0) {
+            for (int i = 0; i < count; i++) sigaction(signals[i], nullptr, &saved()[i]);
+            OSD::SetSignal(OSD_SignalMode_Set, Standard_False);
+        }
     }
     ~M3DSignalScope() {
-        for (int i = 0; i < count; i++) sigaction(signals[i], &saved[i], nullptr);
+        {
+            std::lock_guard<std::mutex> lock(mutex());
+            if (--depth() == 0) {
+                for (int i = 0; i < count; i++) sigaction(signals[i], &saved()[i], nullptr);
+            }
+        }
         // The jump out of the handler may have left the faulting signal
         // blocked on this thread; a blocked synchronous signal is fatal.
         sigset_t set;
