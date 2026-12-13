@@ -6416,12 +6416,74 @@ final class EditorViewModel {
     }
     /// Wall thickness in mm.
     var shellThickness: Double = 2 {
-        didSet { if shellThickness != oldValue { updateShellPreview() } }
+        didSet {
+            if !suppressShellPreviewUpdate, shellThickness != oldValue { updateShellPreview() }
+        }
     }
     /// Live result preview, rendered in place of the source (same swap as the
     /// blend preview). Nil when the thickness eats the body — Apply disables.
-    var shellPreview: Body?
+    var shellPreview: Body? {
+        didSet {
+            if shellPreview == nil {
+                shellLastBuilt = nil
+                shellPreviewSourceRevision = nil
+            }
+        }
+    }
     private var shellPreviewRevision: UInt64 = 0
+    private var suppressShellPreviewUpdate = false
+
+    nonisolated struct ShellPreviewInputs: Sendable {
+        let source: Body
+        let thickness: Double
+        let openPoints: [SIMD3<Double>]
+        let openFaces: [PlanarFace]
+        let faceKey: [Set<Int>]
+    }
+
+    private struct ShellSessionInput: Equatable {
+        let bodyID: BodyID
+        let thickness: Double
+        let faceKey: [Set<Int>]
+    }
+
+    #if DEBUG
+    /// Test hook: counts shell kernel builds, preview copies, and in-flight
+    /// preview jobs.
+    nonisolated enum ShellPreviewDebug {
+        private static let state = OSAllocatedUnfairLock(initialState: (all: 0, main: 0))
+        private static let copies = OSAllocatedUnfairLock(initialState: 0)
+        private static let inFlight = OSAllocatedUnfairLock(initialState: 0)
+        static var counts: (all: Int, main: Int) { state.withLock { $0 } }
+        static var previewCopies: Int { copies.withLock { $0 } }
+        static var previewJobsInFlight: Int { inFlight.withLock { $0 } }
+        nonisolated(unsafe) static var previewBuildDelay: Double = 0
+        nonisolated(unsafe) static var commitBuildDelay: Double = 0
+        static func record() {
+            let onMain = Thread.isMainThread
+            state.withLock { $0.all += 1; if onMain { $0.main += 1 } }
+        }
+        static func recordPreviewCopy() { copies.withLock { $0 += 1 } }
+        static func previewJobBegan() { inFlight.withLock { $0 += 1 } }
+        static func previewJobEnded() { inFlight.withLock { $0 -= 1 } }
+        static func reset() {
+            state.withLock { $0 = (0, 0) }
+            copies.withLock { $0 = 0 }
+            previewBuildDelay = 0
+            commitBuildDelay = 0
+        }
+    }
+    #endif
+
+    private var shellPreviewJobs = PreviewJobQueue<ShellPreviewInputs>()
+    private var shellPreviewSourceCopy = FacePreviewSourceCopy()
+    private var shellPreviewSession = ToolPreviewSession<ShellSessionInput>()
+    private var shellPreviewSourceRevision: UInt64?
+    private var shellLastBuilt: ShellSessionInput?
+    private var shellPreviewRefused: (input: ShellSessionInput, sourceRevision: UInt64, message: String)?
+
+    var isComputingShellCommit: Bool { shellPreviewSession.isComputingCommit }
+    var isSettlingShellPreview: Bool { !shellPreviewJobs.isIdle || shellPreviewSession.isSettlingDrag }
 
     /// Arm Shell from the Modify palette: the next taps toggle planar faces
     /// open; the shell bar drives the wall thickness.
@@ -6497,9 +6559,15 @@ final class EditorViewModel {
     /// Internal reset (delete / undo / arming another tool): clears the shell
     /// state WITHOUT touching `selection` (same contract as `resetBlendState`).
     private func resetShellState() {
+        abandonShellCommit()
+        settleShellPreviewJobs()
+        shellPreviewSourceCopy = FacePreviewSourceCopy()
         shellSelectedFaces = []
         shellBodyID = nil
         shellPreview = nil
+        shellLastBuilt = nil
+        shellPreviewSourceRevision = nil
+        shellPreviewRefused = nil
         shellEditingFeature = nil
         shellEditBodyRef = nil
         shellEditSource = nil
@@ -6509,6 +6577,7 @@ final class EditorViewModel {
     /// Tap while Shell is armed: pick the body, toggle the tapped planar face
     /// open/closed. Switching bodies restarts the pick on the new body.
     private func handleShellFaceTap(ray: Ray) {
+        guard !isComputingShellCommit else { return }
         guard let hit = HitTester.pickBody(ray: ray, in: scene) else { return }
         // Editing an existing shell: faces come from the CONSUMED body (the
         // document's copy is already hollow), and the edit stays on its body.
@@ -6519,7 +6588,9 @@ final class EditorViewModel {
         if shellBodyID != hit.bodyID {
             shellBodyID = hit.bodyID
             shellSelectedFaces = []
+            suppressShellPreviewUpdate = true
             shellThickness = Self.defaultShellThickness(for: body)
+            suppressShellPreviewUpdate = false
         }
         // While the live preview replaces the body in `scene`, the hit's
         // triangle index refers to the PREVIEW mesh. Re-pick against the
@@ -6564,38 +6635,173 @@ final class EditorViewModel {
         faces.map { FeatureGraph.pointOnPlanarFace($0, mesh: mesh) }
     }
 
-    /// Recompute the live shell preview (face toggles and thickness edits call
-    /// this). An empty kernel result (thickness ate the body, or an opening
-    /// rim collapsed) clears the preview — that's the invalid state.
-    /// The shell result for the current pick, branching on the source's
-    /// kernel exactly like `FeatureGraph.evalShell` (2026-08-25 review, C4):
-    /// a brep body hollows with `BRepOffsetAPI_MakeThickSolid` so CURVED
-    /// walls come out right — the mesh inset is only honest on prismatic
-    /// bodies (a live-shelled cylinder used to commit wrong walls that the
-    /// next rebuild silently replaced). A brep body whose OCCT shell fails
-    /// shows as INVALID (matching eval, which now errors instead of
-    /// degrading to the clamping mesh inset — review R3-E); the mesh path
-    /// stays for brep-less bodies. Nil = invalid.
-    private func shelledBody(source: Body, revision: UInt64) -> Body? {
-        if OCCTKernel.useOCCTAsSourceOfTruth, let brep = source.brep {
-            let openPoints = Self.shellOpenPoints(for: shellSelectedFaces, mesh: source.render)
-            guard let hollow = try? OCCTKernel.shellResult(
-                brep, openingAt: openPoints, thickness: shellThickness,
-                tolerance: OCCTKernel.matchTolerance(for: brep)).get() else {
-                return nil
+    private func shellInputs(source: Body) -> ShellPreviewInputs {
+        let faceKey = shellSelectedFaces.map { Set($0.triangles) }
+        let analytic = OCCTKernel.useOCCTAsSourceOfTruth && source.brep != nil
+        let openPoints = analytic ? Self.shellOpenPoints(for: shellSelectedFaces, mesh: source.render) : []
+        return ShellPreviewInputs(
+            source: source,
+            thickness: shellThickness,
+            openPoints: openPoints,
+            openFaces: analytic ? [] : shellSelectedFaces,
+            faceKey: faceKey
+        )
+    }
+
+    nonisolated static func buildShell(
+        _ inputs: ShellPreviewInputs, revision: UInt64,
+        ticket: PreviewKernelGate.Ticket? = nil,
+        privateCopy: Bool = false,
+        sourceCopy: FacePreviewSourceCopy? = nil
+    ) -> (body: Body?, failure: String?, isFinal: Bool) {
+        let source = inputs.source
+        #if DEBUG
+        let isPreviewJob = sourceCopy != nil
+        if isPreviewJob { ShellPreviewDebug.previewJobBegan() }
+        defer { if isPreviewJob { ShellPreviewDebug.previewJobEnded() } }
+        #endif
+        guard OCCTKernel.useOCCTAsSourceOfTruth, let liveBrep = source.brep else {
+            let mesh = KernelOps.shell(
+                mesh: source.euclidMesh(), thickness: inputs.thickness,
+                openFaces: inputs.openFaces)
+            guard !mesh.polygons.isEmpty else {
+                return (nil, L("The shell produced no geometry — try a thinner wall."), true)
             }
-            var result = Body(
-                id: source.id, name: source.name, transform: source.transform,
-                primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
-            return result.adoptBRep(hollow) ? result : nil
+            return (Body(id: source.id, name: source.name, transform: source.transform,
+                         primitive: nil, euclidMesh: mesh, revision: revision), nil, false)
         }
-        let mesh = KernelOps.shell(
-            mesh: source.euclidMesh(), thickness: shellThickness,
-            openFaces: shellSelectedFaces)
-        guard !mesh.polygons.isEmpty else { return nil }
-        return Body(
-            id: source.id, name: source.name, transform: source.transform,
-            primitive: nil, euclidMesh: mesh, revision: revision)
+        var brep = liveBrep
+        if privateCopy {
+            #if DEBUG
+            ShellPreviewDebug.record()
+            #endif
+            guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(liveBrep) }) ?? nil else {
+                return (nil, L("the body could not be copied for the shell"), false)
+            }
+            brep = copy
+            #if DEBUG
+            if ShellPreviewDebug.commitBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: ShellPreviewDebug.commitBuildDelay)
+            }
+            #endif
+        }
+        var onCopy = privateCopy
+        if let cache = sourceCopy, !privateCopy, let ticket {
+            let cached = cache.copy(of: liveBrep) {
+                guard let made = PreviewKernelGate.run(ticket, { () -> BRepHandle? in
+                    #if DEBUG
+                    ShellPreviewDebug.recordPreviewCopy()
+                    #endif
+                    return OCCTKernel.deepCopy(liveBrep)
+                }) else { return .failure(.superseded) }
+                guard let made else {
+                    return .failure(.kernelRefused(L("the body could not be copied for the shell")))
+                }
+                return .success(made)
+            }
+            let copy: BRepHandle
+            switch cached {
+            case let .success(value): copy = value
+            case let .failure(error):
+                return (nil, error == .superseded ? nil : error.message, error.isFinal)
+            }
+            guard PreviewKernelGate.isCurrent(ticket) else {
+                return (nil, nil, false)
+            }
+            #if DEBUG
+            if ShellPreviewDebug.previewBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: ShellPreviewDebug.previewBuildDelay)
+            }
+            #endif
+            brep = copy
+            onCopy = true
+        }
+        let compute = { () -> (body: Body?, failure: String?, isFinal: Bool) in
+            #if DEBUG
+            if !privateCopy { ShellPreviewDebug.record() }
+            #endif
+            let tolerance = OCCTKernel.matchTolerance(for: brep)
+            switch OCCTKernel.shellResult(
+                brep, openingAt: inputs.openPoints, thickness: inputs.thickness,
+                tolerance: tolerance) {
+            case let .failure(error):
+                return (nil, error.message, error.isFinal)
+            case let .success(hollow):
+                var result = Body(
+                    id: source.id, name: source.name, transform: source.transform,
+                    primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
+                guard result.adoptBRep(hollow) else {
+                    return (nil, L("The shell produced no geometry — try a thinner wall."), true)
+                }
+                return (result, nil, false)
+            }
+        }
+        if onCopy { return compute() }
+        return PreviewKernelGate.run(ticket, compute) ?? (nil, nil, false)
+    }
+
+    private func submitShellPreview(_ inputs: ShellPreviewInputs) {
+        let sessionInput = ShellSessionInput(
+            bodyID: inputs.source.id, thickness: inputs.thickness, faceKey: inputs.faceKey)
+        shellPreviewSession.noteSubmitted(sessionInput)
+        if let job = shellPreviewJobs.submit(inputs) { startShellPreviewJob(job) }
+    }
+
+    private func startShellPreviewJob(_ job: PreviewJobQueue<ShellPreviewInputs>.Job) {
+        let request = job.request
+        let ticket = PreviewKernelGate.ticket()
+        let cache = shellPreviewSourceCopy
+        Task { [weak self] in
+            let built = await Task.detached(priority: .userInitiated) {
+                Self.buildShell(request, revision: 0, ticket: ticket, sourceCopy: cache)
+            }.value
+            self?.finishShellPreviewJob(job, built: built)
+        }
+    }
+
+    private func finishShellPreviewJob(_ job: PreviewJobQueue<ShellPreviewInputs>.Job,
+                                       built: (body: Body?, failure: String?, isFinal: Bool)) {
+        let (show, next) = shellPreviewJobs.finish(job.id)
+        if let next { startShellPreviewJob(next) }
+        defer {
+            if shellPreviewJobs.isIdle {
+                let idle = shellPreviewSession.consumeIdleState()
+                if let tapped = idle.commitInput,
+                   case .pickingShellFaces = mode,
+                   shellBodyID == tapped.bodyID,
+                   abs(shellThickness - tapped.thickness) < 1e-9,
+                   shellSelectedFaces.map({ Set($0.triangles) }) == tapped.faceKey {
+                    commitShell()
+                }
+            }
+        }
+        let request = job.request
+        guard show, case .pickingShellFaces = mode,
+              shellBodyID == request.source.id,
+              shellSelectedFaces.map({ Set($0.triangles) }) == request.faceKey else { return }
+        shellPreviewRevision &+= 1
+        var body = built.body
+        body?.meshRevision = (1 << 61) | shellPreviewRevision
+        let sessionInput = ShellSessionInput(
+            bodyID: request.source.id, thickness: request.thickness, faceKey: request.faceKey)
+        if body != nil {
+            shellLastBuilt = sessionInput
+            shellPreviewSourceRevision = request.source.meshRevision
+            shellPreviewRefused = nil
+        } else {
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = built.isFinal
+                ? (sessionInput, request.source.meshRevision, built.failure ?? "")
+                : nil
+        }
+        shellPreview = body
+    }
+
+    private func settleShellPreviewJobs() {
+        shellPreviewJobs.discardAll()
+        shellPreviewSession.clearLatestRequest()
+        PreviewKernelGate.revokeAndDrain()
     }
 
     private func updateShellPreview() {
@@ -6604,19 +6810,43 @@ final class EditorViewModel {
               let source = shellSourceBody,
               shellThickness > 1e-6
         else {
+            settleShellPreviewJobs()
             shellPreview = nil
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = nil
             return
         }
+        let inputs = shellInputs(source: source)
+        if OCCTKernel.useOCCTAsSourceOfTruth, source.brep != nil {
+            submitShellPreview(inputs)
+            return
+        }
+        settleShellPreviewJobs()
         shellPreviewRevision &+= 1
-        shellPreview = shelledBody(
-            source: source, revision: (1 << 61) | shellPreviewRevision)
+        let built = Self.buildShell(inputs, revision: (1 << 61) | shellPreviewRevision)
+        let sessionInput = ShellSessionInput(
+            bodyID: source.id, thickness: shellThickness, faceKey: inputs.faceKey)
+        if built.body != nil {
+            shellLastBuilt = sessionInput
+            shellPreviewSourceRevision = source.meshRevision
+            shellPreviewRefused = nil
+        } else {
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = built.isFinal
+                ? (sessionInput, source.meshRevision, built.failure ?? "")
+                : nil
+        }
+        shellPreview = built.body
     }
 
     /// Whether the shell can be committed: a body picked, positive thickness,
-    /// and a live (non-empty) result.
+    /// and a live (non-empty) result or a pending preview build.
     var canCommitShell: Bool {
         if case .pickingShellFaces = mode {
-            return shellBodyID != nil && shellThickness > 1e-6 && shellPreview != nil
+            return shellBodyID != nil && shellThickness > 1e-6
+                && (shellPreview != nil || !shellPreviewJobs.isIdle)
         }
         return false
     }
@@ -6625,6 +6855,7 @@ final class EditorViewModel {
     /// node so it rebuilds parametrically. Open faces pin by geometric
     /// signature against the owning feature's body (same scheme as push/pull).
     func commitShell() {
+        guard !isComputingShellCommit else { return }
         guard case .pickingShellFaces = mode,
               let bodyID = shellBodyID,
               let source = session.document.body(with: bodyID),
@@ -6637,6 +6868,7 @@ final class EditorViewModel {
         // shell node on top of the first.
         if let featureID = shellEditingFeature, let bodyRef = shellEditBodyRef,
            let input = shellEditSource {
+            settleShellPreviewJobs()
             let faceRefs = shellSelectedFaces.map {
                 Self.shellFaceRef(face: $0, bodyRef: bodyRef, creator: bodyRef.producer,
                                   elementName: mintElementName(body: input, triangle: $0.triangles.first))
@@ -6651,19 +6883,93 @@ final class EditorViewModel {
             return
         }
 
-        // Reuse the live preview when current (it carries the OCCT brep for
-        // analytic bodies — C4); else compute fresh.
+        let faceKey = shellSelectedFaces.map { Set($0.triangles) }
+        let currentInput = ShellSessionInput(
+            bodyID: bodyID, thickness: shellThickness, faceKey: faceKey)
+        if OCCTKernel.useOCCTAsSourceOfTruth, source.brep != nil {
+            if let refused = shellPreviewRefused,
+               refused.input == currentInput,
+               refused.sourceRevision == source.meshRevision {
+                reportFailure(refused.message.isEmpty
+                    ? L("The shell produced no geometry — try a thinner wall.")
+                    : refused.message)
+                return
+            }
+            if var preview = shellPreview,
+               shellPreviewSourceRevision == source.meshRevision,
+               shellLastBuilt == currentInput,
+               preview.brep != nil {
+                if !shellPreviewJobs.isIdle {
+                    shellPreviewJobs.discardAll()
+                    shellPreviewSession.clearLatestRequest()
+                    PreviewKernelGate.revoke()
+                    shellPreviewSession.deferCommitUntilIdle(currentInput)
+                    return
+                }
+                preview.meshRevision = 0
+                performShellCommit(bodyID: bodyID, thickness: shellThickness,
+                                   source: source, after: preview)
+                return
+            }
+            if !shellPreviewJobs.isIdle, shellPreviewSession.latestRequestInput == currentInput {
+                shellPreviewSession.deferCommitUntilIdle(currentInput)
+                return
+            }
+            let inputs = shellInputs(source: source)
+            let thickness = shellThickness
+            shellPreviewJobs.discardAll()
+            PreviewKernelGate.revoke()
+            let token = shellPreviewSession.beginDetachedCommit()
+            let dispatchedChangeCount = session.changeCount
+            Task { [weak self] in
+                let built = await Task.detached(priority: .userInitiated) {
+                    Self.buildShell(inputs, revision: 0, privateCopy: true)
+                }.value
+                guard let self, self.shellPreviewSession.finishDetachedCommit(token) else { return }
+                guard case .pickingShellFaces = self.mode,
+                      self.shellBodyID == bodyID,
+                      abs(self.shellThickness - thickness) < 1e-9,
+                      self.shellSelectedFaces.map({ Set($0.triangles) }) == faceKey,
+                      self.session.changeCount == dispatchedChangeCount,
+                      let live = self.session.document.body(with: bodyID),
+                      live.meshRevision == source.meshRevision else { return }
+                if let after = built.body {
+                    self.performShellCommit(bodyID: bodyID, thickness: thickness,
+                                            source: live, after: after)
+                } else {
+                    self.reportFailure(built.failure
+                        ?? L("The shell produced no geometry — try a thinner wall."))
+                }
+            }
+            return
+        }
+
+        settleShellPreviewJobs()
         let after: Body
         if var preview = shellPreview {
             preview.meshRevision = 0 // assigned by the command
             after = preview
-        } else if let computed = shelledBody(source: source, revision: 0) {
+        } else if let computed = Self.buildShell(shellInputs(source: source), revision: 0).body {
             after = computed
         } else {
             reportFailure(L("The shell produced no geometry — try a thinner wall."))
             cancelShell()
             return
         }
+        performShellCommit(bodyID: bodyID, thickness: shellThickness, source: source, after: after)
+    }
+
+    /// Abandon a shell commit waiting for the kernel ("Cancel" on the card).
+    func cancelShellCommit() {
+        abandonShellCommit()
+    }
+
+    private func abandonShellCommit() {
+        shellPreviewSession.abandonCommit()
+    }
+
+    private func performShellCommit(bodyID: BodyID, thickness: Double,
+                                    source: Body, after: Body) {
         let replace = ReplaceBodyCommand(title: L("Shell"), before: source, after: after)
 
         // Parametric node only for a feature-owned body (same rule as blends).
@@ -6679,16 +6985,14 @@ final class EditorViewModel {
                 name: L("Shell"),
                 kind: .shell(
                     body: bodyRef, openFaces: faceRefs,
-                    thickness: Expr(value: shellThickness)),
+                    thickness: Expr(value: thickness)),
                 outputBodyIDs: [bodyID])
             session.perform(CompositeCommand(
                 title: L("Shell"), commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
-        shellSelectedFaces = []
-        shellBodyID = nil
-        shellPreview = nil
+        resetShellState()
         deselectAfterModification()
         session.save()
     }
