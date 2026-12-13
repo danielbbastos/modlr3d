@@ -262,5 +262,29 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertLessThan(try bodyVolume(vm, body.id), before)
         if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
     }
+
+    func testBlendValueEditsAreIgnoredDuringInFlightCommit() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 2.0
+        let originalValue = vm.blendValue
+        // Force a fresh detached commit by dropping the built preview while keeping the value.
+        vm.blendPreview = nil
+        EditorViewModel.BlendPreviewDebug.reset()
+        EditorViewModel.BlendPreviewDebug.commitBuildDelay = 0.25
+        defer { EditorViewModel.BlendPreviewDebug.reset() }
+
+        vm.commitBlend()
+        XCTAssertTrue(vm.isComputingBlendCommit)
+
+        vm.blendValue = 3.5
+        XCTAssertEqual(vm.blendValue, originalValue, accuracy: 1e-9)
+
+        waitUntil("committed") { !vm.isComputingBlendCommit }
+        if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 1)
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
 }
 #endif

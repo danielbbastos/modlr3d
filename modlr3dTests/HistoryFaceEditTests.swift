@@ -377,6 +377,31 @@ final class HistoryFaceEditTests: XCTestCase {
                        before, accuracy: 1e-9)
     }
 
+    func testShellThicknessEditsAreIgnoredDuringInFlightCommit() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        let before = OCCTKernel.volume(try XCTUnwrap(box.brep))
+        vm.toggleSelection(of: box.id)
+        vm.beginShell()
+        waitUntil("initial preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        let originalThickness = vm.shellThickness
+        vm.shellPreview = nil
+        EditorViewModel.ShellPreviewDebug.reset()
+        EditorViewModel.ShellPreviewDebug.commitBuildDelay = 0.25
+        defer { EditorViewModel.ShellPreviewDebug.reset() }
+
+        vm.commitShell()
+        XCTAssertTrue(vm.isComputingShellCommit)
+
+        vm.shellThickness = 5.0
+        XCTAssertEqual(vm.shellThickness, originalThickness, accuracy: 1e-9)
+
+        waitUntil("committed") { !vm.isComputingShellCommit && vm.mode == .idle }
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.all, 1)
+        XCTAssertLessThan(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)), before)
+    }
+
     // MARK: Analytic Booleans run directly off-main in OCCT
 
     func testAnalyticBooleanSkipsEuclidAndRunsOCCTOffMain() throws {
