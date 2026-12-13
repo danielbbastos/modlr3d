@@ -3,7 +3,7 @@
 preview, part after part — cut both ways, 16:9 and 9:16, with narration,
 music, captions, and the text files that go with a post.
 
-    python3 reel.py corpus/ --port 8947 --simulator os3d-hydrant \\
+    python3 reel.py corpus/ --port 8947 --simulator mdlr-hydrant \\
         --derived-data ~/Library/Developer/Xcode/DerivedData/modlr3d-xxx \\
         [--orientation both|landscape|portrait] [--only a,b] [--skip-take] [--skip-compose] \\
         [--tts gemini|edge] [--music path.m4a|none] [--out corpus/reel]
@@ -107,24 +107,24 @@ def build_model(mcp, analysis, label, color, features=None):
         loft = None
     cad = build_loft(mcp, loft, label, note=False, log=lambda *a: None)[0] if loft is not None else None
     if cad is None:
-        sketch = mcp.os3d("sketch.create", plane)["sketchID"]
+        sketch = mcp.mdlr("sketch.create", plane)["sketchID"]
         # The half-section the build revolved (arcs, a hollow section for a
         # container): the reel shows the model the inspection graded.
         section = body_section(analysis)
-        mcp.os3d("sketch.addEntities", {"sketchID": sketch, "entities": section["entities"]})
-        cad = mcp.os3d("feature.revolve", {"sketchID": sketch, "seedPoint": section["seed"],
+        mcp.mdlr("sketch.addEntities", {"sketchID": sketch, "entities": section["entities"]})
+        cad = mcp.mdlr("feature.revolve", {"sketchID": sketch, "seedPoint": section["seed"],
                                            "axisPoint": [0, 0], "axisDirection": [0, 1], "angleDegrees": 360})["producedBodyIDs"][0]
         if section.get("inner"):
             # A container: the cavity revolved and subtracted, as the build did.
-            sk_in = mcp.os3d("sketch.create", dict(plane, name=label + " cavity"))["sketchID"]
-            mcp.os3d("sketch.addEntities", {"sketchID": sk_in, "entities": section["inner"]["entities"]})
-            mcp.os3d("feature.revolve", {"sketchID": sk_in, "seedPoint": section["inner"]["seed"],
+            sk_in = mcp.mdlr("sketch.create", dict(plane, name=label + " cavity"))["sketchID"]
+            mcp.mdlr("sketch.addEntities", {"sketchID": sk_in, "entities": section["inner"]["entities"]})
+            mcp.mdlr("feature.revolve", {"sketchID": sk_in, "seedPoint": section["inner"]["seed"],
                                          "axisPoint": [0, 0], "axisDirection": [0, 1], "angleDegrees": 360,
                                          "boolean": "subtract", "booleanTargets": [cad]})
     for win in window_sections(analysis, shift=-np.array(analysis["axisOrigin"], dtype=float)):
         try:
             if cut_window(mcp, win, cad, label, note=False).get("failed"):
-                mcp.os3d("command.run", {"id": "edit.undo"})
+                mcp.mdlr("command.run", {"id": "edit.undo"})
         except MCPError:
             pass
     # The other bodies of revolution on their own axes (a valve's pipe
@@ -134,7 +134,7 @@ def build_model(mcp, analysis, label, color, features=None):
         try:
             reply = revolve_secondary(mcp, sec, cad, note=False)
             if reply.get("failed"):
-                mcp.os3d("command.run", {"id": "edit.undo"})
+                mcp.mdlr("command.run", {"id": "edit.undo"})
         except MCPError:
             pass
     # The polygonal bands on the axes (a hex nut, a square collar), as
@@ -143,7 +143,7 @@ def build_model(mcp, analysis, label, color, features=None):
         try:
             reply = extrude_nut(mcp, nut, cad, label, note=False)
             if reply.get("failed"):
-                mcp.os3d("command.run", {"id": "edit.undo"})
+                mcp.mdlr("command.run", {"id": "edit.undo"})
         except MCPError:
             pass
     # The passages — a branch's bore the scan shows running on into its
@@ -151,7 +151,7 @@ def build_model(mcp, analysis, label, color, features=None):
     for pas in passage_sections(analysis, shift=delta):
         try:
             if cut_passage(mcp, pas, cad, note=False).get("failed"):
-                mcp.os3d("command.run", {"id": "edit.undo"})
+                mcp.mdlr("command.run", {"id": "edit.undo"})
         except MCPError:
             pass
     bosses = [b for b in analysis.get("bosses", []) if b["reachMM"] - b["bodyRadiusMM"] > 15 and b.get("profile")]
@@ -161,11 +161,11 @@ def build_model(mcp, analysis, label, color, features=None):
         t = unit(np.cross(axis, d))
         inner = boss.get("innerStartMM", boss["bodyRadiusMM"] - 12.0)
         entities, seed = boss_section(boss)
-        sk = mcp.os3d("sketch.create", {"origin": world(origin, axis, u, v, inner, boss["centerHeightMM"], az),
+        sk = mcp.mdlr("sketch.create", {"origin": world(origin, axis, u, v, inner, boss["centerHeightMM"], az),
                                         "xAxis": [float(x) for x in t], "yAxis": [float(x) for x in d],
                                         "name": "Boss %d" % n})["sketchID"]
-        mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": entities})
-        mcp.os3d("feature.revolve", {"sketchID": sk, "seedPoint": seed,
+        mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": entities})
+        mcp.mdlr("feature.revolve", {"sketchID": sk, "seedPoint": seed,
                                      "axisPoint": [0, 0], "axisDirection": [0, 1], "angleDegrees": 360,
                                      "boolean": "union", "booleanTargets": [cad]})
     # The fitted features the build built (features.json, the ones its
@@ -175,11 +175,11 @@ def build_model(mcp, analysis, label, color, features=None):
         try:
             reply = build_feature(mcp, feature, cad, feature.get("name", "feature %d" % n), note=False)
             if reply.get("failed"):
-                mcp.os3d("command.run", {"id": "edit.undo"})
+                mcp.mdlr("command.run", {"id": "edit.undo"})
         except MCPError:
             pass
-    mcp.os3d("body.setMaterial", {"bodyIDs": [cad], "color": list(color), "roughness": 0.45})
-    mcp.os3d("item.setHidden", {"allSketches": True})
+    mcp.mdlr("body.setMaterial", {"bodyIDs": [cad], "color": list(color), "roughness": 0.45})
+    mcp.mdlr("item.setHidden", {"allSketches": True})
     return cad
 
 
@@ -212,25 +212,25 @@ def take_part(slug, part, spec, analysis, tolerance, udid, port, out):
         def turn(seconds, step=0.5):
             until = time.time() + seconds
             while time.time() < until:
-                mcp.os3d("command.run", {"id": "view.rotateLeft15"})
+                mcp.mdlr("command.run", {"id": "view.rotateLeft15"})
                 time.sleep(step)
 
         def studio():
-            mcp.os3d("view.visualize", {"preset": "Studio", "background": "color", "backgroundColor": list(BACKDROP),
+            mcp.mdlr("view.visualize", {"preset": "Studio", "background": "color", "backgroundColor": list(BACKDROP),
                                         "groundShadow": True, "panel": False})
 
-        scan_id = mcp.os3d("document.import", {"path": os.path.abspath(floor), "fileName": os.path.basename(floor)})["bodyIDs"][0]
-        mcp.os3d("item.select", {"ids": []})
+        scan_id = mcp.mdlr("document.import", {"path": os.path.abspath(floor), "fileName": os.path.basename(floor)})["bodyIDs"][0]
+        mcp.mdlr("item.select", {"ids": []})
         cad = build_model(mcp, analysis, spec.get("label", slug), model_color(spec, analysis),
                           features=built_features(part))
 
         # The preview: the scan wears the colours, the model is ghosted.
         studio()
-        mcp.os3d("command.run", {"id": "view.isometric"})
-        mcp.os3d("command.run", {"id": "view.fit"})
+        mcp.mdlr("command.run", {"id": "view.isometric"})
+        mcp.mdlr("command.run", {"id": "view.fit"})
         time.sleep(1.0)
         try:
-            mcp.os3d("view.deviationPreview", {"reference": scan_id, "model": cad, "tolerance": tolerance, "panel": False})
+            mcp.mdlr("view.deviationPreview", {"reference": scan_id, "model": cad, "tolerance": tolerance, "panel": False})
         except Exception as problem:  # noqa: BLE001
             # The call waits for the measurement; on a dense scan with the
             # Mac busy it can outlast the server's timeout while the app
@@ -240,7 +240,7 @@ def take_part(slug, part, spec, analysis, tolerance, udid, port, out):
             print("   (the preview call timed out; waiting for the app)", flush=True)
         until = time.time() + 300
         while time.time() < until:
-            dp = mcp.os3d("state").get("deviationPreview") or {}
+            dp = mcp.mdlr("state").get("deviationPreview") or {}
             if dp.get("active") and not dp.get("computing"):
                 break
             time.sleep(1.0)
@@ -249,23 +249,23 @@ def take_part(slug, part, spec, analysis, tolerance, udid, port, out):
         turn(PREVIEW_SECONDS)
         rec.stop()
         clips["preview"] = os.path.join(out, "preview.mov")
-        mcp.os3d("view.deviationPreview", {"off": True})
+        mcp.mdlr("view.deviationPreview", {"off": True})
 
         # The pair: the model steps aside, a fresh untinted scan takes its place.
-        mcp.os3d("item.setHidden", {"ids": [scan_id]})
+        mcp.mdlr("item.setHidden", {"ids": [scan_id]})
         aside = round(max(analysis["heightMM"], 2 * analysis.get("maxRadiusMM", analysis["bodyRadiusMM"])) * 0.43)
-        mcp.os3d("feature.transform", {"bodyID": cad, "translation": [aside, 0, -aside]})
-        mcp.os3d("document.import", {"path": os.path.abspath(floor), "fileName": os.path.basename(floor)})
-        mcp.os3d("item.select", {"ids": []})
+        mcp.mdlr("feature.transform", {"bodyID": cad, "translation": [aside, 0, -aside]})
+        mcp.mdlr("document.import", {"path": os.path.abspath(floor), "fileName": os.path.basename(floor)})
+        mcp.mdlr("item.select", {"ids": []})
         studio()
-        mcp.os3d("command.run", {"id": "view.isometric"})
-        mcp.os3d("command.run", {"id": "view.fit"})
+        mcp.mdlr("command.run", {"id": "view.isometric"})
+        mcp.mdlr("command.run", {"id": "view.fit"})
         time.sleep(1.4)
         rec = recorder(udid, os.path.join(out, "pair.mov"))
         turn(HOOK_SECONDS)
         rec.stop()
         clips["pair"] = os.path.join(out, "pair.mov")
-        mcp.os3d("view.visualize", {"off": True})
+        mcp.mdlr("view.visualize", {"off": True})
     return clips
 
 
@@ -706,7 +706,7 @@ def main():
     ap.add_argument("corpus")
     ap.add_argument("--out", default=None, help="default corpus/reel")
     ap.add_argument("--port", type=int, default=8947)
-    ap.add_argument("--simulator", default="os3d-hydrant")
+    ap.add_argument("--simulator", default="mdlr-hydrant")
     ap.add_argument("--derived-data", default=None, help="DerivedData with the UI test products (the take test runs from it)")
     ap.add_argument("--control-port", type=int, default=8930)
     ap.add_argument("--orientation", choices=["both", "landscape", "portrait"], default="both")

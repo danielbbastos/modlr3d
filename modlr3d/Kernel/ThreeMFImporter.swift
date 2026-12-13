@@ -41,7 +41,7 @@ nonisolated enum ThreeMFImporter {
 
     /// The metadata entry the app's own exporter writes when the mesh is in
     /// the design's Y-up frame instead of 3MF's Z-up.
-    static let upAxisMetadataName = "os3d:UpAxis"
+    static let upAxisMetadataName = "mdlr:UpAxis"
 
     /// Parts in the FILE's units, and millimetres per file unit.
     static func parts(from data: Data, fileName: String = "") throws -> (parts: [ImportedPart], millimetresPerUnit: Double) {

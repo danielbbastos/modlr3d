@@ -22,10 +22,10 @@ struct MeasurePanel: View {
     var bottomInset: CGFloat = 0
 
     /// Where the user dragged the card, from its home under the top edge.
-    @AppStorage("os3d.measurePanelOffsetX") private var savedX = 0.0
-    @AppStorage("os3d.measurePanelOffsetY") private var savedY = 0.0
+    @AppStorage("mdlr.measurePanelOffsetX") private var savedX = 0.0
+    @AppStorage("mdlr.measurePanelOffsetY") private var savedY = 0.0
     /// The phone sheet is down to its header.
-    @AppStorage("os3d.measurePanelCollapsed") private var collapsed = false
+    @AppStorage("mdlr.measurePanelCollapsed") private var collapsed = false
     @GestureState private var drag: CGSize = .zero
     /// The phone sheet's readings, measured, so it is no taller than them.
     @State private var contentHeight: CGFloat = 0

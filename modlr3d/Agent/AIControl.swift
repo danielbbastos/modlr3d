@@ -138,7 +138,7 @@ nonisolated enum PairingCodeStore {
 
 // MARK: - Where exports land
 
-/// `os3d_export` over MCP saves into the person's Downloads folder (the
+/// `mdlr_export` over MCP saves into the person's Downloads folder (the
 /// sandbox entitlement is `ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER`): the one place
 /// a non-technical person will look for "the file Claude made", and where a
 /// slicer's Open dialog starts.

@@ -88,7 +88,7 @@ struct modlr3dApp: App {
         // later launch and makes the long serial run fail in ways the same
         // test passes alone (2026-09-13: "R1 mm" for "Ø1 mm", a symmetry
         // rail disabled). Start from the shipped defaults as well. Launch
-        // arguments (`-os3d.snapToGrid NO`) live in the argument domain and
+        // arguments (`-mdlr.snapToGrid NO`) live in the argument domain and
         // still apply; a test that relaunches WITHOUT this flag keeps what it
         // set, which is what the persistence tests check.
         if let domain = Bundle.main.bundleIdentifier {

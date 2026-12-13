@@ -2,7 +2,7 @@
 //  GalleryArchiveUITests.swift
 //  modlr3dUITests
 //
-//  Phase F sharing tranche: Duplicate now rides the .os3d archive round-trip.
+//  Phase F sharing tranche: Duplicate now rides the .mdlr archive round-trip.
 //  The old field-copy dropped the feature graph — this test extrudes a box,
 //  duplicates the project from the gallery, opens the copy and asserts the
 //  Extrude FEATURE (not just the mesh) survived.

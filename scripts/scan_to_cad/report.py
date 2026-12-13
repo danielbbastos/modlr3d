@@ -219,7 +219,7 @@ orthographic silhouettes of the scan and the model laid over each other, and the
 %(analysis)s
 
 <h2>The MCP session</h2>
-<p>Every call the build made to the <code>os3d</code> tool, through <code>scripts/mcp_modlr3d.py</code>, in order.</p>
+<p>Every call the build made to the <code>mdlr</code> tool, through <code>scripts/mcp_modlr3d.py</code>, in order.</p>
 <div class="scroll">%(transcript)s</div>
 
 <h2>Files</h2>

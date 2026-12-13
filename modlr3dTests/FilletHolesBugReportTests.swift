@@ -4,7 +4,7 @@
 //
 //  Bug report a6fea315 (2026-09-27, iPad, 1.3 build 3): "When applying
 //  fillet to one edge, the mesh breaks. There are some holes in it now."
-//  The attached design is committed whole as an `.os3d` fixture and replayed
+//  The attached design is committed whole as an `.mdlr` fixture and replayed
 //  through the feature graph exactly as the app rebuilds it on open:
 //  Extrude (block with a hole) → Push/Pull (a wall pushed in through the
 //  hole) → Revolve → Union → Fillet.
@@ -27,7 +27,7 @@ final class FilletHolesBugReportTests: XCTestCase {
 
     private static let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
-        .appendingPathComponent("Fixtures/bugreport-a6fea315-fillet.os3d")
+        .appendingPathComponent("Fixtures/bugreport-a6fea315-fillet.mdlr")
 
     private final class RevisionSource {
         private var value: UInt64 = 0

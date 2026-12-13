@@ -27,7 +27,7 @@ final class StartWithUITests: XCTestCase {
         // 2. No hooks, Start With ▸ Last Opened Design (UserDefaults argument
         // domain): straight back into that design, no gallery.
         let again = XCUIApplication()
-        again.launchArguments += ["-os3d.startWith", "lastDesign", "-os3d.hasSeenWelcome", "YES"]
+        again.launchArguments += ["-mdlr.startWith", "lastDesign", "-mdlr.hasSeenWelcome", "YES"]
         again.launch()
         XCTAssertTrue(again.buttons["UndoButton"].waitForExistence(timeout: 10),
                       "the last design opens at launch")
@@ -38,7 +38,7 @@ final class StartWithUITests: XCTestCase {
 
         // 3. The default (gallery) stays in the gallery.
         let gallery = XCUIApplication()
-        gallery.launchArguments += ["-os3d.startWith", "gallery", "-os3d.hasSeenWelcome", "YES"]
+        gallery.launchArguments += ["-mdlr.startWith", "gallery", "-mdlr.hasSeenWelcome", "YES"]
         gallery.launch()
         XCTAssertFalse(gallery.buttons["UndoButton"].waitForExistence(timeout: 4), "the gallery shows")
     }

@@ -2,7 +2,7 @@
 
 A phone scan of a fire hydrant becomes a parametric Modlr 3D model
 without anyone touching the app: a script reads the scan, an MCP client
-drives the app's one `os3d` tool call by call, and the app itself measures
+drives the app's one `mdlr` tool call by call, and the app itself measures
 how close the result is — orthographic silhouette overlays per view and the
 distance from every sampled scan point to the model. The run writes a
 transcript, pictures, an HTML report and a narrated film shot in the app.
@@ -531,11 +531,11 @@ link) and `post.txt` (a paragraph for the post, credits appended).
 
 `MCPClient` speaks JSON-RPC 2.0 over the stdio of `scripts/mcp_modlr3d.py`
 exactly as Claude Desktop does — `initialize`, `notifications/initialized`,
-`tools/list`, then `tools/call` on the one `os3d` tool — and logs every call
+`tools/list`, then `tools/call` on the one `mdlr` tool — and logs every call
 (`mcp_client_calls.jsonl`; the server keeps its own log through
 `M3D_MCP_LOG`). `transcript_markdown()` writes the session up as a table.
 
-The recipe, in `os3d` calls:
+The recipe, in `mdlr` calls:
 
 | Step | Calls |
 |---|---|
@@ -2012,10 +2012,10 @@ secondaries, nuts, passages, bosses, features and the scan colour follow
 on `cad_id` as before; `summary["revolve"]` names the body for
 `build_features` either way (`kind: "loft"`).
 
-**Refusals** (`build_loft`): `MCPClient.os3d` RAISES MCPError on a reply
+**Refusals** (`build_loft`): `MCPClient.mdlr` RAISES MCPError on a reply
 with `"failed": true` (recorded, not built), so each loft is sent inside
 a try — the refused feature undone (only when it was recorded: an error
-for the call itself, op `os3d feature.loft`, recorded nothing) — and each
+for the call itself, op `mdlr feature.loft`, recorded nothing) — and each
 is checked against its own volume (`frustum_volume`, exact by Simpson):
 a union must grow the body by the loft's volume (to 5 %), a cut take no
 more than its own and something when it lies inside the body. A kernel
@@ -2083,7 +2083,7 @@ sweep meets the lofted rim (float32 STL rounding folds two triangles), so
 barrel's remaining patches are its chime and floor and its dents.
 
 **What the app run has to show** (not run here — the build was checked
-against a fake MCP that raises as `MCPClient.os3d` does, the offline
+against a fake MCP that raises as `MCPClient.mdlr` does, the offline
 preview, and the OCCT replica above, which skips the app's operand heal
 and keeps no seams when merging faces): that the app's loft of two
 ellipse sections matches the replica (start points on the major axes,
@@ -2152,7 +2152,7 @@ finer than a section's ellipse, the pail's over-thick wall.
   ThruSections bends its surface through all of them, and on unevenly
   spaced sections that turn it swung metres off them. Two sections per
   loft: smooth and ruled are then the same surface.
-- `MCPClient.os3d` raises on `"failed": true` (2026-10-26): code that
+- `MCPClient.mdlr` raises on `"failed": true` (2026-10-26): code that
   checks `reply.get("failed")` after it never sees a refusal; catch
   MCPError (and undo only when the error is the feature's own, not the
   call's).

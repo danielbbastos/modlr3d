@@ -784,7 +784,7 @@ final class SketchAnnotationVisibilityTests: XCTestCase {
     // MARK: - Defaults
 
     func testVisibilityDefaultsOnAndAnExplicitFalseSurvives() {
-        let suite = "os3d.tests.\(UUID().uuidString)"
+        let suite = "mdlr.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 

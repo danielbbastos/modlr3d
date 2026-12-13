@@ -138,7 +138,7 @@ struct ProjectGalleryView: View {
             }
             .fileImporter(
                 isPresented: $showArchiveImporter,
-                allowedContentTypes: [ExportDocument.os3dType, .data]
+                allowedContentTypes: [ExportDocument.mdlrType, .data]
             ) { result in
                 guard case .success(let url) = result else { return }
                 let accessing = url.startAccessingSecurityScopedResource()
@@ -865,8 +865,8 @@ private struct MoveRequest: Identifiable {
 /// `PersistentIdentifier` as base64 JSON. Prefixed so a stray text drop from
 /// another app decodes to nothing rather than to a move.
 private enum GalleryDragPayload {
-    private static let projectPrefix = "os3d-design:"
-    private static let folderPrefix = "os3d-folder:"
+    private static let projectPrefix = "mdlr-design:"
+    private static let folderPrefix = "mdlr-folder:"
 
     static func project(_ id: PersistentIdentifier) -> String {
         let json = (try? JSONEncoder().encode(id)) ?? Data()

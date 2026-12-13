@@ -181,7 +181,7 @@ final class DimensionUITests: XCTestCase {
         // landed 18.7 pt off the line, past the 16 pt pick tolerance
         // (measured from the 2026-09-13 recording). The badge does not
         // depend on the grid; draw where the coordinates say.
-        app.launchArguments += ["-os3d.snapToGrid", "NO"]
+        app.launchArguments += ["-mdlr.snapToGrid", "NO"]
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -518,7 +518,7 @@ final class DimensionUITests: XCTestCase {
         // (0.22 mm) rounds back to the original row and the Y assertion
         // fails (measured 2026-09-13). Guidepoint snapping is what this
         // test is about, and is switched on explicitly below.
-        app.launchArguments += ["-os3d.snapToGrid", "NO"]
+        app.launchArguments += ["-mdlr.snapToGrid", "NO"]
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -1025,7 +1025,7 @@ final class DimensionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launchArguments += ["-os3d.paletteOnRight", "YES"]
+        app.launchArguments += ["-mdlr.paletteOnRight", "YES"]
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -1067,7 +1067,7 @@ final class DimensionUITests: XCTestCase {
         // snapping moved the drawn centre ~19 pt (measured 2026-09-13), so the
         // tap fell outside the 16 pt pick tolerance. Rail clearance does not
         // depend on the grid.
-        app.launchArguments += ["-os3d.snapToGrid", "NO"]
+        app.launchArguments += ["-mdlr.snapToGrid", "NO"]
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
@@ -1161,7 +1161,7 @@ final class DimensionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launchArguments += ["-os3d.snapToGrid", "NO"]
+        app.launchArguments += ["-mdlr.snapToGrid", "NO"]
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -1205,7 +1205,7 @@ final class DimensionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launchArguments += ["-os3d.snapToGrid", "NO"]
+        app.launchArguments += ["-mdlr.snapToGrid", "NO"]
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
@@ -1273,7 +1273,7 @@ final class DimensionUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        app.launchArguments += ["-os3d.alwaysShowDimensions", "NO"]
+        app.launchArguments += ["-mdlr.alwaysShowDimensions", "NO"]
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")

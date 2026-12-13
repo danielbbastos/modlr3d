@@ -58,7 +58,7 @@ final class ClipboardUITests: XCTestCase {
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
-        app.launchArguments += ["-os3d.tutorialShowKeyPresses", "YES"]
+        app.launchArguments += ["-mdlr.tutorialShowKeyPresses", "YES"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Volume"].waitForExistence(timeout: 10))
         // Keys reach the app once it has taken a touch (as in the test above).

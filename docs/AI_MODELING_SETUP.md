@@ -30,7 +30,7 @@ with the extension: click **Install**, confirm, paste the pairing code (the
 button already copied it), **Save**, and switch the extension to **Enabled**.
 If nothing opens, double-click *Modlr.mcpb* in Downloads. The first
 time Claude touches your design it asks, once — choose *Always allow*. (Every
-read, modelling, view and save action goes through the one `os3d` tool, because
+read, modelling, view and save action goes through the one `mdlr` tool, because
 Claude Desktop asks per tool name; one tool, one question.)
 
 **ChatGPT (Codex)** — click **Copy Address for ChatGPT**. In ChatGPT's

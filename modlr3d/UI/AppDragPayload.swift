@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
 
 extension UTType {
     /// In-app only; never written to disk, so no Info.plist declaration.
-    nonisolated static let os3dDragPayload = UTType(exportedAs: "pt.tachyon.modlr.drag-payload")
+    nonisolated static let mdlrDragPayload = UTType(exportedAs: "pt.tachyon.modlr.drag-payload")
 }
 
 nonisolated struct AppDragPayload: Codable, Hashable, Sendable, Transferable {
@@ -26,6 +26,6 @@ nonisolated struct AppDragPayload: Codable, Hashable, Sendable, Transferable {
     let id: String
 
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: .os3dDragPayload)
+        CodableRepresentation(contentType: .mdlrDragPayload)
     }
 }

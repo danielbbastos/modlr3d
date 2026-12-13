@@ -65,7 +65,7 @@ design.
 
 ## What it can do
 
-The same things as an assistant connected from outside: the one `os3d` tool
+The same things as an assistant connected from outside: the one `mdlr` tool
 from `Agent/MCPTools.json`, with the modelling guide (`Agent/ModelingGuide.md`)
 as its instructions. Reads (`state`, `faces`, `edges`, `check`, `screenshot`),
 every recorded feature, views, undo and redo. All three providers get the same

@@ -113,7 +113,7 @@ final class OCCTKernelTests: XCTestCase {
         XCTAssertGreaterThan(expected.other, 0, "the blend contributes a curved face")
 
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("os3d_step_roundtrip.step")
+            .appendingPathComponent("mdlr_step_roundtrip.step")
         defer { try? FileManager.default.removeItem(at: url) }
 
         XCTAssertTrue(OCCTKernel.writeSTEP([part], to: url), "STEP write must succeed")

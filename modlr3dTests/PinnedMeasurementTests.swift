@@ -4,7 +4,7 @@
 //
 //  Measure (spec §16.3): the 3-Point Angle reading, pinned measurements'
 //  values and label anchors, Pin/Unpin as undoable commands, and that pins
-//  ride along in the .os3d archive (older archives without them still load).
+//  ride along in the .mdlr archive (older archives without them still load).
 //
 
 import XCTest

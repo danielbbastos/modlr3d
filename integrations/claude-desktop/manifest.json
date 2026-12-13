@@ -44,7 +44,7 @@
   },
   "tools": [
     {
-      "name": "os3d",
+      "name": "mdlr",
       "description": "Model in Modlr: read the design (bodies, faces, edges, a picture), sketch, extrude, revolve, shell, fillet, boolean, set materials, check the solid and save STL files to Downloads"
     }
   ]

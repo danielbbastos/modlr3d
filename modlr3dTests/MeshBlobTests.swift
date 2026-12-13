@@ -2,7 +2,7 @@
 //  MeshBlobTests.swift
 //  modlr3dTests
 //
-//  The M3D mesh blob is UNTRUSTED INPUT: it arrives inside .os3d project
+//  The MDLR mesh blob is UNTRUSTED INPUT: it arrives inside .mdlr project
 //  archives that users share. Decoding validated byte lengths but not index
 //  VALUES, so a corrupt or hostile file trapped on the first hit-test
 //  (`positions[index]`) — and the vertex weld keys trapped on any coordinate
@@ -56,41 +56,45 @@ final class MeshBlobTests: XCTestCase {
         XCTAssertEqual(decoded, mesh)
     }
 
-    func testLegacyMagicStillDecodes() throws {
+    func testLegacyMagicIsRejected() {
         let mesh = triangleMesh()
         var legacyData = MeshBlob.encode(mesh)
-        withUnsafeBytes(of: MeshBlob.legacyMagic.littleEndian) { bytes in
+        withUnsafeBytes(of: UInt32(0x4F533344).littleEndian) { bytes in
             legacyData.replaceSubrange(0..<4, with: bytes)
         }
-        let decoded = try MeshBlob.decode(legacyData)
-        XCTAssertEqual(decoded, mesh)
+        XCTAssertThrowsError(try MeshBlob.decode(legacyData)) { error in
+            guard case MeshBlob.BlobError.badMagic = error else {
+                return XCTFail("expected badMagic, got \(error)")
+            }
+        }
     }
 
-    func testSameEncodedGeometryIgnoresLegacyVsCurrentMagicHeader() {
+    func testSameEncodedGeometryRequiresMatchingPayloadAndMagic() {
         let mesh = triangleMesh()
         let currentData = MeshBlob.encode(mesh)
-        var legacyData = currentData
-        withUnsafeBytes(of: MeshBlob.legacyMagic.littleEndian) { bytes in
-            legacyData.replaceSubrange(0..<4, with: bytes)
-        }
 
         XCTAssertTrue(MeshBlob.sameEncodedGeometry(currentData, currentData))
-        XCTAssertTrue(MeshBlob.sameEncodedGeometry(legacyData, currentData))
-        XCTAssertTrue(MeshBlob.sameEncodedGeometry(currentData, legacyData))
 
         let otherMesh = RenderMesh(
             positions: [SIMD3(0, 0, 0), SIMD3(2, 0, 0), SIMD3(0, 1, 0)],
             normals: [SIMD3(0, 0, 1), SIMD3(0, 0, 1), SIMD3(0, 0, 1)],
             indices: [0, 1, 2]
         )
-        XCTAssertFalse(MeshBlob.sameEncodedGeometry(legacyData, MeshBlob.encode(otherMesh)))
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(currentData, MeshBlob.encode(otherMesh)))
 
         var badMagicData = currentData
         withUnsafeBytes(of: UInt32(0xDEADBEEF).littleEndian) { bytes in
             badMagicData.replaceSubrange(0..<4, with: bytes)
         }
         XCTAssertFalse(MeshBlob.sameEncodedGeometry(badMagicData, currentData))
-        XCTAssertFalse(MeshBlob.sameEncodedGeometry(legacyData, badMagicData))
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(badMagicData, badMagicData))
+
+        var legacyMagicData = currentData
+        withUnsafeBytes(of: UInt32(0x4F533344).littleEndian) { bytes in
+            legacyMagicData.replaceSubrange(0..<4, with: bytes)
+        }
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(legacyMagicData, currentData))
+        XCTAssertFalse(MeshBlob.sameEncodedGeometry(legacyMagicData, legacyMagicData))
 
         XCTAssertFalse(MeshBlob.sameEncodedGeometry(Data(), Data()))
         XCTAssertFalse(MeshBlob.sameEncodedGeometry(Data([1, 2, 3]), Data([1, 2, 3])))

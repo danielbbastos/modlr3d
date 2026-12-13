@@ -899,7 +899,7 @@ nonisolated enum USDImporter {
     static func parts(from data: Data, fileName: String, unitScale: Double) throws -> [ImportedPart] {
         let ext = (fileName as NSString).pathExtension.lowercased()
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("os3d-import-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("mdlr-import-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("model.\(ext.isEmpty ? "usdz" : ext)")

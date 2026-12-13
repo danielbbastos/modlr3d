@@ -17,7 +17,7 @@ final class SampleDesignsTests: XCTestCase {
     func testEveryCatalogEntryShipsAnArchiveAndThumbnail() {
         let available = SampleDesigns.available()
         XCTAssertEqual(available.map(\.id), SampleDesigns.catalog.map(\.id),
-                       "every catalogued sample should have its .os3d in the bundle")
+                       "every catalogued sample should have its .mdlr in the bundle")
         for sample in available {
             XCTAssertNotNil(SampleDesigns.thumbnailURL(for: sample), "\(sample.id) thumbnail")
         }
@@ -26,7 +26,7 @@ final class SampleDesignsTests: XCTestCase {
     func testEveryArchiveDecodesWithGeometryAndHistory() {
         for sample in SampleDesigns.available() {
             guard let archive = SampleDesigns.archive(for: sample) else {
-                XCTFail("\(sample.id).os3d did not decode"); continue
+                XCTFail("\(sample.id).mdlr did not decode"); continue
             }
             XCTAssertLessThanOrEqual(archive.version, ProjectArchive.currentVersion, sample.id)
             XCTAssertFalse(archive.bodies.isEmpty, "\(sample.id) has no bodies")

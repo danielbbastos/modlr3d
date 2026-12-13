@@ -2,7 +2,7 @@
 //  ProjectArchiveTests.swift
 //  modlr3dTests
 //
-//  Phase F sharing tranche: the .os3d archive. The container must round-trip
+//  Phase F sharing tranche: the .mdlr archive. The container must round-trip
 //  byte-for-byte, refuse newer format versions, and — the load-bearing part —
 //  remap every UUID CONSISTENTLY on import: a sketch ID appearing both as a
 //  record ID and inside a feature's JSON blob must map to the same fresh ID,

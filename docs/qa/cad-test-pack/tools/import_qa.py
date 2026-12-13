@@ -8,10 +8,10 @@
 For each fixture the runner, through scripts/mcp_modlr3d.py (the same
 server Claude Desktop uses — nothing here talks to the app directly):
 
-  1. os3d_exec document.import — the file, as the Import menu would open it
-  2. os3d_state / os3d_check / os3d_faces — solids, exact volume, bounds,
+  1. mdlr_exec document.import — the file, as the Import menu would open it
+  2. mdlr_state / mdlr_check / mdlr_faces — solids, exact volume, bounds,
      validity, tolerance, face classes, analytic-or-mesh
-  3. os3d_export step — the app's STEP round trip, written beside the report
+  3. mdlr_export step — the app's STEP round trip, written beside the report
   4. occt_inspect (tools/inspect_step.cpp) on that export against the
      reference: centroid, boolean symmetric difference, sampled surface
      distance — the deviation metrics TEST_PLAN.md §3 asks for
@@ -183,7 +183,7 @@ class Runner:
     # -- app plumbing -------------------------------------------------------
 
     def health(self):
-        err, h = self.mcp.tool("os3d_health")
+        err, h = self.mcp.tool("mdlr_health")
         if err or not isinstance(h, dict) or not h.get("ok"):
             raise SystemExit("App not reachable over MCP on port %s: %s\nLaunch it with M3D_AGENT=1 M3D_FRESH=1 (docs/AGENT_CONTROL.md)." % (self.args.port, h))
         if not h.get("hasDocument"):
@@ -191,14 +191,14 @@ class Runner:
         return h
 
     def state(self):
-        err, s = self.mcp.tool("os3d_state")
+        err, s = self.mcp.tool("mdlr_state")
         if err:
-            raise RuntimeError("os3d_state failed: %s" % s)
+            raise RuntimeError("mdlr_state failed: %s" % s)
         return s
 
     def undo_all(self, steps, baseline_ids):
         for _ in range(max(1, steps)):
-            self.mcp.tool("os3d_run_command", {"id": "edit.undo"})
+            self.mcp.tool("mdlr_run_command", {"id": "edit.undo"})
         now = {b["id"] for b in self.state().get("bodies", [])}
         return now == baseline_ids
 
@@ -211,19 +211,19 @@ class Runner:
             "run_id": self.run_id, "case_id": case_id, "file": name, "path": path,
             "format": ext, "sha256": sha256(path), "source_commit": self.commit,
             "status": "NOT RUN", "checks": [], "metrics": {}, "expected": expect, "timing_s": {},
-            "repro": {"tool": "os3d_exec", "arguments": {"op": "document.import",
+            "repro": {"tool": "mdlr_exec", "arguments": {"op": "document.import",
                       "args": {"path": path, **({"units": "mm"} if ext == "stl" else {})}}},
         }
         negative = not expect.get("valid_reference", True)
         rss_before = rss_mb(pid)
 
         t0 = time.time()
-        err, reply = self.mcp.tool("os3d_exec", rec["repro"]["arguments"])
+        err, reply = self.mcp.tool("mdlr_exec", rec["repro"]["arguments"])
         rec["timing_s"]["import"] = round(time.time() - t0, 3)
         rec["import_reply"] = reply if isinstance(reply, dict) else {"text": str(reply)[:500]}
 
         # The app must still be alive whatever the file did.
-        err_h, h = self.mcp.tool("os3d_health")
+        err_h, h = self.mcp.tool("mdlr_health")
         alive = (not err_h) and isinstance(h, dict) and h.get("ok")
         self.check(rec, "app alive after import", alive, "health: %s" % (h if not alive else "ok"))
         if not alive:
@@ -283,7 +283,7 @@ class Runner:
         # Health first: it also says which bodies are solids and which are
         # sheets (an open shell kept at import, counts.solids == 0).
         t0 = time.time()
-        err, check = self.mcp.tool("os3d_check", {"bop": True})
+        err, check = self.mcp.tool("mdlr_check", {"bop": True})
         rec["timing_s"]["check"] = round(time.time() - t0, 3)
         health, health_by_id = [], {}
         if not err and isinstance(check, dict):
@@ -376,7 +376,7 @@ class Runner:
         if not is_mesh_format:
             planar = cyl = other = 0
             for b in bodies:
-                err, faces = self.mcp.tool("os3d_faces", {"body": b["id"]})
+                err, faces = self.mcp.tool("mdlr_faces", {"body": b["id"]})
                 if err or not isinstance(faces, dict):
                     continue
                 for f in faces.get("faces", []):
@@ -400,7 +400,7 @@ class Runner:
         if not is_mesh_format and solid_bodies:
             export_path = os.path.join(self.dir, "exports", "%s.step" % case_id)
             t0 = time.time()
-            err, ex = self.mcp.tool("os3d_export", {"format": "step", "path": export_path})
+            err, ex = self.mcp.tool("mdlr_export", {"format": "step", "path": export_path})
             rec["timing_s"]["export"] = round(time.time() - t0, 3)
             ok_export = (not err) and isinstance(ex, dict) and ex.get("ok")
             self.check(rec, "STEP export", bool(ok_export), str(ex)[:200])
@@ -458,7 +458,7 @@ class Runner:
         grown = reply.get("sketches") or []
         m["sketches_grown"] = grown
         added = sum(int(s.get("entitiesAdded") or 0) for s in grown)
-        err, sk = self.mcp.tool("os3d_sketches")
+        err, sk = self.mcp.tool("mdlr_sketches")
         entities = []
         if not err and isinstance(sk, dict):
             wanted = {s.get("sketchID") for s in grown}
@@ -627,7 +627,7 @@ class Runner:
                         lines.append("- %s**%s**: %s" % ("(advisory) " if c.get("advisory") else "", c["check"], c["detail"]))
                 if r.get("import_reply", {}).get("message"):
                     lines.append("- app said: %s" % r["import_reply"]["message"])
-                lines.append("- repro: `os3d_exec` %s" % json.dumps(r["repro"]["arguments"]))
+                lines.append("- repro: `mdlr_exec` %s" % json.dumps(r["repro"]["arguments"]))
                 lines.append("")
         advisories = [(r, c) for r in self.records for c in r["checks"] if c.get("advisory") and not c["ok"]]
         if advisories:

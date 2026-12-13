@@ -26,7 +26,7 @@ final class CommandSearchUITests: XCTestCase {
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         // Explicit results must execute even when bare letters open Search.
-        app.launchArguments += ["-os3d.singleKeyAction", "commandSearch"]
+        app.launchArguments += ["-mdlr.singleKeyAction", "commandSearch"]
         app.launch()
         XCTAssertTrue(app.buttons["CommandSearchButton"].waitForExistence(timeout: 15))
         return app

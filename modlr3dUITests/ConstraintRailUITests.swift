@@ -37,7 +37,7 @@ final class ConstraintRailUITests: XCTestCase {
         // lines land where the "add the first operand" tap misses them
         // (measured from the 2026-09-13 recordings). Symmetry does not
         // depend on the grid; draw where the coordinates say.
-        app.launchArguments += ["-os3d.snapToGrid", "NO"]
+        app.launchArguments += ["-mdlr.snapToGrid", "NO"]
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Line")

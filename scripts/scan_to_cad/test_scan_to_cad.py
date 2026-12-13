@@ -2361,7 +2361,7 @@ class SectionTests(unittest.TestCase):
         two (a two-section loft is the same smooth or ruled), each section
         sketched once; the first gap a new body, the rest unioned into it,
         the cavity's gaps a body of their own, subtracted once
-        (`feature.boolean`: kind, targetBodyID, toolBodyIDs). The fake replies as `MCPClient.os3d` does —
+        (`feature.boolean`: kind, targetBodyID, toolBodyIDs). The fake replies as `MCPClient.mdlr` does —
         a feature that was recorded but did not build RAISES MCPError — and
         keeps the body's volume from the sections it was sent. A refused
         loft is undone, and so is the lofted body: hidden, None returned,
@@ -2375,7 +2375,7 @@ class SectionTests(unittest.TestCase):
                 self.calls, self.n, self.refuse, self.drop = [], 0, set(refuse), set(drop)
                 self.rings, self.volumes = {}, {}
 
-            def os3d(self, op, args=None, note=None):
+            def mdlr(self, op, args=None, note=None):
                 self.calls.append((op, args))
                 if op == "sketch.create":
                     self.n += 1

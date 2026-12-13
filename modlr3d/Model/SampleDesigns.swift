@@ -2,9 +2,9 @@
 //  SampleDesigns.swift
 //  modlr3d
 //
-//  The sample designs that ship in the app bundle (`modlr3d/Demos/*.os3d`)
+//  The sample designs that ship in the app bundle (`modlr3d/Demos/*.mdlr`)
 //  and the "Demos" gallery folder they are installed into. Each is an
-//  ordinary `.os3d` archive baked from a live build over the agent bridge
+//  ordinary `.mdlr` archive baked from a live build over the agent bridge
 //  (`scripts/demo_models.py`, `GET /v1/archive`), so a sample opens with its
 //  full feature history and every step stays editable.
 //
@@ -48,8 +48,8 @@ nonisolated enum SampleDesigns {
     }
 
     static func url(for sample: Sample, in bundle: Bundle = .main) -> URL? {
-        bundle.url(forResource: sample.id, withExtension: "os3d", subdirectory: "Demos")
-            ?? bundle.url(forResource: sample.id, withExtension: "os3d")
+        bundle.url(forResource: sample.id, withExtension: "mdlr", subdirectory: "Demos")
+            ?? bundle.url(forResource: sample.id, withExtension: "mdlr")
     }
 
     /// A small PNG baked next to the archive for the welcome screen, so the

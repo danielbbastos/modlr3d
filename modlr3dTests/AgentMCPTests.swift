@@ -172,79 +172,79 @@ final class AgentMCPTests: XCTestCase {
         // Claude Desktop asks the person to approve each tool BY NAME on first
         // use (2.110 does not skip annotated read-only tools, it only groups
         // them in Settings), so the catalog lists exactly one tool.
-        XCTAssertEqual(names, ["os3d"])
+        XCTAssertEqual(names, ["mdlr"])
     }
 
     func testEveryReadOpOfTheOneToolRoutes() {
-        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "os3d", "arguments": ["op": "state"]])))?.route, .state)
-        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "os3d", "arguments": ["op": "health"]])))?.route, .health)
-        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "os3d", "arguments": ["op": "commands"]])))?.route, .commands)
+        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "mdlr", "arguments": ["op": "state"]])))?.route, .state)
+        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "mdlr", "arguments": ["op": "health"]])))?.route, .health)
+        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "mdlr", "arguments": ["op": "commands"]])))?.route, .commands)
         XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "edges", "args": ["body": "B"]]])))?.route, .edges(bodyID: "B"))
+            "name": "mdlr", "arguments": ["op": "edges", "args": ["body": "B"]]])))?.route, .edges(bodyID: "B"))
         XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "check", "args": ["body": "B", "bop": true]]])))?.route, .check(bodyID: "B", runBOPCheck: true))
-        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "os3d", "arguments": ["op": "screenshot"]])))?.route,
+            "name": "mdlr", "arguments": ["op": "check", "args": ["body": "B", "bop": true]]])))?.route, .check(bodyID: "B", runBOPCheck: true))
+        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "mdlr", "arguments": ["op": "screenshot"]])))?.route,
                        .screenshot(width: AgentRouter.defaultShotSize, height: AgentRouter.defaultShotSize, format: .jpeg, maxBytes: AgentMCP.screenshotBudgetBytes))
-        let guide = object(reply(AgentMCP.plan(for: rpc("tools/call", params: ["name": "os3d", "arguments": ["op": "guide"]]))))["result"] as? [String: Any]
+        let guide = object(reply(AgentMCP.plan(for: rpc("tools/call", params: ["name": "mdlr", "arguments": ["op": "guide"]]))))["result"] as? [String: Any]
         XCTAssertEqual(((guide?["content"] as? [[String: Any]])?.first?["text"] as? String)?.isEmpty, false)
         XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "sketch.create", "args": ["name": "P"]]])))?.route,
+            "name": "mdlr", "arguments": ["op": "sketch.create", "args": ["name": "P"]]])))?.route,
                        AgentRouter.route(AgentRequest(method: "POST", path: "/v1/exec",
                                                       body: try! JSONSerialization.data(withJSONObject: ["op": "sketch.create", "args": ["name": "P"]]))))
     }
 
     func testViewsUndoAndExportRideOnTheOneTool() {
         XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "command.run", "args": ["id": "edit.undo"]]])))?.route,
+            "name": "mdlr", "arguments": ["op": "command.run", "args": ["id": "edit.undo"]]])))?.route,
                        .runCommand(id: "edit.undo"))
         let export = call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "document.export",
+            "name": "mdlr", "arguments": ["op": "document.export",
                                                "args": ["format": "3mf", "up": "z", "body": ["A"], "name": "pot"]]])))
         XCTAssertEqual(export?.route, .export(format: .threeMF, bodyIDs: ["A"], zUp: true))
         XCTAssertEqual(export?.exportName, "pot")
         XCTAssertEqual(export?.exportFormat, .threeMF)
         // A missing id is a tool error naming the op, not a protocol error.
         let result = object(reply(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "command.run"]]))))["result"] as? [String: Any]
+            "name": "mdlr", "arguments": ["op": "command.run"]]))))["result"] as? [String: Any]
         XCTAssertEqual(result?["isError"] as? Bool, true)
     }
 
     func testAccuracyRidesOnTheOneToolWithItsOptions() {
         let route = call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "accuracy", "args": [
+            "name": "mdlr", "arguments": ["op": "accuracy", "args": [
                 "reference": "SCAN", "model": "CAD", "views": ["front", "top"], "tolerance": 0.5, "align": "base"]]])))?.route
         XCTAssertEqual(route, .accuracy(AccuracyQuery(
             referenceID: "SCAN", modelID: "CAD",
             options: AccuracyOptions(views: [.front, .top], toleranceMM: 0.5, alignment: .base))))
         let image = call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "accuracy.image", "args": ["reference": "SCAN", "model": "CAD", "view": "top"]]])))?.route
+            "name": "mdlr", "arguments": ["op": "accuracy.image", "args": ["reference": "SCAN", "model": "CAD", "view": "top"]]])))?.route
         XCTAssertEqual(image, .accuracyImage(AccuracyQuery(referenceID: "SCAN", modelID: "CAD", options: AccuracyOptions()),
                                              view: .top, width: AgentRouter.defaultShotSize, format: .jpeg,
                                              maxBytes: AgentMCP.screenshotBudgetBytes))
         XCTAssertEqual(image?.isImage, true)
         // Missing ids are a tool error naming what is needed.
         let result = object(reply(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "accuracy", "args": ["reference": "SCAN"]]]))))["result"] as? [String: Any]
+            "name": "mdlr", "arguments": ["op": "accuracy", "args": ["reference": "SCAN"]]]))))["result"] as? [String: Any]
         XCTAssertEqual(result?["isError"] as? Bool, true)
         XCTAssertTrue((((result?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "").contains("model"))
     }
 
     func testMeasureIsAReadOpOfTheOneTool() {
         let tool = call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "measure", "args": ["items": [["point": [0, 0, 0]], ["point": [3, 4, 0]]]]]])))
+            "name": "mdlr", "arguments": ["op": "measure", "args": ["items": [["point": [0, 0, 0]], ["point": [3, 4, 0]]]]]])))
         XCTAssertEqual(tool?.route, .measure(items: [.point(.zero), .point(SIMD3(3, 4, 0))], deltas: false))
     }
 
     func testScreenshotsOverMCPAreBudgetedJPEGs() {
-        let tool = call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "os3d_screenshot", "arguments": ["width": 4096]])))
+        let tool = call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "mdlr_screenshot", "arguments": ["width": 4096]])))
         XCTAssertEqual(tool?.route, .screenshot(width: 2048, height: 1024, format: .jpeg, maxBytes: AgentMCP.screenshotBudgetBytes))
     }
 
     func testEveryListedToolResolvesToARoute() {
         let samples: [String: [String: Any]] = [
-            "os3d": ["op": "state"], "os3d_run_command": ["id": "view.fit"], "os3d_exec": ["op": "sketch.create"],
-            "os3d_faces": ["body": "B"], "os3d_edges": ["body": "B"]]
-        for tool in AgentMCP.tools.compactMap({ $0["name"] as? String }) where tool != "os3d_guide" {
+            "mdlr": ["op": "state"], "mdlr_run_command": ["id": "view.fit"], "mdlr_exec": ["op": "sketch.create"],
+            "mdlr_faces": ["body": "B"], "mdlr_edges": ["body": "B"]]
+        for tool in AgentMCP.tools.compactMap({ $0["name"] as? String }) where tool != "mdlr_guide" {
             guard case .success = AgentMCP.restRequest(tool: tool, arguments: samples[tool] ?? [:]) else {
                 return XCTFail("\(tool) is listed but has no route")
             }
@@ -252,21 +252,21 @@ final class AgentMCPTests: XCTestCase {
     }
 
     func testToolsGoThroughTheSameRouterAsREST() {
-        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "os3d_state"])))?.route, .state)
+        XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: ["name": "mdlr_state"])))?.route, .state)
         XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d_run_command", "arguments": ["id": "view.fit"]])))?.route, .runCommand(id: "view.fit"))
+            "name": "mdlr_run_command", "arguments": ["id": "view.fit"]])))?.route, .runCommand(id: "view.fit"))
         XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d_check", "arguments": ["body": "B", "bop": true]])))?.route, .check(bodyID: "B", runBOPCheck: true))
+            "name": "mdlr_check", "arguments": ["body": "B", "bop": true]])))?.route, .check(bodyID: "B", runBOPCheck: true))
         XCTAssertEqual(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d_export", "arguments": ["format": "3mf", "up": "z", "body": ["A", "B"], "name": "pot"]])))?.route,
+            "name": "mdlr_export", "arguments": ["format": "3mf", "up": "z", "body": ["A", "B"], "name": "pot"]])))?.route,
                        .export(format: .threeMF, bodyIDs: ["A", "B"], zUp: true))
         // An OBJ and the library it names are two calls with one name.
         let obj = call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "document.export",
+            "name": "mdlr", "arguments": ["op": "document.export",
                                           "args": ["format": "obj", "name": "lamp", "mtllib": "lamp.mtl"]]])))
         XCTAssertEqual(obj?.route, .export(format: .obj, bodyIDs: [], zUp: false, materialLibrary: "lamp.mtl"))
         let library = call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d", "arguments": ["op": "document.export", "args": ["format": "mtl", "name": "lamp"]]])))
+            "name": "mdlr", "arguments": ["op": "document.export", "args": ["format": "mtl", "name": "lamp"]]])))
         XCTAssertEqual(library?.route, .export(format: .mtl, bodyIDs: [], zUp: false))
         XCTAssertEqual(library?.exportFormat, .mtl)
         XCTAssertEqual(AgentMCP.exportFileName(requested: "lamp", format: .mtl), "lamp.mtl")
@@ -274,7 +274,7 @@ final class AgentMCPTests: XCTestCase {
 
     func testARouterRefusalBecomesAToolErrorWithItsCode() throws {
         let tool = try XCTUnwrap(call(AgentMCP.plan(for: rpc("tools/call", params: [
-            "name": "os3d_run_command", "arguments": ["id": "no.such.command"]]))))
+            "name": "mdlr_run_command", "arguments": ["id": "no.such.command"]]))))
         let refusal = try XCTUnwrap(AgentRouter.response(for: tool.route))
         let result = object(AgentMCP.result(id: .number(1), tool: tool, response: refusal))["result"] as? [String: Any]
         XCTAssertEqual(result?["isError"] as? Bool, true)
@@ -283,7 +283,7 @@ final class AgentMCPTests: XCTestCase {
     }
 
     func testMissingArgumentsAreToolErrorsNotProtocolErrors() {
-        for (name, arguments) in [("os3d_exec", [:]), ("os3d_faces", [:]), ("os3d_run_command", [:]), ("os3d_nope", [:])]
+        for (name, arguments) in [("mdlr_exec", [:]), ("mdlr_faces", [:]), ("mdlr_run_command", [:]), ("mdlr_nope", [:])]
             as [(String, [String: Any])] {
             let result = object(reply(AgentMCP.plan(for: rpc("tools/call", params: ["name": name, "arguments": arguments]))))["result"] as? [String: Any]
             XCTAssertEqual(result?["isError"] as? Bool, true, name)
@@ -291,7 +291,7 @@ final class AgentMCPTests: XCTestCase {
     }
 
     func testAFeatureThatDidNotBuildReadsAsAnError() {
-        let tool = AgentMCP.ToolCall(name: "os3d_exec", route: .state)
+        let tool = AgentMCP.ToolCall(name: "mdlr_exec", route: .state)
         let built = AgentMCP.result(id: .number(1), tool: tool, response: .ok(["producedBodyIDs": ["B"]]))
         XCTAssertNil((object(built)["result"] as? [String: Any])?["isError"])
         let failed = AgentMCP.result(id: .number(1), tool: tool, response: .ok(["failed": true, "message": "radius too large"]))
@@ -299,7 +299,7 @@ final class AgentMCPTests: XCTestCase {
     }
 
     func testScreenshotComesBackAsAnImage() {
-        let tool = AgentMCP.ToolCall(name: "os3d_screenshot", route: .screenshot(width: 64, height: 64, format: .jpeg))
+        let tool = AgentMCP.ToolCall(name: "mdlr_screenshot", route: .screenshot(width: 64, height: 64, format: .jpeg))
         let result = object(AgentMCP.result(id: .number(1), tool: tool,
                                             response: .image(Data([1, 2, 3]), contentType: "image/jpeg")))["result"] as? [String: Any]
         let item = (result?["content"] as? [[String: Any]])?.first
@@ -338,7 +338,7 @@ final class AgentMCPTests: XCTestCase {
         var stl = Data(count: 80)
         stl.append(contentsOf: [2, 0, 0, 0])
         stl.append(Data(count: 100))
-        let tool = AgentMCP.ToolCall(name: "os3d_export", route: .export(format: .stl, bodyIDs: [], zUp: true),
+        let tool = AgentMCP.ToolCall(name: "mdlr_export", route: .export(format: .stl, bodyIDs: [], zUp: true),
                                      exportName: "pot", exportFormat: .stl)
         var response = AgentResponse(status: 200, reason: "OK", contentType: "model/stl", body: stl)
         response.info = ["Size-MM": "110.00 x 110.00 x 150.00", "Bodies": "1"]

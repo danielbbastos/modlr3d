@@ -153,31 +153,31 @@ class OfflineTests(unittest.TestCase):
         names = {t["name"] for t in tools}
         # Claude Desktop approves tools BY NAME on first use (2.110 only groups
         # annotated read-only tools in Settings): one listed tool, one prompt.
-        self.assertEqual(names, {"os3d"})
+        self.assertEqual(names, {"mdlr"})
 
     def test_the_one_tool_routes_reads_and_changes(self):
-        result, body = self.c.tool("os3d", {"op": "health"})
+        result, body = self.c.tool("mdlr", {"op": "health"})
         self.assertEqual(body["app"], "modlr")
-        result, body = self.c.tool("os3d", {"op": "faces", "args": {"body": "ABC"}})
+        result, body = self.c.tool("mdlr", {"op": "faces", "args": {"body": "ABC"}})
         self.assertEqual(body["faces"][0]["index"], 1)
-        result, text = self.c.tool("os3d", {"op": "guide"})
+        result, text = self.c.tool("mdlr", {"op": "guide"})
         self.assertIn("Y is up", text)
-        result, body = self.c.tool("os3d", {"op": "feature.extrude", "args": {"distance": 5}})
+        result, body = self.c.tool("mdlr", {"op": "feature.extrude", "args": {"distance": 5}})
         self.assertEqual(body["echo"], {"op": "feature.extrude", "args": {"distance": 5}})
-        result, text = self.c.tool("os3d", {})
+        result, text = self.c.tool("mdlr", {})
         self.assertTrue(result["isError"])
 
     def test_views_undo_and_export_ride_on_exec(self):
-        result, body = self.c.tool("os3d", {"op": "command.run", "args": {"id": "view.fit"}})
+        result, body = self.c.tool("mdlr", {"op": "command.run", "args": {"id": "view.fit"}})
         self.assertFalse(result.get("isError"), body)
         self.assertIn(("POST", "/v1/command", {"id": "view.fit"}), Stub.seen)
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "pot.stl")
-            result, body = self.c.tool("os3d_exec", {"op": "document.export",
+            result, body = self.c.tool("mdlr_exec", {"op": "document.export",
                                                      "args": {"format": "stl", "up": "z", "body": ["B1"], "path": path}})
             self.assertFalse(result.get("isError"), body)
             self.assertEqual(body["triangles"], 2)
-        result, text = self.c.tool("os3d_exec", {"op": "command.run", "args": {}})
+        result, text = self.c.tool("mdlr_exec", {"op": "command.run", "args": {}})
         self.assertTrue(result["isError"])
         self.assertIn("id", text)
 
@@ -187,29 +187,29 @@ class OfflineTests(unittest.TestCase):
             self.assertGreater(len(tool["description"]), 40, tool["name"])
 
     def test_health_skips_a_stranger_on_the_first_port(self):
-        result, body = self.c.tool("os3d_health")
+        result, body = self.c.tool("mdlr_health")
         self.assertFalse(result.get("isError"))
         self.assertEqual(body["app"], "modlr")
 
     def test_exec_posts_op_and_args(self):
-        result, body = self.c.tool("os3d_exec", {"op": "feature.extrude", "args": {"distance": 5}})
+        result, body = self.c.tool("mdlr_exec", {"op": "feature.extrude", "args": {"distance": 5}})
         self.assertFalse(result.get("isError"))
         self.assertEqual(body["echo"], {"op": "feature.extrude", "args": {"distance": 5}})
 
     def test_exec_without_op_is_refused_before_the_bridge(self):
-        result, text = self.c.tool("os3d_exec", {"args": {}})
+        result, text = self.c.tool("mdlr_exec", {"args": {}})
         self.assertTrue(result["isError"])
         self.assertIn("op", text)
 
     def test_accuracy_rides_on_the_one_tool_with_its_options(self):
-        result, body = self.c.tool("os3d", {"op": "accuracy", "args": {
+        result, body = self.c.tool("mdlr", {"op": "accuracy", "args": {
             "reference": "SCAN", "model": "CAD", "views": ["front", "top"], "tolerance": 0.5, "align": "base"}})
         self.assertFalse(result.get("isError"), body)
         self.assertEqual(body["path"], "/v1/accuracy?reference=SCAN&model=CAD&views=front%2Ctop&tolerance=0.5&align=base")
-        result, text = self.c.tool("os3d", {"op": "accuracy", "args": {"reference": "SCAN"}})
+        result, text = self.c.tool("mdlr", {"op": "accuracy", "args": {"reference": "SCAN"}})
         self.assertTrue(result["isError"])
         self.assertIn("model", text)
-        image = self.c.rpc("tools/call", {"name": "os3d", "arguments": {
+        image = self.c.rpc("tools/call", {"name": "mdlr", "arguments": {
             "op": "accuracy.image", "args": {"reference": "SCAN", "model": "CAD", "view": "top"}}})["result"]
         self.assertEqual(image["content"][0]["type"], "image")
         self.assertEqual(image["content"][0]["mimeType"], "image/jpeg")
@@ -217,31 +217,31 @@ class OfflineTests(unittest.TestCase):
                       Stub.seen)
 
     def test_bridge_refusal_reaches_the_model_intact(self):
-        result, body = self.c.tool("os3d_exec", {"op": "feature.bogus"})
+        result, body = self.c.tool("mdlr_exec", {"op": "feature.bogus"})
         self.assertTrue(result["isError"])
         self.assertEqual(body["error"], "unknown_op")
 
     def test_a_feature_that_did_not_build_is_an_error(self):
-        result, body = self.c.tool("os3d_exec", {"op": "feature.fillet", "args": {}})
+        result, body = self.c.tool("mdlr_exec", {"op": "feature.fillet", "args": {}})
         self.assertTrue(result["isError"], "HTTP 200 with failed:true must not read as success")
         self.assertEqual(body["message"], "radius too large")
 
     def test_faces_needs_a_body_and_passes_it_on(self):
-        result, _ = self.c.tool("os3d_faces")
+        result, _ = self.c.tool("mdlr_faces")
         self.assertTrue(result["isError"])
-        result, body = self.c.tool("os3d_faces", {"body": "ABC"})
+        result, body = self.c.tool("mdlr_faces", {"body": "ABC"})
         self.assertEqual(body["faces"][0]["index"], 1)
         self.assertIn(("GET", "/v1/faces?body=ABC"), Stub.seen)
 
     def test_edges_404_is_an_error_with_its_code(self):
-        result, body = self.c.tool("os3d_edges", {"body": "missing"})
+        result, body = self.c.tool("mdlr_edges", {"body": "missing"})
         self.assertTrue(result["isError"])
         self.assertEqual(body["error"], "unknown_body")
 
     def test_export_writes_the_file_and_reports_triangles(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "out", "pot.stl")
-            result, body = self.c.tool("os3d_export", {"format": "stl", "up": "z", "body": ["B1", "B2"], "path": path})
+            result, body = self.c.tool("mdlr_export", {"format": "stl", "up": "z", "body": ["B1", "B2"], "path": path})
             self.assertFalse(result.get("isError"))
             self.assertEqual((os.path.realpath(body["path"]), body["triangles"], body["up"]), (os.path.realpath(path), 2, "z"))
             self.assertEqual(os.path.getsize(path), 184)
@@ -250,21 +250,21 @@ class OfflineTests(unittest.TestCase):
     def test_export_refusal_writes_no_file(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "x.gcode")
-            result, body = self.c.tool("os3d_export", {"format": "gcode", "path": path})
+            result, body = self.c.tool("mdlr_export", {"format": "gcode", "path": path})
             self.assertTrue(result["isError"])
             self.assertEqual(body["error"], "unknown_format")
             self.assertFalse(os.path.exists(path))
 
     def test_unknown_tool_and_unknown_method(self):
-        result, _ = self.c.tool("os3d_nope")
+        result, _ = self.c.tool("mdlr_nope")
         self.assertTrue(result["isError"])
         self.assertEqual(self.c.rpc("resources/list")["error"]["code"], -32601)
 
     def test_zz_calls_are_logged(self):
-        self.c.tool("os3d_state")
+        self.c.tool("mdlr_state")
         with open(self.log) as handle:
             entries = [json.loads(line) for line in handle]
-        self.assertEqual(entries[-1]["name"], "os3d_state")
+        self.assertEqual(entries[-1]["name"], "mdlr_state")
         self.assertIn("seconds", entries[-1])
 
 
@@ -272,7 +272,7 @@ class UnreachableTests(unittest.TestCase):
     def test_no_app_is_a_readable_tool_error_not_a_crash(self):
         c = Client({"M3D_AGENT_PORT": "1"})
         try:
-            result, text = c.tool("os3d_state")
+            result, text = c.tool("mdlr_state")
             self.assertTrue(result["isError"])
             self.assertIn("M3D_AGENT=1", text)
             self.assertEqual(c.rpc("ping")["result"], {})
@@ -303,30 +303,30 @@ class LiveFlowerpot(unittest.TestCase):
         #   M3D_TEST_SERVER_CMD="node integrations/claude-desktop/server/index.js" M3D_PAIRING_CODE=… … --live
         c = Client({}, shlex.split(os.environ["M3D_TEST_SERVER_CMD"]) if os.environ.get("M3D_TEST_SERVER_CMD") else None)
         try:
-            _, health = c.tool("os3d_health")
+            _, health = c.tool("mdlr_health")
             self.assertTrue(health.get("hasDocument"), health)
-            _, state = c.tool("os3d_state")
+            _, state = c.tool("mdlr_state")
             self.assertEqual(state["bodies"], [], "run --live against an empty design (M3D_FRESH=1)")
 
-            _, sketch = c.tool("os3d_exec", {"op": "sketch.create", "args": {
+            _, sketch = c.tool("mdlr_exec", {"op": "sketch.create", "args": {
                 "name": "Pot profile", "origin": [0, 0, 0], "xAxis": [1, 0, 0], "yAxis": [0, 1, 0]}})
             lines = [{"kind": "line", "a": list(a), "b": list(b)} for a, b in zip(POT, POT[1:] + POT[:1])]
-            c.tool("os3d_exec", {"op": "sketch.addEntities", "args": {"sketchID": sketch["sketchID"], "entities": lines}})
-            result, pot = c.tool("os3d_exec", {"op": "feature.revolve", "args": {
+            c.tool("mdlr_exec", {"op": "sketch.addEntities", "args": {"sketchID": sketch["sketchID"], "entities": lines}})
+            result, pot = c.tool("mdlr_exec", {"op": "feature.revolve", "args": {
                 "sketchID": sketch["sketchID"], "seedPoint": [20, 2], "axisPoint": [0, 0], "axisDirection": [0, 1]}})
             self.assertFalse(result.get("isError"), pot)
             body = pot["producedBodyIDs"][0]
             volume = next(b for b in pot["bodies"] if b["id"] == body)["volumeMM3"]
             self.assertAlmostEqual(volume, pappus(POT), delta=1e-3)
 
-            result, failed = c.tool("os3d_exec", {"op": "feature.fillet", "args": {"bodyID": body, "radius": 500, "edges": [1]}})
+            result, failed = c.tool("mdlr_exec", {"op": "feature.fillet", "args": {"bodyID": body, "radius": 500, "edges": [1]}})
             self.assertTrue(result["isError"], "an impossible fillet must surface as an error")
-            c.tool("os3d_exec", {"op": "command.run", "args": {"id": "edit.undo"}})
+            c.tool("mdlr_exec", {"op": "command.run", "args": {"id": "edit.undo"}})
 
-            _, check = c.tool("os3d_check", {"body": body})
+            _, check = c.tool("mdlr_check", {"body": body})
             self.assertEqual(check["invalid"], 0, check)
             with tempfile.TemporaryDirectory() as d:
-                _, export = c.tool("os3d_exec", {"op": "document.export", "args": {
+                _, export = c.tool("mdlr_exec", {"op": "document.export", "args": {
                     "format": "stl", "up": "z", "body": [body], "path": os.path.join(d, "pot.stl")}})
                 report = stl_report(export["path"])
             self.assertTrue(report["watertight"], report)

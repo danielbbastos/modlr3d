@@ -20,7 +20,7 @@ final class CylinderShellCrashTests: XCTestCase {
 
     private static let fixture = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
-        .appendingPathComponent("Fixtures/bugreport-6cb10527-cylinder.d3so")
+        .appendingPathComponent("Fixtures/bugreport-6cb10527-cylinder.mdlr")
 
     /// Print a native backtrace on a trap so the failing frame is in the log
     /// (a Swift `assert`/`fatalError` in the simulator writes no .ips).

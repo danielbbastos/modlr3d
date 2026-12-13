@@ -6,7 +6,7 @@
 //  (modlr.tachyon.pt) and get back a short
 //  link that opens it there — on a laptop, by QR code, or shared with someone.
 //
-//  One HTTPS request, only when the user presses Send: the design's .os3d
+//  One HTTPS request, only when the user presses Send: the design's .mdlr
 //  archive goes to POST /api/handoffs, which stores it for 24 hours and
 //  answers with an 8-character code. The link is
 //  https://modlr.tachyon.pt/?open=CODE. No account, no device identifier,
@@ -56,11 +56,11 @@ nonisolated enum WebHandoffError: LocalizedError, Equatable {
         case .empty:
             return "There's nothing to send — the design couldn't be saved."
         case .tooLarge:
-            return L("This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at modlr.tachyon.pt instead.")
+            return L("This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.mdlr) and open the file at modlr.tachyon.pt instead.")
         case .limited:
-            return "Opening designs on the web has reached its limit for now. Try again later, or use Export ▸ Project Archive (.os3d)."
+            return "Opening designs on the web has reached its limit for now. Try again later, or use Export ▸ Project Archive (.mdlr)."
         case .unavailable(let message):
-            return message ?? "Opening designs on the web is unavailable right now. Try again later, or use Export ▸ Project Archive (.os3d)."
+            return message ?? "Opening designs on the web is unavailable right now. Try again later, or use Export ▸ Project Archive (.mdlr)."
         case .invalidResponse:
             return "The web app sent an answer this version doesn't understand. Try again later."
         case .network(let reason):

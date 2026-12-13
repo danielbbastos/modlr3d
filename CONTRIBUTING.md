@@ -4,7 +4,7 @@ Thank you for wanting to help.
 
 **Issues are welcome.** Bug reports and feature requests are the best way to
 contribute. For a bug, say what you did, what happened and what you expected,
-and attach a design (.os3d) or the steps that reproduce it. For a feature,
+and attach a design (.mdlr) or the steps that reproduce it. For a feature,
 describe how it should behave from the user's side. Measurements and
 screenshots help. One issue per bug or feature, please.
 

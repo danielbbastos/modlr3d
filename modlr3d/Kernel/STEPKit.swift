@@ -172,7 +172,7 @@ nonisolated enum STEPKit {
 
         // OCCT writes to a path, so stage a temp file and read it back.
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("os3d-\(format.rawValue)-\(UUID().uuidString)")
+            .appendingPathComponent("mdlr-\(format.rawValue)-\(UUID().uuidString)")
             .appendingPathExtension(format.fileExtension)
         defer { try? FileManager.default.removeItem(at: url) }
         // STEP carries each body's name and colour and the faces painted
@@ -248,7 +248,7 @@ nonisolated enum STEPKit {
     static func read(from data: Data, format: ExchangeFormat = .step)
         -> (solids: [BRepHandle], summary: STEPReadSummary, parts: [STEPPart]) {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("os3d-\(format.rawValue)-in-\(UUID().uuidString)")
+            .appendingPathComponent("mdlr-\(format.rawValue)-in-\(UUID().uuidString)")
             .appendingPathExtension(format.fileExtension)
         defer { try? FileManager.default.removeItem(at: url) }
         guard (try? data.write(to: url)) != nil else { return ([], STEPReadSummary(), []) }

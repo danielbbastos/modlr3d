@@ -9,11 +9,11 @@ Two equivalent clients; use whichever you have:
 
 | You have | Change the design | Read it |
 |---|---|---|
-| the `os3d` MCP tool | `os3d {op, args}` — every feature below, plus `command.run` (`args: {"id":"view.fit"}`) and `document.export` | the same tool: `op` `health`, `state`, `faces` / `edges` (`args: {"body": id}`), `sketches`, `check`, `screenshot`, `commands` |
+| the `mdlr` MCP tool | `mdlr {op, args}` — every feature below, plus `command.run` (`args: {"id":"view.fit"}`) and `document.export` | the same tool: `op` `health`, `state`, `faces` / `edges` (`args: {"body": id}`), `sketches`, `check`, `screenshot`, `commands` |
 | a shell | `curl -s -X POST $B/v1/exec -d '{"op":…,"args":{…}}'`; commands `POST $B/v1/command -d '{"id":"view.fit"}'`; files `GET "$B/v1/export?format=stl&up=z&body=<id>" -o part.stl` | `GET $B/v1/state`, `/v1/faces?body=`, `/v1/edges?body=`, `/v1/sketches`, `/v1/check`, `/v1/screenshot` |
 
 `B=http://127.0.0.1:8787` unless the app was launched on another port.
-Everything goes through the one `os3d` tool on purpose: the person approves
+Everything goes through the one `mdlr` tool on purpose: the person approves
 it once and is never asked again. The commands you need are
 `view.isometric`, `view.front`, `view.top`, `view.right`, `view.fit`,
 `edit.undo`, `edit.redo` (op `commands` / `GET /v1/commands` for all, each

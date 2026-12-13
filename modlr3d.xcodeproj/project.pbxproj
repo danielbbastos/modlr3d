@@ -59,7 +59,7 @@
 				"Fixtures/Captures/pipe-junction-over-s-step-shell/shape.brep",
 				"Fixtures/Captures/port-junction-fillet-chain-credit/manifest.json",
 				"Fixtures/Captures/port-junction-fillet-chain-credit/shape.brep",
-				"Fixtures/bugreport-a6fea315-fillet.os3d",
+				"Fixtures/bugreport-a6fea315-fillet.mdlr",
 			);
 			target = 7F704321300C0ED7003471DC /* modlr3dTests */;
 		};
