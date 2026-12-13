@@ -197,4 +197,69 @@ final class PreviewJobQueueTests: XCTestCase {
         XCTAssertNotNil(built.failure)
         XCTAssertNotEqual(built.failure, "mesh", "an analytic body blends in OCCT")
     }
+
+    // MARK: ToolPreviewSession
+
+    func testSessionTracksSubmittedRequestsAndDragSettle() {
+        var session = ToolPreviewSession<Double>()
+        XCTAssertFalse(session.isSettlingDrag)
+        XCTAssertFalse(session.isComputingCommit)
+        XCTAssertNil(session.latestRequestInput)
+
+        session.noteSubmitted(2.5)
+        XCTAssertEqual(session.latestRequestInput, 2.5)
+        session.clearLatestRequest()
+        XCTAssertNil(session.latestRequestInput)
+
+        session.beginSettlingDrag()
+        XCTAssertTrue(session.isSettlingDrag)
+        session.endSettlingDrag()
+        XCTAssertFalse(session.isSettlingDrag)
+    }
+
+    func testSessionDefersCommitUntilIdleAndConsumesState() {
+        var session = ToolPreviewSession<Double>()
+        session.beginSettlingDrag()
+        session.deferCommitUntilIdle(3.0)
+        XCTAssertTrue(session.isComputingCommit)
+        XCTAssertEqual(session.pendingCommitInput, 3.0)
+        XCTAssertNotNil(session.commitToken)
+
+        let idle = session.consumeIdleState()
+        XCTAssertEqual(idle.commitInput, 3.0)
+        XCTAssertTrue(idle.shouldSettleDrag)
+        XCTAssertNil(session.pendingCommitInput)
+        XCTAssertFalse(session.isComputingCommit)
+        XCTAssertNil(session.commitToken)
+        XCTAssertTrue(session.isSettlingDrag)
+    }
+
+    func testSessionDetachedCommitIgnoresCancelledOrSupersededToken() {
+        var session = ToolPreviewSession<Double>()
+        session.noteSubmitted(4.0)
+        session.beginSettlingDrag()
+
+        let first = session.beginDetachedCommit()
+        XCTAssertNil(session.latestRequestInput)
+        XCTAssertFalse(session.isSettlingDrag)
+        XCTAssertTrue(session.isComputingCommit)
+
+        // Consuming idle state without a deferred commit leaves the detached commit intact.
+        let idle = session.consumeIdleState()
+        XCTAssertNil(idle.commitInput)
+        XCTAssertTrue(session.isComputingCommit)
+
+        // Abandoning cancels the active token so finishDetachedCommit returns false.
+        session.abandonCommit()
+        XCTAssertTrue(first.isCancelled)
+        XCTAssertFalse(session.isComputingCommit)
+        XCTAssertFalse(session.finishDetachedCommit(first))
+
+        // A newer commit supersedes any older token; finishing the active one succeeds.
+        let second = session.beginDetachedCommit()
+        XCTAssertFalse(session.finishDetachedCommit(first))
+        XCTAssertTrue(session.finishDetachedCommit(second))
+        XCTAssertFalse(session.isComputingCommit)
+        XCTAssertNil(session.commitToken)
+    }
 }
