@@ -5162,14 +5162,29 @@ final class EditorViewModel {
     var blendSelectedEdgeCount: Int { EdgeTopology.distinctEdgeCount(blendSelectedEdges) }
     /// The blend size (setback for chamfer, radius for fillet), in mm.
     var blendValue: Double = 1 {
-        didSet { if blendValue != oldValue { updateBlendPreview() } }
+        didSet {
+            guard !suppressBlendPreviewUpdate, blendValue != oldValue else { return }
+            if isComputingBlendCommit {
+                suppressBlendPreviewUpdate = true
+                blendValue = oldValue
+                suppressBlendPreviewUpdate = false
+                return
+            }
+            updateBlendPreview()
+        }
     }
     /// Live result preview: the source body with the pending blend applied,
     /// rendered IN PLACE of the source while the pick is armed (same swap the
     /// face push/pull preview uses). Monotonic revision keeps the GPU cache
     /// fresh across recomputes.
     var blendPreview: Body? {
-        didSet { if blendPreview == nil { blendPreviewHeld = false; blendLastBuilt = nil } }
+        didSet {
+            if blendPreview == nil {
+                blendPreviewHeld = false
+                blendLastBuilt = nil
+                blendPreviewSourceRevision = nil
+            }
+        }
     }
     private var blendPreviewRevision: UInt64 = 0
     /// A drag ran past what the kernel builds: `blendPreview` still shows
@@ -5178,6 +5193,11 @@ final class EditorViewModel {
     /// to it. False whenever the preview matches `blendValue`.
     private(set) var blendPreviewHeld = false
     private var blendLastBuilt: (kind: BlendKind, value: Double)?
+    private var blendPreviewSourceRevision: UInt64?
+    private var blendPreviewRefused: (kind: BlendKind, value: Double, edgeKey: [SIMD3<Float>],
+                                      sourceRevision: UInt64, message: String)?
+    private var suppressBlendPreviewUpdate = false
+    private var blendDragCapGeneration: UInt64 = 0
 
     /// Arm Chamfer/Fillet from the Modify palette: the next taps toggle the
     /// convex edges of a body. A body must already be selected or tappable.
@@ -5408,14 +5428,22 @@ final class EditorViewModel {
     private func resetBlendState() {
         // A background preview still running belongs to the pick that is
         // closing; and the commit's history work must not overlap it.
+        blendDragCapGeneration &+= 1
+        blendDragStartValue = nil
+        blendDragMax = nil
+        blendDragCaps = [:]
         blendDragInBackground = false
         isDraggingBlendSize = false
+        abandonBlendCommit()
         settleBlendPreviewJobs()
+        blendPreviewSourceCopy = FacePreviewSourceCopy()
         blendKindOpen = false
         blendSelectedEdges = []
         blendSelectionBRepID = nil
         blendBodyID = nil
         blendPreview = nil
+        blendPreviewSourceRevision = nil
+        blendPreviewRefused = nil
         // Clearing the EDIT state here is what stops a cancelled edit leaking
         // into the next blend: `commitBlend` branches on `blendEditingFeature`,
         // so a stale one would make a fresh pick silently overwrite the edges
@@ -5435,8 +5463,17 @@ final class EditorViewModel {
     /// midpoints are body-LOCAL, so no transform juggling is needed. Nil
     /// when the blend fails (too-big radius) — preview shows invalid.
     private func blendedBody(_ kind: BlendKind, source: Body, revision: UInt64) -> Body? {
-        let built = Self.buildBlend(blendInputs(kind, source: source), revision: revision)
+        let built = Self.buildBlendResult(blendInputs(kind, source: source), revision: revision)
         blendPreviewFailure = built.failure
+        if built.body != nil {
+            blendPreviewSourceRevision = source.meshRevision
+            blendPreviewRefused = nil
+        } else {
+            blendPreviewRefused = built.isFinal
+                ? (kind, blendValue, blendSelectedEdges.map(\.midpoint),
+                   source.meshRevision, built.failure ?? "")
+                : nil
+        }
         return built.body
     }
 
@@ -5486,6 +5523,38 @@ final class EditorViewModel {
             edgeKey: blendSelectedEdges.map(\.midpoint))
     }
 
+    #if DEBUG
+    /// Test hook: counts blend kernel builds, preview copies, main-thread cap
+    /// queries, and in-flight preview jobs.
+    nonisolated enum BlendPreviewDebug {
+        private static let state = OSAllocatedUnfairLock(initialState: (all: 0, main: 0))
+        private static let copies = OSAllocatedUnfairLock(initialState: 0)
+        private static let mainCaps = OSAllocatedUnfairLock(initialState: 0)
+        private static let inFlight = OSAllocatedUnfairLock(initialState: 0)
+        static var counts: (all: Int, main: Int) { state.withLock { $0 } }
+        static var previewCopies: Int { copies.withLock { $0 } }
+        static var capQueriesOnMain: Int { mainCaps.withLock { $0 } }
+        static var previewJobsInFlight: Int { inFlight.withLock { $0 } }
+        nonisolated(unsafe) static var previewBuildDelay: Double = 0
+        nonisolated(unsafe) static var commitBuildDelay: Double = 0
+        static func record() {
+            let onMain = Thread.isMainThread
+            state.withLock { $0.all += 1; if onMain { $0.main += 1 } }
+        }
+        static func recordPreviewCopy() { copies.withLock { $0 += 1 } }
+        static func recordCapQueryOnMain() { mainCaps.withLock { $0 += 1 } }
+        static func previewJobBegan() { inFlight.withLock { $0 += 1 } }
+        static func previewJobEnded() { inFlight.withLock { $0 -= 1 } }
+        static func reset() {
+            state.withLock { $0 = (0, 0) }
+            copies.withLock { $0 = 0 }
+            mainCaps.withLock { $0 = 0 }
+            previewBuildDelay = 0
+            commitBuildDelay = 0
+        }
+    }
+    #endif
+
     /// The blend's kernel call and the mesh of its result — off the main
     /// actor during a drag, under `PreviewKernelGate` either way. `failure`
     /// is the bar's reason when `body` is nil. A background job passes its
@@ -5493,18 +5562,82 @@ final class EditorViewModel {
     nonisolated static func buildBlend(_ inputs: BlendPreviewInputs, revision: UInt64,
                                        ticket: PreviewKernelGate.Ticket? = nil)
         -> (body: Body?, failure: String?) {
+        let built = buildBlendResult(inputs, revision: revision, ticket: ticket)
+        return (built.body, built.failure)
+    }
+
+    private nonisolated static func buildBlendResult(
+        _ inputs: BlendPreviewInputs, revision: UInt64,
+        ticket: PreviewKernelGate.Ticket? = nil,
+        privateCopy: Bool = false,
+        sourceCopy: FacePreviewSourceCopy? = nil
+    ) -> (body: Body?, failure: String?, isFinal: Bool) {
         let source = inputs.source
-        guard let midpoints = inputs.midpoints, let brep = source.brep else {
+        #if DEBUG
+        let isPreviewJob = sourceCopy != nil
+        if isPreviewJob { BlendPreviewDebug.previewJobBegan() }
+        defer { if isPreviewJob { BlendPreviewDebug.previewJobEnded() } }
+        #endif
+        guard let midpoints = inputs.midpoints, let liveBrep = source.brep else {
             let mesh = KernelOps.blendEdges(
                 mesh: source.euclidMesh(), edges: inputs.specs,
                 amount: inputs.value, isFillet: inputs.isFillet)
             // The mesh blend refuses (empty) rather than ship a broken solid:
             // a size past the rim's curvature, or a result with holes in it.
-            guard !mesh.polygons.isEmpty else { return (nil, inputs.meshRefusal) }
+            guard !mesh.polygons.isEmpty else { return (nil, inputs.meshRefusal, true) }
             return (Body(id: source.id, name: source.name, transform: source.transform,
-                         primitive: nil, euclidMesh: mesh, revision: revision), nil)
+                         primitive: nil, euclidMesh: mesh, revision: revision), nil, false)
         }
-        return PreviewKernelGate.run(ticket) { () -> (body: Body?, failure: String?) in
+        var brep = liveBrep
+        if privateCopy {
+            #if DEBUG
+            BlendPreviewDebug.record()
+            #endif
+            guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(liveBrep) }) ?? nil else {
+                return (nil, L("the body could not be copied for the blend"), false)
+            }
+            brep = copy
+            #if DEBUG
+            if BlendPreviewDebug.commitBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: BlendPreviewDebug.commitBuildDelay)
+            }
+            #endif
+        }
+        var onCopy = privateCopy
+        if let cache = sourceCopy, !privateCopy, let ticket {
+            let cached = cache.copy(of: liveBrep) {
+                guard let made = PreviewKernelGate.run(ticket, { () -> BRepHandle? in
+                    #if DEBUG
+                    BlendPreviewDebug.recordPreviewCopy()
+                    #endif
+                    return OCCTKernel.deepCopy(liveBrep)
+                }) else { return .failure(.superseded) }
+                guard let made else {
+                    return .failure(.kernelRefused(L("the body could not be copied for the blend")))
+                }
+                return .success(made)
+            }
+            let copy: BRepHandle
+            switch cached {
+            case let .success(value): copy = value
+            case let .failure(error):
+                return (nil, error == .superseded ? nil : error.message, error.isFinal)
+            }
+            guard PreviewKernelGate.isCurrent(ticket) else {
+                return (nil, nil, false)
+            }
+            #if DEBUG
+            if BlendPreviewDebug.previewBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: BlendPreviewDebug.previewBuildDelay)
+            }
+            #endif
+            brep = copy
+            onCopy = true
+        }
+        let compute = { () -> (body: Body?, failure: String?, isFinal: Bool) in
+            #if DEBUG
+            if !privateCopy { BlendPreviewDebug.record() }
+            #endif
             let blended: Result<BRepHandle, OCCTOpError>
             if let edgeIndices = inputs.edgeIndices {
                 blended = inputs.isFillet
@@ -5522,7 +5655,7 @@ final class EditorViewModel {
             }
             switch blended {
             case let .failure(error):
-                return (nil, error.message)
+                return (nil, error.message, error.isFinal)
             case let .success(handle):
                 // No Euclid copy per drag frame (it was ~250 ms on a 15k-triangle
                 // body, twice: the source's and the result's); the Euclid
@@ -5531,11 +5664,19 @@ final class EditorViewModel {
                     id: source.id, name: source.name, transform: source.transform,
                     primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
                 guard result.adoptBRep(handle) else {
-                    return (nil, L("the blended solid could not be meshed"))
+                    return (nil, L("the blended solid could not be meshed"), true)
                 }
-                return (result, nil)
+                return (result, nil, false)
             }
-        } ?? (nil, nil)
+        }
+        if onCopy { return compute() }
+        return PreviewKernelGate.run(ticket, compute) ?? (nil, nil, false)
+    }
+
+    private struct BlendSessionInput: Equatable {
+        let kind: BlendKind
+        let value: Double
+        let edgeKey: [SIMD3<Float>]
     }
 
     /// True only between `beginBlendDrag` and `endBlendDrag`: a refusal
@@ -5543,25 +5684,48 @@ final class EditorViewModel {
     private var isDraggingBlendSize = false
     /// A size drag is on: its previews run in the background, latest wins
     /// (`blendPreviewJobs`). Cleared first at the drag's end, which settles
-    /// the size let go at on the spot.
+    /// the size in the background.
     private var blendDragInBackground = false
     private var blendPreviewJobs = PreviewJobQueue<BlendPreviewInputs>()
+    private var blendPreviewSourceCopy = FacePreviewSourceCopy()
+    private var blendPreviewSession = ToolPreviewSession<BlendSessionInput>()
+    var isSettlingBlendDrag: Bool { blendPreviewSession.isSettlingDrag }
+    var isComputingBlendCommit: Bool { blendPreviewSession.isComputingCommit }
+
+    private func submitBlendPreview(_ inputs: BlendPreviewInputs) {
+        blendPreviewSession.noteSubmitted(
+            BlendSessionInput(kind: inputs.kind, value: inputs.value, edgeKey: inputs.edgeKey))
+        if let job = blendPreviewJobs.submit(inputs) { startBlendPreviewJob(job) }
+    }
 
     private func startBlendPreviewJob(_ job: PreviewJobQueue<BlendPreviewInputs>.Job) {
         let request = job.request
         let ticket = PreviewKernelGate.ticket()
+        let cache = blendPreviewSourceCopy
         Task { [weak self] in
             let built = await Task.detached(priority: .userInitiated) {
-                Self.buildBlend(request, revision: 0, ticket: ticket)
+                Self.buildBlendResult(request, revision: 0, ticket: ticket, sourceCopy: cache)
             }.value
             self?.finishBlendPreviewJob(job, built: built)
         }
     }
 
     private func finishBlendPreviewJob(_ job: PreviewJobQueue<BlendPreviewInputs>.Job,
-                                       built: (body: Body?, failure: String?)) {
+                                       built: (body: Body?, failure: String?, isFinal: Bool)) {
         let (show, next) = blendPreviewJobs.finish(job.id)
         if let next { startBlendPreviewJob(next) }
+        defer {
+            if blendPreviewJobs.isIdle {
+                if let tapped = blendPreviewSession.consumePendingCommit(),
+                   case .pickingBlendEdges(let kind) = mode,
+                   kind == tapped.kind,
+                   abs(blendValue - tapped.value) < 1e-9,
+                   blendSelectedEdges.map(\.midpoint) == tapped.edgeKey {
+                    commitBlend()
+                }
+                if blendPreviewSession.isSettlingDrag { finishBlendDragSettle() }
+            }
+        }
         guard show, case .pickingBlendEdges = mode,
               blendBodyID == job.request.source.id,
               blendSelectedEdges.map(\.midpoint) == job.request.edgeKey else { return }
@@ -5571,13 +5735,27 @@ final class EditorViewModel {
         // the document's own mesh revisions in the GPU cache.
         body?.meshRevision = (1 << 62) | blendPreviewRevision
         blendPreviewFailure = built.failure
+        if body != nil {
+            blendPreviewSourceRevision = job.request.source.meshRevision
+            blendPreviewRefused = nil
+        } else {
+            blendPreviewRefused = built.isFinal
+                ? (job.request.kind, job.request.value, job.request.edgeKey,
+                   job.request.source.meshRevision, built.failure ?? "")
+                : nil
+        }
         showBlendBuilt(body, kind: job.request.kind, value: job.request.value)
     }
 
     /// Drop the size drag's queued and running previews: one not yet at the
-    /// kernel never reaches it, one already there is waited for.
+    /// kernel never reaches it, one holding the gate is waited for.
     private func settleBlendPreviewJobs() {
         blendPreviewJobs.discardAll()
+        blendPreviewSession.clearLatestRequest()
+        if blendPreviewSession.isSettlingDrag {
+            blendPreviewSession.endSettlingDrag()
+            isDraggingBlendSize = false
+        }
         PreviewKernelGate.revokeAndDrain()
     }
 
@@ -5592,6 +5770,7 @@ final class EditorViewModel {
         blendPreview = built
         blendPreviewHeld = false
         blendLastBuilt = built != nil ? (kind, value) : nil
+        if built == nil { blendPreviewSourceRevision = nil }
     }
 
     /// Why the current blend preview failed to build, in user terms — the
@@ -5631,9 +5810,7 @@ final class EditorViewModel {
         // later features build on: that preview replays the history, on the
         // main actor.
         if blendDragInBackground, !wholeHistory {
-            if let job = blendPreviewJobs.submit(blendInputs(kind, source: source)) {
-                startBlendPreviewJob(job)
-            }
+            submitBlendPreview(blendInputs(kind, source: source))
             return
         }
         settleBlendPreviewJobs()
@@ -5680,44 +5857,58 @@ final class EditorViewModel {
     var blendDragMax: Double?
 
     func beginBlendDrag() -> Bool {
-        guard case let .pickingBlendEdges(kind) = mode, !blendSelectedEdges.isEmpty
-        else { return false }
+        guard case let .pickingBlendEdges(kind) = mode, !blendSelectedEdges.isEmpty,
+              !isComputingBlendCommit else { return false }
+        blendPreviewSession.endSettlingDrag()
         blendDragStartValue = blendValue
         isDraggingBlendSize = true
         blendDragInBackground = true
-        // Computed ONCE per drag (a handful of fillet builds), never per
-        // tick. The edge set is frozen for the duration of the drag. An open
-        // kind asks only when the drag reaches the fillet side.
+        // Computed off the main actor once per drag (a handful of fillet
+        // builds), never blocking touch-down or ticks.
+        blendDragCapGeneration &+= 1
         blendDragMax = nil
         blendDragCaps = [:]
         if blendKindOpen {
             blendDragSignedStart = kind == .chamfer ? blendValue : -blendValue
         } else {
-            blendDragMax = blendDragCap(kind)
+            requestBlendDragCap(kind)
         }
         return true
     }
 
-    /// The largest blend of `kind` the selected edges take, by real kernel
-    /// builds, so the arrow stops there instead of running into "too large
-    /// for the local geometry" (which dropped the preview back to nothing).
-    /// Nil when unknown (a mesh-only body, or nothing built).
-    private func blendDragCap(_ kind: BlendKind) -> Double? {
+    /// Compute the largest blend of `kind` the selected edges take off the
+    /// main actor on a private deep copy, then publish it if the same drag is
+    /// still active.
+    private func requestBlendDragCap(_ kind: BlendKind) {
         guard OCCTKernel.useOCCTAsSourceOfTruth, let source = blendSource, let brep = source.brep
-        else { return nil }
+        else { return }
         let midpoints = blendSelectedEdges.map { edge -> SIMD3<Double> in
             SIMD3(Double(edge.midpoint.x), Double(edge.midpoint.y), Double(edge.midpoint.z))
         }
         let isFillet = kind == .fillet
-        // Mid-drag (an open pick reaching the other kind) a background
-        // preview may be running on the same body.
-        let cap = PreviewKernelGate.run {
-            let tolerance = OCCTKernel.matchTolerance(for: brep)
-            return isFillet
-                ? OCCTKernel.maxFilletRadius(brep, at: midpoints, tolerance: tolerance)
-                : OCCTKernel.maxChamferDistance(brep, at: midpoints, tolerance: tolerance)
+        let generation = blendDragCapGeneration
+        let ticket = PreviewKernelGate.ticket()
+        Task { [weak self] in
+            let cap = await Task.detached(priority: .userInitiated) { () -> Double? in
+                guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(brep) }) ?? nil else {
+                    return nil
+                }
+                #if DEBUG
+                if Thread.isMainThread { BlendPreviewDebug.recordCapQueryOnMain() }
+                #endif
+                let tolerance = OCCTKernel.matchTolerance(for: copy)
+                let found = isFillet
+                    ? OCCTKernel.maxFilletRadius(copy, at: midpoints, tolerance: tolerance)
+                    : OCCTKernel.maxChamferDistance(copy, at: midpoints, tolerance: tolerance)
+                return found > 0 ? found : nil
+            }.value
+            guard let self, self.blendDragCapGeneration == generation,
+                  self.blendDragStartValue != nil else { return }
+            self.blendDragCaps[kind] = .some(cap)
+            if !self.blendKindOpen {
+                self.blendDragMax = cap
+            }
         }
-        return cap > 0 ? cap : nil
     }
 
     /// An open pick's kind and size for signed size `signed` (start of
@@ -5737,7 +5928,10 @@ final class EditorViewModel {
             let (chosen, size) = Self.blendSignedSize(blendDragSignedStart + delta)
             var next = gridSnappedLength(size)
             if let chosen {
-                if blendDragCaps[chosen] == nil { blendDragCaps[chosen] = .some(blendDragCap(chosen)) }
+                if blendDragCaps[chosen] == nil {
+                    blendDragCaps[chosen] = .some(nil)
+                    requestBlendDragCap(chosen)
+                }
                 if let cap = blendDragCaps[chosen] ?? nil { next = min(next, cap) }
             }
             if let chosen, case .pickingBlendEdges(let current) = mode, chosen != current {
@@ -5758,11 +5952,39 @@ final class EditorViewModel {
     func endBlendDrag() {
         blendDragStartValue = nil
         blendDragMax = nil
-        // The background preview can be a size or more behind the finger:
-        // drop what is in flight and settle the size let go at on the spot
-        // (still as a drag, so a refusal holds the last size that built)
-        // before the user can commit.
         blendDragInBackground = false
+        let wholeHistory = blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false
+        if !wholeHistory {
+            let behind = blendPreviewJobs.isBehind
+            let edgeKey = blendSelectedEdges.map(\.midpoint)
+            if case .pickingBlendEdges(let kind) = mode,
+               let source = blendSource, !blendSelectedEdges.isEmpty, blendValue > 1e-6 {
+                let current = BlendSessionInput(kind: kind, value: blendValue, edgeKey: edgeKey)
+                let covered: Bool
+                if !blendPreviewJobs.isIdle {
+                    covered = blendPreviewSession.latestRequestInput == current
+                } else if !blendPreviewHeld {
+                    covered = blendLastBuilt.map {
+                        $0.kind == kind && abs($0.value - blendValue) < 1e-9
+                    } ?? false
+                } else {
+                    covered = true // refused already: settle snaps back to last built
+                }
+                if !covered {
+                    submitBlendPreview(blendInputs(kind, source: source))
+                }
+            } else if behind {
+                blendPreviewJobs.discardAll()
+                blendPreviewSession.clearLatestRequest()
+            }
+            if blendPreviewJobs.isIdle {
+                finishBlendDragSettle()
+            } else {
+                blendPreviewSession.beginSettlingDrag()
+            }
+            return
+        }
+        // Editing a blend with downstream history replays synchronously.
         let behind = blendPreviewJobs.isBehind
         settleBlendPreviewJobs()
         if behind { updateBlendPreview() }
@@ -5780,13 +6002,32 @@ final class EditorViewModel {
                 updateBlendPreview()
             }
         }
-        // Otherwise the preview already shows the size let go at.
+    }
+
+    private func finishBlendDragSettle() {
+        blendPreviewSession.endSettlingDrag()
+        isDraggingBlendSize = false
+        // Let go past the limit: back to the last size that built, which
+        // is already held in `blendPreview` (no kernel rebuild needed).
+        if blendPreviewHeld, let last = blendLastBuilt, blendPreview != nil {
+            blendPreviewHeld = false
+            blendPreviewFailure = nil
+            if case .pickingBlendEdges(let current) = mode, current != last.kind {
+                mode = .pickingBlendEdges(last.kind)
+            }
+            if blendValue != last.value {
+                suppressBlendPreviewUpdate = true
+                blendValue = last.value
+                suppressBlendPreviewUpdate = false
+            }
+        }
     }
 
     /// Tap while a blend is armed: pick the body, find the nearest convex edge to
     /// the tap, and toggle it in the selection. Tapping a second body restarts
     /// the pick on that body (a blend stays single-body).
     private func handleBlendEdgeTap(ray: Ray, kind: BlendKind) {
+        guard !isComputingBlendCommit else { return }
         guard let hit = HitTester.pickBody(ray: ray, in: scene) else {
             // A tap in empty space finishes the tool: apply what is showing,
             // or leave when there is nothing to apply.
@@ -6023,13 +6264,12 @@ final class EditorViewModel {
     /// feature node so it rebuilds parametrically. The EdgeRefs pin each edge by
     /// signature against the owning feature's body.
     func commitBlend() {
-        // A late background preview must neither stand in for the commit
-        // nor run the kernel while the commit does.
-        settleBlendPreviewJobs()
+        guard !isComputingBlendCommit else { return }
         // A reopened blend taken down to zero is removed, so the edge is
         // sharp again (and the next pick of it chooses its kind anew).
         if case .pickingBlendEdges = mode, let featureID = blendEditingFeature,
            blendValue <= 1e-6 {
+            settleBlendPreviewJobs()
             resetBlendState()
             deleteFeature(featureID)
             finishBlendWithNothingSelected()
@@ -6047,29 +6287,88 @@ final class EditorViewModel {
         // live-preview path below would instead REPLACE the body and append a
         // SECOND blend node on top of the first.
         if let featureID = blendEditingFeature, let after = editedBlendKind(kind, source: source) {
+            settleBlendPreviewJobs()
             prepareForHistoryChange()
             resetBlendState()
             session.editFeature(featureID, to: after)
-            session.save()
+            session.scheduleSave()
             finishBlendWithNothingSelected()
             return
         }
 
-        // Reuse the live preview when it's current (it already carries the
-        // OCCT brep for analytic bodies — C4); else compute fresh.
-        var after: Body
-        if var preview = blendPreview, !blendPreviewHeld,
-           (source.brep == nil || blendSelectionMatchesBRep(of: source)),
-           let shown = blendLastBuilt, shown.kind == kind, shown.value == blendValue {
-            preview.meshRevision = 0 // assigned by the command
-            after = preview
-        } else if let computed = blendedBody(kind, source: source, revision: 0) {
-            after = computed
-        } else {
-            reportFailure(L("The \(Localization.midSentence(kind.title)) produced no geometry."))
-            cancelBlend()
+        let edgeKey = blendSelectedEdges.map(\.midpoint)
+        let currentInput = BlendSessionInput(kind: kind, value: blendValue, edgeKey: edgeKey)
+        if let refused = blendPreviewRefused,
+           refused.kind == kind, abs(refused.value - blendValue) < 1e-9,
+           refused.edgeKey == edgeKey, refused.sourceRevision == source.meshRevision {
+            reportFailure(refused.message.isEmpty
+                ? L("The \(Localization.midSentence(kind.title)) produced no geometry.")
+                : refused.message)
             return
         }
+
+        // Reuse the live preview when it's current (it already carries the
+        // OCCT brep for analytic bodies — C4); else defer or compute off-main.
+        if var preview = blendPreview, !blendPreviewHeld,
+           blendPreviewSourceRevision == source.meshRevision,
+           (source.brep == nil || blendSelectionMatchesBRep(of: source)),
+           let shown = blendLastBuilt, shown.kind == kind, abs(shown.value - blendValue) < 1e-9 {
+            if !blendPreviewJobs.isIdle {
+                blendPreviewJobs.discardAll()
+                blendPreviewSession.clearLatestRequest()
+                PreviewKernelGate.revoke()
+                blendPreviewSession.deferCommitUntilIdle(currentInput)
+                return
+            }
+            preview.meshRevision = 0 // assigned by the command
+            performBlendCommit(kind: kind, value: blendValue, bodyID: bodyID, source: source, after: preview)
+            return
+        }
+
+        if !blendPreviewJobs.isIdle, blendPreviewSession.latestRequestInput == currentInput {
+            blendPreviewSession.deferCommitUntilIdle(currentInput)
+            return
+        }
+
+        let inputs = blendInputs(kind, source: source)
+        let value = blendValue
+        blendPreviewJobs.discardAll()
+        isDraggingBlendSize = false
+        PreviewKernelGate.revoke()
+        let token = blendPreviewSession.beginDetachedCommit()
+        let dispatchedChangeCount = session.changeCount
+        Task { [weak self] in
+            let built = await Task.detached(priority: .userInitiated) {
+                Self.buildBlendResult(inputs, revision: 0, privateCopy: true)
+            }.value
+            guard let self, self.blendPreviewSession.finishDetachedCommit(token) else { return }
+            guard case .pickingBlendEdges(let nowKind) = self.mode, nowKind == kind,
+                  self.blendBodyID == bodyID,
+                  abs(self.blendValue - value) < 1e-9,
+                  self.blendSelectedEdges.map(\.midpoint) == edgeKey,
+                  self.session.changeCount == dispatchedChangeCount,
+                  let live = self.session.document.body(with: bodyID),
+                  live.meshRevision == source.meshRevision else { return }
+            if let after = built.body {
+                self.performBlendCommit(kind: kind, value: value, bodyID: bodyID, source: live, after: after)
+            } else {
+                self.reportFailure(built.failure
+                    ?? L("The \(Localization.midSentence(kind.title)) produced no geometry."))
+            }
+        }
+    }
+
+    /// Abandon a blend commit waiting for the kernel ("Cancel" on the card).
+    func cancelBlendCommit() {
+        abandonBlendCommit()
+    }
+
+    private func abandonBlendCommit() {
+        blendPreviewSession.abandonCommit()
+    }
+
+    private func performBlendCommit(kind: BlendKind, value: Double, bodyID: BodyID,
+                                    source: Body, after: Body) {
         let replace = ReplaceBodyCommand(title: kind.title, before: source, after: after)
 
         // Record a parametric node only for a feature-owned body (else geometry
@@ -6080,20 +6379,17 @@ final class EditorViewModel {
             let node = FeatureNode(
                 name: kind.title,
                 kind: kind == .fillet
-                    ? .fillet(body: bodyRef, edges: edgeRefs, radius: Expr(value: blendValue))
-                    : .chamfer(body: bodyRef, edges: edgeRefs, setback: Expr(value: blendValue)),
+                    ? .fillet(body: bodyRef, edges: edgeRefs, radius: Expr(value: value))
+                    : .chamfer(body: bodyRef, edges: edgeRefs, setback: Expr(value: value)),
                 outputBodyIDs: [bodyID])
             session.perform(CompositeCommand(
                 title: kind.title, commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
-        blendSelectedEdges = []
-        blendSelectionBRepID = nil
-        blendBodyID = nil
-        blendPreview = nil
+        resetBlendState()
         finishBlendWithNothingSelected()
-        session.save()
+        session.scheduleSave()
     }
 
     /// A finished blend leaves nothing selected, as the reference modeller
@@ -6125,12 +6421,81 @@ final class EditorViewModel {
     }
     /// Wall thickness in mm.
     var shellThickness: Double = 2 {
-        didSet { if shellThickness != oldValue { updateShellPreview() } }
+        didSet {
+            guard !suppressShellPreviewUpdate, shellThickness != oldValue else { return }
+            if isComputingShellCommit {
+                suppressShellPreviewUpdate = true
+                shellThickness = oldValue
+                suppressShellPreviewUpdate = false
+                return
+            }
+            updateShellPreview()
+        }
     }
     /// Live result preview, rendered in place of the source (same swap as the
     /// blend preview). Nil when the thickness eats the body — Apply disables.
-    var shellPreview: Body?
+    var shellPreview: Body? {
+        didSet {
+            if shellPreview == nil {
+                shellLastBuilt = nil
+                shellPreviewSourceRevision = nil
+            }
+        }
+    }
     private var shellPreviewRevision: UInt64 = 0
+    private var suppressShellPreviewUpdate = false
+
+    nonisolated struct ShellPreviewInputs: Sendable {
+        let source: Body
+        let thickness: Double
+        let openPoints: [SIMD3<Double>]
+        let openFaces: [PlanarFace]
+        let faceKey: [Set<Int>]
+    }
+
+    private struct ShellSessionInput: Equatable {
+        let bodyID: BodyID
+        let thickness: Double
+        let faceKey: [Set<Int>]
+    }
+
+    #if DEBUG
+    /// Test hook: counts shell kernel builds, preview copies, and in-flight
+    /// preview jobs.
+    nonisolated enum ShellPreviewDebug {
+        private static let state = OSAllocatedUnfairLock(initialState: (all: 0, main: 0))
+        private static let copies = OSAllocatedUnfairLock(initialState: 0)
+        private static let inFlight = OSAllocatedUnfairLock(initialState: 0)
+        static var counts: (all: Int, main: Int) { state.withLock { $0 } }
+        static var previewCopies: Int { copies.withLock { $0 } }
+        static var previewJobsInFlight: Int { inFlight.withLock { $0 } }
+        nonisolated(unsafe) static var previewBuildDelay: Double = 0
+        nonisolated(unsafe) static var commitBuildDelay: Double = 0
+        static func record() {
+            let onMain = Thread.isMainThread
+            state.withLock { $0.all += 1; if onMain { $0.main += 1 } }
+        }
+        static func recordPreviewCopy() { copies.withLock { $0 += 1 } }
+        static func previewJobBegan() { inFlight.withLock { $0 += 1 } }
+        static func previewJobEnded() { inFlight.withLock { $0 -= 1 } }
+        static func reset() {
+            state.withLock { $0 = (0, 0) }
+            copies.withLock { $0 = 0 }
+            previewBuildDelay = 0
+            commitBuildDelay = 0
+        }
+    }
+    #endif
+
+    private var shellPreviewJobs = PreviewJobQueue<ShellPreviewInputs>()
+    private var shellPreviewSourceCopy = FacePreviewSourceCopy()
+    private var shellPreviewSession = ToolPreviewSession<ShellSessionInput>()
+    private var shellPreviewSourceRevision: UInt64?
+    private var shellLastBuilt: ShellSessionInput?
+    private var shellPreviewRefused: (input: ShellSessionInput, sourceRevision: UInt64, message: String)?
+
+    var isComputingShellCommit: Bool { shellPreviewSession.isComputingCommit }
+    var isSettlingShellPreview: Bool { !shellPreviewJobs.isIdle || shellPreviewSession.isSettlingDrag }
 
     /// Arm Shell from the Modify palette: the next taps toggle planar faces
     /// open; the shell bar drives the wall thickness.
@@ -6206,9 +6571,15 @@ final class EditorViewModel {
     /// Internal reset (delete / undo / arming another tool): clears the shell
     /// state WITHOUT touching `selection` (same contract as `resetBlendState`).
     private func resetShellState() {
+        abandonShellCommit()
+        settleShellPreviewJobs()
+        shellPreviewSourceCopy = FacePreviewSourceCopy()
         shellSelectedFaces = []
         shellBodyID = nil
         shellPreview = nil
+        shellLastBuilt = nil
+        shellPreviewSourceRevision = nil
+        shellPreviewRefused = nil
         shellEditingFeature = nil
         shellEditBodyRef = nil
         shellEditSource = nil
@@ -6218,6 +6589,7 @@ final class EditorViewModel {
     /// Tap while Shell is armed: pick the body, toggle the tapped planar face
     /// open/closed. Switching bodies restarts the pick on the new body.
     private func handleShellFaceTap(ray: Ray) {
+        guard !isComputingShellCommit else { return }
         guard let hit = HitTester.pickBody(ray: ray, in: scene) else { return }
         // Editing an existing shell: faces come from the CONSUMED body (the
         // document's copy is already hollow), and the edit stays on its body.
@@ -6226,9 +6598,16 @@ final class EditorViewModel {
         guard let body = editing ? shellEditSource : session.document.body(with: hit.bodyID)
         else { return }
         if shellBodyID != hit.bodyID {
+            settleShellPreviewJobs()
             shellBodyID = hit.bodyID
             shellSelectedFaces = []
+            shellPreview = nil
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = nil
+            suppressShellPreviewUpdate = true
             shellThickness = Self.defaultShellThickness(for: body)
+            suppressShellPreviewUpdate = false
         }
         // While the live preview replaces the body in `scene`, the hit's
         // triangle index refers to the PREVIEW mesh. Re-pick against the
@@ -6273,38 +6652,172 @@ final class EditorViewModel {
         faces.map { FeatureGraph.pointOnPlanarFace($0, mesh: mesh) }
     }
 
-    /// Recompute the live shell preview (face toggles and thickness edits call
-    /// this). An empty kernel result (thickness ate the body, or an opening
-    /// rim collapsed) clears the preview — that's the invalid state.
-    /// The shell result for the current pick, branching on the source's
-    /// kernel exactly like `FeatureGraph.evalShell` (2026-08-25 review, C4):
-    /// a brep body hollows with `BRepOffsetAPI_MakeThickSolid` so CURVED
-    /// walls come out right — the mesh inset is only honest on prismatic
-    /// bodies (a live-shelled cylinder used to commit wrong walls that the
-    /// next rebuild silently replaced). A brep body whose OCCT shell fails
-    /// shows as INVALID (matching eval, which now errors instead of
-    /// degrading to the clamping mesh inset — review R3-E); the mesh path
-    /// stays for brep-less bodies. Nil = invalid.
-    private func shelledBody(source: Body, revision: UInt64) -> Body? {
-        if OCCTKernel.useOCCTAsSourceOfTruth, let brep = source.brep {
-            let openPoints = Self.shellOpenPoints(for: shellSelectedFaces, mesh: source.render)
-            guard let hollow = try? OCCTKernel.shellResult(
-                brep, openingAt: openPoints, thickness: shellThickness,
-                tolerance: OCCTKernel.matchTolerance(for: brep)).get() else {
-                return nil
+    private func shellInputs(source: Body) -> ShellPreviewInputs {
+        let faceKey = shellSelectedFaces.map { Set($0.triangles) }
+        let analytic = OCCTKernel.useOCCTAsSourceOfTruth && source.brep != nil
+        let openPoints = analytic ? Self.shellOpenPoints(for: shellSelectedFaces, mesh: source.render) : []
+        return ShellPreviewInputs(
+            source: source,
+            thickness: shellThickness,
+            openPoints: openPoints,
+            openFaces: analytic ? [] : shellSelectedFaces,
+            faceKey: faceKey
+        )
+    }
+
+    nonisolated static func buildShell(
+        _ inputs: ShellPreviewInputs, revision: UInt64,
+        ticket: PreviewKernelGate.Ticket? = nil,
+        privateCopy: Bool = false,
+        sourceCopy: FacePreviewSourceCopy? = nil
+    ) -> (body: Body?, failure: String?, isFinal: Bool) {
+        let source = inputs.source
+        #if DEBUG
+        let isPreviewJob = sourceCopy != nil
+        if isPreviewJob { ShellPreviewDebug.previewJobBegan() }
+        defer { if isPreviewJob { ShellPreviewDebug.previewJobEnded() } }
+        #endif
+        guard OCCTKernel.useOCCTAsSourceOfTruth, let liveBrep = source.brep else {
+            let mesh = KernelOps.shell(
+                mesh: source.euclidMesh(), thickness: inputs.thickness,
+                openFaces: inputs.openFaces)
+            guard !mesh.polygons.isEmpty else {
+                return (nil, L("The shell produced no geometry — try a thinner wall."), true)
             }
-            var result = Body(
-                id: source.id, name: source.name, transform: source.transform,
-                primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
-            return result.adoptBRep(hollow) ? result : nil
+            return (Body(id: source.id, name: source.name, transform: source.transform,
+                         primitive: nil, euclidMesh: mesh, revision: revision), nil, false)
         }
-        let mesh = KernelOps.shell(
-            mesh: source.euclidMesh(), thickness: shellThickness,
-            openFaces: shellSelectedFaces)
-        guard !mesh.polygons.isEmpty else { return nil }
-        return Body(
-            id: source.id, name: source.name, transform: source.transform,
-            primitive: nil, euclidMesh: mesh, revision: revision)
+        var brep = liveBrep
+        if privateCopy {
+            #if DEBUG
+            ShellPreviewDebug.record()
+            #endif
+            guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(liveBrep) }) ?? nil else {
+                return (nil, L("the body could not be copied for the shell"), false)
+            }
+            brep = copy
+            #if DEBUG
+            if ShellPreviewDebug.commitBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: ShellPreviewDebug.commitBuildDelay)
+            }
+            #endif
+        }
+        var onCopy = privateCopy
+        if let cache = sourceCopy, !privateCopy, let ticket {
+            let cached = cache.copy(of: liveBrep) {
+                guard let made = PreviewKernelGate.run(ticket, { () -> BRepHandle? in
+                    #if DEBUG
+                    ShellPreviewDebug.recordPreviewCopy()
+                    #endif
+                    return OCCTKernel.deepCopy(liveBrep)
+                }) else { return .failure(.superseded) }
+                guard let made else {
+                    return .failure(.kernelRefused(L("the body could not be copied for the shell")))
+                }
+                return .success(made)
+            }
+            let copy: BRepHandle
+            switch cached {
+            case let .success(value): copy = value
+            case let .failure(error):
+                return (nil, error == .superseded ? nil : error.message, error.isFinal)
+            }
+            guard PreviewKernelGate.isCurrent(ticket) else {
+                return (nil, nil, false)
+            }
+            #if DEBUG
+            if ShellPreviewDebug.previewBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: ShellPreviewDebug.previewBuildDelay)
+            }
+            #endif
+            brep = copy
+            onCopy = true
+        }
+        let compute = { () -> (body: Body?, failure: String?, isFinal: Bool) in
+            #if DEBUG
+            if !privateCopy { ShellPreviewDebug.record() }
+            #endif
+            let tolerance = OCCTKernel.matchTolerance(for: brep)
+            switch OCCTKernel.shellResult(
+                brep, openingAt: inputs.openPoints, thickness: inputs.thickness,
+                tolerance: tolerance) {
+            case let .failure(error):
+                return (nil, error.message, error.isFinal)
+            case let .success(hollow):
+                var result = Body(
+                    id: source.id, name: source.name, transform: source.transform,
+                    primitive: nil, euclidMesh: Euclid.Mesh([]), revision: revision)
+                guard result.adoptBRep(hollow) else {
+                    return (nil, L("The shell produced no geometry — try a thinner wall."), true)
+                }
+                return (result, nil, false)
+            }
+        }
+        if onCopy { return compute() }
+        return PreviewKernelGate.run(ticket, compute) ?? (nil, nil, false)
+    }
+
+    private func submitShellPreview(_ inputs: ShellPreviewInputs) {
+        let sessionInput = ShellSessionInput(
+            bodyID: inputs.source.id, thickness: inputs.thickness, faceKey: inputs.faceKey)
+        shellPreviewSession.noteSubmitted(sessionInput)
+        if let job = shellPreviewJobs.submit(inputs) { startShellPreviewJob(job) }
+    }
+
+    private func startShellPreviewJob(_ job: PreviewJobQueue<ShellPreviewInputs>.Job) {
+        let request = job.request
+        let ticket = PreviewKernelGate.ticket()
+        let cache = shellPreviewSourceCopy
+        Task { [weak self] in
+            let built = await Task.detached(priority: .userInitiated) {
+                Self.buildShell(request, revision: 0, ticket: ticket, sourceCopy: cache)
+            }.value
+            self?.finishShellPreviewJob(job, built: built)
+        }
+    }
+
+    private func finishShellPreviewJob(_ job: PreviewJobQueue<ShellPreviewInputs>.Job,
+                                       built: (body: Body?, failure: String?, isFinal: Bool)) {
+        let (show, next) = shellPreviewJobs.finish(job.id)
+        if let next { startShellPreviewJob(next) }
+        defer {
+            if shellPreviewJobs.isIdle {
+                if let tapped = shellPreviewSession.consumePendingCommit(),
+                   case .pickingShellFaces = mode,
+                   shellBodyID == tapped.bodyID,
+                   abs(shellThickness - tapped.thickness) < 1e-9,
+                   shellSelectedFaces.map({ Set($0.triangles) }) == tapped.faceKey {
+                    commitShell()
+                }
+            }
+        }
+        let request = job.request
+        guard show, case .pickingShellFaces = mode,
+              shellBodyID == request.source.id,
+              shellSelectedFaces.map({ Set($0.triangles) }) == request.faceKey else { return }
+        shellPreviewRevision &+= 1
+        var body = built.body
+        body?.meshRevision = (1 << 61) | shellPreviewRevision
+        let sessionInput = ShellSessionInput(
+            bodyID: request.source.id, thickness: request.thickness, faceKey: request.faceKey)
+        if body != nil {
+            shellLastBuilt = sessionInput
+            shellPreviewSourceRevision = request.source.meshRevision
+            shellPreviewRefused = nil
+        } else {
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = built.isFinal
+                ? (sessionInput, request.source.meshRevision, built.failure ?? "")
+                : nil
+        }
+        shellPreview = body
+    }
+
+    private func settleShellPreviewJobs() {
+        shellPreviewJobs.discardAll()
+        shellPreviewSession.clearLatestRequest()
+        PreviewKernelGate.revokeAndDrain()
     }
 
     private func updateShellPreview() {
@@ -6313,19 +6826,43 @@ final class EditorViewModel {
               let source = shellSourceBody,
               shellThickness > 1e-6
         else {
+            settleShellPreviewJobs()
             shellPreview = nil
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = nil
             return
         }
+        let inputs = shellInputs(source: source)
+        if OCCTKernel.useOCCTAsSourceOfTruth, source.brep != nil {
+            submitShellPreview(inputs)
+            return
+        }
+        settleShellPreviewJobs()
         shellPreviewRevision &+= 1
-        shellPreview = shelledBody(
-            source: source, revision: (1 << 61) | shellPreviewRevision)
+        let built = Self.buildShell(inputs, revision: (1 << 61) | shellPreviewRevision)
+        let sessionInput = ShellSessionInput(
+            bodyID: source.id, thickness: shellThickness, faceKey: inputs.faceKey)
+        if built.body != nil {
+            shellLastBuilt = sessionInput
+            shellPreviewSourceRevision = source.meshRevision
+            shellPreviewRefused = nil
+        } else {
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = built.isFinal
+                ? (sessionInput, source.meshRevision, built.failure ?? "")
+                : nil
+        }
+        shellPreview = built.body
     }
 
     /// Whether the shell can be committed: a body picked, positive thickness,
-    /// and a live (non-empty) result.
+    /// and a live (non-empty) result or a pending preview build.
     var canCommitShell: Bool {
         if case .pickingShellFaces = mode {
-            return shellBodyID != nil && shellThickness > 1e-6 && shellPreview != nil
+            return shellBodyID != nil && shellThickness > 1e-6
+                && (shellPreview != nil || !shellPreviewJobs.isIdle)
         }
         return false
     }
@@ -6334,6 +6871,7 @@ final class EditorViewModel {
     /// node so it rebuilds parametrically. Open faces pin by geometric
     /// signature against the owning feature's body (same scheme as push/pull).
     func commitShell() {
+        guard !isComputingShellCommit else { return }
         guard case .pickingShellFaces = mode,
               let bodyID = shellBodyID,
               let source = session.document.body(with: bodyID),
@@ -6346,6 +6884,7 @@ final class EditorViewModel {
         // shell node on top of the first.
         if let featureID = shellEditingFeature, let bodyRef = shellEditBodyRef,
            let input = shellEditSource {
+            settleShellPreviewJobs()
             let faceRefs = shellSelectedFaces.map {
                 Self.shellFaceRef(face: $0, bodyRef: bodyRef, creator: bodyRef.producer,
                                   elementName: mintElementName(body: input, triangle: $0.triangles.first))
@@ -6355,24 +6894,98 @@ final class EditorViewModel {
             prepareForHistoryChange()
             resetShellState()
             session.editFeature(featureID, to: after)
-            session.save()
+            session.scheduleSave()
             deselectAfterModification()
             return
         }
 
-        // Reuse the live preview when current (it carries the OCCT brep for
-        // analytic bodies — C4); else compute fresh.
+        let faceKey = shellSelectedFaces.map { Set($0.triangles) }
+        let currentInput = ShellSessionInput(
+            bodyID: bodyID, thickness: shellThickness, faceKey: faceKey)
+        if OCCTKernel.useOCCTAsSourceOfTruth, source.brep != nil {
+            if let refused = shellPreviewRefused,
+               refused.input == currentInput,
+               refused.sourceRevision == source.meshRevision {
+                reportFailure(refused.message.isEmpty
+                    ? L("The shell produced no geometry — try a thinner wall.")
+                    : refused.message)
+                return
+            }
+            if var preview = shellPreview,
+               shellPreviewSourceRevision == source.meshRevision,
+               shellLastBuilt == currentInput,
+               preview.brep != nil {
+                if !shellPreviewJobs.isIdle {
+                    shellPreviewJobs.discardAll()
+                    shellPreviewSession.clearLatestRequest()
+                    PreviewKernelGate.revoke()
+                    shellPreviewSession.deferCommitUntilIdle(currentInput)
+                    return
+                }
+                preview.meshRevision = 0
+                performShellCommit(bodyID: bodyID, thickness: shellThickness,
+                                   source: source, after: preview)
+                return
+            }
+            if !shellPreviewJobs.isIdle, shellPreviewSession.latestRequestInput == currentInput {
+                shellPreviewSession.deferCommitUntilIdle(currentInput)
+                return
+            }
+            let inputs = shellInputs(source: source)
+            let thickness = shellThickness
+            shellPreviewJobs.discardAll()
+            PreviewKernelGate.revoke()
+            let token = shellPreviewSession.beginDetachedCommit()
+            let dispatchedChangeCount = session.changeCount
+            Task { [weak self] in
+                let built = await Task.detached(priority: .userInitiated) {
+                    Self.buildShell(inputs, revision: 0, privateCopy: true)
+                }.value
+                guard let self, self.shellPreviewSession.finishDetachedCommit(token) else { return }
+                guard case .pickingShellFaces = self.mode,
+                      self.shellBodyID == bodyID,
+                      abs(self.shellThickness - thickness) < 1e-9,
+                      self.shellSelectedFaces.map({ Set($0.triangles) }) == faceKey,
+                      self.session.changeCount == dispatchedChangeCount,
+                      let live = self.session.document.body(with: bodyID),
+                      live.meshRevision == source.meshRevision else { return }
+                if let after = built.body {
+                    self.performShellCommit(bodyID: bodyID, thickness: thickness,
+                                            source: live, after: after)
+                } else {
+                    self.reportFailure(built.failure
+                        ?? L("The shell produced no geometry — try a thinner wall."))
+                }
+            }
+            return
+        }
+
+        settleShellPreviewJobs()
         let after: Body
         if var preview = shellPreview {
             preview.meshRevision = 0 // assigned by the command
             after = preview
-        } else if let computed = shelledBody(source: source, revision: 0) {
+        } else if let computed = Self.buildShell(shellInputs(source: source), revision: 0).body {
             after = computed
         } else {
             reportFailure(L("The shell produced no geometry — try a thinner wall."))
             cancelShell()
             return
         }
+        performShellCommit(bodyID: bodyID, thickness: shellThickness, source: source, after: after)
+    }
+
+    /// Abandon a shell commit waiting for the kernel ("Cancel" on the card).
+    func cancelShellCommit() {
+        abandonShellCommit()
+    }
+
+    private func abandonShellCommit() {
+        shellPreviewSession.abandonCommit()
+    }
+
+    private func performShellCommit(bodyID: BodyID, thickness: Double,
+                                    source: Body, after: Body) {
         let replace = ReplaceBodyCommand(title: L("Shell"), before: source, after: after)
 
         // Parametric node only for a feature-owned body (same rule as blends).
@@ -6388,18 +7001,16 @@ final class EditorViewModel {
                 name: L("Shell"),
                 kind: .shell(
                     body: bodyRef, openFaces: faceRefs,
-                    thickness: Expr(value: shellThickness)),
+                    thickness: Expr(value: thickness)),
                 outputBodyIDs: [bodyID])
             session.perform(CompositeCommand(
                 title: L("Shell"), commands: [replace, AppendFeatureCommand(node: node)]))
         } else {
             session.perform(replace)
         }
-        shellSelectedFaces = []
-        shellBodyID = nil
-        shellPreview = nil
+        resetShellState()
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
     }
 
     // MARK: - Delete Face (direct modeling, spec §4.16)
@@ -6924,14 +7535,6 @@ final class EditorViewModel {
         if FaceTopology.smoothRegion(in: body.render, seedTriangle: hit.triangleIndex)?.isCurved == true {
             return false
         }
-        let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
-        // A B-rep body's edges are the kernel's, seams already left out, so
-        // every one counts — a fillet's tangent edge included.
-        let kernelEdges = body.render.kernelEdgeSegments != nil
-        let sharp = EdgeTopology.selectableEdges(from: body.render).filter {
-            kernelEdges || simd_dot($0.normalA, $0.normalB) <= flattest
-        }
-        guard !sharp.isEmpty else { return false }
         // Measured in WORLD units at the camera's current scale, never on
         // screen: a screen-space test has no depth, and perspective draws a
         // box's hidden bottom edges inward under its top face, where a tap
@@ -6941,6 +7544,27 @@ final class EditorViewModel {
         let local4 = inverse * SIMD4(hit.worldPoint, 1)
         let local = SIMD3<Float>(local4.x, local4.y, local4.z)
         let tolerance = Float(Self.edgeTapPoints * worldPerPoint / max(body.transform.scale, 1e-9))
+
+        // A B-rep body already carries the kernel's edges (seams omitted);
+        // test those segments directly instead of rebuilding selectableEdges
+        // over the render mesh on every tap.
+        if let segments = body.render.kernelEdgeSegments {
+            guard !segments.isEmpty else { return false }
+            var i = 0
+            while i + 1 < segments.count {
+                if Self.pointSegmentDistance(local, segments[i], segments[i + 1]) <= tolerance {
+                    return true
+                }
+                i += 2
+            }
+            return false
+        }
+
+        let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
+        let sharp = EdgeTopology.selectableEdges(from: body.render).filter {
+            simd_dot($0.normalA, $0.normalB) <= flattest
+        }
+        guard !sharp.isEmpty else { return false }
         return sharp.contains { Self.pointSegmentDistance(local, $0.start, $0.end) <= tolerance }
     }
 
@@ -9691,18 +10315,6 @@ final class EditorViewModel {
 
     /// True while a CSG operation runs off the main actor.
     var isComputingBoolean = false
-    /// Cancellation flag for a detached CSG run. The main actor SETS it while
-    /// Euclid's own worker threads READ it (KernelOps passes the getter in as
-    /// a `@Sendable` closure), so the storage is lock-guarded rather than a
-    /// bare `Bool` behind `@unchecked` — the unsynchronised version was a
-    /// genuine race the compiler had been told to stop reporting.
-    private nonisolated final class CancelToken: Sendable {
-        private let state = OSAllocatedUnfairLock(initialState: false)
-        var isCancelled: Bool {
-            get { state.withLock { $0 } }
-            set { state.withLock { $0 = newValue } }
-        }
-    }
     private var booleanCancelToken: CancelToken?
 
     func armBoolean(_ kind: BooleanKind) {
@@ -10046,6 +10658,36 @@ final class EditorViewModel {
         runBoolean(kind, targetID: targetID, toolID: hit.bodyID)
     }
 
+    #if DEBUG
+    /// Test hook: counts analytic vs Euclid fallback boolean runs.
+    nonisolated enum BooleanRunDebug {
+        private static let state = OSAllocatedUnfairLock(
+            initialState: (occtOffMain: 0, occtMain: 0, euclid: 0))
+        static var occtOffMainCalls: Int { state.withLock { $0.occtOffMain } }
+        static var occtMainCalls: Int { state.withLock { $0.occtMain } }
+        static var euclidFallbackCalls: Int { state.withLock { $0.euclid } }
+        nonisolated(unsafe) static var buildDelay: Double = 0
+        static func recordOCCT() {
+            let onMain = Thread.isMainThread
+            state.withLock {
+                if onMain { $0.occtMain += 1 } else { $0.occtOffMain += 1 }
+            }
+        }
+        static func recordEuclidFallback() { state.withLock { $0.euclid += 1 } }
+        static func reset() {
+            state.withLock { $0 = (0, 0, 0) }
+            buildDelay = 0
+        }
+    }
+    #endif
+
+    private nonisolated enum BooleanBuildOutcome: Sendable {
+        case body(Body)
+        case empty
+        case failed(String)
+        case cancelled
+    }
+
     private func runBoolean(_ kind: BooleanKind, targetID: BodyID, toolID: BodyID) {
         guard let target = session.document.body(with: targetID),
               let toolIndex = session.document.bodyIndex(of: toolID)
@@ -10071,89 +10713,143 @@ final class EditorViewModel {
         // would bake pre-edit transforms into the document (review, S3).
         let dispatchedChangeCount = session.changeCount
 
+        if OCCTKernel.useOCCTAsSourceOfTruth,
+           let targetBrep = target.brep,
+           let toolBrep = tool.brep {
+            Task { [weak self] in
+                let outcome = await Task.detached(priority: .userInitiated) { () -> BooleanBuildOutcome in
+                    guard !token.isCancelled else { return .cancelled }
+                    guard let copies: (BRepHandle, BRepHandle) = PreviewKernelGate.run({
+                        guard let tc = OCCTKernel.deepCopy(targetBrep),
+                              let bc = OCCTKernel.deepCopy(toolBrep) else { return nil }
+                        return (tc, bc)
+                    }) else {
+                        return .failed(L("The \(LKey(kind.rawValue)) could not copy the solids."))
+                    }
+                    #if DEBUG
+                    if BooleanRunDebug.buildDelay > 0 {
+                        Thread.sleep(forTimeInterval: BooleanRunDebug.buildDelay)
+                    }
+                    #endif
+                    guard !token.isCancelled else { return .cancelled }
+                    var targetCopy = target
+                    targetCopy.brep = copies.0
+                    var toolCopy = tool
+                    toolCopy.brep = copies.1
+                    #if DEBUG
+                    BooleanRunDebug.recordOCCT()
+                    #endif
+                    switch OCCTKernel.composedBooleanResult(kind, target: targetCopy, tool: toolCopy) {
+                    case let .success(result):
+                        guard !token.isCancelled else { return .cancelled }
+                        var composed = Body(
+                            id: target.id,
+                            name: target.name,
+                            transform: .identity,
+                            primitive: nil,
+                            euclidMesh: Euclid.Mesh([]),
+                            revision: 0
+                        )
+                        guard composed.adoptBRep(result.handle) else { return .empty }
+                        return .body(composed)
+                    case let .failure(error):
+                        return .failed(L("The \(LKey(kind.rawValue)) failed: \(error.message)"))
+                    case nil:
+                        return .empty
+                    }
+                }.value
+                self?.finishBooleanRun(
+                    kind: kind, target: target, toolIndex: toolIndex, tool: tool,
+                    token: token, dispatchedChangeCount: dispatchedChangeCount, outcome: outcome)
+            }
+            return
+        }
+
         Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) { () -> Body? in
+            let outcome = await Task.detached(priority: .userInitiated) { () -> BooleanBuildOutcome in
+                #if DEBUG
+                BooleanRunDebug.recordEuclidFallback()
+                #endif
                 let mesh = KernelOps.boolean(kind, target: target, tool: tool) {
                     token.isCancelled
                 }
-                guard !token.isCancelled, !mesh.polygons.isEmpty else { return nil }
-                return Body(
+                guard !token.isCancelled else { return .cancelled }
+                guard !mesh.polygons.isEmpty else { return .empty }
+                let before = target.euclidMesh().transformed(by: target.transform.euclid)
+                if MeshSeamKit.boolean(mesh, opened: before) {
+                    return .failed(MeshSeamKit.refusalMessage(for: target.name))
+                }
+                return .body(Body(
                     id: target.id,
                     name: target.name,
                     transform: .identity,
                     primitive: nil,
                     euclidMesh: mesh,
-                    revision: 0 // set by the command against the live document
-                )
+                    revision: 0
+                ))
             }.value
-
-            guard let self else { return }
-            self.isComputingBoolean = false
-            self.booleanCancelToken = nil
-            guard let result, !token.isCancelled else {
-                if !token.isCancelled {
-                    self.errorMessage =
-                        L("The \(LKey(kind.rawValue)) operation produced no geometry — the bodies may not overlap.")
-                }
-                return
-            }
-            guard self.session.changeCount == dispatchedChangeCount else {
-                self.showNotice(
-                    L("The \(LKey(kind.rawValue)) was discarded — the model changed while it was computing.")
-                )
-                return
-            }
-            var composed = result
-            // Compose the analytic solids too — the same decision feature
-            // replay makes (evalBoolean), so a live boolean and its later
-            // rebuild produce the same class of geometry instead of the live
-            // result silently degrading to mesh-only (review C4). On the
-            // MainActor, per BRepHandle's serialization caveat. When OCCT
-            // OWNS the op (both sides analytic) and fails for cause, refuse
-            // the commit: replay would error on the very next rebuild, so
-            // committing the mesh result would store a feature that cannot
-            // reproduce itself.
-            switch OCCTKernel.composedBooleanResult(kind, target: target, tool: tool) {
-            case let .success(outcome):
-                composed.adoptBRep(outcome.handle)
-            case let .failure(error):
-                self.reportFailure(L("The \(LKey(kind.rawValue)) failed: \(error.message)"))
-                return
-            case nil:
-                // An operand is mesh-only: the mesh result stands, unless it
-                // tore the body open.
-                let before = target.euclidMesh().transformed(by: target.transform.euclid)
-                if MeshSeamKit.boolean(composed.euclidMesh(), opened: before) {
-                    self.reportFailure(MeshSeamKit.refusalMessage(for: target.name))
-                    return
-                }
-            }
-            let boolean = BooleanCommand(
-                kind: kind,
-                targetBefore: target,
-                toolIndex: toolIndex,
-                toolBefore: tool,
-                result: composed
-            )
-            // Phase D (Task C2): record a `.boolean` feature node when BOTH the
-            // target and tool are feature-produced, so replay can reconstruct
-            // them before re-applying the CSG. If either is a non-feature body
-            // (import/copy), skip — the node couldn't be faithfully replayed.
-            if let node = self.booleanFeatureNode(kind: kind, target: target, tool: tool) {
-                self.session.perform(CompositeCommand(
-                    title: LKey(kind.rawValue.capitalized),
-                    commands: [boolean, AppendFeatureCommand(node: node)]))
-            } else {
-                self.session.perform(boolean)
-            }
-            self.selection = [target.id]
-            self.mode = .selected(target.id)
-            self.session.save()
+            self?.finishBooleanRun(
+                kind: kind, target: target, toolIndex: toolIndex, tool: tool,
+                token: token, dispatchedChangeCount: dispatchedChangeCount, outcome: outcome)
         }
+    }
+
+    private func finishBooleanRun(
+        kind: BooleanKind, target: Body, toolIndex: Int, tool: Body,
+        token: CancelToken, dispatchedChangeCount: Int, outcome: BooleanBuildOutcome
+    ) {
+        if booleanCancelToken === token {
+            isComputingBoolean = false
+            booleanCancelToken = nil
+        }
+        guard !token.isCancelled else { return }
+        guard session.changeCount == dispatchedChangeCount else {
+            showNotice(
+                L("The \(LKey(kind.rawValue)) was discarded — the model changed while it was computing.")
+            )
+            return
+        }
+        let composed: Body
+        switch outcome {
+        case .cancelled:
+            return
+        case .empty:
+            errorMessage =
+                L("The \(LKey(kind.rawValue)) operation produced no geometry — the bodies may not overlap.")
+            return
+        case .failed(let message):
+            reportFailure(message)
+            return
+        case .body(let body):
+            composed = body
+        }
+        let boolean = BooleanCommand(
+            kind: kind,
+            targetBefore: target,
+            toolIndex: toolIndex,
+            toolBefore: tool,
+            result: composed
+        )
+        // Phase D (Task C2): record a `.boolean` feature node when BOTH the
+        // target and tool are feature-produced, so replay can reconstruct
+        // them before re-applying the CSG. If either is a non-feature body
+        // (import/copy), skip — the node couldn't be faithfully replayed.
+        if let node = booleanFeatureNode(kind: kind, target: target, tool: tool) {
+            session.perform(CompositeCommand(
+                title: LKey(kind.rawValue.capitalized),
+                commands: [boolean, AppendFeatureCommand(node: node)]))
+        } else {
+            session.perform(boolean)
+        }
+        selection = [target.id]
+        mode = .selected(target.id)
+        session.scheduleSave()
     }
 
     func cancelBooleanComputation() {
         booleanCancelToken?.isCancelled = true
+        booleanCancelToken = nil
+        isComputingBoolean = false
     }
 
     // MARK: - Profile tools (Extrude / Revolve)
@@ -10213,13 +10909,18 @@ final class EditorViewModel {
         /// it keeps that preview on screen with the arrow red, and
         /// letting go returns to it.
         var lastBuiltDistance: Double?
-        /// The source body's `meshRevision` the Offset Face preview was
-        /// built from: the commit reuses the preview only for that source.
+        /// The source body's `meshRevision` the preview was built from
+        /// (Offset Face, analytic Push/Pull, and analytic Face-Prism Extrude):
+        /// the commit reuses the preview only for that source.
         var previewSourceRevision: UInt64?
         /// The latest Offset Face preview the kernel refused (not for time):
         /// a commit at exactly that distance from that source reports it
         /// without running the kernel again.
         var offsetFaceRefused: (distance: Double, sourceRevision: UInt64, message: String)?
+        /// The latest Face-Prism Extrude preview the kernel refused (not for
+        /// time): a subtract commit at exactly that distance from that source
+        /// reports it without running the kernel again.
+        var facePrismRefused: (distance: Double, sourceRevision: UInt64, message: String)?
         /// The fillet or chamfer feature that made the picked face, when one
         /// did: the bar's Edit Fillet / Edit Chamfer reopens it (its edges, all
         /// of them, at a new size).
@@ -10308,7 +11009,7 @@ final class EditorViewModel {
                 // A background preview still running belongs to the tool
                 // that just closed.
                 settleFacePreviewJobs()
-                offsetFaceSourceCopy = FacePreviewSourceCopy()
+                facePreviewSourceCopy = FacePreviewSourceCopy()
                 cachedPreviewFace = nil
                 OCCTKernel.forgetPushPullCache()
             }
@@ -10631,7 +11332,9 @@ final class EditorViewModel {
                 context.previewReplacesSource = true
                 if abs(distance) <= 1e-4 {
                     facePreviewJobs.discardAll()
+                    facePreviewSession.clearLatestRequest()
                     context.preview = nil
+                    context.previewSourceRevision = nil
                     context.isPendingValid = true
                     offsetFaceRefusal = nil
                     return
@@ -10653,9 +11356,10 @@ final class EditorViewModel {
                         // (`finishFaceDragSettle`), which also ends any drag
                         // state — none can be on while a value is typed.
                         facePreviewJobs.discardAll()
+                        facePreviewSession.clearLatestRequest()
                         PreviewKernelGate.revoke()
                         submitFacePreview(inputs)
-                        isSettlingFaceDrag = true
+                        facePreviewSession.beginSettlingDrag()
                         return
                     }
                     settleFacePreviewJobs()
@@ -10689,6 +11393,7 @@ final class EditorViewModel {
                         context.preview = exact
                         context.isPendingValid = true
                         context.lastBuiltDistance = distance
+                        context.previewSourceRevision = inputs.source.meshRevision
                         return
                     }
                 }
@@ -10738,6 +11443,14 @@ final class EditorViewModel {
         }
         updatePendingValidity(&context, toolMesh: mesh)
         guard !mesh.polygons.isEmpty else {
+            if context.extrudesFacePrism {
+                facePreviewJobs.discardAll()
+                facePreviewSession.clearLatestRequest()
+                context.previewReplacesSource = false
+                context.lastBuiltDistance = nil
+                context.previewSourceRevision = nil
+                context.facePrismRefused = nil
+            }
             context.preview = nil
             return
         }
@@ -10763,6 +11476,10 @@ final class EditorViewModel {
                        shown.previewReplacesSource, let held = shown.preview {
                         context.preview = held
                         context.previewReplacesSource = true
+                    } else {
+                        context.previewReplacesSource = false
+                        context.lastBuiltDistance = nil
+                        context.previewSourceRevision = nil
                     }
                     submitFacePreview(inputs)
                     return
@@ -10771,7 +11488,14 @@ final class EditorViewModel {
                 applyFacePrismOutcome(
                     Self.buildFacePreview(inputs, id: toolPreviewID, revision: context.previewRevision,
                                           forCommit: false),
-                    distance: distance, to: &context)
+                    distance: distance, sourceRevision: inputs.source.meshRevision, to: &context)
+            } else {
+                facePreviewJobs.discardAll()
+                facePreviewSession.clearLatestRequest()
+                context.previewReplacesSource = false
+                context.lastBuiltDistance = nil
+                context.previewSourceRevision = nil
+                context.facePrismRefused = nil
             }
         }
     }
@@ -10805,16 +11529,24 @@ final class EditorViewModel {
     /// Show a face-prism Extrude result: the body it leaves, in place of the
     /// body; a refusal shows the plain prism beside it instead.
     private func applyFacePrismOutcome(_ outcome: Result<Body, OCCTOpError>, distance: Double,
-                                       to context: inout ToolContext) {
+                                       sourceRevision: UInt64?, to context: inout ToolContext) {
         switch outcome {
         case let .success(body):
             context.preview = body
             context.previewReplacesSource = true
             context.lastBuiltDistance = distance
-        case .failure:
+            context.previewSourceRevision = sourceRevision
+            context.facePrismRefused = nil
+        case let .failure(error):
             context.preview = context.prismTool
             context.previewReplacesSource = false
             context.lastBuiltDistance = nil
+            context.previewSourceRevision = nil
+            if let sourceRevision, error.isFinal {
+                context.facePrismRefused = (distance, sourceRevision, error.message)
+            } else {
+                context.facePrismRefused = nil
+            }
         }
     }
 
@@ -11045,6 +11777,7 @@ final class EditorViewModel {
     }
 
     func setExtrudeSymmetric(_ symmetric: Bool) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, case .extrude = context.kind,
               context.symmetric != symmetric
         else { return }
@@ -11054,6 +11787,7 @@ final class EditorViewModel {
     }
 
     func setBooleanOverride(_ result: BooleanOverride) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, context.booleanOverride != result else { return }
         context.booleanOverride = result
         // Validity depends on the pending result kind.
@@ -11078,9 +11812,16 @@ final class EditorViewModel {
         guard !isComputingFaceCommit else { return }
         cachedPullWorldBody = nil
         // A late background preview must neither land on the committed
-        // body nor run the kernel while the commit does. Offset Face
-        // handles its own jobs without waiting for them (`commitOffsetFace`).
-        if !(toolContext?.isOffsetFace ?? false) { settleFacePreviewJobs() }
+        // body nor run the kernel while the commit does. Offset Face,
+        // analytic Push/Pull and Face-Prism Extrude handle their own jobs
+        // without blocking the main actor.
+        let handlesOwnJobs: Bool
+        if let context = toolContext, context.isFaceOperation, case .extrude = context.kind {
+            handlesOwnJobs = true
+        } else {
+            handlesOwnJobs = false
+        }
+        if !handlesOwnJobs { settleFacePreviewJobs() }
         guard let context = toolContext else {
             cancelTool()
             return
@@ -11148,7 +11889,7 @@ final class EditorViewModel {
         toolContext = nil
         selection.removeAll()
         mode = .idle
-        session.save()
+        session.scheduleSave()
     }
 
     private func commitExtrude(_ context: ToolContext, distance: Double) {
@@ -11156,7 +11897,7 @@ final class EditorViewModel {
             commitOffsetFace(context, distance: distance)
             return
         }
-        guard abs(distance) > 1e-4, let preview = context.preview else {
+        guard abs(distance) > 1e-4 else {
             cancelTool()
             return
         }
@@ -11168,6 +11909,15 @@ final class EditorViewModel {
             commitFaceOperation(context, distance: distance)
             return
         }
+
+        if commitFacePrismIfSingleBody(context, distance: distance) {
+            return
+        }
+        guard let preview = context.preview else {
+            cancelTool()
+            return
+        }
+        settleFacePreviewJobs()
 
         // Automatic boolean: pulled away from a body →
         // union; pushed into a body → subtract; touching nothing → new body.
@@ -11334,29 +12084,10 @@ final class EditorViewModel {
         )
     }
 
-    /// The committed push/pull of a PLANAR face on an analytic body, kept
-    /// analytic — the same kernel call history replay makes
-    /// (`FeatureGraph.evalPushPull`), in body-local space so the transform is
-    /// untouched. Nil (mesh fallback) for cylinder faces, brep-less bodies and
-    /// any kernel refusal.
-    private func analyticFaceOperation(_ context: ToolContext, source: Body,
-                                       distance: Double) -> Body? {
-        guard OCCTKernel.useOCCTAsSourceOfTruth, context.cylinderFace == nil,
-              let brep = source.brep, let seed = context.faceTriangles.first,
-              let face = FaceTopology.planarFace(in: source.render, seedTriangle: seed),
-              case let .success(handle) = OCCTKernel.pushPullResult(
-                  brep, face: face, render: source.render,
-                  distance: distance / max(source.transform.scale, 1e-6))
-        else { return nil }
-        var body = Body(id: source.id, name: source.name, transform: source.transform,
-                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: 0)
-        return body.adoptBRep(handle) ? body : nil
-    }
-
     /// The drag preview of a planar-face push/pull on an analytic body: the
-    /// same kernel call the commit makes (`analyticFaceOperation`), as the
-    /// tool's preview body — its inputs, taken on the main actor. Nil when
-    /// there is no face to push (the mesh preview then stands in).
+    /// same kernel call history replay makes (`FeatureGraph.evalPushPull`), in
+    /// body-local space — its inputs, taken on the main actor. Nil when there
+    /// is no face to push (the mesh preview then stands in).
     private func pushPullInputs(_ context: ToolContext, source: Body,
                                 distance: Double) -> FacePreviewInputs? {
         guard source.brep != nil, let seed = context.faceTriangles.first,
@@ -11466,11 +12197,12 @@ final class EditorViewModel {
     /// the source's B-rep; the kernel then runs on that copy OUTSIDE the gate,
     /// so a drain on the main actor never waits for an abandoned build.
     ///
-    /// `sourceCopy` (an Offset Face preview job: `.offset` / `.reblend`): the
-    /// same, but the copy is made at most once per source and kept in the
-    /// cache for the next frame. The gate is held only for the copy; after a
-    /// ticket check the kernel runs on the copy outside it, so closing the
-    /// tool, undo and a typed value never wait for the build.
+    /// `sourceCopy` (a background face preview job: `.offset`, `.reblend`,
+    /// `.pushPull`, `.prism`): the same, but the copy is made at most once per
+    /// source and kept in the cache for the next frame. The gate is held only
+    /// for the copy; after a ticket check the kernel runs on the copy outside
+    /// it, so closing the tool, undo and a typed value never wait for the
+    /// build.
     nonisolated static func buildFacePreview(_ inputs: FacePreviewInputs, id: BodyID,
                                              revision: UInt64, forCommit: Bool,
                                              ticket: PreviewKernelGate.Ticket? = nil,
@@ -11505,41 +12237,34 @@ final class EditorViewModel {
         // The copy needs a ticket (a revoked job must not make one); without
         // one this builds on the live body under the gate, as before.
         if let cache = sourceCopy, !privateCopy, let ticket {
-            let usesCopy: Bool
-            switch inputs.op {
-            case .offset, .reblend: usesCopy = true
-            case .pushPull, .prism: usesCopy = false
+            let cached = cache.copy(of: liveBrep) {
+                // The deep copy reads the live body: under the gate.
+                guard let made = PreviewKernelGate.run(ticket, { () -> BRepHandle? in
+                    #if DEBUG
+                    FacePreviewDebug.recordPreviewCopy()
+                    #endif
+                    return OCCTKernel.deepCopy(liveBrep)
+                }) else { return .failure(.superseded) }
+                guard let made else {
+                    return .failure(.kernelRefused(L("the body could not be copied for the offset")))
+                }
+                return .success(made)
             }
-            if usesCopy {
-                let cached = cache.copy(of: liveBrep) {
-                    // The deep copy reads the live body: under the gate.
-                    guard let made = PreviewKernelGate.run(ticket, { () -> BRepHandle? in
-                        #if DEBUG
-                        FacePreviewDebug.recordPreviewCopy()
-                        #endif
-                        return OCCTKernel.deepCopy(liveBrep)
-                    }) else { return .failure(.superseded) }
-                    guard let made else {
-                        return .failure(.kernelRefused(L("the body could not be copied for the offset")))
-                    }
-                    return .success(made)
-                }
-                let copy: BRepHandle
-                switch cached {
-                case let .success(value): copy = value
-                case let .failure(error): return .failure(error)
-                }
-                guard PreviewKernelGate.isCurrent(ticket) else {
-                    return .failure(.superseded)
-                }
-                #if DEBUG
-                if FacePreviewDebug.previewBuildDelay > 0 {
-                    Thread.sleep(forTimeInterval: FacePreviewDebug.previewBuildDelay)
-                }
-                #endif
-                brep = copy
-                onCopy = true
+            let copy: BRepHandle
+            switch cached {
+            case let .success(value): copy = value
+            case let .failure(error): return .failure(error)
             }
+            guard PreviewKernelGate.isCurrent(ticket) else {
+                return .failure(.superseded)
+            }
+            #if DEBUG
+            if FacePreviewDebug.previewBuildDelay > 0 {
+                Thread.sleep(forTimeInterval: FacePreviewDebug.previewBuildDelay)
+            }
+            #endif
+            brep = copy
+            onCopy = true
         }
         let compute = { () -> Result<Body, OCCTOpError> in
             #if DEBUG
@@ -11560,17 +12285,38 @@ final class EditorViewModel {
                     brep, at: points, radius: radius, tolerance: OCCTKernel.matchTolerance(for: brep),
                     capturingFailure: forCommit, deadlineSeconds: deadline)
             case let .pushPull(face, local):
-                name = "Tool Preview"
+                name = forCommit ? source.name : "Tool Preview"
                 built = OCCTKernel.pushPullResult(brep, face: face, render: source.render,
-                                                  distance: local, cachingRoundStrip: true)
+                                                  distance: local, cachingRoundStrip: !privateCopy)
             case let .prism(outer, conic, segments, holes, plane, zMin, zMax, op):
-                transform = .identity
+                let pivot = source.transform.translation
+                var placedTransform = Transform3D.identity
+                placedTransform.translation = pivot
+                transform = placedTransform
                 if let placed = OCCTKernel.transformed(brep, by: source.transform),
                    let prism = OCCTKernel.extrudeShape(
                        outerLoop: outer, outerConic: conic, holes: holes, zMin: zMin, zMax: zMax,
                        origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis,
                        normal: plane.normal, outerSegments: segments) {
-                    built = OCCTKernel.booleanResult(placed, prism, op: op).map(\.handle)
+                    let isSubtract = op == OCCTKernel.booleanOp(.subtract)
+                    switch OCCTKernel.booleanResult(placed, prism, op: op) {
+                    case let .success(result):
+                        if !isSubtract, result.solidCount > 1 {
+                            built = .failure(.kernelRefused(L("the prism does not join the body")))
+                        } else if pivot == .zero {
+                            built = .success(result.handle)
+                        } else {
+                            var toLocal = Transform3D.identity
+                            toLocal.translation = -pivot
+                            if let local = OCCTKernel.transformed(result.handle, by: toLocal) {
+                                built = .success(local)
+                            } else {
+                                built = .failure(.kernelRefused(L("the face's prism could not be placed")))
+                            }
+                        }
+                    case let .failure(error):
+                        built = .failure(error)
+                    }
                 } else {
                     built = .failure(.kernelRefused(L("the face's prism could not be built")))
                 }
@@ -11656,10 +12402,12 @@ final class EditorViewModel {
             if !(isDraggingFace && context.preview != nil && context.lastBuiltDistance != nil) {
                 context.preview = nil
                 context.lastBuiltDistance = nil
+                context.previewSourceRevision = nil
             }
             return
         }
         context.lastBuiltDistance = distance
+        context.previewSourceRevision = nil
         context.previewRevision += 1
         context.preview = Body(
             id: toolPreviewID,
@@ -11675,35 +12423,28 @@ final class EditorViewModel {
 
     /// The face drag's kernel previews (latest wins, one running).
     private var facePreviewJobs = PreviewJobQueue<FacePreviewInputs>()
-    /// The private source copy Offset Face's preview jobs build on; replaced
+    /// The private source copy background face previews build on; replaced
     /// when the tool closes (jobs capture the instance they started with).
-    private var offsetFaceSourceCopy = FacePreviewSourceCopy()
+    private var facePreviewSourceCopy = FacePreviewSourceCopy()
     /// `setOffsetFaceDisplayValue` is applying a typed value: its preview
     /// goes to the background like a drag frame's.
     private var offsetFaceValueTyped = false
     /// A face drag is on: its previews run in the background. Cleared at
     /// the drag's end, which settles the value let go at on the spot.
     private var faceDragInBackground = false
-    /// The Offset Face drag has ended and its last background request is
-    /// still outstanding: the value let go at lands through
-    /// `finishFacePreviewJob`, which then runs the rest of the release
-    /// (`finishFaceDragSettle`). The main actor never waits for it.
-    private(set) var isSettlingFaceDrag = false
-    /// The distance of the newest request handed to `facePreviewJobs`.
-    private var latestFaceRequestDistance: Double?
+    /// Shared drag-settle and detached-commit state for face preview tools.
+    private var facePreviewSession = ToolPreviewSession<Double>()
+    /// The drag has ended and its last background request is still
+    /// outstanding: the value let go at lands through `finishFacePreviewJob`,
+    /// which then runs `finishFaceDragSettle`. The main actor never waits for it.
+    var isSettlingFaceDrag: Bool { facePreviewSession.isSettlingDrag }
     /// A face commit is waiting for the kernel (a preview job landing, or its
     /// own off-main-actor build): the "Computing…" card shows meanwhile and
     /// further commit / drag input is ignored.
-    private(set) var isComputingFaceCommit = false
-    /// The tapped commit finds a background job outstanding for exactly its
-    /// distance: it completes from `finishFacePreviewJob` with that result.
-    private var faceCommitWhenReady = false
-    /// The distance the waiting commit was tapped at.
-    private var faceCommitDistance: Double?
-    private var faceCommitToken: CancelToken?
+    var isComputingFaceCommit: Bool { facePreviewSession.isComputingCommit }
 
     private func submitFacePreview(_ inputs: FacePreviewInputs) {
-        latestFaceRequestDistance = inputs.distance
+        facePreviewSession.noteSubmitted(inputs.distance)
         if let job = facePreviewJobs.submit(inputs) { startFacePreviewJob(job) }
     }
 
@@ -11711,7 +12452,7 @@ final class EditorViewModel {
         let id = toolPreviewID
         let request = job.request
         let ticket = PreviewKernelGate.ticket()
-        let cache = offsetFaceSourceCopy
+        let cache = facePreviewSourceCopy
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
@@ -11731,18 +12472,11 @@ final class EditorViewModel {
             if facePreviewJobs.isIdle {
                 // The commit first: it judges the result at the distance it
                 // was tapped at, before a release's snap-back moves the arrow.
-                if faceCommitWhenReady {
-                    let tapped = faceCommitDistance
-                    faceCommitWhenReady = false
-                    faceCommitDistance = nil
-                    isComputingFaceCommit = false
-                    faceCommitToken = nil
-                    if let tapped, let context = toolContext,
-                       case .extrude(let now) = context.kind, abs(now - tapped) < 1e-9 {
-                        commitTool()
-                    }
+                if let tapped = facePreviewSession.consumePendingCommit(), let context = toolContext,
+                   case .extrude(let now) = context.kind, abs(now - tapped) < 1e-9 {
+                    commitTool()
                 }
-                if isSettlingFaceDrag { finishFaceDragSettle() }
+                if facePreviewSession.isSettlingDrag { finishFaceDragSettle() }
             }
         }
         let request = job.request
@@ -11761,7 +12495,8 @@ final class EditorViewModel {
             return body
         }
         if request.isPrism {
-            applyFacePrismOutcome(stamped, distance: request.distance, to: &context)
+            applyFacePrismOutcome(stamped, distance: request.distance,
+                                  sourceRevision: request.source.meshRevision, to: &context)
         } else if request.isOffsetFace {
             applyOffsetFaceOutcome(stamped, distance: request.distance,
                                    sourceRevision: request.source.meshRevision, to: &context)
@@ -11769,23 +12504,25 @@ final class EditorViewModel {
             context.preview = exact
             context.isPendingValid = true
             context.lastBuiltDistance = request.distance
+            context.previewSourceRevision = request.source.meshRevision
         } else {
             meshFacePreview(&context, distance: request.distance)
         }
         toolContext = context
     }
 
-    /// The rest of an Offset Face drag's release, once its last request has
+    /// The rest of a background face drag's release, once its last request has
     /// landed: a refusal no longer holds the last result, and letting go
     /// past the limit (red arrow) goes back to the last distance that built.
     private func finishFaceDragSettle() {
-        isSettlingFaceDrag = false
+        facePreviewSession.endSettlingDrag()
         isDraggingFace = false
         facePreviewIsStale = false
         guard var context = toolContext, context.isFaceOperation, !context.isPendingValid,
               let last = context.lastBuiltDistance, case .extrude(let current) = context.kind,
               abs(current - last) > 1e-6 else { return }
-        if context.isOffsetFace, !context.extrudesFacePrism, context.preview != nil {
+        if !context.extrudesFacePrism, context.preview != nil,
+           context.isOffsetFace || context.preview?.brep != nil {
             // The held preview IS the result at `last`: no kernel call.
             context.kind = .extrude(distance: last)
             context.isPendingValid = true
@@ -11796,18 +12533,27 @@ final class EditorViewModel {
         }
     }
 
-    /// Release of an Offset Face drag without waiting for the kernel: the
+    /// Release of a background face drag without waiting for the kernel: the
     /// request already running or waiting (every drag move submitted one)
     /// lands in the background; one more is submitted only when none covers
-    /// the value let go at. False when this is not that case (push/pull, the
-    /// face prism, a throttled frame) and the caller settles on the spot.
-    private func beginSettlingOffsetFaceDrag() -> Bool {
-        guard var context = toolContext, context.isOffsetFace, !context.extrudesFacePrism,
+    /// the value let go at. False when this is not a background-capable face
+    /// tool (mesh fallback, cylinder face, New Body / Intersect prism, or a
+    /// throttled frame) and the caller settles on the spot.
+    private func beginSettlingFaceDrag() -> Bool {
+        guard var context = toolContext, context.isFaceOperation,
               !facePreviewIsStale, case .extrude(let current) = context.kind else { return false }
+        let isAnalyticPushPull = !context.isOffsetFace && !context.extrudesFacePrism
+            && context.booleanOverride == .auto && context.cylinderFace == nil
+            && context.sourceBody.flatMap { session.document.body(with: $0)?.brep } != nil
+        let isAnalyticPrism = context.extrudesFacePrism
+            && (abs(current) <= 1e-4 || facePrismInputs(context, distance: current) != nil)
+        guard (context.isOffsetFace && !context.extrudesFacePrism) || isAnalyticPushPull || isAnalyticPrism else {
+            return false
+        }
         if abs(current) > 1e-4 {
             let covered: Bool
             if !facePreviewJobs.isIdle {
-                covered = latestFaceRequestDistance.map { abs($0 - current) < 1e-6 } ?? false
+                covered = facePreviewSession.latestRequestInput.map { abs($0 - current) < 1e-6 } ?? false
             } else if context.isPendingValid {
                 covered = context.lastBuiltDistance.map { abs($0 - current) < 1e-6 } ?? false
             } else {
@@ -11823,25 +12569,24 @@ final class EditorViewModel {
         if facePreviewJobs.isIdle {
             finishFaceDragSettle()
         } else {
-            isSettlingFaceDrag = true
+            facePreviewSession.beginSettlingDrag()
         }
         return true
     }
 
     /// Drop the face drag's queued and running previews: one not yet at the
-    /// kernel never reaches it, one holding the gate is waited for. An
-    /// Offset Face job holds the gate only for its one deep copy of the
-    /// source (the copy reads the live body), so the wait is at most that
-    /// copy; its kernel build runs on the copy and is abandoned, never
-    /// waited for. Push/pull and face-prism jobs hold the gate for their
-    /// whole build and are waited for. The main actor is about to compute on
-    /// the spot, commit, undo or close the tool.
+    /// kernel never reaches it, one holding the gate is waited for. Each
+    /// background face preview job holds the gate only for its one deep copy
+    /// of the source (the copy reads the live body), so the wait is at most
+    /// that copy; its kernel build runs on the copy and is abandoned, never
+    /// waited for. The main actor is about to compute on the spot, commit,
+    /// undo or close the tool.
     private func settleFacePreviewJobs() {
         facePreviewJobs.discardAll()
-        latestFaceRequestDistance = nil
+        facePreviewSession.clearLatestRequest()
         // Whatever a release was waiting for is dropped with it.
-        if isSettlingFaceDrag {
-            isSettlingFaceDrag = false
+        if facePreviewSession.isSettlingDrag {
+            facePreviewSession.endSettlingDrag()
             isDraggingFace = false
         }
         PreviewKernelGate.revokeAndDrain()
@@ -11907,8 +12652,10 @@ final class EditorViewModel {
         body.transform.rotation.inverse.act(world) / max(body.transform.scale, 1e-9)
     }
 
-    /// Commit a face push/pull: replace the source body with its truncated or
-    /// extended mesh, preserving the pivot (rotation/scale bake in).
+    /// Commit a face push/pull: reuse the exact preview when it matches, wait
+    /// behind the card when an in-flight job matches, or build off the main
+    /// actor on a private copy before replacing the source body (preserving the
+    /// pivot, rotation/scale baked in on the mesh fallback).
     private func commitFaceOperation(_ context: ToolContext, distance: Double) {
         guard let sourceID = context.sourceBody,
               let source = session.document.body(with: sourceID)
@@ -11916,41 +12663,100 @@ final class EditorViewModel {
             cancelTool()
             return
         }
-        // The exact kernel push/pull first: it is what is kept whenever it
-        // builds, and the mesh booleans below took seconds on a body with
-        // fillets and holes, only to be thrown away.
-        let after: Body
-        if let analytic = analyticFaceOperation(context, source: source, distance: distance) {
-            after = analytic
-        } else {
-            guard let modified = faceModifiedMesh(context, distance: distance),
-                  !modified.polygons.isEmpty
-            else {
-                // A push through the whole body is the input's doing; a pull
-                // that yields nothing is the app's.
-                if distance < 0, facePushNotBuilt {
-                    reportFailure(L("The push could not be built, so nothing changed."))
-                } else if distance < 0 {
-                    errorMessage = L("The push removed the entire body.")
-                } else {
-                    reportFailure(L("The pull produced no geometry."))
+        if OCCTKernel.useOCCTAsSourceOfTruth, context.cylinderFace == nil, source.brep != nil {
+            if let built = reusablePushPullPreview(context, source: source, distance: distance) {
+                if !facePreviewJobs.isIdle {
+                    facePreviewJobs.discardAll()
+                    facePreviewSession.clearLatestRequest()
+                    PreviewKernelGate.revoke()
+                    facePreviewSession.deferCommitUntilIdle(distance)
+                    return
                 }
-                cancelTool()
+                performFaceOperationCommit(context, distance: distance, source: source, after: built)
                 return
             }
-            let pivot = source.transform.translation
-            var transform = Transform3D.identity
-            transform.translation = pivot
-            let localMesh = modified.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
-            after = Body(
-                id: source.id,
-                name: source.name,
-                transform: transform,
-                primitive: nil,
-                euclidMesh: localMesh,
-                revision: 0
-            )
+            if !facePreviewJobs.isIdle,
+               let latest = facePreviewSession.latestRequestInput, abs(latest - distance) < 1e-9 {
+                facePreviewSession.deferCommitUntilIdle(distance)
+                return
+            }
+            if let inputs = pushPullInputs(context, source: source, distance: distance) {
+                facePreviewJobs.discardAll()
+                isDraggingFace = false
+                PreviewKernelGate.revoke()
+                let token = facePreviewSession.beginDetachedCommit()
+                let dispatchedChangeCount = session.changeCount
+                let id = source.id
+                Task { [weak self] in
+                    let outcome = await Task.detached(priority: .userInitiated) {
+                        Self.buildFacePreview(inputs, id: id, revision: 0, forCommit: true,
+                                              privateCopy: true)
+                    }.value
+                    guard let self, self.facePreviewSession.finishDetachedCommit(token) else { return }
+                    guard let current = self.toolContext, current.isFaceOperation,
+                          !current.isOffsetFace, !current.extrudesFacePrism,
+                          current.booleanOverride == .auto,
+                          current.sourceBody == context.sourceBody,
+                          case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
+                          self.session.changeCount == dispatchedChangeCount,
+                          let live = self.session.document.body(with: id),
+                          live.meshRevision == source.meshRevision else { return }
+                    switch outcome {
+                    case let .success(after):
+                        self.performFaceOperationCommit(current, distance: distance,
+                                                        source: live, after: after)
+                    case .failure:
+                        self.commitMeshFaceOperation(current, distance: distance, source: live)
+                    }
+                }
+                return
+            }
         }
+        settleFacePreviewJobs()
+        commitMeshFaceOperation(context, distance: distance, source: source)
+    }
+
+    private func reusablePushPullPreview(_ context: ToolContext, source: Body,
+                                         distance: Double) -> Body? {
+        guard context.isPendingValid, !context.isOffsetFace, !context.extrudesFacePrism,
+              context.cylinderFace == nil else { return nil }
+        return reusableBRepBody(from: context, source: source, distance: distance)
+    }
+
+    private func commitMeshFaceOperation(_ context: ToolContext, distance: Double, source: Body) {
+        guard let modified = faceModifiedMesh(context, distance: distance),
+              !modified.polygons.isEmpty
+        else {
+            // A push through the whole body is the input's doing; a pull
+            // that yields nothing is the app's.
+            if distance < 0, facePushNotBuilt {
+                reportFailure(L("The push could not be built, so nothing changed."))
+            } else if distance < 0 {
+                errorMessage = L("The push removed the entire body.")
+            } else {
+                reportFailure(L("The pull produced no geometry."))
+            }
+            cancelTool()
+            return
+        }
+        let pivot = source.transform.translation
+        var transform = Transform3D.identity
+        transform.translation = pivot
+        let localMesh = modified.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
+        let after = Body(
+            id: source.id,
+            name: source.name,
+            transform: transform,
+            primitive: nil,
+            euclidMesh: localMesh,
+            revision: 0
+        )
+        performFaceOperationCommit(context, distance: distance, source: source, after: after)
+    }
+
+    private func performFaceOperationCommit(_ context: ToolContext, distance: Double,
+                                            source: Body, after: Body) {
+        let sourceID = source.id
         let replace = ReplaceBodyCommand(title: L("Push/Pull"), before: source, after: after)
 
         // Phase D (Task C2): record a `.pushPull(.planarAxial)` feature node when
@@ -11973,7 +12779,109 @@ final class EditorViewModel {
         }
         toolContext = nil
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
+    }
+
+    /// Commit an analytic Face-Prism Extrude against its single source body
+    /// without running Euclid CSG or blocking the main actor. Returns false
+    /// when the prism may touch another body or OCCT doesn't own the op.
+    private func commitFacePrismIfSingleBody(_ context: ToolContext, distance: Double) -> Bool {
+        guard context.extrudesFacePrism,
+              abs(distance) > 1e-4,
+              context.extraProfiles.isEmpty,
+              let sourceID = context.sourceBody,
+              let source = session.document.body(with: sourceID),
+              let inputs = facePrismInputs(context, distance: distance),
+              case let .prism(_, _, _, _, _, _, _, op) = inputs.op
+        else { return false }
+        let toolBounds = context.prismTool.map(Self.worldBounds(of:))
+            ?? overlapExtrudeTool(context, distance: distance).bounds
+        let gate = Euclid.Bounds(
+            min: toolBounds.min - Vector(1e-3, 1e-3, 1e-3),
+            max: toolBounds.max + Vector(1e-3, 1e-3, 1e-3))
+        if booleanCandidates(for: context).contains(where: {
+            $0.id != source.id && gate.intersects(Self.worldBounds(of: $0))
+        }) {
+            return false
+        }
+        let isSubtract = op == OCCTKernel.booleanOp(.subtract)
+        if isSubtract, let refused = context.facePrismRefused,
+           abs(refused.distance - distance) < 1e-9,
+           refused.sourceRevision == source.meshRevision {
+            errorMessage = L("The cut in “\(source.name)” failed: \(refused.message)")
+            return true
+        }
+        if let built = reusableFacePrismPreview(context, source: source, distance: distance) {
+            if !facePreviewJobs.isIdle {
+                facePreviewJobs.discardAll()
+                facePreviewSession.clearLatestRequest()
+                PreviewKernelGate.revoke()
+                facePreviewSession.deferCommitUntilIdle(distance)
+                return true
+            }
+            performFacePrismCommit(source: source, after: built)
+            return true
+        }
+        if !facePreviewJobs.isIdle,
+           let latest = facePreviewSession.latestRequestInput, abs(latest - distance) < 1e-9 {
+            facePreviewSession.deferCommitUntilIdle(distance)
+            return true
+        }
+        facePreviewJobs.discardAll()
+        isDraggingFace = false
+        PreviewKernelGate.revoke()
+        let token = facePreviewSession.beginDetachedCommit()
+        let dispatchedChangeCount = session.changeCount
+        let id = source.id
+        Task { [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                Self.buildFacePreview(inputs, id: id, revision: 0, forCommit: true,
+                                      privateCopy: true)
+            }.value
+            guard let self, self.facePreviewSession.finishDetachedCommit(token) else { return }
+            guard let current = self.toolContext, current.extrudesFacePrism,
+                  current.sourceBody == context.sourceBody,
+                  current.symmetric == context.symmetric,
+                  current.booleanOverride == context.booleanOverride,
+                  case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
+                  self.session.changeCount == dispatchedChangeCount,
+                  let live = self.session.document.body(with: id),
+                  live.meshRevision == source.meshRevision else { return }
+            switch outcome {
+            case let .success(after):
+                self.performFacePrismCommit(source: live, after: after)
+            case let .failure(error):
+                if isSubtract {
+                    self.errorMessage = L("The cut in “\(live.name)” failed: \(error.message)")
+                } else if let preview = current.preview {
+                    let n = current.plane.normal
+                    let sign: Double = distance >= 0 ? 1 : -1
+                    let sampleWorld = current.plane.toWorld(current.profile.centroid) + n * sign * 0.01
+                    let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
+                    self.commitToolResult(
+                        preview: current.prismTool ?? preview,
+                        mergeTool: self.overlapExtrudeTool(current, distance: distance),
+                        sample: sample,
+                        title: L("Extrude"),
+                        context: current
+                    )
+                }
+            }
+        }
+        return true
+    }
+
+    private func reusableFacePrismPreview(_ context: ToolContext, source: Body,
+                                          distance: Double) -> Body? {
+        guard context.extrudesFacePrism else { return nil }
+        return reusableBRepBody(from: context, source: source, distance: distance,
+                                usePreviewTransform: true)
+    }
+
+    private func performFacePrismCommit(source: Body, after: Body) {
+        let replace = ReplaceBodyCommand(title: L("Extrude"), before: source, after: after)
+        session.perform(replace)
+        finishToolCommit()
     }
 
     // MARK: - Offset Face (spec §4.2)
@@ -12067,6 +12975,7 @@ final class EditorViewModel {
     /// The bar's Edit Fillet / Edit Chamfer: leave Offset Face for the blend
     /// feature that made the face, with its edges and size.
     func editPickedFaceBlend() {
+        guard !isComputingFaceCommit else { return }
         guard let id = toolContext?.blendFeature?.id else { return }
         _ = beginBlendEdit(id)
     }
@@ -12077,7 +12986,9 @@ final class EditorViewModel {
     /// that, so it selects bodies as before.
     private func toggleOffsetFace(hit: PickHit) -> Bool {
         guard case .faceSelected(let bodyID) = mode, var context = toolContext,
-              context.isOffsetFace, hit.bodyID == bodyID,
+              context.isOffsetFace else { return false }
+        guard !isComputingFaceCommit else { return true }
+        guard hit.bodyID == bodyID,
               let body = session.document.body(with: bodyID),
               let target = OffsetFaceKit.target(in: body.render, seedTriangle: hit.triangleIndex)
         else { return false }
@@ -12112,6 +13023,7 @@ final class EditorViewModel {
     /// The bar's Extrude ⇄ Offset Face switch. Extrude needs one flat face
     /// (it builds that face's prism); Offset Face needs a B-rep body.
     func setFaceExtrudes(_ extrudes: Bool) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, !context.offsetTargets.isEmpty,
               context.faceExtrudes != extrudes else { return }
         if extrudes, context.curvedRegion || context.offsetTargets.count > 1 {
@@ -12127,6 +13039,7 @@ final class EditorViewModel {
     }
 
     func setOffsetDistanceType(_ type: OffsetFaceKit.DistanceType) {
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, context.offsetDistanceType != type,
               context.offsetDistanceTypes.contains(type) else { return }
         let reblended = context.reblendsFace
@@ -12250,12 +13163,9 @@ final class EditorViewModel {
             // anything new and finish from here once the queue is idle.
             if !facePreviewJobs.isIdle {
                 facePreviewJobs.discardAll()
-                latestFaceRequestDistance = nil
+                facePreviewSession.clearLatestRequest()
                 PreviewKernelGate.revoke()
-                faceCommitWhenReady = true
-                faceCommitDistance = distance
-                isComputingFaceCommit = true
-                faceCommitToken = CancelToken()
+                facePreviewSession.deferCommitUntilIdle(distance)
                 return
             }
             performOffsetFaceCommit(context, distance: distance, source: source, after: built)
@@ -12272,23 +13182,16 @@ final class EditorViewModel {
         // A background job for exactly this distance is outstanding: wait
         // for it (the overlay shows) and commit from its result.
         if !facePreviewJobs.isIdle,
-           let latest = latestFaceRequestDistance, abs(latest - distance) < 1e-9 {
-            faceCommitWhenReady = true
-            faceCommitDistance = distance
-            isComputingFaceCommit = true
-            faceCommitToken = CancelToken()
+           let latest = facePreviewSession.latestRequestInput, abs(latest - distance) < 1e-9 {
+            facePreviewSession.deferCommitUntilIdle(distance)
             return
         }
         // Otherwise the kernel runs off the main actor, behind any preview
         // job still holding the gate: nothing here waits for it.
         facePreviewJobs.discardAll()
-        latestFaceRequestDistance = nil
-        isSettlingFaceDrag = false
         isDraggingFace = false
         PreviewKernelGate.revoke()
-        let token = CancelToken()
-        faceCommitToken = token
-        isComputingFaceCommit = true
+        let token = facePreviewSession.beginDetachedCommit()
         let dispatchedChangeCount = session.changeCount
         let id = source.id
         Task { [weak self] in
@@ -12296,9 +13199,7 @@ final class EditorViewModel {
                 Self.buildFacePreview(inputs, id: id, revision: 0, forCommit: true,
                                       privateCopy: true)
             }.value
-            guard let self, !token.isCancelled else { return }
-            self.isComputingFaceCommit = false
-            self.faceCommitToken = nil
+            guard let self, self.facePreviewSession.finishDetachedCommit(token) else { return }
             // The tool, its value and the document must be what they were.
             guard let current = self.toolContext, current.isOffsetFace,
                   current.sourceBody == context.sourceBody,
@@ -12323,29 +13224,32 @@ final class EditorViewModel {
     }
 
     private func abandonFaceCommit() {
-        faceCommitToken?.isCancelled = true
-        faceCommitToken = nil
-        faceCommitWhenReady = false
-        faceCommitDistance = nil
-        isComputingFaceCommit = false
+        facePreviewSession.abandonCommit()
     }
 
-    /// The Offset Face preview as the commit's body, when it is exactly what
-    /// a fresh build would give: a kernel result for this distance, built
-    /// from this source. Same B-rep and render mesh, under the source's id,
-    /// name and transform, with the revision a commit build has.
-    private func reusableOffsetFacePreview(_ context: ToolContext, source: Body,
-                                           distance: Double) -> Body? {
-        guard context.isPendingValid, !context.extrudesFacePrism, context.previewReplacesSource,
+    /// The face preview as the commit's body, when it is exactly what a fresh
+    /// build would give: a kernel result for this distance, built from this
+    /// source. Same B-rep and render mesh, under the source's id and name, with
+    /// the revision a commit build has.
+    private func reusableBRepBody(from context: ToolContext, source: Body,
+                                  distance: Double, usePreviewTransform: Bool = false) -> Body? {
+        guard context.previewReplacesSource,
               let built = context.lastBuiltDistance, abs(built - distance) < 1e-9,
               context.previewSourceRevision == source.meshRevision,
               let preview = context.preview, let brep = preview.brep else { return nil }
-        var body = Body(id: source.id, name: source.name, transform: source.transform,
+        var body = Body(id: source.id, name: source.name,
+                        transform: usePreviewTransform ? preview.transform : source.transform,
                         primitive: nil, render: preview.render, revision: 0)
         body.edges = preview.edges
         body.brep = brep
         body.euclid = nil
         return body
+    }
+
+    private func reusableOffsetFacePreview(_ context: ToolContext, source: Body,
+                                           distance: Double) -> Body? {
+        guard context.isPendingValid, !context.extrudesFacePrism else { return nil }
+        return reusableBRepBody(from: context, source: source, distance: distance)
     }
 
     /// Where the offset is recorded, or nil (after saying why) when a body
@@ -12391,7 +13295,7 @@ final class EditorViewModel {
         }
         toolContext = nil
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
     }
 
     /// One `FaceRef` per picked face, or nil when one of them is a surface a
@@ -12712,7 +13616,7 @@ final class EditorViewModel {
     private func finishToolCommit() {
         toolContext = nil
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
     }
 
     /// A finished transformation or modification leaves nothing selected
@@ -13286,7 +14190,7 @@ final class EditorViewModel {
 
     func beginToolDrag(ray: Ray) -> Bool {
         guard let context = toolContext, !isComputingFaceCommit else { return false }
-        isSettlingFaceDrag = false
+        facePreviewSession.endSettlingDrag()
         // Start each drag with a clean cache so the first preview frame rebuilds
         // from the current source (not a body memoised during a prior commit).
         cachedPullWorldBody = nil
@@ -13362,11 +14266,11 @@ final class EditorViewModel {
         // ("select an empty area of the grid to complete the tool").
         extrudeDragAnchor = nil
         cachedPullWorldBody = nil
-        // Offset Face: the request in flight lands in the background and
-        // the rest of the release follows it (`finishFaceDragSettle`).
+        // Background face previews: the request in flight lands in the
+        // background and the rest of the release follows it (`finishFaceDragSettle`).
         let wasBackground = faceDragInBackground
         faceDragInBackground = false
-        if wasBackground, beginSettlingOffsetFaceDrag() { return }
+        if wasBackground, beginSettlingFaceDrag() { return }
         // The background preview, or a throttled mesh one, may lag the
         // finger: drop what is in flight and settle the value let go at on
         // the spot — still as a drag, so a refusal holds the last result.
@@ -21885,9 +22789,39 @@ final class EditorViewModel {
         var id: String { label }
     }
 
+    private var exactMetricsRevision: UInt64 = 0
+    @ObservationIgnored private var warmingExactMetrics: Set<String> = []
+    @ObservationIgnored private var failedExactMetrics: Set<String> = []
+
+    private func scheduleExactMetricsWarming(for body: Body) {
+        guard let brep = body.brep else { return }
+        let key = "\(body.id.raw)-\(body.meshRevision)-\(ObjectIdentifier(brep))"
+        guard !failedExactMetrics.contains(key),
+              warmingExactMetrics.insert(key).inserted else { return }
+        Task { [weak self] in
+            let stored = await Task.detached(priority: .utility) {
+                guard let copy = PreviewKernelGate.run({ OCCTKernel.deepCopy(brep) }) else {
+                    return false
+                }
+                return MeasureKit.warmExactMetrics(for: body, brepCopy: copy)
+            }.value
+            guard let self else { return }
+            self.warmingExactMetrics.remove(key)
+            if stored {
+                self.exactMetricsRevision &+= 1
+            } else {
+                if self.failedExactMetrics.count >= 512 {
+                    self.failedExactMetrics.removeAll()
+                }
+                self.failedExactMetrics.insert(key)
+            }
+        }
+    }
+
     /// Measurements for the current selection, shown in the bottom info strip.
     var selectionMeasurements: [MeasurementRow] {
         _ = session.changeCount
+        _ = exactMetricsRevision
         // An Items-selected construction plane reads "1 plane".
         if selectedPlane != nil {
             return [MeasurementRow(label: L("Selected"), value: L("1 plane"))]
@@ -21933,7 +22867,9 @@ final class EditorViewModel {
             if selection.count > 1 {
                 // Multi-selection (plan §B13): count + combined world bounds.
                 let bodies = selection.compactMap { session.document.body(with: $0) }
-                guard let box = MeasureKit.boundingBox(bodies: bodies) else { return [] }
+                let (maybeBox, needsExact) = MeasureKit.cachedOrMeshBoundingBox(bodies: bodies)
+                for body in needsExact { scheduleExactMetricsWarming(for: body) }
+                guard let box = maybeBox else { return [] }
                 let size = box.max - box.min
                 // Two bodies: how far apart they are (spec §16.3).
                 let apart = bodies.count == 2
@@ -21956,10 +22892,13 @@ final class EditorViewModel {
                     ),
                 ] + apart
             }
-            guard let body = session.document.body(with: id),
-                  let box = MeasureKit.boundingBox(bodies: [body])
-            else { return [] }
-            let volume = MeasureKit.volume(of: body)   // B-rep-exact when analytic
+            guard let body = session.document.body(with: id) else { return [] }
+            let (maybeBox, needsBounds) = MeasureKit.cachedOrMeshBoundingBox(bodies: [body])
+            let (volume, needsVolume) = MeasureKit.cachedOrMeshVolume(of: body)
+            if !needsBounds.isEmpty || needsVolume {
+                scheduleExactMetricsWarming(for: body)
+            }
+            guard let box = maybeBox else { return [] }
             let size = box.max - box.min
             return [
                 MeasurementRow(label: L("Volume"), value: Self.formattedVolume(volume)),
