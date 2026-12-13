@@ -19,9 +19,10 @@ nonisolated final class CancelToken: Sendable {
     }
 }
 
-/// Shared state machine for tools whose drag previews and commits run off
-/// the main actor (Offset Face, Push/Pull, Face-Prism Extrude). Tracks
-/// drag settling, deferred commit-on-idle, and detached commit cancellation.
+/// Shared state machine for tools whose live previews and commits run off
+/// the main actor (Offset Face, Push/Pull, Face-Prism Extrude, Blend, and
+/// Shell). Tracks drag settling, deferred commit-on-idle, and detached commit
+/// cancellation.
 nonisolated struct ToolPreviewSession<Input: Equatable> {
     private(set) var isSettlingDrag = false
     private(set) var isComputingCommit = false
@@ -76,16 +77,15 @@ nonisolated struct ToolPreviewSession<Input: Equatable> {
     }
 
     /// Consume deferred commit state when the preview queue becomes idle,
-    /// returning the pending commit input (if any) and whether a drag settle
-    /// was waiting.
-    mutating func consumeIdleState() -> (commitInput: Input?, shouldSettleDrag: Bool) {
+    /// returning the pending commit input (if any).
+    mutating func consumePendingCommit() -> Input? {
         let commitInput = pendingCommitInput
         if commitInput != nil {
             pendingCommitInput = nil
             isComputingCommit = false
             commitToken = nil
         }
-        return (commitInput, isSettlingDrag)
+        return commitInput
     }
 
     /// Abandon an in-flight or waiting commit without blocking.
@@ -175,10 +175,11 @@ nonisolated struct PreviewJobQueue<Request> {
 /// the untouched faces of its source), so every access to handles must be
 /// serialised. The main actor takes this gate around its own synchronous
 /// preview kernel calls. Recursive, so a gated helper may call another.
-/// Background face preview jobs (Offset Face, Push/Pull, Face-Prism Extrude)
-/// instead build on a private deep copy of their source and hold the gate
-/// only for that one copy (which reads the live body), so draining waits for
-/// at most a copy, never for a kernel build.
+/// Background jobs (Offset Face, Push/Pull, Face-Prism Extrude, Blend,
+/// Shell, Booleans, and exact-metrics warming) instead build on a private
+/// deep copy of their source and hold the gate only for that one copy (which
+/// reads the live body), so draining waits for at most a copy, never for a
+/// kernel build.
 ///
 /// Before the main actor computes on the spot, commits or closes a tool it
 /// calls `revokeAndDrain()`. A job is started from the main actor but its

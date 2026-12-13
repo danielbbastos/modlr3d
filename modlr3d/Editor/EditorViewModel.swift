@@ -5462,7 +5462,6 @@ final class EditorViewModel {
             blendPreviewSourceRevision = source.meshRevision
             blendPreviewRefused = nil
         } else {
-            if !blendPreviewHeld { blendPreviewSourceRevision = nil }
             blendPreviewRefused = built.isFinal
                 ? (kind, blendValue, blendSelectedEdges.map(\.midpoint),
                    source.meshRevision, built.failure ?? "")
@@ -5710,8 +5709,7 @@ final class EditorViewModel {
         if let next { startBlendPreviewJob(next) }
         defer {
             if blendPreviewJobs.isIdle {
-                let idle = blendPreviewSession.consumeIdleState()
-                if let tapped = idle.commitInput,
+                if let tapped = blendPreviewSession.consumePendingCommit(),
                    case .pickingBlendEdges(let kind) = mode,
                    kind == tapped.kind,
                    abs(blendValue - tapped.value) < 1e-9,
@@ -5734,7 +5732,6 @@ final class EditorViewModel {
             blendPreviewSourceRevision = job.request.source.meshRevision
             blendPreviewRefused = nil
         } else {
-            if !blendPreviewHeld { blendPreviewSourceRevision = nil }
             blendPreviewRefused = built.isFinal
                 ? (job.request.kind, job.request.value, job.request.edgeKey,
                    job.request.source.meshRevision, built.failure ?? "")
@@ -5766,6 +5763,7 @@ final class EditorViewModel {
         blendPreview = built
         blendPreviewHeld = false
         blendLastBuilt = built != nil ? (kind, value) : nil
+        if built == nil { blendPreviewSourceRevision = nil }
     }
 
     /// Why the current blend preview failed to build, in user terms — the
@@ -6586,8 +6584,13 @@ final class EditorViewModel {
         guard let body = editing ? shellEditSource : session.document.body(with: hit.bodyID)
         else { return }
         if shellBodyID != hit.bodyID {
+            settleShellPreviewJobs()
             shellBodyID = hit.bodyID
             shellSelectedFaces = []
+            shellPreview = nil
+            shellLastBuilt = nil
+            shellPreviewSourceRevision = nil
+            shellPreviewRefused = nil
             suppressShellPreviewUpdate = true
             shellThickness = Self.defaultShellThickness(for: body)
             suppressShellPreviewUpdate = false
@@ -6765,8 +6768,7 @@ final class EditorViewModel {
         if let next { startShellPreviewJob(next) }
         defer {
             if shellPreviewJobs.isIdle {
-                let idle = shellPreviewSession.consumeIdleState()
-                if let tapped = idle.commitInput,
+                if let tapped = shellPreviewSession.consumePendingCommit(),
                    case .pickingShellFaces = mode,
                    shellBodyID == tapped.bodyID,
                    abs(shellThickness - tapped.thickness) < 1e-9,
@@ -10703,15 +10705,14 @@ final class EditorViewModel {
         if OCCTKernel.useOCCTAsSourceOfTruth,
            let targetBrep = target.brep,
            let toolBrep = tool.brep {
-            let ticket = PreviewKernelGate.ticket()
             Task { [weak self] in
                 let outcome = await Task.detached(priority: .userInitiated) { () -> BooleanBuildOutcome in
                     guard !token.isCancelled else { return .cancelled }
-                    guard let copies: (BRepHandle, BRepHandle) = PreviewKernelGate.run(ticket, {
+                    guard let copies: (BRepHandle, BRepHandle) = PreviewKernelGate.run({
                         guard let tc = OCCTKernel.deepCopy(targetBrep),
                               let bc = OCCTKernel.deepCopy(toolBrep) else { return nil }
                         return (tc, bc)
-                    }) ?? nil else {
+                    }) else {
                         return .failed(L("The \(LKey(kind.rawValue)) could not copy the solids."))
                     }
                     #if DEBUG
@@ -12342,8 +12343,7 @@ final class EditorViewModel {
             if facePreviewJobs.isIdle {
                 // The commit first: it judges the result at the distance it
                 // was tapped at, before a release's snap-back moves the arrow.
-                let idle = facePreviewSession.consumeIdleState()
-                if let tapped = idle.commitInput, let context = toolContext,
+                if let tapped = facePreviewSession.consumePendingCommit(), let context = toolContext,
                    case .extrude(let now) = context.kind, abs(now - tapped) < 1e-9 {
                     commitTool()
                 }
@@ -22622,22 +22622,30 @@ final class EditorViewModel {
 
     private var exactMetricsRevision: UInt64 = 0
     @ObservationIgnored private var warmingExactMetrics: Set<String> = []
+    @ObservationIgnored private var failedExactMetrics: Set<String> = []
 
     private func scheduleExactMetricsWarming(for body: Body) {
         guard let brep = body.brep else { return }
         let key = "\(body.id.raw)-\(body.meshRevision)-\(ObjectIdentifier(brep))"
-        guard warmingExactMetrics.insert(key).inserted else { return }
-        let ticket = PreviewKernelGate.ticket()
+        guard !failedExactMetrics.contains(key),
+              warmingExactMetrics.insert(key).inserted else { return }
         Task { [weak self] in
-            await Task.detached(priority: .utility) {
-                guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(brep) }) ?? nil else {
-                    return
+            let stored = await Task.detached(priority: .utility) {
+                guard let copy = PreviewKernelGate.run({ OCCTKernel.deepCopy(brep) }) else {
+                    return false
                 }
-                MeasureKit.warmExactMetrics(for: body, brepCopy: copy)
+                return MeasureKit.warmExactMetrics(for: body, brepCopy: copy)
             }.value
             guard let self else { return }
             self.warmingExactMetrics.remove(key)
-            self.exactMetricsRevision &+= 1
+            if stored {
+                self.exactMetricsRevision &+= 1
+            } else {
+                if self.failedExactMetrics.count >= 512 {
+                    self.failedExactMetrics.removeAll()
+                }
+                self.failedExactMetrics.insert(key)
+            }
         }
     }
 

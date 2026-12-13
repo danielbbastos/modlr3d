@@ -225,9 +225,8 @@ final class PreviewJobQueueTests: XCTestCase {
         XCTAssertEqual(session.pendingCommitInput, 3.0)
         XCTAssertNotNil(session.commitToken)
 
-        let idle = session.consumeIdleState()
-        XCTAssertEqual(idle.commitInput, 3.0)
-        XCTAssertTrue(idle.shouldSettleDrag)
+        let commitInput = session.consumePendingCommit()
+        XCTAssertEqual(commitInput, 3.0)
         XCTAssertNil(session.pendingCommitInput)
         XCTAssertFalse(session.isComputingCommit)
         XCTAssertNil(session.commitToken)
@@ -244,9 +243,9 @@ final class PreviewJobQueueTests: XCTestCase {
         XCTAssertFalse(session.isSettlingDrag)
         XCTAssertTrue(session.isComputingCommit)
 
-        // Consuming idle state without a deferred commit leaves the detached commit intact.
-        let idle = session.consumeIdleState()
-        XCTAssertNil(idle.commitInput)
+        // Consuming pending commit without a deferred commit leaves the detached commit intact.
+        let commitInput = session.consumePendingCommit()
+        XCTAssertNil(commitInput)
         XCTAssertTrue(session.isComputingCommit)
 
         // Abandoning cancels the active token so finishDetachedCommit returns false.

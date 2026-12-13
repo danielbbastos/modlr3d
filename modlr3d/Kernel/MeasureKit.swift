@@ -165,18 +165,28 @@ nonisolated enum MeasureKit {
 
     /// Compute exact OCCT bounds and volume on a private copy `brepCopy` (off
     /// the main actor) and store them under `body`'s live identity/revision.
-    static func warmExactMetrics(for body: Body, brepCopy: BRepHandle) {
-        guard let liveBrep = body.brep else { return }
+    @discardableResult
+    static func warmExactMetrics(for body: Body, brepCopy: BRepHandle) -> Bool {
+        guard let liveBrep = body.brep else { return false }
+        var stored = false
         if exactBounds.cachedValue(for: body, brep: liveBrep) == nil,
            let bounds = OCCTKernel.bounds(brepCopy) {
             exactBounds.store(bounds, for: body, brep: liveBrep)
+            stored = true
         }
         if exactVolume.cachedValue(for: body, brep: liveBrep) == nil {
-            let volume = OCCTKernel.solidCount(brepCopy) > 0 ? OCCTKernel.volume(brepCopy) : 0
-            if volume >= 0 {
-                exactVolume.store(volume, for: body, brep: liveBrep)
+            if OCCTKernel.solidCount(brepCopy) == 0 {
+                exactVolume.store(0, for: body, brep: liveBrep)
+                stored = true
+            } else {
+                let v = OCCTKernel.volume(brepCopy)
+                if v > 0 {
+                    exactVolume.store(v, for: body, brep: liveBrep)
+                    stored = true
+                }
             }
         }
+        return stored
     }
 
     private static func expandWorldBounds(
