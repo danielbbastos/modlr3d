@@ -5163,7 +5163,14 @@ final class EditorViewModel {
     /// The blend size (setback for chamfer, radius for fillet), in mm.
     var blendValue: Double = 1 {
         didSet {
-            if !suppressBlendPreviewUpdate, blendValue != oldValue { updateBlendPreview() }
+            guard !suppressBlendPreviewUpdate, blendValue != oldValue else { return }
+            if isComputingBlendCommit {
+                suppressBlendPreviewUpdate = true
+                blendValue = oldValue
+                suppressBlendPreviewUpdate = false
+                return
+            }
+            updateBlendPreview()
         }
     }
     /// Live result preview: the source body with the pending blend applied,
@@ -6415,7 +6422,14 @@ final class EditorViewModel {
     /// Wall thickness in mm.
     var shellThickness: Double = 2 {
         didSet {
-            if !suppressShellPreviewUpdate, shellThickness != oldValue { updateShellPreview() }
+            guard !suppressShellPreviewUpdate, shellThickness != oldValue else { return }
+            if isComputingShellCommit {
+                suppressShellPreviewUpdate = true
+                shellThickness = oldValue
+                suppressShellPreviewUpdate = false
+                return
+            }
+            updateShellPreview()
         }
     }
     /// Live result preview, rendered in place of the source (same swap as the
