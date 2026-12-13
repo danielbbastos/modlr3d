@@ -6286,7 +6286,7 @@ final class EditorViewModel {
             prepareForHistoryChange()
             resetBlendState()
             session.editFeature(featureID, to: after)
-            session.save()
+            session.scheduleSave()
             finishBlendWithNothingSelected()
             return
         }
@@ -6384,7 +6384,7 @@ final class EditorViewModel {
         }
         resetBlendState()
         finishBlendWithNothingSelected()
-        session.save()
+        session.scheduleSave()
     }
 
     /// A finished blend leaves nothing selected, as the reference modeller
@@ -6878,7 +6878,7 @@ final class EditorViewModel {
             prepareForHistoryChange()
             resetShellState()
             session.editFeature(featureID, to: after)
-            session.save()
+            session.scheduleSave()
             deselectAfterModification()
             return
         }
@@ -6994,7 +6994,7 @@ final class EditorViewModel {
         }
         resetShellState()
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
     }
 
     // MARK: - Delete Face (direct modeling, spec §4.16)
@@ -7519,14 +7519,6 @@ final class EditorViewModel {
         if FaceTopology.smoothRegion(in: body.render, seedTriangle: hit.triangleIndex)?.isCurved == true {
             return false
         }
-        let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
-        // A B-rep body's edges are the kernel's, seams already left out, so
-        // every one counts — a fillet's tangent edge included.
-        let kernelEdges = body.render.kernelEdgeSegments != nil
-        let sharp = EdgeTopology.selectableEdges(from: body.render).filter {
-            kernelEdges || simd_dot($0.normalA, $0.normalB) <= flattest
-        }
-        guard !sharp.isEmpty else { return false }
         // Measured in WORLD units at the camera's current scale, never on
         // screen: a screen-space test has no depth, and perspective draws a
         // box's hidden bottom edges inward under its top face, where a tap
@@ -7536,6 +7528,27 @@ final class EditorViewModel {
         let local4 = inverse * SIMD4(hit.worldPoint, 1)
         let local = SIMD3<Float>(local4.x, local4.y, local4.z)
         let tolerance = Float(Self.edgeTapPoints * worldPerPoint / max(body.transform.scale, 1e-9))
+
+        // A B-rep body already carries the kernel's edges (seams omitted);
+        // test those segments directly instead of rebuilding selectableEdges
+        // over the render mesh on every tap.
+        if let segments = body.render.kernelEdgeSegments {
+            guard !segments.isEmpty else { return false }
+            var i = 0
+            while i + 1 < segments.count {
+                if Self.pointSegmentDistance(local, segments[i], segments[i + 1]) <= tolerance {
+                    return true
+                }
+                i += 2
+            }
+            return false
+        }
+
+        let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
+        let sharp = EdgeTopology.selectableEdges(from: body.render).filter {
+            simd_dot($0.normalA, $0.normalB) <= flattest
+        }
+        guard !sharp.isEmpty else { return false }
         return sharp.contains { Self.pointSegmentDistance(local, $0.start, $0.end) <= tolerance }
     }
 
@@ -10818,7 +10831,7 @@ final class EditorViewModel {
         }
         selection = [target.id]
         mode = .selected(target.id)
-        session.save()
+        session.scheduleSave()
     }
 
     func cancelBooleanComputation() {
@@ -11746,7 +11759,7 @@ final class EditorViewModel {
         toolContext = nil
         selection.removeAll()
         mode = .idle
-        session.save()
+        session.scheduleSave()
     }
 
     private func commitExtrude(_ context: ToolContext, distance: Double) {
@@ -12637,7 +12650,7 @@ final class EditorViewModel {
         }
         toolContext = nil
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
     }
 
     /// Commit an analytic Face-Prism Extrude against its single source body
@@ -13145,7 +13158,7 @@ final class EditorViewModel {
         }
         toolContext = nil
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
     }
 
     /// One `FaceRef` per picked face, or nil when one of them is a surface a
@@ -13466,7 +13479,7 @@ final class EditorViewModel {
     private func finishToolCommit() {
         toolContext = nil
         deselectAfterModification()
-        session.save()
+        session.scheduleSave()
     }
 
     /// A finished transformation or modification leaves nothing selected
@@ -22607,9 +22620,31 @@ final class EditorViewModel {
         var id: String { label }
     }
 
+    private var exactMetricsRevision: UInt64 = 0
+    @ObservationIgnored private var warmingExactMetrics: Set<String> = []
+
+    private func scheduleExactMetricsWarming(for body: Body) {
+        guard let brep = body.brep else { return }
+        let key = "\(body.id.raw)-\(body.meshRevision)-\(ObjectIdentifier(brep))"
+        guard warmingExactMetrics.insert(key).inserted else { return }
+        let ticket = PreviewKernelGate.ticket()
+        Task { [weak self] in
+            await Task.detached(priority: .utility) {
+                guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(brep) }) ?? nil else {
+                    return
+                }
+                MeasureKit.warmExactMetrics(for: body, brepCopy: copy)
+            }.value
+            guard let self else { return }
+            self.warmingExactMetrics.remove(key)
+            self.exactMetricsRevision &+= 1
+        }
+    }
+
     /// Measurements for the current selection, shown in the bottom info strip.
     var selectionMeasurements: [MeasurementRow] {
         _ = session.changeCount
+        _ = exactMetricsRevision
         // An Items-selected construction plane reads "1 plane".
         if selectedPlane != nil {
             return [MeasurementRow(label: L("Selected"), value: L("1 plane"))]
@@ -22655,7 +22690,9 @@ final class EditorViewModel {
             if selection.count > 1 {
                 // Multi-selection (plan §B13): count + combined world bounds.
                 let bodies = selection.compactMap { session.document.body(with: $0) }
-                guard let box = MeasureKit.boundingBox(bodies: bodies) else { return [] }
+                let (maybeBox, needsExact) = MeasureKit.cachedOrMeshBoundingBox(bodies: bodies)
+                for body in needsExact { scheduleExactMetricsWarming(for: body) }
+                guard let box = maybeBox else { return [] }
                 let size = box.max - box.min
                 // Two bodies: how far apart they are (spec §16.3).
                 let apart = bodies.count == 2
@@ -22678,10 +22715,13 @@ final class EditorViewModel {
                     ),
                 ] + apart
             }
-            guard let body = session.document.body(with: id),
-                  let box = MeasureKit.boundingBox(bodies: [body])
-            else { return [] }
-            let volume = MeasureKit.volume(of: body)   // B-rep-exact when analytic
+            guard let body = session.document.body(with: id) else { return [] }
+            let (maybeBox, needsBounds) = MeasureKit.cachedOrMeshBoundingBox(bodies: [body])
+            let (volume, needsVolume) = MeasureKit.cachedOrMeshVolume(of: body)
+            if !needsBounds.isEmpty || needsVolume {
+                scheduleExactMetricsWarming(for: body)
+            }
+            guard let box = maybeBox else { return [] }
             let size = box.max - box.min
             return [
                 MeasurementRow(label: L("Volume"), value: Self.formattedVolume(volume)),

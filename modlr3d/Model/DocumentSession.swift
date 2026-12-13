@@ -1156,9 +1156,15 @@ final class DocumentSession {
     }
 
     private func scheduleAutosave() {
+        scheduleSave(delay: .seconds(2))
+    }
+
+    /// Schedule a short-debounce save off a commit's UI frame. Calling `save()`
+    /// directly flushes any pending task immediately.
+    func scheduleSave(delay: Duration = .milliseconds(350)) {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             self?.save()
         }
