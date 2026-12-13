@@ -42,7 +42,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(reloaded.snapOptions.distantEdges)
         XCTAssertEqual(reloaded.toolPreviewOpacity, 0.8, accuracy: 1e-9)
 
-        defaults.set(7.0, forKey: "os3d.toolPreviewOpacity")
+        defaults.set(7.0, forKey: "mdlr.toolPreviewOpacity")
         XCTAssertEqual(AppSettings(defaults: defaults).toolPreviewOpacity, 1, "out-of-range values clamp")
     }
 
@@ -71,7 +71,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(reloaded.lastOpenedDesign, opened)
         XCTAssertEqual(reloaded.defaultSplineType, .control)
 
-        defaults.set("sideways", forKey: "os3d.startWith")
+        defaults.set("sideways", forKey: "mdlr.startWith")
         XCTAssertEqual(AppSettings(defaults: defaults).startWith, .gallery, "an unknown value falls back")
     }
 
@@ -191,15 +191,15 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertTrue(AppSettings(defaults: defaults).snapToGrid)
     }
 
-    /// UI tests override snapping with launch arguments (`-os3d.snapToGrid
+    /// UI tests override snapping with launch arguments (`-mdlr.snapToGrid
     /// NO`), which land in the argument domain as strings. Those must read
     /// as booleans, and an unrelated string must not turn a default off.
     func testLaunchArgumentStringsOverrideSnapDefaults() {
         let defaults = freshDefaults()
-        defaults.set("NO", forKey: "os3d.snapToGrid")
-        defaults.set("YES", forKey: "os3d.snapToSketchGuidelines")
-        defaults.set("0", forKey: "os3d.snapToSketchGuidepoints")
-        defaults.set("1", forKey: "os3d.showSnapHints")
+        defaults.set("NO", forKey: "mdlr.snapToGrid")
+        defaults.set("YES", forKey: "mdlr.snapToSketchGuidelines")
+        defaults.set("0", forKey: "mdlr.snapToSketchGuidepoints")
+        defaults.set("1", forKey: "mdlr.showSnapHints")
         let settings = AppSettings(defaults: defaults)
         XCTAssertFalse(settings.snapToGrid)
         XCTAssertTrue(settings.snapToSketchGuidelines)
@@ -238,10 +238,10 @@ final class AppSettingsTests: XCTestCase {
 
     func testLaunchSampleCountRejectsInvalidStoredValues() {
         let defaults = freshDefaults()
-        defaults.set(3, forKey: "os3d.antiAliasing")
+        defaults.set(3, forKey: "mdlr.antiAliasing")
         XCTAssertEqual(AppSettings.launchSampleCount(defaults: defaults), 4,
                        "an invalid stored MSAA count falls back to 4")
-        defaults.set(2, forKey: "os3d.antiAliasing")
+        defaults.set(2, forKey: "mdlr.antiAliasing")
         XCTAssertEqual(AppSettings.launchSampleCount(defaults: defaults), 2)
     }
 

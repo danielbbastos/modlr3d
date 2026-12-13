@@ -18,7 +18,7 @@
 //  case (see the `knownOpen` block) — logging the count so the cap is never
 //  silent. As promoted it is a REGRESSION guard: a NEW crasher fails it.
 //
-//  `OCCTKernel.deserialize` is fed ATTACKER-CONTROLLED bytes: a `.os3d` archive
+//  `OCCTKernel.deserialize` is fed ATTACKER-CONTROLLED bytes: a `.mdlr` archive
 //  is a shareable document type, and `ProjectArchive → PersistedBody.brepData →
 //  DocumentSession.load → OCCTKernel.deserialize → BRepTools::Read` never
 //  validates the blob. The Obj-C++ bridge wraps the read in `catch (...)`, which
@@ -150,7 +150,7 @@ final class OCCTFuzzTests: XCTestCase {
         // Try a host-visible path first; fall back to the sandboxed tmp dir.
         // NEVER `createFile` on an existing journal — that truncates it, and the
         // crash-resume record with it.
-        let host = URL(fileURLWithPath: "/private/tmp/os3d_occt_fuzz/progress.log")
+        let host = URL(fileURLWithPath: "/private/tmp/mdlr_occt_fuzz/progress.log")
         let dir = host.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: host.path)
@@ -158,7 +158,7 @@ final class OCCTFuzzTests: XCTestCase {
             return host
         }
         return URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("os3d_occt_fuzz_progress.log")
+            .appendingPathComponent("mdlr_occt_fuzz_progress.log")
     }
 
     /// Base blobs are cached on disk so case indices stay STABLE across the

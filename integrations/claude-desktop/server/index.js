@@ -89,7 +89,7 @@ function answerOffline(message, why) {
         protocolVersion: (message.params && message.params.protocolVersion) || "2025-06-18",
         capabilities: { tools: {} },
         serverInfo: { name: "modlr", title: "Modlr", version: "1.1.0" },
-        instructions: "Call os3d_health first, then os3d_guide before modelling." } };
+        instructions: "Call mdlr_health first, then mdlr_guide before modelling." } };
     case "ping":
       return { jsonrpc: "2.0", id: message.id, result: {} };
     case "tools/list":

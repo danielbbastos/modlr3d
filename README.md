@@ -312,7 +312,7 @@ angular deflection, is what makes a cylinder read as round.
   (`BRepFilletAPI`) is the next milestone.
 - **Circular holes are polygonal** — only the outer profile of a circle is
   analytic.
-- **The `.os3d` archive doesn't carry the brep**, so export/import degrades to
+- **The `.mdlr` archive doesn't carry the brep**, so export/import degrades to
   Euclid-only. In-app SwiftData persistence *does* round-trip it.
 - **iOS slices only** — the xcframework has `ios-arm64` + `ios-arm64-simulator`;
   macOS/visionOS builds would need slices added.

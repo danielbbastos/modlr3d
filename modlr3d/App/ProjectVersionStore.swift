@@ -4,7 +4,7 @@
 //
 //  Project Versions (spec §13.3): earlier states of a design, kept on the
 //  device. Each design (by `Project.versionsKey`) has a folder of numbered
-//  snapshots — the design as an .os3d archive without its thumbnail, the
+//  snapshots — the design as an .mdlr archive without its thumbnail, the
 //  thumbnail beside it, and an index — written by the editor as you work
 //  (`EditorView`) and listed, restored or opened as a copy from the gallery
 //  (`ProjectVersionsView`). Files rather than SwiftData rows: a snapshot is a
@@ -45,7 +45,7 @@ struct ProjectVersionStore {
         root.appendingPathComponent(key.uuidString, isDirectory: true)
     }
     private func indexURL(_ key: UUID) -> URL { folder(key).appendingPathComponent("index.json") }
-    private func archiveURL(_ key: UUID, _ number: Int) -> URL { folder(key).appendingPathComponent("\(number).os3d") }
+    private func archiveURL(_ key: UUID, _ number: Int) -> URL { folder(key).appendingPathComponent("\(number).mdlr") }
     private func thumbnailURL(_ key: UUID, _ number: Int) -> URL { folder(key).appendingPathComponent("\(number).png") }
 
     /// The design's versions, newest first.

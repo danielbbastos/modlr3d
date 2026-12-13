@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build every part of a scan corpus through the app, one after another.
 
-    python3 run_corpus.py corpus/ --port 8947 --simulator os3d-hydrant [--only bollard,beer-mug] [--python venv/bin/python]
+    python3 run_corpus.py corpus/ --port 8947 --simulator mdlr-hydrant [--only bollard,beer-mug] [--python venv/bin/python]
 
 `corpus/` holds one folder per part (`order.json` lists them) with
 `analysis/` from `analyze_scan.py` and a `spec.json` (label, colour — a
@@ -120,7 +120,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("corpus")
     ap.add_argument("--port", type=int, default=8947)
-    ap.add_argument("--simulator", default="os3d-hydrant")
+    ap.add_argument("--simulator", default="mdlr-hydrant")
     ap.add_argument("--only", default=None, help="comma-separated part folders")
     ap.add_argument("--python", default=sys.executable, help="the interpreter with trimesh (the venv's)")
     ap.add_argument("--no-features", action="store_true",

@@ -243,7 +243,7 @@ mesh, exactly as before. No migration needed; same shape as the `materialData`
 addition. Covered by a pure-value round-trip test (`DocumentSession` is
 deliberately not unit-tested — SwiftData-in-XCTest gotcha).
 
-**Not yet persisted:** the `.os3d` project archive (`ProjectArchive.BodyRecord`)
+**Not yet persisted:** the `.mdlr` project archive (`ProjectArchive.BodyRecord`)
 doesn't carry the blob, so export/import still drops to Euclid-only.
 
 Remaining for a full port: general (polygonal/arc/ellipse) profiles as B-rep

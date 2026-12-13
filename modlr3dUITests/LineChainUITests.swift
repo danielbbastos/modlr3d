@@ -21,10 +21,10 @@ final class LineChainUITests: XCTestCase {
         // construction defaults so the guide-only case cannot make later
         // topology checks order-dependent.
         app.launchArguments += [
-            "-os3d.snapToGrid", "YES",
-            "-os3d.snapToSketchGuidelines", "YES",
-            "-os3d.snapToSketchGuidepoints", "YES",
-            "-os3d.snapToFaceGuidepoints", "YES"
+            "-mdlr.snapToGrid", "YES",
+            "-mdlr.snapToSketchGuidelines", "YES",
+            "-mdlr.snapToSketchGuidepoints", "YES",
+            "-mdlr.snapToFaceGuidepoints", "YES"
         ]
     }
 

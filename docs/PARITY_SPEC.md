@@ -2194,7 +2194,7 @@ the folder eye hides/shows everything inside as one undo step; inline
 rename; "New Subfolder"; "Remove Folder" (contents move up a level) vs
 "Delete Folder and Items" (one undo step). Every edit is a
 `SetItemFoldersCommand` (before/after of the small tree). Persisted as one
-JSON column (`Project.itemFoldersData`), carried by `.os3d` archives and
+JSON column (`Project.itemFoldersData`), carried by `.mdlr` archives and
 remapped on duplicate. Missing: filter dropdown,
 multi-select, per-row image opacity percentage (opacity edits live in the
 image bar), Reveal in Items, Show Hidden Items / Invert Visibility menu,
@@ -2388,7 +2388,7 @@ notice; Versions… shows a named version by its name over "Version 3" and
 offers **Name…** / **Rename…** (blank takes the name off). Names are
 trimmed to 80 characters; named versions are milestones — the 50-version
 limit counts and drops only unnamed ones. Missing: edited-by / client
-metadata and syncing (no accounts). Also fixed with it: the .os3d archive now carries construction
+metadata and syncing (no accounts). Also fixed with it: the .mdlr archive now carries construction
 axes (`ProjectArchive.axes`) — export, Duplicate, Open on the Web and every
 web save used to drop them.
 **Feasibility:** [platform/service] (local snapshots feasible without cloud)
@@ -2468,7 +2468,7 @@ Default. Glass is see-through (drawn in the blended pass). **Glow**
 (`BodyMaterialSpec.emission`, optional in the record) shows the surface's
 own colour, brightened, whatever the light — no bloom. **Environment**
 (`VisualizationEnvironment`, saved with the design: `Project.visualizationData`
-and the `.os3d` archive): six presets (Studio, Daylight, Sunset, Overcast,
+and the `.mdlr` archive): six presets (Studio, Daylight, Sunset, Overcast,
 Warm Interior, Night) with their sky/ground light, sun colour and
 background, plus Light Rotation, Sun Elevation and Light Intensity
 (sliders preview live, save as one undo step on release), background
@@ -2589,7 +2589,7 @@ units/precision/decimal separator, line widths per class. Hidden-line toggle
 per view; Cmd+R updates the drawing from the model.
 **Status:** 🟡 partial (v2, 2026-10-13) — drawings are saved in the design
 (`SavedDrawing`, `DesignDocument.drawings`, the `Project.drawingsData` JSON
-column and the `.os3d` archive, UUIDs remapped on import). Export ▸
+column and the `.mdlr` archive, UUIDs remapped on import). Export ▸
 Drawing… reopens the last drawing (or makes one); File ▸ New Drawing
 (Command Search) always makes a new one of the selected bodies (every
 visible body when none is selected). The sheet's title menu switches

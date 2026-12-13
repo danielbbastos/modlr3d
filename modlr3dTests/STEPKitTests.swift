@@ -211,7 +211,7 @@ final class STEPKitTests: XCTestCase {
     func testAFileThatColoursOnlyFacesGivesTheBodyTheLargest() throws {
         let body = cylinderBody(name: "Faces Only")
         let brep = try XCTUnwrap(body.brep)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("os3d-faces-\(UUID().uuidString).step")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mdlr-faces-\(UUID().uuidString).step")
         defer { try? FileManager.default.removeItem(at: url) }
         let palette: [SIMD4<Double>] = [SIMD4(0.9, 0.2, 0.2, 1), SIMD4(0.2, 0.9, 0.2, 1), SIMD4(0.2, 0.2, 0.9, 1)]
         XCTAssertTrue(OCCTKernel.writeSTEP(
@@ -246,7 +246,7 @@ final class STEPKitTests: XCTestCase {
         let handles = try [cylinderBody(name: "a"), cylinderBody(name: "b", radius: 3, transform: far)].map { body in
             try XCTUnwrap(OCCTKernel.transformed(try XCTUnwrap(body.brep), by: body.transform))
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("os3d-products-\(UUID().uuidString).step")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mdlr-products-\(UUID().uuidString).step")
         defer { try? FileManager.default.removeItem(at: url) }
         XCTAssertTrue(OCCTKernel.writeSTEP(handles, to: url))
         var text = try String(contentsOf: url, encoding: .utf8)

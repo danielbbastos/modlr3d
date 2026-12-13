@@ -43,7 +43,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("corpus")
     ap.add_argument("--port", type=int, default=8947)
-    ap.add_argument("--simulator", default="os3d-hydrant")
+    ap.add_argument("--simulator", default="mdlr-hydrant")
     ap.add_argument("--derived-data", required=True)
     ap.add_argument("--only", default=None)
     ap.add_argument("--music", default="lyria")

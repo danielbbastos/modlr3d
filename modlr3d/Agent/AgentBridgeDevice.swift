@@ -28,7 +28,7 @@ extension AgentBridge {
             viewModel.session.save()
             guard let data = ProjectArchive.archive(from: viewModel.session.project).encoded() else {
                 return .failure(500, "Internal Server Error", error: "archive_failed",
-                                message: "The design could not be encoded as a .os3d archive.")
+                                message: "The design could not be encoded as a .mdlr archive.")
             }
             return AgentResponse(status: 200, reason: "OK",
                                  contentType: "application/octet-stream", body: data)

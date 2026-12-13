@@ -14,7 +14,7 @@ import XCTest
 final class AssistantWireTests: XCTestCase {
 
     private let mcpTools: [[String: Any]] = [[
-        "name": "os3d", "title": "Modlr", "description": "Everything goes through this tool.",
+        "name": "mdlr", "title": "Modlr", "description": "Everything goes through this tool.",
         "inputSchema": ["type": "object", "properties": ["op": ["type": "string"]], "required": ["op"]],
     ]]
 
@@ -33,7 +33,7 @@ final class AssistantWireTests: XCTestCase {
     func testToolsAreTheMCPToolInMessagesSpelling() {
         let tools = AnthropicWire.tools(fromMCP: mcpTools + [["name": "other", "description": "x", "inputSchema": [:]]])
         XCTAssertEqual(tools.count, 1, "only the one listed tool is offered")
-        XCTAssertEqual(tools[0]["name"] as? String, "os3d")
+        XCTAssertEqual(tools[0]["name"] as? String, "mdlr")
         XCTAssertNotNil(tools[0]["input_schema"] as? [String: Any])
         XCTAssertNil(tools[0]["inputSchema"], "the MCP spelling is not sent")
         XCTAssertNil(tools[0]["title"])
@@ -104,7 +104,7 @@ final class AssistantWireTests: XCTestCase {
         XCTAssertTrue(prompt.hasSuffix("\n\nGUIDE-TEXT-HERE"))
         XCTAssertTrue(prompt.hasPrefix("You are the assistant built into Modlr, a CAD app"),
                       "the preamble is the bundled AssistantPrompt.md")
-        XCTAssertTrue(prompt.contains("os3d"))
+        XCTAssertTrue(prompt.contains("mdlr"))
         XCTAssertTrue(prompt.contains("document.export"))
     }
 
@@ -144,7 +144,7 @@ final class AssistantWireTests: XCTestCase {
             ["type": "content_block_delta", "index": 1, "delta": ["type": "text_delta", "text": "a cube."]],
             ["type": "content_block_stop", "index": 1],
             ["type": "content_block_start", "index": 2,
-             "content_block": ["type": "tool_use", "id": "toolu_1", "name": "os3d", "input": [String: Any]()]],
+             "content_block": ["type": "tool_use", "id": "toolu_1", "name": "mdlr", "input": [String: Any]()]],
             ["type": "content_block_delta", "index": 2,
              "delta": ["type": "input_json_delta", "partial_json": "{\"op\":\"sketch.create\","]],
             ["type": "content_block_delta", "index": 2,
@@ -182,7 +182,7 @@ final class AssistantWireTests: XCTestCase {
         XCTAssertTrue(updates.contains(.thinking))
         XCTAssertTrue(updates.contains(.text("Building ")))
         XCTAssertTrue(updates.contains(.text("a cube.")))
-        XCTAssertTrue(updates.contains(.toolStarted(name: "os3d")))
+        XCTAssertTrue(updates.contains(.toolStarted(name: "mdlr")))
         XCTAssertEqual(stream.consume(data: "not json"), .nothing)
         XCTAssertEqual(stream.consume(data: json(["type": "ping"])), .nothing)
         XCTAssertEqual(stream.consume(data: json(["type": "something_new", "index": 9])), .nothing)
@@ -191,7 +191,7 @@ final class AssistantWireTests: XCTestCase {
     func testACallWithNoArgumentsGetsAnEmptyInput() {
         let reply = stream([
             ["type": "content_block_start", "index": 0,
-             "content_block": ["type": "tool_use", "id": "t", "name": "os3d", "input": [String: Any]()]],
+             "content_block": ["type": "tool_use", "id": "t", "name": "mdlr", "input": [String: Any]()]],
             ["type": "content_block_stop", "index": 0],
             ["type": "message_delta", "delta": ["stop_reason": "tool_use"]],
             ["type": "message_stop"],
@@ -205,7 +205,7 @@ final class AssistantWireTests: XCTestCase {
     func testUnparseableToolInputIsRefusedAndNeverRun() {
         let reply = stream([
             ["type": "content_block_start", "index": 0,
-             "content_block": ["type": "tool_use", "id": "t9", "name": "os3d", "input": [String: Any]()]],
+             "content_block": ["type": "tool_use", "id": "t9", "name": "mdlr", "input": [String: Any]()]],
             ["type": "content_block_delta", "index": 0,
              "delta": ["type": "input_json_delta", "partial_json": "{\"op\":\"feature.extrude\",\"args\":{\"dist"]],
             ["type": "content_block_stop", "index": 0],
@@ -229,12 +229,12 @@ final class AssistantWireTests: XCTestCase {
         func call(_ name: String, _ input: [String: Any]) -> AnthropicWire.ToolCall {
             AnthropicWire.ToolCall(id: "t", name: name, input: input, invalidInput: nil)
         }
-        XCTAssertNil(call("os3d", ["op": "state"]).problem)
-        XCTAssertNil(call("os3d", ["op": "faces", "args": ["body": "b1"]]).problem)
-        XCTAssertNotNil(call("os3d", [:]).problem)
-        XCTAssertNotNil(call("os3d", ["op": ""]).problem)
-        XCTAssertNotNil(call("os3d", ["op": 3]).problem)
-        XCTAssertNotNil(call("os3d", ["op": "faces", "args": "b1"]).problem, "args must be an object")
+        XCTAssertNil(call("mdlr", ["op": "state"]).problem)
+        XCTAssertNil(call("mdlr", ["op": "faces", "args": ["body": "b1"]]).problem)
+        XCTAssertNotNil(call("mdlr", [:]).problem)
+        XCTAssertNotNil(call("mdlr", ["op": ""]).problem)
+        XCTAssertNotNil(call("mdlr", ["op": 3]).problem)
+        XCTAssertNotNil(call("mdlr", ["op": "faces", "args": "b1"]).problem, "args must be an object")
         XCTAssertNotNil(call("bash", ["op": "state"]).problem, "there is no other tool")
     }
 
@@ -279,10 +279,10 @@ final class AssistantWireTests: XCTestCase {
         let blocks: [[String: Any]] = [
             ["type": "thinking", "thinking": "", "signature": "A"],
             ["type": "text", "text": "Starting."],
-            ["type": "tool_use", "id": "old", "name": "os3d", "input": ["op": "state"]],
+            ["type": "tool_use", "id": "old", "name": "mdlr", "input": ["op": "state"]],
             ["type": "fallback", "from": ["model": "claude-opus-5-5"], "to": ["model": "claude-opus-5"]],
             ["type": "thinking", "thinking": "", "signature": "B"],
-            ["type": "tool_use", "id": "new", "name": "os3d", "input": ["op": "state"]],
+            ["type": "tool_use", "id": "new", "name": "mdlr", "input": ["op": "state"]],
         ]
         let echoed = AnthropicWire.echo(blocks)
         XCTAssertEqual(echoed.map { $0["type"] as? String }, ["text", "fallback", "thinking", "tool_use"])

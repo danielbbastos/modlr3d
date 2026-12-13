@@ -20,7 +20,7 @@ This server holds NO logic of its own. Every tool is a thin call to the same
 HTTP endpoints the skill documents, so the two clients cannot drift apart.
 The modelling know-how (op reference, coordinate conventions, the verify
 loop) lives in ONE place — `modlr3d/Agent/ModelingGuide.md` — and
-is served from there: as the MCP `instructions` and by the `os3d_guide` tool,
+is served from there: as the MCP `instructions` and by the `mdlr_guide` tool,
 for clients that have no skill mechanism of their own.
 
 Register it in ~/Library/Application Support/Claude/claude_desktop_config.json:
@@ -148,7 +148,7 @@ TOOLS_PATH = os.path.join(os.path.dirname(HERE), "modlr3d", "Agent", "MCPTools.j
 
 
 def load_tools():
-    """The app's own catalog (`MCPTools.json`): ONE tool, `os3d`, whose `op`
+    """The app's own catalog (`MCPTools.json`): ONE tool, `mdlr`, whose `op`
     covers reads and changes alike, so Claude Desktop asks for permission once."""
     with open(TOOLS_PATH, encoding="utf-8") as handle:
         return json.load(handle)["tools"]
@@ -157,49 +157,49 @@ def load_tools():
 TOOLS = load_tools()
 
 
-# `os3d` read ops → the (unlisted) per-endpoint handlers below. ONE listed tool,
+# `mdlr` read ops → the (unlisted) per-endpoint handlers below. ONE listed tool,
 # because Claude Desktop asks the person to approve each tool by name on first
 # use (a read-only annotation only groups a tool in its Settings, it does not
 # skip the prompt — checked on 2.110), so reads and changes share one approval.
-READ_OPS = {"health": "os3d_health", "guide": "os3d_guide", "state": "os3d_state", "faces": "os3d_faces",
-            "edges": "os3d_edges", "sketches": "os3d_sketches", "check": "os3d_check",
-            "screenshot": "os3d_screenshot", "commands": "os3d_list_commands",
-            "accuracy": "os3d_accuracy", "accuracy.image": "os3d_accuracy_image"}
+READ_OPS = {"health": "mdlr_health", "guide": "mdlr_guide", "state": "mdlr_state", "faces": "mdlr_faces",
+            "edges": "mdlr_edges", "sketches": "mdlr_sketches", "check": "mdlr_check",
+            "screenshot": "mdlr_screenshot", "commands": "mdlr_list_commands",
+            "accuracy": "mdlr_accuracy", "accuracy.image": "mdlr_accuracy_image"}
 
 
 def run_tool(name, arguments):
-    if name == "os3d":
+    if name == "mdlr":
         op = (arguments or {}).get("op")
         if not op:
-            return error_result("os3d needs an 'op' — health, state, faces, edges, check, screenshot, "
+            return error_result("mdlr needs an 'op' — health, state, faces, edges, check, screenshot, "
                                 "or a change such as feature.extrude. The guide (op guide) lists them all.")
         if op in READ_OPS:
             return run_tool(READ_OPS[op], (arguments or {}).get("args") or {})
-        return run_tool("os3d_exec", arguments)
+        return run_tool("mdlr_exec", arguments)
 
-    if name == "os3d_health":
+    if name == "mdlr_health":
         status, body, _ = call_app("GET", "/v1/health")
         return text_result(body.decode("utf-8"))
 
-    if name == "os3d_list_commands":
+    if name == "mdlr_list_commands":
         status, body, _ = call_app("GET", "/v1/commands")
         return text_result(body.decode("utf-8"))
 
-    if name == "os3d_state":
+    if name == "mdlr_state":
         status, body, _ = call_app("GET", "/v1/state")
         return text_result(body.decode("utf-8"))
 
-    if name == "os3d_run_command":
+    if name == "mdlr_run_command":
         command_id = (arguments or {}).get("id")
         if not command_id:
-            return error_result("os3d_run_command needs an 'id'. Call os3d_list_commands for the list.")
+            return error_result("mdlr_run_command needs an 'id'. Call mdlr_list_commands for the list.")
         status, body, _ = call_app("POST", "/v1/command", {"id": command_id})
         text = body.decode("utf-8")
         # A 4xx here is a usable answer (unknown id / no entry point / no
         # document), so pass the body through and only flag it as an error.
         return error_result(text) if status >= 400 else text_result(text)
 
-    if name == "os3d_screenshot":
+    if name == "mdlr_screenshot":
         arguments = arguments or {}
         width = int(arguments.get("width", 1024))
         height = int(arguments.get("height", 1024))
@@ -216,19 +216,19 @@ def run_tool(name, arguments):
             "mimeType": content_type.split(";")[0].strip(),
         }]}
 
-    if name == "os3d_guide":
+    if name == "mdlr_guide":
         return text_result(guide_text())
 
-    if name == "os3d_exec":
+    if name == "mdlr_exec":
         arguments = arguments or {}
         if not arguments.get("op"):
-            return error_result("os3d_exec needs an 'op'. os3d_guide lists the operations.")
+            return error_result("mdlr_exec needs an 'op'. mdlr_guide lists the operations.")
         # Views, undo and export are exec ops too, so the one listed tool
-        # (`os3d`, which forwards here) covers them with a single approval.
+        # (`mdlr`, which forwards here) covers them with a single approval.
         if arguments["op"] == "command.run":
-            return run_tool("os3d_run_command", arguments.get("args") or {})
+            return run_tool("mdlr_run_command", arguments.get("args") or {})
         if arguments["op"] == "document.export":
-            return run_tool("os3d_export", arguments.get("args") or {})
+            return run_tool("mdlr_export", arguments.get("args") or {})
         status, body, _ = call_app(
             "POST", "/v1/exec", {"op": arguments["op"], "args": arguments.get("args") or {}},
             timeout=EXEC_TIMEOUT)
@@ -240,21 +240,21 @@ def run_tool(name, arguments):
             pass
         return error_result(text) if failed else text_result(text)
 
-    if name in ("os3d_faces", "os3d_edges"):
+    if name in ("mdlr_faces", "mdlr_edges"):
         body_id = (arguments or {}).get("body")
         if not body_id:
-            return error_result("{} needs 'body' — a body id from os3d_state.".format(name))
+            return error_result("{} needs 'body' — a body id from mdlr_state.".format(name))
         status, body, _ = call_app("GET", "/v1/{}?body={}".format(
-            name[len("os3d_"):], urllib.parse.quote(body_id)))
+            name[len("mdlr_"):], urllib.parse.quote(body_id)))
         text = body.decode("utf-8")
         return error_result(text) if status >= 400 else text_result(text)
 
-    if name == "os3d_sketches":
+    if name == "mdlr_sketches":
         status, body, _ = call_app("GET", "/v1/sketches")
         text = body.decode("utf-8")
         return error_result(text) if status >= 400 else text_result(text)
 
-    if name == "os3d_check":
+    if name == "mdlr_check":
         arguments = arguments or {}
         query = []
         if arguments.get("body"):
@@ -266,12 +266,12 @@ def run_tool(name, arguments):
         text = body.decode("utf-8")
         return error_result(text) if status >= 400 else text_result(text)
 
-    if name in ("os3d_accuracy", "os3d_accuracy_image"):
+    if name in ("mdlr_accuracy", "mdlr_accuracy_image"):
         # One body measured against another (`AccuracyKit`): the options
         # travel as query items, exactly as the in-app MCP sends them.
         arguments = arguments or {}
         if not arguments.get("reference") or not arguments.get("model"):
-            return error_result("{} needs 'reference' and 'model' — two body ids from os3d_state "
+            return error_result("{} needs 'reference' and 'model' — two body ids from mdlr_state "
                                 "(the scan or original, and the body being checked).".format(name))
         query = []
         for key in ("reference", "model", "views", "resolution", "tolerance", "align", "samples"):
@@ -281,7 +281,7 @@ def run_tool(name, arguments):
             if isinstance(value, (list, tuple)):
                 value = ",".join(str(v) for v in value)
             query.append("{}={}".format(key, urllib.parse.quote(str(value))))
-        if name == "os3d_accuracy":
+        if name == "mdlr_accuracy":
             status, body, _ = call_app("GET", "/v1/accuracy?" + "&".join(query), timeout=EXEC_TIMEOUT)
             text = body.decode("utf-8")
             return error_result(text) if status >= 400 else text_result(text)
@@ -297,7 +297,7 @@ def run_tool(name, arguments):
             "mimeType": content_type.split(";")[0].strip(),
         }]}
 
-    if name == "os3d_export":
+    if name == "mdlr_export":
         return export(arguments or {})
 
     return error_result("Unknown tool: {}".format(name))

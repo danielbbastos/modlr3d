@@ -439,7 +439,7 @@ extension StandInAPI {
                 }
                 if let call {
                     events.append(["type": "content_block_start", "index": index,
-                                   "content_block": ["type": "tool_use", "id": call.id, "name": "os3d", "input": [String: Any]()]])
+                                   "content_block": ["type": "tool_use", "id": call.id, "name": "mdlr", "input": [String: Any]()]])
                     for piece in halves(StandInAPI.string(call.input)) {
                         events.append(["type": "content_block_delta", "index": index,
                                        "delta": ["type": "input_json_delta", "partial_json": piece]])
@@ -472,9 +472,9 @@ extension StandInAPI {
                 if let call {
                     let arguments = StandInAPI.string(call.input)
                     let item: [String: Any] = ["id": "fc_" + call.id, "type": "function_call", "call_id": call.id,
-                                               "name": "os3d", "arguments": arguments, "status": "completed"]
+                                               "name": "mdlr", "arguments": arguments, "status": "completed"]
                     events.append(["type": "response.output_item.added",
-                                   "item": ["id": "fc_" + call.id, "type": "function_call", "call_id": call.id, "name": "os3d", "arguments": ""]])
+                                   "item": ["id": "fc_" + call.id, "type": "function_call", "call_id": call.id, "name": "mdlr", "arguments": ""]])
                     for piece in halves(arguments) { events.append(["type": "response.function_call_arguments.delta", "delta": piece]) }
                     events.append(["type": "response.output_item.done", "item": item])
                     output.append(item)
@@ -495,7 +495,7 @@ extension StandInAPI {
                 }
                 if let text { for piece in halves(text) { chunks.append(chunk([["text": piece]])) } }
                 if let call {
-                    var part: [String: Any] = ["functionCall": ["name": "os3d", "id": call.id, "args": call.input]]
+                    var part: [String: Any] = ["functionCall": ["name": "mdlr", "id": call.id, "args": call.input]]
                     if let marker { part["thoughtSignature"] = marker }
                     chunks.append(chunk([part]))
                 }

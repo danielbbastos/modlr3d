@@ -25,7 +25,7 @@ final class UnionThenSubtractBugReportTests: XCTestCase {
 
     private func load(_ id: String) throws -> Body {
         let dir = Self.fixtures
-        let render = try MeshBlob.decode(Data(contentsOf: dir.appendingPathComponent("\(id).d3so")))
+        let render = try MeshBlob.decode(Data(contentsOf: dir.appendingPathComponent("\(id).mdlr")))
         let transform = try JSONDecoder().decode(
             Transform3D.self, from: Data(contentsOf: dir.appendingPathComponent("\(id).transform.json")))
         var body = Body(id: BodyID(), name: id, transform: transform, primitive: nil,

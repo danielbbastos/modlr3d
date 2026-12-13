@@ -148,24 +148,24 @@ def build_feature(mcp, feature, cad_id, label, note=True):
     say = (lambda text: text) if note else (lambda text: None)
     if kind == "sweep":
         plane, entities, seed = sweep_sketch(feature)
-        sk = mcp.os3d("sketch.create", dict(plane, name=label),
+        sk = mcp.mdlr("sketch.create", dict(plane, name=label),
                       note=say("the section's sketch at the spine's start, facing along it"))["sketchID"]
-        mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": entities},
+        mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": entities},
                  note=say("the section: %s" % json.dumps(feature["profile"])))
-        return mcp.os3d("feature.sweep", {"sketchID": sk, "seedPoint": seed, "spine": feature["spine"],
+        return mcp.mdlr("feature.sweep", {"sketchID": sk, "seedPoint": seed, "spine": feature["spine"],
                                           "boolean": "union", "booleanTargets": [cad_id]},
                         note=say("swept along %d spine points, unioned into the body" % len(feature["spine"])))
     if kind == "revolve":
         ax = feature["axis"]
         u, d = radial_frame(ax["direction"])
-        sk = mcp.os3d("sketch.create", {"origin": [float(x) for x in ax["origin"]],
+        sk = mcp.mdlr("sketch.create", {"origin": [float(x) for x in ax["origin"]],
                                         "xAxis": [float(x) for x in u], "yAxis": [float(x) for x in d],
                                         "name": label}, note=say("a sketch through the feature's own axis"))["sketchID"]
         entities, seed = revolve_region(feature["profile"])
-        mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": entities},
+        mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": entities},
                  note=say("%d lines: %s" % (len(entities), "the ring's own section" if feature.get("hoop")
                                             else "the radial profile, closed along the axis")))
-        reply = mcp.os3d("feature.revolve", {"sketchID": sk, "seedPoint": seed, "axisPoint": [0, 0],
+        reply = mcp.mdlr("feature.revolve", {"sketchID": sk, "seedPoint": seed, "axisPoint": [0, 0],
                                              "axisDirection": [0, 1], "angleDegrees": 360,
                                              "boolean": "union", "booleanTargets": [cad_id]},
                          note=say("revolved 360° about its axis, unioned into the body"))
@@ -175,21 +175,21 @@ def build_feature(mcp, feature, cad_id, label, note=True):
             # bore's floor, revolved on the same plane and SUBTRACTED. The
             # horn stays if the cut is refused (the refusal is undone here,
             # so the caller's undo does not take the horn with it).
-            sk_in = mcp.os3d("sketch.create", {"origin": [float(x) for x in ax["origin"]],
+            sk_in = mcp.mdlr("sketch.create", {"origin": [float(x) for x in ax["origin"]],
                                                "xAxis": [float(x) for x in u], "yAxis": [float(x) for x in d],
                                                "name": label + " bore"}, note=say("the bore's sketch, on the same axis plane"))["sketchID"]
             ents_in, seed_in = revolve_region(bore)
-            mcp.os3d("sketch.addEntities", {"sketchID": sk_in, "entities": ents_in},
+            mcp.mdlr("sketch.addEntities", {"sketchID": sk_in, "entities": ents_in},
                      note=say("%d lines: the inner cone, a %.1f mm wall in, %.0f mm deep from the mouth" % (
                          len(ents_in), feature["wallMM"], feature["boreDepthMM"])))
-            cut = mcp.os3d("feature.revolve", {"sketchID": sk_in, "seedPoint": seed_in, "axisPoint": [0, 0],
+            cut = mcp.mdlr("feature.revolve", {"sketchID": sk_in, "seedPoint": seed_in, "axisPoint": [0, 0],
                                                "axisDirection": [0, 1], "angleDegrees": 360,
                                                "boolean": "subtract", "booleanTargets": [cad_id]},
                            note=say("revolved and subtracted: the horn is hollow"))
             if cut.get("failed"):
                 reply["boreRefused"] = cut.get("message", "the bore did not cut")
                 try:
-                    mcp.os3d("command.run", {"id": "edit.undo"}, note=say("the refused bore undone; the horn stays solid"))
+                    mcp.mdlr("command.run", {"id": "edit.undo"}, note=say("the refused bore undone; the horn stays solid"))
                 except MCPError:
                     pass
             else:
@@ -197,17 +197,17 @@ def build_feature(mcp, feature, cad_id, label, note=True):
         return reply
     if kind == "extrude":
         pl = feature["plane"]
-        sk = mcp.os3d("sketch.create", {"origin": pl["origin"], "xAxis": pl["xAxis"], "yAxis": pl["yAxis"],
+        sk = mcp.mdlr("sketch.create", {"origin": pl["origin"], "xAxis": pl["xAxis"], "yAxis": pl["yAxis"],
                                         "name": label}, note=say("a sketch in the plate's own plane"))["sketchID"]
         entities = sketch_entities(feature["segments"])
         seed = feature.get("seed") or seed_inside(feature["segments"])
-        mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": entities},
+        mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": entities},
                  note=say("%d entities (%d arcs): the outline" % (len(entities), sum(e["kind"] == "arc" for e in entities))))
         req = {"sketchID": sk, "seedPoint": seed, "distance": feature["distance"],
                "boolean": "union", "booleanTargets": [cad_id]}
         if feature.get("symmetric"):
             req["symmetric"] = True
-        return mcp.os3d("feature.extrude", req, note=say("extruded %.1f mm%s, unioned into the body" % (
+        return mcp.mdlr("feature.extrude", req, note=say("extruded %.1f mm%s, unioned into the body" % (
             feature["distance"], " each way" if feature.get("symmetric") else "")))
     raise MCPError("feature", "unknown kind %r" % kind)
 
@@ -343,10 +343,10 @@ def main():
         s.summary = summary
         summary.setdefault("steps", [])
         mcp.initialize()
-        health = mcp.os3d("health", note="is the design still open")
+        health = mcp.mdlr("health", note="is the design still open")
         if not health.get("hasDocument"):
             sys.exit("the app has no design open")
-        state = mcp.os3d("state", note="the bodies as the build left them")
+        state = mcp.mdlr("state", note="the bodies as the build left them")
         ids = {b["id"] for b in state["bodies"]}
         if cad_id not in ids:
             sys.exit("the model body %s is not in the design any more" % cad_id[:8])
@@ -377,39 +377,39 @@ def main():
                 # The failed node stays in the history as a feature that did
                 # not build; undo it so the next one starts clean.
                 try:
-                    mcp.os3d("command.run", {"id": "edit.undo"}, note="undo the refused feature")
+                    mcp.mdlr("command.run", {"id": "edit.undo"}, note="undo the refused feature")
                 except MCPError:
                     pass
             built.append(row)
-            mcp.os3d("item.setHidden", {"allSketches": True})
+            mcp.mdlr("item.setHidden", {"allSketches": True})
         summary["features"] = built
         s.shot("07-features-iso", "isometric")
 
         s.step("Check the solid")
-        check = mcp.os3d("check", {"body": cad_id}, note="is the model still one valid closed solid")
+        check = mcp.mdlr("check", {"body": cad_id}, note="is the model still one valid closed solid")
         health_row = check["bodies"][0]["health"]
         print("   valid", health_row["valid"], "findings", health_row.get("findings"), flush=True)
         summary["check"] = {"valid": health_row["valid"], "findings": health_row.get("findings"),
                             "counts": health_row.get("counts")}
-        state = mcp.os3d("state")
+        state = mcp.mdlr("state")
         summary["cad"] = next(b for b in state["bodies"] if b["id"] == cad_id)
 
         s.step("Pictures of both")
         s.shot("08-both-iso", "isometric")
         s.shot("08-both-front", "front")
-        mcp.os3d("item.setHidden", {"ids": [scan_id]}, note="scan hidden: the model alone")
+        mcp.mdlr("item.setHidden", {"ids": [scan_id]}, note="scan hidden: the model alone")
         s.shot("09-cad-iso", "isometric")
         s.shot("09-cad-front", "front")
-        mcp.os3d("view.visualize", {"preset": "Studio", "background": "color", "backgroundColor": [1, 1, 1],
+        mcp.mdlr("view.visualize", {"preset": "Studio", "background": "color", "backgroundColor": [1, 1, 1],
                                     "groundShadow": True}, note="a render-style picture")
         time.sleep(1.0)
         s.shot("06-cad-visualize", "isometric", 1600, 1200)
-        mcp.os3d("view.visualize", {"off": True})
-        mcp.os3d("item.setHidden", {"ids": [scan_id], "hidden": False}, note="scan back")
-        mcp.os3d("item.select", {"ids": []})
+        mcp.mdlr("view.visualize", {"off": True})
+        mcp.mdlr("item.setHidden", {"ids": [scan_id], "hidden": False}, note="scan back")
+        mcp.mdlr("item.select", {"ids": []})
 
         s.step("Accuracy report from the app")
-        report = mcp.os3d("accuracy", {"reference": scan_id, "model": cad_id, "tolerance": args.tolerance,
+        report = mcp.mdlr("accuracy", {"reference": scan_id, "model": cad_id, "tolerance": args.tolerance,
                                        "views": ["front", "top", "right"]},
                           note="silhouette overlays + surface deviation, both ways, with the features in")
         with open(os.path.join(args.run, "accuracy.json"), "w") as f:
@@ -417,7 +417,7 @@ def main():
         print("   " + report["summary"], flush=True)
         overlays = {}
         for view in ("front", "top", "right"):
-            data = mcp.os3d("accuracy.image", {"reference": scan_id, "model": cad_id, "view": view,
+            data = mcp.mdlr("accuracy.image", {"reference": scan_id, "model": cad_id, "view": view,
                                                "tolerance": args.tolerance, "width": 1400},
                             note="overlay picture, %s" % view)
             path = os.path.join(args.run, "overlays", view + ".jpg")

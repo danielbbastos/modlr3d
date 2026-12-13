@@ -511,7 +511,7 @@ These apply to every goal above and are easy to forget:
   large, shell thickness out of range) show the red/blue live feedback and a
   recoverable failure message — not a silent no-op.
 - **Persistence.** New analytic geometry must survive save/reload, and the
-  `.os3d` archive needs the brep blob (currently missing).
+  `.mdlr` archive needs the brep blob (currently missing).
 - **Performance.** OCCT booleans/blends are slower than mesh. Keep Euclid for
   live drag previews; run exact kernel work off the main actor with progress and
   cancellation on anything that can take >100 ms.

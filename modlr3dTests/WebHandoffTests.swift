@@ -54,7 +54,7 @@ final class WebHandoffTests: XCTestCase {
         XCTAssertEqual(request.url, WebHandoffService.endpoint)
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/octet-stream")
-        XCTAssertEqual(request.httpBody, design, "the body is the .os3d and nothing else")
+        XCTAssertEqual(request.httpBody, design, "the body is the .mdlr and nothing else")
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
     }
 

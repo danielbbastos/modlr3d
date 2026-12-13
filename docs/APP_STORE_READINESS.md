@@ -173,16 +173,16 @@ anywhere in the target.
 
 ### 1. No document type declarations (unchanged — not a blocker, real UX cost)
 
-The app has its own `.os3d` format and imports STEP / STL / OBJ / DXF, but
+The app has its own `.mdlr` format and imports STEP / STL / OBJ / DXF, but
 declares no `CFBundleDocumentTypes`, `UTExportedTypeDeclarations` or
 `UTImportedTypeDeclarations`. Consequences today:
 
-- A user cannot open a `.os3d`, `.step` or `.dxf` file from Files or Mail into
+- A user cannot open a `.mdlr`, `.step` or `.dxf` file from Files or Mail into
   the app, and none of those types is registered to it.
 - `UTType(filenameExtension:)` returns a **dynamic** type for each, and a picker
   filtered to a dynamic type matches no file. The importers work around it by
   also allowing `.data` (`EditorView.swift:208-219`,
-  `ProjectGalleryView.swift:133`), so **the STEP, DXF and `.os3d` pickers show
+  `ProjectGalleryView.swift:133`), so **the STEP, DXF and `.mdlr` pickers show
   every file on the device** rather than the ones they can read.
 
 **Sequencing:** this cannot be added while `GENERATE_INFOPLIST_FILE = YES` —

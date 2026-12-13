@@ -151,7 +151,7 @@ final class SettingsUITests: XCTestCase {
                 XCUIDevice.shared.orientation = orientation
                 let app = XCUIApplication()
                 app.launchEnvironment["M3D_FRESH"] = "1"
-                app.launchArguments += ["-os3d.paletteOnRight", right ? "YES" : "NO"]
+                app.launchArguments += ["-mdlr.paletteOnRight", right ? "YES" : "NO"]
                 app.launch()
                 XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
                 app.buttons["ItemsButton"].tap()

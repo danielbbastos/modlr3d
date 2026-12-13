@@ -7066,42 +7066,42 @@
         }
       }
     },
-    "Attach this design (.os3d)" : {
+    "Attach this design (.mdlr)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adjuntar este diseño (.os3d)"
+            "value" : "Adjuntar este diseño (.mdlr)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Joindre cette conception (.os3d)"
+            "value" : "Joindre cette conception (.mdlr)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このデザイン (.os3d) を添付"
+            "value" : "このデザイン (.mdlr) を添付"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 디자인 첨부(.os3d)"
+            "value" : "이 디자인 첨부(.mdlr)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "附上此设计（.os3d）"
+            "value" : "附上此设计（.mdlr）"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diesen Entwurf anhängen (.os3d)"
+            "value" : "Diesen Entwurf anhängen (.mdlr)"
           }
         }
       }
@@ -36899,42 +36899,42 @@
         }
       }
     },
-    "Project Archive (.os3d)" : {
+    "Project Archive (.mdlr)" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Archivo de proyecto (.os3d)"
+            "value" : "Archivo de proyecto (.mdlr)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Archive de projet (.os3d)"
+            "value" : "Archive de projet (.mdlr)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プロジェクトアーカイブ (.os3d)"
+            "value" : "プロジェクトアーカイブ (.mdlr)"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프로젝트 아카이브(.os3d)"
+            "value" : "프로젝트 아카이브(.mdlr)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "项目归档（.os3d）"
+            "value" : "项目归档（.mdlr）"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Projektarchiv (.os3d)"
+            "value" : "Projektarchiv (.mdlr)"
           }
         }
       }
@@ -43525,42 +43525,42 @@
         }
       }
     },
-    "Send uploads this design (.os3d) to modlr.tachyon.pt and gives you a link." : {
+    "Send uploads this design (.mdlr) to modlr.tachyon.pt and gives you a link." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enviar sube este diseño (.os3d) a modlr.tachyon.pt y te da un enlace."
+            "value" : "Enviar sube este diseño (.mdlr) a modlr.tachyon.pt y te da un enlace."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Envoyer téléverse cette conception (.os3d) sur modlr.tachyon.pt et vous fournit un lien."
+            "value" : "Envoyer téléverse cette conception (.mdlr) sur modlr.tachyon.pt et vous fournit un lien."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「送信」を選ぶと、このデザイン（.os3d）がmodlr.tachyon.ptにアップロードされ、リンクが発行されます。"
+            "value" : "「送信」を選ぶと、このデザイン（.mdlr）がmodlr.tachyon.ptにアップロードされ、リンクが発行されます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "보내기를 누르면 이 디자인(.os3d)이 modlr.tachyon.pt에 업로드되고 링크가 제공됩니다."
+            "value" : "보내기를 누르면 이 디자인(.mdlr)이 modlr.tachyon.pt에 업로드되고 링크가 제공됩니다."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“发送”会将此设计（.os3d）上传到 modlr.tachyon.pt，并为你提供一个链接。"
+            "value" : "“发送”会将此设计（.mdlr）上传到 modlr.tachyon.pt，并为你提供一个链接。"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„Senden“ lädt diesen Entwurf (.os3d) auf modlr.tachyon.pt hoch und liefert einen Link."
+            "value" : "„Senden“ lädt diesen Entwurf (.mdlr) auf modlr.tachyon.pt hoch und liefert einen Link."
           }
         }
       }
@@ -53804,43 +53804,43 @@
         }
       }
     },
-    "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.os3d) and open the file at modlr.tachyon.pt instead." : {
+    "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.mdlr) and open the file at modlr.tachyon.pt instead." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses Design ist zu groß, um es im Web zu öffnen (das Limit beträgt 25 MB). Verwende stattdessen Exportieren ▸ Projektarchiv (.os3d) und öffne die Datei unter modlr.tachyon.pt."
+            "value" : "Dieses Design ist zu groß, um es im Web zu öffnen (das Limit beträgt 25 MB). Verwende stattdessen Exportieren ▸ Projektarchiv (.mdlr) und öffne die Datei unter modlr.tachyon.pt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este diseño es demasiado grande para abrirlo en la web (el límite es de 25 MB). Usa Exportar ▸ Archivo de proyecto (.os3d) y abre el archivo en modlr.tachyon.pt."
+            "value" : "Este diseño es demasiado grande para abrirlo en la web (el límite es de 25 MB). Usa Exportar ▸ Archivo de proyecto (.mdlr) y abre el archivo en modlr.tachyon.pt."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce modèle est trop volumineux pour être ouvert sur le Web (la limite est de 25 Mo). Utilisez Exporter ▸ Archive du projet (.os3d) et ouvrez le fichier sur modlr.tachyon.pt."
+            "value" : "Ce modèle est trop volumineux pour être ouvert sur le Web (la limite est de 25 Mo). Utilisez Exporter ▸ Archive du projet (.mdlr) et ouvrez le fichier sur modlr.tachyon.pt."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このデザインは大きすぎて Web で開けません（上限は 25 MB です）。代わりに「書き出し ▸ プロジェクトアーカイブ（.os3d）」を使って、modlr.tachyon.pt でファイルを開いてください。"
+            "value" : "このデザインは大きすぎて Web で開けません（上限は 25 MB です）。代わりに「書き出し ▸ プロジェクトアーカイブ（.mdlr）」を使って、modlr.tachyon.pt でファイルを開いてください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 디자인은 너무 커서 웹에서 열 수 없습니다(제한: 25 MB). 대신 내보내기 ▸ 프로젝트 아카이브(.os3d)를 사용하여 modlr.tachyon.pt에서 파일을 여세요."
+            "value" : "이 디자인은 너무 커서 웹에서 열 수 없습니다(제한: 25 MB). 대신 내보내기 ▸ 프로젝트 아카이브(.mdlr)를 사용하여 modlr.tachyon.pt에서 파일을 여세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此设计过大，无法在网页中打开（上限为 25 MB）。请改用“导出 ▸ 项目归档 (.os3d)”并在 modlr.tachyon.pt 打开该文件。"
+            "value" : "此设计过大，无法在网页中打开（上限为 25 MB）。请改用“导出 ▸ 项目归档 (.mdlr)”并在 modlr.tachyon.pt 打开该文件。"
           }
         }
       }

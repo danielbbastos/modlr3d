@@ -34,8 +34,8 @@ nonisolated enum AnthropicWire {
     static let fallbackBeta = "server-side-fallback-2026-07-01"
     /// A ceiling on one reply, not a target; replies are streamed.
     static let maxTokens = 64_000
-    /// The one tool the assistant has: the same `os3d` tool the MCP server lists.
-    static let toolName = "os3d"
+    /// The one tool the assistant has: the same `mdlr` tool the MCP server lists.
+    static let toolName = "mdlr"
 
     static let models: [AssistantModel] = [
         AssistantModel(id: "claude-opus-5-5", name: "Claude Opus 5.5",
@@ -61,7 +61,7 @@ nonisolated enum AnthropicWire {
     static let preamble: String = {
         guard let url = Bundle.main.url(forResource: "AssistantPrompt", withExtension: "md"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
-            return "You are the assistant built into Modlr. Work on the open design through the os3d tool."
+            return "You are the assistant built into Modlr. Work on the open design through the mdlr tool."
         }
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }()
@@ -196,7 +196,7 @@ nonisolated enum AnthropicWire {
             }
             if name != AnthropicWire.toolName { return "Unknown tool: \(name). The only tool is \(AnthropicWire.toolName)." }
             guard let op = input["op"] as? String, !op.isEmpty else {
-                return "os3d needs an 'op' string, such as state or feature.extrude."
+                return "mdlr needs an 'op' string, such as state or feature.extrude."
             }
             if let args = input["args"], !(args is [String: Any]) {
                 return "'args' must be a JSON object, for example {\"body\": \"…\"}."
@@ -318,7 +318,7 @@ nonisolated struct AnthropicStream {
 
     /// Private marker on a `tool_use` block whose input was not valid JSON.
     /// Removed before the block is sent back (`finishedBlocks`).
-    static let invalidInputKey = "_os3d_invalid_input"
+    static let invalidInputKey = "_mdlr_invalid_input"
 
     /// What one event means for someone watching.
     nonisolated enum Update: Equatable {

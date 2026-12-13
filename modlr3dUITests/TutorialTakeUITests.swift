@@ -37,7 +37,7 @@ final class TutorialTakeUITests: XCTestCase {
         app.launchEnvironment["M3D_WELCOME"] = "1"
         app.launchEnvironment["M3D_AGENT"] = "1"
         app.launchEnvironment["M3D_AGENT_PORT"] = env["M3D_TUTORIAL_BRIDGE_PORT"] ?? "8931"
-        app.launchArguments += ["-os3d.snapToGrid", "YES", "-os3d.alwaysShowDimensions", "NO"]
+        app.launchArguments += ["-mdlr.snapToGrid", "YES", "-mdlr.alwaysShowDimensions", "NO"]
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["WelcomeNewDesignButton"].waitForExistence(timeout: 20),

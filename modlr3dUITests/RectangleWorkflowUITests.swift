@@ -9,7 +9,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
-        if !gridSnap { app.launchArguments += ["-os3d.snapToGrid", "NO"] }
+        if !gridSnap { app.launchArguments += ["-mdlr.snapToGrid", "NO"] }
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         startSketchTool(app, "Rect")

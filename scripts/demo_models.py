@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Bake the bundled sample designs (modlr3d/Demos/*.os3d) from a live app.
+"""Bake the bundled sample designs (modlr3d/Demos/*.mdlr) from a live app.
 
 Each sample is built in its own fresh design over the agent bridge — the same
 scene recipes the App Store screenshots use (scripts/marketing_scenes.py) plus
-the cycloidal cam — then pulled back as a `.os3d` archive with
+the cycloidal cam — then pulled back as a `.mdlr` archive with
 `GET /v1/archive` and a 512 px viewport PNG for the welcome screen. The app
 keeps the feature history, so a sample opens fully editable.
 
@@ -84,11 +84,11 @@ def bake(key, udid):
     fid = FILE_IDS[key]
     os.makedirs(OUT, exist_ok=True)
     archive = fetch("/v1/archive")
-    with open(os.path.join(OUT, fid + ".os3d"), "wb") as f:
+    with open(os.path.join(OUT, fid + ".mdlr"), "wb") as f:
         f.write(archive)
     with open(os.path.join(OUT, fid + "-thumb.png"), "wb") as f:
         f.write(fetch("/v1/screenshot?w=512&h=512"))
-    print(f"   wrote {fid}.os3d ({len(archive) / 1024:.0f} KB) + thumbnail")
+    print(f"   wrote {fid}.mdlr ({len(archive) / 1024:.0f} KB) + thumbnail")
     subprocess.run(["xcrun", "simctl", "terminate", udid, BUNDLE], capture_output=True)
 
 

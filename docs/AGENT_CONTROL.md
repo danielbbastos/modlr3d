@@ -367,11 +367,11 @@ check the result with `/v1/screenshot` or `/v1/project`.
 
 ### `GET /v1/archive`
 
-The open design as `.os3d` archive bytes (`application/octet-stream`) — the
+The open design as `.mdlr` archive bytes (`application/octet-stream`) — the
 same `ProjectArchive` Export Project writes, after a save and a fresh
 viewport thumbnail, so live edits are in it. This is how the bundled sample
 designs are baked: `scripts/demo_models.py` builds each scene in a fresh
-design and writes the reply to `modlr3d/Demos/<id>.os3d` (plus a
+design and writes the reply to `modlr3d/Demos/<id>.mdlr` (plus a
 512 px `/v1/screenshot` for the welcome screen). 409 `no_document` when the
 gallery is on screen.
 
@@ -559,14 +559,14 @@ an unexplained failure.
 person to approve each tool BY NAME the first time it is used. It reads
 `annotations.readOnlyHint` — but only to group those tools under "Read-only
 tools" in the extension's Settings page, where they can be pre-approved; the
-first-use prompt still appears (checked on 2.110: an annotated `os3d_edges`
+first-use prompt still appears (checked on 2.110: an annotated `mdlr_edges`
 prompted after three annotated reads had run). So the catalog lists ONE tool,
-`os3d`, whose `op` covers everything: the reads (`health`, `guide`, `state`,
+`mdlr`, whose `op` covers everything: the reads (`health`, `guide`, `state`,
 `faces`, `edges`, `sketches`, `check`, `screenshot`, `commands`, `accuracy`,
 `accuracy.image`, with their arguments in `args`), the features, `command.run` (`{"id":"view.fit"}` →
 `POST /v1/command`) and `document.export` (`{"format","up","body","name"}` →
 `GET /v1/export`, saved to Downloads). The old per-endpoint tools
-(`os3d_state`, `os3d_exec`, `os3d_export`, …) still route — recorded sessions
+(`mdlr_state`, `mdlr_exec`, `mdlr_export`, …) still route — recorded sessions
 replay — but are no longer listed. Desktop lists an extension's tools ONCE,
 when it starts the relay, and keeps that list until Desktop restarts or the
 extension is toggled in Settings ▸ Extensions. A Desktop still holding an older

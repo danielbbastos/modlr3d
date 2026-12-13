@@ -186,7 +186,7 @@ nonisolated enum TessellationQuality: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    static let defaultsKey = "os3d.tessellationQuality"
+    static let defaultsKey = "mdlr.tessellationQuality"
 
     /// The value this launch uses: read once, straight from UserDefaults so
     /// the kernel (nonisolated) can take it without touching AppSettings.
@@ -379,42 +379,42 @@ final class AppSettings {
     }()
 
     private enum Key {
-        static let unit = "os3d.displayUnit"
-        static let circularAnnotations = "os3d.circularAnnotations"
-        static let theme = "os3d.theme"
-        static let paletteOnRight = "os3d.paletteOnRight"
-        static let antiAliasing = "os3d.antiAliasing"
-        static let singleKeyAction = "os3d.singleKeyAction"
-        static let alwaysShowDimensions = "os3d.alwaysShowDimensions"
-        static let alwaysShowConstraints = "os3d.alwaysShowConstraints"
-        static let anchoredSketchEntity = "os3d.anchoredSketchEntity"
-        static let snapToGrid = "os3d.snapToGrid"
-        static let snapToSketchGuidelines = "os3d.snapToSketchGuidelines"
-        static let snapToSketchGuidepoints = "os3d.snapToSketchGuidepoints"
-        static let snapToFaceGuidepoints = "os3d.snapToFaceGuidepoints"
-        static let snapToDistantEdges = "os3d.snapToDistantEdges"
-        static let toolPreviewOpacity = "os3d.toolPreviewOpacity"
-        static let showSnapHints = "os3d.showSnapHints"
-        static let flatSketchView = "os3d.flatSketchView"
-        static let sketchHidesFront = "os3d.sketchHidesFront"
-        static let measureDeltas = "os3d.measureDeltas"
-        static let hasSeenWelcome = "os3d.hasSeenWelcome"
-        static let footInchFormat = "os3d.footInchFormat"
-        static let degreeFormat = "os3d.degreeFormat"
-        static let reverseZoom = "os3d.reverseZoom"
-        static let navigationPreset = "os3d.navigationPreset"
-        static let showTouches = "os3d.tutorialShowTouches"
-        static let showKeyPresses = "os3d.tutorialShowKeyPresses"
-        static let selectionExtension = "os3d.selectionExtension"
-        static let fingerTapSelection = "os3d.fingerTapSelection"
-        static let applePencilSeen = "os3d.applePencilSeen"
-        static let menuButtonLabels = "os3d.menuButtonLabels"
-        static let startWith = "os3d.startWith"
-        static let lastOpenedDesign = "os3d.lastOpenedDesign"
-        static let defaultSplineType = "os3d.defaultSplineType"
-        static let spaceMouse = "os3d.spaceMouse"
-        static let shortcuts = "os3d.keyboardShortcuts"
-        static let drawingTitleTemplate = "os3d.drawingTitleTemplate"
+        static let unit = "mdlr.displayUnit"
+        static let circularAnnotations = "mdlr.circularAnnotations"
+        static let theme = "mdlr.theme"
+        static let paletteOnRight = "mdlr.paletteOnRight"
+        static let antiAliasing = "mdlr.antiAliasing"
+        static let singleKeyAction = "mdlr.singleKeyAction"
+        static let alwaysShowDimensions = "mdlr.alwaysShowDimensions"
+        static let alwaysShowConstraints = "mdlr.alwaysShowConstraints"
+        static let anchoredSketchEntity = "mdlr.anchoredSketchEntity"
+        static let snapToGrid = "mdlr.snapToGrid"
+        static let snapToSketchGuidelines = "mdlr.snapToSketchGuidelines"
+        static let snapToSketchGuidepoints = "mdlr.snapToSketchGuidepoints"
+        static let snapToFaceGuidepoints = "mdlr.snapToFaceGuidepoints"
+        static let snapToDistantEdges = "mdlr.snapToDistantEdges"
+        static let toolPreviewOpacity = "mdlr.toolPreviewOpacity"
+        static let showSnapHints = "mdlr.showSnapHints"
+        static let flatSketchView = "mdlr.flatSketchView"
+        static let sketchHidesFront = "mdlr.sketchHidesFront"
+        static let measureDeltas = "mdlr.measureDeltas"
+        static let hasSeenWelcome = "mdlr.hasSeenWelcome"
+        static let footInchFormat = "mdlr.footInchFormat"
+        static let degreeFormat = "mdlr.degreeFormat"
+        static let reverseZoom = "mdlr.reverseZoom"
+        static let navigationPreset = "mdlr.navigationPreset"
+        static let showTouches = "mdlr.tutorialShowTouches"
+        static let showKeyPresses = "mdlr.tutorialShowKeyPresses"
+        static let selectionExtension = "mdlr.selectionExtension"
+        static let fingerTapSelection = "mdlr.fingerTapSelection"
+        static let applePencilSeen = "mdlr.applePencilSeen"
+        static let menuButtonLabels = "mdlr.menuButtonLabels"
+        static let startWith = "mdlr.startWith"
+        static let lastOpenedDesign = "mdlr.lastOpenedDesign"
+        static let defaultSplineType = "mdlr.defaultSplineType"
+        static let spaceMouse = "mdlr.spaceMouse"
+        static let shortcuts = "mdlr.keyboardShortcuts"
+        static let drawingTitleTemplate = "mdlr.drawingTitleTemplate"
     }
 
     /// Settings ▸ Keyboard Shortcuts: the changes from the default keys.
@@ -603,7 +603,7 @@ final class AppSettings {
     }
 
     /// A stored Bool, or nil when the key was never set. Launch arguments
-    /// (`-os3d.snapToGrid NO`, the UI tests' override route) reach the
+    /// (`-mdlr.snapToGrid NO`, the UI tests' override route) reach the
     /// argument domain as strings, which `object(forKey:) as? Bool` would
     /// silently drop back to the default — read those the way `bool(forKey:)`
     /// does. Unlike `bool(forKey:)`, unset stays distinguishable from false.

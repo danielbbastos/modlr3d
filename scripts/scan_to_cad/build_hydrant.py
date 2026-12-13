@@ -5,7 +5,7 @@ the MCP server, and have the app grade the result.
     python3 build_hydrant.py --scan scan.glb --analysis analysis/ --out run/ --port 8947 \
         [--name bollard --label "Bollard" --color 0.75 0.75 0.72 | --color scan]
 
-Every step is an `os3d` tool call to `scripts/mcp_modlr3d.py` — the
+Every step is an `mdlr` tool call to `scripts/mcp_modlr3d.py` — the
 same server Claude Desktop and Claude Code use — so this is a full test of
 the MCP surface: import (a development-build op), sketches, a revolve,
 extrude-with-union bosses, materials, views, screenshots, check, the new
@@ -805,10 +805,10 @@ def loft_piece(mcp, piece, label, sketches, note=True):
     for sec, ring in zip(piece["sections"], piece["rings"]):
         key = section_key(ring)
         if key not in sketches:
-            sk = mcp.os3d("sketch.create", dict(sec["plane"], name=label + " " + sec["plane"]["name"]),
+            sk = mcp.mdlr("sketch.create", dict(sec["plane"], name=label + " " + sec["plane"]["name"]),
                           note="a sketch normal to the axis at h %.1f" % ring["h"] if note else None)["sketchID"]
             e = sec["entities"][0]
-            mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": sec["entities"]},
+            mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": sec["entities"]},
                      note=("an ellipse: centre (%.1f, %.1f), semi-axes %.1f × %.1f at %.0f°" % (
                          e["center"][0], e["center"][1], e["radiusX"], e["radiusY"], math.degrees(e["rotation"])))
                      if note else None)
@@ -830,7 +830,7 @@ def build_loft(mcp, loft, label, note=True, log=print):
     against its own volume (`frustum_volume`): a union must grow the body
     by the loft's volume, and a kernel that "succeeds" by dropping the
     tool (it did, on shared faces offset by a fifth of a millimetre) is a
-    failure like a refusal. A refused loft (`MCPClient.os3d` raises
+    failure like a refusal. A refused loft (`MCPClient.mdlr` raises
     MCPError on a reply with "failed": true — recorded but not built — so
     it is caught here, and undone) or a dropped one leaves a body with a
     slab missing or a cavity with a floor in it, which no later step
@@ -843,15 +843,15 @@ def build_loft(mcp, loft, label, note=True, log=print):
     def send(args, what, words):
         """One feature call: (reply, None) or (None, why), a recorded but
         unbuilt feature undone. An MCPError for the call itself (the
-        server or the parser refused it: op "os3d feature.loft") recorded
+        server or the parser refused it: op "mdlr feature.loft") recorded
         nothing, so nothing is undone."""
         op = "feature.revolve" if "sketchID" in args else "feature.boolean" if "kind" in args else "feature.loft"
         try:
-            return mcp.os3d(op, args, note=words), None
+            return mcp.mdlr(op, args, note=words), None
         except MCPError as error:
             if getattr(error, "op", op) == op:
                 try:
-                    mcp.os3d("command.run", {"id": "edit.undo"}, note="the refused %s undone" % what if note else None)
+                    mcp.mdlr("command.run", {"id": "edit.undo"}, note="the refused %s undone" % what if note else None)
                 except MCPError:
                     pass
             return None, str(error)[:300]
@@ -862,7 +862,7 @@ def build_loft(mcp, loft, label, note=True, log=print):
         unfinished = [b for b in (cad_id, cavity_id) if b is not None]
         if unfinished:
             try:
-                mcp.os3d("item.setHidden", {"ids": unfinished}, note="the unfinished loft hidden" if note else None)
+                mcp.mdlr("item.setHidden", {"ids": unfinished}, note="the unfinished loft hidden" if note else None)
             except MCPError:
                 pass
         return None, rows
@@ -937,9 +937,9 @@ def build_loft(mcp, loft, label, note=True, log=print):
         rows.append({"what": "cavity", "ok": True, "volumeMM3": volume, "cavityMM3": cavity_volume,
                      "gaps": sum(len(p["sections"]) - 1 for p in loft["cavity"]["pieces"])})
     for bore in loft.get("bores", []):
-        sk = mcp.os3d("sketch.create", dict(bore["plane"], name=label + " " + bore["plane"]["name"]),
+        sk = mcp.mdlr("sketch.create", dict(bore["plane"], name=label + " " + bore["plane"]["name"]),
                       note="the bore's sketch, through the end section's centre" if note else None)["sketchID"]
-        mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": bore["entities"]}, note=bore["note"] if note else None)
+        mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": bore["entities"]}, note=bore["note"] if note else None)
         reply, why = send({"sketchID": sk, "seedPoint": bore["seed"], "axisPoint": [0, 0], "axisDirection": [0, 1],
                            "angleDegrees": 360, "boolean": "subtract", "booleanTargets": [cad_id]}, "cut",
                           "revolved and subtracted" if note else None)
@@ -979,10 +979,10 @@ def window_sections(analysis, shift=None):
 def cut_window(mcp, win, cad_id, label, note=True):
     """Sketch and revolve one opening by its span about the axis,
     subtracted from `cad_id`. Returns the app's reply."""
-    sk = mcp.os3d("sketch.create", dict(win["plane"], name=label + " " + win["plane"]["name"]),
+    sk = mcp.mdlr("sketch.create", dict(win["plane"], name=label + " " + win["plane"]["name"]),
                   note="the opening's sketch, through the axis at its first azimuth" if note else None)["sketchID"]
-    mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": win["entities"]}, note=win["note"] if note else None)
-    return mcp.os3d("feature.revolve", {"sketchID": sk, "seedPoint": win["seed"], "axisPoint": [0, 0],
+    mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": win["entities"]}, note=win["note"] if note else None)
+    return mcp.mdlr("feature.revolve", {"sketchID": sk, "seedPoint": win["seed"], "axisPoint": [0, 0],
                                         "axisDirection": [0, 1], "angleDegrees": win["angleDegrees"],
                                         "boolean": "subtract", "booleanTargets": [cad_id]},
                     note="revolved by the opening's span and subtracted" if note else None)
@@ -1021,11 +1021,11 @@ def secondary_sections(analysis, shift=None):
 def revolve_secondary(mcp, sec, cad_id, note=True):
     """Sketch and revolve one secondary body (`secondary_sections`) 360°
     about its own axis, unioned into `cad_id`. Returns the app's reply."""
-    sk = mcp.os3d("sketch.create", sec["plane"],
+    sk = mcp.mdlr("sketch.create", sec["plane"],
                   note="a sketch through the axis of %s" % sec["label"] if note else None)["sketchID"]
-    mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": sec["entities"]},
+    mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": sec["entities"]},
              note=sec["note"] if note else None)
-    return mcp.os3d("feature.revolve", {"sketchID": sk, "seedPoint": sec["seed"], "axisPoint": [0, 0],
+    return mcp.mdlr("feature.revolve", {"sketchID": sk, "seedPoint": sec["seed"], "axisPoint": [0, 0],
                                         "axisDirection": [0, 1], "angleDegrees": 360,
                                         "boolean": "union", "booleanTargets": [cad_id]},
                     note="revolved about its own axis and unioned into the body" if note else None)
@@ -1110,10 +1110,10 @@ def passage_sections(analysis, shift=None):
 def cut_passage(mcp, sec, cad_id, note=True):
     """Sketch and revolve one passage (`passage_sections`) 360° about the
     body's own axis, subtracted from `cad_id`. Returns the app's reply."""
-    sk = mcp.os3d("sketch.create", sec["plane"],
+    sk = mcp.mdlr("sketch.create", sec["plane"],
                   note="the passage's sketch, on body %d's axis plane" % sec["index"] if note else None)["sketchID"]
-    mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": sec["entities"]}, note=sec["note"] if note else None)
-    return mcp.os3d("feature.revolve", {"sketchID": sk, "seedPoint": sec["seed"], "axisPoint": [0, 0],
+    mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": sec["entities"]}, note=sec["note"] if note else None)
+    return mcp.mdlr("feature.revolve", {"sketchID": sk, "seedPoint": sec["seed"], "axisPoint": [0, 0],
                                         "axisDirection": [0, 1], "angleDegrees": 360,
                                         "boolean": "subtract", "booleanTargets": [cad_id]},
                     note="revolved about the branch's axis and subtracted: the bore runs on into the parent" if note else None)
@@ -1183,10 +1183,10 @@ def nut_sections(analysis, shift=None):
 def extrude_nut(mcp, nut, cad_id, label, note=True):
     """Sketch and extrude one nut (`nut_sections`) up its axis, unioned
     into `cad_id`. Returns the app's reply."""
-    sk = mcp.os3d("sketch.create", dict(nut["plane"], name=label + " " + nut["plane"]["name"]),
+    sk = mcp.mdlr("sketch.create", dict(nut["plane"], name=label + " " + nut["plane"]["name"]),
                   note="a sketch normal to the axis at the nut's foot" if note else None)["sketchID"]
-    mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": nut["entities"]}, note=nut["note"] if note else None)
-    return mcp.os3d("feature.extrude", {"sketchID": sk, "seedPoint": nut["seed"], "distance": nut["distance"],
+    mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": nut["entities"]}, note=nut["note"] if note else None)
+    return mcp.mdlr("feature.extrude", {"sketchID": sk, "seedPoint": nut["seed"], "distance": nut["distance"],
                                         "boolean": "union", "booleanTargets": [cad_id]},
                     note="extruded up the axis and unioned into the body" if note else None)
 
@@ -1215,10 +1215,10 @@ class Session:
 
     def shot(self, key, view=None, width=1400, height=1000):
         if view:
-            self.mcp.os3d("command.run", {"id": "view." + view})
-            self.mcp.os3d("command.run", {"id": "view.fit"})
+            self.mcp.mdlr("command.run", {"id": "view." + view})
+            self.mcp.mdlr("command.run", {"id": "view.fit"})
             time.sleep(1.2)                         # standard views animate
-        data = self.mcp.os3d("screenshot", {"width": width, "height": height}, note="viewport " + key)
+        data = self.mcp.mdlr("screenshot", {"width": width, "height": height}, note="viewport " + key)
         path = os.path.join(self.out, "shots", key + ".jpg")
         with open(path, "wb") as f:
             f.write(data)
@@ -1230,7 +1230,7 @@ class Session:
                 "path": os.path.join(folder or self.out, "{}.{}".format(name, fmt))}
         if body:
             args["body"] = [body] if isinstance(body, str) else list(body)
-        reply = self.mcp.os3d("document.export", args, note="export " + name)
+        reply = self.mcp.mdlr("document.export", args, note="export " + name)
         return reply["path"], reply
 
     def stage(self, label, body):
@@ -1259,15 +1259,15 @@ def build(args):
         s.summary["server"] = mcp.server_info
         s.summary["tools"] = mcp.tool_names()
         print("   server", mcp.server_info, "tools", mcp.tool_names())
-        health = mcp.os3d("health", note="is the app there, is a design open")
+        health = mcp.mdlr("health", note="is the app there, is a design open")
         if not health.get("hasDocument"):
             sys.exit("open a design in the app first (launch with M3D_FRESH=1)")
-        state = mcp.os3d("state", note="what is in the design before we start")
+        state = mcp.mdlr("state", note="what is in the design before we start")
         if state["bodies"]:
             print("   note: the design already holds", len(state["bodies"]), "bodies")
 
         s.step("Import the scan")
-        reply = mcp.os3d("document.import", {"path": os.path.abspath(args.scan),
+        reply = mcp.mdlr("document.import", {"path": os.path.abspath(args.scan),
                                              "fileName": os.path.basename(args.scan)},
                          note="the scan becomes a mesh body, placed as the file places it")
         scan_id = reply["bodyIDs"][0]
@@ -1275,7 +1275,7 @@ def build(args):
         s.summary["scan"] = {"id": scan_id, "triangles": reply["triangles"], "bounds": scan["bounds"],
                              "name": scan["name"]}
         print("   scan", scan["name"], reply["triangles"], "triangles, bounds", np.round(scan["bounds"], 1).tolist())
-        mcp.os3d("body.setMaterial", {"bodyIDs": [scan_id], "color": [0.55, 0.62, 0.72, 0.4], "roughness": 0.9},
+        mcp.mdlr("body.setMaterial", {"bodyIDs": [scan_id], "color": [0.55, 0.62, 0.72, 0.4], "roughness": 0.9},
                  note="a see-through grey-blue for the scan, so the model shows inside it")
         s.shot("01-scan-iso", "isometric")
         s.shot("01-scan-front", "front")
@@ -1306,13 +1306,13 @@ def build(args):
                 # built): the profile is revolved, as it was before sections.
                 loft = None
             else:
-                cad = next(b for b in mcp.os3d("state")["bodies"] if b["id"] == cad_id)
+                cad = next(b for b in mcp.mdlr("state")["bodies"] if b["id"] == cad_id)
                 if loft.get("cavity"):
                     s.summary["hollow"] = {k: loft["cavity"][k] for k in ("wallMM", "measuredWallMM", "openEnd")}
                 print("   %d pieces built; volume %.0f mm³" % (sum(1 for r in rows if r["ok"]), cad["volumeMM3"]))
         if loft is None:
             s.step("Revolve the profile")
-            sketch = mcp.os3d("sketch.create", plane, note="a vertical sketch on the scan's own axis")["sketchID"]
+            sketch = mcp.mdlr("sketch.create", plane, note="a vertical sketch on the scan's own axis")["sketchID"]
             # The half-section (`body_section`): lines, arcs for a dome or a
             # belly, a hollow section for a container — the film and the reel
             # revolve the same one.
@@ -1321,18 +1321,18 @@ def build(args):
                 s.summary["hollow"] = section["hollow"]
                 print("   open at the %s (rays fall %.0f mm in): hollow section, wall %.1f mm" % (
                     section["hollow"]["openEnd"], analysis["openTop"]["depthMM"], section["hollow"]["wallMM"]))
-            mcp.os3d("sketch.addEntities", {"sketchID": sketch, "entities": entities}, note=note)
-            reply = mcp.os3d("feature.revolve", {"sketchID": sketch, "seedPoint": seed, "axisPoint": [0, 0],
+            mcp.mdlr("sketch.addEntities", {"sketchID": sketch, "entities": entities}, note=note)
+            reply = mcp.mdlr("feature.revolve", {"sketchID": sketch, "seedPoint": seed, "axisPoint": [0, 0],
                                                  "axisDirection": [0, 1], "angleDegrees": 360},
                              note="360° about the axis")
             cad_id = reply["producedBodyIDs"][0]
             cad = next(b for b in reply["bodies"] if b["id"] == cad_id)
             if section["inner"]:
-                sk_in = mcp.os3d("sketch.create", dict(plane, name=args.label + " cavity"),
+                sk_in = mcp.mdlr("sketch.create", dict(plane, name=args.label + " cavity"),
                                  note="the cavity's sketch, on the same axis plane")["sketchID"]
-                mcp.os3d("sketch.addEntities", {"sketchID": sk_in, "entities": section["inner"]["entities"]},
+                mcp.mdlr("sketch.addEntities", {"sketchID": sk_in, "entities": section["inner"]["entities"]},
                          note=section["inner"]["note"])
-                reply_in = mcp.os3d("feature.revolve", {"sketchID": sk_in, "seedPoint": section["inner"]["seed"],
+                reply_in = mcp.mdlr("feature.revolve", {"sketchID": sk_in, "seedPoint": section["inner"]["seed"],
                                                         "axisPoint": [0, 0], "axisDirection": [0, 1], "angleDegrees": 360,
                                                         "boolean": "subtract", "booleanTargets": [cad_id]},
                                     note="the cavity revolved 360° and subtracted: the container is hollow")
@@ -1345,7 +1345,7 @@ def build(args):
             reply_w = cut_window(mcp, win, cad_id, args.label)
             if reply_w.get("failed"):
                 print("   window cut did not build:", reply_w.get("message"))
-                mcp.os3d("command.run", {"id": "edit.undo"}, note="the refused cut undone")
+                mcp.mdlr("command.run", {"id": "edit.undo"}, note="the refused cut undone")
             else:
                 cad = next(b for b in reply_w["bodies"] if b["id"] == cad_id)
                 print("   %s: volume → %.0f mm³" % (win["note"], cad["volumeMM3"]))
@@ -1368,9 +1368,9 @@ def build(args):
         # reads its id), lofted or not.
         s.summary["revolve"] = {"id": cad_id, "volumeMM3": cad["volumeMM3"], "pappusMM3": pappus,
                                 "profilePoints": len(cleaned), "kind": "loft" if loft else "revolve"}
-        mcp.os3d("body.setMaterial", {"bodyIDs": [cad_id], "color": list(args.color), "roughness": 0.45},
+        mcp.mdlr("body.setMaterial", {"bodyIDs": [cad_id], "color": list(args.color), "roughness": 0.45},
                  note="the model's colour")
-        mcp.os3d("item.setHidden", {"allSketches": True}, note="hide the construction sketch")
+        mcp.mdlr("item.setHidden", {"allSketches": True}, note="hide the construction sketch")
         s.shot("02-loft-iso" if loft else "02-revolve-iso", "isometric")
         s.stage("stage-1-loft" if loft else "stage-1-revolve", cad_id)
 
@@ -1382,7 +1382,7 @@ def build(args):
             reply = revolve_secondary(mcp, sec, cad_id)
             if reply.get("failed"):
                 print("   not built:", reply.get("message"))
-                mcp.os3d("command.run", {"id": "edit.undo"}, note="the refused revolve undone")
+                mcp.mdlr("command.run", {"id": "edit.undo"}, note="the refused revolve undone")
                 s.summary.setdefault("secondaryBodies", []).append({"index": sec["index"], "ok": False,
                                                                      "message": reply.get("message")})
                 continue
@@ -1391,7 +1391,7 @@ def build(args):
             s.summary.setdefault("secondaryBodies", []).append({"index": sec["index"], "ok": True, "volumeMM3": vol,
                                                                  "radiusMM": sec["radiusMM"], "lengthMM": sec["lengthMM"],
                                                                  "parent": sec["parent"], "junction": sec["junction"]})
-            mcp.os3d("item.setHidden", {"allSketches": True})
+            mcp.mdlr("item.setHidden", {"allSketches": True})
             s.shot("02-body-%d-iso" % n, "isometric")
             s.stage("stage-1-body-%d" % n, cad_id)
 
@@ -1404,7 +1404,7 @@ def build(args):
             reply = extrude_nut(mcp, nut, cad_id, args.label)
             if reply.get("failed"):
                 print("   not built:", reply.get("message"))
-                mcp.os3d("command.run", {"id": "edit.undo"}, note="the refused extrude undone")
+                mcp.mdlr("command.run", {"id": "edit.undo"}, note="the refused extrude undone")
                 s.summary.setdefault("nuts", []).append({"label": nut["label"], "ok": False, "message": reply.get("message")})
                 continue
             vol = next(b for b in reply["bodies"] if b["id"] == cad_id)["volumeMM3"]
@@ -1413,7 +1413,7 @@ def build(args):
             s.summary.setdefault("nuts", []).append({"label": nut["label"], "ok": True, "volumeMM3": vol,
                                                      "sides": nut["sides"], "acrossFlatsMM": nut["acrossFlatsMM"],
                                                      "heightMM": nut["distance"], "body": nut["body"]})
-            mcp.os3d("item.setHidden", {"allSketches": True})
+            mcp.mdlr("item.setHidden", {"allSketches": True})
             s.shot("02-nut-%d-iso" % n, "isometric")
             s.stage("stage-1-nut-%d" % n, cad_id)
 
@@ -1428,7 +1428,7 @@ def build(args):
             reply = cut_passage(mcp, pas, cad_id)
             if reply.get("failed"):
                 print("   not cut:", reply.get("message"))
-                mcp.os3d("command.run", {"id": "edit.undo"}, note="the refused cut undone")
+                mcp.mdlr("command.run", {"id": "edit.undo"}, note="the refused cut undone")
                 s.summary.setdefault("passages", []).append({"label": pas["label"], "ok": False, "message": reply.get("message"),
                                                              "body": pas["index"], "parent": pas["parent"]})
                 continue
@@ -1439,7 +1439,7 @@ def build(args):
                                                          "body": pas["index"], "parent": pas["parent"], "end": pas["end"],
                                                          "rMM": pas["rMM"], "depthMM": pas["depthMM"], "runOnMM": pas["runOnMM"],
                                                          "floor": pas["floor"], "capped": pas["capped"]})
-            mcp.os3d("item.setHidden", {"allSketches": True})
+            mcp.mdlr("item.setHidden", {"allSketches": True})
             s.shot("02-passage-%d-iso" % n, "isometric")
             s.stage("stage-1-passage-%d" % n, cad_id)
 
@@ -1459,12 +1459,12 @@ def build(args):
                 prof = [[max(r, 1.0), s] for r, s in boss["profile"]]
                 entities, seed = boss_section(boss)
                 origin = world(axis_origin, axis, u, v, inner, boss["centerHeightMM"], az)
-                sk = mcp.os3d("sketch.create", {"origin": origin, "xAxis": [float(x) for x in t],
+                sk = mcp.mdlr("sketch.create", {"origin": origin, "xAxis": [float(x) for x in t],
                                                 "yAxis": [float(x) for x in d], "name": "Boss %d" % n},
                               note="a sketch through the boss's own axis")["sketchID"]
-                mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": entities},
+                mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": entities},
                          note="%d lines: the boss's half-profile, its axis at u = 0" % len(entities))
-                reply = mcp.os3d("feature.revolve", {"sketchID": sk, "seedPoint": seed, "axisPoint": [0, 0],
+                reply = mcp.mdlr("feature.revolve", {"sketchID": sk, "seedPoint": seed, "axisPoint": [0, 0],
                                                      "axisDirection": [0, 1], "angleDegrees": 360,
                                                      "boolean": "union", "booleanTargets": [cad_id]},
                                  note="revolved about its axis and unioned into the body")
@@ -1484,22 +1484,22 @@ def build(args):
                 neck_r = max(min(boss.get("neckWidthMM", boss["widthMM"] * 0.85), boss["widthMM"] * 0.88) / 2, 8.0)
                 cap_r = max(boss["widthMM"] / 2, neck_r + 2.0)
                 origin = world(axis_origin, axis, u, v, inner, boss["centerHeightMM"], az)
-                sk = mcp.os3d("sketch.create", {"origin": origin, "xAxis": [float(x) for x in t],
+                sk = mcp.mdlr("sketch.create", {"origin": origin, "xAxis": [float(x) for x in t],
                                                 "yAxis": [float(x) for x in axis], "name": "Boss %d" % n},
                               note="a sketch facing along the boss")["sketchID"]
-                mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": [
+                mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": [
                     {"kind": "circle", "center": [0, 0], "radius": round(neck_r, 2)}]})
                 length = reach - cap_len - inner
-                reply = mcp.os3d("feature.extrude", {"sketchID": sk, "seedPoint": [0, 0], "distance": round(length, 2),
+                reply = mcp.mdlr("feature.extrude", {"sketchID": sk, "seedPoint": [0, 0], "distance": round(length, 2),
                                                      "boolean": "union", "booleanTargets": [cad_id]},
                                  note="the nozzle, unioned into the body")
                 vol_after_neck = next(b for b in reply["bodies"] if b["id"] == cad_id)["volumeMM3"]
                 cap_origin = world(axis_origin, axis, u, v, reach - cap_len - 2.0, boss["centerHeightMM"], az)
-                sk2 = mcp.os3d("sketch.create", {"origin": cap_origin, "xAxis": [float(x) for x in t],
+                sk2 = mcp.mdlr("sketch.create", {"origin": cap_origin, "xAxis": [float(x) for x in t],
                                                  "yAxis": [float(x) for x in axis], "name": "Cap %d" % n})["sketchID"]
-                mcp.os3d("sketch.addEntities", {"sketchID": sk2, "entities": [
+                mcp.mdlr("sketch.addEntities", {"sketchID": sk2, "entities": [
                     {"kind": "circle", "center": [0, 0], "radius": round(cap_r, 2)}]})
-                reply = mcp.os3d("feature.extrude", {"sketchID": sk2, "seedPoint": [0, 0], "distance": round(cap_len + 2.0, 2),
+                reply = mcp.mdlr("feature.extrude", {"sketchID": sk2, "seedPoint": [0, 0], "distance": round(cap_len + 2.0, 2),
                                                      "boolean": "union", "booleanTargets": [cad_id]},
                                  note="the cap")
                 vol = next(b for b in reply["bodies"] if b["id"] == cad_id)["volumeMM3"]
@@ -1508,18 +1508,18 @@ def build(args):
                 s.summary.setdefault("bosses", []).append({
                     "azimuthDeg": az, "centerHeightMM": boss["centerHeightMM"], "neckRadiusMM": neck_r,
                     "capRadiusMM": cap_r, "reachMM": reach, "volumeMM3": vol})
-            mcp.os3d("item.setHidden", {"allSketches": True})
+            mcp.mdlr("item.setHidden", {"allSketches": True})
             s.shot("03-boss-%d-iso" % n, "isometric")
             s.stage("stage-%d-boss-%d" % (n + 1, n), cad_id)
 
         s.step("Check the solid")
-        check = mcp.os3d("check", {"body": cad_id}, note="is the model a valid closed solid")
+        check = mcp.mdlr("check", {"body": cad_id}, note="is the model a valid closed solid")
         health_row = check["bodies"][0]["health"]
         print("   valid", health_row["valid"], "findings", health_row.get("findings"),
               "faces", health_row.get("counts", {}).get("faces"))
         s.summary["check"] = {"valid": health_row["valid"], "findings": health_row.get("findings"),
                               "counts": health_row.get("counts")}
-        state = mcp.os3d("state")
+        state = mcp.mdlr("state")
         s.summary["cad"] = next(b for b in state["bodies"] if b["id"] == cad_id)
         s.summary["cad"]["brep"] = s.summary["cad"].get("brep")
 
@@ -1528,18 +1528,18 @@ def build(args):
         s.shot("04-both-front", "front")
         s.shot("04-both-top", "top")
         s.shot("04-both-right", "right")
-        mcp.os3d("item.setHidden", {"ids": [scan_id]}, note="scan hidden: the model alone")
+        mcp.mdlr("item.setHidden", {"ids": [scan_id]}, note="scan hidden: the model alone")
         s.shot("05-cad-iso", "isometric")
         s.shot("05-cad-front", "front")
-        mcp.os3d("view.visualize", {"preset": "Studio", "background": "color", "backgroundColor": [1, 1, 1],
+        mcp.mdlr("view.visualize", {"preset": "Studio", "background": "color", "backgroundColor": [1, 1, 1],
                                     "groundShadow": True}, note="a render-style picture")
         time.sleep(1.0)
         s.shot("06-cad-visualize", "isometric", 1600, 1200)
-        mcp.os3d("view.visualize", {"off": True})
-        mcp.os3d("item.setHidden", {"ids": [scan_id], "hidden": False}, note="scan back")
+        mcp.mdlr("view.visualize", {"off": True})
+        mcp.mdlr("item.setHidden", {"ids": [scan_id], "hidden": False}, note="scan back")
 
         s.step("Accuracy report from the app")
-        report = mcp.os3d("accuracy", {"reference": scan_id, "model": cad_id, "tolerance": args.tolerance,
+        report = mcp.mdlr("accuracy", {"reference": scan_id, "model": cad_id, "tolerance": args.tolerance,
                                        "views": ["front", "top", "right"]},
                           note="silhouette overlays + surface deviation, both ways")
         with open(os.path.join(args.out, "accuracy.json"), "w") as f:
@@ -1547,7 +1547,7 @@ def build(args):
         print("   " + report["summary"])
         overlays = {}
         for view in ("front", "top", "right"):
-            data = mcp.os3d("accuracy.image", {"reference": scan_id, "model": cad_id, "view": view,
+            data = mcp.mdlr("accuracy.image", {"reference": scan_id, "model": cad_id, "view": view,
                                                "tolerance": args.tolerance, "width": 1400},
                             note="overlay picture, %s" % view)
             path = os.path.join(args.out, "overlays", view + ".jpg")
@@ -1569,7 +1569,7 @@ def build(args):
             print("   ", fmt, path, reply.get("sizeMM"))
         path, reply = s.export("scan", "stl", body=scan_id)
         s.summary["exports"]["scan"] = {"path": path, "bytes": reply["bytes"]}
-        archive = os.path.join(args.out, args.name + ".os3d")
+        archive = os.path.join(args.out, args.name + ".mdlr")
         s.summary["design"] = archive
 
         s.summary["calls"] = len(mcp.calls)

@@ -9,7 +9,7 @@
 //  1 unit = 1 mm convention.
 //
 //  3MF is Z-up. The plain export writes the design as it is modelled (Y-up)
-//  and says so in an `os3d:UpAxis` metadata entry, which `ThreeMFImporter`
+//  and says so in an `mdlr:UpAxis` metadata entry, which `ThreeMFImporter`
 //  reads so the file comes back as it left; a file already turned Z-up (the
 //  slicer export, `up=z`) carries no entry and is standard 3MF.
 //
@@ -61,7 +61,7 @@ nonisolated enum ThreeMFExporter {
         let groupID = bodies.count + 1
         var out = """
         <?xml version="1.0" encoding="UTF-8"?>
-        <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:os3d="\(metadataNamespace)">
+        <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:mdlr="\(metadataNamespace)">
         <metadata name="Application">Modlr</metadata>
         """
         out += "\n"

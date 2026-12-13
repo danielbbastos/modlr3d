@@ -120,7 +120,7 @@ nonisolated enum AgentRoute: Sendable, Equatable {
     /// (u, v) millimetres — the numeric truth behind a drawn profile, so a
     /// sketch built by touch can be checked without reading pixels.
     case sketches
-    /// The open design as a `.os3d` archive (the same bytes Export Project
+    /// The open design as a `.mdlr` archive (the same bytes Export Project
     /// writes), after a save and a fresh thumbnail — how the bundled sample
     /// designs in `modlr3d/Demos/` are baked (`scripts/demo_models.py`).
     case archive

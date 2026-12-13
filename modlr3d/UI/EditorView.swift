@@ -35,11 +35,11 @@ struct ExportDocument: FileDocument {
     /// FreeCAD document: no system UTI either (dynamic, paired with `.data`).
     static let freeCADType = UTType(filenameExtension: FreeCADKit.fileExtension) ?? .data
     static let usdzType = UTType.usdz
-    /// The .os3d project archive (Phase F, spec §13).
-    static let os3dType = UTType(filenameExtension: "os3d") ?? .data
+    /// The .mdlr project archive (Phase F, spec §13).
+    static let mdlrType = UTType(filenameExtension: "mdlr") ?? .data
     static var readableContentTypes: [UTType] {
         [stlType, objType, threeMFType, glbType, dxfType, stepType, igesType,
-         usdzType, os3dType, .png, .data]
+         usdzType, mdlrType, .png, .data]
     }
 
     var data: Data
@@ -347,7 +347,7 @@ struct EditorView: View {
             // STEP and DXF have no system-declared UTI, so these resolve to
             // DYNAMIC types (`dyn.…`) that match no file in the picker.
             // `.data` is what makes the files selectable — the same escape
-            // hatch the `.os3d` archive importer already uses.
+            // hatch the `.mdlr` archive importer already uses.
             case .dxf: [ExportDocument.dxfType, .data]
             case .step: [ExportDocument.stepType, .data]
             case .iges: [ExportDocument.igesType, .data]
@@ -1121,7 +1121,7 @@ struct EditorView: View {
     ) -> [ExportFileItem]? {
         guard let payloads else { return nil }
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("os3d-perbody-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("mdlr-perbody-\(UUID().uuidString)", isDirectory: true)
         do {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true
@@ -1147,7 +1147,7 @@ struct EditorView: View {
         _ files: [(fileName: String, data: Data)], viewModel: EditorViewModel
     ) -> [ExportFileItem]? {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("os3d-export-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("mdlr-export-\(UUID().uuidString)", isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             return try files.map { file in
@@ -1195,7 +1195,7 @@ struct EditorView: View {
     private func presentARPreview(_ viewModel: EditorViewModel) {
         guard let data = viewModel.exportUSDZ() else { return }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("os3d-ar-preview-\(UUID().uuidString)")
+            .appendingPathComponent("mdlr-ar-preview-\(UUID().uuidString)")
             .appendingPathExtension("usdz")
         do {
             try data.write(to: url)
@@ -1429,14 +1429,14 @@ struct EditorView: View {
         // Full-fidelity project archive: sketches, features, variables —
         // everything (Phase F, spec §13). Mesh exports above are geometry-
         // only; this one round-trips back through Import on any device.
-        Button("Project Archive (.os3d)") {
+        Button("Project Archive (.mdlr)") {
             viewModel.session.save()   // rows must reflect live edits
             if let data = ProjectArchive
                 .archive(from: viewModel.session.project).encoded() {
                 exportDocument = ExportDocument(
                     data: data,
-                    contentType: ExportDocument.os3dType,
-                    fileExtension: "os3d"
+                    contentType: ExportDocument.mdlrType,
+                    fileExtension: "mdlr"
                 )
             }
         }

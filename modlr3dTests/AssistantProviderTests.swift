@@ -16,7 +16,7 @@ import XCTest
 final class AssistantProviderTests: XCTestCase {
 
     private let mcpTools: [[String: Any]] = [[
-        "name": "os3d", "title": "Modlr", "description": "Everything goes through this tool.",
+        "name": "mdlr", "title": "Modlr", "description": "Everything goes through this tool.",
         "inputSchema": ["type": "object",
                         "properties": ["op": ["type": "string", "description": "Operation name."],
                                        "args": ["type": "object", "description": "Arguments."]],
@@ -31,7 +31,7 @@ final class AssistantProviderTests: XCTestCase {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
-    private func call(_ id: String, _ input: [String: Any], name: String = "os3d") -> AssistantToolCall {
+    private func call(_ id: String, _ input: [String: Any], name: String = "mdlr") -> AssistantToolCall {
         AssistantToolCall(id: id, name: name, input: input, invalidInput: nil)
     }
 
@@ -79,7 +79,7 @@ final class AssistantProviderTests: XCTestCase {
                                            mcpTools: mcpTools, conversation: [], options: AssistantRequestOptions())
             let text = String(decoding: request.body, as: UTF8.self)
             XCTAssertTrue(text.contains("THE-SYSTEM-PROMPT"), "\(provider)")
-            XCTAssertTrue(text.contains("\"os3d\""), "\(provider)")
+            XCTAssertTrue(text.contains("\"mdlr\""), "\(provider)")
             XCTAssertTrue(text.contains("Everything goes through this tool."), "\(provider)")
         }
     }
@@ -102,7 +102,7 @@ final class AssistantProviderTests: XCTestCase {
         let tools = body["tools"] as? [[String: Any]] ?? []
         XCTAssertEqual(tools.count, 1)
         XCTAssertEqual(tools[0]["type"] as? String, "function")
-        XCTAssertEqual(tools[0]["name"] as? String, "os3d")
+        XCTAssertEqual(tools[0]["name"] as? String, "mdlr")
         XCTAssertEqual(tools[0]["strict"] as? Bool, false, "args is a free-form object, which strict mode refuses")
         XCTAssertNotNil(tools[0]["parameters"] as? [String: Any])
         let first = (body["input"] as? [[String: Any]])?.first
@@ -149,7 +149,7 @@ final class AssistantProviderTests: XCTestCase {
             ["id": "rs_1", "type": "reasoning", "summary": [Any](), "encrypted_content": "ENCRYPTED"],
             ["id": "msg_1", "type": "message", "role": "assistant", "status": "completed",
              "content": [["type": "output_text", "text": "Building a cube.", "annotations": [Any]()]]],
-            ["id": "fc_1", "type": "function_call", "call_id": "call_1", "name": "os3d", "status": "completed",
+            ["id": "fc_1", "type": "function_call", "call_id": "call_1", "name": "mdlr", "status": "completed",
              "arguments": "{\"op\":\"sketch.create\",\"args\":{\"plane\":\"xz\"}}"],
         ]
     }
@@ -167,7 +167,7 @@ final class AssistantProviderTests: XCTestCase {
             ["type": "response.output_item.added", "item": ["type": "message"]],
             ["type": "response.output_text.delta", "delta": "Building "],
             ["type": "response.output_text.delta", "delta": "a cube."],
-            ["type": "response.output_item.added", "item": ["type": "function_call", "name": "os3d"]],
+            ["type": "response.output_item.added", "item": ["type": "function_call", "name": "mdlr"]],
             ["type": "response.function_call_arguments.delta", "delta": "{\"op\""],
             ["type": status == "completed" ? "response.completed" : "response.\(status)", "response": response],
         ]
@@ -180,7 +180,7 @@ final class AssistantProviderTests: XCTestCase {
         XCTAssertTrue(updates.contains(.thinking))
         XCTAssertTrue(updates.contains(.text("Building ")))
         XCTAssertTrue(updates.contains(.text("a cube.")))
-        XCTAssertTrue(updates.contains(.toolStarted(name: "os3d")))
+        XCTAssertTrue(updates.contains(.toolStarted(name: "mdlr")))
         XCTAssertFalse(stream.endedMidReply)
         XCTAssertNil(stream.failure)
 
@@ -228,7 +228,7 @@ final class AssistantProviderTests: XCTestCase {
 
     func testOpenAIUnparseableArgumentsAreRefusedNotRun() {
         var stream = OpenAIStream()
-        let broken: [[String: Any]] = [["type": "function_call", "call_id": "call_9", "name": "os3d",
+        let broken: [[String: Any]] = [["type": "function_call", "call_id": "call_9", "name": "mdlr",
                                         "arguments": "{\"op\":\"feature.extrude\",\"args\":{\"dist"]]
         for event in openAIEvents(output: broken) { _ = stream.consume(data: json(event)) }
         let call = stream.reply.calls[0]
@@ -236,7 +236,7 @@ final class AssistantProviderTests: XCTestCase {
         XCTAssertTrue(call.problem?.contains("INVALID_JSON") == true)
 
         var empty = OpenAIStream()
-        let noArguments: [[String: Any]] = [["type": "function_call", "call_id": "c", "name": "os3d", "arguments": ""]]
+        let noArguments: [[String: Any]] = [["type": "function_call", "call_id": "c", "name": "mdlr", "arguments": ""]]
         for event in openAIEvents(output: noArguments) { _ = empty.consume(data: json(event)) }
         XCTAssertNil(empty.reply.calls[0].invalidInput)
         XCTAssertNotNil(empty.reply.calls[0].problem, "no op: refused by the check")
@@ -293,7 +293,7 @@ final class AssistantProviderTests: XCTestCase {
         let body = object(request.body)
         XCTAssertEqual((((body["systemInstruction"] as? [String: Any])?["parts"] as? [[String: Any]])?.first)?["text"] as? String, "SYS")
         let declaration = (((body["tools"] as? [[String: Any]])?.first)?["functionDeclarations"] as? [[String: Any]])?.first
-        XCTAssertEqual(declaration?["name"] as? String, "os3d")
+        XCTAssertEqual(declaration?["name"] as? String, "mdlr")
         XCTAssertNotNil(declaration?["parametersJsonSchema"] as? [String: Any], "the tool's own schema is passed as it is")
         XCTAssertNil(declaration?["parameters"])
         let first = (body["contents"] as? [[String: Any]])?.first
@@ -340,7 +340,7 @@ final class AssistantProviderTests: XCTestCase {
         XCTAssertEqual(contents.count, 1, "a message nothing answered takes the text as another part")
         XCTAssertEqual((contents[0]["parts"] as? [[String: Any]])?.count, 2)
 
-        contents.append(["role": "model", "parts": [["functionCall": ["name": "os3d", "args": ["op": "state"]]]]])
+        contents.append(["role": "model", "parts": [["functionCall": ["name": "mdlr", "args": ["op": "state"]]]]])
         contents.append(GeminiWire.toolResults([(call("local-call-1", ["op": "state"]), [.text("{\"bodies\":[]}")], false)]))
         GeminiWire.appendUserText("and now a hole", to: &contents)
         XCTAssertEqual(contents.count, 4, "text does not join a message of tool answers")
@@ -361,7 +361,7 @@ final class AssistantProviderTests: XCTestCase {
         let parts = (message["parts"] as? [[String: Any]] ?? []).compactMap { $0["functionResponse"] as? [String: Any] }
         XCTAssertEqual(parts.count, 4, "one message answers every call of the reply")
 
-        XCTAssertEqual(parts[0]["name"] as? String, "os3d")
+        XCTAssertEqual(parts[0]["name"] as? String, "mdlr")
         XCTAssertEqual(parts[0]["id"] as? String, "fc-1")
         XCTAssertNotNil((parts[0]["response"] as? [String: Any])?["bodies"], "a JSON answer is the object it is")
 
@@ -391,10 +391,10 @@ final class AssistantProviderTests: XCTestCase {
         var stream = GeminiStream()
         XCTAssertEqual(stream.consume(data: json(geminiChunk([["text": "Building "]]))), .text("Building "))
         XCTAssertEqual(stream.consume(data: json(geminiChunk([["text": "a cube."]]))), .text("a cube."))
-        let callPart: [String: Any] = ["functionCall": ["name": "os3d", "id": "fc-1", "args": ["op": "sketch.create"]],
+        let callPart: [String: Any] = ["functionCall": ["name": "mdlr", "id": "fc-1", "args": ["op": "sketch.create"]],
                                        "thoughtSignature": "SIGNATURE-1"]
-        let second: [String: Any] = ["functionCall": ["name": "os3d", "args": ["op": "state"]]]
-        XCTAssertEqual(stream.consume(data: json(geminiChunk([callPart, second]))), .toolStarted(name: "os3d"))
+        let second: [String: Any] = ["functionCall": ["name": "mdlr", "args": ["op": "state"]]]
+        XCTAssertEqual(stream.consume(data: json(geminiChunk([callPart, second]))), .toolStarted(name: "mdlr"))
         XCTAssertTrue(stream.endedMidReply, "no finish reason yet")
         _ = stream.consume(data: json(geminiChunk([], finish: "STOP",
                                                   usage: ["promptTokenCount": 200, "candidatesTokenCount": 20, "thoughtsTokenCount": 15])))
@@ -514,7 +514,7 @@ final class AssistantProviderTests: XCTestCase {
             return AssistantStream.anthropic(stream).reply
         }
         let text: [String: Any] = ["type": "text", "text": "Hello."]
-        let toolUse: [String: Any] = ["type": "tool_use", "id": "t1", "name": "os3d", "input": ["op": "state"]]
+        let toolUse: [String: Any] = ["type": "tool_use", "id": "t1", "name": "mdlr", "input": ["op": "state"]]
 
         let asking = reply(stop: "tool_use", blocks: [text, toolUse])
         XCTAssertEqual(asking.outcome, .toolCalls)

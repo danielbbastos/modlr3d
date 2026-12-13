@@ -2,7 +2,7 @@
 //  ProjectArchive.swift
 //  modlr3d
 //
-//  The .os3d project archive (Phase F, spec §13): a single-file, full-fidelity
+//  The .mdlr project archive (Phase F, spec §13): a single-file, full-fidelity
 //  snapshot of a project — bodies (with their compact mesh blobs), sketches,
 //  planes, images, symbols, the feature graph, variables, rollback marker and
 //  thumbnail. The records carry the SAME pre-encoded JSON/mesh blobs the

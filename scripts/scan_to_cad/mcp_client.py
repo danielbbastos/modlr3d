@@ -8,8 +8,8 @@ a session can be written up afterwards (`transcript_markdown`).
     with MCPClient(port=8947, log_dir="run") as mcp:
         mcp.initialize()
         print(mcp.tool_names())
-        state = mcp.os3d("state")
-        mcp.os3d("sketch.create", {"name": "Profile"})
+        state = mcp.mdlr("state")
+        mcp.mdlr("sketch.create", {"name": "Profile"})
 
 Nothing here knows about the app's HTTP endpoints: the server does, and the
 point of driving the server rather than curl is to exercise the same tool
@@ -120,13 +120,13 @@ class MCPClient:
             raise MCPError("{} {}".format(name, (arguments or {}).get("op", "")), text)
         return result, parsed
 
-    def os3d(self, op, args=None, note=None):
-        """`os3d {op, args}` → the parsed reply (a dict for JSON replies, bytes
+    def mdlr(self, op, args=None, note=None):
+        """`mdlr {op, args}` → the parsed reply (a dict for JSON replies, bytes
         for a picture). A feature that was recorded but did not build raises."""
         arguments = {"op": op}
         if args:
             arguments["args"] = args
-        _, parsed = self.call("os3d", arguments, note=note)
+        _, parsed = self.call("mdlr", arguments, note=note)
         if isinstance(parsed, dict) and parsed.get("failed"):
             raise MCPError(op, parsed.get("message", json.dumps(parsed)))
         return parsed

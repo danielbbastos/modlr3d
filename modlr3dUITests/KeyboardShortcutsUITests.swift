@@ -19,7 +19,7 @@ final class KeyboardShortcutsUITests: XCTestCase {
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         // A clean slate whatever an earlier run stored.
-        app.launchArguments += ["-os3d.keyboardShortcuts", "{}"]
+        app.launchArguments += ["-mdlr.keyboardShortcuts", "{}"]
         app.launch()
         XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 15))
 

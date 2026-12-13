@@ -172,18 +172,18 @@ def main():
 
     with MCPClient(port=args.port, log_dir=args.out) as mcp:
         mcp.initialize()
-        health = mcp.os3d("health")
+        health = mcp.mdlr("health")
         if not health.get("hasDocument"):
             sys.exit("open a design in the app first (launch with M3D_FRESH=1)")
         if args.reference:
-            reply = mcp.os3d("document.import", {"path": os.path.abspath(args.reference),
+            reply = mcp.mdlr("document.import", {"path": os.path.abspath(args.reference),
                                                  "fileName": os.path.basename(args.reference)},
                              note="the reference mesh, where the file places it")
             ref_ids = reply["bodyIDs"]
             summary["reference"] = {"ids": ref_ids, "triangles": reply.get("triangles"),
                                     "bounds": [b["bounds"] for b in reply["bodies"] if b["id"] in ref_ids]}
-            mcp.os3d("item.select", {"ids": []})
-            mcp.os3d("body.setMaterial", {"bodyIDs": ref_ids, "color": [0.55, 0.62, 0.72, 0.4], "roughness": 0.9})
+            mcp.mdlr("item.select", {"ids": []})
+            mcp.mdlr("body.setMaterial", {"bodyIDs": ref_ids, "color": [0.55, 0.62, 0.72, 0.4], "roughness": 0.9})
             print("reference:", len(ref_ids), "bodies,", reply.get("triangles"), "triangles")
 
         bodies = {}          # part name → body id
@@ -196,7 +196,7 @@ def main():
                 sys.exit("%s: boolean target %r has no body yet" % (name, part.get("target")))
             if kind == "extrude":
                 pl = part["plane"]
-                sk = mcp.os3d("sketch.create", {"origin": pl["origin"], "xAxis": pl["xAxis"], "yAxis": pl["yAxis"],
+                sk = mcp.mdlr("sketch.create", {"origin": pl["origin"], "xAxis": pl["xAxis"], "yAxis": pl["yAxis"],
                                                 "name": name}, note="sketch for " + name)["sketchID"]
                 if "segments" in part:
                     ents = sketch_entities(part["segments"])
@@ -207,7 +207,7 @@ def main():
                     seed = c["center"]
                 else:
                     sys.exit(name + ": an extrude needs segments or a circle")
-                mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": ents},
+                mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": ents},
                          note="%d entities (%d arcs)" % (len(ents), sum(e["kind"] == "arc" for e in ents)))
                 req = {"sketchID": sk, "seedPoint": seed, "distance": part["distance"]}
                 if part.get("symmetric"):
@@ -215,13 +215,13 @@ def main():
                 if boolean:
                     req["boolean"] = boolean
                     req["booleanTargets"] = [target]
-                reply = mcp.os3d("feature.extrude", req, note="%s: extrude %.2f mm%s" % (
+                reply = mcp.mdlr("feature.extrude", req, note="%s: extrude %.2f mm%s" % (
                     name, part["distance"], " (%s into %s)" % (boolean, part.get("target")) if boolean else ""))
             elif kind == "revolve":
                 ax = part["axis"]
                 u, d = radial_frame(ax["direction"])
                 origin = [float(x) for x in ax["origin"]]
-                sk = mcp.os3d("sketch.create", {"origin": origin, "xAxis": [float(x) for x in u],
+                sk = mcp.mdlr("sketch.create", {"origin": origin, "xAxis": [float(x) for x in u],
                                                 "yAxis": [float(x) for x in d], "name": name},
                               note="a sketch through the axis of " + name)["sketchID"]
                 if "profile" in part:
@@ -239,13 +239,13 @@ def main():
                     seed = [r * 0.4, 0.0]
                 else:
                     sys.exit(name + ": a revolve needs a profile or an arc")
-                mcp.os3d("sketch.addEntities", {"sketchID": sk, "entities": ents}, note="%d entities" % len(ents))
+                mcp.mdlr("sketch.addEntities", {"sketchID": sk, "entities": ents}, note="%d entities" % len(ents))
                 req = {"sketchID": sk, "seedPoint": seed, "axisPoint": [0, 0], "axisDirection": [0, 1],
                        "angleDegrees": 360}
                 if boolean:
                     req["boolean"] = boolean
                     req["booleanTargets"] = [target]
-                reply = mcp.os3d("feature.revolve", req, note="%s: revolve 360°" % name)
+                reply = mcp.mdlr("feature.revolve", req, note="%s: revolve 360°" % name)
             else:
                 sys.exit("%s: unknown kind %r" % (name, kind))
             produced = reply.get("producedBodyIDs") or []
@@ -263,26 +263,26 @@ def main():
             print("  %-14s %-8s body %s  bounds %s  volume %s" % (
                 name, kind, body[:8], np.round(row.get("bounds", []), 1).tolist() if row.get("bounds") else "?",
                 ("%.0f" % row["volumeMM3"]) if row.get("volumeMM3") else "?"))
-            mcp.os3d("item.setHidden", {"allSketches": True})
+            mcp.mdlr("item.setHidden", {"allSketches": True})
         model_ids = sorted(set(bodies.values()), key=lambda i: list(bodies.values()).index(i))
-        mcp.os3d("body.setMaterial", {"bodyIDs": model_ids, "color": list(colour), "roughness": 0.45})
-        mcp.os3d("item.select", {"ids": []})
+        mcp.mdlr("body.setMaterial", {"bodyIDs": model_ids, "color": list(colour), "roughness": 0.45})
+        mcp.mdlr("item.select", {"ids": []})
         for name, bid in bodies.items():
             summary["bodies"][bid] = name
         # Check every body and export.
         for bid in model_ids:
-            check = mcp.os3d("check", {"body": bid})
+            check = mcp.mdlr("check", {"body": bid})
             health_row = check["bodies"][0]["health"]
             summary["parts"][summary["bodies"][bid]]["valid"] = health_row["valid"]
             if not health_row["valid"]:
                 print("  INVALID:", summary["bodies"][bid], health_row.get("findings"))
         path = os.path.join(os.path.abspath(args.out), summary["name"] + "-cad.stl")
-        reply = mcp.os3d("document.export", {"format": "stl", "up": "y", "name": summary["name"] + "-cad",
+        reply = mcp.mdlr("document.export", {"format": "stl", "up": "y", "name": summary["name"] + "-cad",
                                              "path": path, "body": model_ids}, note="every model body")
         summary["export"] = reply.get("path", path)
         for name, bid in bodies.items():
             p = os.path.join(os.path.abspath(args.out), "%s-%s.stl" % (summary["name"], name))
-            mcp.os3d("document.export", {"format": "stl", "up": "y", "name": name, "path": p, "body": [bid]},
+            mcp.mdlr("document.export", {"format": "stl", "up": "y", "name": name, "path": p, "body": [bid]},
                      note="body of " + name)
             summary["parts"][name]["stl"] = p
         summary["modelBodies"] = model_ids

@@ -23,7 +23,7 @@
 //  skill, where a checkout has one);
 //  `AgentMCPTests` keeps the copies honest.
 //
-//  Pure values throughout (the file write for `os3d_export` is handed in), so
+//  Pure values throughout (the file write for `mdlr_export` is handed in), so
 //  it is unit-testable without a socket or an editor.
 //
 
@@ -61,7 +61,7 @@ nonisolated enum AgentMCP {
     nonisolated struct ToolCall: Sendable {
         var name: String
         var route: AgentRoute
-        /// `os3d_export` only: the file name the person (or the model) asked for.
+        /// `mdlr_export` only: the file name the person (or the model) asked for.
         var exportName: String?
         var exportFormat: AgentExportFormat?
     }
@@ -116,7 +116,7 @@ nonisolated enum AgentMCP {
         case "tools/call":
             let name = params["name"] as? String ?? ""
             let arguments = params["arguments"] as? [String: Any] ?? [:]
-            if name == "os3d_guide" || (name == "os3d" && arguments["op"] as? String == "guide") {
+            if name == "mdlr_guide" || (name == "mdlr" && arguments["op"] as? String == "guide") {
                 return .reply(rpcResult(id: id, toolText(guide, isError: false)))
             }
             switch restRequest(tool: name, arguments: arguments) {
@@ -125,7 +125,7 @@ nonisolated enum AgentMCP {
             case .success(let rest):
                 var call = ToolCall(name: name, route: AgentRouter.route(rest))
                 if case .export = call.route {
-                    // `os3d_exec {op: document.export, args: {…}}` or the unlisted `os3d_export {…}`.
+                    // `mdlr_exec {op: document.export, args: {…}}` or the unlisted `mdlr_export {…}`.
                     let exportArgs = (arguments["args"] as? [String: Any]) ?? arguments
                     call.exportName = exportArgs["name"] as? String
                     call.exportFormat = AgentExportFormat(rawValue: (exportArgs["format"] as? String ?? "stl").lowercased())
@@ -141,12 +141,12 @@ nonisolated enum AgentMCP {
 
     nonisolated struct Problem: Error, Sendable { var message: String }
 
-    /// `os3d` read ops → the (unlisted) per-endpoint tools that serve them.
+    /// `mdlr` read ops → the (unlisted) per-endpoint tools that serve them.
     static let readOps: [String: String] = [
-        "health": "os3d_health", "state": "os3d_state", "faces": "os3d_faces", "edges": "os3d_edges",
-        "sketches": "os3d_sketches", "check": "os3d_check", "screenshot": "os3d_screenshot",
-        "commands": "os3d_list_commands", "accuracy": "os3d_accuracy", "accuracy.image": "os3d_accuracy_image",
-        "measure": "os3d_measure",
+        "health": "mdlr_health", "state": "mdlr_state", "faces": "mdlr_faces", "edges": "mdlr_edges",
+        "sketches": "mdlr_sketches", "check": "mdlr_check", "screenshot": "mdlr_screenshot",
+        "commands": "mdlr_list_commands", "accuracy": "mdlr_accuracy", "accuracy.image": "mdlr_accuracy_image",
+        "measure": "mdlr_measure",
     ]
 
     /// The REST request a tool call stands for. Everything past this point is
@@ -162,59 +162,59 @@ nonisolated enum AgentMCP {
         func bodyID() -> String? { (arguments["body"] as? String).flatMap { $0.isEmpty ? nil : $0 } }
 
         switch tool {
-        case "os3d":
+        case "mdlr":
             // The ONE listed tool. Claude Desktop asks the person to approve
             // each tool by name on first use (a read-only annotation only
             // groups a tool in Settings, it does not skip the prompt — checked
             // on 2.110), so reads and changes share a name and one approval.
             guard let op = arguments["op"] as? String, !op.isEmpty else {
-                return .failure(Problem(message: "os3d needs an 'op' — health, state, faces, edges, check, screenshot, or a change such as feature.extrude. The guide (op guide) lists them all."))
+                return .failure(Problem(message: "mdlr needs an 'op' — health, state, faces, edges, check, screenshot, or a change such as feature.extrude. The guide (op guide) lists them all."))
             }
             let args = arguments["args"] as? [String: Any] ?? [:]
             if let read = readOps[op] { return restRequest(tool: read, arguments: args) }
-            return restRequest(tool: "os3d_exec", arguments: arguments)
-        case "os3d_health":        return get("/v1/health")
-        case "os3d_list_commands": return get("/v1/commands")
-        case "os3d_state":         return get("/v1/state")
-        case "os3d_sketches":      return get("/v1/sketches")
-        case "os3d_run_command":
+            return restRequest(tool: "mdlr_exec", arguments: arguments)
+        case "mdlr_health":        return get("/v1/health")
+        case "mdlr_list_commands": return get("/v1/commands")
+        case "mdlr_state":         return get("/v1/state")
+        case "mdlr_sketches":      return get("/v1/sketches")
+        case "mdlr_run_command":
             guard let id = arguments["id"] as? String, !id.isEmpty else {
-                return .failure(Problem(message: "command.run needs an 'id' such as view.fit or edit.undo. os3d_list_commands lists them."))
+                return .failure(Problem(message: "command.run needs an 'id' such as view.fit or edit.undo. mdlr_list_commands lists them."))
             }
             return post("/v1/command", ["id": id])
-        case "os3d_exec":
+        case "mdlr_exec":
             guard let op = arguments["op"] as? String, !op.isEmpty else {
-                return .failure(Problem(message: "os3d_exec needs an 'op'. os3d_guide lists the operations."))
+                return .failure(Problem(message: "mdlr_exec needs an 'op'. mdlr_guide lists the operations."))
             }
             let args = arguments["args"] as? [String: Any] ?? [:]
             // Views, undo and export are exec ops too, so the one listed tool
-            // (`os3d`, which forwards here) covers them with a single approval.
+            // (`mdlr`, which forwards here) covers them with a single approval.
             switch op {
-            case "command.run":    return restRequest(tool: "os3d_run_command", arguments: args)
-            case "document.export": return restRequest(tool: "os3d_export", arguments: args)
+            case "command.run":    return restRequest(tool: "mdlr_run_command", arguments: args)
+            case "document.export": return restRequest(tool: "mdlr_export", arguments: args)
             default:               return post("/v1/exec", ["op": op, "args": args])
             }
-        case "os3d_faces", "os3d_edges":
+        case "mdlr_faces", "mdlr_edges":
             guard let body = bodyID() else {
-                return .failure(Problem(message: "\(tool) needs 'body' — a body id from os3d_state."))
+                return .failure(Problem(message: "\(tool) needs 'body' — a body id from mdlr_state."))
             }
-            return get(tool == "os3d_faces" ? "/v1/faces" : "/v1/edges", ["body": body])
-        case "os3d_measure":
+            return get(tool == "mdlr_faces" ? "/v1/faces" : "/v1/edges", ["body": body])
+        case "mdlr_measure":
             // Items and the deltas switch travel as the JSON body.
             return post("/v1/measure", arguments)
-        case "os3d_check":
+        case "mdlr_check":
             var query: [String: String] = [:]
             if let body = bodyID() { query["body"] = body }
             if arguments["bop"] as? Bool == true { query["bop"] = "1" }
             return get("/v1/check", query)
-        case "os3d_screenshot":
+        case "mdlr_screenshot":
             // JPEG under a byte budget: the result is shown in a chat, and
             // Claude Desktop drops tool results over 1 MB (base64 is ×4/3).
             var query = ["format": "jpeg", "maxBytes": String(screenshotBudgetBytes)]
             if let w = arguments["width"] as? Int { query["w"] = String(min(w, 2048)) }
             if let h = arguments["height"] as? Int { query["h"] = String(min(h, 2048)) }
             return get("/v1/screenshot", query)
-        case "os3d_accuracy", "os3d_accuracy_image":
+        case "mdlr_accuracy", "mdlr_accuracy_image":
             // The comparison's options travel as query items; the image
             // variant adds the view and, like a screenshot, a JPEG budget.
             var query: [String: String] = [:]
@@ -225,16 +225,16 @@ nonisolated enum AgentMCP {
                 else if let number = raw as? NSNumber { query[key] = number.stringValue }
             }
             if query["reference"] == nil || query["model"] == nil {
-                return .failure(Problem(message: "\(tool) needs 'reference' and 'model' — two body ids from os3d_state "
+                return .failure(Problem(message: "\(tool) needs 'reference' and 'model' — two body ids from mdlr_state "
                                                + "(the scan or original, and the body being checked)."))
             }
-            guard tool == "os3d_accuracy_image" else { return get("/v1/accuracy", query) }
+            guard tool == "mdlr_accuracy_image" else { return get("/v1/accuracy", query) }
             query["view"] = (arguments["view"] as? String) ?? "front"
             query["format"] = "jpeg"
             query["maxBytes"] = String(screenshotBudgetBytes)
             if let w = arguments["width"] as? Int { query["w"] = String(min(w, 2048)) }
             return get("/v1/accuracy/image", query)
-        case "os3d_export":
+        case "mdlr_export":
             var query = ["format": arguments["format"] as? String ?? "stl",
                          "up": arguments["up"] as? String ?? "y"]
             let bodies = (arguments["body"] as? [String]) ?? (arguments["body"] as? String).map { [$0] } ?? []
