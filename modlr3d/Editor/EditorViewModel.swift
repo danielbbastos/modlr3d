@@ -10632,6 +10632,36 @@ final class EditorViewModel {
         runBoolean(kind, targetID: targetID, toolID: hit.bodyID)
     }
 
+    #if DEBUG
+    /// Test hook: counts analytic vs Euclid fallback boolean runs.
+    nonisolated enum BooleanRunDebug {
+        private static let state = OSAllocatedUnfairLock(
+            initialState: (occtOffMain: 0, occtMain: 0, euclid: 0))
+        static var occtOffMainCalls: Int { state.withLock { $0.occtOffMain } }
+        static var occtMainCalls: Int { state.withLock { $0.occtMain } }
+        static var euclidFallbackCalls: Int { state.withLock { $0.euclid } }
+        nonisolated(unsafe) static var buildDelay: Double = 0
+        static func recordOCCT() {
+            let onMain = Thread.isMainThread
+            state.withLock {
+                if onMain { $0.occtMain += 1 } else { $0.occtOffMain += 1 }
+            }
+        }
+        static func recordEuclidFallback() { state.withLock { $0.euclid += 1 } }
+        static func reset() {
+            state.withLock { $0 = (0, 0, 0) }
+            buildDelay = 0
+        }
+    }
+    #endif
+
+    private nonisolated enum BooleanBuildOutcome: Sendable {
+        case body(Body)
+        case empty
+        case failed(String)
+        case cancelled
+    }
+
     private func runBoolean(_ kind: BooleanKind, targetID: BodyID, toolID: BodyID) {
         guard let target = session.document.body(with: targetID),
               let toolIndex = session.document.bodyIndex(of: toolID)
@@ -10657,89 +10687,144 @@ final class EditorViewModel {
         // would bake pre-edit transforms into the document (review, S3).
         let dispatchedChangeCount = session.changeCount
 
+        if OCCTKernel.useOCCTAsSourceOfTruth,
+           let targetBrep = target.brep,
+           let toolBrep = tool.brep {
+            let ticket = PreviewKernelGate.ticket()
+            Task { [weak self] in
+                let outcome = await Task.detached(priority: .userInitiated) { () -> BooleanBuildOutcome in
+                    guard !token.isCancelled else { return .cancelled }
+                    guard let copies: (BRepHandle, BRepHandle) = PreviewKernelGate.run(ticket, {
+                        guard let tc = OCCTKernel.deepCopy(targetBrep),
+                              let bc = OCCTKernel.deepCopy(toolBrep) else { return nil }
+                        return (tc, bc)
+                    }) ?? nil else {
+                        return .failed(L("The \(LKey(kind.rawValue)) could not copy the solids."))
+                    }
+                    #if DEBUG
+                    if BooleanRunDebug.buildDelay > 0 {
+                        Thread.sleep(forTimeInterval: BooleanRunDebug.buildDelay)
+                    }
+                    #endif
+                    guard !token.isCancelled else { return .cancelled }
+                    var targetCopy = target
+                    targetCopy.brep = copies.0
+                    var toolCopy = tool
+                    toolCopy.brep = copies.1
+                    #if DEBUG
+                    BooleanRunDebug.recordOCCT()
+                    #endif
+                    switch OCCTKernel.composedBooleanResult(kind, target: targetCopy, tool: toolCopy) {
+                    case let .success(result):
+                        guard !token.isCancelled else { return .cancelled }
+                        var composed = Body(
+                            id: target.id,
+                            name: target.name,
+                            transform: .identity,
+                            primitive: nil,
+                            euclidMesh: Euclid.Mesh([]),
+                            revision: 0
+                        )
+                        guard composed.adoptBRep(result.handle) else { return .empty }
+                        return .body(composed)
+                    case let .failure(error):
+                        return .failed(L("The \(LKey(kind.rawValue)) failed: \(error.message)"))
+                    case nil:
+                        return .empty
+                    }
+                }.value
+                self?.finishBooleanRun(
+                    kind: kind, target: target, toolIndex: toolIndex, tool: tool,
+                    token: token, dispatchedChangeCount: dispatchedChangeCount, outcome: outcome)
+            }
+            return
+        }
+
         Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) { () -> Body? in
+            let outcome = await Task.detached(priority: .userInitiated) { () -> BooleanBuildOutcome in
+                #if DEBUG
+                BooleanRunDebug.recordEuclidFallback()
+                #endif
                 let mesh = KernelOps.boolean(kind, target: target, tool: tool) {
                     token.isCancelled
                 }
-                guard !token.isCancelled, !mesh.polygons.isEmpty else { return nil }
-                return Body(
+                guard !token.isCancelled else { return .cancelled }
+                guard !mesh.polygons.isEmpty else { return .empty }
+                let before = target.euclidMesh().transformed(by: target.transform.euclid)
+                if MeshSeamKit.boolean(mesh, opened: before) {
+                    return .failed(MeshSeamKit.refusalMessage(for: target.name))
+                }
+                return .body(Body(
                     id: target.id,
                     name: target.name,
                     transform: .identity,
                     primitive: nil,
                     euclidMesh: mesh,
-                    revision: 0 // set by the command against the live document
-                )
+                    revision: 0
+                ))
             }.value
-
-            guard let self else { return }
-            self.isComputingBoolean = false
-            self.booleanCancelToken = nil
-            guard let result, !token.isCancelled else {
-                if !token.isCancelled {
-                    self.errorMessage =
-                        L("The \(LKey(kind.rawValue)) operation produced no geometry — the bodies may not overlap.")
-                }
-                return
-            }
-            guard self.session.changeCount == dispatchedChangeCount else {
-                self.showNotice(
-                    L("The \(LKey(kind.rawValue)) was discarded — the model changed while it was computing.")
-                )
-                return
-            }
-            var composed = result
-            // Compose the analytic solids too — the same decision feature
-            // replay makes (evalBoolean), so a live boolean and its later
-            // rebuild produce the same class of geometry instead of the live
-            // result silently degrading to mesh-only (review C4). On the
-            // MainActor, per BRepHandle's serialization caveat. When OCCT
-            // OWNS the op (both sides analytic) and fails for cause, refuse
-            // the commit: replay would error on the very next rebuild, so
-            // committing the mesh result would store a feature that cannot
-            // reproduce itself.
-            switch OCCTKernel.composedBooleanResult(kind, target: target, tool: tool) {
-            case let .success(outcome):
-                composed.adoptBRep(outcome.handle)
-            case let .failure(error):
-                self.reportFailure(L("The \(LKey(kind.rawValue)) failed: \(error.message)"))
-                return
-            case nil:
-                // An operand is mesh-only: the mesh result stands, unless it
-                // tore the body open.
-                let before = target.euclidMesh().transformed(by: target.transform.euclid)
-                if MeshSeamKit.boolean(composed.euclidMesh(), opened: before) {
-                    self.reportFailure(MeshSeamKit.refusalMessage(for: target.name))
-                    return
-                }
-            }
-            let boolean = BooleanCommand(
-                kind: kind,
-                targetBefore: target,
-                toolIndex: toolIndex,
-                toolBefore: tool,
-                result: composed
-            )
-            // Phase D (Task C2): record a `.boolean` feature node when BOTH the
-            // target and tool are feature-produced, so replay can reconstruct
-            // them before re-applying the CSG. If either is a non-feature body
-            // (import/copy), skip — the node couldn't be faithfully replayed.
-            if let node = self.booleanFeatureNode(kind: kind, target: target, tool: tool) {
-                self.session.perform(CompositeCommand(
-                    title: LKey(kind.rawValue.capitalized),
-                    commands: [boolean, AppendFeatureCommand(node: node)]))
-            } else {
-                self.session.perform(boolean)
-            }
-            self.selection = [target.id]
-            self.mode = .selected(target.id)
-            self.session.save()
+            self?.finishBooleanRun(
+                kind: kind, target: target, toolIndex: toolIndex, tool: tool,
+                token: token, dispatchedChangeCount: dispatchedChangeCount, outcome: outcome)
         }
+    }
+
+    private func finishBooleanRun(
+        kind: BooleanKind, target: Body, toolIndex: Int, tool: Body,
+        token: CancelToken, dispatchedChangeCount: Int, outcome: BooleanBuildOutcome
+    ) {
+        if booleanCancelToken === token {
+            isComputingBoolean = false
+            booleanCancelToken = nil
+        }
+        guard !token.isCancelled else { return }
+        guard session.changeCount == dispatchedChangeCount else {
+            showNotice(
+                L("The \(LKey(kind.rawValue)) was discarded — the model changed while it was computing.")
+            )
+            return
+        }
+        let composed: Body
+        switch outcome {
+        case .cancelled:
+            return
+        case .empty:
+            errorMessage =
+                L("The \(LKey(kind.rawValue)) operation produced no geometry — the bodies may not overlap.")
+            return
+        case .failed(let message):
+            reportFailure(message)
+            return
+        case .body(let body):
+            composed = body
+        }
+        let boolean = BooleanCommand(
+            kind: kind,
+            targetBefore: target,
+            toolIndex: toolIndex,
+            toolBefore: tool,
+            result: composed
+        )
+        // Phase D (Task C2): record a `.boolean` feature node when BOTH the
+        // target and tool are feature-produced, so replay can reconstruct
+        // them before re-applying the CSG. If either is a non-feature body
+        // (import/copy), skip — the node couldn't be faithfully replayed.
+        if let node = booleanFeatureNode(kind: kind, target: target, tool: tool) {
+            session.perform(CompositeCommand(
+                title: LKey(kind.rawValue.capitalized),
+                commands: [boolean, AppendFeatureCommand(node: node)]))
+        } else {
+            session.perform(boolean)
+        }
+        selection = [target.id]
+        mode = .selected(target.id)
+        session.save()
     }
 
     func cancelBooleanComputation() {
         booleanCancelToken?.isCancelled = true
+        booleanCancelToken = nil
+        isComputingBoolean = false
     }
 
     // MARK: - Profile tools (Extrude / Revolve)
