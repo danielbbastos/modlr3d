@@ -739,6 +739,7 @@ struct EditorView: View {
             // Text, applied live, arithmetic allowed — see ExpressionValueField.
             ExpressionValueField(placeholder: settings.unit.symbol, value: value,
                                  clamp: nil, identifier: "BlendValueField")
+                .disabled(viewModel.isComputingBlendCommit)
             Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
             // While dragging, show the kernel-derived ceiling the drag is
             // clamped to, so the stop doesn't read as a stuck gesture.
@@ -862,6 +863,7 @@ struct EditorView: View {
             Text("Thickness").font(.caption).foregroundStyle(.barLabel).fixedSize()
             ExpressionValueField(placeholder: settings.unit.symbol, value: value,
                                  clamp: nil, identifier: "ShellThicknessField")
+                .disabled(viewModel.isComputingShellCommit)
             Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
         } actions: {
             Button("Cancel") { viewModel.cancelShell() }
@@ -2310,7 +2312,7 @@ struct EditorView: View {
                 }
             }
             .overlay {
-                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit {
+                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit || viewModel.isComputingShellCommit {
                     VStack(spacing: 12) {
                         ProgressView()
                         Text("Computing…")
@@ -2318,6 +2320,10 @@ struct EditorView: View {
                         Button("Cancel") {
                             if viewModel.isComputingFaceCommit {
                                 viewModel.cancelFaceCommit()
+                            } else if viewModel.isComputingBlendCommit {
+                                viewModel.cancelBlendCommit()
+                            } else if viewModel.isComputingShellCommit {
+                                viewModel.cancelShellCommit()
                             } else {
                                 viewModel.cancelBooleanComputation()
                             }

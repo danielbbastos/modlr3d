@@ -623,6 +623,7 @@ struct NumericInputBar: View {
             .buttonStyle(.bordered)
             // Concrete grey, not hierarchical `.secondary` — see `.barLabel`.
             .tint(outline.symmetric ? Color.accentColor : .barLabel)
+            .disabled(viewModel.isComputingFaceCommit)
 
             Spacer()
         } actions: {
@@ -648,12 +649,14 @@ struct NumericInputBar: View {
                     viewModel.setFaceExtrudes(false)
                 }
                 .accessibilityIdentifier("FaceOffsetSwitch")
+                .disabled(viewModel.isComputingFaceCommit)
             }
             // Face pulls can become an offset construction plane instead.
             if outline.hasSourceBody {
                 Button("Offset Plane") {
                     viewModel.beginOffsetPlane()
                 }
+                .disabled(viewModel.isComputingFaceCommit)
             }
             Button("Cancel") {
                 viewModel.cancelTool()
@@ -691,6 +694,7 @@ struct NumericInputBar: View {
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
+                .disabled(viewModel.isComputingFaceCommit)
             }
         }
         .dismissibleSheet(isPresented: $viewModel.showHelixOptions) {
@@ -732,6 +736,7 @@ struct NumericInputBar: View {
                 .pickerStyle(.menu)
                 .fixedSize()
                 .accessibilityIdentifier("OffsetFaceTypePicker")
+                .disabled(viewModel.isComputingFaceCommit)
             }
             HStack(spacing: 6) {
                 Text(type == .offset ? L("Distance") : LKey(type.rawValue))
@@ -749,6 +754,7 @@ struct NumericInputBar: View {
                     },
                     onSubmit: { viewModel.commitTool() }
                 )
+                .disabled(viewModel.isComputingFaceCommit)
             }
             Spacer()
         } actions: {
@@ -758,12 +764,14 @@ struct NumericInputBar: View {
                     viewModel.editPickedFaceBlend()
                 }
                 .accessibilityIdentifier("OffsetFaceEditBlend")
+                .disabled(viewModel.isComputingFaceCommit)
             }
             if !outline.curvedRegion && outline.offsetFaceCount == 1 {
                 Button("Extrude") {
                     viewModel.setFaceExtrudes(true)
                 }
                 .accessibilityIdentifier("FaceExtrudeSwitch")
+                .disabled(viewModel.isComputingFaceCommit)
             }
             Button("Cancel") {
                 viewModel.cancelTool()
