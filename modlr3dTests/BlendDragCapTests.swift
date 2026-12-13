@@ -9,6 +9,7 @@
 //
 
 import XCTest
+import SwiftData
 import simd
 @testable import modlr3d
 
@@ -46,3 +47,180 @@ final class BlendDragCapTests: XCTestCase {
         XCTAssertGreaterThan(cap, 1)
     }
 }
+
+#if DEBUG
+@MainActor
+final class BlendBackgroundTests: XCTestCase {
+    private static var retained: [EditorViewModel] = []
+
+    override func tearDown() {
+        EditorViewModel.BlendPreviewDebug.reset()
+        super.tearDown()
+    }
+
+    private func editor() throws -> (EditorViewModel, Body) {
+        let schema = Schema([
+            Project.self, PersistedBody.self, PersistedSketch.self,
+            PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
+        ])
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "Blend Background Test")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retained.append(vm)
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 30, depth: 30, height: 12), placement: .identity))
+        let body = try XCTUnwrap(STEPKit.body(from: brep, name: "Block", revision: 1))
+        vm.session.perform(AddBodyCommand(body: body))
+        return (vm, body)
+    }
+
+    private func pickTopFrontEdge(_ vm: EditorViewModel, body: Body, kind: BlendKind = .fillet) throws {
+        vm.selection = [body.id]
+        vm.beginBlend(kind)
+        // Tap right beside the top-front edge (y = 12, z = 15) so that edge is nearest.
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 14.9), direction: SIMD3(0, -1, 0))))
+        XCTAssertFalse(vm.blendSelectedEdges.isEmpty, "edge must be selected")
+    }
+
+    private func waitUntil(_ what: String, timeout: TimeInterval = 20,
+                           _ done: @escaping () -> Bool) {
+        let landed = expectation(description: what)
+        func poll() {
+            if done() { landed.fulfill() } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [landed], timeout: timeout)
+    }
+
+    private func bodyVolume(_ vm: EditorViewModel, _ id: BodyID) throws -> Double {
+        OCCTKernel.volume(try XCTUnwrap(vm.session.document.bodies.first { $0.id == id }?.brep))
+    }
+
+    func testBeginBlendDragComputesCapOffMainThread() throws {
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        EditorViewModel.BlendPreviewDebug.reset()
+        XCTAssertTrue(vm.beginBlendDrag())
+        XCTAssertNil(vm.blendDragMax, "cap is not computed synchronously on main")
+        waitUntil("cap arrives off-main") { vm.blendDragMax != nil }
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.capQueriesOnMain, 0)
+        XCTAssertGreaterThan(vm.blendDragMax ?? 0, 1)
+        vm.endBlendDrag()
+        waitUntil("settled") { !vm.isSettlingBlendDrag }
+    }
+
+    func testBlendReleaseAfterBackgroundDragNeverBuildsOnMainAndCopiesSourceOnce() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        XCTAssertTrue(vm.beginBlendDrag())
+        EditorViewModel.BlendPreviewDebug.reset()
+        for r in [1.2, 1.5, 2.0] {
+            let prevBuilds = EditorViewModel.BlendPreviewDebug.counts.all
+            vm.blendValue = r
+            waitUntil("\(r) lands") {
+                EditorViewModel.BlendPreviewDebug.counts.all > prevBuilds
+                    && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
+                    && vm.blendPreview != nil
+            }
+        }
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.15
+        vm.blendValue = 2.5
+        vm.endBlendDrag()
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0
+        XCTAssertTrue(vm.isSettlingBlendDrag, "release settles in the background")
+        waitUntil("settled") { !vm.isSettlingBlendDrag && vm.blendValue == 2.5 }
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.main, 0)
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.previewCopies, 1)
+        let shown = try XCTUnwrap(vm.blendPreview?.brep)
+        let builds = EditorViewModel.BlendPreviewDebug.counts.all
+        vm.commitBlend()
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, builds, "reused on commit")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown)
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
+    func testBlendCommitReusesPreviewWithoutSecondKernelBuild() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .chamfer)
+        vm.blendValue = 2.0
+        let shown = try XCTUnwrap(vm.blendPreview?.brep)
+        EditorViewModel.BlendPreviewDebug.reset()
+        vm.commitBlend()
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "no second kernel blend")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown, "the preview's own B-rep is kept")
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+        if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
+    }
+
+    func testBlendCommitDuringSettleWaitsAndCanBeCancelled() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        XCTAssertTrue(vm.beginBlendDrag())
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.2
+        vm.blendValue = 2.0
+        vm.endBlendDrag()
+        vm.commitBlend()
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0
+        XCTAssertTrue(vm.isComputingBlendCommit, "card shows while waiting")
+        vm.cancelBlendCommit()
+        XCTAssertFalse(vm.isComputingBlendCommit)
+        if case .pickingBlendEdges = vm.mode {} else { XCTFail("Cancel keeps blend armed") }
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+        waitUntil("settled") { !vm.isSettlingBlendDrag && vm.blendPreview != nil }
+        vm.commitBlend()
+        waitUntil("committed") {
+            if case .pickingBlendEdges = vm.mode { return false }
+            return true
+        }
+        XCTAssertFalse(vm.isComputingBlendCommit)
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
+    func testBlendCancelAfterCancellingSlowCommitNeverWaits() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 2.0
+        // Force a fresh detached commit by dropping the built preview while keeping the value.
+        vm.blendPreview = nil
+        EditorViewModel.BlendPreviewDebug.reset()
+        EditorViewModel.BlendPreviewDebug.commitBuildDelay = 2
+        vm.commitBlend()
+        XCTAssertTrue(vm.isComputingBlendCommit)
+        waitUntil("detached commit copied source") { EditorViewModel.BlendPreviewDebug.counts.all >= 1 }
+        vm.cancelBlendCommit()
+        let started = Date()
+        vm.cancelBlend()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+        if case .pickingBlendEdges = vm.mode { XCTFail("blend must close on cancel") }
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
+
+    func testBlendKnownRefusalReportsAtOnceWithoutKernel() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 100
+        XCTAssertNil(vm.blendPreview)
+        XCTAssertNotNil(vm.blendPreviewFailure)
+        EditorViewModel.BlendPreviewDebug.reset()
+        vm.commitBlend()
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "no kernel run")
+        XCTAssertFalse(vm.isComputingBlendCommit)
+        XCTAssertNotNil(vm.errorMessage)
+        if case .pickingBlendEdges = vm.mode {} else { XCTFail("refusal keeps tool armed") }
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
+}
+#endif
