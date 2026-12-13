@@ -2061,7 +2061,7 @@ struct EditorView: View {
                 }
             }
             .overlay {
-                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit {
+                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit {
                     VStack(spacing: 12) {
                         ProgressView()
                         Text("Computing…")
@@ -2069,6 +2069,8 @@ struct EditorView: View {
                         Button("Cancel") {
                             if viewModel.isComputingFaceCommit {
                                 viewModel.cancelFaceCommit()
+                            } else if viewModel.isComputingBlendCommit {
+                                viewModel.cancelBlendCommit()
                             } else {
                                 viewModel.cancelBooleanComputation()
                             }
