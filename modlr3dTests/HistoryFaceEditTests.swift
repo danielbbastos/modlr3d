@@ -11,6 +11,13 @@ import Euclid
 final class HistoryFaceEditTests: XCTestCase {
     nonisolated(unsafe) static var retained: [EditorViewModel] = []
 
+    override func tearDown() {
+        #if DEBUG
+        EditorViewModel.ShellPreviewDebug.reset()
+        #endif
+        super.tearDown()
+    }
+
     private func makeViewModel() throws -> EditorViewModel {
         let schema = Schema([
             Project.self, PersistedBody.self, PersistedSketch.self,
@@ -84,6 +91,7 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.shellEditingFeature, shellNode.id)
         XCTAssertEqual(vm.shellSelectedFaces.count, 1, "seeded with the open face it has")
         XCTAssertEqual(vm.shellThickness, 2, accuracy: 1e-9)
+        waitUntil("previewing the input re-shelled") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
         XCTAssertNotNil(vm.shellPreview, "previewing the input re-shelled")
 
         // Add the +x side; the document's copy is hollow, the pick is not fooled.
@@ -257,4 +265,115 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertNil(vm.toolContext?.preview, "zero-distance drag must not restore the prior exact preview")
         XCTAssertEqual(vm.toolContext?.isPendingValid, true)
     }
+
+    // MARK: Analytic Shell background previews, reuse, and detached commit
+
+    #if DEBUG
+    private func analyticBox(_ vm: EditorViewModel) throws -> Body {
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let body = try XCTUnwrap(STEPKit.body(from: brep, name: "Box", revision: 1))
+        vm.session.perform(AddBodyCommand(body: body))
+        return body
+    }
+
+    func testAnalyticShellPreviewRunsOffMainAndCopiesSourceOnce() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        vm.toggleSelection(of: box.id)
+        EditorViewModel.ShellPreviewDebug.reset()
+        vm.beginShell()
+        waitUntil("initial shell preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.main, 0)
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.previewCopies, 1)
+
+        vm.shellThickness = 1.5
+        waitUntil("1.5 mm shell preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.main, 0)
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.previewCopies, 1)
+    }
+
+    func testAnalyticShellCommitReusesPreviewWithoutSecondKernelBuild() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        let before = OCCTKernel.volume(try XCTUnwrap(box.brep))
+        vm.toggleSelection(of: box.id)
+        vm.beginShell()
+        waitUntil("shell preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        let shown = try XCTUnwrap(vm.shellPreview?.brep)
+        EditorViewModel.ShellPreviewDebug.reset()
+        vm.commitShell()
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.all, 0, "no second kernel shell")
+        let committed = try XCTUnwrap(vm.session.document.body(with: box.id))
+        XCTAssertTrue(committed.brep === shown, "the preview's own B-rep is kept")
+        XCTAssertLessThan(OCCTKernel.volume(try XCTUnwrap(committed.brep)), before)
+        XCTAssertEqual(vm.mode, .idle)
+    }
+
+    func testAnalyticShellCommitWhilePreviewInFlightWaitsAndCanBeCancelled() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        let before = OCCTKernel.volume(try XCTUnwrap(box.brep))
+        vm.toggleSelection(of: box.id)
+        EditorViewModel.ShellPreviewDebug.previewBuildDelay = 0.25
+        vm.beginShell()
+        vm.commitShell()
+        EditorViewModel.ShellPreviewDebug.previewBuildDelay = 0
+        XCTAssertTrue(vm.isComputingShellCommit, "card shows while waiting")
+        vm.cancelShellCommit()
+        XCTAssertFalse(vm.isComputingShellCommit)
+        XCTAssertEqual(vm.mode, .pickingShellFaces, "Cancel keeps shell armed")
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)),
+                       before, accuracy: 1e-9)
+        waitUntil("preview settles") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        vm.commitShell()
+        waitUntil("committed") { vm.mode == .idle }
+        XCTAssertFalse(vm.isComputingShellCommit)
+        XCTAssertLessThan(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)), before)
+    }
+
+    func testAnalyticShellCancelAfterCancellingSlowCommitNeverWaits() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        let before = OCCTKernel.volume(try XCTUnwrap(box.brep))
+        vm.toggleSelection(of: box.id)
+        vm.beginShell()
+        waitUntil("initial preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        vm.shellPreview = nil
+        EditorViewModel.ShellPreviewDebug.reset()
+        EditorViewModel.ShellPreviewDebug.commitBuildDelay = 2
+        vm.commitShell()
+        XCTAssertTrue(vm.isComputingShellCommit)
+        waitUntil("detached commit copied source") { EditorViewModel.ShellPreviewDebug.counts.all >= 1 }
+        vm.cancelShellCommit()
+        let started = Date()
+        vm.cancelShell()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+        XCTAssertNotEqual(vm.mode, .pickingShellFaces)
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)),
+                       before, accuracy: 1e-9)
+    }
+
+    func testAnalyticShellKnownRefusalReportsAtOnceWithoutKernel() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        let before = OCCTKernel.volume(try XCTUnwrap(box.brep))
+        vm.toggleSelection(of: box.id)
+        vm.beginShell()
+        waitUntil("initial preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        tap(vm, from: SIMD3(0, 20, 0), toward: SIMD3(0, -1, 0))
+        waitUntil("opened preview lands") { !vm.isSettlingShellPreview }
+        vm.shellThickness = 50
+        waitUntil("refusal lands") { !vm.isSettlingShellPreview }
+        XCTAssertNil(vm.shellPreview)
+        EditorViewModel.ShellPreviewDebug.reset()
+        vm.commitShell()
+        XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.all, 0, "no kernel run")
+        XCTAssertFalse(vm.isComputingShellCommit)
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertEqual(vm.mode, .pickingShellFaces)
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)),
+                       before, accuracy: 1e-9)
+    }
+    #endif
 }
