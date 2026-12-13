@@ -630,6 +630,30 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertEqual(try bodyVolume(vm, box.id), before, accuracy: 1e-9)
     }
 
+    func testFaceOptionEditsAreIgnoredDuringInFlightCommit() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        vm.setExtrudeDistance(-2)
+        vm.toolContext?.previewSourceRevision = nil
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.commitBuildDelay = 0.25
+        defer { EditorViewModel.FacePreviewDebug.reset() }
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit)
+        vm.setExtrudeSymmetric(true)
+        vm.setBooleanOverride(.newBody)
+        vm.setFaceExtrudes(false)
+        let context = try XCTUnwrap(vm.toolContext)
+        XCTAssertFalse(context.symmetric)
+        XCTAssertEqual(context.booleanOverride, .auto)
+        XCTAssertTrue(context.faceExtrudes)
+        waitUntil("commit completes") { !vm.isComputingFaceCommit && vm.toolContext == nil }
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1)
+    }
+
     // MARK: Analytic Planar Push/Pull background drag, reuse, and detached commit
 
     private func tapCapForPlanarPushPull(_ vm: EditorViewModel, _ body: Body) throws {

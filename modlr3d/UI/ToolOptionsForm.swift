@@ -128,6 +128,7 @@ struct ToolOptionsForm: View {
                         set: { viewModel.setExtrudeSymmetric($0) }))
                         .labelsHidden()
                         .accessibilityIdentifier("ExtrudeSymmetricToggle")
+                        .disabled(viewModel.isComputingFaceCommit)
                 }
                 // Through All / Up To Next resolve to a distance from the
                 // bodies in the document and land in the Distance field,
@@ -172,6 +173,7 @@ struct ToolOptionsForm: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("MakeOffsetPlaneButton")
+                    .disabled(viewModel.isComputingFaceCommit)
                 }
             }
         }
@@ -234,6 +236,7 @@ struct ToolOptionsForm: View {
                         .pickerStyle(.menu)
                         .labelsHidden()
                         .accessibilityIdentifier("OffsetFaceTypePicker")
+                        .disabled(viewModel.isComputingFaceCommit)
                     }
                 }
                 OptionRow(type == .offset ? L("Distance") : LKey(type.rawValue)) {
@@ -248,6 +251,7 @@ struct ToolOptionsForm: View {
                         },
                         onSubmit: { viewModel.commitTool() }
                     )
+                    .disabled(viewModel.isComputingFaceCommit)
                 }
             }
             if let refusal = viewModel.offsetFaceRefusal {
@@ -273,6 +277,7 @@ struct ToolOptionsForm: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("OffsetFaceEditBlend")
+                    .disabled(viewModel.isComputingFaceCommit)
                 }
             }
         }
