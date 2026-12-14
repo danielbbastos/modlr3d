@@ -4208,8 +4208,6 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
         // ~7-step bisection over builds with `validate = false`, then validate
         // the winning size once (halving if it fails BRepCheck_Analyzer) so we
         // pay `BRepCheck_Analyzer` once instead of ~10 times.
-        const CFAbsoluteTime budgetEnd =
-            CFAbsoluteTimeGetCurrent() + kM3DKernelDeadlineSeconds;
         double lo = 0.0;
         if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, hi, isFillet,
                            kM3DKernelDeadlineSeconds, /*validate*/ false)) {
@@ -4226,6 +4224,8 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
                 // left that drag unclamped (2026-09-17). Halve down from the
                 // bracket for a size that builds, all of it within one kernel
                 // deadline: this runs on the main thread as the drag starts.
+                const CFAbsoluteTime budgetEnd =
+                    CFAbsoluteTimeGetCurrent() + kM3DKernelDeadlineSeconds;
                 for (double r = 0.5 * hi; r > probe; r *= 0.5) {
                     const double left = budgetEnd - CFAbsoluteTimeGetCurrent();
                     if (left <= 0) break;
@@ -4248,18 +4248,32 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
                 }
             }
         }
-        double left = budgetEnd - CFAbsoluteTimeGetCurrent();
-        if (left > 0 && M3DBlendBuilds(shape->_shape, edgeMap, qualified, lo, isFillet,
-                                       left, /*validate*/ true)) {
+        const CFAbsoluteTime valEnd =
+            CFAbsoluteTimeGetCurrent() + kM3DKernelDeadlineSeconds;
+        if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, lo, isFillet,
+                           kM3DKernelDeadlineSeconds, /*validate*/ true)) {
             return lo;
         }
+        double failedHi = lo;
         for (double r = 0.5 * lo; r > 1e-4; r *= 0.5) {
-            left = budgetEnd - CFAbsoluteTimeGetCurrent();
+            double left = valEnd - CFAbsoluteTimeGetCurrent();
             if (left <= 0) break;
             if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, r, isFillet,
                                left, /*validate*/ true)) {
+                for (int step = 0; step < 4; ++step) {
+                    left = valEnd - CFAbsoluteTimeGetCurrent();
+                    if (left <= 0) break;
+                    const double mid = 0.5 * (r + failedHi);
+                    if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, mid, isFillet,
+                                       left, /*validate*/ true)) {
+                        r = mid;
+                    } else {
+                        failedHi = mid;
+                    }
+                }
                 return r;
             }
+            failedHi = r;
         }
         return 0.0;
     } catch (...) {

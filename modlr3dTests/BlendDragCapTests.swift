@@ -328,6 +328,56 @@ final class BlendBackgroundTests: XCTestCase {
         if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
     }
 
+    func testBlendDragPauseRefusalHoldPromotesOffMainAndReusesHeldPreviewOnCommit() throws {
+        let priorPauseDelay = EditorViewModel.approxPauseDelay
+        defer { EditorViewModel.approxPauseDelay = priorPauseDelay }
+        EditorViewModel.approxPauseDelay = 0.05
+
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        let initialBrep = try XCTUnwrap(vm.blendPreview?.brep)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        EditorViewModel.BlendPreviewDebug.reset()
+
+        vm.blendValue = 2.0
+        waitUntil("2.0 pause lands") {
+            vm.blendPreview?.brep != nil
+                && vm.blendPreview?.brep !== initialBrep
+                && vm.approximateBlendPreview == nil
+                && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
+        }
+        let heldPreview = try XCTUnwrap(vm.blendPreview?.brep)
+        XCTAssertFalse(OCCTKernel.isKnownValid(heldPreview), "pause-skipped drag preview must be unvalidated")
+
+        let prevBuilds = EditorViewModel.BlendPreviewDebug.counts.all
+        vm.blendValue = 100
+        waitUntil("refusal holds unvalidated preview") {
+            EditorViewModel.BlendPreviewDebug.counts.all > prevBuilds
+                && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
+                && vm.blendPreviewHeld
+        }
+        XCTAssertTrue(vm.blendPreview?.brep === heldPreview)
+        XCTAssertFalse(OCCTKernel.isKnownValid(heldPreview))
+
+        vm.endBlendDrag()
+        XCTAssertTrue(vm.isSettlingBlendDrag, "release promotes held preview off-main")
+        waitUntil("settled back to last built") { !vm.isSettlingBlendDrag && !vm.blendPreviewHeld }
+        XCTAssertEqual(vm.blendValue, 2.0, accuracy: 1e-9)
+        let settledBrep = try XCTUnwrap(vm.blendPreview?.brep)
+        XCTAssertTrue(settledBrep === heldPreview, "promotion must preserve B-rep identity")
+        XCTAssertTrue(OCCTKernel.isKnownValid(settledBrep), "release settle must validate held preview")
+
+        EditorViewModel.BlendPreviewDebug.reset()
+        vm.commitBlend()
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "settled held preview must be reused on commit")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === settledBrep)
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+        if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
+    }
+
     func testBlendValueEditsAreIgnoredDuringInFlightCommit() throws {
         let (vm, body) = try editor()
         let before = try bodyVolume(vm, body.id)
