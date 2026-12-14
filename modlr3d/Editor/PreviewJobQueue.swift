@@ -13,9 +13,13 @@ import os
 /// Cancellation flag shared between the main actor and a detached kernel task.
 nonisolated final class CancelToken: Sendable {
     private let state = OSAllocatedUnfairLock(initialState: false)
+    let occtToken = OCCTCancelToken()
     var isCancelled: Bool {
         get { state.withLock { $0 } }
-        set { state.withLock { $0 = newValue } }
+        set {
+            state.withLock { $0 = newValue }
+            if newValue { occtToken.cancel() }
+        }
     }
 }
 
@@ -196,20 +200,42 @@ nonisolated enum PreviewKernelGate {
     private final class Generation: @unchecked Sendable {
         private let lock = NSLock()
         private var value: UInt64 = 0
-        func read() -> UInt64 { lock.lock(); defer { lock.unlock() }; return value }
-        func bump() { lock.lock(); value &+= 1; lock.unlock() }
+        private var token = OCCTCancelToken()
+        func read() -> (generation: UInt64, cancelToken: OCCTCancelToken) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (value, token)
+        }
+        func bump() {
+            lock.lock()
+            value &+= 1
+            let prior = token
+            token = OCCTCancelToken()
+            lock.unlock()
+            prior.cancel()
+        }
     }
     private static let generation = Generation()
 
     /// What a background job was started under; revoked by `revokeAndDrain`.
     struct Ticket: Sendable, Equatable {
         fileprivate let generation: UInt64
+        let cancelToken: OCCTCancelToken
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.generation == rhs.generation
+        }
     }
 
-    static func ticket() -> Ticket { Ticket(generation: generation.read()) }
+    static func ticket() -> Ticket {
+        let current = generation.read()
+        return Ticket(generation: current.generation, cancelToken: current.cancelToken)
+    }
 
     /// Whether `ticket` is still unrevoked (never blocks).
-    static func isCurrent(_ ticket: Ticket) -> Bool { ticket.generation == generation.read() }
+    static func isCurrent(_ ticket: Ticket) -> Bool {
+        ticket.generation == generation.read().generation
+    }
 
     static func run<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
@@ -222,7 +248,7 @@ nonisolated enum PreviewKernelGate {
     static func run<T>(_ ticket: Ticket?, _ body: () throws -> T) rethrows -> T? {
         lock.lock()
         defer { lock.unlock() }
-        if let ticket, ticket.generation != generation.read() { return nil }
+        if let ticket, ticket.generation != generation.read().generation { return nil }
         return try body()
     }
 

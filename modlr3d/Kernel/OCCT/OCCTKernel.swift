@@ -29,6 +29,10 @@ nonisolated final class BRepHandle: @unchecked Sendable {
     init(_ shape: OCCTShape) { self.shape = shape }
 }
 
+/// `@unchecked Sendable`: backed by a thread-safe `std::shared_ptr<std::atomic<bool>>`
+/// (`cancel()` and `isCancelled` use relaxed atomic operations).
+nonisolated extension OCCTCancelToken: @unchecked Sendable {}
+
 /// Typed failure from an OCCT op — the bridge's `OCCTOpStatus` lifted into
 /// Swift, so callers can finally say WHY an op failed instead of guessing
 /// from a nil ("radius too large" was a guess covering six distinct causes).
@@ -113,6 +117,61 @@ nonisolated enum OCCTKernel {
 
     /// The linked OCCT version (proves the xcframework is present + linked).
     static var version: String { OCCTBridge.occtVersion() }
+
+    // MARK: - Cancellation & preview validation
+
+    /// Shared `rethrows` + `Result` forwarder across non-throwing Obj-C scope
+    /// blocks so return values and thrown errors propagate without `@escaping`.
+    private static func runScoped<T>(
+        _ body: () throws -> T,
+        in scope: (() -> Void) -> Void
+    ) rethrows -> T {
+        func impl(_ fn: () throws -> T, _ rethrowError: (Error) throws -> Never) rethrows -> T {
+            var result: Result<T, Error>!
+            withoutActuallyEscaping(fn) { escapingFn in
+                scope {
+                    result = Result { try escapingFn() }
+                }
+            }
+            switch result! {
+            case let .success(value): return value
+            case let .failure(error): try rethrowError(error)
+            }
+        }
+        return try impl(body, { throw $0 })
+    }
+
+    /// Run `body` with `token` bound to thread-local OCCT progress indicators
+    /// (`M3DDeadlineProgress`), restoring the prior token on exit.
+    static func withCancelToken<T>(_ token: OCCTCancelToken?, _ body: () throws -> T) rethrows -> T {
+        try runScoped(body) { work in
+            OCCTBridge.run(with: token, block: work)
+        }
+    }
+
+    /// Run `body` with post-op `BRepCheck_Analyzer` / `ShapeFix` skipped in
+    /// blends, booleans, and `offsetFacesOfShape:`. Promote the returned
+    /// handle via `ensureValid(_:)` before committing it.
+    static func withPreviewValidationSkipped<T>(_ body: () throws -> T) rethrows -> T {
+        try runScoped(body) { work in
+            OCCTBridge.run(previewValidationSkipped: work)
+        }
+    }
+
+    /// Whether `handle` has already passed `BRepCheck_Analyzer` (or was healed).
+    static func isKnownValid(_ handle: BRepHandle) -> Bool {
+        OCCTBridge.isKnownValidShape(handle.shape)
+    }
+
+    /// Validate `handle` (healing once if needed) unless already known-valid.
+    /// Preserves `handle` identity when already valid or valid as-is.
+    static func ensureValid(_ handle: BRepHandle) -> Result<BRepHandle, OCCTOpError> {
+        let status = OCCTOpStatus()
+        guard let validated = OCCTBridge.ensureValidShape(handle.shape, status: status) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(validated === handle.shape ? handle : BRepHandle(validated))
+    }
 
     /// A smooth, world-space render mesh for an extruded circle. The cylinder is
     /// built analytically in plane-local space (circle `center`/`radius`, spanning
@@ -1733,6 +1792,24 @@ nonisolated enum OCCTKernel {
         let c = OCCTBridge.extrudeCircleFaceCounts(withRadius: radius, height: height)
         return (c.planar, c.cylindrical, c.other)
     }
+
+#if DEBUG
+    static func debugSetOffsetPreferLocalIntersection(_ enabled: Bool) {
+        OCCTBridge.debugSetOffsetPreferLocalIntersection(enabled)
+    }
+
+    static func debugSetSkipPreviewValidation(_ enabled: Bool) {
+        OCCTBridge.debugSetSkipPreviewValidation(enabled)
+    }
+
+    static var debugValidationCallCount: Int {
+        OCCTBridge.debugValidationCallCount
+    }
+
+    static func debugResetValidationCallCount() {
+        OCCTBridge.debugResetValidationCallCount()
+    }
+#endif
 }
 
 nonisolated extension Body {

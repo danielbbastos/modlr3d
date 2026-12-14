@@ -580,6 +580,144 @@ final class KernelSpeedBenchmarks: XCTestCase {
                      iterations, replayAvg, replayTriangles))
     }
 
+    func testStep5KernelSpeedBenchmarks() throws {
+        guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
+            throw XCTSkip("set M3D_BENCH=1")
+        }
+        #if DEBUG
+        defer {
+            OCCTKernel.debugSetOffsetPreferLocalIntersection(true)
+            OCCTKernel.debugSetSkipPreviewValidation(true)
+            OCCTKernel.debugResetValidationCallCount()
+        }
+        func ms(_ t0: DispatchTime) -> Double {
+            Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1e6
+        }
+
+        let holed = try loadOrBuildReferenceHoledBlock()
+        let holedTol = OCCTKernel.matchTolerance(for: holed)
+        let frontWall = SIMD3(2.15, 0.4, 4.1)
+
+        // Warm-up
+        _ = try OCCTKernel.offsetFacesResult(
+            holed, at: [frontWall], distance: -0.2, tolerance: holedTol, capturingFailure: false).get()
+
+        let iterations = 5
+        var fullMs = 0.0, localMs = 0.0
+        var fullVol = 0.0, localVol = 0.0
+        for iter in 0..<iterations {
+            let order = (iter % 2 == 0) ? [false, true] : [true, false]
+            for preferLocal in order {
+                OCCTKernel.debugSetOffsetPreferLocalIntersection(preferLocal)
+                let t0 = DispatchTime.now()
+                let moved = try OCCTKernel.offsetFacesResult(
+                    holed, at: [frontWall], distance: -0.2, tolerance: holedTol,
+                    capturingFailure: false).get()
+                let elapsed = ms(t0)
+                if preferLocal {
+                    localMs += elapsed
+                    localVol = OCCTKernel.volume(moved)
+                } else {
+                    fullMs += elapsed
+                    fullVol = OCCTKernel.volume(moved)
+                }
+            }
+        }
+        XCTAssertEqual(localVol, fullVol, accuracy: 1e-4)
+        print(String(format: "BENCH Step 5 offset preferLocal (d=-0.2, %d iters): full=%.2f ms, local=%.2f ms, speedup=%.2fx",
+                     iterations, fullMs / Double(iterations), localMs / Double(iterations),
+                     fullMs / max(localMs, 1e-6)))
+
+        // Preview validation skip vs full validation on filletResult and offsetFacesResult.
+        let block = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 30, depth: 30, height: 12), placement: .identity))
+        let blockTol = OCCTKernel.matchTolerance(for: block)
+        let topFrontEdge = try XCTUnwrap(OCCTKernel.edgeMidpoints(block).values.max {
+            ($0.y + $0.z) < ($1.y + $1.z)
+        })
+        let topFace = SIMD3(0.0, 12.0, 0.0)
+
+        var filletFullMs = 0.0, filletSkipMs = 0.0
+        var offsetFullMs = 0.0, offsetSkipMs = 0.0
+        var fullValCalls = 0, skipValCalls = 0
+
+        for iter in 0..<iterations {
+            let order = (iter % 2 == 0) ? [false, true] : [true, false]
+            for skip in order {
+                OCCTKernel.debugResetValidationCallCount()
+                let tFillet = DispatchTime.now()
+                if skip {
+                    _ = try OCCTKernel.withPreviewValidationSkipped {
+                        try OCCTKernel.filletResult(block, at: [topFrontEdge], radius: 2, tolerance: blockTol).get()
+                    }
+                } else {
+                    _ = try OCCTKernel.filletResult(block, at: [topFrontEdge], radius: 2, tolerance: blockTol).get()
+                }
+                let fMs = ms(tFillet)
+
+                let tOffset = DispatchTime.now()
+                if skip {
+                    _ = try OCCTKernel.withPreviewValidationSkipped {
+                        try OCCTKernel.offsetFacesResult(
+                            block, at: [topFace], distance: 2, tolerance: blockTol).get()
+                    }
+                } else {
+                    _ = try OCCTKernel.offsetFacesResult(
+                        block, at: [topFace], distance: 2, tolerance: blockTol).get()
+                }
+                let oMs = ms(tOffset)
+
+                let calls = OCCTKernel.debugValidationCallCount
+                if skip {
+                    filletSkipMs += fMs
+                    offsetSkipMs += oMs
+                    skipValCalls += calls
+                } else {
+                    filletFullMs += fMs
+                    offsetFullMs += oMs
+                    fullValCalls += calls
+                }
+            }
+        }
+        print(String(format: "BENCH Step 5 previewValidationSkip (%d iters): fillet full=%.2f ms vs skip=%.2f ms; offset full=%.2f ms vs skip=%.2f ms; valCalls full=%d vs skip=%d",
+                     iterations,
+                     filletFullMs / Double(iterations), filletSkipMs / Double(iterations),
+                     offsetFullMs / Double(iterations), offsetSkipMs / Double(iterations),
+                     fullValCalls, skipValCalls))
+
+        // maxFilletRadius / maxChamferDistance on a filleted/chamfered block.
+        let filletedBlock = try OCCTKernel.filletResult(
+            block, at: [topFrontEdge], radius: 2, tolerance: blockTol).get()
+        let filletedTol = OCCTKernel.matchTolerance(for: filletedBlock)
+        let backEdge = try XCTUnwrap(OCCTKernel.edgeMidpoints(filletedBlock).values.min {
+            ($0.z - $0.y) < ($1.z - $1.y)
+        })
+        let chamferedBlock = try OCCTKernel.chamferResult(
+            block, at: [topFrontEdge], distance: 2, tolerance: blockTol).get()
+        let chamferedTol = OCCTKernel.matchTolerance(for: chamferedBlock)
+        let chamferBackEdge = try XCTUnwrap(OCCTKernel.edgeMidpoints(chamferedBlock).values.min {
+            ($0.z - $0.y) < ($1.z - $1.y)
+        })
+
+        OCCTKernel.debugResetValidationCallCount()
+        let tMaxFillet = DispatchTime.now()
+        let maxF = OCCTKernel.maxFilletRadius(filletedBlock, at: [backEdge], tolerance: filletedTol)
+        let maxFilletMs = ms(tMaxFillet)
+        let filletCapValCalls = OCCTKernel.debugValidationCallCount
+
+        OCCTKernel.debugResetValidationCallCount()
+        let tMaxChamfer = DispatchTime.now()
+        let maxC = OCCTKernel.maxChamferDistance(chamferedBlock, at: [chamferBackEdge], tolerance: chamferedTol)
+        let maxChamferMs = ms(tMaxChamfer)
+        let chamferCapValCalls = OCCTKernel.debugValidationCallCount
+
+        print(String(format: "BENCH Step 5 maxBlendSize: maxFilletRadius=%.3f in %.2f ms (valCalls=%d); maxChamferDistance=%.3f in %.2f ms (valCalls=%d)",
+                     maxF, maxFilletMs, filletCapValCalls, maxC, maxChamferMs, chamferCapValCalls))
+        #else
+        throw XCTSkip("Step 5 benchmark requires DEBUG switches")
+        #endif
+    }
+
     /// Step 6 audit (Phase 1): measure per-face triangulation survival and
     /// `M3DFaceMeshCache` hit/miss rates across offset, boolean, and fillet ops.
     func testMeshPreservationAudit() throws {
