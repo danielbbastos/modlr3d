@@ -621,6 +621,28 @@ static double M3DMaxTolerance(const TopoDS_Shape &shape) {
     return analysis.Tolerance(shape, 1);   // mode > 0: the largest any sub-shape carries
 }
 
+// Refuse a healed shape whose tolerance blew up past `max(0.01 * diag, 10 * before)`:
+// ShapeFix can "repair" a broken pcurve by loosening tolerance to part size,
+// which makes downstream booleans silently no-op.
+static bool M3DHealedToleranceTooLoose(const TopoDS_Shape &healed,
+                                       double preHealTolerance,
+                                       double &outHealedTolerance) {
+    Bnd_Box bounds;
+    BRepBndLib::Add(healed, bounds);
+    const double limit = std::max(1e-2 * sqrt(bounds.SquareExtent()),
+                                  10.0 * preHealTolerance);
+    outHealedTolerance = M3DMaxTolerance(healed);
+    return outHealedTolerance > limit;
+}
+
+static void M3DSetTooLooseToleranceStatus(OCCTOpStatus *status, double healedTolerance) {
+    M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                 [NSString stringWithFormat:
+                  @"the result could only be repaired by loosening its tolerance to "
+                  @"%.3g mm, too loose to build on (faces meeting tangentially or "
+                  @"coinciding)", healedTolerance]);
+}
+
 // Unwrap the single solid from an op result. OCCT booleans hand back a
 // COMPOUND even when it holds exactly one solid; storing the compound feeds
 // downstream ops (shell, fillet) input they are not specified for. Returns
@@ -1123,10 +1145,16 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             M3DSetStatus(status, OCCTOpCodeOK, nil);
             return shape;
         }
+        const double preHealTolerance = M3DMaxTolerance(shape->_shape);
         Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(shape->_shape);
         fixer->Perform();
         const TopoDS_Shape healed = fixer->Shape();
         if (!healed.IsNull() && M3DIsValid(healed)) {
+            double healedTolerance = 0.0;
+            if (M3DHealedToleranceTooLoose(healed, preHealTolerance, healedTolerance)) {
+                M3DSetTooLooseToleranceStatus(status, healedTolerance);
+                return nil;
+            }
             M3DSetStatus(status, OCCTOpCodeOK, nil);
             return M3DWrapValidShape(healed);
         }
@@ -2832,20 +2860,13 @@ struct M3DPhaseClock {
             // fine (a bent pin, 2.44 mm, where cross-holes
             // near and far from the bend remove exactly the reference volume).
             if (!normalized.IsSame(unified)) {
-                Bnd_Box resultBounds;
-                BRepBndLib::Add(normalized, resultBounds);
                 double before = std::max(preHealTolerance, M3DMaxTolerance(sa));
                 for (const TopoDS_Shape &sb : toolShapes) {
                     before = std::max(before, M3DMaxTolerance(sb));
                 }
-                const double limit = std::max(1e-2 * sqrt(resultBounds.SquareExtent()), 10.0 * before);
-                const double healedTolerance = M3DMaxTolerance(normalized);
-                if (healedTolerance > limit) {
-                    M3DSetStatus(status, OCCTOpCodeInvalidResult,
-                                  [NSString stringWithFormat:
-                                   @"the result could only be repaired by loosening its tolerance to "
-                                   @"%.3g mm, too loose to build on (faces meeting tangentially or "
-                                   @"coinciding)", healedTolerance]);
+                double healedTolerance = 0.0;
+                if (M3DHealedToleranceTooLoose(normalized, before, healedTolerance)) {
+                    M3DSetTooLooseToleranceStatus(status, healedTolerance);
                     return nil;
                 }
             }

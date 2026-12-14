@@ -103,6 +103,30 @@ final class BooleanFaceMergeTests: XCTestCase {
         }
     }
 
+    func testEnsureValidRefusesLoosenedHealAfterSkippedPreviewValidation() throws {
+        OCCTBridge.debugSetBooleanUnmergedFallbackEnabled(false)
+        let (arm, window) = try operands()
+        let previewResult = OCCTKernel.withPreviewValidationSkipped {
+            OCCTKernel.booleanResult(arm, window, op: 1)
+        }
+        guard case let .success(outcome) = previewResult else {
+            return XCTFail("preview boolean unexpectedly failed before ensureValid: \(previewResult)")
+        }
+        XCTAssertFalse(OCCTKernel.isKnownValid(outcome.handle))
+        switch OCCTKernel.ensureValid(outcome.handle) {
+        case let .failure(error):
+            guard case .invalidResult = error else {
+                return XCTFail("expected invalidResult, got \(error)")
+            }
+            XCTAssertTrue(error.message.contains("loosening its tolerance"), error.message)
+        case let .success(promoted):
+            let health = OCCTKernel.healthReport(for: promoted)
+            XCTAssertTrue(health.isValid, health.findingsSummary)
+            XCTAssertLessThan(health.toleranceMax, 1e-3)
+            XCTAssertEqual(OCCTKernel.volume(promoted), 3545.524, accuracy: 0.01)
+        }
+    }
+
     /// The unmerged result carries the builder's ancestry: every R6.5
     /// face of the result descends from an operand's R6.5 face.
     func testTheUnmergedBossFacesKeepTheirAncestry() throws {
