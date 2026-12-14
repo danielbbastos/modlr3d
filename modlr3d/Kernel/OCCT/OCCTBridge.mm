@@ -208,6 +208,10 @@
     // validated: the unmerged result, which `ensureValidShape:status:` falls
     // back to when the merged one fails, as the validated path does.
     TopoDS_Shape _unmergedFallback;
+    // Set only on an unchecked result: the op's inputs, whose tolerances join
+    // the pre-heal baseline in `ensureValidShape:status:` as they do on the
+    // validated boolean path.
+    std::vector<TopoDS_Shape> _toleranceInputs;
 }
 @end
 @implementation OCCTShape
@@ -565,6 +569,19 @@ static inline bool M3DShouldSkipValidation() {
 #endif
 }
 
+// A caller that asks for history gets a validated result: history rows
+// describe the shape returned here, and a commit-time heal or unmerged
+// fallback in `ensureValidShape:status:` would return a different one.
+struct M3DValidateForHistoryScope {
+    bool prior;
+    explicit M3DValidateForHistoryScope(bool hasHistory) : prior(gM3DThreadSkipValidation) {
+        if (hasHistory) gM3DThreadSkipValidation = false;
+    }
+    ~M3DValidateForHistoryScope() {
+        gM3DThreadSkipValidation = prior;
+    }
+};
+
 struct M3DSkipValidationScope {
     bool prior;
     M3DSkipValidationScope() : prior(gM3DThreadSkipValidation) {
@@ -620,6 +637,22 @@ static inline OCCTShape *M3DWrapUncheckedShape(const TopoDS_Shape &shape,
     out->_shape = shape;
     if (!unmergedFallback.IsNull() && !unmergedFallback.IsSame(shape)) {
         out->_unmergedFallback = unmergedFallback;
+    }
+    return out;
+}
+
+// Record an unchecked result's inputs for the commit-time tolerance baseline.
+static inline OCCTShape *M3DNoteToleranceInputs(OCCTShape *out,
+                                                std::initializer_list<const TopoDS_Shape *> inputs,
+                                                const std::vector<TopoDS_Shape> *more = nullptr) {
+    if (out == nil || out->_knownValid.load(std::memory_order_relaxed)) return out;
+    for (const TopoDS_Shape *s : inputs) {
+        if (s != nullptr && !s->IsNull()) out->_toleranceInputs.push_back(*s);
+    }
+    if (more != nullptr) {
+        for (const TopoDS_Shape &s : *more) {
+            if (!s.IsNull()) out->_toleranceInputs.push_back(s);
+        }
     }
     return out;
 }
@@ -1160,8 +1193,21 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             M3DSetStatus(status, OCCTOpCodeOK, nil);
             return M3DWrapValidShape(shape->_unmergedFallback);
         }
-        const double preHealTolerance = M3DMaxTolerance(shape->_shape);
-        Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(shape->_shape);
+        // Same baseline as the validated boolean path: the result's own
+        // tolerance and its inputs', so a large but legitimate input tolerance
+        // is not refused here when the live path would have accepted it.
+        double preHealTolerance = M3DMaxTolerance(shape->_shape);
+        for (const TopoDS_Shape &input : shape->_toleranceInputs) {
+            preHealTolerance = std::max(preHealTolerance, M3DMaxTolerance(input));
+        }
+        // Heal a copy: ShapeFix edits tolerances and pcurves in place, and
+        // this TShape is still shown by the preview body that holds it.
+        BRepBuilderAPI_Copy copier(shape->_shape, Standard_True, Standard_False);
+        if (!copier.IsDone()) {
+            M3DSetStatus(status, OCCTOpCodeInvalidResult, @"the solid failed validity checking");
+            return nil;
+        }
+        Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(copier.Shape());
         fixer->Perform();
         const TopoDS_Shape healed = fixer->Shape();
         if (!healed.IsNull() && M3DIsValid(healed)) {
@@ -2652,6 +2698,7 @@ struct M3DPhaseClock {
         M3DSetStatus(status, OCCTOpCodeKernelRefused, @"multi-tool intersect is not supported");
         return nil;
     }
+    M3DValidateForHistoryScope validateForHistory(history != nil);
     try {
         // Garbage in was how "solid ops corrupt": an invalid operand doesn't
         // make the boolean FAIL, it makes the result subtly wrong, and that
@@ -2911,8 +2958,9 @@ struct M3DPhaseClock {
             M3DSetStatus(status, OCCTOpCodeOK, nil);
         }
         clock.lap(kBPHistory);
-        return skipValidation ? M3DWrapUncheckedShape(normalized, unmergedFallback)
-                              : M3DWrapValidShape(normalized);
+        return skipValidation
+            ? M3DNoteToleranceInputs(M3DWrapUncheckedShape(normalized, unmergedFallback), {&sa}, &toolShapes)
+            : M3DWrapValidShape(normalized);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -3472,6 +3520,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
                                    double amount, bool isFillet,
                                    OCCTOpStatus *status,
                                    OCCTShapeHistory *history) {
+    M3DValidateForHistoryScope validateForHistory(history != nil);
     NSString *reason = nil;
     const std::set<Standard_Integer> qualified =
         M3DBlendableEdges(shape, edgeMap, chosen, &reason);
@@ -3524,7 +3573,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
                     M3DSetStatus(status, OCCTOpCodeOK, nil);
                     M3DFillModifierHistory(history, legacyMk, shape,
                                             legacyOut->_shape);
-                    return legacyOut;
+                    return M3DNoteToleranceInputs(legacyOut, {&shape});
                 }
             }
         }
@@ -3532,7 +3581,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
                                          mk.IsDone() ? mk.NbFaultyContours() : -1,
                                          status);
         if (out != nil) M3DFillModifierHistory(history, mk, shape, out->_shape);
-        return out;
+        return M3DNoteToleranceInputs(out, {&shape});
     }
     BRepFilletAPI_MakeChamfer mk(shape);
     for (Standard_Integer i : qualified) {
@@ -3550,7 +3599,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
     }
     OCCTShape *out = M3DFinishBlend(mk, edgeMap, qualified, -1, status);
     if (out != nil) M3DFillModifierHistory(history, mk, shape, out->_shape);
-    return out;
+    return M3DNoteToleranceInputs(out, {&shape});
 }
 
 // Shared entry for the identity-addressed blends: 1-based edge indices into
@@ -6988,6 +7037,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     const double endTime = CFAbsoluteTimeGetCurrent()
         + (deadlineSeconds > 0 ? deadlineSeconds : kM3DOpDeadlineSeconds);
     if (shape == nil || shape->_shape.IsNull()) return nil;
+    M3DValidateForHistoryScope validateForHistory(history != nil);
     if (!std::isfinite(distance) || fabs(distance) < 1e-7) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the offset distance is zero");
         return nil;
@@ -7318,7 +7368,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             M3DFillHistory(history, histEdges, {input}, Handle(BRepTools_History)(),
                             valid, /*truncatedByHeal*/ !valid.IsSame(result));
         }
-        return resultValidated ? M3DWrapValidShape(valid) : M3DWrapUncheckedShape(valid);
+        return resultValidated ? M3DWrapValidShape(valid)
+                               : M3DNoteToleranceInputs(M3DWrapUncheckedShape(valid), {&input});
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
