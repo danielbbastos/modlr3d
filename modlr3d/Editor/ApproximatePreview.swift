@@ -2,9 +2,9 @@
 //  ApproximatePreview.swift
 //  modlr3d
 //
-//  Pure mesh-only prism approximation for interactive face drags: builds the
-//  per-drag loop once and emits a closed cap + walls + base prism linearly
-//  per frame without touching OCCT or Euclid CSG.
+//  Pure mesh-only approximate drag previews: builds per-drag face loops and
+//  closed prisms for face tools, and analytic chamfer/fillet strips for edge
+//  blends linearly per frame without touching OCCT or Euclid CSG.
 //
 
 import Foundation

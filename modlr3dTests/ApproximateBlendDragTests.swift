@@ -195,7 +195,7 @@ final class ApproximateBlendDragTests: XCTestCase {
     }
 
     func testOpenKindDragCrossingZeroSwitchesApproximationKindWithZeroKernelCalls() throws {
-        let (vm, body) = try editor()
+        let (vm, _) = try editor()
         vm.mode = .idle
         // Tap right next to the top-front edge (y = 12, z = 15) to enter open-kind mode.
         vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 14.99), direction: SIMD3(0, -1, 0))))
@@ -210,10 +210,12 @@ final class ApproximateBlendDragTests: XCTestCase {
         vm.updateBlendDrag(delta: -2.0)
         XCTAssertEqual(vm.approximateBlendPreview?.kind, .fillet)
         XCTAssertEqual(vm.approximateBlendPreview?.value ?? 0, 2.0, accuracy: 1e-9)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
 
         vm.updateBlendDrag(delta: 3.0)
         XCTAssertEqual(vm.approximateBlendPreview?.kind, .chamfer)
         XCTAssertEqual(vm.approximateBlendPreview?.value ?? 0, 3.0, accuracy: 1e-9)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
         XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0)
         XCTAssertEqual(ApproximatePreview.Debug.blendStripCount, 2)
     }

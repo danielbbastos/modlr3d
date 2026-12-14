@@ -1329,7 +1329,8 @@ final class EditorViewModel {
                 return PullArrowState(
                     origin: edge + dir * size,
                     direction: dir,
-                    isValid: (blendPreview != nil && !blendPreviewHeld) || blendValue <= 1e-6,
+                    isValid: (approximateBlendPreview != nil && !blendPreviewHeld && blendPreviewFailure == nil)
+                        || (blendPreview != nil && !blendPreviewHeld) || blendValue <= 1e-6,
                     base: edge,
                     handleSide: 0
                 )
@@ -1700,7 +1701,9 @@ final class EditorViewModel {
                     id: source.id,
                     renderMesh: source.render,
                     edges: source.edges,
-                    meshRevision: source.meshRevision,
+                    // Bit 58 keeps the unblended edit source distinct from the
+                    // live document body's low revision in GPUResourceCache.
+                    meshRevision: (1 << 58) | source.meshRevision,
                     modelMatrix: source.transform.matrixFloat,
                     baseColor: SIMD4(0.72, 0.74, 0.78, 1),
                     selectionState: SelectionStateNone.rawValue,
@@ -5987,6 +5990,7 @@ final class EditorViewModel {
         // history, on the main actor.
         if blendDragInBackground, !wholeHistory {
             if !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue) {
+                clearApproximateBlendPreview()
                 submitBlendPreview(blendInputs(kind, source: source))
             }
             return
@@ -6516,6 +6520,8 @@ final class EditorViewModel {
         let inputs = blendInputs(kind, source: source)
         let value = blendValue
         blendPreviewJobs.discardAll()
+        clearApproximateBlendPreview(dropEdges: true)
+        blendDragInBackground = false
         isDraggingBlendSize = false
         PreviewKernelGate.revoke()
         let token = blendPreviewSession.beginDetachedCommit()
