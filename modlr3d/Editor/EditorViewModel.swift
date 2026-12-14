@@ -1363,7 +1363,8 @@ final class EditorViewModel {
         }()
         let approxSource: (approx: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64), source: Body)? = {
             guard let approx = approximateFacePreview,
-                  let sourceID = toolContext?.sourceBody,
+                  let context = toolContext, case .extrude = context.kind,
+                  let sourceID = context.sourceBody,
                   let source = session.document.body(with: sourceID) else { return nil }
             return (approx, source)
         }()
@@ -11832,6 +11833,7 @@ final class EditorViewModel {
     /// of the face plane along its normal.
     func beginOffsetPlane() {
         guard case .faceSelected = mode, var context = toolContext else { return }
+        clearApproximateFacePreview(dropLoop: true)
         context.kind = .offsetPlane(distance: 2)
         context.preview = nil
         toolContext = context
