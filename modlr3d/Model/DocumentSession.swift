@@ -41,6 +41,10 @@ final class DocumentSession {
     /// badge replay that finds it changed knows fresher state landed.
     private var evalStateStamp = 0
     private var badgeReplayTask: Task<Void, Never>?
+    /// Id of the latest badge replay. Cancellation is cooperative, so a
+    /// superseded replay can still reach `adoptRefreshResult`; it is dropped
+    /// there rather than restarting the badge work the newer one is doing.
+    private var badgeReplayID = 0
     /// The geometry each body's row last received from `save()` this
     /// session, so an autosave encodes only bodies whose mesh, B-rep or
     /// primitive changed since (`SavedGeometry.matches`).
@@ -1047,7 +1051,10 @@ final class DocumentSession {
             changed = true
         }
         guard changed else { return }
-        if !evalCache.entries.isEmpty { adoptCachedBodies(); evalStateStamp &+= 1 }
+        // Bodies changed: a pending badge replay must not adopt a memo built
+        // against the old ones, whether or not the live memo is warm yet.
+        evalStateStamp &+= 1
+        if !evalCache.entries.isEmpty { adoptCachedBodies() }
     }
 
     /// The load-time badge refresh, off the open path. It is the whole graph
@@ -1190,7 +1197,7 @@ final class DocumentSession {
     /// Recompute `lastEvalErrors` WITHOUT touching any body, off the main
     /// actor (undo/redo froze the UI 715 ms: the inputs key plus the replay).
     /// Value copies are snapshotted here; the result lands in
-    /// `adoptRefreshResult` only if no newer edit happened meanwhile. Called
+    /// `adoptRefreshResult`, which drops, re-runs or applies it. Called
     /// after undo/redo (R4-N6 / S6); `lastEvalErrors` is `@Observable`, so
     /// the late write refreshes the views that read it.
     private func refreshEvalErrors() {
@@ -1209,21 +1216,26 @@ final class DocumentSession {
         let knownKey = lastEvalErrorsKey
         let generation = changeCount
         let stamp = evalStateStamp
+        badgeReplayID &+= 1
+        let replayID = badgeReplayID
         badgeReplayTask = Task.detached(priority: .userInitiated) { [weak self] in
             if Task.isCancelled { return }
             guard let result = Self.badgeReplay(features: features, sketches: sketches, planes: planes,
                                                 naming: naming, cache: cache, knownKey: knownKey)
             else { return }
             if Task.isCancelled { return }
-            await self?.adoptRefreshResult(result, generation: generation, stamp: stamp)
+            await self?.adoptRefreshResult(result, replayID: replayID, generation: generation, stamp: stamp)
         }
     }
 
-    /// Main-actor half of `refreshEvalErrors`. A newer edit's own rebuild has
-    /// fresher errors, so a stale generation is dropped. The replay's memo
+    /// Main-actor half of `refreshEvalErrors`. A superseded replay is
+    /// dropped. Otherwise `badgeAdoptDecision`: a rebuild or load wrote
+    /// fresher eval state (stamp moved) → drop; another edit happened
+    /// (generation moved) → replay again; else apply. The replay's memo
     /// replaces the live one only when its bodies match the document, so the
     /// next rebuild splices the restored state.
-    private func adoptRefreshResult(_ result: BadgeReplayResult, generation: Int, stamp: Int) {
+    private func adoptRefreshResult(_ result: BadgeReplayResult, replayID: Int, generation: Int, stamp: Int) {
+        guard replayID == badgeReplayID else { return }
         switch Self.badgeAdoptDecision(stampAtSnapshot: stamp, stampNow: evalStateStamp,
                                        generation: generation, changeCountNow: changeCount) {
         case .drop: return
