@@ -1376,8 +1376,23 @@ final class EditorViewModel {
                     && (!facePullGrows || toolContext?.isOffsetFace == true))
                 ? toolContext?.sourceBody : nil
         }()
-        // A live chamfer/fillet preview also replaces its source body.
-        let blendPreviewSource: BodyID? = blendPreview != nil ? blendBodyID : nil
+        let approxBlendSource: (approx: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64), source: Body)? = {
+            guard let approx = approximateBlendPreview,
+                  case .pickingBlendEdges = mode,
+                  let source = blendSource else { return nil }
+            return (approx, source)
+        }()
+        // A live chamfer/fillet preview also replaces its source body (or ghosts
+        // it during a subtractive approximate drag).
+        let blendPreviewSource: BodyID? = {
+            if let approxBlendSource {
+                if blendEditingFeature != nil || !approxBlendSource.approx.isAdditive {
+                    return blendBodyID
+                }
+                return nil
+            }
+            return blendPreview != nil ? blendBodyID : nil
+        }()
         // …and so does a live shell preview.
         let shellPreviewSource: BodyID? = shellPreview != nil ? shellBodyID : nil
         // …and a live delete-face heal.
@@ -1664,9 +1679,48 @@ final class EditorViewModel {
             }
         }
 
-        // Live chamfer/fillet preview: the blended source body rendered
+        // Live chamfer/fillet preview: either the approximate drag strip over a
+        // ghosted source body, or the exact blended source body rendered
         // neutrally in place of the original (spec §4.3 live feedback).
-        if let preview = blendPreview {
+        if let (approx, source) = approxBlendSource {
+            if !approx.isAdditive {
+                scene.bodies.append(BodyDrawable(
+                    id: blendGhostID,
+                    renderMesh: source.render,
+                    edges: source.edges,
+                    meshRevision: source.meshRevision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    isTranslucent: true,
+                    isGhost: true
+                ))
+            } else if blendEditingFeature != nil {
+                scene.bodies.append(BodyDrawable(
+                    id: source.id,
+                    renderMesh: source.render,
+                    edges: source.edges,
+                    meshRevision: source.meshRevision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    material: sourceMaterial(blendBodyID, on: source)
+                ))
+            }
+            scene.bodies.append(BodyDrawable(
+                id: approxBlendPreviewID,
+                renderMesh: approx.mesh,
+                edges: nil,
+                // Bit 59 is reserved for approximate blend strips (distinct from
+                // blends 62, shell 61, approximate face 60, delete-face 57, and replace-face 56).
+                meshRevision: (1 << 59) | approx.revision,
+                modelMatrix: source.transform.matrixFloat,
+                baseColor: approx.isAdditive ? Renderer.approximateAdditiveColor : Renderer.approximateSubtractiveColor,
+                selectionState: SelectionStateNone.rawValue,
+                isTranslucent: true,
+                isApproximate: true
+            ))
+        } else if let preview = blendPreview {
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
                 renderMesh: preview.render,
@@ -5277,6 +5331,8 @@ final class EditorViewModel {
     private let facePullGhostID = BodyID()
     /// The approximate drag-preview prism drawable ID (distinct from `facePullGhostID`).
     private let approxFacePreviewID = BodyID()
+    /// The approximate drag-preview blend strip drawable ID (distinct from `blendGhostID`).
+    private let approxBlendPreviewID = BodyID()
 
     /// The feature being re-edited, when the pick was entered from a History
     /// row rather than from the Modify palette. Nil for a fresh blend.
@@ -5474,6 +5530,7 @@ final class EditorViewModel {
         blendDragCaps = [:]
         blendDragInBackground = false
         isDraggingBlendSize = false
+        clearApproximateBlendPreview(dropEdges: true)
         abandonBlendCommit()
         settleBlendPreviewJobs()
         blendPreviewSourceCopy = FacePreviewSourceCopy()
@@ -5729,8 +5786,80 @@ final class EditorViewModel {
     private var blendPreviewJobs = PreviewJobQueue<BlendPreviewInputs>()
     private var blendPreviewSourceCopy = FacePreviewSourceCopy()
     private var blendPreviewSession = ToolPreviewSession<BlendSessionInput>()
+    /// Cached per-drag edge frames for `ApproximatePreview.blendStrip`.
+    private var approxBlendEdges: [ApproximatePreview.BlendEdge]?
+    /// Monotonic revision for the approximate blend drawable in `GPUResourceCache`.
+    private var approxBlendRevision: UInt64 = 0
+    /// Current approximate blend drag preview (kept separate from `blendPreview`
+    /// so commit reuse never mistakes it for an exact B-rep result).
+    internal(set) var approximateBlendPreview: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64)?
+    /// Generation counter cancelling superseded blend pause-debounce tasks.
+    private var approxBlendPauseGeneration: UInt64 = 0
     var isSettlingBlendDrag: Bool { blendPreviewSession.isSettlingDrag }
     var isComputingBlendCommit: Bool { blendPreviewSession.isComputingCommit }
+
+    private func cancelApproxBlendPauseTimer() {
+        approxBlendPauseGeneration &+= 1
+    }
+
+    private func clearApproximateBlendPreview(dropEdges: Bool = false) {
+        cancelApproxBlendPauseTimer()
+        approximateBlendPreview = nil
+        if dropEdges { approxBlendEdges = nil }
+    }
+
+    private func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double) -> Bool {
+        let edges: [ApproximatePreview.BlendEdge]
+        if let cached = approxBlendEdges {
+            edges = cached
+        } else {
+            let built = ApproximatePreview.blendEdges(from: blendSelectedEdges)
+            guard !built.isEmpty else { return false }
+            approxBlendEdges = built
+            edges = built
+        }
+
+        let local = Float(value / max(source.transform.scale, 1e-6))
+        let mesh = ApproximatePreview.blendStrip(edges, kind: kind, size: local)
+        guard mesh.triangleCount > 0 else { return false }
+
+        let isAdditive = edges.allSatisfy { !$0.isConvex }
+        approxBlendRevision &+= 1
+        approximateBlendPreview = (mesh: mesh, kind: kind, value: value,
+                                   isAdditive: isAdditive, revision: approxBlendRevision)
+
+        approxBlendPauseGeneration &+= 1
+        let gen = approxBlendPauseGeneration
+        let expectedKind = kind
+        let expectedValue = value
+        let expectedEdges = blendSelectedEdges.map(\.midpoint)
+        let delay = Self.approxPauseDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, self.approxBlendPauseGeneration == gen, self.blendDragInBackground else { return }
+            self.submitPausedBlendPreview(
+                expectedKind: expectedKind,
+                expectedValue: expectedValue,
+                expectedEdges: expectedEdges
+            )
+        }
+        return true
+    }
+
+    private func submitPausedBlendPreview(
+        expectedKind: BlendKind,
+        expectedValue: Double,
+        expectedEdges: [SIMD3<Float>]
+    ) {
+        guard case .pickingBlendEdges(let kind) = mode,
+              kind == expectedKind,
+              abs(blendValue - expectedValue) < 1e-6,
+              blendValue > 1e-6,
+              blendSelectedEdges.map(\.midpoint) == expectedEdges,
+              let source = blendSource,
+              !(blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false) else { return }
+        submitBlendPreview(blendInputs(kind, source: source))
+    }
 
     private func submitBlendPreview(_ inputs: BlendPreviewInputs) {
         blendPreviewSession.noteSubmitted(
@@ -5785,6 +5914,11 @@ final class EditorViewModel {
                 : nil
         }
         showBlendBuilt(body, kind: job.request.kind, value: job.request.value)
+        if case .pickingBlendEdges(let currentKind) = mode,
+           currentKind == job.request.kind,
+           abs(job.request.value - blendValue) < 1e-6 {
+            approximateBlendPreview = nil
+        }
     }
 
     /// Drop the size drag's queued and running previews: one not yet at the
@@ -5822,12 +5956,14 @@ final class EditorViewModel {
     /// Recompute the live blend preview (edge toggles and size edits call this).
     private func updateBlendPreview() {
         guard case .pickingBlendEdges(let kind) = mode, let source = blendSource else {
+            clearApproximateBlendPreview(dropEdges: true)
             settleBlendPreviewJobs()
             blendPreview = nil
             blendPreviewFailure = nil
             return
         }
         guard !blendSelectedEdges.isEmpty, blendValue > 1e-6 else {
+            clearApproximateBlendPreview(dropEdges: true)
             // While EDITING, an empty pick still has something to show: the
             // body without the blend. Falling through to nil would display the
             // document's copy, which still has the old blend on it — so
@@ -5845,14 +5981,17 @@ final class EditorViewModel {
             return
         }
         let wholeHistory = blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false
-        // A size drag runs the kernel in the background (latest wins); the
-        // result lands in `finishBlendPreviewJob`. Not while editing a blend
-        // later features build on: that preview replays the history, on the
-        // main actor.
+        // A size drag builds a pure-mesh approximation per tick and runs the
+        // exact kernel preview on pause or release (latest wins). Not while
+        // editing a blend later features build on: that preview replays the
+        // history, on the main actor.
         if blendDragInBackground, !wholeHistory {
-            submitBlendPreview(blendInputs(kind, source: source))
+            if !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue) {
+                submitBlendPreview(blendInputs(kind, source: source))
+            }
             return
         }
+        clearApproximateBlendPreview(dropEdges: true)
         settleBlendPreviewJobs()
         blendPreviewRevision &+= 1
         // High-bit revision space so preview revisions never collide with
@@ -5990,6 +6129,8 @@ final class EditorViewModel {
     }
 
     func endBlendDrag() {
+        cancelApproxBlendPauseTimer()
+        approxBlendEdges = nil
         blendDragStartValue = nil
         blendDragMax = nil
         blendDragInBackground = false
@@ -6008,7 +6149,7 @@ final class EditorViewModel {
                         $0.kind == kind && abs($0.value - blendValue) < 1e-9
                     } ?? false
                 } else {
-                    covered = true // refused already: settle snaps back to last built
+                    covered = approximateBlendPreview == nil // refused already unless the user moved on
                 }
                 if !covered {
                     submitBlendPreview(blendInputs(kind, source: source))
@@ -6047,6 +6188,7 @@ final class EditorViewModel {
     private func finishBlendDragSettle() {
         blendPreviewSession.endSettlingDrag()
         isDraggingBlendSize = false
+        approximateBlendPreview = nil
         // Let go past the limit: back to the last size that built, which
         // is already held in `blendPreview` (no kernel rebuild needed).
         if blendPreviewHeld, let last = blendLastBuilt, blendPreview != nil {
@@ -6305,6 +6447,7 @@ final class EditorViewModel {
     /// signature against the owning feature's body.
     func commitBlend() {
         guard !isComputingBlendCommit else { return }
+        cancelApproxBlendPauseTimer()
         // A reopened blend taken down to zero is removed, so the edge is
         // sharp again (and the next pick of it chooses its kind anew).
         if case .pickingBlendEdges = mode, let featureID = blendEditingFeature,
