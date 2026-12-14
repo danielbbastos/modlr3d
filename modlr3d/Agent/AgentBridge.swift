@@ -110,7 +110,10 @@ final class AgentBridge {
         }
         // Rebuilds the person (or an earlier call) started land first, so the
         // reply describes the document as it is after them.
-        if let session = viewModel?.session { await session.rebuildsSettled() }
+        if let session = viewModel?.session {
+            await session.rebuildsSettled()
+            await session.evalErrorsSettled()
+        }
         return await handleNow(route)
     }
 
@@ -139,6 +142,7 @@ final class AgentBridge {
             // A command may queue a rebuild (undo behind one, a tool commit):
             // the reply carries the state after it lands.
             await viewModel.session.rebuildsSettled()
+            await viewModel.session.evalErrorsSettled()
             var payload = snapshot(of: viewModel)
             payload["id"] = id
             payload["ran"] = ran
@@ -765,6 +769,7 @@ final class AgentBridge {
     private func execOK(_ viewModel: EditorViewModel, _ extra: [String: Any]) async -> AgentResponse {
         // Any rebuild the op queued lands before the reply is built.
         await viewModel.session.rebuildsSettled()
+        await viewModel.session.evalErrorsSettled()
         if framesAssistantWork {
             let touched = ["producedBodyIDs", "changedBodyIDs"].contains { !((extra[$0] as? [Any]) ?? []).isEmpty }
             if touched { _ = viewModel.runCommand("view.fit") }

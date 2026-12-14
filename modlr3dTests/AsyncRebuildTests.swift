@@ -266,4 +266,55 @@ final class AsyncRebuildTests: XCTestCase {
         XCTAssertFalse(alts.contains(1))
         XCTAssertEqual(merged.entries[node]?.fingerprint, 1)
     }
+
+    // MARK: - Between-node cancellation
+
+    func testBetweenNodeCancellationStopsEarlyAndPreservesDownstreamEntries() {
+        let f = Fixture()
+        let base = apply(f.graph(), on: DesignDocument(), cache: EvalCache(), sketches: f.sketches)
+        let originalB = base.cache.entries[f.nodeB]?.fingerprint
+        let originalU = base.cache.entries[f.nodeU]?.fingerprint
+        XCTAssertNotNil(originalB); XCTAssertNotNil(originalU)
+
+        let edited = f.graph(distanceA: 20)
+        var cache = base.cache
+        var checks = 0
+        var counter = DocumentSession.reserveScratchRevisions()
+        let result = edited.evaluate(
+            sketches: f.sketches, planes: [], naming: SignatureNaming(),
+            nextRevision: { counter &+= 1; return counter },
+            cache: &cache,
+            isCancelled: {
+                checks += 1
+                // Allow nodeA (checks == 1), cancel before nodeB (checks == 2).
+                return checks > 1
+            })
+
+        XCTAssertTrue(result.wasCancelled)
+        XCTAssertEqual(cache.lastRan, 1, "only nodeA ran before cancellation")
+        XCTAssertEqual(cache.lastSkipped, 0)
+        XCTAssertNotEqual(cache.entries[f.nodeA]?.fingerprint, base.cache.entries[f.nodeA]?.fingerprint)
+        XCTAssertEqual(cache.entries[f.nodeB]?.fingerprint, originalB,
+                       "untouched downstream entries survive cancellation")
+        XCTAssertEqual(cache.entries[f.nodeU]?.fingerprint, originalU)
+    }
+
+    func testWarmRebuildAndBadgeReplayRespectCancellation() {
+        let f = Fixture()
+        let base = apply(f.graph(), on: DesignDocument(), cache: EvalCache(), sketches: f.sketches)
+        let edited = f.graph(distanceA: 25)
+
+        let warmed = DocumentSession.warmRebuild(
+            graph: edited, sketches: f.sketches, planes: [],
+            naming: SignatureNaming(), cache: base.cache,
+            isCancelled: { true })
+        XCTAssertEqual(warmed.entries[f.nodeA]?.fingerprint, base.cache.entries[f.nodeA]?.fingerprint)
+        XCTAssertEqual(warmed.lastRan, 0)
+
+        let replay = DocumentSession.badgeReplay(
+            features: edited, sketches: f.sketches, planes: [],
+            naming: SignatureNaming(), cache: base.cache, knownKey: nil,
+            isCancelled: { true })
+        XCTAssertNil(replay)
+    }
 }

@@ -40,6 +40,25 @@ final class UndoStack {
         command.apply(to: &document)
     }
 
+    /// Replace the most recent command without re-applying it (used when a
+    /// deferred rebuild folds body commands into an already-applied sketch edit).
+    func replaceLastWithoutApplying(_ command: DocumentCommand) {
+        guard !undoCommands.isEmpty else { return }
+        undoCommands[undoCommands.count - 1] = command
+    }
+
+    /// Insert a command just below the top `count` undo steps without applying
+    /// it (caller applies to the document). Used to commute a detached rebuild
+    /// below pure sketch edits that landed while it was warming.
+    func insertBeforeTop(count: Int, command: DocumentCommand) {
+        let index = max(0, undoCommands.count - max(0, count))
+        undoCommands.insert(command, at: index)
+        if undoCommands.count > limit {
+            undoCommands.removeFirst()
+        }
+        redoCommands.removeAll()
+    }
+
     func undo(on document: inout DesignDocument) {
         guard let command = undoCommands.popLast() else { return }
         command.revert(in: &document)

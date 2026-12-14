@@ -9,9 +9,9 @@ delete, consumed tool never reaches the document, metadata preserved,
 leading commands first. Verbatim extraction, zero behaviour change; suite
 1146/1146.
 
-**Slice 1 + part of 2 LANDED as "6b-1" (2026-12-14)** — see "Rebuild queue
-(6b-1)" at the end. Still open: the remaining entry points going detached
-(6b-2), the between-node cancellation hook, and the responsiveness UI test.
+**Slice 1 + 2 LANDED across "6b-1" and "6b-2" (2026-12-14)** — see "Rebuild queue
+(6b-1)" and "Remaining entry points + cancellation (6b-2)" at the end. Still
+open: `sample` timing on the 20-feature model.
 
 ## Why now
 
@@ -238,3 +238,48 @@ blocks; memo merge). `RebuildQueueTests` drive a real session: call order
 and `then` order, undo behind a detached commit, sketch edit while busy,
 idle inline stays synchronous. VM tests that assert right after a commit
 or edit now await `rebuildsSettled()`. Not yet measured with `sample` on the 20-feature model.
+
+## Remaining entry points + cancellation (6b-2, 2026-12-14)
+
+- **All graph rebuild entry points `.detached` by default:** `setSuppressed`,
+  `setRollback`, `deleteFeature`, `moveFeature`, `deleteBodies`,
+  `rebuildForSketchChange`, `performWithSketchRebuild`, and `variablesDidChange`
+  all default to `.detached` (passing `mode: .inline` keeps synchronous
+  behaviour where needed). In `EditorViewModel`, trailing `session.save()` calls
+  moved into `then:`.
+- **Atomic sketch edits + busy-queue commute:** `performWithSketchRebuild`
+  applies the sketch command at once via `perform(command)` (so drawing
+  feedback and immediate sketch reads never wait), records `undoStepToken`, and
+  enqueues the dependent rebuild with `amendUndoStep`. When it lands on an
+  unchanged `undoStepToken`, `performRebuild` applies the body diff directly to
+  `document` and folds it into that top step (`UndoStack.replaceLastWithoutApplying`).
+  If pure sketch edits arrive while an earlier detached request (`sketches == nil`)
+  is warming, `landWarm` applies that request against its snapshotted sketches
+  and inserts its `CompositeCommand` below those top sketch edits
+  (`UndoStack.insertBeforeTop`), so each sketch edit's subsequent rebuild still
+  amends atomically and one undo reverts both the sketch edit and its rebuilt
+  bodies. `deleteBodiesRequest` builds a pure `RebuildRequest` for dependent
+  sketch deletions too, and `variablesDidChange` resolves variables + 2D sketch
+  dimensions synchronously while enqueueing feature/sketch rebuilds.
+- **Between-node cancellation:** `FeatureGraph.evaluate(..., cache:isCancelled:)`
+  checks `isCancelled()` before each node; on cancellation it merges only the
+  nodes that finished into `cache` (preserving untouched downstream entries) and
+  sets `EvalResult.wasCancelled = true`. `DocumentSession` tracks and cancels
+  `inFlightWarmTask` on `load()` (`resetRebuildQueue`) and passes
+  `isCancelled: { Task.isCancelled }` from `launchWarm` and `refreshEvalErrors`
+  (`badgeReplay` returns `nil` when cancelled).
+- **Tool commit fallback fix:** `commitToolResult`'s `meshFallback()` re-fetches
+  each target body from `session.document` (recomputing `worldTarget` if
+  `meshRevision` moved) so `ReplaceBodyCommand.before` stays current after an
+  async replay + undo.
+- **Agent `evalErrors` sync after undo:** `DocumentSession.evalErrorsSettled()`
+  awaits any in-flight `badgeReplayTask`; `AgentBridge` calls it right after
+  `rebuildsSettled()` in `handle`, `handleNow(.runCommand)`, and `execOK` so
+  `/v1/state` and exec replies never lag an undo's badge replay.
+- **Live-session race/retry, test hygiene & responsiveness UI tests:**
+  `RebuildQueueTests` verifies `mergedMemo` preserving live-only/adopted memo
+  entries while warming, `.reevaluate` → `.applyInline` after
+  `maxDetachedRebuildAttempts`, and `evalErrorsSettled()`. `AppSettings.resetToDefaults()`
+  resets `AppSettings.shared` on test-host launch (`modlr3dApp.init()`).
+  `RebuildResponsivenessUITests` verifies `ViewsMenu` opens while a 5.0 s
+  `warmRebuild` (`M3D_DEBUG_REBUILD_WARM_DELAY_MS`) runs off-main.

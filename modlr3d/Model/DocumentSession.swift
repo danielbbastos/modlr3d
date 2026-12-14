@@ -28,6 +28,9 @@ struct RebuildRequest {
     var leadingCommands: [DocumentCommand]
     var title: String
     var sketches: [Sketch]? = nil
+    /// When set and `token == undoStepToken`, non-empty diff commands are folded
+    /// into the already-performed top undo step instead of pushing a second one.
+    var amendUndoStep: (command: DocumentCommand, token: Int)? = nil
 }
 
 /// Completes when its rebuild request has landed (or turned out a no-op).
@@ -194,12 +197,14 @@ final class DocumentSession {
 
     func perform(_ command: DocumentCommand) {
         undoStack.perform(command, on: &document)
+        undoStepToken &+= 1
         didChange()
     }
 
     /// Coalesce with the previous command (live drags, slider edits).
     func amend(_ command: DocumentCommand) {
         undoStack.amendLast(command, on: &document)
+        undoStepToken &+= 1
         didChange()
     }
 
@@ -229,6 +234,7 @@ final class DocumentSession {
 
     private func undoNow() {
         undoStack.undo(on: &document)
+        undoStepToken &+= 1
         // A rebuild's errors were computed for the state being undone;
         // recompute for the restored state so badges track the document
         // rather than the last live edit (review S6 residual).
@@ -239,6 +245,7 @@ final class DocumentSession {
 
     private func redoNow() {
         undoStack.redo(on: &document)
+        undoStepToken &+= 1
         didChange()
         refreshEvalErrors()
     }
@@ -385,8 +392,9 @@ final class DocumentSession {
     /// undo step (History panel eye toggle). No-op if the flag is unchanged.
     @discardableResult
     func setSuppressed(_ id: FeatureID, _ value: Bool,
+                       mode: RebuildMode = .detached,
                        then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(.inline, then: then) { [weak self] in
+        enqueueRebuild(mode, then: then) { [weak self] in
             guard let self, let node = self.document.features.node(id), node.suppressed != value
             else { return nil }
             var edited = self.document.features
@@ -402,8 +410,9 @@ final class DocumentSession {
     /// the diff; returning to `nil` (latest) replays and restores them. Mirrors
     /// `setSuppressed`: no-op if the marker is unchanged.
     @discardableResult
-    func setRollback(_ newIndex: Int?, then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(.inline, then: then) { [weak self] in
+    func setRollback(_ newIndex: Int?, mode: RebuildMode = .detached,
+                     then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
+        enqueueRebuild(mode, then: then) { [weak self] in
             guard let self, self.document.features.rollbackIndex != newIndex else { return nil }
             var edited = self.document.features
             edited.rollbackIndex = newIndex
@@ -416,8 +425,9 @@ final class DocumentSession {
     /// undo step (History panel delete). The node's exclusively-owned bodies are
     /// removed; bodies still produced by surviving nodes are replaced.
     @discardableResult
-    func deleteFeature(_ id: FeatureID, then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(.inline, then: then) { [weak self] in
+    func deleteFeature(_ id: FeatureID, mode: RebuildMode = .detached,
+                       then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
+        enqueueRebuild(mode, then: then) { [weak self] in
             self?.deleteFeatureRequest(id)
         }
     }
@@ -451,14 +461,16 @@ final class DocumentSession {
     @discardableResult
     func deleteBodies(_ ids: Set<BodyID>, with leading: DocumentCommand? = nil,
                       sketchIDs: Set<SketchID> = [], title: String = L("Delete"),
+                      mode: RebuildMode = .detached,
                       then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(.inline, then: then) { [weak self] in
+        enqueueRebuild(mode, then: then) { [weak self] in
             self?.deleteBodiesRequest(ids, with: leading, sketchIDs: sketchIDs, title: title)
         }
     }
 
     /// Runs inside a rebuild slot: the loose-body path performs right here
-    /// and returns nil; the node path returns the rebuild request.
+    /// and returns nil; the node path (or loose-body + dependent sketch edit)
+    /// returns the rebuild request.
     private func deleteBodiesRequest(_ ids: Set<BodyID>, with leading: DocumentCommand?,
                                      sketchIDs: Set<SketchID>, title: String) -> RebuildRequest? {
         // Mid-rebuild no node can be recorded (`performRebuild` would refuse
@@ -478,13 +490,19 @@ final class DocumentSession {
 
         guard !refs.isEmpty else {
             guard !commands.isEmpty else { return nil }
+            if leading != nil, !sketchIDs.isEmpty,
+               !isRebuilding,
+               document.features.nodes.contains(where: {
+                   !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
+               }) {
+                var preview = document
+                for command in commands { command.apply(to: &preview) }
+                return RebuildRequest(editedGraph: preview.features, leadingCommands: commands,
+                                      title: title, sketches: preview.sketches)
+            }
             let command = commands.count == 1
                 ? commands[0] : CompositeCommand(title: title, commands: commands)
-            if leading != nil, !sketchIDs.isEmpty {
-                performWithSketchRebuild(command, sketchIDs: sketchIDs)
-            } else {
-                perform(command)
-            }
+            perform(command)
             return nil
         }
         let node = FeatureNode(name: title, kind: .deleteBody(bodies: refs), outputBodyIDs: [])
@@ -507,8 +525,9 @@ final class DocumentSession {
     /// count and is left unchanged. No-op if the position doesn't actually change.
     @discardableResult
     func moveFeature(_ id: FeatureID, to newIndex: Int,
+                     mode: RebuildMode = .detached,
                      then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(.inline, then: then) { [weak self] in
+        enqueueRebuild(mode, then: then) { [weak self] in
             guard let self, let from = self.document.features.index(of: id) else { return nil }
             var edited = self.document.features
             let node = edited.nodes.remove(at: from)
@@ -540,6 +559,15 @@ final class DocumentSession {
     /// The detached request between its start and its landing.
     @ObservationIgnored private var inFlightRebuild: PendingRebuild?
     @ObservationIgnored private var inFlightRequest: RebuildRequest?
+    @ObservationIgnored private var inFlightWarmTask: Task<Void, Never>?
+    /// Sketches snapshotted at `launchWarm` when `request.sketches == nil`,
+    /// used to commute pure sketch edits that arrive while warming.
+    @ObservationIgnored private var inFlightSnapshotSketches: [Sketch]?
+    @ObservationIgnored private var inFlightExpectedChangeCount = 0
+    @ObservationIgnored private var pendingSketchEditsDuringInFlight = 0
+    /// Monotonic token bumped whenever a command is pushed/amended/undone/redone,
+    /// so a deferred sketch rebuild only amends its own top undo step.
+    @ObservationIgnored private var undoStepToken = 0
     /// Depth of the running request's slot (builder, apply, `then`) on the
     /// stack: an `.inline` request made from inside it runs synchronously.
     @ObservationIgnored private var slotDepth = 0
@@ -584,6 +612,42 @@ final class DocumentSession {
         await withCheckedContinuation { settleWaiters.append($0) }
     }
 
+    /// Waits for any in-flight undo/redo badge replay to finish so
+    /// `lastEvalErrors` reflects the restored state.
+    func evalErrorsSettled() async {
+        while let task = badgeReplayTask {
+            let id = badgeReplayID
+            await task.value
+            if badgeReplayID == id {
+                badgeReplayTask = nil
+                break
+            }
+        }
+    }
+
+    #if DEBUG
+    @ObservationIgnored var debugBeforeLandWarm: (@MainActor (_ attempt: Int) -> Void)?
+
+    func debugInjectEvalCacheEntry(for id: FeatureID, fingerprint: UInt64,
+                                   alternateFingerprint: UInt64? = nil) {
+        evalCache.entries[id] = EvalCacheEntry(fingerprint: fingerprint, delta: EvalNodeDelta())
+        if let alternateFingerprint {
+            evalCache.alternates[id] = [EvalCacheEntry(fingerprint: alternateFingerprint,
+                                                       delta: EvalNodeDelta())]
+        }
+        evalStateStamp &+= 1
+    }
+
+    func debugEvalCacheAlternateFingerprints(for id: FeatureID) -> [UInt64] {
+        evalCache.alternates[id]?.map(\.fingerprint) ?? []
+    }
+
+    nonisolated static let debugWarmDelaySeconds: TimeInterval = {
+        let ms = Double(ProcessInfo.processInfo.environment["M3D_DEBUG_REBUILD_WARM_DELAY_MS"] ?? "") ?? 0
+        return ms > 0 ? ms / 1000.0 : 0
+    }()
+    #endif
+
     private func runInlineSlot(_ pending: PendingRebuild) {
         slotDepth += 1
         if let request = pending.build() { performRebuild(request) }
@@ -621,6 +685,7 @@ final class DocumentSession {
     }
 
     private func launchWarm(_ request: RebuildRequest, attempt: Int) {
+        inFlightWarmTask?.cancel()
         let graph = request.editedGraph
         let sketches = request.sketches ?? document.sketches
         let planes = document.planes
@@ -629,9 +694,18 @@ final class DocumentSession {
         let count = changeCount
         let key = graph.evalInputsKey(sketches: sketches, planes: planes)
         let generation = rebuildGeneration
-        Task.detached(priority: .userInitiated) { [weak self] in
+        if request.sketches == nil {
+            inFlightSnapshotSketches = sketches
+            inFlightExpectedChangeCount = count
+        } else {
+            inFlightSnapshotSketches = nil
+            inFlightExpectedChangeCount = 0
+        }
+        pendingSketchEditsDuringInFlight = 0
+        inFlightWarmTask = Task.detached(priority: .userInitiated) { [weak self] in
             let warmed = Self.warmRebuild(graph: graph, sketches: sketches, planes: planes,
-                                          naming: naming, cache: cache)
+                                          naming: naming, cache: cache,
+                                          isCancelled: { Task.isCancelled })
             await self?.landWarm(warmed, changeCountAtSnapshot: count, evaluatedKey: key,
                                  generation: generation, attempt: attempt)
         }
@@ -640,10 +714,23 @@ final class DocumentSession {
     private func landWarm(_ warmed: EvalCache, changeCountAtSnapshot: Int, evaluatedKey: UInt64?,
                           generation: Int, attempt: Int) {
         guard generation == rebuildGeneration, let pending = inFlightRebuild else { return }
+        inFlightWarmTask = nil
+        #if DEBUG
+        debugBeforeLandWarm?(attempt)
+        #endif
         // Merge, not overwrite: a load or badge replay may have adopted a
         // memo while the warm ran.
         evalCache = Self.mergedMemo(warmed: warmed, live: evalCache)
         evalStateStamp &+= 1
+        if pendingSketchEditsDuringInFlight > 0,
+           changeCount == inFlightExpectedChangeCount,
+           let baseRequest = inFlightRequest,
+           let snapshotSketches = inFlightSnapshotSketches {
+            var commuted = baseRequest
+            commuted.sketches = snapshotSketches
+            finishDetached(applying: commuted, commuteBelowTopCount: pendingSketchEditsDuringInFlight)
+            return
+        }
         let moved = changeCount != changeCountAtSnapshot
         var request = inFlightRequest
         if moved {
@@ -670,14 +757,18 @@ final class DocumentSession {
         }
     }
 
-    private func finishDetached(applying request: RebuildRequest?) {
+    private func finishDetached(applying request: RebuildRequest?, commuteBelowTopCount: Int = 0) {
         guard let pending = inFlightRebuild else { return }
         slotDepth += 1
-        if let request { performRebuild(request) }
+        if let request { performRebuild(request, commuteBelowTopCount: commuteBelowTopCount) }
         pending.then?()
         slotDepth -= 1
         inFlightRebuild = nil
         inFlightRequest = nil
+        inFlightWarmTask = nil
+        inFlightSnapshotSketches = nil
+        inFlightExpectedChangeCount = 0
+        pendingSketchEditsDuringInFlight = 0
         pending.ticket.markLanded()
         if slotDepth == 0 { pumpRebuildQueue() }
     }
@@ -686,10 +777,16 @@ final class DocumentSession {
     /// nobody awaits forever) and drop any warm still running.
     private func resetRebuildQueue() {
         rebuildGeneration &+= 1
+        undoStepToken &+= 1
+        inFlightWarmTask?.cancel()
+        inFlightWarmTask = nil
         let dropped = rebuildQueue.map(\.ticket) + [inFlightRebuild?.ticket].compactMap { $0 }
         rebuildQueue = []
         inFlightRebuild = nil
         inFlightRequest = nil
+        inFlightSnapshotSketches = nil
+        inFlightExpectedChangeCount = 0
+        pendingSketchEditsDuringInFlight = 0
         isRebuildPending = false
         dropped.forEach { $0.markLanded() }
         let waiters = settleWaiters
@@ -746,11 +843,18 @@ final class DocumentSession {
     /// memo, so every node it evaluates is a hit.
     nonisolated static func warmRebuild(graph: FeatureGraph, sketches: [Sketch],
                                         planes: [ConstructionPlane], naming: TopoNaming,
-                                        cache: EvalCache) -> EvalCache {
+                                        cache: EvalCache,
+                                        isCancelled: () -> Bool = { false }) -> EvalCache {
+        #if DEBUG
+        if debugWarmDelaySeconds > 0, !isCancelled() {
+            Thread.sleep(forTimeInterval: debugWarmDelaySeconds)
+        }
+        #endif
         var counter = reserveScratchRevisions()
         var scratch = cache
         _ = graph.evaluate(sketches: sketches, planes: planes, naming: naming,
-                           nextRevision: { counter &+= 1; return counter }, cache: &scratch)
+                           nextRevision: { counter &+= 1; return counter }, cache: &scratch,
+                           isCancelled: isCancelled)
         return scratch
     }
 
@@ -772,14 +876,16 @@ final class DocumentSession {
     /// goes through `performWithSketchRebuild` for one atomic step (S6).
     @discardableResult
     func rebuildForSketchChange(_ sketchID: SketchID,
+                                mode: RebuildMode = .detached,
                                 then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        rebuildForSketchChange(sketchIDs: [sketchID], then: then)
+        rebuildForSketchChange(sketchIDs: [sketchID], mode: mode, then: then)
     }
 
     @discardableResult
     private func rebuildForSketchChange(sketchIDs: Set<SketchID>,
+                                        mode: RebuildMode = .detached,
                                         then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(.inline, then: then) { [weak self] in
+        enqueueRebuild(mode, then: then) { [weak self] in
             guard let self, !self.isRebuilding else { return nil }
             guard self.document.features.nodes.contains(where: {
                 !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
@@ -792,61 +898,57 @@ final class DocumentSession {
     /// Perform a sketch-mutating command AND the downstream feature rebuild as
     /// ONE undo step (2026-08-25 review, S6 — as separate steps, one undo
     /// reverted only the rebuild, leaving new sketch geometry with old solids,
-    /// permanently desynced once the redo stack cleared). The command becomes
-    /// the composite's first entry; evaluation runs against a preview copy
-    /// that already has it applied, since the live document is only mutated
-    /// when the composite performs. Falls back to a plain `perform` when no
-    /// feature references any of the touched sketches.
-    ///
-    /// Residual (documented): live entity DRAGS amend their move command per
-    /// tick and rebuild at the drag-end boundary, so that path still lands as
-    /// two steps.
+    /// permanently desynced once the redo stack cleared). The sketch command
+    /// performs at once (drawing feedback and immediate sketch reads never wait),
+    /// and the dependent rebuild warms per `mode` and folds its body diff back
+    /// into that top undo step when it lands. Falls back to a plain `perform`
+    /// when no feature references any of the touched sketches.
     @discardableResult
     func performWithSketchRebuild(_ command: DocumentCommand, sketchIDs: Set<SketchID>,
+                                  mode: RebuildMode = .detached,
                                   then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        if rebuildQueueBusy && slotDepth == 0 {
-            // Busy queue, outside a slot: the sketch edit lands now (drawing
-            // feedback and the caller's follow-up reads must not wait) and
-            // the dependent rebuild queues behind the pending work. Known
-            // residual (pinned in RebuildQueueTests): the in-flight request
-            // re-evaluates against the edited sketch and carries the
-            // dependent bodies' rebuild in ITS undo step, so undoing that
-            // step alone leaves them out of step with the sketch until the
-            // sketch edit is undone too or anything rebuilds.
-            perform(command)
-            return rebuildForSketchChange(sketchIDs: sketchIDs, then: then)
-        }
-        return enqueueRebuild(.inline, then: then) { [weak self] in
-            self?.sketchRebuildRequest(command, sketchIDs: sketchIDs)
-        }
-    }
-
-    private func sketchRebuildRequest(_ command: DocumentCommand,
-                                      sketchIDs: Set<SketchID>) -> RebuildRequest? {
+        let trackCommute = inFlightRebuild != nil && slotDepth == 0
+            && inFlightSnapshotSketches != nil
+            && changeCount == inFlightExpectedChangeCount
+        let featuresBefore = trackCommute ? EvalFingerprint.json(document.features) : nil
+        perform(command)
+        let token = undoStepToken
         guard !isRebuilding,
               document.features.nodes.contains(where: {
                   !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
               })
         else {
-            perform(command)
-            return nil
+            then?()
+            let ticket = RebuildTicket()
+            ticket.markLanded()
+            return ticket
         }
-        var preview = document
-        command.apply(to: &preview)
-        // The preview's graph: a command may re-point features itself (Merge
-        // Sketches); for every other command it is the live graph unchanged.
-        return RebuildRequest(
-            editedGraph: preview.features,
-            leadingCommands: [command],
-            title: command.title,
-            sketches: preview.sketches
-        )
+        if trackCommute,
+           let featuresBefore,
+           EvalFingerprint.json(document.features) == featuresBefore,
+           changeCount == inFlightExpectedChangeCount + 1 {
+            inFlightExpectedChangeCount = changeCount
+            pendingSketchEditsDuringInFlight += 1
+        }
+        return enqueueRebuild(mode, then: then) { [weak self] in
+            guard let self, !self.isRebuilding else { return nil }
+            guard self.document.features.nodes.contains(where: {
+                !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
+            }) else { return nil }
+            return RebuildRequest(
+                editedGraph: self.document.features,
+                leadingCommands: [],
+                title: command.title,
+                amendUndoStep: (command: command, token: token)
+            )
+        }
     }
 
     @discardableResult
     func performWithSketchRebuild(_ command: DocumentCommand, sketchID: SketchID,
+                                  mode: RebuildMode = .detached,
                                   then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        performWithSketchRebuild(command, sketchIDs: [sketchID], then: then)
+        performWithSketchRebuild(command, sketchIDs: [sketchID], mode: mode, then: then)
     }
 
     /// Core of every graph-driven rebuild: replay `editedGraph`, diff the
@@ -854,14 +956,18 @@ final class DocumentSession {
     /// mesh changes plus `leadingCommands` (the graph mutation itself) as ONE
     /// undoable `CompositeCommand`. Shared by `rebuildFrom`, `setSuppressed`, and
     /// `deleteFeature` so all three stay a single undo step.
-    private func performRebuild(_ request: RebuildRequest) {
+    private func performRebuild(_ request: RebuildRequest, commuteBelowTopCount: Int = 0) {
         performRebuild(request.editedGraph, leadingCommands: request.leadingCommands,
-                       title: request.title, sketches: request.sketches)
+                       title: request.title, sketches: request.sketches,
+                       amendUndoStep: request.amendUndoStep,
+                       commuteBelowTopCount: commuteBelowTopCount)
     }
 
     private func performRebuild(
         _ editedGraph: FeatureGraph, leadingCommands: [DocumentCommand], title: String,
-        sketches: [Sketch]? = nil
+        sketches: [Sketch]? = nil,
+        amendUndoStep: (command: DocumentCommand, token: Int)? = nil,
+        commuteBelowTopCount: Int = 0
     ) {
         // Re-entrancy guard: this method ends by `perform`ing one internal
         // `CompositeCommand`; if that mutation ever routes back into a rebuild
@@ -907,7 +1013,22 @@ final class DocumentSession {
             evalStateStamp &+= 1
             return
         }
-        perform(CompositeCommand(title: title, commands: plan.commands))
+        if commuteBelowTopCount > 0, commuteBelowTopCount <= undoStack.undoCommands.count {
+            let composite = CompositeCommand(title: title, commands: plan.commands)
+            composite.apply(to: &document)
+            undoStack.insertBeforeTop(count: commuteBelowTopCount, command: composite)
+            didChange()
+        } else if let amend = amendUndoStep,
+                  amend.token == undoStepToken,
+                  !undoStack.undoCommands.isEmpty {
+            let bodyDiff = CompositeCommand(title: amend.command.title, commands: plan.commands)
+            bodyDiff.apply(to: &document)
+            undoStack.replaceLastWithoutApplying(
+                CompositeCommand(title: amend.command.title, commands: [amend.command] + plan.commands))
+            didChange()
+        } else {
+            perform(CompositeCommand(title: title, commands: plan.commands))
+        }
         // AFTER the commands: ReplaceBodyCommand.apply re-mints meshRevision,
         // so revisions captured from the replay's bodies would mark every
         // replace-path rebuild stale and silently disable name minting (found
@@ -1112,17 +1233,14 @@ final class DocumentSession {
     ///
     /// Guarded by `isRebuilding` so a rebuild already in flight never re-enters.
     @discardableResult
-    func variablesDidChange(then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(.inline, then: then) { [weak self] in
-            self?.variablesDidChangeNow()
-            return nil
+    func variablesDidChange(mode: RebuildMode = .detached,
+                            then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
+        guard !isRebuilding else {
+            then?()
+            let ticket = RebuildTicket()
+            ticket.markLanded()
+            return ticket
         }
-    }
-
-    /// Runs inside a rebuild slot, so the nested rebuilds below apply
-    /// synchronously in order.
-    private func variablesDidChangeNow() {
-        guard !isRebuilding else { return }
 
         // (a) Resolve + cache values back into the variables.
         let resolved = VariableTable.resolve(document.variables)
@@ -1132,20 +1250,12 @@ final class DocumentSession {
         }
         didChange()
 
-        // (b) Feature formulas -> one rebuild step.
-        var editedGraph = document.features
-        var editCommands: [DocumentCommand] = []
-        for (index, node) in document.features.nodes.enumerated() {
-            guard let newKind = Self.reevaluatedKind(node.kind, with: values) else { continue }
-            editCommands.append(EditFeatureCommand(
-                featureID: node.id, before: node.kind, after: newKind))
-            editedGraph.nodes[index].kind = newKind
-        }
-        if !editCommands.isEmpty {
-            performRebuild(editedGraph, leadingCommands: editCommands, title: L("Variables"))
+        let needsFeatureRebuild = document.features.nodes.contains {
+            Self.reevaluatedKind($0.kind, with: values) != nil
         }
 
-        // (c) Sketch dimension formulas -> one re-solve + rebuild step per sketch.
+        // (c) Sketch dimension formulas -> one re-solve step per sketch.
+        var touchedSketchIDs: Set<SketchID> = []
         for sketchIndex in document.sketches.indices {
             let sketch = document.sketches[sketchIndex]
             var proposed = sketch
@@ -1179,7 +1289,43 @@ final class DocumentSession {
                 }
             }
             perform(CompositeCommand(title: L("Variables"), commands: commands))
-            rebuildForSketchChange(sketch.id)
+            touchedSketchIDs.insert(sketch.id)
+        }
+
+        let needsSketchRebuild = !touchedSketchIDs.isEmpty && document.features.nodes.contains {
+            !$0.referencedSketchIDs.isDisjoint(with: touchedSketchIDs)
+        }
+
+        let buildFeatureRequest: @MainActor () -> RebuildRequest? = { [weak self] in
+            guard let self else { return nil }
+            let resolved = VariableTable.resolve(self.document.variables)
+            let currentValues = resolved.values
+            var editedGraph = self.document.features
+            var editCommands: [DocumentCommand] = []
+            for (index, node) in self.document.features.nodes.enumerated() {
+                guard let newKind = Self.reevaluatedKind(node.kind, with: currentValues) else { continue }
+                editCommands.append(EditFeatureCommand(
+                    featureID: node.id, before: node.kind, after: newKind))
+                editedGraph.nodes[index].kind = newKind
+            }
+            guard !editCommands.isEmpty else { return nil }
+            return RebuildRequest(editedGraph: editedGraph, leadingCommands: editCommands,
+                                  title: L("Variables"))
+        }
+
+        switch (needsFeatureRebuild, needsSketchRebuild) {
+        case (true, true):
+            enqueueRebuild(mode, then: nil, buildFeatureRequest)
+            return rebuildForSketchChange(sketchIDs: touchedSketchIDs, mode: mode, then: then)
+        case (true, false):
+            return enqueueRebuild(mode, then: then, buildFeatureRequest)
+        case (false, true):
+            return rebuildForSketchChange(sketchIDs: touchedSketchIDs, mode: mode, then: then)
+        case (false, false):
+            then?()
+            let ticket = RebuildTicket()
+            ticket.markLanded()
+            return ticket
         }
     }
 
@@ -1578,7 +1724,8 @@ final class DocumentSession {
     /// replay against a COPY of the memo with a scratch revision counter.
     nonisolated static func badgeReplay(
         features: FeatureGraph, sketches: [Sketch], planes: [ConstructionPlane],
-        naming: TopoNaming, cache: EvalCache, knownKey: UInt64?
+        naming: TopoNaming, cache: EvalCache, knownKey: UInt64?,
+        isCancelled: () -> Bool = { false }
     ) -> BadgeReplayResult? {
         let key = features.evalInputsKey(sketches: sketches, planes: planes)
         if let key, key == knownKey { return nil }
@@ -1586,7 +1733,9 @@ final class DocumentSession {
         var scratch = cache
         let result = features.evaluate(
             sketches: sketches, planes: planes, naming: naming,
-            nextRevision: { counter &+= 1; return counter }, cache: &scratch)
+            nextRevision: { counter &+= 1; return counter }, cache: &scratch,
+            isCancelled: isCancelled)
+        if result.wasCancelled || isCancelled() { return nil }
         return BadgeReplayResult(errors: result.errors, key: key, memo: scratch, bodies: result.bodies)
     }
 
@@ -1617,7 +1766,8 @@ final class DocumentSession {
         badgeReplayTask = Task.detached(priority: .userInitiated) { [weak self] in
             if Task.isCancelled { return }
             guard let result = Self.badgeReplay(features: features, sketches: sketches, planes: planes,
-                                                naming: naming, cache: cache, knownKey: knownKey)
+                                                naming: naming, cache: cache, knownKey: knownKey,
+                                                isCancelled: { Task.isCancelled })
             else { return }
             if Task.isCancelled { return }
             await self?.adoptRefreshResult(result, replayID: replayID, generation: generation, stamp: stamp)
