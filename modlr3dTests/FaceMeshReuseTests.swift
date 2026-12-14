@@ -13,9 +13,12 @@ final class FaceMeshReuseTests: XCTestCase {
     private func box() throws -> BRepHandle {
         try XCTUnwrap(OCCTKernel.primitiveShape(.box(width: 10, depth: 10, height: 10), placement: .identity))
     }
-    private func mesh(_ h: BRepHandle, linear: Double = OCCTKernel.renderLinearDeflection) -> OCCTRenderMesh {
-        OCCTBridge.renderMesh(from: h.shape, angularDeflection: OCCTKernel.renderAngularDeflection,
-                              linearDeflection: linear)
+    private func mesh(_ h: BRepHandle, linear: Double = OCCTKernel.renderLinearDeflection,
+                      angular: Double = OCCTKernel.renderAngularDeflection) -> OCCTRenderMesh {
+        OCCTBridge.renderMesh(from: h.shape, angularDeflection: angular, linearDeflection: linear)
+    }
+    private func coarseMesh(_ h: BRepHandle) -> OCCTRenderMesh {
+        mesh(h, linear: OCCTKernel.coarseLinearDeflection, angular: OCCTKernel.coarseAngularDeflection)
     }
     private func faceCount(_ m: OCCTRenderMesh) -> Int {
         let ids = m.faceIndices.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }
@@ -24,15 +27,31 @@ final class FaceMeshReuseTests: XCTestCase {
     private func floats(_ d: Data) -> [Float] { d.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } }
     private func uints(_ d: Data) -> [UInt32] { d.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) } }
 
-    /// Weld positions, then every undirected edge must border exactly 2 triangles.
-    private func assertWatertight(_ m: OCCTRenderMesh, file: StaticString = #filePath, line: UInt = #line) {
+    /// Weld positions within `weld` (searching the neighbouring grid cells, so
+    /// two coincident points never split across a cell boundary), then every
+    /// undirected edge must border exactly 2 triangles.
+    private func assertWatertight(_ m: OCCTRenderMesh, weld: Float = 1e-5,
+                                  file: StaticString = #filePath, line: UInt = #line) {
         let p = floats(m.positions), idx = uints(m.indices)
-        var ids: [SIMD3<Int>: UInt32] = [:]
+        let cell: Float = 1e-3
+        var grid: [SIMD3<Int>: [UInt32]] = [:]   // cell -> welded ids
+        var welded: [SIMD3<Float>] = []
         var map = [UInt32](repeating: 0, count: p.count / 3)
         for i in 0..<(p.count / 3) {
-            let k = SIMD3<Int>(Int((p[3*i] * 1e4).rounded()), Int((p[3*i+1] * 1e4).rounded()),
-                               Int((p[3*i+2] * 1e4).rounded()))
-            if let e = ids[k] { map[i] = e } else { let n = UInt32(ids.count); ids[k] = n; map[i] = n }
+            let v = SIMD3<Float>(p[3*i], p[3*i+1], p[3*i+2])
+            let c = SIMD3<Int>(Int((v.x / cell).rounded(.down)), Int((v.y / cell).rounded(.down)),
+                               Int((v.z / cell).rounded(.down)))
+            var found: UInt32?
+            search: for dx in -1...1 { for dy in -1...1 { for dz in -1...1 {
+                for id in grid[c &+ SIMD3(dx, dy, dz)] ?? [] where simd_distance(welded[Int(id)], v) <= weld {
+                    found = id; break search
+                }
+            } } }
+            if let found { map[i] = found; continue }
+            let n = UInt32(welded.count)
+            welded.append(v)
+            grid[c, default: []].append(n)
+            map[i] = n
         }
         var edges: [UInt64: Int] = [:]
         for t in stride(from: 0, to: idx.count, by: 3) {
@@ -86,15 +105,20 @@ final class FaceMeshReuseTests: XCTestCase {
         let copy = try XCTUnwrap(OCCTKernel.deepCopy(b))
         var result: BRepHandle?
         var edge = 0
-        for i in 1...12 where result == nil {
-            result = try? OCCTKernel.filletResult(copy, edgeIndices: [i], radius: 1).get(); edge = i
+        for i in 1...12 {
+            if let r = try? OCCTKernel.filletResult(copy, edgeIndices: [i], radius: 1).get() {
+                result = r; edge = i; break
+            }
         }
         let filleted = try XCTUnwrap(result, "no edge filleted")
         let reused = mesh(filleted)
         let tessellated = OCCTBridge.debugLastTessellatedFaceCount
         let total = faceCount(reused)
         print("FaceMeshReuse fillet edge \(edge): \(tessellated) of \(total) faces tessellated")
-        XCTAssertLessThan(tessellated, total)
+        // The fillet face, its 2 trimmed neighbours and the 2 end faces that
+        // gain an edge are new; the other 2 box faces keep their mesh.
+        XCTAssertEqual(total, 7)
+        XCTAssertEqual(tessellated, 5)
         // Reference: same op on a never-meshed box, everything meshed.
         let fresh = try XCTUnwrap(try? OCCTKernel.filletResult(try box(), edgeIndices: [edge], radius: 1).get())
         assertMatchesFull(reused, mesh(fresh))
@@ -114,7 +138,9 @@ final class FaceMeshReuseTests: XCTestCase {
         let tessellated = OCCTBridge.debugLastTessellatedFaceCount
         let total = faceCount(reused)
         print("FaceMeshReuse offset: \(tessellated) of \(total) faces tessellated")
-        XCTAssertLessThan(tessellated, total)
+        // Measured 2026-12-14: the moved wall and the 4 faces it trims.
+        XCTAssertEqual(total, 16)
+        XCTAssertEqual(tessellated, 5)
         assertMatchesFull(reused, mesh(try run(try fixture())))
     }
 
@@ -128,7 +154,9 @@ final class FaceMeshReuseTests: XCTestCase {
         let tessellated = OCCTBridge.debugLastTessellatedFaceCount
         let total = faceCount(reused)
         print("FaceMeshReuse subtract: \(tessellated) of \(total) faces tessellated")
-        XCTAssertLessThan(tessellated, total)
+        // The bore and the 2 faces it pierces are new; 4 box faces keep their mesh.
+        XCTAssertEqual(total, 7)
+        XCTAssertEqual(tessellated, 3)
         let fresh = try XCTUnwrap(OCCTKernel.boolean(try box(), tool, op: OCCTKernel.booleanOp(.subtract)))
         assertMatchesFull(reused, mesh(fresh))
     }
@@ -137,10 +165,42 @@ final class FaceMeshReuseTests: XCTestCase {
         let block = try fixture()
         let before = mesh(block)
         let copy = try XCTUnwrap(OCCTKernel.deepCopy(block))
-        _ = mesh(copy, linear: OCCTKernel.renderLinearDeflection * 0.25)
+        // A finer deflection rebuilds every face of the copy...
+        let finer = mesh(copy, linear: OCCTKernel.renderLinearDeflection * 0.25)
+        XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, faceCount(before))
+        XCTAssertGreaterThan(finer.triangleCount, before.triangleCount)
+        // ...and leaves the original's triangulation alone. The packed cache is
+        // cleared first, so this reads the original's triangulation itself.
+        OCCTBridge.debugClearFaceMeshCache()
         let after = mesh(block)
         XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, 0)
+        XCTAssertEqual(OCCTBridge.debugFaceMeshCacheLastHits, 0)
         XCTAssertEqual(before.positions, after.positions)
         XCTAssertEqual(before.indices, after.indices)
+    }
+
+    /// The coarse preview deflection over a body meshed at render quality:
+    /// unchanged faces keep their finer mesh, new faces are meshed coarse, and
+    /// the seams between them must still close.
+    func testCoarseMeshOverRenderQualityCopyStaysWatertight() throws {
+        let block = try fixture()
+        _ = mesh(block)
+        let copy = try XCTUnwrap(OCCTKernel.deepCopy(block))
+        let moved = try OCCTKernel.offsetFacesResult(
+            copy, at: [SIMD3(2.15, 0.4, 4.1)], distance: -0.2,
+            tolerance: OCCTKernel.matchTolerance(for: copy),
+            includeTangent: true, capturingFailure: false).get()
+        let mixed = coarseMesh(moved)
+        let tessellated = OCCTBridge.debugLastTessellatedFaceCount
+        print("FaceMeshReuse coarse offset: \(tessellated) of \(faceCount(mixed)) faces tessellated")
+        XCTAssertLessThan(tessellated, faceCount(mixed))
+        assertWatertight(mixed)
+
+        let b = try box()
+        _ = mesh(b)
+        let tool = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 2, height: 30), placement: .identity))
+        let cut = try XCTUnwrap(OCCTKernel.boolean(try XCTUnwrap(OCCTKernel.deepCopy(b)), tool,
+                                                   op: OCCTKernel.booleanOp(.subtract)))
+        assertWatertight(coarseMesh(cut))
     }
 }

@@ -958,6 +958,9 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                        double linearDeflection,
                                        double angularDeflection,
                                        bool useCache = false) {
+#if DEBUG
+  gM3DLastTessellatedFaces = -1;   // stays -1 when this call returns early
+#endif
   try {
     // Refuse non-finite geometry BEFORE meshing. A shape carrying NaN/inf
     // coordinates can parse cleanly (correct face counts and all) and then
@@ -983,19 +986,29 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
 #if DEBUG
-    {
-        long unmeshed = 0;
-        for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next()) {
-            TopLoc_Location l0;
-            if (BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0).IsNull()) ++unmeshed;
-        }
-        gM3DLastTessellatedFaces = unmeshed;
+    // Faces the mesher (re)built: a triangulation handle that differs after
+    // meshing, whether the face had none or had one too coarse to keep.
+    std::vector<Handle(Poly_Triangulation)> trianglesBefore;   // held, so no address reuse
+    for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next()) {
+        TopLoc_Location l0;
+        trianglesBefore.push_back(BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0));
     }
 #endif
     M3DPreMeshTori(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
+#if DEBUG
+    {
+        long remeshed = 0;
+        size_t i = 0;
+        for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next(), ++i) {
+            TopLoc_Location l0;
+            if (BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0) != trianglesBefore[i]) ++remeshed;
+        }
+        gM3DLastTessellatedFaces = remeshed;
+    }
+#endif
 
     std::vector<float> positions, normals;
     std::vector<uint32_t> indices;
