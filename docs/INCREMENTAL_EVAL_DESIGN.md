@@ -100,6 +100,18 @@ stops proposing — a skipped node never re-proposes an upgrade it already got.
 its exact behaviour (no cache) so every pure-value test is untouched. After
 a replay the cache is pruned to the nodes still in the graph.
 
+**Alternates (2026-12-14).** Besides the current entry, the cache keeps up
+to `EvalCache.maxAlternatesPerNode` (2) PREVIOUS entries per node
+(`alternates`, most recent first, de-duplicated by fingerprint). A node hits
+if its fingerprint matches the current entry or any alternate, so undoing a
+feature edit, redoing it, or editing back to an earlier value splices the
+node and everything downstream instead of re-running k..n. Alternates are
+kept for every node still in the graph, including suppressed nodes and
+nodes at or after the rollback marker, so un-suppress and roll-forward
+splice too; `entries` still holds only the active nodes. Only `entries`
+adopt document bodies; an alternate keeps its own revisions, so splicing
+one costs a body replace on apply but no kernel work.
+
 ### 4. Session wiring (slice 2)
 
 - `performRebuild` threads `evalCache`. After `perform(CompositeCommand)`,
@@ -115,6 +127,15 @@ a replay the cache is pruned to the nodes still in the graph.
 - `refreshEvalErrors` and `inputBody(for:)` evaluate against a COPY of the
   cache and discard it — fast, and they still never mutate the document or
   the live cache. Undo/redo in the heavy document stops costing a replay.
+- **Undo/redo badge replay off the main actor (2026-12-14).**
+  `refreshEvalErrors` snapshots value copies and runs
+  `DocumentSession.badgeReplay` (inputs key + replay against the memo copy)
+  in a detached task; the main actor only applies the result, and only if
+  no edit happened since (`changeCount` generation). When the replay's
+  bodies match the document (`replayMatchesDocument`), its memo replaces
+  the live one, so the next rebuild splices the restored state. Badges
+  (and the agent's `evalErrors` in `/v1/state`) can lag an undo or redo by
+  the length of that replay.
 
 ### Undeclared-input review (2026-09-02, after landing)
 
