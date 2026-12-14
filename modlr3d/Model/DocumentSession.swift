@@ -10,6 +10,7 @@
 import Foundation
 import SwiftData
 import Observation
+import os
 import simd
 
 @MainActor
@@ -35,6 +36,15 @@ final class DocumentSession {
     /// and adopted to the document's bodies after each apply; the read-only
     /// replays (`refreshEvalErrors`, `inputBody`) use a discarded copy.
     private var evalCache = EvalCache()
+    /// Bumped on every write to `evalCache` / `lastEvalErrors` other than the
+    /// badge refresh's own adoption (rebuilds, load, empty-graph clears). A
+    /// badge replay that finds it changed knows fresher state landed.
+    private var evalStateStamp = 0
+    private var badgeReplayTask: Task<Void, Never>?
+    /// Id of the latest badge replay. Cancellation is cooperative, so a
+    /// superseded replay can still reach `adoptRefreshResult`; it is dropped
+    /// there rather than restarting the badge work the newer one is doing.
+    private var badgeReplayID = 0
     /// The geometry each body's row last received from `save()` this
     /// session, so an autosave encodes only bodies whose mesh, B-rep or
     /// primitive changed since (`SavedGeometry.matches`).
@@ -162,14 +172,15 @@ final class DocumentSession {
         // A rebuild's errors were computed for the state being undone;
         // recompute for the restored state so badges track the document
         // rather than the last live edit (review S6 residual).
-        refreshEvalErrors()
         didChange()
+        // After didChange so the replay's generation is the post-undo count.
+        refreshEvalErrors()
     }
 
     func redo() {
         undoStack.redo(on: &document)
-        refreshEvalErrors()
         didChange()
+        refreshEvalErrors()
     }
 
     private func didChange(autosave: Bool = true) {
@@ -252,7 +263,7 @@ final class DocumentSession {
         var graph = document.features
         guard let index = graph.index(of: id) else { return nil }
         graph.nodes[index].kind = kind
-        var counter = Self.scratchRevisionBase
+        var counter = Self.reserveScratchRevisions()
         var scratch = evalCache
         let result = graph.evaluate(
             sketches: document.sketches,
@@ -511,6 +522,7 @@ final class DocumentSession {
             leadingCommands: leadingCommands,
             title: title
         )
+        evalStateStamp &+= 1
         lastEvalErrors = plan.errors
         lastEvalErrorsKey = editedGraph.evalInputsKey(
             sketches: sketches ?? document.sketches, planes: document.planes)
@@ -520,6 +532,7 @@ final class DocumentSession {
         guard !plan.commands.isEmpty else {
             captureNamingRevisions(for: plan.resultBodyIDs)
             adoptCachedBodies()
+            evalStateStamp &+= 1
             return
         }
         perform(CompositeCommand(title: title, commands: plan.commands))
@@ -531,6 +544,7 @@ final class DocumentSession {
         // built them — only the revision stamps had moved.
         captureNamingRevisions(for: plan.resultBodyIDs)
         adoptCachedBodies()
+        evalStateStamp &+= 1
     }
 
     /// The memo's bodies take the DOCUMENT's post-apply geometry and revision
@@ -953,6 +967,8 @@ final class DocumentSession {
         }
         document = loaded
         evalCache = EvalCache()   // a fresh memo for a freshly loaded document
+        evalStateStamp &+= 1
+        badgeReplayTask?.cancel()
         savedGeometry = [:]   // rows hold what was loaded, not what this session wrote
         #if DEBUG
         OpenTiming.mark("\(loaded.features.nodes.count) features decoded, load done")
@@ -1035,6 +1051,10 @@ final class DocumentSession {
             changed = true
         }
         guard changed else { return }
+        // No `evalStateStamp` bump: edge data changes neither the errors nor
+        // what a replay reads, so a pending badge replay stays valid, and its
+        // own `adoptCachedBodies()` re-adopts these bodies (a bump would drop
+        // it and leave the undo's badges stale).
         if !evalCache.entries.isEmpty { adoptCachedBodies() }
     }
 
@@ -1052,6 +1072,7 @@ final class DocumentSession {
     /// the document holds.
     private func scheduleLoadEvalRefresh() {
         guard !document.features.nodes.isEmpty else {
+            evalStateStamp &+= 1
             lastEvalErrors = [:]
             lastEvalErrorsKey = nil
             return
@@ -1063,7 +1084,7 @@ final class DocumentSession {
         let naming = naming
         let generation = changeCount
         Task.detached(priority: .utility) { [weak self] in
-            var counter = Self.scratchRevisionBase
+            var counter = Self.reserveScratchRevisions()
             var scratch = EvalCache()
             let result = features.evaluate(
                 sketches: sketches,
@@ -1082,6 +1103,31 @@ final class DocumentSession {
     /// the document's revision (an intermediate an in-place op re-puts) can
     /// never share one with a real body and fool the GPU cache.
     nonisolated static let scratchRevisionBase: UInt64 = 1 << 62
+
+    private nonisolated static let scratchRevisionNext = OSAllocatedUnfairLock(initialState: scratchRevisionBase)
+
+    /// Hands each scratch replay its own disjoint block of revisions
+    /// (process-wide), so two replays never mint the same revision for
+    /// different content now that their memos are adopted or kept.
+    nonisolated static func reserveScratchRevisions(_ count: UInt64 = 1 << 32) -> UInt64 {
+        scratchRevisionNext.withLock { next in
+            let start = next
+            next &+= count
+            return start
+        }
+    }
+
+    enum BadgeAdoptDecision: Equatable { case apply, rerun, drop }
+
+    /// Pure adopt decision for a finished badge replay: a rebuild/load wrote
+    /// the eval state since the snapshot (stamp moved) -> drop; an edit
+    /// without such a write (generation moved) -> recompute; else apply.
+    nonisolated static func badgeAdoptDecision(stampAtSnapshot: Int, stampNow: Int,
+                                               generation: Int, changeCountNow: Int) -> BadgeAdoptDecision {
+        if stampAtSnapshot != stampNow { return .drop }
+        if changeCountNow != generation { return .rerun }
+        return .apply
+    }
 
     /// The open-time replay's memo may stand in for the one the first live
     /// rebuild would build, but only when it describes the document as it
@@ -1115,6 +1161,7 @@ final class DocumentSession {
             && key == document.features.evalInputsKey(sketches: document.sketches,
                                                       planes: document.planes)
         guard changeCount == generation || stillCurrent else { return }
+        evalStateStamp &+= 1
         lastEvalErrors = errors
         lastEvalErrorsKey = key
         guard stillCurrent, evalCache.entries.isEmpty,
@@ -1123,36 +1170,84 @@ final class DocumentSession {
         adoptCachedBodies()
     }
 
-    /// Recompute `lastEvalErrors` WITHOUT touching any body: replay the
-    /// feature graph against a scratch revision counter and keep only the
-    /// error map. Bodies are discarded, so the replay can't disturb the
-    /// live document (nothing is applied — the C4 path-dependence caveat
-    /// doesn't bite). Called on load and after undo/redo, the two paths
-    /// that used to leave stale or missing badges (R4-N6 / S6).
+    /// What an off-main badge replay hands back to the main actor.
+    nonisolated struct BadgeReplayResult: Sendable {
+        var errors: [FeatureID: FeatureError]
+        var key: UInt64?
+        var memo: EvalCache
+        var bodies: [Body]
+    }
+
+    /// The pure off-main half of `refreshEvalErrors`: nil when the inputs key
+    /// equals `knownKey` (the badges already describe this state), else a
+    /// replay against a COPY of the memo with a scratch revision counter.
+    nonisolated static func badgeReplay(
+        features: FeatureGraph, sketches: [Sketch], planes: [ConstructionPlane],
+        naming: TopoNaming, cache: EvalCache, knownKey: UInt64?
+    ) -> BadgeReplayResult? {
+        let key = features.evalInputsKey(sketches: sketches, planes: planes)
+        if let key, key == knownKey { return nil }
+        var counter = reserveScratchRevisions()
+        var scratch = cache
+        let result = features.evaluate(
+            sketches: sketches, planes: planes, naming: naming,
+            nextRevision: { counter &+= 1; return counter }, cache: &scratch)
+        return BadgeReplayResult(errors: result.errors, key: key, memo: scratch, bodies: result.bodies)
+    }
+
+    /// Recompute `lastEvalErrors` WITHOUT touching any body, off the main
+    /// actor (undo/redo froze the UI 715 ms: the inputs key plus the replay).
+    /// Value copies are snapshotted here; the result lands in
+    /// `adoptRefreshResult`, which drops, re-runs or applies it. Called
+    /// after undo/redo (R4-N6 / S6); `lastEvalErrors` is `@Observable`, so
+    /// the late write refreshes the views that read it.
     private func refreshEvalErrors() {
+        badgeReplayTask?.cancel()
         guard !document.features.nodes.isEmpty else {
+            evalStateStamp &+= 1
             lastEvalErrors = [:]
             lastEvalErrorsKey = nil
             return
         }
-        // Nothing a replay reads has changed (a sketch line no feature uses,
-        // a rename, a material): the badges already describe this state.
-        let key = document.features.evalInputsKey(sketches: document.sketches,
-                                                  planes: document.planes)
-        if let key, key == lastEvalErrorsKey { return }
-        var counter: UInt64 = 1
-        // Against a COPY of the memo: as fast as a live rebuild for unchanged
-        // nodes, and still incapable of mutating the document or the memo.
-        var scratch = evalCache
-        let result = document.features.evaluate(
-            sketches: document.sketches,
-            planes: document.planes,
-            naming: naming,
-            nextRevision: { counter &+= 1; return counter },
-            cache: &scratch
-        )
+        let features = document.features
+        let sketches = document.sketches
+        let planes = document.planes
+        let naming = naming
+        let cache = evalCache
+        let knownKey = lastEvalErrorsKey
+        let generation = changeCount
+        let stamp = evalStateStamp
+        badgeReplayID &+= 1
+        let replayID = badgeReplayID
+        badgeReplayTask = Task.detached(priority: .userInitiated) { [weak self] in
+            if Task.isCancelled { return }
+            guard let result = Self.badgeReplay(features: features, sketches: sketches, planes: planes,
+                                                naming: naming, cache: cache, knownKey: knownKey)
+            else { return }
+            if Task.isCancelled { return }
+            await self?.adoptRefreshResult(result, replayID: replayID, generation: generation, stamp: stamp)
+        }
+    }
+
+    /// Main-actor half of `refreshEvalErrors`. A superseded replay is
+    /// dropped. Otherwise `badgeAdoptDecision`: a rebuild or load wrote
+    /// fresher eval state (stamp moved) → drop; another edit happened
+    /// (generation moved) → replay again; else apply. The replay's memo
+    /// replaces the live one only when its bodies match the document, so the
+    /// next rebuild splices the restored state.
+    private func adoptRefreshResult(_ result: BadgeReplayResult, replayID: Int, generation: Int, stamp: Int) {
+        guard replayID == badgeReplayID else { return }
+        switch Self.badgeAdoptDecision(stampAtSnapshot: stamp, stampNow: evalStateStamp,
+                                       generation: generation, changeCountNow: changeCount) {
+        case .drop: return
+        case .rerun: refreshEvalErrors(); return
+        case .apply: break
+        }
         lastEvalErrors = result.errors
-        lastEvalErrorsKey = key
+        lastEvalErrorsKey = result.key
+        guard Self.replayMatchesDocument(result.bodies, document.bodies) else { return }
+        evalCache = result.memo
+        adoptCachedBodies()
     }
 
     private func scheduleAutosave() {
