@@ -46,6 +46,71 @@ final class BlendDragCapTests: XCTestCase {
         let cap = OCCTKernel.maxFilletRadius(brep, at: [mid], tolerance: OCCTKernel.matchTolerance(for: brep))
         XCTAssertGreaterThan(cap, 1)
     }
+
+    #if DEBUG
+    func testPreviewValidationSkipAndEnsureValidPromotesHandle() throws {
+        defer {
+            OCCTKernel.debugSetSkipPreviewValidation(true)
+            OCCTKernel.debugResetValidationCallCount()
+        }
+
+        let boxA = try OCCTKernel.ensureValid(try block()).get()
+        let boxB = try OCCTKernel.ensureValid(try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 20), placement: .identity))).get()
+        let mid = try topFrontEdgeMidpoint(boxA)
+        let tol = OCCTKernel.matchTolerance(for: boxA)
+
+        OCCTKernel.debugResetValidationCallCount()
+
+        var filletHandle: BRepHandle!
+        var boolHandle: BRepHandle!
+        var offsetHandle: BRepHandle!
+
+        try OCCTKernel.withPreviewValidationSkipped {
+            filletHandle = try OCCTKernel.filletResult(boxA, at: [mid], radius: 2, tolerance: tol).get()
+            boolHandle = try OCCTKernel.booleanResult(boxA, boxB, op: 0).get().handle
+            offsetHandle = try OCCTKernel.offsetFacesResult(
+                boxA, at: [SIMD3(0, 12, 0)], distance: 2, tolerance: tol).get()
+        }
+
+        XCTAssertEqual(OCCTKernel.debugValidationCallCount, 0)
+        XCTAssertFalse(OCCTKernel.isKnownValid(filletHandle))
+        XCTAssertFalse(OCCTKernel.isKnownValid(boolHandle))
+        XCTAssertFalse(OCCTKernel.isKnownValid(offsetHandle))
+
+        let promoted = try OCCTKernel.ensureValid(filletHandle).get()
+        XCTAssertTrue(promoted === filletHandle)
+        XCTAssertTrue(OCCTKernel.isKnownValid(promoted))
+
+        let countAfterFirst = OCCTKernel.debugValidationCallCount
+        XCTAssertGreaterThan(countAfterFirst, 0)
+        let promotedAgain = try OCCTKernel.ensureValid(promoted).get()
+        XCTAssertTrue(promotedAgain === promoted)
+        XCTAssertEqual(OCCTKernel.debugValidationCallCount, countAfterFirst)
+    }
+
+    func testMaxBlendSizeMinimizesValidationCalls() throws {
+        defer { OCCTKernel.debugResetValidationCallCount() }
+
+        let brep = try block()
+        let mid = try topFrontEdgeMidpoint(brep)
+        let tol = OCCTKernel.matchTolerance(for: brep)
+
+        OCCTKernel.debugResetValidationCallCount()
+        let filletCap = OCCTKernel.maxFilletRadius(brep, at: [mid], tolerance: tol)
+        XCTAssertLessThanOrEqual(OCCTKernel.debugValidationCallCount, 2)
+        XCTAssertGreaterThan(filletCap, 1)
+        let filleted = try OCCTKernel.filletResult(brep, at: [mid], radius: filletCap, tolerance: tol).get()
+        XCTAssertTrue(OCCTKernel.isKnownValid(filleted))
+
+        OCCTKernel.debugResetValidationCallCount()
+        let chamferCap = OCCTKernel.maxChamferDistance(brep, at: [mid], tolerance: tol)
+        XCTAssertLessThanOrEqual(OCCTKernel.debugValidationCallCount, 2)
+        XCTAssertGreaterThan(chamferCap, 1)
+        let chamfered = try OCCTKernel.chamferResult(brep, at: [mid], distance: chamferCap, tolerance: tol).get()
+        XCTAssertTrue(OCCTKernel.isKnownValid(chamfered))
+    }
+    #endif
 }
 
 #if DEBUG
