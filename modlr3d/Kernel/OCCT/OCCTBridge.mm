@@ -613,12 +613,26 @@ static bool M3DIsValid(const TopoDS_Shape &shape) {
 // Returns a null shape when the result is still invalid — the caller must
 // fail rather than store it, because a stored invalid solid becomes the
 // body's source of truth and is persisted.
+// One ShapeFix_Shape pass. ShapeFix edits edges, pcurves and tolerances in
+// place, and the result may carry triangulations shared by handle with a
+// preview deep copy (M3DShareMeshCopyModification): a face that keeps its
+// TShape keeps its old mesh, which may no longer match the fixed geometry.
+// BRepMesh keeps any triangulation within the requested deflection, so it
+// would not notice. Healing is rare: drop every triangulation and polygon in
+// place (the same TShapes, so history rows still describe the result) and let
+// the next tessellation mesh the healed shape from scratch.
+static TopoDS_Shape M3DHeal(const TopoDS_Shape &shape) {
+    Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(shape);
+    fixer->Perform();
+    const TopoDS_Shape healed = fixer->Shape();
+    if (!healed.IsNull()) BRepTools::Clean(healed);
+    return healed;
+}
+
 static TopoDS_Shape M3DHealAndValidate(const TopoDS_Shape &result) {
     if (result.IsNull()) return result;
     if (M3DIsValid(result)) return result;
-    Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(result);
-    fixer->Perform();
-    const TopoDS_Shape healed = fixer->Shape();
+    const TopoDS_Shape healed = M3DHeal(result);
     if (!healed.IsNull() && M3DIsValid(healed)) return healed;
     return TopoDS_Shape();
 }
@@ -894,7 +908,9 @@ M3DFaceMeshList gM3DFaceMeshLRU;   // front = most recent
 std::unordered_map<M3DFaceMeshKey, M3DFaceMeshList::iterator, M3DFaceMeshKeyHash> gM3DFaceMeshIndex;
 long gM3DFaceMeshLastHits = 0, gM3DFaceMeshLastMisses = 0;
 #if DEBUG
-std::atomic<long> gM3DLastTessellatedFaces{0};
+// Per thread, so a background preview tessellation never overwrites the
+// count a caller reads after its own tessellation.
+thread_local long gM3DLastTessellatedFaces = 0;
 #endif
 
 void M3DFaceMeshClearLocked() {
@@ -8500,7 +8516,20 @@ static bool M3DPlausibleSectionCounts(NSData *data) {
 
 #if DEBUG
 + (NSInteger)debugLastTessellatedFaceCount {
-    return (NSInteger)gM3DLastTessellatedFaces.load();
+    return (NSInteger)gM3DLastTessellatedFaces;
+}
+
++ (nullable OCCTShape *)debugHealedShape:(OCCTShape *)shape {
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    try {
+        const TopoDS_Shape healed = M3DHeal(shape->_shape);
+        if (healed.IsNull()) return nil;
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = healed;
+        return out;
+    } catch (...) {
+        return nil;
+    }
 }
 
 + (NSInteger)debugFaceMeshCacheLastHits {
