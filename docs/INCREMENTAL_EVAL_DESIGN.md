@@ -134,8 +134,11 @@ previous size for the document's lifetime.
 - **Undo/redo badge replay off the main actor (2026-12-14).**
   `refreshEvalErrors` snapshots value copies and runs
   `DocumentSession.badgeReplay` (inputs key + replay against the memo copy)
-  in a detached task; the main actor only applies the result, and only if
-  no edit happened since (`changeCount` generation). When the replay's
+  in a detached task. A new undo/redo cancels and supersedes the previous
+  replay. On the main actor a superseded replay is dropped; otherwise a
+  rebuild or load that wrote eval state since (`evalStateStamp` moved)
+  drops it, any other edit since (`changeCount` moved) replays again, and
+  else the result applies (`badgeAdoptDecision`). When the replay's
   bodies match the document (`replayMatchesDocument`), its memo replaces
   the live one, so the next rebuild splices the restored state. Badges
   (and the agent's `evalErrors` in `/v1/state`) can lag an undo or redo by
