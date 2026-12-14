@@ -2,9 +2,9 @@
 //  ApproximatePreview.swift
 //  modlr3d
 //
-//  Pure mesh-only prism approximation for interactive face drags: builds the
-//  per-drag loop once and emits a closed cap + walls + base prism linearly
-//  per frame without touching OCCT or Euclid CSG.
+//  Pure mesh-only approximate drag previews: builds per-drag face loops and
+//  closed prisms for face tools, and analytic chamfer/fillet strips for edge
+//  blends linearly per frame without touching OCCT or Euclid CSG.
 //
 
 import Foundation
@@ -229,12 +229,199 @@ nonisolated enum ApproximatePreview {
         return RenderMesh(positions: positions, normals: normals, indices: indices)
     }
 
+    /// Distance-independent frame of one selected edge segment for blend strips.
+    struct BlendEdge: Sendable {
+        var start: SIMD3<Float>
+        var end: SIMD3<Float>
+        var normalA: SIMD3<Float>   // unit, perpendicular to edge direction
+        var normalB: SIMD3<Float>   // unit, perpendicular to edge direction
+        var tangentA: SIMD3<Float>  // unit, in face A, pointing away from edge
+        var tangentB: SIMD3<Float>  // unit, in face B, pointing away from edge
+        var bisector: SIMD3<Float>  // unit outward bisector of normalA + normalB
+        var halfAngle: Float        // alpha in (0, pi/2)
+        var isConvex: Bool
+    }
+
+    /// Build distance-independent frames once per drag for the selected edges.
+    static func blendEdges(from edges: [SelectableEdge]) -> [BlendEdge] {
+        var result: [BlendEdge] = []
+        result.reserveCapacity(edges.count)
+        for edge in edges {
+            let d = edge.end - edge.start
+            let len = simd_length(d)
+            guard len.isFinite, len > 1e-6 else { continue }
+            let t = d / len
+
+            let nARaw = edge.normalA - simd_dot(edge.normalA, t) * t
+            let nALen = simd_length(nARaw)
+            guard nALen.isFinite, nALen > 1e-6 else { continue }
+            let nA = nARaw / nALen
+
+            let nBRaw = edge.normalB - simd_dot(edge.normalB, t) * t
+            let nBLen = simd_length(nBRaw)
+            guard nBLen.isFinite, nBLen > 1e-6 else { continue }
+            let nB = nBRaw / nBLen
+
+            let dotAB = simd_clamp(simd_dot(nA, nB), -1, 1)
+            guard dotAB <= 0.9995 else { continue }
+
+            let bisRaw = nA + nB
+            let bisLen = simd_length(bisRaw)
+            guard bisLen.isFinite, bisLen > 1e-5 else { continue }
+            let bisector = bisRaw / bisLen
+
+            let cosAlpha = simd_clamp(simd_dot(bisector, nA), 0.15, 0.9999)
+            let halfAngle = acos(cosAlpha)
+
+            let s: Float = edge.isConvex ? -1 : 1
+            let uARaw = nB - simd_dot(nB, nA) * nA
+            let uALen = simd_length(uARaw)
+            guard uALen.isFinite, uALen > 1e-6 else { continue }
+            let tangentA = s * (uARaw / uALen)
+
+            let uBRaw = nA - simd_dot(nA, nB) * nB
+            let uBLen = simd_length(uBRaw)
+            guard uBLen.isFinite, uBLen > 1e-6 else { continue }
+            let tangentB = s * (uBRaw / uBLen)
+
+            result.append(BlendEdge(
+                start: edge.start,
+                end: edge.end,
+                normalA: nA,
+                normalB: nB,
+                tangentA: tangentA,
+                tangentB: tangentB,
+                bisector: bisector,
+                halfAngle: halfAngle,
+                isConvex: edge.isConvex
+            ))
+        }
+        return result
+    }
+
+    /// Analytic bevel (chamfer) or rolling-ball arc (fillet) strip mesh along
+    /// precomputed `BlendEdge` segments (body-local mm).
+    static func blendStrip(
+        _ edges: [BlendEdge],
+        kind: BlendKind,
+        size: Float,
+        filletSegments: Int = 6
+    ) -> RenderMesh {
+        guard size.isFinite, size > 1e-6, !edges.isEmpty else {
+            return RenderMesh(positions: [], normals: [], indices: [])
+        }
+        #if DEBUG
+        Debug.recordBlendStrip()
+        #endif
+
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var indices: [UInt32] = []
+
+        switch kind {
+        case .chamfer:
+            positions.reserveCapacity(edges.count * 4)
+            normals.reserveCapacity(edges.count * 4)
+            indices.reserveCapacity(edges.count * 6)
+
+            for e in edges {
+                let offA = e.tangentA * size
+                let offB = e.tangentB * size
+                let pA0 = e.start + offA
+                let pB0 = e.start + offB
+                let pB1 = e.end + offB
+                let pA1 = e.end + offA
+
+                let base = UInt32(positions.count)
+                positions.append(pA0)
+                positions.append(pB0)
+                positions.append(pB1)
+                positions.append(pA1)
+                normals.append(e.bisector)
+                normals.append(e.bisector)
+                normals.append(e.bisector)
+                normals.append(e.bisector)
+
+                let forward = simd_dot(simd_cross(pB0 - pA0, pA1 - pA0), e.bisector) >= 0
+                if forward {
+                    indices.append(contentsOf: [base, base + 1, base + 2, base, base + 2, base + 3])
+                } else {
+                    indices.append(contentsOf: [base, base + 2, base + 1, base, base + 3, base + 2])
+                }
+            }
+
+        case .fillet:
+            let n = max(2, filletSegments)
+            positions.reserveCapacity(edges.count * (n + 1) * 2)
+            normals.reserveCapacity(edges.count * (n + 1) * 2)
+            indices.reserveCapacity(edges.count * n * 6)
+
+            var arcNormals: [SIMD3<Float>] = []
+            var arcOffsets: [SIMD3<Float>] = []
+            arcNormals.reserveCapacity(n + 1)
+            arcOffsets.reserveCapacity(n + 1)
+
+            for e in edges {
+                arcNormals.removeAll(keepingCapacity: true)
+                arcOffsets.removeAll(keepingCapacity: true)
+
+                let s: Float = e.isConvex ? -1 : 1
+                let cosAlpha = max(cos(e.halfAngle), 0.15)
+                let centerOffset = e.bisector * (s * size / cosAlpha)
+                let twoAlpha = 2 * e.halfAngle
+                let sinTwoAlpha = sin(twoAlpha)
+
+                for k in 0...n {
+                    let u = Float(k) / Float(n)
+                    let mk: SIMD3<Float>
+                    if sinTwoAlpha > 1e-5 {
+                        mk = (sin((1 - u) * twoAlpha) * e.normalA + sin(u * twoAlpha) * e.normalB) / sinTwoAlpha
+                    } else {
+                        mk = simd_normalize((1 - u) * e.normalA + u * e.normalB)
+                    }
+                    arcNormals.append(mk)
+                    arcOffsets.append(centerOffset - mk * (s * size))
+                }
+
+                let base = UInt32(positions.count)
+                for k in 0...n {
+                    positions.append(e.start + arcOffsets[k])
+                    positions.append(e.end + arcOffsets[k])
+                    normals.append(arcNormals[k])
+                    normals.append(arcNormals[k])
+                }
+
+                for k in 0..<n {
+                    let i00 = base + UInt32(k * 2)
+                    let i01 = i00 + 1
+                    let i10 = i00 + 2
+                    let i11 = i00 + 3
+
+                    let p00 = positions[Int(i00)]
+                    let p01 = positions[Int(i01)]
+                    let p10 = positions[Int(i10)]
+                    let midNormal = simd_normalize(arcNormals[k] + arcNormals[k + 1])
+
+                    if simd_dot(simd_cross(p10 - p00, p01 - p00), midNormal) >= 0 {
+                        indices.append(contentsOf: [i00, i10, i11, i00, i11, i01])
+                    } else {
+                        indices.append(contentsOf: [i00, i11, i10, i00, i01, i11])
+                    }
+                }
+            }
+        }
+
+        return RenderMesh(positions: positions, normals: normals, indices: indices)
+    }
+
     #if DEBUG
     enum Debug {
-        private static let countLock = OSAllocatedUnfairLock(initialState: 0)
-        static var prismCount: Int { countLock.withLock { $0 } }
-        static func recordPrism() { countLock.withLock { $0 += 1 } }
-        static func reset() { countLock.withLock { $0 = 0 } }
+        private static let countLock = OSAllocatedUnfairLock(initialState: (prism: 0, blendStrip: 0))
+        static var prismCount: Int { countLock.withLock { $0.prism } }
+        static var blendStripCount: Int { countLock.withLock { $0.blendStrip } }
+        static func recordPrism() { countLock.withLock { $0.prism += 1 } }
+        static func recordBlendStrip() { countLock.withLock { $0.blendStrip += 1 } }
+        static func reset() { countLock.withLock { $0 = (0, 0) } }
     }
     #endif
 }
