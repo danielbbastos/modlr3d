@@ -405,11 +405,14 @@ final class Renderer: NSObject, MTKViewDelegate {
             // A ghost (the shape before a live face edit) is a darker grey
             // and less faint than a tool preview, so what an edit removes
             // reads clearly against the result.
-            let alpha: Float? = drawable.isGhost ? max(0.3, scene.toolPreviewOpacity * 0.65)
+            let alpha: Float? = drawable.isApproximate ? 0.45
+                : drawable.isGhost ? max(0.3, scene.toolPreviewOpacity * 0.65)
                 : drawable.isTranslucent ? scene.toolPreviewOpacity
                 : mode == .xray ? 0.35 : nil
             var shown = drawable
-            if drawable.isGhost {
+            if drawable.isApproximate {
+                shown.material = nil
+            } else if drawable.isGhost {
                 shown.baseColor = Self.ghostColor
                 shown.material = nil
             }
@@ -445,6 +448,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// The fill of a ghost (`BodyDrawable.isGhost`): a mid grey, darker than
     /// a body, so the removed part reads as a shadow of the old shape.
     static let ghostColor = SIMD4<Float>(0.42, 0.44, 0.48, 1)
+    /// Approximate drag-preview tints (`BodyDrawable.isApproximate`): green
+    /// for additive growth, red for subtractive cuts.
+    static let approximateAdditiveColor = SIMD4<Float>(0.30, 0.78, 0.42, 1)
+    static let approximateSubtractiveColor = SIMD4<Float>(0.90, 0.32, 0.30, 1)
 
     /// Insert-Image reference quads: textured, blended, both windings so the
     /// image reads from either side (mirrored from the back, like paper).
