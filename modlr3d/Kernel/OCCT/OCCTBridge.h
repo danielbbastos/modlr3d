@@ -939,6 +939,9 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastHits;
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastMisses;
 + (void)debugClearFaceMeshCache;
+/// Faces without a triangulation (so meshed by BRepMesh) in the most recent
+/// tessellation. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugLastTessellatedFaceCount;
 /// Number of `nearestEdgeIndexOfShape:` calls performed since the last
 /// `debugResetNearestEdgeIndexCallCount`. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugNearestEdgeIndexCallCount;

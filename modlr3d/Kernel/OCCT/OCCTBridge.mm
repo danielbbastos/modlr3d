@@ -501,14 +501,17 @@ static TopoDS_Shape M3DWithoutMesh(const TopoDS_Shape &shape) {
     return copy.IsDone() ? copy.Shape() : TopoDS_Shape();
 }
 
-// Copy modifier that creates fresh TShapes sharing underlying geometry AND
-// existing face/edge triangulations/polygons by handle, so isolated copies
-// never mutate the source shape while untouched faces preserve their mesh and
-// hit M3DFaceMeshCache.
+// Copy modifier that creates fresh TShapes sharing existing face/edge
+// triangulations/polygons by handle, so isolated copies never mutate the
+// source shape while untouched faces keep their mesh and need no re-meshing.
+// Geometry is shared by default (untouched faces then also hit
+// M3DFaceMeshCache); `copyGeom` copies it for a fully private copy whose
+// surfaces and curves may be edited in place (deepCopiedShape).
 class M3DShareMeshCopyModification : public BRepTools_CopyModification {
 public:
-    M3DShareMeshCopyModification()
-        : BRepTools_CopyModification(/*theCopyGeom=*/Standard_False, /*theCopyMesh=*/Standard_False) {}
+    explicit M3DShareMeshCopyModification(bool copyGeom = false)
+        : BRepTools_CopyModification(/*theCopyGeom=*/copyGeom ? Standard_True : Standard_False,
+                                     /*theCopyMesh=*/Standard_False) {}
 
     Standard_Boolean NewTriangulation(const TopoDS_Face &theFace,
                                       Handle(Poly_Triangulation) &theTri) Standard_OVERRIDE {
@@ -890,6 +893,9 @@ std::mutex gM3DFaceMeshMutex;
 M3DFaceMeshList gM3DFaceMeshLRU;   // front = most recent
 std::unordered_map<M3DFaceMeshKey, M3DFaceMeshList::iterator, M3DFaceMeshKeyHash> gM3DFaceMeshIndex;
 long gM3DFaceMeshLastHits = 0, gM3DFaceMeshLastMisses = 0;
+#if DEBUG
+std::atomic<long> gM3DLastTessellatedFaces{0};
+#endif
 
 void M3DFaceMeshClearLocked() {
     gM3DFaceMeshIndex.clear(); gM3DFaceMeshLRU.clear(); gM3DFaceMeshBytes = 0;
@@ -976,6 +982,16 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     params.Angle = angularDeflection;
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
+#if DEBUG
+    {
+        long unmeshed = 0;
+        for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next()) {
+            TopLoc_Location l0;
+            if (BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0).IsNull()) ++unmeshed;
+        }
+        gM3DLastTessellatedFaces = unmeshed;
+    }
+#endif
     M3DPreMeshTori(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
@@ -2411,10 +2427,13 @@ static void M3DFillLoftHistory(OCCTShapeHistory *history,
 + (nullable OCCTShape *)deepCopiedShape:(OCCTShape *)shape {
     if (shape == nil || shape->_shape.IsNull()) return nil;
     try {
-        BRepBuilderAPI_Copy copy(shape->_shape, /*copyGeom*/ Standard_True, /*copyMesh*/ Standard_False);
-        if (!copy.IsDone() || copy.Shape().IsNull()) return nil;
+        // Private geometry (ShapeFix/SameParameter edit it in place) but the
+        // immutable triangulation handles are shared, so only new or modified
+        // faces are re-meshed after an op.
+        BRepTools_Modifier copier(shape->_shape, new M3DShareMeshCopyModification(/*copyGeom*/ true));
+        if (!copier.IsDone() || copier.ModifiedShape(shape->_shape).IsNull()) return nil;
         OCCTShape *out = [OCCTShape new];
-        out->_shape = copy.Shape();
+        out->_shape = copier.ModifiedShape(shape->_shape);
         return out;
     } catch (...) {
         return nil;
@@ -8467,6 +8486,10 @@ static bool M3DPlausibleSectionCounts(NSData *data) {
 }
 
 #if DEBUG
++ (NSInteger)debugLastTessellatedFaceCount {
+    return (NSInteger)gM3DLastTessellatedFaces.load();
+}
+
 + (NSInteger)debugFaceMeshCacheLastHits {
     std::lock_guard<std::mutex> lock(gM3DFaceMeshMutex);
     return gM3DFaceMeshLastHits;
