@@ -75,7 +75,7 @@ final class FaceMeshReuseTests: XCTestCase {
     }
 
     private func assertMatchesFull(_ reused: OCCTRenderMesh, _ full: OCCTRenderMesh,
-                                   file: StaticString = #filePath, line: UInt = #line) {
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
         assertWatertight(reused, file: file, line: line)
         let a = meshVolume(reused), b = meshVolume(full)
         XCTAssertEqual(a, b, accuracy: max(1e-3 * b, 1e-6), file: file, line: line)
@@ -83,8 +83,12 @@ final class FaceMeshReuseTests: XCTestCase {
         for axis in 0..<3 {
             let ra = stride(from: axis, to: pa.count, by: 3).map { pa[$0] }
             let rb = stride(from: axis, to: pb.count, by: 3).map { pb[$0] }
-            XCTAssertEqual(Double(ra.min()!), Double(rb.min()!), accuracy: 1e-3, file: file, line: line)
-            XCTAssertEqual(Double(ra.max()!), Double(rb.max()!), accuracy: 1e-3, file: file, line: line)
+            let minA = try XCTUnwrap(ra.min(), "empty mesh", file: file, line: line)
+            let maxA = try XCTUnwrap(ra.max(), "empty mesh", file: file, line: line)
+            let minB = try XCTUnwrap(rb.min(), "empty reference mesh", file: file, line: line)
+            let maxB = try XCTUnwrap(rb.max(), "empty reference mesh", file: file, line: line)
+            XCTAssertEqual(Double(minA), Double(minB), accuracy: 1e-3, file: file, line: line)
+            XCTAssertEqual(Double(maxA), Double(maxB), accuracy: 1e-3, file: file, line: line)
         }
     }
 
@@ -114,14 +118,13 @@ final class FaceMeshReuseTests: XCTestCase {
         let reused = mesh(filleted)
         let tessellated = OCCTBridge.debugLastTessellatedFaceCount
         let total = faceCount(reused)
-        print("FaceMeshReuse fillet edge \(edge): \(tessellated) of \(total) faces tessellated")
         // The fillet face, its 2 trimmed neighbours and the 2 end faces that
         // gain an edge are new; the other 2 box faces keep their mesh.
         XCTAssertEqual(total, 7)
         XCTAssertEqual(tessellated, 5)
         // Reference: same op on a never-meshed box, everything meshed.
         let fresh = try XCTUnwrap(try? OCCTKernel.filletResult(try box(), edgeIndices: [edge], radius: 1).get())
-        assertMatchesFull(reused, mesh(fresh))
+        try assertMatchesFull(reused, mesh(fresh))
     }
 
     func testOffsetFaceOfDeepCopyRemeshesOnlyChangedFaces() throws {
@@ -137,11 +140,10 @@ final class FaceMeshReuseTests: XCTestCase {
         let reused = mesh(try run(copy))
         let tessellated = OCCTBridge.debugLastTessellatedFaceCount
         let total = faceCount(reused)
-        print("FaceMeshReuse offset: \(tessellated) of \(total) faces tessellated")
         // Measured 2026-12-14: the moved wall and the 4 faces it trims.
         XCTAssertEqual(total, 16)
         XCTAssertEqual(tessellated, 5)
-        assertMatchesFull(reused, mesh(try run(try fixture())))
+        try assertMatchesFull(reused, mesh(try run(try fixture())))
     }
 
     func testBooleanSubtractOfDeepCopyRemeshesOnlyNewFaces() throws {
@@ -153,12 +155,11 @@ final class FaceMeshReuseTests: XCTestCase {
         let reused = mesh(cut)
         let tessellated = OCCTBridge.debugLastTessellatedFaceCount
         let total = faceCount(reused)
-        print("FaceMeshReuse subtract: \(tessellated) of \(total) faces tessellated")
         // The bore and the 2 faces it pierces are new; 4 box faces keep their mesh.
         XCTAssertEqual(total, 7)
         XCTAssertEqual(tessellated, 3)
         let fresh = try XCTUnwrap(OCCTKernel.boolean(try box(), tool, op: OCCTKernel.booleanOp(.subtract)))
-        assertMatchesFull(reused, mesh(fresh))
+        try assertMatchesFull(reused, mesh(fresh))
     }
 
     func testDeepCopySharesNoTShapesWithOriginal() throws {
@@ -194,12 +195,54 @@ final class FaceMeshReuseTests: XCTestCase {
         let healed = BRepHandle(try XCTUnwrap(OCCTBridge.debugHealedShape(cut.shape)))
         let after = mesh(healed)
         XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, faceCount(after))
-        assertMatchesFull(after, before)
+        try assertMatchesFull(after, before)
 
         OCCTBridge.debugClearFaceMeshCache()
         let sourceAgain = mesh(b)
         XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, 0)
         XCTAssertEqual(sourceMesh.positions, sourceAgain.positions)
+    }
+
+    /// A preview copy is meshed off `PreviewKernelGate` while the source is
+    /// read elsewhere. Re-meshing the copy from scratch at a finer deflection
+    /// (new face triangulations and new edge polygons on the copy's own
+    /// TEdges) on several threads, while other threads keep tessellating the
+    /// source, must leave the source's triangulations and edge polygons as
+    /// they were.
+    func testConcurrentCopyRemeshLeavesSourceMeshUntouched() throws {
+        let block = try fixture()
+        let sourceMesh = mesh(block)
+        let sourceEdges = try XCTUnwrap(OCCTKernel.kernelEdgeData(from: block))
+        let copies = try (0..<4).map { _ in try XCTUnwrap(OCCTKernel.deepCopy(block)) }
+        let finer = OCCTKernel.renderLinearDeflection * 0.25
+        let lock = NSLock()
+        var copyTriangles: [Int] = []
+        var sourceReads: [OCCTRenderMesh] = []
+        DispatchQueue.concurrentPerform(iterations: copies.count * 2) { i in
+            if i % 2 == 0 {
+                let m = self.mesh(copies[i / 2], linear: finer)
+                lock.lock(); copyTriangles.append(m.triangleCount); lock.unlock()
+            } else {
+                let m = self.mesh(block)
+                lock.lock(); sourceReads.append(m); lock.unlock()
+            }
+        }
+        XCTAssertEqual(copyTriangles.count, copies.count)
+        XCTAssertTrue(copyTriangles.allSatisfy { $0 > sourceMesh.triangleCount })
+        for m in sourceReads {
+            XCTAssertEqual(m.positions, sourceMesh.positions)
+            XCTAssertEqual(m.indices, sourceMesh.indices)
+        }
+
+        // Read the source's own triangulation, not the packed cache.
+        OCCTBridge.debugClearFaceMeshCache()
+        let after = mesh(block)
+        XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, 0)
+        XCTAssertEqual(after.positions, sourceMesh.positions)
+        XCTAssertEqual(after.indices, sourceMesh.indices)
+        let edgesAfter = try XCTUnwrap(OCCTKernel.kernelEdgeData(from: block))
+        XCTAssertEqual(edgesAfter.segments, sourceEdges.segments)
+        XCTAssertEqual(edgesAfter.ids, sourceEdges.ids)
     }
 
     /// The coarse preview deflection over a body meshed at render quality:
@@ -215,7 +258,6 @@ final class FaceMeshReuseTests: XCTestCase {
             includeTangent: true, capturingFailure: false).get()
         let mixed = coarseMesh(moved)
         let tessellated = OCCTBridge.debugLastTessellatedFaceCount
-        print("FaceMeshReuse coarse offset: \(tessellated) of \(faceCount(mixed)) faces tessellated")
         XCTAssertLessThan(tessellated, faceCount(mixed))
         assertWatertight(mixed)
 
