@@ -11474,6 +11474,7 @@ final class EditorViewModel {
                     let isAdditive = op != OCCTKernel.booleanOp(.subtract)
                     if buildApproximateFacePreview(context, source: inputs.source,
                                                    distance: distance, isAdditive: isAdditive) {
+                        context.prismTool = nil
                         return
                     }
                     clearApproximateFacePreview()
