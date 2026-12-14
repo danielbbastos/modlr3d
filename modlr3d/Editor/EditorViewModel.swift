@@ -13310,6 +13310,13 @@ final class EditorViewModel {
 
     /// Ensure a body's B-rep passed `BRepCheck_Analyzer` (healing once if needed)
     /// before committing it, preserving `Body` and `BRepHandle` identity when valid.
+    ///
+    /// A safety net, not a validation step: it runs on the main actor, so no
+    /// commit path may rely on it. Commits reuse a preview only when it is
+    /// already known-valid (`reusableBRepBody`, the blend and shell reuse
+    /// checks) and otherwise rebuild off-main without skipping validation;
+    /// held drag previews are promoted off-main at release. A body reaching
+    /// here unchecked is a bug in one of those paths.
     private func validatedCommitBody(_ body: Body) -> Result<Body, OCCTOpError> {
         guard let brep = body.brep, !OCCTKernel.isKnownValid(brep) else {
             return .success(body)
