@@ -468,6 +468,19 @@ nonisolated extension FeatureGraph {
                         nextRevision: nextRevision, cache: &scratch)
     }
 
+    /// Older entries to keep as alternates: de-duplicated by fingerprint, most
+    /// recent first, without the fingerprint just used, capped.
+    private static func retainedAlternates(_ previous: [EvalCacheEntry],
+                                           excluding used: UInt64?) -> [EvalCacheEntry] {
+        var seen = Set<UInt64>()
+        var out: [EvalCacheEntry] = []
+        for entry in previous where entry.fingerprint != used && seen.insert(entry.fingerprint).inserted {
+            out.append(entry)
+            if out.count == EvalCache.maxAlternatesPerNode { break }
+        }
+        return out
+    }
+
     /// Memoised replay (docs/INCREMENTAL_EVAL_DESIGN.md).
     ///
     /// Each node is fingerprinted from its inputs — its kind, the sketches and
@@ -498,11 +511,20 @@ nonisolated extension FeatureGraph {
         // Replay only the active prefix: nodes at/after the rollback marker are not
         // evaluated (their bodies never enter the live set). `prefix` clamps to the
         // node count, so an out-of-range marker is safe. `nil` = all nodes active.
-        for node in nodes.prefix(rollbackIndex ?? nodes.count) where !node.suppressed {
+        let activeCount = min(rollbackIndex ?? nodes.count, nodes.count)
+        for (index, node) in nodes.enumerated() {
+            let previous = (cache.entries[node.id].map { [$0] } ?? []) + (cache.alternates[node.id] ?? [])
+            guard index < activeCount, !node.suppressed else {
+                // Inactive (suppressed or past the rollback marker): not
+                // replayed, but its results stay available to splice later.
+                let kept = Self.retainedAlternates(previous, excluding: nil)
+                if !kept.isEmpty { next.alternates[node.id] = kept }
+                continue
+            }
             let fingerprint = Self.fingerprint(
                 of: node, sketchHash: sketchHash, planeHash: planeHash, stamps: state.stamps)
             let delta: EvalNodeDelta
-            if let hit = cache.entries[node.id], hit.fingerprint == fingerprint {
+            if let hit = previous.first(where: { $0.fingerprint == fingerprint }) {
                 state.apply(hit.delta, for: node.id)
                 delta = hit.delta
                 next.lastSkipped += 1
@@ -523,6 +545,8 @@ nonisolated extension FeatureGraph {
                 next.lastRan += 1
             }
             next.entries[node.id] = EvalCacheEntry(fingerprint: fingerprint, delta: delta)
+            let kept = Self.retainedAlternates(previous, excluding: fingerprint)
+            if !kept.isEmpty { next.alternates[node.id] = kept }
             // Whatever this node put now carries its fingerprint as its stamp;
             // whatever it consumed loses one.
             for op in delta.ops {
