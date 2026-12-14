@@ -6219,8 +6219,14 @@ final class EditorViewModel {
                 let validated = await Task.detached(priority: .userInitiated) {
                     PreviewKernelGate.run(ticket) { OCCTKernel.ensureValid(brep) }
                 }.value
-                guard let self, self.blendPreviewSession.isSettlingDrag,
-                      self.blendPreview?.brep === brep else { return }
+                // Settling already ended elsewhere (reset, a new drag): nothing to do.
+                guard let self, self.blendPreviewSession.isSettlingDrag else { return }
+                guard self.blendPreview?.brep === brep else {
+                    // The held preview changed under the validation: settle
+                    // against the new one, unless a pending job will.
+                    if self.blendPreviewJobs.isIdle { self.finishBlendDragSettle() }
+                    return
+                }
                 self.finishHeldBlendPromotion(validated, original: preview, last: last)
             }
             return
@@ -6260,11 +6266,7 @@ final class EditorViewModel {
             if validBrep !== original.brep {
                 var adopted = original
                 guard adopted.adoptBRep(validBrep) else {
-                    blendPreviewFailure = nil
-                    if case .pickingBlendEdges(let kind) = mode, let source = blendSource {
-                        submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
-                        blendPreviewSession.beginSettlingDrag()
-                    }
+                    resubmitValidatedBlendPreviewForSettle()
                     return
                 }
                 blendPreviewRevision &+= 1
@@ -6273,14 +6275,20 @@ final class EditorViewModel {
             }
             blendPreviewFailure = nil
         case .failure?:
-            blendPreviewFailure = nil
-            if case .pickingBlendEdges(let kind) = mode, let source = blendSource {
-                submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
-                blendPreviewSession.beginSettlingDrag()
-            }
+            resubmitValidatedBlendPreviewForSettle()
         case nil:
             break
         }
+    }
+
+    /// The held preview could not be promoted: rebuild it validated and stay
+    /// settling only while that job runs, so its completion (which calls
+    /// `finishBlendDragSettle` once the queue is idle) is what ends the settle.
+    private func resubmitValidatedBlendPreviewForSettle() {
+        blendPreviewFailure = nil
+        guard case .pickingBlendEdges(let kind) = mode, let source = blendSource else { return }
+        submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
+        if !blendPreviewJobs.isIdle { blendPreviewSession.beginSettlingDrag() }
     }
 
     /// Tap while a blend is armed: pick the body, find the nearest convex edge to
