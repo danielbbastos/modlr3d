@@ -28,11 +28,6 @@ final class ApproximateFaceDragTests: XCTestCase {
         super.tearDown()
     }
 
-    private func plate() throws -> Body {
-        let handle = try XCTUnwrap(OCCTKernel.readSTEP(from: Self.plateURL).first)
-        return try XCTUnwrap(STEPKit.body(from: handle, name: "plate", revision: 1))
-    }
-
     private func endCap(of body: Body) throws -> PlanarFace {
         let mesh = body.render
         var seen = Set<Int>()
@@ -244,6 +239,92 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertNotNil(ghost)
         XCTAssertNotNil(approxDrawable)
         XCTAssertFalse(vm.scene.bodies.contains { $0.id == body.id && !$0.isGhost })
+    }
+
+    func testFacePrismDragTicksNeverReachKernel() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+        ApproximatePreview.Debug.reset()
+
+        for i in 1...10 {
+            vm.setExtrudeDistance(Double(i) * 0.5)
+        }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0)
+        XCTAssertEqual(ApproximatePreview.Debug.prismCount, 10)
+        XCTAssertEqual(vm.approximateFacePreview?.distance, 5.0)
+        XCTAssertEqual(vm.approximateFacePreview?.isAdditive, true)
+        XCTAssertNil(vm.toolContext?.preview)
+        XCTAssertNil(vm.toolContext?.lastBuiltDistance)
+    }
+
+    func testFacePrismPauseBuildsOnceAndClearsApproximation() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 0.05
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+
+        vm.setExtrudeDistance(2)
+        XCTAssertNotNil(vm.approximateFacePreview)
+        waitUntil("pause exact prism preview lands") {
+            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFacePreview == nil
+        }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1)
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        XCTAssertNotNil(vm.toolContext?.preview?.brep)
+    }
+
+    func testFacePrismDragAwayAndBackToPausedDistancePreservesPreviewReplacesSource() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 0.05
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+
+        vm.setExtrudeDistance(2)
+        waitUntil("2 mm pause lands") {
+            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFacePreview == nil
+        }
+        let pausedBrep = try XCTUnwrap(vm.toolContext?.preview?.brep)
+
+        EditorViewModel.approxPauseDelay = 10
+        EditorViewModel.FacePreviewDebug.reset()
+        vm.setExtrudeDistance(3)
+        vm.setExtrudeDistance(2)
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        vm.endToolDrag()
+        waitUntil("settled") { !vm.isSettlingFaceDrag }
+
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        XCTAssertTrue(vm.toolContext?.preview?.brep === pausedBrep)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0)
+    }
+
+    func testFacePrismCommitDuringApproximateCommitsExactBRep() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(2)
+        XCTAssertNotNil(vm.approximateFacePreview)
+        XCTAssertNil(vm.toolContext?.preview)
+
+        vm.commitTool()
+        waitUntil("commit completes") { !vm.isComputingFaceCommit && vm.toolContext == nil }
+
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        let committedBrep = try XCTUnwrap(committed.brep)
+        XCTAssertGreaterThan(OCCTKernel.volume(committedBrep), before)
+        XCTAssertNil(vm.approximateFacePreview)
     }
     #endif
 }
