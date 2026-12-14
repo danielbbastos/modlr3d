@@ -70,6 +70,9 @@ struct BodyDrawable: Identifiable {
     /// sticks out of the preview (the corner a fillet removes), never
     /// flickering across the faces the two share.
     var isGhost: Bool = false
+    /// An interactive face-drag mesh approximation: drawn at fixed alpha
+    /// with its tint color, no material, and no depth bias.
+    var isApproximate: Bool = false
     /// Optional appearance override; when set its baseColor/metallic/roughness
     /// replace `baseColor` and the default shading response.
     var material: BodyMaterial?
