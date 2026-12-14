@@ -145,7 +145,7 @@ nonisolated enum ApproximatePreview {
         } else {
             normals = normalSums.map { sum in
                 let len = simd_length(sum)
-                return len > 1e-6 ? sum / len : SIMD3<Float>(0, 0, 1)
+                return len.isFinite && len > 1e-6 ? sum / len : SIMD3<Float>(0, 0, 1)
             }
         }
 
