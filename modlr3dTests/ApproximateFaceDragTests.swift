@@ -292,6 +292,7 @@ final class ApproximateFaceDragTests: XCTestCase {
             vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFacePreview == nil
         }
         let pausedBrep = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        XCTAssertFalse(OCCTKernel.isKnownValid(pausedBrep))
 
         EditorViewModel.approxPauseDelay = 10
         EditorViewModel.FacePreviewDebug.reset()
@@ -303,8 +304,10 @@ final class ApproximateFaceDragTests: XCTestCase {
 
         XCTAssertNil(vm.approximateFacePreview)
         XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
-        XCTAssertTrue(vm.toolContext?.preview?.brep === pausedBrep)
-        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0)
+        XCTAssertEqual(vm.toolContext?.lastBuiltDistance, 2)
+        let settledBrep = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        XCTAssertTrue(OCCTKernel.isKnownValid(settledBrep))
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1)
     }
 
     func testFacePrismCommitDuringApproximateCommitsExactBRep() throws {
