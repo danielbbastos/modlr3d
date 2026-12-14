@@ -6208,12 +6208,26 @@ final class EditorViewModel {
     }
 
     private func finishBlendDragSettle() {
-        blendPreviewSession.endSettlingDrag()
-        isDraggingBlendSize = false
         approximateBlendPreview = nil
         // Let go past the limit: back to the last size that built, which
-        // is already held in `blendPreview` (promote in place if pause-skipped).
-        if blendPreviewHeld, let last = blendLastBuilt, let preview = blendPreview {
+        // is already held in `blendPreview` (promote off-main if pause-skipped).
+        if blendPreviewHeld, let last = blendLastBuilt, let preview = blendPreview,
+           let brep = preview.brep, !OCCTKernel.isKnownValid(brep) {
+            blendPreviewSession.beginSettlingDrag()
+            let ticket = PreviewKernelGate.ticket()
+            Task { [weak self] in
+                let validated = await Task.detached(priority: .userInitiated) {
+                    PreviewKernelGate.run(ticket) { OCCTKernel.ensureValid(brep) }
+                }.value
+                guard let self, self.blendPreviewSession.isSettlingDrag,
+                      self.blendPreview?.brep === brep else { return }
+                self.finishHeldBlendPromotion(validated, original: preview, last: last)
+            }
+            return
+        }
+        blendPreviewSession.endSettlingDrag()
+        isDraggingBlendSize = false
+        if blendPreviewHeld, let last = blendLastBuilt {
             blendPreviewHeld = false
             blendPreviewFailure = nil
             if case .pickingBlendEdges(let current) = mode, current != last.kind {
@@ -6224,17 +6238,48 @@ final class EditorViewModel {
                 blendValue = last.value
                 suppressBlendPreviewUpdate = false
             }
-            switch validatedCommitBody(preview) {
-            case let .success(validated):
-                if validated.brep !== preview.brep {
-                    blendPreviewRevision &+= 1
-                    var stamped = validated
-                    stamped.meshRevision = (1 << 62) | blendPreviewRevision
-                    blendPreview = stamped
+        }
+    }
+
+    private func finishHeldBlendPromotion(_ validated: Result<BRepHandle, OCCTOpError>?,
+                                          original: Body,
+                                          last: (kind: BlendKind, value: Double)) {
+        blendPreviewHeld = false
+        if case .pickingBlendEdges(let current) = mode, current != last.kind {
+            mode = .pickingBlendEdges(last.kind)
+        }
+        if blendValue != last.value {
+            suppressBlendPreviewUpdate = true
+            blendValue = last.value
+            suppressBlendPreviewUpdate = false
+        }
+        blendPreviewSession.endSettlingDrag()
+        isDraggingBlendSize = false
+        switch validated {
+        case let .success(validBrep)?:
+            if validBrep !== original.brep {
+                var adopted = original
+                guard adopted.adoptBRep(validBrep) else {
+                    blendPreviewFailure = nil
+                    if case .pickingBlendEdges(let kind) = mode, let source = blendSource {
+                        submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
+                        blendPreviewSession.beginSettlingDrag()
+                    }
+                    return
                 }
-            case .failure:
-                updateBlendPreview()
+                blendPreviewRevision &+= 1
+                adopted.meshRevision = (1 << 62) | blendPreviewRevision
+                blendPreview = adopted
             }
+            blendPreviewFailure = nil
+        case .failure?:
+            blendPreviewFailure = nil
+            if case .pickingBlendEdges(let kind) = mode, let source = blendSource {
+                submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
+                blendPreviewSession.beginSettlingDrag()
+            }
+        case nil:
+            break
         }
     }
 
@@ -6528,6 +6573,7 @@ final class EditorViewModel {
         if var preview = blendPreview, !blendPreviewHeld,
            blendPreviewSourceRevision == source.meshRevision,
            (source.brep == nil || blendSelectionMatchesBRep(of: source)),
+           preview.brep.map(OCCTKernel.isKnownValid) ?? (source.brep == nil),
            let shown = blendLastBuilt, shown.kind == kind, abs(shown.value - blendValue) < 1e-9 {
             if !blendPreviewJobs.isIdle {
                 blendPreviewJobs.discardAll()
@@ -12832,34 +12878,83 @@ final class EditorViewModel {
     /// landed: a refusal no longer holds the last result, and letting go
     /// past the limit (red arrow) goes back to the last distance that built.
     private func finishFaceDragSettle() {
-        facePreviewSession.endSettlingDrag()
         faceLatestRequestSkippedValidation = false
-        isDraggingFace = false
         facePreviewIsStale = false
         approximateFacePreview = nil
         guard var context = toolContext, context.isFaceOperation, !context.isPendingValid,
               let last = context.lastBuiltDistance, case .extrude(let current) = context.kind,
-              abs(current - last) > 1e-6 else { return }
+              abs(current - last) > 1e-6 else {
+            facePreviewSession.endSettlingDrag()
+            isDraggingFace = false
+            return
+        }
         if !context.extrudesFacePrism, let preview = context.preview,
            context.isOffsetFace || preview.brep != nil {
-            switch validatedCommitBody(preview) {
-            case let .success(validated):
-                if validated.brep !== preview.brep {
-                    context.previewRevision += 1
-                    var stamped = validated
-                    stamped.meshRevision = context.previewRevision
-                    context.preview = stamped
+            if let brep = preview.brep, !OCCTKernel.isKnownValid(brep) {
+                facePreviewSession.beginSettlingDrag()
+                let ticket = PreviewKernelGate.ticket()
+                Task { [weak self] in
+                    let validated = await Task.detached(priority: .userInitiated) {
+                        PreviewKernelGate.run(ticket) { OCCTKernel.ensureValid(brep) }
+                    }.value
+                    guard let self, self.facePreviewSession.isSettlingDrag,
+                          self.toolContext?.preview?.brep === brep else { return }
+                    self.finishHeldFacePromotion(validated, original: preview, last: last)
                 }
-                // The held preview IS the result at `last`: no kernel call.
-                context.kind = .extrude(distance: last)
-                context.isPendingValid = true
-                offsetFaceRefusal = nil
-                toolContext = context
-            case .failure:
-                setExtrudeDistance(last)
+                return
             }
+            facePreviewSession.endSettlingDrag()
+            isDraggingFace = false
+            // The held preview IS the result at `last`: no kernel call.
+            context.kind = .extrude(distance: last)
+            context.isPendingValid = true
+            offsetFaceRefusal = nil
+            toolContext = context
         } else {
+            facePreviewSession.endSettlingDrag()
+            isDraggingFace = false
             setExtrudeDistance(last)
+        }
+    }
+
+    private func finishHeldFacePromotion(_ validated: Result<BRepHandle, OCCTOpError>?,
+                                         original: Body, last: Double) {
+        facePreviewSession.endSettlingDrag()
+        isDraggingFace = false
+        switch validated {
+        case let .success(validBrep)?:
+            guard var context = toolContext, context.isFaceOperation else { return }
+            if validBrep !== original.brep {
+                var adopted = original
+                guard adopted.adoptBRep(validBrep) else {
+                    submitValidatedFaceSettleFallback(last: last)
+                    return
+                }
+                context.previewRevision += 1
+                adopted.meshRevision = context.previewRevision
+                context.preview = adopted
+            }
+            context.kind = .extrude(distance: last)
+            context.isPendingValid = true
+            offsetFaceRefusal = nil
+            toolContext = context
+        case .failure?:
+            submitValidatedFaceSettleFallback(last: last)
+        case nil:
+            break
+        }
+    }
+
+    private func submitValidatedFaceSettleFallback(last: Double) {
+        let wasBackground = faceDragInBackground
+        let wasSuppressed = suppressApproximatePreview
+        faceDragInBackground = true
+        suppressApproximatePreview = true
+        setExtrudeDistance(last)
+        faceDragInBackground = wasBackground
+        suppressApproximatePreview = wasSuppressed
+        if !facePreviewJobs.isIdle {
+            facePreviewSession.beginSettlingDrag()
         }
     }
 
@@ -13619,7 +13714,8 @@ final class EditorViewModel {
         guard context.previewReplacesSource,
               let built = context.lastBuiltDistance, abs(built - distance) < 1e-9,
               context.previewSourceRevision == source.meshRevision,
-              let preview = context.preview, let brep = preview.brep else { return nil }
+              let preview = context.preview, let brep = preview.brep,
+              OCCTKernel.isKnownValid(brep) else { return nil }
         var body = Body(id: source.id, name: source.name,
                         transform: usePreviewTransform ? preview.transform : source.transform,
                         primitive: nil, render: preview.render, revision: 0)
