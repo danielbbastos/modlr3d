@@ -6212,8 +6212,8 @@ final class EditorViewModel {
         isDraggingBlendSize = false
         approximateBlendPreview = nil
         // Let go past the limit: back to the last size that built, which
-        // is already held in `blendPreview` (no kernel rebuild needed).
-        if blendPreviewHeld, let last = blendLastBuilt, blendPreview != nil {
+        // is already held in `blendPreview` (promote in place if pause-skipped).
+        if blendPreviewHeld, let last = blendLastBuilt, let preview = blendPreview {
             blendPreviewHeld = false
             blendPreviewFailure = nil
             if case .pickingBlendEdges(let current) = mode, current != last.kind {
@@ -6223,6 +6223,17 @@ final class EditorViewModel {
                 suppressBlendPreviewUpdate = true
                 blendValue = last.value
                 suppressBlendPreviewUpdate = false
+            }
+            switch validatedCommitBody(preview) {
+            case let .success(validated):
+                if validated.brep !== preview.brep {
+                    blendPreviewRevision &+= 1
+                    var stamped = validated
+                    stamped.meshRevision = (1 << 62) | blendPreviewRevision
+                    blendPreview = stamped
+                }
+            case .failure:
+                updateBlendPreview()
             }
         }
     }
@@ -12942,13 +12953,24 @@ final class EditorViewModel {
         guard var context = toolContext, context.isFaceOperation, !context.isPendingValid,
               let last = context.lastBuiltDistance, case .extrude(let current) = context.kind,
               abs(current - last) > 1e-6 else { return }
-        if !context.extrudesFacePrism, context.preview != nil,
-           context.isOffsetFace || context.preview?.brep != nil {
-            // The held preview IS the result at `last`: no kernel call.
-            context.kind = .extrude(distance: last)
-            context.isPendingValid = true
-            offsetFaceRefusal = nil
-            toolContext = context
+        if !context.extrudesFacePrism, let preview = context.preview,
+           context.isOffsetFace || preview.brep != nil {
+            switch validatedCommitBody(preview) {
+            case let .success(validated):
+                if validated.brep !== preview.brep {
+                    context.previewRevision += 1
+                    var stamped = validated
+                    stamped.meshRevision = context.previewRevision
+                    context.preview = stamped
+                }
+                // The held preview IS the result at `last`: no kernel call.
+                context.kind = .extrude(distance: last)
+                context.isPendingValid = true
+                offsetFaceRefusal = nil
+                toolContext = context
+            case .failure:
+                setExtrudeDistance(last)
+            }
         } else {
             setExtrudeDistance(last)
         }
