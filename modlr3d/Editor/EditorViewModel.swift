@@ -1361,10 +1361,20 @@ final class EditorViewModel {
             }
             return distance > 0
         }()
-        let facePreviewSource: BodyID? =
-            (toolContext?.previewReplacesSource == true && toolContext?.preview != nil
-             && (!facePullGrows || toolContext?.isOffsetFace == true))
-            ? toolContext?.sourceBody : nil
+        let approxSource: (approx: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64), source: Body)? = {
+            guard let approx = approximateFacePreview,
+                  let sourceID = toolContext?.sourceBody,
+                  let source = session.document.body(with: sourceID) else { return nil }
+            return (approx, source)
+        }()
+        let facePreviewSource: BodyID? = {
+            if let approxSource {
+                return approxSource.approx.isAdditive ? nil : approxSource.source.id
+            }
+            return (toolContext?.previewReplacesSource == true && toolContext?.preview != nil
+                    && (!facePullGrows || toolContext?.isOffsetFace == true))
+                ? toolContext?.sourceBody : nil
+        }()
         // A live chamfer/fillet preview also replaces its source body.
         let blendPreviewSource: BodyID? = blendPreview != nil ? blendBodyID : nil
         // …and so does a live shell preview.
@@ -1463,7 +1473,32 @@ final class EditorViewModel {
         // solid selected body (the real edited result). Offset Face always
         // shows its result solid with the old shape as the ghost: where the result covers the old shape, the ghost's
         // edges still show faintly through it.
-        if let preview = toolContext?.preview, facePullGrows, toolContext?.isOffsetFace != true {
+        if let (approx, source) = approxSource {
+            if !approx.isAdditive {
+                scene.bodies.append(BodyDrawable(
+                    id: facePullGhostID,
+                    renderMesh: source.render,
+                    edges: source.edges,
+                    meshRevision: source.meshRevision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    isTranslucent: true,
+                    isGhost: true
+                ))
+            }
+            scene.bodies.append(BodyDrawable(
+                id: approxFacePreviewID,
+                renderMesh: approx.mesh,
+                edges: nil,
+                meshRevision: (1 << 60) | approx.revision,
+                modelMatrix: source.transform.matrixFloat,
+                baseColor: approx.isAdditive ? Renderer.approximateAdditiveColor : Renderer.approximateSubtractiveColor,
+                selectionState: SelectionStateNone.rawValue,
+                isTranslucent: true,
+                isApproximate: true
+            ))
+        } else if let preview = toolContext?.preview, facePullGrows, toolContext?.isOffsetFace != true {
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
                 renderMesh: preview.render,
@@ -5237,6 +5272,8 @@ final class EditorViewModel {
     private let blendGhostID = BodyID()
     /// The faded "before" body under a face push/pull preview.
     private let facePullGhostID = BodyID()
+    /// The approximate drag-preview prism drawable ID (distinct from `facePullGhostID`).
+    private let approxFacePreviewID = BodyID()
 
     /// The feature being re-edited, when the pick was entered from a History
     /// row rather than from the Modify palette. Nil for a fresh blend.
@@ -11009,6 +11046,7 @@ final class EditorViewModel {
                 // A background preview still running belongs to the tool
                 // that just closed.
                 settleFacePreviewJobs()
+                clearApproximateFacePreview(dropLoop: true)
                 facePreviewSourceCopy = FacePreviewSourceCopy()
                 cachedPreviewFace = nil
                 OCCTKernel.forgetPushPullCache()
@@ -11322,6 +11360,9 @@ final class EditorViewModel {
         case .offsetPlane:
             return // handled above
         case .extrude(let distance):
+            if !faceDragInBackground {
+                clearApproximateFacePreview()
+            }
             // Face push/pull: preview the whole modified body so the viewport
             // matches the committed result (no overlapping-prism z-fighting).
             // The Offset Face bar's Extrude switch is Extrude
@@ -11333,6 +11374,7 @@ final class EditorViewModel {
                 if abs(distance) <= 1e-4 {
                     facePreviewJobs.discardAll()
                     facePreviewSession.clearLatestRequest()
+                    clearApproximateFacePreview()
                     context.preview = nil
                     context.previewSourceRevision = nil
                     context.isPendingValid = true
@@ -11346,6 +11388,13 @@ final class EditorViewModel {
                     // A drag runs the kernel in the background (latest wins);
                     // the result lands in `finishFacePreviewJob`.
                     if faceDragInBackground, case let .success(inputs) = inputs {
+                        if !suppressApproximatePreview, !context.reblendsFace {
+                            if buildApproximateFacePreview(context, source: inputs.source,
+                                                           distance: distance, isAdditive: distance > 0) {
+                                return
+                            }
+                            clearApproximateFacePreview()
+                        }
                         submitFacePreview(inputs)
                         return
                     }
@@ -11357,6 +11406,7 @@ final class EditorViewModel {
                         // state — none can be on while a value is typed.
                         facePreviewJobs.discardAll()
                         facePreviewSession.clearLatestRequest()
+                        clearApproximateFacePreview()
                         PreviewKernelGate.revoke()
                         submitFacePreview(inputs)
                         facePreviewSession.beginSettlingDrag()
@@ -11382,6 +11432,13 @@ final class EditorViewModel {
                    let source = session.document.body(with: sourceID), source.brep != nil {
                     let inputs = pushPullInputs(context, source: source, distance: distance)
                     if faceDragInBackground, let inputs {
+                        if !suppressApproximatePreview {
+                            if buildApproximateFacePreview(context, source: source,
+                                                           distance: distance, isAdditive: distance > 0) {
+                                return
+                            }
+                            clearApproximateFacePreview()
+                        }
                         submitFacePreview(inputs)
                         return
                     }
@@ -11397,6 +11454,9 @@ final class EditorViewModel {
                         return
                     }
                 }
+                if !suppressApproximatePreview {
+                    clearApproximateFacePreview()
+                }
                 meshFacePreview(&context, distance: distance)
                 return
             }
@@ -11404,6 +11464,21 @@ final class EditorViewModel {
             // face's own prism, whose result is shown below.
             context.previewReplacesSource = false
             context.prismTool = nil
+            if context.extrudesFacePrism {
+                if abs(distance) <= 1e-4 {
+                    clearApproximateFacePreview()
+                } else if faceDragInBackground, !suppressApproximatePreview,
+                          context.extraProfiles.isEmpty, !context.symmetric,
+                          let inputs = facePrismInputs(context, distance: distance),
+                          case let .prism(_, _, _, _, _, _, _, op) = inputs.op {
+                    let isAdditive = op != OCCTKernel.booleanOp(.subtract)
+                    if buildApproximateFacePreview(context, source: inputs.source,
+                                                   distance: distance, isAdditive: isAdditive) {
+                        return
+                    }
+                    clearApproximateFacePreview()
+                }
+            }
             var solid = KernelOps.extrude(
                 profile: context.profile,
                 holes: context.holes,
@@ -11810,6 +11885,7 @@ final class EditorViewModel {
     func commitTool() {
         // A commit already waiting for the kernel: further input is ignored.
         guard !isComputingFaceCommit else { return }
+        cancelApproxPauseTimer()
         cachedPullWorldBody = nil
         // A late background preview must neither land on the committed
         // body nor run the kernel while the commit does. Offset Face,
@@ -11913,7 +11989,14 @@ final class EditorViewModel {
         if commitFacePrismIfSingleBody(context, distance: distance) {
             return
         }
-        guard let preview = context.preview else {
+        if context.extrudesFacePrism, context.preview == nil || approximateFacePreview != nil {
+            var rebuilt = context
+            faceDragInBackground = false
+            clearApproximateFacePreview(dropLoop: true)
+            rebuildToolPreview(&rebuilt)
+            toolContext = rebuilt
+        }
+        guard let activeContext = toolContext, let preview = activeContext.preview else {
             cancelTool()
             return
         }
@@ -11921,17 +12004,17 @@ final class EditorViewModel {
 
         // Automatic boolean: pulled away from a body →
         // union; pushed into a body → subtract; touching nothing → new body.
-        let n = context.plane.normal
+        let n = activeContext.plane.normal
         let sign: Double = distance >= 0 ? 1 : -1
-        let sampleWorld = context.plane.toWorld(context.profile.centroid) + n * sign * 0.01
+        let sampleWorld = activeContext.plane.toWorld(activeContext.profile.centroid) + n * sign * 0.01
         let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
 
         commitToolResult(
-            preview: context.prismTool ?? preview,
-            mergeTool: overlapExtrudeTool(context, distance: distance),
+            preview: activeContext.prismTool ?? preview,
+            mergeTool: overlapExtrudeTool(activeContext, distance: distance),
             sample: sample,
             title: L("Extrude"),
-            context: context
+            context: activeContext
         )
     }
 
@@ -12434,6 +12517,101 @@ final class EditorViewModel {
     private var faceDragInBackground = false
     /// Shared drag-settle and detached-commit state for face preview tools.
     private var facePreviewSession = ToolPreviewSession<Double>()
+    /// Cached per-drag face loop for `ApproximatePreview.prism`.
+    private var approxFaceLoop: ApproximatePreview.FaceLoop?
+    /// Monotonic revision for the approximate drawable in `GPUResourceCache`.
+    private var approxFaceRevision: UInt64 = 0
+    /// Current approximate drag preview (kept separate from `toolContext.preview`
+    /// so commit reuse never mistakes it for a B-rep result).
+    internal(set) var approximateFacePreview: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64)?
+    /// Generation counter cancelling superseded pause-debounce tasks.
+    private var approxPauseGeneration: UInt64 = 0
+    /// True while `beginSettlingFaceDrag` submits the release kernel job.
+    private var suppressApproximatePreview = false
+    #if DEBUG
+    static var approxPauseDelay: Double = 0.2
+    #else
+    private static let approxPauseDelay: Double = 0.2
+    #endif
+
+    private func cancelApproxPauseTimer() {
+        approxPauseGeneration &+= 1
+    }
+
+    private func clearApproximateFacePreview(dropLoop: Bool = false) {
+        cancelApproxPauseTimer()
+        approximateFacePreview = nil
+        if dropLoop { approxFaceLoop = nil }
+    }
+
+    private func buildApproximateFacePreview(_ context: ToolContext, source: Body,
+                                             distance: Double, isAdditive: Bool) -> Bool {
+        let loop: ApproximatePreview.FaceLoop
+        if let cached = approxFaceLoop {
+            loop = cached
+        } else {
+            let triangles: [Int]
+            let planarNormal: SIMD3<Float>?
+            if context.isOffsetFace {
+                triangles = context.offsetTargets.flatMap(\.triangles)
+                if context.offsetTargets.count == 1, case .planar = context.offsetTargets[0].surface {
+                    let n = context.offsetTargets[0].normal
+                    planarNormal = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
+                } else {
+                    planarNormal = nil
+                }
+            } else {
+                triangles = context.faceTriangles
+                guard let seed = triangles.first,
+                      let face = previewFace(of: source, seed: seed) else { return false }
+                planarNormal = face.normal
+            }
+            guard let built = ApproximatePreview.faceLoop(
+                in: source.render, triangles: triangles, planarNormal: planarNormal) else {
+                return false
+            }
+            approxFaceLoop = built
+            loop = built
+        }
+
+        let local = Float(distance / max(source.transform.scale, 1e-6))
+        let mesh = ApproximatePreview.prism(loop, distance: local)
+        approxFaceRevision &+= 1
+        approximateFacePreview = (mesh: mesh, distance: distance,
+                                  isAdditive: isAdditive, revision: approxFaceRevision)
+
+        approxPauseGeneration &+= 1
+        let gen = approxPauseGeneration
+        let expectedDistance = distance
+        let delay = Self.approxPauseDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, self.approxPauseGeneration == gen, self.faceDragInBackground else { return }
+            self.submitPausedFacePreview(expectedDistance: expectedDistance)
+        }
+        return true
+    }
+
+    private func submitPausedFacePreview(expectedDistance: Double) {
+        guard let context = toolContext, context.isFaceOperation,
+              case .extrude(let current) = context.kind,
+              abs(current - expectedDistance) < 1e-6, abs(current) > 1e-4 else { return }
+        if context.extrudesFacePrism {
+            if let inputs = facePrismInputs(context, distance: current) {
+                submitFacePreview(inputs)
+            }
+        } else if context.isOffsetFace {
+            if !context.reblendsFace, case let .success(inputs) = offsetFaceInputs(context, distance: current) {
+                submitFacePreview(inputs)
+            }
+        } else if OCCTKernel.useOCCTAsSourceOfTruth, context.cylinderFace == nil,
+                  context.booleanOverride == .auto,
+                  let sourceID = context.sourceBody,
+                  let source = session.document.body(with: sourceID), source.brep != nil,
+                  let inputs = pushPullInputs(context, source: source, distance: current) {
+            submitFacePreview(inputs)
+        }
+    }
     /// The drag has ended and its last background request is still
     /// outstanding: the value let go at lands through `finishFacePreviewJob`,
     /// which then runs `finishFaceDragSettle`. The main actor never waits for it.
@@ -12508,6 +12686,9 @@ final class EditorViewModel {
         } else {
             meshFacePreview(&context, distance: request.distance)
         }
+        if abs(request.distance - current) < 1e-6 {
+            approximateFacePreview = nil
+        }
         toolContext = context
     }
 
@@ -12518,6 +12699,7 @@ final class EditorViewModel {
         facePreviewSession.endSettlingDrag()
         isDraggingFace = false
         facePreviewIsStale = false
+        approximateFacePreview = nil
         guard var context = toolContext, context.isFaceOperation, !context.isPendingValid,
               let last = context.lastBuiltDistance, case .extrude(let current) = context.kind,
               abs(current - last) > 1e-6 else { return }
@@ -12557,9 +12739,11 @@ final class EditorViewModel {
             } else if context.isPendingValid {
                 covered = context.lastBuiltDistance.map { abs($0 - current) < 1e-6 } ?? false
             } else {
-                covered = true // refused already: the tail goes back to the last build
+                covered = approximateFacePreview == nil // refused already unless the user moved on
             }
             if !covered {
+                suppressApproximatePreview = true
+                defer { suppressApproximatePreview = false }
                 faceDragInBackground = true
                 rebuildToolPreview(&context)
                 faceDragInBackground = false
@@ -12582,6 +12766,7 @@ final class EditorViewModel {
     /// waited for. The main actor is about to compute on the spot, commit,
     /// undo or close the tool.
     private func settleFacePreviewJobs() {
+        clearApproximateFacePreview()
         facePreviewJobs.discardAll()
         facePreviewSession.clearLatestRequest()
         // Whatever a release was waiting for is dropped with it.
@@ -13015,6 +13200,7 @@ final class EditorViewModel {
         if !context.offsetDistanceTypes.contains(context.offsetDistanceType) {
             context.offsetDistanceType = .offset
         }
+        clearApproximateFacePreview(dropLoop: true)
         rebuildToolPreview(&context)
         toolContext = context
         return true
@@ -13034,6 +13220,7 @@ final class EditorViewModel {
         context.faceExtrudes = extrudes
         context.preview = nil
         offsetFaceRefusal = nil
+        clearApproximateFacePreview(dropLoop: true)
         rebuildToolPreview(&context)
         toolContext = context
     }
@@ -13051,6 +13238,7 @@ final class EditorViewModel {
             context.kind = .extrude(distance: 0)
             context.preview = nil
             offsetFaceRefusal = nil
+            clearApproximateFacePreview(dropLoop: true)
             rebuildToolPreview(&context)
         }
         toolContext = context
@@ -14264,6 +14452,8 @@ final class EditorViewModel {
         // Releasing the drag keeps the dynamic preview so you can
         // refine the value; commit by tapping empty space or the tool button
         // ("select an empty area of the grid to complete the tool").
+        cancelApproxPauseTimer()
+        approxFaceLoop = nil
         extrudeDragAnchor = nil
         cachedPullWorldBody = nil
         // Background face previews: the request in flight lands in the

@@ -471,9 +471,21 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         vm.setExtrudeDistance(2)
         waitUntil("2 mm lands") { vm.toolContext?.lastBuiltDistance == 2 }
         let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
-        vm.setExtrudeDistance(5)   // runs on the kernel
-        vm.setExtrudeDistance(2)   // back; the 2 mm result is still the one shown
+        #if DEBUG
+        defer {
+            EditorViewModel.approxPauseDelay = 0.2
+            EditorViewModel.FacePreviewDebug.previewBuildDelay = 0
+        }
+        EditorViewModel.approxPauseDelay = 0.05
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0.3
+        #endif
         EditorViewModel.FacePreviewDebug.reset()
+        vm.setExtrudeDistance(5)   // pause fires and starts the 5 mm kernel job
+        #if DEBUG
+        waitUntil("the 5 mm job is running") { EditorViewModel.FacePreviewDebug.previewJobsInFlight > 0 }
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0
+        #endif
+        vm.setExtrudeDistance(2)   // back; the 2 mm result is still the one shown
         vm.commitTool()
         XCTAssertTrue(vm.isComputingFaceCommit, "the card shows while the older job runs")
         XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9, "document untouched until idle")
@@ -481,7 +493,7 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertFalse(vm.isComputingFaceCommit)
         let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
         XCTAssertTrue(committed.brep === shown, "the 2 mm preview's own B-rep")
-        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0, "no further build")
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1, "only the older 5 mm job, no further build")
     }
 
     func testCommitTappedDuringARefusedSettleReportsTheRefusalAndStaysArmed() throws {
