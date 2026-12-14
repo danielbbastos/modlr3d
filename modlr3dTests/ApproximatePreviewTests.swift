@@ -197,4 +197,186 @@ final class ApproximatePreviewTests: XCTestCase {
         XCTAssertEqual(ApproximatePreview.Debug.prismCount, 3)
         #endif
     }
+
+    func testConvexChamferStripCornersAndNormals() throws {
+        let edge = SelectableEdge(
+            start: SIMD3(-5, 12, 15),
+            end: SIMD3(5, 12, 15),
+            normalA: SIMD3(0, 1, 0),
+            normalB: SIMD3(0, 0, 1),
+            isConvex: true
+        )
+        let blendEdges = ApproximatePreview.blendEdges(from: [edge])
+        XCTAssertEqual(blendEdges.count, 1)
+
+        let strip = ApproximatePreview.blendStrip(blendEdges, kind: .chamfer, size: 2)
+        XCTAssertEqual(strip.triangleCount, 2)
+
+        let expectedNormal = simd_normalize(SIMD3<Float>(0, 1, 1))
+        for p in strip.positions {
+            XCTAssertTrue(abs(p.x - (-5)) < 1e-4 || abs(p.x - 5) < 1e-4)
+            let onFaceA = abs(p.y - 12) < 1e-4 && abs(p.z - 13) < 1e-4
+            let onFaceB = abs(p.y - 10) < 1e-4 && abs(p.z - 15) < 1e-4
+            XCTAssertTrue(onFaceA || onFaceB, "unexpected chamfer corner \(p)")
+        }
+        for n in strip.normals {
+            XCTAssertEqual(simd_length(n - expectedNormal), 0, accuracy: 1e-4)
+        }
+        for t in 0..<strip.triangleCount {
+            let p0 = strip.positions[Int(strip.indices[t * 3])]
+            let p1 = strip.positions[Int(strip.indices[t * 3 + 1])]
+            let p2 = strip.positions[Int(strip.indices[t * 3 + 2])]
+            let geo = simd_normalize(simd_cross(p1 - p0, p2 - p0))
+            XCTAssertGreaterThan(simd_dot(geo, expectedNormal), 0.99)
+        }
+    }
+
+    func testConvexFilletStripArcRadiusNormalsAndTangency() throws {
+        let edge = SelectableEdge(
+            start: SIMD3(-5, 12, 15),
+            end: SIMD3(5, 12, 15),
+            normalA: SIMD3(0, 1, 0),
+            normalB: SIMD3(0, 0, 1),
+            isConvex: true
+        )
+        let blendEdges = ApproximatePreview.blendEdges(from: [edge])
+        let radius: Float = 2
+        let segments = 6
+        let strip = ApproximatePreview.blendStrip(
+            blendEdges, kind: .fillet, size: radius, filletSegments: segments)
+        XCTAssertEqual(strip.triangleCount, 2 * segments)
+
+        for (p, n) in zip(strip.positions, strip.normals) {
+            let radial = hypot(p.y - 10, p.z - 13)
+            XCTAssertEqual(radial, radius, accuracy: 1e-4)
+            XCTAssertGreaterThanOrEqual(p.y, 10 - 1e-4)
+            XCTAssertGreaterThanOrEqual(p.z, 13 - 1e-4)
+            let expectedN = simd_normalize(SIMD3<Float>(0, p.y - 10, p.z - 13))
+            XCTAssertEqual(simd_length(n - expectedN), 0, accuracy: 1e-4)
+        }
+        // First arc row tangent to top face (+y), last arc row tangent to front face (+z).
+        XCTAssertEqual(strip.positions[0].y, 12, accuracy: 1e-4)
+        XCTAssertEqual(strip.positions[0].z, 13, accuracy: 1e-4)
+        XCTAssertEqual(simd_length(strip.normals[0] - SIMD3<Float>(0, 1, 0)), 0, accuracy: 1e-4)
+        let lastRow = strip.positions.count - 1
+        XCTAssertEqual(strip.positions[lastRow].y, 10, accuracy: 1e-4)
+        XCTAssertEqual(strip.positions[lastRow].z, 15, accuracy: 1e-4)
+        XCTAssertEqual(simd_length(strip.normals[lastRow] - SIMD3<Float>(0, 0, 1)), 0, accuracy: 1e-4)
+
+        for t in 0..<strip.triangleCount {
+            let i0 = Int(strip.indices[t * 3])
+            let i1 = Int(strip.indices[t * 3 + 1])
+            let i2 = Int(strip.indices[t * 3 + 2])
+            let geo = simd_normalize(simd_cross(
+                strip.positions[i1] - strip.positions[i0],
+                strip.positions[i2] - strip.positions[i0]))
+            let avgN = simd_normalize(strip.normals[i0] + strip.normals[i1] + strip.normals[i2])
+            XCTAssertGreaterThan(simd_dot(geo, avgN), 0.9)
+        }
+    }
+
+    func testConcaveChamferAndFilletStripsPointIntoOpenSpace() throws {
+        let edge = SelectableEdge(
+            start: SIMD3(-4, 0, 0),
+            end: SIMD3(4, 0, 0),
+            normalA: SIMD3(0, 1, 0),
+            normalB: SIMD3(0, 0, 1),
+            isConvex: false
+        )
+        let blendEdges = ApproximatePreview.blendEdges(from: [edge])
+        XCTAssertEqual(blendEdges.count, 1)
+
+        let openDir = simd_normalize(SIMD3<Float>(0, 1, 1))
+        let chamfer = ApproximatePreview.blendStrip(blendEdges, kind: .chamfer, size: 2)
+        XCTAssertEqual(chamfer.triangleCount, 2)
+        for p in chamfer.positions {
+            let onFloor = abs(p.y) < 1e-4 && abs(p.z - 2) < 1e-4
+            let onWall = abs(p.y - 2) < 1e-4 && abs(p.z) < 1e-4
+            XCTAssertTrue(onFloor || onWall, "unexpected concave chamfer corner \(p)")
+        }
+        for t in 0..<chamfer.triangleCount {
+            let p0 = chamfer.positions[Int(chamfer.indices[t * 3])]
+            let p1 = chamfer.positions[Int(chamfer.indices[t * 3 + 1])]
+            let p2 = chamfer.positions[Int(chamfer.indices[t * 3 + 2])]
+            let geo = simd_normalize(simd_cross(p1 - p0, p2 - p0))
+            XCTAssertGreaterThan(simd_dot(geo, openDir), 0.99)
+        }
+
+        let fillet = ApproximatePreview.blendStrip(blendEdges, kind: .fillet, size: 2, filletSegments: 6)
+        XCTAssertEqual(fillet.triangleCount, 12)
+        for (p, n) in zip(fillet.positions, fillet.normals) {
+            let radial = hypot(p.y - 2, p.z - 2)
+            XCTAssertEqual(radial, 2, accuracy: 1e-4)
+            XCTAssertLessThanOrEqual(p.y, 2 + 1e-4)
+            XCTAssertLessThanOrEqual(p.z, 2 + 1e-4)
+            XCTAssertGreaterThan(simd_dot(n, openDir), 0)
+        }
+        for t in 0..<fillet.triangleCount {
+            let i0 = Int(fillet.indices[t * 3])
+            let i1 = Int(fillet.indices[t * 3 + 1])
+            let i2 = Int(fillet.indices[t * 3 + 2])
+            let geo = simd_normalize(simd_cross(
+                fillet.positions[i1] - fillet.positions[i0],
+                fillet.positions[i2] - fillet.positions[i0]))
+            let avgN = simd_normalize(fillet.normals[i0] + fillet.normals[i1] + fillet.normals[i2])
+            XCTAssertGreaterThan(simd_dot(geo, avgN), 0.9)
+        }
+    }
+
+    func testCurvedCylinderRimChainGeneratesContinuousStrip() throws {
+        let cyl = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 5, height: 10), placement: .identity))
+        let mesh = renderMesh(from: cyl)
+        let allEdges = EdgeTopology.selectableEdges(from: mesh)
+        let seed = try XCTUnwrap(allEdges.first { $0.midpoint.y > 9 })
+        let chain = EdgeTopology.smoothChain(containing: seed, in: allEdges)
+        XCTAssertGreaterThan(chain.count, 8)
+
+        let blendEdges = ApproximatePreview.blendEdges(from: chain)
+        XCTAssertEqual(blendEdges.count, chain.count)
+
+        let chamfer = ApproximatePreview.blendStrip(blendEdges, kind: .chamfer, size: 1)
+        XCTAssertEqual(chamfer.triangleCount, chain.count * 2)
+        for p in chamfer.positions {
+            XCTAssertLessThanOrEqual(p.y, 10 + 1e-3)
+            XCTAssertLessThanOrEqual(hypot(p.x, p.z), 5 + 1e-3)
+        }
+
+        let fillet = ApproximatePreview.blendStrip(blendEdges, kind: .fillet, size: 1, filletSegments: 4)
+        XCTAssertEqual(fillet.triangleCount, chain.count * 8)
+        for p in fillet.positions {
+            XCTAssertLessThanOrEqual(p.y, 10 + 1e-3)
+            XCTAssertLessThanOrEqual(hypot(p.x, p.z), 5 + 1e-3)
+        }
+    }
+
+    func testDegenerateBlendEdgesSkippedAndDebugCounterResets() throws {
+        let coplanar = SelectableEdge(
+            start: SIMD3(0, 0, 0), end: SIMD3(1, 0, 0),
+            normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, 1, 0), isConvex: true)
+        let zeroLen = SelectableEdge(
+            start: SIMD3(1, 1, 1), end: SIMD3(1, 1, 1),
+            normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, 0, 1), isConvex: true)
+        let antiparallel = SelectableEdge(
+            start: SIMD3(0, 0, 0), end: SIMD3(1, 0, 0),
+            normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, -1, 0), isConvex: true)
+        XCTAssertTrue(ApproximatePreview.blendEdges(from: [coplanar, zeroLen, antiparallel]).isEmpty)
+
+        #if DEBUG
+        ApproximatePreview.Debug.reset()
+        let valid = ApproximatePreview.blendEdges(from: [SelectableEdge(
+            start: SIMD3(0, 0, 0), end: SIMD3(2, 0, 0),
+            normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, 0, 1), isConvex: true)])
+        let emptySize = ApproximatePreview.blendStrip(valid, kind: .fillet, size: 0)
+        XCTAssertEqual(emptySize.triangleCount, 0)
+        XCTAssertEqual(ApproximatePreview.Debug.blendStripCount, 0)
+
+        _ = ApproximatePreview.blendStrip(valid, kind: .fillet, size: 0.5)
+        _ = ApproximatePreview.blendStrip(valid, kind: .chamfer, size: 0.5)
+        XCTAssertEqual(ApproximatePreview.Debug.blendStripCount, 2)
+        ApproximatePreview.Debug.reset()
+        XCTAssertEqual(ApproximatePreview.Debug.blendStripCount, 0)
+        XCTAssertEqual(ApproximatePreview.Debug.prismCount, 0)
+        #endif
+    }
 }
