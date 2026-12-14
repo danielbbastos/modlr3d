@@ -60,13 +60,15 @@ final class HistoryFaceOperandEditTests: XCTestCase {
         return (aabb.min, aabb.max)
     }
 
-    func testEditFaceRePicksAPushPullsFaceOnTheConsumedBody() throws {
+    func testEditFaceRePicksAPushPullsFaceOnTheConsumedBody() async throws {
         let vm = try makeViewModel()
         let box = ownedBox(vm)
+        await vm.session.rebuildsSettled()
         let push = FeatureNode(name: "Push/Pull", kind: .pushPull(
             face: try topFaceRef(vm, box: box), distance: Expr(value: 5), mode: .planarAxial),
             outputBodyIDs: [box.body])
         vm.session.recordAndRebuild([push], title: "Push")
+        await vm.session.rebuildsSettled()
         XCTAssertNil(vm.session.lastEvalErrors[push.id])
         let pushed = try XCTUnwrap(vm.session.document.body(with: box.body))
         XCTAssertEqual(Double(bounds(pushed).max.y), 15, accuracy: 1e-3, "the top went up 5")
@@ -80,6 +82,7 @@ final class HistoryFaceOperandEditTests: XCTestCase {
         // Tap the +x side. The document's body is the pushed one; the pick
         // resolves on the consumed box, whose +x face coincides.
         vm.handle(.tap(ray: Ray(origin: SIMD3(30, 5, 0), direction: SIMD3(-1, 0, 0))))
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .selected(box.body))
         guard case let .pushPull(face, distance, pushMode)? = vm.session.document.features.node(push.id)?.kind else {
             return XCTFail("push/pull node kept")
@@ -94,23 +97,28 @@ final class HistoryFaceOperandEditTests: XCTestCase {
         XCTAssertEqual(Double(bounds(repicked).max.y), 10, accuracy: 1e-3, "and the top is back where it was")
 
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         guard case let .pushPull(face0, _, _)? = vm.session.document.features.node(push.id)?.kind else {
             return XCTFail("push/pull node kept")
         }
         XCTAssertEqual(face0.signature.normal.y, 1, accuracy: 1e-6, "one undo step back to the top face")
     }
 
-    func testTapsOffTheBodyAreIgnoredAndCancelIsInert() throws {
+    func testTapsOffTheBodyAreIgnoredAndCancelIsInert() async throws {
         let vm = try makeViewModel()
         let box = ownedBox(vm)
+        await vm.session.rebuildsSettled()
         let push = FeatureNode(name: "Push/Pull", kind: .pushPull(
             face: try topFaceRef(vm, box: box), distance: Expr(value: 5), mode: .planarAxial),
             outputBodyIDs: [box.body])
         vm.session.recordAndRebuild([push], title: "Push")
+        await vm.session.rebuildsSettled()
         XCTAssertTrue(vm.beginReferenceEdit(push.id))
         vm.handle(.tap(ray: Ray(origin: SIMD3(100, 100, 100), direction: SIMD3(0, -1, 0))))
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .pickingFeatureFace(push.id), "a miss keeps the pick armed")
         vm.cancelFeatureFacePick()
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .idle)
         guard case let .pushPull(face, _, _)? = vm.session.document.features.node(push.id)?.kind else {
             return XCTFail("push/pull node kept")

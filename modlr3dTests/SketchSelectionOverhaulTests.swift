@@ -641,15 +641,19 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(vm.emptyCanvasTapCount, start + 1)
     }
 
-    func testAnExtrudedRegionStopsFillingAndItsLinesGoButTheOtherShapeStays() throws {
+    func testAnExtrudedRegionStopsFillingAndItsLinesGoButTheOtherShapeStays() async throws {
         let (vm, _) = try makeViewModel()
         let s = seed(vm, square(0, 0, 10, 6) + square(30, 0, 8, 8))
+        await vm.session.rebuildsSettled()
         vm.mode = .idle
         XCTAssertEqual(vm.scene.profileFills.count, 2)
         vm.handle(.tap(ray: down(SIMD2(5, 3))))
+        await vm.session.rebuildsSettled()
         guard case .extruding = vm.mode else { return XCTFail("expected Extrude, got \(vm.mode)") }
         vm.setExtrudeDistance(5)
+        await vm.session.rebuildsSettled()
         vm.commitTool()
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.session.document.bodies.count, 1)
         let sketch = try XCTUnwrap(vm.session.document.sketches.first { $0.id == s.id })
         XCTAssertFalse(sketch.isHidden, "the other square still needs it")
@@ -659,7 +663,7 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(lineSegments, 4 * 2)
     }
 
-    func testAnEdgeSharedWithAnUnusedRegionStays() throws {
+    func testAnEdgeSharedWithAnUnusedRegionStays() async throws {
         // A 18 × 6 rectangle split at x = 10: the bottom, top and divider
         // also bound the right-hand region, so extruding the left one hides
         // only its own left edge.
@@ -667,12 +671,16 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         let left = line(SIMD2(0, 0), SIMD2(0, 6))
         let s = seed(vm, [line(SIMD2(0, 0), SIMD2(18, 0)), line(SIMD2(18, 0), SIMD2(18, 6)),
                           line(SIMD2(18, 6), SIMD2(0, 6)), left, line(SIMD2(10, 0), SIMD2(10, 6))])
+        await vm.session.rebuildsSettled()
         vm.mode = .idle
         XCTAssertEqual(vm.scene.profileFills.count, 2)
         vm.handle(.tap(ray: down(SIMD2(5, 3))))
+        await vm.session.rebuildsSettled()
         guard case .extruding = vm.mode else { return XCTFail("expected Extrude, got \(vm.mode)") }
         vm.setExtrudeDistance(5)
+        await vm.session.rebuildsSettled()
         vm.commitTool()
+        await vm.session.rebuildsSettled()
         let after = try sketch(vm, s.id)
         XCTAssertEqual(vm.consumedEntityIDs(of: after), [left.id])
         XCTAssertEqual(vm.scene.profileFills.count, 1, "the right region still fills")

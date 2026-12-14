@@ -61,16 +61,20 @@ final class HistoryBooleanEditTests: XCTestCase {
         vm.handle(.tap(ray: Ray(origin: SIMD3(x, 30, 0), direction: SIMD3(0, -1, 0))))
     }
 
-    func testEditToolRePicksTheToolBodyAndRebuildsInPlace() throws {
+    func testEditToolRePicksTheToolBodyAndRebuildsInPlace() async throws {
         let vm = try makeViewModel()
         let a = ownedBox(vm, "A", x: 0)     // x −5…5
+        await vm.session.rebuildsSettled()
         let b = ownedBox(vm, "B", x: 40)    // x 35…45, the original tool
+        await vm.session.rebuildsSettled()
         let c = ownedBox(vm, "C", x: 5)     // x 0…10, overlaps A by half
+        await vm.session.rebuildsSettled()
         let union = FeatureNode(name: "Union", kind: .boolean(
             kind: .union,
             target: BodyRef(producer: a.node, bodyID: a.body),
             tools: [BodyRef(producer: b.node, bodyID: b.body)]), outputBodyIDs: [a.body])
         vm.session.perform(AppendFeatureCommand(node: union))
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.referenceEditLabel(union.id), "Edit Tool")
 
         XCTAssertTrue(vm.beginReferenceEdit(union.id))
@@ -79,10 +83,12 @@ final class HistoryBooleanEditTests: XCTestCase {
 
         // Tapping the target itself is not a tool.
         tap(vm, x: -3)
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.booleanEditingFeature, union.id)
 
         // Tap C: the node's tool becomes C, the rebuild unions A with C.
         tap(vm, x: 8)
+        await vm.session.rebuildsSettled()
         XCTAssertNil(vm.booleanEditingFeature)
         XCTAssertEqual(vm.mode, .selected(a.body))
         guard case let .boolean(kind, target, tools)? = vm.session.document.features.node(union.id)?.kind else {
@@ -99,6 +105,7 @@ final class HistoryBooleanEditTests: XCTestCase {
 
         // One undo step back to B as the tool.
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         guard case let .boolean(_, _, tools0)? = vm.session.document.features.node(union.id)?.kind else {
             return XCTFail("boolean node kept")
         }

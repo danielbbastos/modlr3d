@@ -88,7 +88,27 @@ final class AgentBridge {
 
     // MARK: Serving the editor routes
 
-    func handle(_ route: AgentRoute) -> AgentResponse {
+    /// One request at a time: a second HTTP call waits here until the
+    /// first has answered, so two never interleave around a rebuild.
+    private var handling = false
+    private var handleWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func handle(_ route: AgentRoute) async -> AgentResponse {
+        while handling {
+            await withCheckedContinuation { handleWaiters.append($0) }
+        }
+        handling = true
+        defer {
+            handling = false
+            if !handleWaiters.isEmpty { handleWaiters.removeFirst().resume() }
+        }
+        // Rebuilds the person (or an earlier call) started land first, so the
+        // reply describes the document as it is after them.
+        if let session = viewModel?.session { await session.rebuildsSettled() }
+        return await handleNow(route)
+    }
+
+    private func handleNow(_ route: AgentRoute) async -> AgentResponse {
         guard let viewModel else {
             return .failure(409, "Conflict", error: "no_document",
                             message: "No document is open — the project gallery is on screen. "
@@ -110,6 +130,9 @@ final class AgentBridge {
             // What is missing is read BEFORE running: afterwards the state has moved.
             let blocker = viewModel.commandBlocker(id)
             let ran = viewModel.runCommand(id)
+            // A command may queue a rebuild (undo behind one, a tool commit):
+            // the reply carries the state after it lands.
+            await viewModel.session.rebuildsSettled()
             var payload = snapshot(of: viewModel)
             payload["id"] = id
             payload["ran"] = ran
@@ -131,7 +154,7 @@ final class AgentBridge {
             return .ok(payload)
 
         case .exec(let op):
-            return execute(op, on: viewModel)
+            return await execute(op, on: viewModel)
 
         case let .check(bodyID, runBOPCheck):
             return check(bodyID: bodyID, runBOPCheck: runBOPCheck, on: viewModel)
@@ -192,7 +215,7 @@ final class AgentBridge {
     ///
     /// UNDO: every exec reports `undoSteps`, how many undos revert it. A
     /// feature exec is ONE step, built or not (`record(_:on:)`).
-    private func execute(_ op: AgentExecOp, on viewModel: EditorViewModel) -> AgentResponse {
+    private func execute(_ op: AgentExecOp, on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
 
         switch op {
@@ -266,12 +289,12 @@ final class AgentBridge {
                                  "openShells": read.openShells, "freeFaces": read.freeFaces,
                                  "dropped": read.dropped]
             }
-            return execOK(viewModel, reply)
+            return await execOK(viewModel, reply)
 
         case let .createSketch(name, plane):
             let sketch = Sketch(name: name, plane: plane)
             session.perform(AddSketchCommand(sketch: sketch, title: "Add \(name)"))
-            return execOK(viewModel, ["sketchID": sketch.id.raw.uuidString,
+            return await execOK(viewModel, ["sketchID": sketch.id.raw.uuidString,
                                       "name": name, "undoSteps": 1])
 
         case let .addEntities(sketchID, entities, constructionIndices):
@@ -295,8 +318,8 @@ final class AgentBridge {
                     sketchID: sketchID, entities: construction, asConstruction: true))
                 steps += 1
             }
-            session.rebuildForSketchChange(sketchID)
-            return execOK(viewModel, [
+            await session.rebuildForSketchChange(sketchID).landed()
+            return await execOK(viewModel, [
                 "sketchID": sketchID.raw.uuidString,
                 "entityIDs": entities.map { $0.id.uuidString },
                 "constructionCount": construction.count,
@@ -332,7 +355,7 @@ final class AgentBridge {
             // A non-zero taper is a genuinely different construction (a loft),
             // so it records as .draftExtrude; zero stays the straight prism.
             if abs(taperDegrees) > 1e-9 {
-                return record(FeatureNode(
+                return await record(FeatureNode(
                     name: "Draft Extrude",
                     kind: .draftExtrude(profile: profile, plane: plane,
                                         distance: Expr(value: distance),
@@ -340,7 +363,7 @@ final class AgentBridge {
                                         symmetric: symmetric, boolean: intent),
                     outputBodyIDs: [BodyID()]), on: viewModel)
             }
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: "Extrude",
                 kind: .extrude(
                     profile: profile, plane: plane,
@@ -356,7 +379,7 @@ final class AgentBridge {
             }
             if let bad = missingBody(targets, session) { return bad }
             let intent = BooleanIntent(op: booleanOp, resolvedTargets: targets.map { bodyRef($0, session) })
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: "Revolve",
                 kind: .revolve(
                     profile: execProfileRef(sketchID: sketchID, seed: seed,
@@ -371,14 +394,14 @@ final class AgentBridge {
             if let bad = missingBody([bodyID], session) { return bad }
             // count includes the original, so a pattern emits count-1 NEW bodies.
             let outputs = (0..<max(0, spec.count - 1)).map { _ in BodyID() }
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: spec.kind == .circular ? "Circular Pattern" : "Linear Pattern",
                 kind: .pattern(body: bodyRef(bodyID, session), spec: spec),
                 outputBodyIDs: outputs), on: viewModel)
 
         case let .mirror(bodyID, plane, keepOriginal):
             if let bad = missingBody([bodyID], session) { return bad }
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: "Mirror",
                 kind: .mirror(body: bodyRef(bodyID, session),
                               plane: PlaneRef(source: .explicit(plane)),
@@ -389,7 +412,7 @@ final class AgentBridge {
             if let bad = missingBody([bodyID], session) { return bad }
             // In place, like a boolean: the body keeps its id; the fresh output
             // id is the graph's convention for "replaces, adds nothing".
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: "Move",
                 kind: .transform(body: bodyRef(bodyID, session), delta: delta),
                 outputBodyIDs: [BodyID()]), on: viewModel)
@@ -400,7 +423,7 @@ final class AgentBridge {
                 return .failure(400, "Bad Request", error: "unknown_boolean_kind",
                                 message: "'\(kindName)' is not a boolean kind.")
             }
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: kindName.capitalized,
                 kind: .boolean(kind: kind,
                                target: bodyRef(target, session),
@@ -413,7 +436,7 @@ final class AgentBridge {
             }
             if let bad = missingBody(targets, session) { return bad }
             let intent = BooleanIntent(op: booleanOp, resolvedTargets: targets.map { bodyRef($0, session) })
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: helix == nil ? "Sweep" : "Helix Sweep",
                 kind: .sweep(
                     profile: execProfileRef(sketchID: sketchID, seed: seed,
@@ -430,7 +453,7 @@ final class AgentBridge {
             }
             if let bad = missingBody(targets, session) { return bad }
             let intent = BooleanIntent(op: booleanOp, resolvedTargets: targets.map { bodyRef($0, session) })
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: "Loft",
                 kind: .loft(
                     sections: sections.map {
@@ -440,30 +463,30 @@ final class AgentBridge {
                 outputBodyIDs: [BodyID()]), on: viewModel)
 
         case let .blend(bodyID, isFillet, amount, edges):
-            return execBlend(body: bodyID, isFillet: isFillet, amount: amount,
+            return await execBlend(body: bodyID, isFillet: isFillet, amount: amount,
                              edgeIndices: edges, on: viewModel)
 
         case let .shell(bodyID, thickness, openFaces):
-            return execShell(body: bodyID, thickness: thickness,
+            return await execShell(body: bodyID, thickness: thickness,
                              openFaces: openFaces, on: viewModel)
 
         case let .pushPull(bodyID, face, distance, radial):
-            return execSingleFace(body: bodyID, face: face, name: "Push/Pull",
+            return await execSingleFace(body: bodyID, face: face, name: "Push/Pull",
                                   on: viewModel) { ref in
                 .pushPull(face: ref, distance: Expr(value: distance),
                           mode: radial ? .cylinderRadial : .planarAxial)
             }
 
         case let .moveFace(bodyID, face, delta):
-            return execSingleFace(body: bodyID, face: face, name: "Move Face",
+            return await execSingleFace(body: bodyID, face: face, name: "Move Face",
                                   on: viewModel) { .moveFace(face: $0, delta: PointWrapper(delta)) }
 
         case let .scaleFace(bodyID, face, factor):
-            return execSingleFace(body: bodyID, face: face, name: "Scale Face",
+            return await execSingleFace(body: bodyID, face: face, name: "Scale Face",
                                   on: viewModel) { .scaleFace(face: $0, factor: Expr(value: factor)) }
 
         case let .rotateFace(bodyID, face, angleDegrees, axis):
-            return execSingleFace(body: bodyID, face: face, name: "Rotate Face",
+            return await execSingleFace(body: bodyID, face: face, name: "Rotate Face",
                                   on: viewModel) { ref in
                 // FeatureKind.rotateFace's Expr is RADIANS; the wire is degrees.
                 .rotateFace(face: ref, angle: Expr(value: angleDegrees * .pi / 180),
@@ -471,14 +494,14 @@ final class AgentBridge {
             }
 
         case let .deleteFace(bodyID, faces):
-            return execDeleteFace(body: bodyID, faces: faces, on: viewModel)
+            return await execDeleteFace(body: bodyID, faces: faces, on: viewModel)
 
         case let .draftFace(bodyID, face, neutralOrigin, neutralNormal, angleDegrees):
-            return execDraftFace(body: bodyID, face: face, neutralOrigin: neutralOrigin,
+            return await execDraftFace(body: bodyID, face: face, neutralOrigin: neutralOrigin,
                                  neutralNormal: neutralNormal, degrees: angleDegrees,
                                  on: viewModel)
         case let .replaceFace(bodyID, face, origin, normal, flip):
-            return execReplaceFace(body: bodyID, face: face,
+            return await execReplaceFace(body: bodyID, face: face,
                                    targetOrigin: origin, targetNormal: normal,
                                    flip: flip, on: viewModel)
 
@@ -487,7 +510,7 @@ final class AgentBridge {
             if let missing = sketchIDs.first(where: { id in !session.document.sketches.contains { $0.id == id } }) {
                 return execMissing("sketch", missing.raw.uuidString)
             }
-            return record(FeatureNode(
+            return await record(FeatureNode(
                 name: "Imprint Edge",
                 kind: .imprint(body: bodyRef(bodyID, session), sketches: sketchIDs),
                 outputBodyIDs: [bodyID]), on: viewModel)
@@ -496,7 +519,7 @@ final class AgentBridge {
             if let bad = missingBody(bodies, session) { return bad }
             session.perform(SetMaterialCommand(bodyIDs: Set(bodies), material: material.clamped,
                                                document: session.document))
-            return execOK(viewModel, ["bodyIDs": bodies.map { $0.raw.uuidString }, "undoSteps": 1])
+            return await execOK(viewModel, ["bodyIDs": bodies.map { $0.raw.uuidString }, "undoSteps": 1])
 
         case let .setHidden(ids, allSketches, hidden):
             let document = session.document
@@ -513,7 +536,7 @@ final class AgentBridge {
                 }
             }
             for item in items { session.perform(SetItemVisibilityCommand(item: item, isHidden: hidden)) }
-            return execOK(viewModel, ["count": items.count, "undoSteps": items.count])
+            return await execOK(viewModel, ["count": items.count, "undoSteps": items.count])
 
         case let .rename(id, name):
             let document = session.document
@@ -529,7 +552,7 @@ final class AgentBridge {
             if target.was != name {
                 session.perform(RenameItemCommand(item: target.item, before: target.was, after: name))
             }
-            return execOK(viewModel, ["id": id.uuidString, "name": name, "previousName": target.was,
+            return await execOK(viewModel, ["id": id.uuidString, "name": name, "previousName": target.was,
                                       "undoSteps": target.was == name ? 0 : 1])
 
         case let .select(ids):
@@ -538,19 +561,19 @@ final class AgentBridge {
                 return execMissing("body", raw.uuidString)
             }
             viewModel.selection = Set(ids.map { BodyID(raw: $0) })
-            return execOK(viewModel, ["selection": ids.map(\.uuidString), "undoSteps": 0])
+            return await execOK(viewModel, ["selection": ids.map(\.uuidString), "undoSteps": 0])
 
         case let .section(origin, normal, sectionOnly, twoD):
             guard let normal else {
                 viewModel.endSection()
-                return execOK(viewModel, ["section": false, "undoSteps": 0])
+                return await execOK(viewModel, ["section": false, "undoSteps": 0])
             }
             viewModel.endSection()
             viewModel.applySectionPlane(SketchPlane.readable(origin: origin, normal: normal))
             if sectionOnly { viewModel.toggleSectionOnly() }
             if twoD { viewModel.toggle2DSectionView() }
             let interfering = viewModel.sectionInterferingBodyIDs.map(\.raw.uuidString).sorted()
-            return execOK(viewModel, ["section": true, "interferingBodyIDs": interfering, "undoSteps": 0])
+            return await execOK(viewModel, ["section": true, "interferingBodyIDs": interfering, "undoSteps": 0])
 
         case let .accuracyReport(reference, model, tolerance, show):
             // The sheet itself, on screen, exactly as the person would open
@@ -559,12 +582,12 @@ final class AgentBridge {
             guard show else {
                 viewModel.accuracyReportRequest = nil
                 viewModel.showAccuracyReportSheet = false
-                return execOK(viewModel, ["accuracyReport": false, "undoSteps": 0])
+                return await execOK(viewModel, ["accuracyReport": false, "undoSteps": 0])
             }
             if let missing = missingBody([reference, model], session) { return missing }
             viewModel.accuracyReportRequest = AccuracyReportRequest(reference: reference, model: model, toleranceMM: tolerance)
             viewModel.showAccuracyReportSheet = true
-            return execOK(viewModel, ["accuracyReport": true, "undoSteps": 0])
+            return await execOK(viewModel, ["accuracyReport": true, "undoSteps": 0])
 
         case let .deviationPreview(reference, model, tolerance, maxMM, panel, show):
             // The colours on the part, for the person and for the next
@@ -572,7 +595,7 @@ final class AgentBridge {
             // scan, spread over the cores), so the reply carries the numbers.
             guard show else {
                 viewModel.endDeviationPreview()
-                return execOK(viewModel, ["deviationPreview": false, "undoSteps": 0])
+                return await execOK(viewModel, ["deviationPreview": false, "undoSteps": 0])
             }
             if let missing = missingBody([reference, model], session) { return missing }
             guard reference != model else {
@@ -596,12 +619,12 @@ final class AgentBridge {
             reply["maxMM"] = limit
             reply["panel"] = panel
             reply["undoSteps"] = 0
-            return execOK(viewModel, reply)
+            return await execOK(viewModel, reply)
 
         case let .visualize(on, args):
             guard on else {
                 viewModel.exitVisualize()
-                return execOK(viewModel, ["visualize": false, "undoSteps": 0])
+                return await execOK(viewModel, ["visualize": false, "undoSteps": 0])
             }
             viewModel.enterVisualize()
             viewModel.visualizePanelHidden = !args.panel
@@ -609,7 +632,7 @@ final class AgentBridge {
             let before = viewModel.session.document.visualization
             viewModel.setEnvironment(environment)
             let saved = viewModel.session.document.visualization
-            return execOK(viewModel, ["visualize": true, "preset": saved.preset,
+            return await execOK(viewModel, ["visualize": true, "preset": saved.preset,
                                       "lightRotation": saved.lightRotation, "sunElevation": saved.sunElevation,
                                       "lightIntensity": saved.lightIntensity, "background": saved.background.rawValue,
                                       "groundShadow": saved.groundShadow, "panel": args.panel,
@@ -620,7 +643,7 @@ final class AgentBridge {
     /// Append a node and evaluate it. Reports the eval errors rather than a bare
     /// success: a feature that lands in History but produces no body is exactly
     /// the "silent no-op" failure this bridge exists to make visible.
-    private func record(_ node: FeatureNode, on viewModel: EditorViewModel) -> AgentResponse {
+    private func record(_ node: FeatureNode, on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         // Revisions, not just ids. A boolean REPLACES its target in place, so it
         // adds no new body — reporting "produced nothing" on a subtract that had
@@ -636,7 +659,7 @@ final class AgentBridge {
         // before it (a reported bug, 2026-09-16). And one
         // undo of a feature that built reverted only its rebuild, leaving the
         // node in History over the old bodies.
-        session.recordAndRebuild([node], title: node.name)
+        await session.recordAndRebuild([node], title: node.name).landed()
 
         var produced: [BodyID] = []
         var changed: [BodyID] = []
@@ -677,7 +700,7 @@ final class AgentBridge {
                 + "added, modified or removed. For a boolean, check the tools actually "
                 + "intersect the target."
         }
-        return execOK(viewModel, payload)
+        return await execOK(viewModel, payload)
     }
 
     /// The ProfileRef an exec'd profile feature records — minted the way the
@@ -733,7 +756,9 @@ final class AgentBridge {
     /// session keeps the camera where its script put it.
     var framesAssistantWork = false
 
-    private func execOK(_ viewModel: EditorViewModel, _ extra: [String: Any]) -> AgentResponse {
+    private func execOK(_ viewModel: EditorViewModel, _ extra: [String: Any]) async -> AgentResponse {
+        // Any rebuild the op queued lands before the reply is built.
+        await viewModel.session.rebuildsSettled()
         if framesAssistantWork {
             let touched = ["producedBodyIDs", "changedBodyIDs"].contains { !((extra[$0] as? [Any]) ?? []).isEmpty }
             if touched { _ = viewModel.runCommand("view.fit") }
@@ -1152,7 +1177,7 @@ final class AgentBridge {
     /// replays identically.
     private func execBlend(body bodyID: BodyID, isFillet: Bool, amount: Double,
                            edgeIndices: [Int],
-                           on viewModel: EditorViewModel) -> AgentResponse {
+                           on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         let context: (body: Body, brep: BRepHandle)
         switch identityContext(bodyID, session) {
@@ -1205,14 +1230,14 @@ final class AgentBridge {
                 ? .fillet(body: ref, edges: refs, radius: Expr(value: amount))
                 : .chamfer(body: ref, edges: refs, setback: Expr(value: amount)),
             outputBodyIDs: [bodyID])
-        return record(node, on: viewModel)
+        return await record(node, on: viewModel)
     }
 
     /// feature.shell: open faces by kernel index, minted into FaceRefs with
     /// both signature and name.
     private func execShell(body bodyID: BodyID, thickness: Double,
                            openFaces: [Int],
-                           on viewModel: EditorViewModel) -> AgentResponse {
+                           on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         let context: (body: Body, brep: BRepHandle)
         switch identityContext(bodyID, session) {
@@ -1230,7 +1255,7 @@ final class AgentBridge {
             kind: .shell(body: ref, openFaces: refs,
                          thickness: Expr(value: thickness)),
             outputBodyIDs: [bodyID])
-        return record(node, on: viewModel)
+        return await record(node, on: viewModel)
     }
 
     /// The direct-modeling single-face ops (push/pull, move/scale/rotate face)
@@ -1240,7 +1265,7 @@ final class AgentBridge {
     /// because these modify the body in place.
     private func execSingleFace(body bodyID: BodyID, face: Int, name: String,
                                 on viewModel: EditorViewModel,
-                                _ kind: (FaceRef) -> FeatureKind) -> AgentResponse {
+                                _ kind: (FaceRef) -> FeatureKind) async -> AgentResponse {
         let session = viewModel.session
         let context: (body: Body, brep: BRepHandle)
         switch identityContext(bodyID, session) {
@@ -1253,7 +1278,7 @@ final class AgentBridge {
         case let .ok(minted): refs = minted
         case let .reply(reply): return reply
         }
-        return record(FeatureNode(name: name, kind: kind(refs[0]),
+        return await record(FeatureNode(name: name, kind: kind(refs[0]),
                                   outputBodyIDs: [bodyID]), on: viewModel)
     }
 
@@ -1261,7 +1286,7 @@ final class AgentBridge {
     /// over them (spec §4.16) — recorded through the same graph path as the
     /// interactive tool.
     private func execDeleteFace(body bodyID: BodyID, faces: [Int],
-                                on viewModel: EditorViewModel) -> AgentResponse {
+                                on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         let context: (body: Body, brep: BRepHandle)
         switch identityContext(bodyID, session) {
@@ -1274,7 +1299,7 @@ final class AgentBridge {
         case let .ok(minted): refs = minted
         case let .reply(reply): return reply
         }
-        return record(FeatureNode(
+        return await record(FeatureNode(
             name: "Delete Face",
             kind: .deleteFace(body: ref, faces: refs),
             outputBodyIDs: [bodyID]), on: viewModel)
@@ -1287,7 +1312,7 @@ final class AgentBridge {
                                neutralOrigin: SIMD3<Double>,
                                neutralNormal: SIMD3<Double>,
                                degrees: Double,
-                               on viewModel: EditorViewModel) -> AgentResponse {
+                               on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         let context: (body: Body, brep: BRepHandle)
         switch identityContext(bodyID, session) {
@@ -1300,7 +1325,7 @@ final class AgentBridge {
         case let .ok(minted): refs = minted
         case let .reply(reply): return reply
         }
-        return record(FeatureNode(
+        return await record(FeatureNode(
             name: "Draft Face",
             kind: .draftFace(face: refs[0],
                              neutralOrigin: PointWrapper(neutralOrigin),
@@ -1315,7 +1340,7 @@ final class AgentBridge {
     private func execReplaceFace(body bodyID: BodyID, face: Int,
                                  targetOrigin: SIMD3<Double>,
                                  targetNormal: SIMD3<Double>, flip: Bool,
-                                 on viewModel: EditorViewModel) -> AgentResponse {
+                                 on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         let context: (body: Body, brep: BRepHandle)
         switch identityContext(bodyID, session) {
@@ -1328,7 +1353,7 @@ final class AgentBridge {
         case let .ok(minted): refs = minted
         case let .reply(reply): return reply
         }
-        return record(FeatureNode(
+        return await record(FeatureNode(
             name: "Replace Face",
             kind: .replaceFace(face: refs[0],
                                targetOrigin: PointWrapper(targetOrigin),

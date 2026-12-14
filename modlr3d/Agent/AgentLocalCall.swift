@@ -29,7 +29,7 @@ enum AgentLocalCall {
 
     /// Run tool `name` with `arguments` against the open design. The reply is
     /// the JSON-RPC answer `AgentMCP` would have sent over the wire.
-    static func run(name: String, arguments: [String: Any], save: Save) -> AgentResponse {
+    static func run(name: String, arguments: [String: Any], save: Save) async -> AgentResponse {
         let message: [String: Any] = [
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": ["name": name, "arguments": arguments],
@@ -51,7 +51,7 @@ enum AgentLocalCall {
                 answer = tool.route == .commands ? AgentBridge.shared.commandsResponse()
                                                  : AgentRouter.healthResponse(port: 0)
             } else {
-                answer = AgentBridge.shared.handle(tool.route)
+                answer = await AgentBridge.shared.handle(tool.route)
             }
             var saved: URL?
             var saveProblem: String?

@@ -15,12 +15,12 @@ import Foundation
 enum AssistantTools {
 
     /// Run `call` against the open design and return what the model should
-    /// see. Synchronous on the main actor, like every editor operation.
-    static func run(_ call: AssistantToolCall) -> (content: [AssistantToolContent], isError: Bool) {
+    /// see. On the main actor; waits for any rebuild the call queues.
+    static func run(_ call: AssistantToolCall) async -> (content: [AssistantToolContent], isError: Bool) {
         if let problem = call.problem { return ([.text(problem)], true) }
         if let refusal = platformRefusal(op: call.op) { return ([.text(refusal)], true) }
 
-        let reply = AgentLocalCall.run(name: call.name, arguments: call.input) { data, requestedName, format in
+        let reply = await AgentLocalCall.run(name: call.name, arguments: call.input) { data, requestedName, format in
             AgentExportFolder.save(data, requestedName: requestedName, format: format)
         }
         return AnthropicWire.toolContent(fromMCPReply: reply.body)

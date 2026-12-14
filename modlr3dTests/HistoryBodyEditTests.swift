@@ -44,15 +44,18 @@ final class HistoryBodyEditTests: XCTestCase {
         vm.handle(.tap(ray: Ray(origin: SIMD3(x, 30, 0), direction: SIMD3(0, -1, 0))))
     }
 
-    func testEditBodyRePicksAMirrorsSourceAndReplaysIt() throws {
+    func testEditBodyRePicksAMirrorsSourceAndReplaysIt() async throws {
         let vm = try makeViewModel()
         let a = ownedBox(vm, "A", x: 0)
+        await vm.session.rebuildsSettled()
         let b = ownedBox(vm, "B", x: 40)
+        await vm.session.rebuildsSettled()
         let mirror = FeatureNode(name: "Mirror", kind: .mirror(
             body: BodyRef(producer: a.node, bodyID: a.body),
             plane: PlaneRef(source: .explicit(SketchPlane(origin: SIMD3(0, 0, 20), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0)))),
             keepOriginal: true), outputBodyIDs: [BodyID()]) // the mirrored copy's id
         vm.session.recordAndRebuild([mirror], title: "Mirror")
+        await vm.session.rebuildsSettled()
         XCTAssertNil(vm.session.lastEvalErrors[mirror.id])
         let before = vm.session.document.bodies.count
         XCTAssertEqual(vm.referenceEditLabel(mirror.id), "Edit Body")
@@ -63,6 +66,7 @@ final class HistoryBodyEditTests: XCTestCase {
         XCTAssertEqual(vm.featureBodyPickPrompt, "Tap the body for Mirror")
 
         tap(vm, x: 40) // B
+        await vm.session.rebuildsSettled()
         guard case let .mirror(body, _, keep)? = vm.session.document.features.node(mirror.id)?.kind else {
             return XCTFail("mirror node kept")
         }
@@ -79,31 +83,38 @@ final class HistoryBodyEditTests: XCTestCase {
         XCTAssertEqual(Double((aabb.min.x + aabb.max.x) / 2), 40, accuracy: 1e-3)
 
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         guard case let .mirror(body0, _, _)? = vm.session.document.features.node(mirror.id)?.kind else {
             return XCTFail("mirror node kept")
         }
         XCTAssertEqual(body0.bodyID, a.body, "one undo step back to A")
     }
 
-    func testTransformRowRePicksItsBodyAndLateBodiesAreRefused() throws {
+    func testTransformRowRePicksItsBodyAndLateBodiesAreRefused() async throws {
         let vm = try makeViewModel()
         let a = ownedBox(vm, "A", x: 0)
+        await vm.session.rebuildsSettled()
         let b = ownedBox(vm, "B", x: 40)
+        await vm.session.rebuildsSettled()
         var delta = Transform3D.identity
         delta.translation = SIMD3(0, 0, 5)
         let move = FeatureNode(name: "Move", kind: .transform(
             body: BodyRef(producer: a.node, bodyID: a.body), delta: delta), outputBodyIDs: [a.body])
         vm.session.recordAndRebuild([move], title: "Move")
+        await vm.session.rebuildsSettled()
         let late = ownedBox(vm, "Late", x: 80)
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.referenceEditLabel(move.id), "Edit Body")
 
         XCTAssertTrue(vm.beginReferenceEdit(move.id))
         tap(vm, x: 80) // created after the transform: refused, still picking
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .pickingFeatureBody(move.id))
         XCTAssertNotNil(vm.errorMessage)
         XCTAssertNotNil(vm.session.document.body(with: late.body))
 
         tap(vm, x: 40) // B: accepted
+        await vm.session.rebuildsSettled()
         guard case let .transform(body, d)? = vm.session.document.features.node(move.id)?.kind else {
             return XCTFail("transform node kept")
         }
@@ -114,6 +125,7 @@ final class HistoryBodyEditTests: XCTestCase {
         // Cancel from the pick leaves everything alone.
         XCTAssertTrue(vm.beginReferenceEdit(move.id))
         vm.cancelFeatureBodyPick()
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .idle)
         guard case let .transform(body2, _)? = vm.session.document.features.node(move.id)?.kind else {
             return XCTFail("transform node kept")
