@@ -6980,15 +6980,17 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         // report done on an invalid, inside-out solid (the corners of a
         // chamfered box with adjacent-only intersection, 2026-12-03), and a
         // later candidate often builds what an earlier one botched.
-        //   1. intersection joins, COMPLETE intersection — extends and trims
+        //   1. intersection joins, adjacent faces only (when `preferLocal` is on,
+        //      avoiding global intersection; else complete first);
+        //   2. intersection joins, COMPLETE intersection — extends and trims
         //      the neighbours, corners where several faces meet included;
-        //   2. intersection joins, adjacent faces only;
         //   3. arc joins (robust on curved walls);
         //   4. after splitting a fillet's C0 knots (BRepOffset refuses C0
         //      outright; no point moves), complete intersection again.
         M3DFaceOffsetMaker makers[4];
         M3DFaceOffsetMaker *made = nullptr;
         TopoDS_Shape result, valid;
+        bool resultValidated = false;
         int code = -1;
         // Any candidate refusing with C0Geometry is what the split cures.
         bool sawC0 = false;
@@ -6998,7 +7000,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         Handle(BRepTools_History) splitHistory;
 
         const bool skipValidation = M3DShouldSkipValidation();
-        auto acceptShape = [&](const TopoDS_Shape &built, bool recordRejection) -> bool {
+        auto acceptShape = [&](const TopoDS_Shape &built, bool recordRejection,
+                               bool forceValidate = false) -> bool {
             auto reject = [&](NSString *reason) {
                 if (recordRejection) rejected = reason;
                 return false;
@@ -7014,7 +7017,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 }
             }
             if (solid.IsNull()) return reject(@"the offset did not close into one solid");
-            const TopoDS_Shape checked = skipValidation ? solid : M3DHealAndValidate(solid);
+            const bool shouldValidate = !skipValidation || forceValidate;
+            const TopoDS_Shape checked = shouldValidate ? M3DHealAndValidate(solid) : solid;
             if (checked.IsNull()) return reject(@"the offset solid failed validity checking");
             // Along the outward normal a positive offset can only add
             // material and a negative one only remove it.
@@ -7030,10 +7034,13 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             if (!keepsBody(checked)) return reject(@"the offset kept the wrong piece of the body");
             result = solid;
             valid = checked;
+            resultValidated = shouldValidate;
             return true;
         };
         auto accept = [&](M3DFaceOffsetMaker &maker) -> bool {
-            return acceptShape(maker.Shape(), /*recordRejection*/true);
+            // BRepOffset relies on M3DHealAndValidate to reject invalid
+            // local-intersection solids so full-intersection fallback runs.
+            return acceptShape(maker.Shape(), /*recordRejection*/true, /*forceValidate*/true);
         };
         // One deadline for the whole op: once it passes, no further attempt
         // starts (code -3).
@@ -7106,6 +7113,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             }
             result = shape;
             valid = checked;
+            resultValidated = !skipValidation;
             throughSharp = true;
             return true;
         };
@@ -7202,6 +7210,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                     && keepsBody(checked)) {
                     result = solid;
                     valid = checked;
+                    resultValidated = !skipValidation;
                 } else {
                     pushCut.reset();
                 }
@@ -7253,7 +7262,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             M3DFillHistory(history, histEdges, {input}, Handle(BRepTools_History)(),
                             valid, /*truncatedByHeal*/ !valid.IsSame(result));
         }
-        return skipValidation ? M3DWrapUncheckedShape(valid) : M3DWrapValidShape(valid);
+        return resultValidated ? M3DWrapValidShape(valid) : M3DWrapUncheckedShape(valid);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
