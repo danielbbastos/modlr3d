@@ -204,6 +204,14 @@
 @public
     TopoDS_Shape _shape;
     std::atomic<bool> _knownValid;
+    // Set only on an unchecked boolean preview whose same-domain merge was not
+    // validated: the unmerged result, which `ensureValidShape:status:` falls
+    // back to when the merged one fails, as the validated path does.
+    TopoDS_Shape _unmergedFallback;
+    // Set only on an unchecked result: the op's inputs, whose tolerances join
+    // the pre-heal baseline in `ensureValidShape:status:` as they do on the
+    // validated boolean path.
+    std::vector<TopoDS_Shape> _toleranceInputs;
 }
 @end
 @implementation OCCTShape
@@ -214,6 +222,47 @@
     return self;
 }
 @end
+
+@interface OCCTCancelToken () {
+@public
+    std::shared_ptr<std::atomic<bool>> _flag;
+}
+@end
+@implementation OCCTCancelToken
+- (instancetype)init {
+    if ((self = [super init])) {
+        _flag = std::make_shared<std::atomic<bool>>(false);
+    }
+    return self;
+}
+- (void)cancel {
+    _flag->store(true, std::memory_order_relaxed);
+}
+- (BOOL)isCancelled {
+    return _flag->load(std::memory_order_relaxed) ? YES : NO;
+}
+@end
+
+// Bound by `runWithCancelToken:block:`; `M3DDeadlineProgress` snapshots it in
+// its constructor so parallel OCCT worker threads only touch the copied handle.
+static thread_local std::shared_ptr<std::atomic<bool>> gM3DThreadCancelFlag;
+
+static inline bool M3DIsThreadCancelled() {
+    return gM3DThreadCancelFlag && gM3DThreadCancelFlag->load(std::memory_order_relaxed);
+}
+
+struct M3DCancelTokenScope {
+    std::shared_ptr<std::atomic<bool>> prior;
+    explicit M3DCancelTokenScope(std::shared_ptr<std::atomic<bool>> flag)
+        : prior(std::move(gM3DThreadCancelFlag)) {
+        gM3DThreadCancelFlag = std::move(flag);
+    }
+    ~M3DCancelTokenScope() {
+        gM3DThreadCancelFlag = std::move(prior);
+    }
+    M3DCancelTokenScope(const M3DCancelTokenScope &) = delete;
+    M3DCancelTokenScope &operator=(const M3DCancelTokenScope &) = delete;
+};
 
 @interface OCCTImportedPart () {
 @public
@@ -506,7 +555,49 @@ public:
 // 2026-09-16). So when the shape as stored fails and carries a mesh, judge a
 // copy without it. Documents are written without triangulation, so a
 // reloaded body never had this problem.
+#if DEBUG
+static std::atomic<bool> gM3DSkipPreviewValidation{true};
+static std::atomic<int64_t> gM3DValidationCallCount{0};
+#endif
+static thread_local bool gM3DThreadSkipValidation = false;
+
+static inline bool M3DShouldSkipValidation() {
+#if DEBUG
+    return gM3DThreadSkipValidation && gM3DSkipPreviewValidation.load(std::memory_order_relaxed);
+#else
+    return gM3DThreadSkipValidation;
+#endif
+}
+
+// A caller that asks for history gets a validated result: history rows
+// describe the shape returned here, and a commit-time heal or unmerged
+// fallback in `ensureValidShape:status:` would return a different one.
+struct M3DValidateForHistoryScope {
+    bool prior;
+    explicit M3DValidateForHistoryScope(bool hasHistory) : prior(gM3DThreadSkipValidation) {
+        if (hasHistory) gM3DThreadSkipValidation = false;
+    }
+    ~M3DValidateForHistoryScope() {
+        gM3DThreadSkipValidation = prior;
+    }
+};
+
+struct M3DSkipValidationScope {
+    bool prior;
+    M3DSkipValidationScope() : prior(gM3DThreadSkipValidation) {
+        gM3DThreadSkipValidation = true;
+    }
+    ~M3DSkipValidationScope() {
+        gM3DThreadSkipValidation = prior;
+    }
+    M3DSkipValidationScope(const M3DSkipValidationScope &) = delete;
+    M3DSkipValidationScope &operator=(const M3DSkipValidationScope &) = delete;
+};
+
 static bool M3DIsValid(const TopoDS_Shape &shape) {
+#if DEBUG
+    gM3DValidationCallCount.fetch_add(1, std::memory_order_relaxed);
+#endif
     if (BRepCheck_Analyzer(shape).IsValid()) return true;
     if (!M3DHasTriangulation(shape)) return false;
     const TopoDS_Shape bare = M3DWithoutMesh(shape);
@@ -538,9 +629,59 @@ static inline OCCTShape *M3DWrapValidShape(const TopoDS_Shape &shape) {
     return out;
 }
 
+// Wrap a preview shape whose `BRepCheck_Analyzer` pass was skipped; leaves
+// `_knownValid` false so `ensureValidShape:status:` validates before commit.
+static inline OCCTShape *M3DWrapUncheckedShape(const TopoDS_Shape &shape,
+                                               const TopoDS_Shape &unmergedFallback = TopoDS_Shape()) {
+    OCCTShape *out = [OCCTShape new];
+    out->_shape = shape;
+    if (!unmergedFallback.IsNull() && !unmergedFallback.IsSame(shape)) {
+        out->_unmergedFallback = unmergedFallback;
+    }
+    return out;
+}
+
+// Record an unchecked result's inputs for the commit-time tolerance baseline.
+static inline OCCTShape *M3DNoteToleranceInputs(OCCTShape *out,
+                                                std::initializer_list<const TopoDS_Shape *> inputs,
+                                                const std::vector<TopoDS_Shape> *more = nullptr) {
+    if (out == nil || out->_knownValid.load(std::memory_order_relaxed)) return out;
+    for (const TopoDS_Shape *s : inputs) {
+        if (s != nullptr && !s->IsNull()) out->_toleranceInputs.push_back(*s);
+    }
+    if (more != nullptr) {
+        for (const TopoDS_Shape &s : *more) {
+            if (!s.IsNull()) out->_toleranceInputs.push_back(s);
+        }
+    }
+    return out;
+}
+
 static double M3DMaxTolerance(const TopoDS_Shape &shape) {
     ShapeAnalysis_ShapeTolerance analysis;
     return analysis.Tolerance(shape, 1);   // mode > 0: the largest any sub-shape carries
+}
+
+// Refuse a healed shape whose tolerance blew up past `max(0.01 * diag, 10 * before)`:
+// ShapeFix can "repair" a broken pcurve by loosening tolerance to part size,
+// which makes downstream booleans silently no-op.
+static bool M3DHealedToleranceTooLoose(const TopoDS_Shape &healed,
+                                       double preHealTolerance,
+                                       double &outHealedTolerance) {
+    Bnd_Box bounds;
+    BRepBndLib::Add(healed, bounds);
+    const double limit = std::max(1e-2 * sqrt(bounds.SquareExtent()),
+                                  10.0 * preHealTolerance);
+    outHealedTolerance = M3DMaxTolerance(healed);
+    return outHealedTolerance > limit;
+}
+
+static void M3DSetTooLooseToleranceStatus(OCCTOpStatus *status, double healedTolerance) {
+    M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                 [NSString stringWithFormat:
+                  @"the result could only be repaired by loosening its tolerance to "
+                  @"%.3g mm, too loose to build on (faces meeting tangentially or "
+                  @"coinciding)", healedTolerance]);
 }
 
 // Unwrap the single solid from an op result. OCCT booleans hand back a
@@ -570,14 +711,20 @@ static TopoDS_Shape M3DExtractSingleSolid(const TopoDS_Shape &shape,
 class M3DDeadlineProgress : public Message_ProgressIndicator {
 public:
     explicit M3DDeadlineProgress(double seconds)
-        : myDeadline(CFAbsoluteTimeGetCurrent() + seconds) {}
+        : myDeadline(CFAbsoluteTimeGetCurrent() + seconds),
+          myCancelFlag(gM3DThreadCancelFlag) {}
     Standard_Boolean UserBreak() Standard_OVERRIDE {
-        return CFAbsoluteTimeGetCurrent() > myDeadline;
+        return (myCancelFlag && myCancelFlag->load(std::memory_order_relaxed))
+            || CFAbsoluteTimeGetCurrent() > myDeadline;
     }
     void Show(const Message_ProgressScope &, const Standard_Boolean) Standard_OVERRIDE {}
-    bool Fired() const { return CFAbsoluteTimeGetCurrent() > myDeadline; }
+    bool Fired() const {
+        return (myCancelFlag && myCancelFlag->load(std::memory_order_relaxed))
+            || CFAbsoluteTimeGetCurrent() > myDeadline;
+    }
 private:
     double myDeadline;
+    std::shared_ptr<std::atomic<bool>> myCancelFlag;
 };
 
 // Generous against real work (normal tessellation is milliseconds), tight
@@ -1008,6 +1155,86 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
 
 + (NSString *)occtVersion {
     return @OCC_VERSION_COMPLETE;
+}
+
++ (void)runWithCancelToken:(nullable OCCTCancelToken *)token
+                     block:(void (NS_NOESCAPE ^)(void))block {
+    if (block == nil) return;
+    M3DCancelTokenScope scope(token != nil ? token->_flag : std::shared_ptr<std::atomic<bool>>());
+    block();
+}
+
++ (BOOL)isKnownValidShape:(OCCTShape *)shape {
+    return shape != nil && shape->_knownValid.load(std::memory_order_relaxed) ? YES : NO;
+}
+
++ (nullable OCCTShape *)ensureValidShape:(OCCTShape *)shape
+                                  status:(nullable OCCTOpStatus *)status {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    if (shape->_knownValid.load(std::memory_order_relaxed)) {
+        M3DSetStatus(status, OCCTOpCodeOK, nil);
+        return shape;
+    }
+    try {
+        if (!M3DFiniteBounds(shape->_shape)) {
+            M3DSetStatus(status, OCCTOpCodeInvalidResult, @"the solid failed validity checking");
+            return nil;
+        }
+        if (M3DIsValid(shape->_shape)) {
+            shape->_knownValid.store(true, std::memory_order_relaxed);
+            M3DSetStatus(status, OCCTOpCodeOK, nil);
+            return shape;
+        }
+        // An unchecked boolean preview whose face merge broke a valid result:
+        // keep the result unmerged, exactly as `booleanOfShape:` does when it
+        // validates (the merge runs before the heal there too).
+        if (!shape->_unmergedFallback.IsNull() && M3DIsValid(shape->_unmergedFallback)) {
+            M3DSetStatus(status, OCCTOpCodeOK, nil);
+            return M3DWrapValidShape(shape->_unmergedFallback);
+        }
+        // Same baseline as the validated boolean path: the result's own
+        // tolerance and its inputs', so a large but legitimate input tolerance
+        // is not refused here when the live path would have accepted it.
+        double preHealTolerance = M3DMaxTolerance(shape->_shape);
+        for (const TopoDS_Shape &input : shape->_toleranceInputs) {
+            preHealTolerance = std::max(preHealTolerance, M3DMaxTolerance(input));
+        }
+        // Heal a copy: ShapeFix edits tolerances and pcurves in place, and
+        // this TShape is still shown by the preview body that holds it.
+        BRepBuilderAPI_Copy copier(shape->_shape, Standard_True, Standard_False);
+        if (!copier.IsDone()) {
+            M3DSetStatus(status, OCCTOpCodeInvalidResult, @"the solid failed validity checking");
+            return nil;
+        }
+        Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(copier.Shape());
+        fixer->Perform();
+        const TopoDS_Shape healed = fixer->Shape();
+        if (!healed.IsNull() && M3DIsValid(healed)) {
+            double healedTolerance = 0.0;
+            if (M3DHealedToleranceTooLoose(healed, preHealTolerance, healedTolerance)) {
+                M3DSetTooLooseToleranceStatus(status, healedTolerance);
+                return nil;
+            }
+            M3DSetStatus(status, OCCTOpCodeOK, nil);
+            return M3DWrapValidShape(healed);
+        }
+        M3DSetStatus(status, OCCTOpCodeInvalidResult, @"the solid failed validity checking");
+        return nil;
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (void)runWithPreviewValidationSkipped:(void (NS_NOESCAPE ^)(void))block {
+    if (block == nil) return;
+    M3DSkipValidationScope scope;
+    block();
 }
 
 + (OCCTMeshResult *)meshBoxWithSize:(double)size {
@@ -2416,6 +2643,7 @@ static bool gM3DBooleanUnmergedFallback = true;
 static bool gM3DBooleanValidCache = true;
 static std::atomic<bool> gM3DOffsetLocalPrismEnabled{true};
 static std::atomic<int64_t> gM3DOffsetLocalPrismHits{0};
+static std::atomic<bool> gM3DOffsetPreferLocalIntersection{true};
 #else
 static constexpr bool gM3DBooleanValidCache = true;
 #endif
@@ -2470,6 +2698,7 @@ struct M3DPhaseClock {
         M3DSetStatus(status, OCCTOpCodeKernelRefused, @"multi-tool intersect is not supported");
         return nil;
     }
+    M3DValidateForHistoryScope validateForHistory(history != nil);
     try {
         // Garbage in was how "solid ops corrupt": an invalid operand doesn't
         // make the boolean FAIL, it makes the result subtly wrong, and that
@@ -2653,56 +2882,63 @@ struct M3DPhaseClock {
             unified = built;
         }
         clock.lap(kBPCopyUnify);
-        bool unifiedValid = M3DIsValid(unified);
-        // When the merge itself broke a valid result (18.19's window cut
-        // after its boss: the merged boss face comes out unorientable), keep
-        // the result unmerged.
-        bool keepUnmerged = !unifiedValid;
+        const bool skipValidation = M3DShouldSkipValidation();
+        TopoDS_Shape normalized;
+        TopoDS_Shape unmergedFallback;
+        if (skipValidation) {
+            normalized = unified;
+            // Not validated here: keep the unmerged result so commit-time
+            // validation can fall back to it (see `ensureValidShape:status:`).
+            bool keepFallback = !unified.IsSame(built);
 #if DEBUG
-        keepUnmerged = keepUnmerged && gM3DBooleanUnmergedFallback;
+            keepFallback = keepFallback && gM3DBooleanUnmergedFallback;
 #endif
-        if (keepUnmerged && !unified.IsSame(built) && M3DIsValid(built)) {
-            unified = built;
-            unifiedValid = true;
-            unifyHistory.Nullify();
-            copied.Clear();
-        }
-        // Before the heal, which can change sub-shape tolerances in place.
-        const double preHealTolerance = M3DMaxTolerance(unified);
-        TopoDS_Shape normalized = unifiedValid ? unified : M3DHealAndValidate(unified);
-        if (normalized.IsNull()) {
-            M3DSetStatus(status, OCCTOpCodeInvalidResult,
-                          @"boolean result failed validity checking");
-            return nil;
-        }
-        // A heal that can only pass BRepCheck by loosening the tolerance to
-        // part size is not a repair: every later boolean reads the loosened
-        // zone as touching and silently does nothing. A reported case
-        // (2026-09-16): a window pocket whose floor arc lies on a Ø13 boss,
-        // cut after the boss. OCCT gave the coincident R6.5 edge a pcurve
-        // 11.5 mm off on the boss face (an invalid result), ShapeFix passed it
-        // with a 12.87 mm tolerance and the right volume, and the next four
-        // cuts removed nothing, reported ok. Refuse here, at the op that made
-        // it. Only a HEALED result: OCCT's boolean can return a valid result
-        // with a large tolerance of its own, and later booleans on that are
-        // fine (a bent pin, 2.44 mm, where cross-holes
-        // near and far from the bend remove exactly the reference volume).
-        if (!normalized.IsSame(unified)) {
-            Bnd_Box resultBounds;
-            BRepBndLib::Add(normalized, resultBounds);
-            double before = std::max(preHealTolerance, M3DMaxTolerance(sa));
-            for (const TopoDS_Shape &sb : toolShapes) {
-                before = std::max(before, M3DMaxTolerance(sb));
+            if (keepFallback) unmergedFallback = built;
+        } else {
+            bool unifiedValid = M3DIsValid(unified);
+            // When the merge itself broke a valid result (18.19's window cut
+            // after its boss: the merged boss face comes out unorientable), keep
+            // the result unmerged.
+            bool keepUnmerged = !unifiedValid;
+#if DEBUG
+            keepUnmerged = keepUnmerged && gM3DBooleanUnmergedFallback;
+#endif
+            if (keepUnmerged && !unified.IsSame(built) && M3DIsValid(built)) {
+                unified = built;
+                unifiedValid = true;
+                unifyHistory.Nullify();
+                copied.Clear();
             }
-            const double limit = std::max(1e-2 * sqrt(resultBounds.SquareExtent()), 10.0 * before);
-            const double healedTolerance = M3DMaxTolerance(normalized);
-            if (healedTolerance > limit) {
+            // Before the heal, which can change sub-shape tolerances in place.
+            const double preHealTolerance = M3DMaxTolerance(unified);
+            normalized = unifiedValid ? unified : M3DHealAndValidate(unified);
+            if (normalized.IsNull()) {
                 M3DSetStatus(status, OCCTOpCodeInvalidResult,
-                              [NSString stringWithFormat:
-                               @"the result could only be repaired by loosening its tolerance to "
-                               @"%.3g mm, too loose to build on (faces meeting tangentially or "
-                               @"coinciding)", healedTolerance]);
+                              @"boolean result failed validity checking");
                 return nil;
+            }
+            // A heal that can only pass BRepCheck by loosening the tolerance to
+            // part size is not a repair: every later boolean reads the loosened
+            // zone as touching and silently does nothing. A reported case
+            // (2026-09-16): a window pocket whose floor arc lies on a Ø13 boss,
+            // cut after the boss. OCCT gave the coincident R6.5 edge a pcurve
+            // 11.5 mm off on the boss face (an invalid result), ShapeFix passed it
+            // with a 12.87 mm tolerance and the right volume, and the next four
+            // cuts removed nothing, reported ok. Refuse here, at the op that made
+            // it. Only a HEALED result: OCCT's boolean can return a valid result
+            // with a large tolerance of its own, and later booleans on that are
+            // fine (a bent pin, 2.44 mm, where cross-holes
+            // near and far from the bend remove exactly the reference volume).
+            if (!normalized.IsSame(unified)) {
+                double before = std::max(preHealTolerance, M3DMaxTolerance(sa));
+                for (const TopoDS_Shape &sb : toolShapes) {
+                    before = std::max(before, M3DMaxTolerance(sb));
+                }
+                double healedTolerance = 0.0;
+                if (M3DHealedToleranceTooLoose(normalized, before, healedTolerance)) {
+                    M3DSetTooLooseToleranceStatus(status, healedTolerance);
+                    return nil;
+                }
             }
         }
         clock.lap(kBPValidateResult);
@@ -2722,7 +2958,9 @@ struct M3DPhaseClock {
             M3DSetStatus(status, OCCTOpCodeOK, nil);
         }
         clock.lap(kBPHistory);
-        return M3DWrapValidShape(normalized);
+        return skipValidation
+            ? M3DNoteToleranceInputs(M3DWrapUncheckedShape(normalized, unmergedFallback), {&sa}, &toolShapes)
+            : M3DWrapValidShape(normalized);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -3222,6 +3460,10 @@ static OCCTShape *M3DFinishBlend(BRepFilletAPI_LocalOperation &mk,
         if (status != nil) status.solidCount = solidCount;
         return nil;
     }
+    if (M3DShouldSkipValidation()) {
+        M3DSetStatus(status, OCCTOpCodeOK, nil);
+        return M3DWrapUncheckedShape(single);
+    }
     const TopoDS_Shape valid = M3DHealAndValidate(single);
     if (valid.IsNull()) {
         M3DSetStatus(status, OCCTOpCodeInvalidResult,
@@ -3278,6 +3520,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
                                    double amount, bool isFillet,
                                    OCCTOpStatus *status,
                                    OCCTShapeHistory *history) {
+    M3DValidateForHistoryScope validateForHistory(history != nil);
     NSString *reason = nil;
     const std::set<Standard_Integer> qualified =
         M3DBlendableEdges(shape, edgeMap, chosen, &reason);
@@ -3330,7 +3573,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
                     M3DSetStatus(status, OCCTOpCodeOK, nil);
                     M3DFillModifierHistory(history, legacyMk, shape,
                                             legacyOut->_shape);
-                    return legacyOut;
+                    return M3DNoteToleranceInputs(legacyOut, {&shape});
                 }
             }
         }
@@ -3338,7 +3581,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
                                          mk.IsDone() ? mk.NbFaultyContours() : -1,
                                          status);
         if (out != nil) M3DFillModifierHistory(history, mk, shape, out->_shape);
-        return out;
+        return M3DNoteToleranceInputs(out, {&shape});
     }
     BRepFilletAPI_MakeChamfer mk(shape);
     for (Standard_Integer i : qualified) {
@@ -3356,7 +3599,7 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
     }
     OCCTShape *out = M3DFinishBlend(mk, edgeMap, qualified, -1, status);
     if (out != nil) M3DFillModifierHistory(history, mk, shape, out->_shape);
-    return out;
+    return M3DNoteToleranceInputs(out, {&shape});
 }
 
 // Shared entry for the identity-addressed blends: 1-based edge indices into
@@ -3878,7 +4121,8 @@ static M3DEdgeSegmentData M3DEdgeSegments(const TopoDS_Shape &shape) {
 // Every chosen edge blended, one solid, valid.
 static bool M3DBlendResultOK(BRepFilletAPI_LocalOperation &mk,
                               const TopTools_IndexedMapOfShape &edgeMap,
-                              const std::set<Standard_Integer> &edges) {
+                              const std::set<Standard_Integer> &edges,
+                              bool validate = true) {
     try {
         TopTools_IndexedMapOfShape resultEdges;
         TopExp::MapShapes(mk.Shape(), TopAbs_EDGE, resultEdges);
@@ -3888,7 +4132,7 @@ static bool M3DBlendResultOK(BRepFilletAPI_LocalOperation &mk,
         int solidCount = 0;
         const TopoDS_Shape single = M3DExtractSingleSolid(mk.Shape(), solidCount);
         if (solidCount != 1) return false;
-        return M3DIsValid(single);
+        return validate ? M3DIsValid(single) : true;
     } catch (...) {
         return false;
     }
@@ -3901,7 +4145,8 @@ static bool M3DBlendBuilds(const TopoDS_Shape &shape,
                             const TopTools_IndexedMapOfShape &edgeMap,
                             const std::set<Standard_Integer> &edges,
                             double size, bool isFillet,
-                            double deadlineSeconds = kM3DKernelDeadlineSeconds) {
+                            double deadlineSeconds = kM3DKernelDeadlineSeconds,
+                            bool validate = true) {
     try {
         // The SHORT deadline: a drag clamp runs ~7 of these probes, and one
         // hanging probe would wedge the drag exactly like the boolean hang.
@@ -3936,10 +4181,10 @@ static bool M3DBlendBuilds(const TopoDS_Shape &shape,
                 }
                 if (deadline->Fired()) return false;
                 if (!legacyMk.IsDone() || legacyMk.NbFaultyContours() > 0) return false;
-                return M3DBlendResultOK(legacyMk, edgeMap, edges);
+                return M3DBlendResultOK(legacyMk, edgeMap, edges, validate);
             }
             if (!mk.IsDone() || mk.NbFaultyContours() > 0) return false;
-            return M3DBlendResultOK(mk, edgeMap, edges);
+            return M3DBlendResultOK(mk, edgeMap, edges, validate);
         }
         BRepFilletAPI_MakeChamfer mk(shape);
         for (Standard_Integer i : edges) mk.Add(size, TopoDS::Edge(edgeMap(i)));
@@ -3954,7 +4199,7 @@ static bool M3DBlendBuilds(const TopoDS_Shape &shape,
         }
         if (deadline->Fired()) return false;
         if (!mk.IsDone()) return false;
-        return M3DBlendResultOK(mk, edgeMap, edges);
+        return M3DBlendResultOK(mk, edgeMap, edges, validate);
     } catch (...) {
         return false;
     }
@@ -4030,42 +4275,77 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
         }
         if (!(hi > 0)) return 0.0;
 
-        // ~7-step bisection over real builds. `lo` is always a radius that
-        // BUILT; a tiny probe first so a hopeless pick returns 0 fast.
-        if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, hi, isFillet)) return hi;
+        // ~7-step bisection over builds with `validate = false`, then validate
+        // the winning size once (halving if it fails BRepCheck_Analyzer) so we
+        // pay `BRepCheck_Analyzer` once instead of ~10 times.
         double lo = 0.0;
-        const double probe = std::min(hi * 0.01, 0.05);
-        if (probe > 0 && M3DBlendBuilds(shape->_shape, edgeMap, qualified, probe, isFillet)) {
-            lo = probe;
+        if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, hi, isFillet,
+                           kM3DKernelDeadlineSeconds, /*validate*/ false)) {
+            lo = hi;
         } else {
-            // Whether a size builds is not monotonic: a tiny blend can fail
-            // validity where larger ones build. 18.5A's port/body chain fails
-            // at R0.05, R8 and R10 and builds from R0.1 to R5; returning 0
-            // left that drag unclamped (2026-09-17). Halve down from the
-            // bracket for a size that builds, all of it within one kernel
-            // deadline: this runs on the main thread as the drag starts.
-            const CFAbsoluteTime budgetEnd =
-                CFAbsoluteTimeGetCurrent() + kM3DKernelDeadlineSeconds;
-            for (double r = 0.5 * hi; r > probe; r *= 0.5) {
-                const double left = budgetEnd - CFAbsoluteTimeGetCurrent();
-                if (left <= 0) break;
-                if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, r, isFillet, left)) {
-                    lo = r;
-                    hi = 2.0 * r;   // the last size tried above it failed
-                    break;
+            const double probe = std::min(hi * 0.01, 0.05);
+            if (probe > 0 && M3DBlendBuilds(shape->_shape, edgeMap, qualified, probe, isFillet,
+                                            kM3DKernelDeadlineSeconds, /*validate*/ false)) {
+                lo = probe;
+            } else {
+                // Whether a size builds is not monotonic: a tiny blend can fail
+                // validity where larger ones build. 18.5A's port/body chain fails
+                // at R0.05, R8 and R10 and builds from R0.1 to R5; returning 0
+                // left that drag unclamped (2026-09-17). Halve down from the
+                // bracket for a size that builds, all of it within one kernel
+                // deadline: this runs on the main thread as the drag starts.
+                const CFAbsoluteTime budgetEnd =
+                    CFAbsoluteTimeGetCurrent() + kM3DKernelDeadlineSeconds;
+                for (double r = 0.5 * hi; r > probe; r *= 0.5) {
+                    const double left = budgetEnd - CFAbsoluteTimeGetCurrent();
+                    if (left <= 0) break;
+                    if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, r, isFillet,
+                                       left, /*validate*/ false)) {
+                        lo = r;
+                        hi = 2.0 * r;   // the last size tried above it failed
+                        break;
+                    }
+                }
+                if (lo == 0.0) return 0.0;
+            }
+            for (int step = 0; step < 7; ++step) {
+                const double mid = 0.5 * (lo + hi);
+                if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, mid, isFillet,
+                                   kM3DKernelDeadlineSeconds, /*validate*/ false)) {
+                    lo = mid;
+                } else {
+                    hi = mid;
                 }
             }
-            if (lo == 0.0) return 0.0;
         }
-        for (int step = 0; step < 7; ++step) {
-            const double mid = 0.5 * (lo + hi);
-            if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, mid, isFillet)) {
-                lo = mid;
-            } else {
-                hi = mid;
+        const CFAbsoluteTime valEnd =
+            CFAbsoluteTimeGetCurrent() + kM3DKernelDeadlineSeconds;
+        if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, lo, isFillet,
+                           kM3DKernelDeadlineSeconds, /*validate*/ true)) {
+            return lo;
+        }
+        double failedHi = lo;
+        for (double r = 0.5 * lo; r > 1e-4; r *= 0.5) {
+            double left = valEnd - CFAbsoluteTimeGetCurrent();
+            if (left <= 0) break;
+            if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, r, isFillet,
+                               left, /*validate*/ true)) {
+                for (int step = 0; step < 4; ++step) {
+                    left = valEnd - CFAbsoluteTimeGetCurrent();
+                    if (left <= 0) break;
+                    const double mid = 0.5 * (r + failedHi);
+                    if (M3DBlendBuilds(shape->_shape, edgeMap, qualified, mid, isFillet,
+                                       left, /*validate*/ true)) {
+                        r = mid;
+                    } else {
+                        failedHi = mid;
+                    }
+                }
+                return r;
             }
+            failedHi = r;
         }
-        return lo;
+        return 0.0;
     } catch (...) {
         return 0.0;
     }
@@ -5020,7 +5300,14 @@ static void M3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
             cut.SetTools(cutTools);
             cut.SetNonDestructive(Standard_True);
             M3DConfigureBoolean(cut);
-            cut.Build();
+            M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
+            Handle(Message_ProgressIndicator) progress(deadline);
+            cut.Build(progress->Start());
+            if (deadline->Fired()) {
+                M3DSetStatus(status, OCCTOpCodeTimedOut,
+                              @"the operation exceeded the kernel deadline");
+                return nil;
+            }
             if (!cut.IsDone() || cut.HasErrors()) {
                 M3DSetStatus(status, OCCTOpCodeKernelRefused,
                               @"hollowing failed on this shape");
@@ -5389,7 +5676,10 @@ static TopoDS_Shape M3DPlanarPushByCut(const TopoDS_Shape &input, const TopoDS_F
         cut->SetTools(tools);
         cut->SetNonDestructive(Standard_True);
         M3DConfigureBoolean(*cut);
-        cut->Build();
+        M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
+        Handle(Message_ProgressIndicator) progress(deadline);
+        cut->Build(progress->Start());
+        if (deadline->Fired()) return TopoDS_Shape();
         if (!cut->IsDone() || cut->HasErrors()) return TopoDS_Shape();
         return cut->Shape();
     } catch (...) {
@@ -6747,6 +7037,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     const double endTime = CFAbsoluteTimeGetCurrent()
         + (deadlineSeconds > 0 ? deadlineSeconds : kM3DOpDeadlineSeconds);
     if (shape == nil || shape->_shape.IsNull()) return nil;
+    M3DValidateForHistoryScope validateForHistory(history != nil);
     if (!std::isfinite(distance) || fabs(distance) < 1e-7) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the offset distance is zero");
         return nil;
@@ -6795,15 +7086,17 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         // report done on an invalid, inside-out solid (the corners of a
         // chamfered box with adjacent-only intersection, 2026-12-03), and a
         // later candidate often builds what an earlier one botched.
-        //   1. intersection joins, COMPLETE intersection — extends and trims
+        //   1. intersection joins, adjacent faces only (when `preferLocal` is on,
+        //      avoiding global intersection; else complete first);
+        //   2. intersection joins, COMPLETE intersection — extends and trims
         //      the neighbours, corners where several faces meet included;
-        //   2. intersection joins, adjacent faces only;
         //   3. arc joins (robust on curved walls);
         //   4. after splitting a fillet's C0 knots (BRepOffset refuses C0
         //      outright; no point moves), complete intersection again.
         M3DFaceOffsetMaker makers[4];
         M3DFaceOffsetMaker *made = nullptr;
         TopoDS_Shape result, valid;
+        bool resultValidated = false;
         int code = -1;
         // Any candidate refusing with C0Geometry is what the split cures.
         bool sawC0 = false;
@@ -6812,7 +7105,9 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         const double before = M3DVolume(input);
         Handle(BRepTools_History) splitHistory;
 
-        auto acceptShape = [&](const TopoDS_Shape &built, bool recordRejection) -> bool {
+        const bool skipValidation = M3DShouldSkipValidation();
+        auto acceptShape = [&](const TopoDS_Shape &built, bool recordRejection,
+                               bool forceValidate = false) -> bool {
             auto reject = [&](NSString *reason) {
                 if (recordRejection) rejected = reason;
                 return false;
@@ -6828,7 +7123,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 }
             }
             if (solid.IsNull()) return reject(@"the offset did not close into one solid");
-            const TopoDS_Shape checked = M3DHealAndValidate(solid);
+            const bool shouldValidate = !skipValidation || forceValidate;
+            const TopoDS_Shape checked = shouldValidate ? M3DHealAndValidate(solid) : solid;
             if (checked.IsNull()) return reject(@"the offset solid failed validity checking");
             // Along the outward normal a positive offset can only add
             // material and a negative one only remove it.
@@ -6844,10 +7140,13 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             if (!keepsBody(checked)) return reject(@"the offset kept the wrong piece of the body");
             result = solid;
             valid = checked;
+            resultValidated = shouldValidate;
             return true;
         };
         auto accept = [&](M3DFaceOffsetMaker &maker) -> bool {
-            return acceptShape(maker.Shape(), /*recordRejection*/true);
+            // BRepOffset relies on M3DHealAndValidate to reject invalid
+            // local-intersection solids so full-intersection fallback runs.
+            return acceptShape(maker.Shape(), /*recordRejection*/true, /*forceValidate*/true);
         };
         // One deadline for the whole op: once it passes, no further attempt
         // starts (code -3).
@@ -6855,7 +7154,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                            const TopTools_ListOfShape &which, GeomAbs_JoinType join,
                            bool complete) -> bool {
             const double remaining = endTime - CFAbsoluteTimeGetCurrent();
-            if (code == -3 || remaining <= 0) {
+            if (code == -3 || remaining <= 0 || M3DIsThreadCancelled()) {
                 code = -3;
                 return false;
             }
@@ -6889,6 +7188,10 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         bool throughSharp = false;
         bool sharpTried = false;   // it is deterministic: never run it twice
         auto trySharp = [&]() -> bool {
+            if (M3DIsThreadCancelled()) {
+                code = -3;
+                return false;
+            }
             if (!includeTangent || code == -3 || sharpTried) return false;
             sharpTried = true;
             NSString *why = nil;
@@ -6898,7 +7201,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 if (why != nil && [why hasPrefix:@"it took too long"]) code = -3;
                 return false;
             }
-            const TopoDS_Shape checked = M3DHealAndValidate(shape);
+            const TopoDS_Shape checked = skipValidation ? shape : M3DHealAndValidate(shape);
             const double after = checked.IsNull() ? 0 : M3DVolume(checked);
             // A reason BRepOffset already gave stays: it is the one that
             // describes the ordinary offset (review on PR #37).
@@ -6916,6 +7219,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             }
             result = shape;
             valid = checked;
+            resultValidated = !skipValidation;
             throughSharp = true;
             return true;
         };
@@ -6930,7 +7234,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         // overload in OCCT, so pre/post endTime checks enforce the deadline
         // boundary (matching M3DPlanarPushByCut).
         if (localPrismEnabled && picked.size() == 1 && !pickedFace.IsNull()) {
-            if (CFAbsoluteTimeGetCurrent() >= endTime) {
+            if (CFAbsoluteTimeGetCurrent() >= endTime || M3DIsThreadCancelled()) {
                 code = -3;
             } else {
                 double localFaceArea = 0;
@@ -6938,7 +7242,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                     && acceptShape(localPrism->Shape(), /*recordRejection*/false)) {
                     const double expectedDelta = localFaceArea * distance;
                     const double volTol = std::max(1e-3, fabs(expectedDelta) * 1e-3);
-                    if (CFAbsoluteTimeGetCurrent() >= endTime) {
+                    if (CFAbsoluteTimeGetCurrent() >= endTime || M3DIsThreadCancelled()) {
                         result = TopoDS_Shape();
                         valid = TopoDS_Shape();
                         localPrism.reset();
@@ -6960,14 +7264,20 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 }
             }
         }
+#if DEBUG
+        const bool preferLocal = gM3DOffsetPreferLocalIntersection.load(std::memory_order_relaxed);
+#else
+        const bool preferLocal = true;
+#endif
+        const bool firstComplete = !preferLocal;
         if (localPrism) {
             // taken
         } else if (code != -3 && includeTangent && M3DChainRoundCollapses(input, faceMap, picked, distance, tolerance)
             && trySharp()) {
             // taken
-        } else if (attempt(makers[0], input, faces, GeomAbs_Intersection, true)) {
+        } else if (attempt(makers[0], input, faces, GeomAbs_Intersection, firstComplete)) {
             made = &makers[0];
-        } else if (attempt(makers[1], input, faces, GeomAbs_Intersection, false)) {
+        } else if (attempt(makers[1], input, faces, GeomAbs_Intersection, !firstComplete)) {
             made = &makers[1];
         } else if (attempt(makers[2], input, faces, GeomAbs_Arc, false)) {
             made = &makers[2];
@@ -6989,18 +7299,24 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         if (!localPrism && made == nullptr && !throughSharp && code != -3) trySharp();
         // A flat face pushed in past what BRepOffset can follow: cut instead.
         std::unique_ptr<BRepAlgoAPI_Cut> pushCut;
-        if (!localPrism && made == nullptr && !throughSharp && code != -3 && !pickedFace.IsNull()) {
+        if (!localPrism && made == nullptr && !throughSharp && code != -3 && !M3DIsThreadCancelled() && !pickedFace.IsNull()) {
             const TopoDS_Shape cutShape = M3DPlanarPushByCut(
                 input, pickedFace, distance, tolerance, pushCut);
-            if (!cutShape.IsNull()) {
+            if (M3DIsThreadCancelled()) {
+                code = -3;
+                pushCut.reset();
+            } else if (!cutShape.IsNull()) {
                 int solidCount = 0;
                 TopoDS_Shape solid = M3DExtractSingleSolid(cutShape, solidCount);
-                const TopoDS_Shape checked = solid.IsNull() ? TopoDS_Shape() : M3DHealAndValidate(solid);
+                const TopoDS_Shape checked = solid.IsNull()
+                    ? TopoDS_Shape()
+                    : (skipValidation ? solid : M3DHealAndValidate(solid));
                 const double after = checked.IsNull() ? 0 : M3DVolume(checked);
                 if (!checked.IsNull() && after > 0 && (before <= 0 || after < before)
                     && keepsBody(checked)) {
                     result = solid;
                     valid = checked;
+                    resultValidated = !skipValidation;
                 } else {
                     pushCut.reset();
                 }
@@ -7052,7 +7368,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             M3DFillHistory(history, histEdges, {input}, Handle(BRepTools_History)(),
                             valid, /*truncatedByHeal*/ !valid.IsSame(result));
         }
-        return M3DWrapValidShape(valid);
+        return resultValidated ? M3DWrapValidShape(valid)
+                               : M3DNoteToleranceInputs(M3DWrapUncheckedShape(valid), {&input});
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -8336,6 +8653,22 @@ static bool M3DPlausibleSectionCounts(NSData *data) {
 
 + (void)debugResetOffsetLocalPrismHitCount {
     gM3DOffsetLocalPrismHits.store(0, std::memory_order_relaxed);
+}
+
++ (void)debugSetOffsetPreferLocalIntersection:(BOOL)enabled {
+    gM3DOffsetPreferLocalIntersection.store(enabled, std::memory_order_relaxed);
+}
+
++ (void)debugSetSkipPreviewValidation:(BOOL)enabled {
+    gM3DSkipPreviewValidation.store(enabled, std::memory_order_relaxed);
+}
+
++ (NSInteger)debugValidationCallCount {
+    return (NSInteger)gM3DValidationCallCount.load(std::memory_order_relaxed);
+}
+
++ (void)debugResetValidationCallCount {
+    gM3DValidationCallCount.store(0, std::memory_order_relaxed);
 }
 
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size {

@@ -73,6 +73,13 @@ NS_ASSUME_NONNULL_BEGIN
 @interface OCCTShape : NSObject
 @end
 
+/// Cooperative cancellation handle checked alongside the kernel deadline inside
+/// `M3DDeadlineProgress` (lock-free atomic read, safe under `SetRunParallel`).
+@interface OCCTCancelToken : NSObject
+- (void)cancel;
+@property (nonatomic, readonly) BOOL isCancelled;
+@end
+
 /// Why a kernel op ended the way it did. Every mutating op used to collapse
 /// all of its failure modes into one nil — "no edge matched the pick", "the
 /// radius is too big for the geometry", "OCCT built half of what you asked
@@ -149,6 +156,27 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 
 /// OCCT version string (e.g. "7.8.1") — proves the library linked and runs.
 + (NSString *)occtVersion;
+
+/// Run `block` on the current thread with `token` bound to thread-local kernel
+/// progress indicators (`M3DDeadlineProgress`), restoring the prior token on exit.
++ (void)runWithCancelToken:(nullable OCCTCancelToken *)token
+                     block:(void (NS_NOESCAPE ^)(void))block;
+
+/// Whether `shape` has already passed `BRepCheck_Analyzer` (or was healed and
+/// validated). Shapes produced while preview validation is skipped report `NO`
+/// until promoted by `ensureValidShape:status:`.
++ (BOOL)isKnownValidShape:(OCCTShape *)shape;
+
+/// Validate `shape` (healing once with `ShapeFix_Shape` if needed) unless it is
+/// already known-valid. Returns `shape` itself if already valid, a new healed
+/// shape if repaired, or `nil` with `OCCTOpCodeInvalidResult` /
+/// `OCCTOpCodeKernelRefused`.
++ (nullable OCCTShape *)ensureValidShape:(OCCTShape *)shape
+                                  status:(nullable OCCTOpStatus *)status;
+
+/// Run `block` on the current thread with post-op `BRepCheck_Analyzer` /
+/// `ShapeFix_Shape` skipped in blends, booleans, and `offsetFacesOfShape:`.
++ (void)runWithPreviewValidationSkipped:(void (NS_NOESCAPE ^)(void))block;
 
 /// Build a box of the given edge length, tessellate it, and report triangle
 /// count + exact volume. Volume should be size³.
@@ -929,6 +957,15 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 + (NSString *)debugMeasureTessellationBreakdownOfShape:(OCCTShape *)shape
                                       linearDeflection:(double)linearDeflection
                                      angularDeflection:(double)angularDeflection;
+/// Toggle `GeomAbs_Intersection` with `complete = false` before `complete = true`
+/// in `offsetFacesOfShape:` (on by default), for side-by-side comparison. DEBUG only.
++ (void)debugSetOffsetPreferLocalIntersection:(BOOL)enabled;
+/// Toggle skipping post-op `BRepCheck_Analyzer` / `ShapeFix` inside
+/// `runWithPreviewValidationSkipped:` (on by default). DEBUG only.
++ (void)debugSetSkipPreviewValidation:(BOOL)enabled;
+/// Number of `M3DIsValid` calls executed since the last reset. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugValidationCallCount;
++ (void)debugResetValidationCallCount;
 #endif
 
 /// Serialize a solid to OCCT's BRep text format, so the analytic geometry can be

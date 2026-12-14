@@ -470,6 +470,8 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
         vm.setExtrudeDistance(2)
         waitUntil("2 mm lands") { vm.toolContext?.lastBuiltDistance == 2 }
+        vm.endToolDrag()
+        waitUntil("2 mm settles") { !vm.isSettlingFaceDrag }
         let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
         #if DEBUG
         defer {
@@ -479,6 +481,7 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         EditorViewModel.approxPauseDelay = 0.05
         EditorViewModel.FacePreviewDebug.previewBuildDelay = 0.3
         #endif
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
         EditorViewModel.FacePreviewDebug.reset()
         vm.setExtrudeDistance(5)   // pause fires and starts the 5 mm kernel job
         #if DEBUG

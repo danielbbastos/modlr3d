@@ -1264,4 +1264,117 @@ final class OffsetFaceTests: XCTestCase {
             }
         }
     }
+
+    // MARK: Step 5 kernel controls & parity
+
+    func testPreCancelledOCCTCancelTokenAbortsKernelOpsQuickly() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 30, depth: 30, height: 12), placement: .identity))
+        let tool = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 5, height: 20), placement: .identity))
+        let tol = OCCTKernel.matchTolerance(for: box)
+        let token = OCCTCancelToken()
+        token.cancel()
+
+        let started = Date()
+        OCCTKernel.withCancelToken(token) {
+            let boolRes = OCCTKernel.booleanResult(box, tool, op: 0)
+            if case .failure(.timedOut) = boolRes {
+                // expected
+            } else {
+                XCTFail("expected booleanResult to abort with .timedOut, got \(boolRes)")
+            }
+
+            let offsetRes = OCCTKernel.offsetFacesResult(
+                box, at: [SIMD3(0, 12, 0)], distance: 2, tolerance: tol)
+            if case .failure(.timedOut) = offsetRes {
+                // expected
+            } else {
+                XCTFail("expected offsetFacesResult to abort with .timedOut, got \(offsetRes)")
+            }
+
+            let filletRes = OCCTKernel.filletResult(
+                box, at: [SIMD3(0, 12, 15)], radius: 1, tolerance: tol)
+            if case .failure(.timedOut) = filletRes {
+                // expected
+            } else {
+                XCTFail("expected filletResult to abort with .timedOut, got \(filletRes)")
+            }
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertLessThan(elapsed, 1.0, "pre-cancelled token should abort all three kernel ops under 1s")
+    }
+
+    #if DEBUG
+    func testOffsetPreferLocalIntersectionMatchesFullIntersectionParity() throws {
+        defer { OCCTKernel.debugSetOffsetPreferLocalIntersection(true) }
+
+        func assertParity(label: String, shape: BRepHandle, at point: SIMD3<Double>,
+                          distances: [Double]) throws {
+            let tol = OCCTKernel.matchTolerance(for: shape)
+            for d in distances {
+                OCCTKernel.debugSetOffsetPreferLocalIntersection(false)
+                let full = try OCCTKernel.offsetFacesResult(
+                    shape, at: [point], distance: d, tolerance: tol,
+                    capturingFailure: false).get()
+
+                OCCTKernel.debugSetOffsetPreferLocalIntersection(true)
+                let local = try OCCTKernel.offsetFacesResult(
+                    shape, at: [point], distance: d, tolerance: tol,
+                    capturingFailure: false).get()
+
+                XCTAssertEqual(OCCTKernel.volume(local), OCCTKernel.volume(full),
+                               accuracy: 1e-4, "\(label) d=\(d) volume")
+                let fullB = try XCTUnwrap(OCCTKernel.bounds(full))
+                let localB = try XCTUnwrap(OCCTKernel.bounds(local))
+                XCTAssertEqual(localB.min.x, fullB.min.x, accuracy: 1e-4, "\(label) d=\(d) min.x")
+                XCTAssertEqual(localB.min.y, fullB.min.y, accuracy: 1e-4, "\(label) d=\(d) min.y")
+                XCTAssertEqual(localB.min.z, fullB.min.z, accuracy: 1e-4, "\(label) d=\(d) min.z")
+                XCTAssertEqual(localB.max.x, fullB.max.x, accuracy: 1e-4, "\(label) d=\(d) max.x")
+                XCTAssertEqual(localB.max.y, fullB.max.y, accuracy: 1e-4, "\(label) d=\(d) max.y")
+                XCTAssertEqual(localB.max.z, fullB.max.z, accuracy: 1e-4, "\(label) d=\(d) max.z")
+            }
+        }
+
+        // 1. Programmatic chamfered box (all 12 edges chamfered).
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 30, height: 10), placement: .identity))
+        let chamfered = try OCCTKernel.chamferResult(
+            box, at: Array(OCCTKernel.edgeMidpoints(box).values), distance: 1.5,
+            tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let cb = try XCTUnwrap(OCCTKernel.bounds(chamfered))
+        try assertParity(
+            label: "chamferedBox-top",
+            shape: chamfered,
+            at: SIMD3((cb.min.x + cb.max.x) / 2, cb.max.y, (cb.min.z + cb.max.z) / 2),
+            distances: [-3.0, 3.0])
+
+        // 2. Programmatic filleted block (top-front edge rounded R2).
+        let base = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 10, height: 10), placement: .identity))
+        let bb = try XCTUnwrap(OCCTKernel.bounds(base))
+        let filleted = try OCCTKernel.filletResult(
+            base, at: [SIMD3((bb.min.x + bb.max.x) / 2, bb.max.y, bb.max.z)],
+            radius: 2, tolerance: OCCTKernel.matchTolerance(for: base)).get()
+        try assertParity(
+            label: "filletedBlock-top",
+            shape: filleted,
+            at: SIMD3((bb.min.x + bb.max.x) / 2, bb.max.y, bb.min.z + 2),
+            distances: [-2.0, 3.0])
+
+        // 3. Reference holed block fixture if present on host.
+        let holedURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
+        if let raw = try? Data(contentsOf: holedURL),
+           let stored = OCCTBridge.rawShape(fromSerialized: raw),
+           let serialized = OCCTKernel.serialize(BRepHandle(stored)),
+           let holed = OCCTKernel.deserialize(serialized) {
+            try assertParity(
+                label: "holedBlock-front",
+                shape: holed,
+                at: SIMD3(2.15, 0.4, 4.1),
+                distances: [-0.2, 0.2])
+        }
+    }
+    #endif
 }
