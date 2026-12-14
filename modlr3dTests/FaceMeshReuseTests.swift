@@ -179,6 +179,29 @@ final class FaceMeshReuseTests: XCTestCase {
         XCTAssertEqual(before.indices, after.indices)
     }
 
+    /// ShapeFix edits geometry in place, so a healed result must not keep the
+    /// triangulations a preview copy shares with its source: the next
+    /// tessellation re-meshes every face, and the source keeps its own mesh.
+    func testHealedResultOfMeshedCopyIsRemeshedFromScratch() throws {
+        let b = try box()
+        let sourceMesh = mesh(b)
+        let copy = try XCTUnwrap(OCCTKernel.deepCopy(b))
+        let tool = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 2, height: 30), placement: .identity))
+        let cut = try XCTUnwrap(OCCTKernel.boolean(copy, tool, op: OCCTKernel.booleanOp(.subtract)))
+        let before = mesh(cut)
+        XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, 3)
+
+        let healed = BRepHandle(try XCTUnwrap(OCCTBridge.debugHealedShape(cut.shape)))
+        let after = mesh(healed)
+        XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, faceCount(after))
+        assertMatchesFull(after, before)
+
+        OCCTBridge.debugClearFaceMeshCache()
+        let sourceAgain = mesh(b)
+        XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, 0)
+        XCTAssertEqual(sourceMesh.positions, sourceAgain.positions)
+    }
+
     /// The coarse preview deflection over a body meshed at render quality:
     /// unchanged faces keep their finer mesh, new faces are meshed coarse, and
     /// the seams between them must still close.
