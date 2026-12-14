@@ -4165,13 +4165,15 @@ final class EditorViewModel {
         modelSketchSplitIdentities.removeAll()
         guard !commands.isEmpty else { return }
         session.performWithSketchRebuild(
-            CompositeCommand(title: title, commands: commands), sketchIDs: ids)
+            CompositeCommand(title: title, commands: commands), sketchIDs: ids
+        ) { [weak self] in
+            self?.session.save()
+        }
         if copy {
             // The copies are what the gizmo follows from here on.
             let live = Set(session.document.sketches.flatMap { $0.entities.map(\.id) })
             selectedSketchEntityIDs = copyIDs.intersection(live)
         }
-        session.save()
     }
 
     private struct ModelSketchMove {
@@ -14158,28 +14160,31 @@ final class EditorViewModel {
         }
         meshFallback()
 
-        // The mesh path: the fallback when the replay reports an error, and
-        // the path for multi-body cuts and non-feature targets.
-        func meshFallback() {
-            // Work every target out before changing any: a refused cut changes
-            // nothing and leaves the tool up.
+        func buildReplacements() -> [ReplaceBodyCommand]? {
             var replacements: [ReplaceBodyCommand] = []
             for entry in targets {
+                // Re-fetch live before-state: an async replay + undo may have
+                // run since `targets` was captured, so `entry.target` could
+                // hold a stale meshRevision.
+                guard let live = session.document.body(with: entry.target.id) else { return nil }
+                let worldTarget = live.meshRevision == entry.target.meshRevision
+                    ? entry.worldTarget
+                    : live.euclidMesh().transformed(by: live.transform.euclid)
                 // Every kind, not just a cut: a union through the mesh below
                 // drops an analytic target (an imported part) to facets for good.
                 if case .extrude(let distance) = context.kind {
                     switch ExtrudeCutKit.cut(
-                        entry.target, outer: context.profile, holes: context.holes,
+                        live, outer: context.profile, holes: context.holes,
                         extras: context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) },
                         plane: context.plane, distance: distance, symmetric: context.symmetric,
                         kind: kind
                     ) {
                     case .cut(let after):
-                        replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
+                        replacements.append(ReplaceBodyCommand(title: title, before: live, after: after))
                         continue
                     case .failed(let message):
                         refuse(message)
-                        return // the tool stays up
+                        return nil // the tool stays up
                     case .declined:
                         break // a mesh body: cut as a mesh, below
                     }
@@ -14187,39 +14192,48 @@ final class EditorViewModel {
                 let merged: Euclid.Mesh
                 switch kind {
                 case .union:
-                    merged = entry.worldTarget.union(mergeTool).makeWatertight()
+                    merged = worldTarget.union(mergeTool).makeWatertight()
                 case .subtract:
-                    merged = entry.worldTarget.subtracting(mergeTool).makeWatertight()
+                    merged = worldTarget.subtracting(mergeTool).makeWatertight()
                 case .intersect:
-                    merged = entry.worldTarget.intersection(mergeTool).makeWatertight()
+                    merged = worldTarget.intersection(mergeTool).makeWatertight()
                 }
                 guard !merged.polygons.isEmpty else {
                     refuse(kind == .intersect
                         ? L("The intersection is empty — the bodies don't overlap.")
                         : L("The cut removed the entire body."))
                     if ui { cancelTool() }
-                    return
+                    return nil
                 }
-                guard !MeshSeamKit.boolean(merged, opened: entry.worldTarget) else {
-                    refuse(MeshSeamKit.refusalMessage(for: entry.target.name))
-                    return // the tool stays up
+                guard !MeshSeamKit.boolean(merged, opened: worldTarget) else {
+                    refuse(MeshSeamKit.refusalMessage(for: live.name))
+                    return nil // the tool stays up
                 }
 
                 // Preserve the pivot; rotation/scale bake into the mesh.
-                let pivot = entry.target.transform.translation
+                let pivot = live.transform.translation
                 var transform = Transform3D.identity
                 transform.translation = pivot
                 let localMesh = merged.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
                 let after = Body(
-                    id: entry.target.id,
-                    name: entry.target.name,
+                    id: live.id,
+                    name: live.name,
                     transform: transform,
                     primitive: nil,
                     euclidMesh: localMesh,
                     revision: 0 // assigned by the command
                 )
-                replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
+                replacements.append(ReplaceBodyCommand(title: title, before: live, after: after))
             }
+            return replacements
+        }
+
+        // The mesh path: the fallback when the replay reports an error, and
+        // the path for multi-body cuts and non-feature targets.
+        func meshFallback() {
+            // Work every target out before changing any: a refused cut changes
+            // nothing and leaves the tool up.
+            guard let replacements = buildReplacements() else { return }
 
             // A cut through several bodies: one history step for each body that
             // has history, or the next rebuild would bring the uncut body back.
@@ -14253,7 +14267,9 @@ final class EditorViewModel {
                             return
                         }
                         self.session.undo()
-                        meshCommit(replacements)
+                        if let freshReplacements = buildReplacements() {
+                            meshCommit(freshReplacements)
+                        }
                     }
                     return
                 }
@@ -16415,8 +16431,9 @@ final class EditorViewModel {
         sketchEntityDrag = nil
         activeGuides = []
         guard drag.pushed else { return }
-        session.rebuildForSketchChange(drag.sketchID)
-        session.save()
+        session.rebuildForSketchChange(drag.sketchID) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Screen-sized acquisition targets at the current camera scale. Only a
@@ -16623,8 +16640,9 @@ final class EditorViewModel {
 
     func endRectangleEdgeDrag() {
         if let drag = rectangleEdgeDrag, drag.pushed {
-            session.rebuildForSketchChange(drag.sketch.id)
-            session.save()
+            session.rebuildForSketchChange(drag.sketch.id) { [weak self] in
+                self?.session.save()
+            }
         }
         rectangleEdgeDrag = nil
     }
@@ -16674,8 +16692,9 @@ final class EditorViewModel {
 
     func endRadialRadiusDrag() {
         if let drag = sketchRadialDrag, drag.pushed {
-            session.rebuildForSketchChange(drag.sketch.id)
-            session.save()
+            session.rebuildForSketchChange(drag.sketch.id) { [weak self] in
+                self?.session.save()
+            }
         }
         sketchRadialDrag = nil
     }
@@ -18989,14 +19008,17 @@ final class EditorViewModel {
             // Phase D (belt-and-suspenders): rebuild dependent features on the
             // way out of the sketch, so any edit not caught at its own commit
             // boundary still propagates. No-op when nothing references it.
-            session.rebuildForSketchChange(sketchID)
+            session.rebuildForSketchChange(sketchID) { [weak self] in
+                self?.session.save()
+            }
             mode = .idle
             removeSketchIfEmpty(sketchID)
+        } else {
+            session.save()
         }
         if !itemSelectionToRetain.isEmpty {
             selectedSketchEntityIDs = itemSelectionToRetain
         }
-        session.save()
     }
 
     /// Sketch rows materialize transiently at entry (`beginSketch` uses
@@ -19476,8 +19498,9 @@ final class EditorViewModel {
         if let drag = sketchGizmoDrag {
             sketchGizmoDrag = nil // commands already pushed/amended live
             if drag.pushed {
-                session.rebuildForSketchChange(drag.sketchID)
-                session.save()
+                session.rebuildForSketchChange(drag.sketchID) { [weak self] in
+                    self?.session.save()
+                }
             }
             return
         }
@@ -20050,8 +20073,10 @@ final class EditorViewModel {
               sketch.plane != plane
         else { return }
         session.performWithSketchRebuild(ChangeSketchPlaneCommand(
-            sketchID: sketchID, before: sketch.plane, after: plane), sketchID: sketchID)
-        session.save()
+            sketchID: sketchID, before: sketch.plane, after: plane), sketchID: sketchID
+        ) { [weak self] in
+            self?.session.save()
+        }
     }
 
     // MARK: - Sketch menu (sketch rail ▸ Sketch button)
@@ -20160,8 +20185,9 @@ final class EditorViewModel {
                 target: target.id, sources: ids, merged: result.merged,
                 features: result.features, document: session.document)
             else { return }
-            session.performWithSketchRebuild(command, sketchIDs: ids.union([target.id]))
-            session.save()
+            session.performWithSketchRebuild(command, sketchIDs: ids.union([target.id])) { [weak self] in
+                self?.session.save()
+            }
         }
     }
 
@@ -20771,8 +20797,10 @@ final class EditorViewModel {
         // dependent-feature rebuild lands in the SAME undo step (S6).
         session.performWithSketchRebuild(commands.count == 1
             ? commands[0]
-            : CompositeCommand(title: title, commands: commands), sketchID: sketchID)
-        session.save()
+            : CompositeCommand(title: title, commands: commands), sketchID: sketchID
+        ) { [weak self] in
+            self?.session.save()
+        }
         // Paired Perpendicular, Midpoint, Tangent and point-on-line Coincident clear
         // operands/readouts. Keep this scoped to observed forms; refusal returns
         // earlier and must retain the user's selection.
@@ -21238,8 +21266,9 @@ final class EditorViewModel {
         }
         cancelTool()   // the region pick had opened Extrude
         session.performWithSketchRebuild(CompositeCommand(title: "Mirror", commands: commands),
-                                         sketchID: sketch.id)
-        session.save()
+                                         sketchID: sketch.id) { [weak self] in
+            self?.session.save()
+        }
         mode = .idle
         selection.removeAll()
         selectedSketchEntityIDs = Set(added.map(\.id))
@@ -22450,8 +22479,9 @@ final class EditorViewModel {
             // which changes. Keep dependent profile rebuild in the same undo.
             session.performWithSketchRebuild(CompositeCommand(title: L("Polygon Sides"), commands: [
                 UpdateSketchEntityCommand(sketchID: sketchID, before: before, after: after)
-            ]), sketchID: sketchID)
-            session.save()
+            ]), sketchID: sketchID) { [weak self] in
+                self?.session.save()
+            }
             return
         }
         // A trailing unit is letters, so `identifiers(in:)` reads "20 cm" as the
@@ -22664,7 +22694,10 @@ final class EditorViewModel {
         // feature rebuild lands in the SAME undo step (S6).
         session.performWithSketchRebuild(commands.count == 1
             ? commands[0]
-            : CompositeCommand(title: L("Dimension"), commands: commands), sketchID: sketchID)
+            : CompositeCommand(title: L("Dimension"), commands: commands), sketchID: sketchID
+        ) { [weak self] in
+            self?.session.save()
+        }
         if let id = freshLinePoint?.entityID { refreshChainAnchors(lastEntityID: id) }
         if mode.sketchTool == .circle, edit.kind == .radius,
            edit.refs.count == 1, let id = edit.refs.first?.entityID,
@@ -22690,7 +22723,6 @@ final class EditorViewModel {
             selectedAxisRectangleEdge = pick
             selectedDimensionID = dimensionCommitLocked ? candidateDimensionID : nil
         }
-        session.save()
     }
 
     // MARK: - Make Construction / Make Regular (plan §B9, spec §3.3)
@@ -24173,8 +24205,9 @@ final class EditorViewModel {
         let liveBodies = bodyIDs.filter { document.body(with: $0) != nil }
         session.deleteBodies(Set(liveBodies),
                              with: CompositeCommand(title: L("Delete Folder"), commands: commands),
-                             title: L("Delete Folder"))
-        session.save()
+                             title: L("Delete Folder")) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Whether a scene item is hidden; nil when the item no longer exists.
@@ -24323,7 +24356,9 @@ final class EditorViewModel {
             // cancel is a no-op outside its own mode, so unconditional is
             // safe.
             cancelTransientPicks()
-            session.deleteBodies([id])
+            session.deleteBodies([id]) { [weak self] in
+                self?.session.save()
+            }
             selection.remove(id)
             switch mode {
             case .editingPrimitive(let selected) where selected == id,
@@ -24338,6 +24373,7 @@ final class EditorViewModel {
             default:
                 break
             }
+            return
         case .sketch(let id):
             if toolContext?.sketchID == id { cancelTool() }
             if case .sketching(let active, _) = mode, active == id { finishSketch() }
@@ -24626,6 +24662,18 @@ final class EditorViewModel {
                 body.material = BodyMaterialSpec.default
                 session.perform(AddBodyCommand(body: body))
             }
+            return
+        }
+
+        if ProcessInfo.processInfo.environment["M3D_DEBUG_SEED_FEATURE"] != nil,
+           session.document.bodies.isEmpty,
+           session.document.features.nodes.isEmpty {
+            let node = FeatureNode(
+                name: "Box",
+                kind: .primitive(spec: .box(width: 4, depth: 4, height: 4), placement: .identity),
+                outputBodyIDs: [BodyID()]
+            )
+            session.recordAndRebuild([node], title: "Box", mode: .inline)
             return
         }
 
@@ -25087,8 +25135,9 @@ final class EditorViewModel {
         let variable = Variable(name: name, expression: expression, value: 0)
         session.perform(AddVariableCommand(variable: variable))
         prepareForHistoryChange()
-        session.variablesDidChange()
-        session.save()
+        session.variablesDidChange { [weak self] in
+            self?.session.save()
+        }
         return name
     }
 
@@ -25106,8 +25155,9 @@ final class EditorViewModel {
         let variable = Variable(name: name, expression: "0", value: 0)
         session.perform(AddVariableCommand(variable: variable))
         prepareForHistoryChange()
-        session.variablesDidChange()
-        session.save()
+        session.variablesDidChange { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Edit a variable's name and/or expression. The name is validated via
@@ -25137,8 +25187,9 @@ final class EditorViewModel {
         after.expression = expression
         session.perform(EditVariableCommand(before: before, after: after))
         prepareForHistoryChange()
-        session.variablesDidChange()
-        session.save()
+        session.variablesDidChange { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Remove a variable, preserving its creation-order index for undo, then
@@ -25148,8 +25199,9 @@ final class EditorViewModel {
         let variable = session.document.variables[index]
         session.perform(RemoveVariableCommand(index: index, variable: variable))
         prepareForHistoryChange()
-        session.variablesDidChange()
-        session.save()
+        session.variablesDidChange { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Whether the History panel is shown beside the Items panel.

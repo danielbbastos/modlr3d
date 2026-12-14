@@ -94,9 +94,7 @@ final class RebuildQueueTests: XCTestCase {
         XCTAssertNotNil(session.document.body(with: a.outputBodyIDs[0]))
     }
 
-    /// Known residual: while busy, the sketch edit lands at once as its own
-    /// step and the dependent rebuild queues as a second one.
-    func testSketchEditWhileBusyLandsNowAsTwoSteps() async throws {
+    func testSketchEditWhileBusyCommutesAndUndoesAtomically() async throws {
         let (session, s, a) = try seeded()
         let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
         session.recordAndRebuild([b], title: "B")
@@ -110,23 +108,126 @@ final class RebuildQueueTests: XCTestCase {
                        "the sketch edit lands immediately")
         XCTAssertEqual(session.undoStack.undoCommands.count, depth + 1)
         await session.rebuildsSettled()
-        // B's warm saw the change count move, re-evaluated against the new
-        // sketch, and its commit carried A's rebuilt body; the queued Update
-        // Sketch then had nothing left to change. Two steps: the sketch edit
-        // and B (which now also holds A's resize).
+
+        // B commuted below the sketch edit, and the queued sketch rebuild
+        // amended the sketch edit into a single atomic step.
         XCTAssertEqual(session.undoStack.undoCommands.count, depth + 2)
         let bodyA = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
         XCTAssertEqual(Double(bodyA.render.localAABB.max.x - bodyA.render.localAABB.min.x), 20, accuracy: 1e-3,
                        "A follows the edited sketch")
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        // One undo reverts BOTH the sketch edit and A's rebuild, while keeping B.
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, before)
+        let revertedA = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(revertedA.render.localAABB.max.x - revertedA.render.localAABB.min.x), 10, accuracy: 1e-3)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]), "B stays intact")
+
+        // Second undo reverts B.
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [a.id])
     }
 
     func testIdleInlineIsSynchronous() throws {
         let (session, _, a) = try seeded()
-        let ticket = session.setSuppressed(a.id, true)
+        let ticket = session.setSuppressed(a.id, true, mode: .inline)
         XCTAssertTrue(ticket.isLanded)
         XCTAssertFalse(session.isRebuildPending)
         XCTAssertEqual(session.document.features.node(a.id)?.suppressed, true)
         XCTAssertNil(session.document.body(with: a.outputBodyIDs[0]))
+    }
+
+    func testDetachedHistoryAndDeleteEntryPoints() async throws {
+        let (session, s, a) = try seeded()
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        session.recordAndRebuild([b], title: "B")
+        await session.rebuildsSettled()
+
+        let suppressTicket = session.setSuppressed(a.id, true)
+        XCTAssertTrue(session.isRebuildPending)
+        XCTAssertFalse(suppressTicket.isLanded)
+        await session.rebuildsSettled()
+        XCTAssertTrue(suppressTicket.isLanded)
+        XCTAssertNil(session.document.body(with: a.outputBodyIDs[0]))
+
+        session.setRollback(1)
+        XCTAssertTrue(session.isRebuildPending)
+        await session.rebuildsSettled()
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.setRollback(nil)
+        await session.rebuildsSettled()
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.moveFeature(b.id, to: 0)
+        XCTAssertTrue(session.isRebuildPending)
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [b.id, a.id])
+
+        session.deleteFeature(a.id)
+        XCTAssertTrue(session.isRebuildPending)
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [b.id])
+
+        session.deleteBodies([b.outputBodyIDs[0]])
+        XCTAssertTrue(session.isRebuildPending)
+        await session.rebuildsSettled()
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+    }
+
+    func testIdleDetachedPerformWithSketchRebuildAmendsAtomically() async throws {
+        let (session, s, a) = try seeded()
+        let depth = session.undoStack.undoCommands.count
+        let before = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10))
+        let after = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(25, 10))
+        let ticket = session.performWithSketchRebuild(
+            UpdateSketchEntityCommand(sketchID: s.id, before: before, after: after),
+            sketchID: s.id
+        )
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, after)
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 1)
+        XCTAssertTrue(session.isRebuildPending)
+
+        await session.rebuildsSettled()
+        XCTAssertTrue(ticket.isLanded)
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 1, "body diff folded into sketch step")
+        let bodyA = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyA.render.localAABB.max.x - bodyA.render.localAABB.min.x), 25, accuracy: 1e-3)
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, before)
+        let reverted = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(reverted.render.localAABB.max.x - reverted.render.localAABB.min.x), 10, accuracy: 1e-3)
+    }
+
+    func testDetachedVariablesDidChangeRebuildsFeatureFormula() async throws {
+        let session = try makeSession()
+        let s = sketch()
+        session.perform(AddSketchCommand(sketch: s))
+        let variable = Variable(name: "h", expression: "10", value: 10)
+        session.perform(AddVariableCommand(variable: variable))
+        let a = FeatureNode(name: "Extrude", kind: .extrude(
+            profile: ProfileRef(sketchID: s.id, entityIDs: [rectA], holeEntityIDs: [], seedPoint: SIMD2(5, 5)),
+            plane: PlaneRef(source: .sketch(s.id)), distance: Expr(value: 10, formula: "h"),
+            symmetric: false, boolean: BooleanIntent(op: .newBody, resolvedTargets: []), extraProfiles: []),
+            outputBodyIDs: [BodyID()])
+        session.recordAndRebuild([a], title: "A", mode: .inline)
+
+        var updated = variable
+        updated.expression = "25"
+        session.perform(EditVariableCommand(before: variable, after: updated))
+        let ticket = session.variablesDidChange()
+        XCTAssertTrue(session.isRebuildPending)
+        await session.rebuildsSettled()
+        XCTAssertTrue(ticket.isLanded)
+        XCTAssertEqual(session.document.variables.first?.value, 25)
+        let body = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(body.render.localAABB.max.y - body.render.localAABB.min.y), 25, accuracy: 1e-3)
     }
 
     func testSettleReturnsAtOnceWhenIdle() async throws {
@@ -135,4 +236,82 @@ final class RebuildQueueTests: XCTestCase {
         await session.rebuildsSettled()
         XCTAssertFalse(session.isRebuildPending)
     }
+
+    func testEvalErrorsSettledWaitsForUndoBadgeReplay() async throws {
+        let (session, s, a) = try seeded()
+        // Add a second extrude that will break when its sketch entity is removed.
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        session.recordAndRebuild([b], title: "B", mode: .inline)
+        XCTAssertTrue(session.lastEvalErrors.isEmpty)
+
+        // Delete rectB with dependent rebuild -> b reports a broken ref.
+        session.performWithSketchRebuild(
+            RemoveSketchEntitiesCommand(ids: [rectB], sketch: s),
+            sketchID: s.id,
+            mode: .inline
+        )
+        XCTAssertNotNil(session.lastEvalErrors[b.id], "b reports broken ref after its profile goes away")
+
+        // Undo clears the error asynchronously via badgeReplay; evalErrorsSettled waits for it.
+        session.undo()
+        await session.rebuildsSettled()
+        await session.evalErrorsSettled()
+        XCTAssertTrue(session.lastEvalErrors.isEmpty, "restored state clears eval errors once settled")
+        XCTAssertNotNil(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+    }
+
+    #if DEBUG
+    func testLandWarmMergesLiveOnlyMemoEntriesAdoptedWhileWarming() async throws {
+        let (session, s, a) = try seeded()
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+
+        defer { session.debugBeforeLandWarm = nil }
+        var injected = false
+        session.debugBeforeLandWarm = { _ in
+            guard !injected else { return }
+            injected = true
+            // Simulate a concurrent load/badge adoption updating node A's memo
+            // while B was warming off-main.
+            session.debugInjectEvalCacheEntry(for: a.id, fingerprint: 4242, alternateFingerprint: 9001)
+        }
+
+        session.recordAndRebuild([b], title: "B")
+        await session.rebuildsSettled()
+
+        XCTAssertTrue(injected)
+        XCTAssertEqual(session.debugEvalCacheAlternateFingerprints(for: a.id), [4242, 9001],
+                       "live entry and alternate adopted mid-warm survive mergedMemo and apply")
+        XCTAssertNotNil(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+    }
+
+    func testLandWarmReevaluatesUpToMaxAttemptsThenAppliesInline() async throws {
+        let (session, s, a) = try seeded()
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+
+        defer { session.debugBeforeLandWarm = nil }
+        var attempts: [Int] = []
+        session.debugBeforeLandWarm = { attempt in
+            attempts.append(attempt)
+            // Mutate sketch A so both changeCount and evalInputsKey advance on
+            // every warm landing, forcing re-evaluation up to maxDetachedRebuildAttempts.
+            guard let liveSketch = session.document.sketches.first(where: { $0.id == s.id }),
+                  let before = liveSketch.entities.first else { return }
+            let width = 10.0 + Double(attempt) * 2.0
+            let after = SketchEntity.rect(id: self.rectA, min: SIMD2(0, 0), max: SIMD2(width, 10))
+            session.perform(UpdateSketchEntityCommand(sketchID: s.id, before: before, after: after))
+        }
+
+        session.recordAndRebuild([b], title: "B")
+        await session.rebuildsSettled()
+
+        XCTAssertEqual(attempts, Array(1...DocumentSession.maxDetachedRebuildAttempts))
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+        let bodyA = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        let expectedWidth = 10.0 + Double(DocumentSession.maxDetachedRebuildAttempts) * 2.0
+        XCTAssertEqual(Double(bodyA.render.localAABB.max.x - bodyA.render.localAABB.min.x),
+                       expectedWidth, accuracy: 1e-3, "inline fallback applied latest sketch geometry")
+    }
+    #endif
 }
