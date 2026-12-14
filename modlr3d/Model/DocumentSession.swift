@@ -640,7 +640,9 @@ final class DocumentSession {
     private func landWarm(_ warmed: EvalCache, changeCountAtSnapshot: Int, evaluatedKey: UInt64?,
                           generation: Int, attempt: Int) {
         guard generation == rebuildGeneration, let pending = inFlightRebuild else { return }
-        evalCache = warmed
+        // Merge, not overwrite: a load or badge replay may have adopted a
+        // memo while the warm ran.
+        evalCache = Self.mergedMemo(warmed: warmed, live: evalCache)
         evalStateStamp &+= 1
         let moved = changeCount != changeCountAtSnapshot
         var request = inFlightRequest
@@ -713,6 +715,31 @@ final class DocumentSession {
         return attempt >= maxAttempts ? .applyInline : .reevaluate
     }
 
+    /// A warmed memo combined with the live one it was copied from: warmed
+    /// entries win; a node only the live memo knows keeps its entry and
+    /// alternates; for a node in both, the live entry (when different) and
+    /// the live alternates join warmed's alternates, de-duplicated by
+    /// fingerprint, never repeating the current entry, capped.
+    nonisolated static func mergedMemo(warmed: EvalCache, live: EvalCache) -> EvalCache {
+        var merged = warmed
+        for (id, liveEntry) in live.entries {
+            guard let current = merged.entries[id] else {
+                merged.entries[id] = liveEntry
+                if let alts = live.alternates[id] { merged.alternates[id] = alts }
+                continue
+            }
+            var seen: Set<UInt64> = [current.fingerprint]
+            var alts: [EvalCacheEntry] = []
+            for candidate in (warmed.alternates[id] ?? []) + [liveEntry] + (live.alternates[id] ?? [])
+            where alts.count < EvalCache.maxAlternatesPerNode && !seen.contains(candidate.fingerprint) {
+                seen.insert(candidate.fingerprint)
+                alts.append(candidate)
+            }
+            merged.alternates[id] = alts.isEmpty ? nil : alts
+        }
+        return merged
+    }
+
     /// The pure off-main half of a detached rebuild: replay `graph` against a
     /// COPY of `cache` with a scratch revision block and return the warmed
     /// memo. The replay's bodies are discarded; the apply on main reuses the
@@ -781,7 +808,11 @@ final class DocumentSession {
             // Busy queue, outside a slot: the sketch edit lands now (drawing
             // feedback and the caller's follow-up reads must not wait) and
             // the dependent rebuild queues behind the pending work. Known
-            // residual: in this rare case it is two undo steps, not one.
+            // residual (pinned in RebuildQueueTests): the in-flight request
+            // re-evaluates against the edited sketch and carries the
+            // dependent bodies' rebuild in ITS undo step, so undoing that
+            // step alone leaves them out of step with the sketch until the
+            // sketch edit is undone too or anything rebuilds.
             perform(command)
             return rebuildForSketchChange(sketchIDs: sketchIDs, then: then)
         }

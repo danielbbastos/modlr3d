@@ -223,4 +223,47 @@ final class AsyncRebuildTests: XCTestCase {
         let coldA = apply(graphA, on: DesignDocument(), cache: EvalCache(), sketches: sketches)
         assertSameGeometry(appliedA.doc, coldA.doc)
     }
+
+    // MARK: - Merging a warmed memo into the live one
+
+    private func entry(_ fingerprint: UInt64) -> EvalCacheEntry {
+        EvalCacheEntry(fingerprint: fingerprint, delta: EvalNodeDelta())
+    }
+
+    func testMergedMemoKeepsLiveOnlyNodesAndFoldsLiveEntriesIntoAlternates() {
+        let shared = FeatureID(), liveOnly = FeatureID(), warmOnly = FeatureID()
+        var warmed = EvalCache()
+        warmed.entries[shared] = entry(1)
+        warmed.entries[warmOnly] = entry(9)
+        warmed.lastRan = 3; warmed.lastSkipped = 4
+        var live = EvalCache()
+        live.entries[shared] = entry(2)
+        live.entries[liveOnly] = entry(5)
+        live.alternates[liveOnly] = [entry(6)]
+
+        let merged = DocumentSession.mergedMemo(warmed: warmed, live: live)
+        XCTAssertEqual(merged.entries[liveOnly]?.fingerprint, 5, "a node only live knows survives")
+        XCTAssertEqual(merged.alternates[liveOnly]?.map(\.fingerprint), [6])
+        XCTAssertEqual(merged.entries[warmOnly]?.fingerprint, 9)
+        XCTAssertEqual(merged.entries[shared]?.fingerprint, 1, "warmed's entry wins")
+        XCTAssertEqual(merged.alternates[shared]?.map(\.fingerprint), [2], "live's entry kept as an alternate")
+        XCTAssertEqual(merged.lastRan, 3); XCTAssertEqual(merged.lastSkipped, 4)
+    }
+
+    func testMergedMemoCapsAlternatesAndNeverRepeatsTheCurrentFingerprint() {
+        let node = FeatureID()
+        var warmed = EvalCache()
+        warmed.entries[node] = entry(1)
+        warmed.alternates[node] = [entry(2)]
+        var live = EvalCache()
+        live.entries[node] = entry(1)               // same as warmed's current
+        live.alternates[node] = [entry(2), entry(3), entry(4), entry(1)]
+
+        let merged = DocumentSession.mergedMemo(warmed: warmed, live: live)
+        let alts = merged.alternates[node]?.map(\.fingerprint) ?? []
+        XCTAssertEqual(alts, [2, 3], "warmed's first, de-duplicated, capped")
+        XCTAssertLessThanOrEqual(alts.count, EvalCache.maxAlternatesPerNode)
+        XCTAssertFalse(alts.contains(1))
+        XCTAssertEqual(merged.entries[node]?.fingerprint, 1)
+    }
 }

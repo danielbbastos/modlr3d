@@ -211,8 +211,16 @@ queue in `DocumentSession` (`enqueueRebuild(_:then:_:)`) and returns a
 - **Undo/redo** take a slot at the tail while anything is queued or in
   flight, so they undo what the person perceives as the last action.
 - **Sketch edits while busy** (`performWithSketchRebuild` outside a slot):
-  the sketch command applies at once and the dependent rebuild queues — two
-  undo steps in that rare case (known residual).
+  the sketch command applies at once as its own undo step and the dependent
+  rebuild queues. Known residual (pinned in `RebuildQueueTests`): the
+  in-flight request sees the document move, re-evaluates against the edited
+  sketch and carries the dependent bodies' rebuild in its own undo step, so
+  undoing that step alone leaves those bodies out of step with the sketch
+  until the sketch edit is undone too or anything rebuilds.
+- **Memo merge.** A landing warm merges into the live memo
+  (`mergedMemo`: warmed entries win, live-only nodes and displaced entries
+  are kept as alternates) rather than overwriting what a load warm-up or a
+  badge replay adopted meanwhile.
 - **Agent.** `AgentBridge.handle` is `async`, serialised (one request at a
   time), waits for `rebuildsSettled()` before routing and before every exec
   reply, so `/v1/exec` keeps returning the post-op state.
@@ -226,5 +234,7 @@ queue in `DocumentSession` (`enqueueRebuild(_:then:_:)`) and returns a
 Verification: `AsyncRebuildTests` (warmed plan == cold plan body for body
 with 0 nodes run, for a new feature and for an edit; warm does not mutate
 its input; landing-decision table; concurrent warms use disjoint revision
-blocks). VM tests that assert right after a commit or edit now await
-`rebuildsSettled()`. Not yet measured with `sample` on the 20-feature model.
+blocks; memo merge). `RebuildQueueTests` drive a real session: call order
+and `then` order, undo behind a detached commit, sketch edit while busy,
+idle inline stays synchronous. VM tests that assert right after a commit
+or edit now await `rebuildsSettled()`. Not yet measured with `sample` on the 20-feature model.
