@@ -173,4 +173,41 @@ final class EvalMemoAlternatesTests: XCTestCase {
         XCTAssertEqual(replay?.errors, sync.errors)
         XCTAssertEqual(replay?.key, key)
     }
+
+    func testScratchAllocatorHandsOutDisjointIncreasingBlocks() {
+        let a = DocumentSession.reserveScratchRevisions()
+        let b = DocumentSession.reserveScratchRevisions()
+        XCTAssertGreaterThanOrEqual(a, DocumentSession.scratchRevisionBase)
+        XCTAssertGreaterThanOrEqual(b, a + (1 << 32))
+
+        let lock = NSLock(); var starts: [UInt64] = []
+        DispatchQueue.concurrentPerform(iterations: 64) { _ in
+            let s = DocumentSession.reserveScratchRevisions(1000)
+            lock.lock(); starts.append(s); lock.unlock()
+        }
+        let sorted = starts.sorted()
+        XCTAssertEqual(Set(sorted).count, 64)
+        for (x, y) in zip(sorted, sorted.dropFirst()) { XCTAssertGreaterThanOrEqual(y, x + 1000) }
+        XCTAssertGreaterThanOrEqual(sorted[0], b + (1 << 32))
+    }
+
+    func testBadgeReplayDoesNotMutateItsInputCache() {
+        let f = Fixture(); var cache = EvalCache()
+        _ = replay(f.graph(), f.sketches(), cache: &cache)
+        _ = replay(f.graph(distanceA: 20), f.sketches(), cache: &cache)
+        let entriesBefore = cache.entries.mapValues(\.fingerprint)
+        let altsBefore = cache.alternates.mapValues { $0.map(\.fingerprint) }
+        _ = DocumentSession.badgeReplay(features: f.graph(), sketches: f.sketches(), planes: [],
+                                        naming: SignatureNaming(), cache: cache, knownKey: nil)
+        XCTAssertEqual(cache.entries.mapValues(\.fingerprint), entriesBefore)
+        XCTAssertEqual(cache.alternates.mapValues { $0.map(\.fingerprint) }, altsBefore)
+    }
+
+    func testBadgeAdoptDecision() {
+        typealias S = DocumentSession
+        XCTAssertEqual(S.badgeAdoptDecision(stampAtSnapshot: 1, stampNow: 2, generation: 5, changeCountNow: 5), .drop)
+        XCTAssertEqual(S.badgeAdoptDecision(stampAtSnapshot: 1, stampNow: 2, generation: 5, changeCountNow: 6), .drop)
+        XCTAssertEqual(S.badgeAdoptDecision(stampAtSnapshot: 1, stampNow: 1, generation: 5, changeCountNow: 6), .rerun)
+        XCTAssertEqual(S.badgeAdoptDecision(stampAtSnapshot: 1, stampNow: 1, generation: 5, changeCountNow: 5), .apply)
+    }
 }

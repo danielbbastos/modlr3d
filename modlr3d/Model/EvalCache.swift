@@ -52,8 +52,11 @@ nonisolated struct EvalCacheEntry: Sendable {
 /// k..n (undo of a feature edit used to cost a full re-run). They are kept
 /// for every node still in the graph, including suppressed nodes and nodes
 /// at/after the rollback marker, so un-suppress and roll-forward splice too.
-/// Their bodies share copy-on-write storage with the undo stack's documents,
-/// so the memory cost is bounded by the cap, not by body size times history.
+/// Memory: only `entries`' last-putter bodies adopt document storage
+/// (`adopt`); intermediate puts and alternates keep their OWN Body (mesh +
+/// B-rep). The cap is 2 extra per node, but those extras are not shared, so
+/// on long in-place chains the memo can hold up to ~3x its previous size for
+/// the document's lifetime.
 nonisolated struct EvalCache: Sendable {
     var entries: [FeatureID: EvalCacheEntry] = [:]
     /// Older results per node, most recent first, at most `maxAlternatesPerNode`.
