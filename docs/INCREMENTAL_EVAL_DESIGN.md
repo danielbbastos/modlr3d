@@ -109,8 +109,12 @@ node and everything downstream instead of re-running k..n. Alternates are
 kept for every node still in the graph, including suppressed nodes and
 nodes at or after the rollback marker, so un-suppress and roll-forward
 splice too; `entries` still holds only the active nodes. Only `entries`
-adopt document bodies; an alternate keeps its own revisions, so splicing
-one costs a body replace on apply but no kernel work.
+adopt document bodies (the last putter's); an alternate keeps its own
+revisions, so splicing one costs a body replace on apply but no kernel work.
+Memory: the cap is 2 extra entries per node, but intermediate puts and
+alternates keep their own Body (mesh plus B-rep) and are NOT shared with the
+undo stack, so on long in-place chains the memo can hold up to ~3x its
+previous size for the document's lifetime.
 
 ### 4. Session wiring (slice 2)
 
