@@ -204,6 +204,10 @@
 @public
     TopoDS_Shape _shape;
     std::atomic<bool> _knownValid;
+    // Set only on an unchecked boolean preview whose same-domain merge was not
+    // validated: the unmerged result, which `ensureValidShape:status:` falls
+    // back to when the merged one fails, as the validated path does.
+    TopoDS_Shape _unmergedFallback;
 }
 @end
 @implementation OCCTShape
@@ -610,9 +614,13 @@ static inline OCCTShape *M3DWrapValidShape(const TopoDS_Shape &shape) {
 
 // Wrap a preview shape whose `BRepCheck_Analyzer` pass was skipped; leaves
 // `_knownValid` false so `ensureValidShape:status:` validates before commit.
-static inline OCCTShape *M3DWrapUncheckedShape(const TopoDS_Shape &shape) {
+static inline OCCTShape *M3DWrapUncheckedShape(const TopoDS_Shape &shape,
+                                               const TopoDS_Shape &unmergedFallback = TopoDS_Shape()) {
     OCCTShape *out = [OCCTShape new];
     out->_shape = shape;
+    if (!unmergedFallback.IsNull() && !unmergedFallback.IsSame(shape)) {
+        out->_unmergedFallback = unmergedFallback;
+    }
     return out;
 }
 
@@ -1144,6 +1152,13 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             shape->_knownValid.store(true, std::memory_order_relaxed);
             M3DSetStatus(status, OCCTOpCodeOK, nil);
             return shape;
+        }
+        // An unchecked boolean preview whose face merge broke a valid result:
+        // keep the result unmerged, exactly as `booleanOfShape:` does when it
+        // validates (the merge runs before the heal there too).
+        if (!shape->_unmergedFallback.IsNull() && M3DIsValid(shape->_unmergedFallback)) {
+            M3DSetStatus(status, OCCTOpCodeOK, nil);
+            return M3DWrapValidShape(shape->_unmergedFallback);
         }
         const double preHealTolerance = M3DMaxTolerance(shape->_shape);
         Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(shape->_shape);
@@ -2822,8 +2837,16 @@ struct M3DPhaseClock {
         clock.lap(kBPCopyUnify);
         const bool skipValidation = M3DShouldSkipValidation();
         TopoDS_Shape normalized;
+        TopoDS_Shape unmergedFallback;
         if (skipValidation) {
             normalized = unified;
+            // Not validated here: keep the unmerged result so commit-time
+            // validation can fall back to it (see `ensureValidShape:status:`).
+            bool keepFallback = !unified.IsSame(built);
+#if DEBUG
+            keepFallback = keepFallback && gM3DBooleanUnmergedFallback;
+#endif
+            if (keepFallback) unmergedFallback = built;
         } else {
             bool unifiedValid = M3DIsValid(unified);
             // When the merge itself broke a valid result (18.19's window cut
@@ -2888,7 +2911,8 @@ struct M3DPhaseClock {
             M3DSetStatus(status, OCCTOpCodeOK, nil);
         }
         clock.lap(kBPHistory);
-        return skipValidation ? M3DWrapUncheckedShape(normalized) : M3DWrapValidShape(normalized);
+        return skipValidation ? M3DWrapUncheckedShape(normalized, unmergedFallback)
+                              : M3DWrapValidShape(normalized);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -3101,9 +3125,6 @@ static bool M3DSegEdges(NSData *segs, std::vector<TopoDS_Edge> &out) {
         splitter.SetTools(tools);
         splitter.SetNonDestructive(Standard_True);
         splitter.SetFuzzyValue(std::max(tolerance, Precision::Confusion()));
-        if (M3DCountFacesUpTo(args, kM3DBooleanParallelFaceThreshold) >= kM3DBooleanParallelFaceThreshold) {
-            splitter.SetRunParallel(Standard_True);
-        }
         M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
         Handle(Message_ProgressIndicator) progress(deadline);
         splitter.Build(progress->Start());
