@@ -1051,9 +1051,10 @@ final class DocumentSession {
             changed = true
         }
         guard changed else { return }
-        // Bodies changed: a pending badge replay must not adopt a memo built
-        // against the old ones, whether or not the live memo is warm yet.
-        evalStateStamp &+= 1
+        // No `evalStateStamp` bump: edge data changes neither the errors nor
+        // what a replay reads, so a pending badge replay stays valid, and its
+        // own `adoptCachedBodies()` re-adopts these bodies (a bump would drop
+        // it and leave the undo's badges stale).
         if !evalCache.entries.isEmpty { adoptCachedBodies() }
     }
 
