@@ -3554,7 +3554,9 @@ final class EditorViewModel {
             session.perform(TransformBodiesCommand(title: title, before: directBefore, after: directAfter))
         }
         if !nodes.isEmpty {
-            session.recordAndRebuild(nodes, title: title)
+            // Inline: the gizmo's live transform is already on screen, and a
+            // detached replay would show the body snap back until it lands.
+            session.recordAndRebuild(nodes, title: title, mode: .inline)
         }
     }
 
@@ -10798,13 +10800,17 @@ final class EditorViewModel {
         }
         cancelFeatureProfilePick()
         prepareForHistoryChange()
+        // The selection follows only if nothing moved the editor on meanwhile.
+        let modeAtCall = mode
         session.editFeature(featureID, to: after) { [weak self] in
             guard let self else { return }
             self.session.save()
-            let produced = node.outputBodyIDs.filter { self.session.document.body(with: $0) != nil }
-            if let first = produced.first {
-                self.selection = Set(produced)
-                self.mode = .selected(first)
+            if self.mode == modeAtCall {
+                let produced = node.outputBodyIDs.filter { self.session.document.body(with: $0) != nil }
+                if let first = produced.first {
+                    self.selection = Set(produced)
+                    self.mode = .selected(first)
+                }
             }
         }
     }
@@ -10868,12 +10874,16 @@ final class EditorViewModel {
         let bodyID = current.body.bodyID
         cancelFeatureFacePick()
         prepareForHistoryChange()
+        // The selection follows only if nothing moved the editor on meanwhile.
+        let modeAtCall = mode
         session.editFeature(featureID, to: after) { [weak self] in
             guard let self else { return }
             self.session.save()
-            if self.session.document.body(with: bodyID) != nil {
-                self.selection = [bodyID]
-                self.mode = .selected(bodyID)
+            if self.mode == modeAtCall {
+                if self.session.document.body(with: bodyID) != nil {
+                    self.selection = [bodyID]
+                    self.mode = .selected(bodyID)
+                }
             }
         }
     }
@@ -10919,12 +10929,16 @@ final class EditorViewModel {
         mode = .idle
         prepareForHistoryChange()
         let hitBodyID = hit.bodyID
+        // The selection follows only if nothing moved the editor on meanwhile.
+        let modeAtCall = mode
         session.editFeature(featureID, to: after) { [weak self] in
             guard let self else { return }
             self.session.save()
-            if self.session.document.body(with: hitBodyID) != nil {
-                self.selection = [hitBodyID]
-                self.mode = .selected(hitBodyID)
+            if self.mode == modeAtCall {
+                if self.session.document.body(with: hitBodyID) != nil {
+                    self.selection = [hitBodyID]
+                    self.mode = .selected(hitBodyID)
+                }
             }
         }
     }
@@ -11169,6 +11183,10 @@ final class EditorViewModel {
     // MARK: - Profile tools (Extrude / Revolve)
 
     struct ToolContext {
+        /// Which tool this is: a drag rewrites the context in place and keeps
+        /// it; a new tool (even one replacing another directly) gets a new one.
+        let instance = UUID()
+
         enum Kind {
             case extrude(distance: Double)
             /// Axis is a line in sketch-plane coordinates; angle in degrees.
@@ -11302,6 +11320,9 @@ final class EditorViewModel {
 
     var toolContext: ToolContext? {
         didSet {
+            // A tool closing, opening or being replaced by another ends the
+            // tool a pending commit belongs to (see `toolGeneration`).
+            if oldValue?.instance != toolContext?.instance { toolGeneration &+= 1 }
             // Kept in step, and written only when it differs: a drag on the
             // arrow sets `toolContext` on every step and leaves this alone.
             let outline = toolContext.map(ToolOutline.init)
@@ -13976,6 +13997,10 @@ final class EditorViewModel {
         // body; union/intersect keep the first touched target.
         let targets = kind == .subtract ? touched : [touched[0]]
         let hides = consumedSketchHideCommands(context)
+        /// False once the tool this commit came from is gone: the commit
+        /// still lands, but no message, mode or selection change follows.
+        var ui = true
+        func refuse(_ message: String) { if ui { errorMessage = message } }
 
         // Phase D: a SINGLE feature-owned target replays through the graph, so
         // the committed body is the evaluator's result — an OCCT B-rep with
@@ -13997,17 +14022,19 @@ final class EditorViewModel {
                        producer: targetOwner.id, bodyID: targets[0].target.id)]),
                outputBodyIDs: [targets[0].target.id]) {
             toolCommitOutstanding = true
+            let generation = toolGeneration
             // Everything that reads the replay's result runs once it lands.
             session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
                 guard let self else { return }
                 self.toolCommitOutstanding = false
+                ui = generation == self.toolGeneration
                 if self.session.lastEvalErrors[node.id] == nil {
                     if self.replayIsSound(targets[0]) {
-                        self.finishToolCommit()
+                        self.finishToolCommitIfCurrent(ui)
                         return
                     }
                     self.session.undo()
-                    self.errorMessage = MeshSeamKit.refusalMessage(for: targets[0].target.name)
+                    refuse(MeshSeamKit.refusalMessage(for: targets[0].target.name))
                     return // the tool stays up
                 }
                 self.session.undo()
@@ -14037,7 +14064,7 @@ final class EditorViewModel {
                         replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
                         continue
                     case .failed(let message):
-                        errorMessage = message
+                        refuse(message)
                         return // the tool stays up
                     case .declined:
                         break // a mesh body: cut as a mesh, below
@@ -14053,14 +14080,14 @@ final class EditorViewModel {
                     merged = entry.worldTarget.intersection(mergeTool).makeWatertight()
                 }
                 guard !merged.polygons.isEmpty else {
-                    errorMessage = kind == .intersect
+                    refuse(kind == .intersect
                         ? L("The intersection is empty — the bodies don't overlap.")
-                        : L("The cut removed the entire body.")
-                    cancelTool()
+                        : L("The cut removed the entire body."))
+                    if ui { cancelTool() }
                     return
                 }
                 guard !MeshSeamKit.boolean(merged, opened: entry.worldTarget) else {
-                    errorMessage = MeshSeamKit.refusalMessage(for: entry.target.name)
+                    refuse(MeshSeamKit.refusalMessage(for: entry.target.name))
                     return // the tool stays up
                 }
 
@@ -14101,12 +14128,14 @@ final class EditorViewModel {
                 }
                 if !nodes.isEmpty {
                     toolCommitOutstanding = true
+                    let generation = toolGeneration
                     session.recordAndRebuild(nodes, extra: unowned + hides, title: title) { [weak self] in
                         guard let self else { return }
                         self.toolCommitOutstanding = false
+                        ui = generation == self.toolGeneration
                         let replayed = nodes.allSatisfy { self.session.lastEvalErrors[$0.id] == nil }
                         if replayed, targets.allSatisfy(self.replayIsSound) {
-                            self.finishToolCommit()
+                            self.finishToolCommitIfCurrent(ui)
                             return
                         }
                         self.session.undo()
@@ -14145,7 +14174,7 @@ final class EditorViewModel {
                 // Multi-body cut is one undo step.
                 session.perform(CompositeCommand(title: title, commands: commands))
             }
-            finishToolCommit()
+            finishToolCommitIfCurrent(ui)
         }
     }
 
@@ -14164,6 +14193,17 @@ final class EditorViewModel {
     /// was on empty space, and a second tap to clear the body was a chore.
     /// A tool commit's replay has not landed yet (see `commitToolResult`).
     private var toolCommitOutstanding = false
+
+    /// Bumped whenever a tool opens or closes. A commit captures it; when its
+    /// replay lands under a different value the user cancelled or moved on,
+    /// so the result is kept but the tool's UI follow-ups are skipped.
+    private var toolGeneration = 0
+
+    /// `finishToolCommit` when the commit's tool is still the one up;
+    /// otherwise only the save it owes.
+    private func finishToolCommitIfCurrent(_ current: Bool) {
+        if current { finishToolCommit() } else { session.scheduleSave() }
+    }
 
     private func finishToolCommit() {
         toolContext = nil
@@ -14197,6 +14237,9 @@ final class EditorViewModel {
             revision: preview.meshRevision
         )
         let hides = consumedSketchHideCommands(context)
+        /// False once the tool this commit came from is gone (see
+        /// `commitToolResult`).
+        var ui = true
         // A new stand-alone tool body is a `.newBody` history node; replaying
         // it makes the body the evaluator's B-rep (see `commitToolResult`).
         // The preview mesh below is the fallback when the replay errors.
@@ -14205,12 +14248,14 @@ final class EditorViewModel {
             boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
             outputBodyIDs: [body.id]) {
             toolCommitOutstanding = true
+            let generation = toolGeneration
             session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
                 guard let self else { return }
                 self.toolCommitOutstanding = false
+                ui = generation == self.toolGeneration
                 if self.session.lastEvalErrors[node.id] == nil,
                    self.session.document.bodies.contains(where: { $0.id == body.id }) {
-                    self.finishToolCommit()
+                    self.finishToolCommitIfCurrent(ui)
                     return
                 }
                 self.session.undo()
@@ -14235,7 +14280,7 @@ final class EditorViewModel {
             } else {
                 session.perform(CompositeCommand(title: title, commands: commands))
             }
-            finishToolCommit()
+            finishToolCommitIfCurrent(ui)
         }
     }
 
@@ -14316,6 +14361,9 @@ final class EditorViewModel {
 
     func cancelTool() {
         toolContext = nil
+        // A commit still in flight no longer owns the tool; its landing
+        // clears nothing that matters, so the guard must not wait for it.
+        toolCommitOutstanding = false
         extrudeDragAnchor = nil
         cachedPullWorldBody = nil
         faceMoveActive = false
