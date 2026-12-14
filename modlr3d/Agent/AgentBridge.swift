@@ -89,18 +89,24 @@ final class AgentBridge {
     // MARK: Serving the editor routes
 
     /// One request at a time: a second HTTP call waits here until the
-    /// first has answered, so two never interleave around a rebuild.
+    /// first has answered, so two never interleave around a rebuild. Calls
+    /// run in arrival order: a finishing call hands the slot straight to the
+    /// oldest waiter (`handling` stays true), so a newcomer cannot slip in.
     private var handling = false
     private var handleWaiters: [CheckedContinuation<Void, Never>] = []
 
     func handle(_ route: AgentRoute) async -> AgentResponse {
-        while handling {
+        if handling {
             await withCheckedContinuation { handleWaiters.append($0) }
+        } else {
+            handling = true
         }
-        handling = true
         defer {
-            handling = false
-            if !handleWaiters.isEmpty { handleWaiters.removeFirst().resume() }
+            if handleWaiters.isEmpty {
+                handling = false
+            } else {
+                handleWaiters.removeFirst().resume()
+            }
         }
         // Rebuilds the person (or an earlier call) started land first, so the
         // reply describes the document as it is after them.
