@@ -501,14 +501,17 @@ static TopoDS_Shape M3DWithoutMesh(const TopoDS_Shape &shape) {
     return copy.IsDone() ? copy.Shape() : TopoDS_Shape();
 }
 
-// Copy modifier that creates fresh TShapes sharing underlying geometry AND
-// existing face/edge triangulations/polygons by handle, so isolated copies
-// never mutate the source shape while untouched faces preserve their mesh and
-// hit M3DFaceMeshCache.
+// Copy modifier that creates fresh TShapes sharing existing face/edge
+// triangulations/polygons by handle, so isolated copies never mutate the
+// source shape while untouched faces keep their mesh and need no re-meshing.
+// Geometry is shared by default (untouched faces then also hit
+// M3DFaceMeshCache); `copyGeom` copies it for a fully private copy whose
+// surfaces and curves may be edited in place (deepCopiedShape).
 class M3DShareMeshCopyModification : public BRepTools_CopyModification {
 public:
-    M3DShareMeshCopyModification()
-        : BRepTools_CopyModification(/*theCopyGeom=*/Standard_False, /*theCopyMesh=*/Standard_False) {}
+    explicit M3DShareMeshCopyModification(bool copyGeom = false)
+        : BRepTools_CopyModification(/*theCopyGeom=*/copyGeom ? Standard_True : Standard_False,
+                                     /*theCopyMesh=*/Standard_False) {}
 
     Standard_Boolean NewTriangulation(const TopoDS_Face &theFace,
                                       Handle(Poly_Triangulation) &theTri) Standard_OVERRIDE {
@@ -610,12 +613,26 @@ static bool M3DIsValid(const TopoDS_Shape &shape) {
 // Returns a null shape when the result is still invalid — the caller must
 // fail rather than store it, because a stored invalid solid becomes the
 // body's source of truth and is persisted.
+// One ShapeFix_Shape pass. ShapeFix edits edges, pcurves and tolerances in
+// place, and the result may carry triangulations shared by handle with a
+// preview deep copy (M3DShareMeshCopyModification): a face that keeps its
+// TShape keeps its old mesh, which may no longer match the fixed geometry.
+// BRepMesh keeps any triangulation within the requested deflection, so it
+// would not notice. Healing is rare: drop every triangulation and polygon in
+// place (the same TShapes, so history rows still describe the result) and let
+// the next tessellation mesh the healed shape from scratch.
+static TopoDS_Shape M3DHeal(const TopoDS_Shape &shape) {
+    Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(shape);
+    fixer->Perform();
+    const TopoDS_Shape healed = fixer->Shape();
+    if (!healed.IsNull()) BRepTools::Clean(healed);
+    return healed;
+}
+
 static TopoDS_Shape M3DHealAndValidate(const TopoDS_Shape &result) {
     if (result.IsNull()) return result;
     if (M3DIsValid(result)) return result;
-    Handle(ShapeFix_Shape) fixer = new ShapeFix_Shape(result);
-    fixer->Perform();
-    const TopoDS_Shape healed = fixer->Shape();
+    const TopoDS_Shape healed = M3DHeal(result);
     if (!healed.IsNull() && M3DIsValid(healed)) return healed;
     return TopoDS_Shape();
 }
@@ -890,6 +907,11 @@ std::mutex gM3DFaceMeshMutex;
 M3DFaceMeshList gM3DFaceMeshLRU;   // front = most recent
 std::unordered_map<M3DFaceMeshKey, M3DFaceMeshList::iterator, M3DFaceMeshKeyHash> gM3DFaceMeshIndex;
 long gM3DFaceMeshLastHits = 0, gM3DFaceMeshLastMisses = 0;
+#if DEBUG
+// Per thread, so a background preview tessellation never overwrites the
+// count a caller reads after its own tessellation.
+thread_local long gM3DLastTessellatedFaces = 0;
+#endif
 
 void M3DFaceMeshClearLocked() {
     gM3DFaceMeshIndex.clear(); gM3DFaceMeshLRU.clear(); gM3DFaceMeshBytes = 0;
@@ -952,6 +974,9 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                        double linearDeflection,
                                        double angularDeflection,
                                        bool useCache = false) {
+#if DEBUG
+  gM3DLastTessellatedFaces = -1;   // stays -1 when this call returns early
+#endif
   try {
     // Refuse non-finite geometry BEFORE meshing. A shape carrying NaN/inf
     // coordinates can parse cleanly (correct face counts and all) and then
@@ -976,10 +1001,30 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     params.Angle = angularDeflection;
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
+#if DEBUG
+    // Faces the mesher (re)built: a triangulation handle that differs after
+    // meshing, whether the face had none or had one too coarse to keep.
+    std::vector<Handle(Poly_Triangulation)> trianglesBefore;   // held, so no address reuse
+    for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next()) {
+        TopLoc_Location l0;
+        trianglesBefore.push_back(BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0));
+    }
+#endif
     M3DPreMeshTori(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
     if (deadline->Fired()) return EmptyRenderMesh();
+#if DEBUG
+    {
+        long remeshed = 0;
+        size_t i = 0;
+        for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next(), ++i) {
+            TopLoc_Location l0;
+            if (BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0) != trianglesBefore[i]) ++remeshed;
+        }
+        gM3DLastTessellatedFaces = remeshed;
+    }
+#endif
 
     std::vector<float> positions, normals;
     std::vector<uint32_t> indices;
@@ -2411,10 +2456,13 @@ static void M3DFillLoftHistory(OCCTShapeHistory *history,
 + (nullable OCCTShape *)deepCopiedShape:(OCCTShape *)shape {
     if (shape == nil || shape->_shape.IsNull()) return nil;
     try {
-        BRepBuilderAPI_Copy copy(shape->_shape, /*copyGeom*/ Standard_True, /*copyMesh*/ Standard_False);
-        if (!copy.IsDone() || copy.Shape().IsNull()) return nil;
+        // Private geometry (ShapeFix/SameParameter edit it in place) but the
+        // immutable triangulation handles are shared, so only new or modified
+        // faces are re-meshed after an op.
+        BRepTools_Modifier copier(shape->_shape, new M3DShareMeshCopyModification(/*copyGeom*/ true));
+        if (!copier.IsDone() || copier.ModifiedShape(shape->_shape).IsNull()) return nil;
         OCCTShape *out = [OCCTShape new];
-        out->_shape = copy.Shape();
+        out->_shape = copier.ModifiedShape(shape->_shape);
         return out;
     } catch (...) {
         return nil;
@@ -8467,6 +8515,23 @@ static bool M3DPlausibleSectionCounts(NSData *data) {
 }
 
 #if DEBUG
++ (NSInteger)debugLastTessellatedFaceCount {
+    return (NSInteger)gM3DLastTessellatedFaces;
+}
+
++ (nullable OCCTShape *)debugHealedShape:(OCCTShape *)shape {
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    try {
+        const TopoDS_Shape healed = M3DHeal(shape->_shape);
+        if (healed.IsNull()) return nil;
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = healed;
+        return out;
+    } catch (...) {
+        return nil;
+    }
+}
+
 + (NSInteger)debugFaceMeshCacheLastHits {
     std::lock_guard<std::mutex> lock(gM3DFaceMeshMutex);
     return gM3DFaceMeshLastHits;
