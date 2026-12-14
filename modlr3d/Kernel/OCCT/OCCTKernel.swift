@@ -531,8 +531,12 @@ nonisolated enum OCCTKernel {
         }
     }
 
-    /// A private deep copy (fresh TShapes and geometry): work on it shares
-    /// nothing with the original, so it can run outside `PreviewKernelGate`.
+    /// A private deep copy (fresh TShapes and geometry). It shares only the
+    /// immutable triangulation / polygon handles with the original, which
+    /// nothing mutates in place: BRepMesh on the copy replaces or nullifies the
+    /// copy's own TFace/TEdge slots, never editing a Poly_Triangulation, and
+    /// handle refcounts are atomic. So it can run outside `PreviewKernelGate`,
+    /// and only faces an op creates or modifies are re-meshed.
     static func deepCopy(_ handle: BRepHandle) -> BRepHandle? {
         OCCTBridge.deepCopiedShape(handle.shape).map(BRepHandle.init)
     }
