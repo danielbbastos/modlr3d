@@ -939,6 +939,12 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastHits;
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastMisses;
 + (void)debugClearFaceMeshCache;
+/// Faces whose triangulation the calling thread's most recent tessellation
+/// built or rebuilt; -1 when it returned before meshing. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugLastTessellatedFaceCount;
+/// Runs the post-op heal pass (`ShapeFix_Shape`, then dropping the shape's
+/// triangulations) on `shape` in place, whether or not it is valid. DEBUG only.
++ (nullable OCCTShape *)debugHealedShape:(OCCTShape *)shape;
 /// Number of `nearestEdgeIndexOfShape:` calls performed since the last
 /// `debugResetNearestEdgeIndexCallCount`. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugNearestEdgeIndexCallCount;
