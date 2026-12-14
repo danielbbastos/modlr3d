@@ -154,8 +154,10 @@ final class IncrementalEvalTests: XCTestCase {
         XCTAssertEqual(cache.lastRan, 1, "the union re-ran: its tool vanished")
         XCTAssertNil(r.bodies.first { $0.id == f.bodyB })
         _ = replay(f.graph(), f.sketches(), cache: &cache)
-        XCTAssertEqual(cache.lastRan, 2, "un-suppressed: B runs, and so does the union")
-        XCTAssertEqual(cache.lastSkipped, 1)
+        // Alternates remember B and the original union, so un-suppressing
+        // splices both (EvalMemoAlternatesTests).
+        XCTAssertEqual(cache.lastRan, 0, "un-suppressed: B and the union splice from alternates")
+        XCTAssertEqual(cache.lastSkipped, 3)
     }
 
     func testRemovedNodeIsPrunedFromTheCache() {

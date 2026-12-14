@@ -162,14 +162,15 @@ final class DocumentSession {
         // A rebuild's errors were computed for the state being undone;
         // recompute for the restored state so badges track the document
         // rather than the last live edit (review S6 residual).
-        refreshEvalErrors()
         didChange()
+        // After didChange so the replay's generation is the post-undo count.
+        refreshEvalErrors()
     }
 
     func redo() {
         undoStack.redo(on: &document)
-        refreshEvalErrors()
         didChange()
+        refreshEvalErrors()
     }
 
     private func didChange(autosave: Bool = true) {
@@ -1123,36 +1124,69 @@ final class DocumentSession {
         adoptCachedBodies()
     }
 
-    /// Recompute `lastEvalErrors` WITHOUT touching any body: replay the
-    /// feature graph against a scratch revision counter and keep only the
-    /// error map. Bodies are discarded, so the replay can't disturb the
-    /// live document (nothing is applied — the C4 path-dependence caveat
-    /// doesn't bite). Called on load and after undo/redo, the two paths
-    /// that used to leave stale or missing badges (R4-N6 / S6).
+    /// What an off-main badge replay hands back to the main actor.
+    nonisolated struct BadgeReplayResult: Sendable {
+        var errors: [FeatureID: FeatureError]
+        var key: UInt64?
+        var memo: EvalCache
+        var bodies: [Body]
+    }
+
+    /// The pure off-main half of `refreshEvalErrors`: nil when the inputs key
+    /// equals `knownKey` (the badges already describe this state), else a
+    /// replay against a COPY of the memo with a scratch revision counter.
+    nonisolated static func badgeReplay(
+        features: FeatureGraph, sketches: [Sketch], planes: [ConstructionPlane],
+        naming: TopoNaming, cache: EvalCache, knownKey: UInt64?
+    ) -> BadgeReplayResult? {
+        let key = features.evalInputsKey(sketches: sketches, planes: planes)
+        if let key, key == knownKey { return nil }
+        var counter = scratchRevisionBase
+        var scratch = cache
+        let result = features.evaluate(
+            sketches: sketches, planes: planes, naming: naming,
+            nextRevision: { counter &+= 1; return counter }, cache: &scratch)
+        return BadgeReplayResult(errors: result.errors, key: key, memo: scratch, bodies: result.bodies)
+    }
+
+    /// Recompute `lastEvalErrors` WITHOUT touching any body, off the main
+    /// actor (undo/redo froze the UI 715 ms: the inputs key plus the replay).
+    /// Value copies are snapshotted here; the result lands in
+    /// `adoptRefreshResult` only if no newer edit happened meanwhile. Called
+    /// after undo/redo (R4-N6 / S6); `lastEvalErrors` is `@Observable`, so
+    /// the late write refreshes the views that read it.
     private func refreshEvalErrors() {
         guard !document.features.nodes.isEmpty else {
             lastEvalErrors = [:]
             lastEvalErrorsKey = nil
             return
         }
-        // Nothing a replay reads has changed (a sketch line no feature uses,
-        // a rename, a material): the badges already describe this state.
-        let key = document.features.evalInputsKey(sketches: document.sketches,
-                                                  planes: document.planes)
-        if let key, key == lastEvalErrorsKey { return }
-        var counter: UInt64 = 1
-        // Against a COPY of the memo: as fast as a live rebuild for unchanged
-        // nodes, and still incapable of mutating the document or the memo.
-        var scratch = evalCache
-        let result = document.features.evaluate(
-            sketches: document.sketches,
-            planes: document.planes,
-            naming: naming,
-            nextRevision: { counter &+= 1; return counter },
-            cache: &scratch
-        )
+        let features = document.features
+        let sketches = document.sketches
+        let planes = document.planes
+        let naming = naming
+        let cache = evalCache
+        let knownKey = lastEvalErrorsKey
+        let generation = changeCount
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let result = Self.badgeReplay(features: features, sketches: sketches, planes: planes,
+                                                naming: naming, cache: cache, knownKey: knownKey)
+            else { return }
+            await self?.adoptRefreshResult(result, generation: generation)
+        }
+    }
+
+    /// Main-actor half of `refreshEvalErrors`. A newer edit's own rebuild has
+    /// fresher errors, so a stale generation is dropped. The replay's memo
+    /// replaces the live one only when its bodies match the document, so the
+    /// next rebuild splices the restored state.
+    private func adoptRefreshResult(_ result: BadgeReplayResult, generation: Int) {
+        guard changeCount == generation else { return }
         lastEvalErrors = result.errors
-        lastEvalErrorsKey = key
+        lastEvalErrorsKey = result.key
+        guard Self.replayMatchesDocument(result.bodies, document.bodies) else { return }
+        evalCache = result.memo
+        adoptCachedBodies()
     }
 
     private func scheduleAutosave() {
