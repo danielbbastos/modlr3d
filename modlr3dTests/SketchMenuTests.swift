@@ -299,11 +299,13 @@ final class SketchMenuTests: XCTestCase {
 
     // MARK: Merge
 
-    func testMergeKeepsWorldGeometryAndFeaturesInOneUndoStep() throws {
+    func testMergeKeepsWorldGeometryAndFeaturesInOneUndoStep() async throws {
         let (vm, _) = try makeViewModel()
         let target = seed(vm, square(20, 20, 2), name: "Target")
+        await vm.session.rebuildsSettled()
         let turnedLines = square(10, 10, 3)
         let turned = seed(vm, turnedLines, plane: SketchFrameMapTests.turned, name: "Turned")
+        await vm.session.rebuildsSettled()
         let flippedLines = square(1, 1, 4)
         var flipped = Sketch(name: "Flipped", plane: SketchFrameMapTests.flipped, entities: flippedLines)
         let length = SketchDimension(kind: .distance,
@@ -312,6 +314,7 @@ final class SketchMenuTests: XCTestCase {
                                      value: 4)
         flipped.dimensions = [length]
         vm.session.perform(AddSketchCommand(sketch: flipped))
+        await vm.session.rebuildsSettled()
 
         // An extrude off the flipped sketch: it grows along its own normal (down).
         let bodyID = BodyID()
@@ -322,6 +325,7 @@ final class SketchMenuTests: XCTestCase {
             symmetric: false, boolean: BooleanIntent(op: .newBody, resolvedTargets: []), extraProfiles: []),
             outputBodyIDs: [bodyID])
         vm.session.recordAndRebuild([extrude], title: "Extrude")
+        await vm.session.rebuildsSettled()
         XCTAssertNil(vm.session.lastEvalErrors[extrude.id])
         let body = try XCTUnwrap(vm.session.document.body(with: bodyID))
         let volume = MeasureKit.volume(of: body)
@@ -338,8 +342,10 @@ final class SketchMenuTests: XCTestCase {
         let undoDepth = vm.session.undoStack.undoCommands.count
 
         vm.openItemSketch(target.id)
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(Set(vm.otherSketchesOnActivePlane.map(\.id)), [turned.id, flipped.id])
         vm.mergeSketchesOnActivePlane()
+        await vm.session.rebuildsSettled()
 
         let merged = try XCTUnwrap(sketch(vm, target.id))
         XCTAssertNil(sketch(vm, turned.id))
@@ -365,6 +371,7 @@ final class SketchMenuTests: XCTestCase {
 
         XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoDepth + 1, "one undo step")
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(sketch(vm, turned.id)?.entities, turnedLines)
         XCTAssertEqual(sketch(vm, flipped.id)?.entities, flippedLines)
         XCTAssertEqual(sketch(vm, target.id)?.entities.count, 4)

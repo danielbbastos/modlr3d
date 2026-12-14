@@ -7,7 +7,11 @@ planner extracted from `performRebuild` as a pure function
 adds, unchanged rebuild → no commands, edit → one replace, removed node →
 delete, consumed tool never reaches the document, metadata preserved,
 leading commands first. Verbatim extraction, zero behaviour change; suite
-1146/1146. Slices 1–3 below are not started.
+1146/1146.
+
+**Slice 1 + part of 2 LANDED as "6b-1" (2026-12-14)** — see "Rebuild queue
+(6b-1)" at the end. Still open: the remaining entry points going detached
+(6b-2), the between-node cancellation hook, and the responsiveness UI test.
 
 ## Why now
 
@@ -178,3 +182,49 @@ S1a after the memo's UI-suite gate is green. It touches `performRebuild`
 (snapshot / detached evaluate / reserve revisions / apply), the replay
 loop's cancellation hook, and `isRebuilding` becoming an async gate. No
 kernel changes, no caller changes.
+
+## Rebuild queue (6b-1, 2026-12-14)
+
+What landed differs from the S1b sketch above in one way: instead of making
+every caller `async`, every rebuild entry point goes through one serial
+queue in `DocumentSession` (`enqueueRebuild(_:then:_:)`) and returns a
+`RebuildTicket` that callers may `await`.
+
+- **Lazy requests.** Each entry point's body is a builder that runs on main
+  when the request STARTS, not when it is called, so its guards, indices and
+  `before` values read the document as it is then. nil = no-op.
+- **Serial, with slots.** Requests run one at a time in call order. A
+  request's optional `then` runs right after it lands, inside its slot,
+  before the next request starts; a call made from inside a slot (e.g. a
+  tool commit's `then` undoing a failed replay) runs synchronously.
+- **`.detached`** (tool commits via `recordAndRebuild`, `editFeature`,
+  `editPatternFeature`, `rebuildFrom`): snapshot on main → `warmRebuild`
+  (pure, `Task.detached`, scratch revision block) warms a copy of the memo
+  → on main, `evalCache = warmed` and the ordinary synchronous
+  `performRebuild`, in which every node is a cache hit. If the document
+  changed meanwhile the builder re-runs; if its inputs key no longer equals
+  the evaluated one the warm runs again, at most 3 times, after which it
+  applies on main as before (`rebuildLandingDecision`, unit-tested).
+- **`.inline`** (History panel toggles, delete, reorder, rollback, sketch
+  rebuilds, variables, `deleteBodies`): synchronous exactly as before when
+  the queue is idle; queued behind pending work otherwise.
+- **Undo/redo** take a slot at the tail while anything is queued or in
+  flight, so they undo what the person perceives as the last action.
+- **Sketch edits while busy** (`performWithSketchRebuild` outside a slot):
+  the sketch command applies at once and the dependent rebuild queues — two
+  undo steps in that rare case (known residual).
+- **Agent.** `AgentBridge.handle` is `async`, serialised (one request at a
+  time), waits for `rebuildsSettled()` before routing and before every exec
+  reply, so `/v1/exec` keeps returning the post-op state.
+- **Editor.** Code that read the rebuilt document right after a detached
+  call (eval errors, produced-body selection, the tool commit's mesh
+  fallback, `sanitizeAfterHistoryChange`, `save`) moved into `then`. A
+  second tool commit while one is outstanding is ignored.
+- `load()` drops pending requests (their tickets complete) and any warm
+  still running.
+
+Verification: `AsyncRebuildTests` (warmed plan == cold plan body for body
+with 0 nodes run, for a new feature and for an edit; warm does not mutate
+its input; landing-decision table; concurrent warms use disjoint revision
+blocks). VM tests that assert right after a commit or edit now await
+`rebuildsSettled()`. Not yet measured with `sample` on the 20-feature model.
