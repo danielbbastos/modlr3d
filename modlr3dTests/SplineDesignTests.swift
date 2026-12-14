@@ -694,17 +694,22 @@ final class SplineDesignTests: XCTestCase {
     /// As in the reference: the stroke's start direction holds only while
     /// drawing; the first edit releases it, so dragging the end reshapes the
     /// whole curve — the straight first segment included.
-    @MainActor func testFirstEditReleasesTheDrawnStartDirection() throws {
+    @MainActor func testFirstEditReleasesTheDrawnStartDirection() async throws {
         let vm = try makeViewModel(type: .fit)
         stroke(vm, [SIMD2(0, 0), SIMD2(0, 4), SIMD2(0, 10)])
+        await vm.session.rebuildsSettled()
         stroke(vm, [SIMD2(0, 10), SIMD2(10, 15)])
+        await vm.session.rebuildsSettled()
         let before = try XCTUnwrap(splines(vm).first?.design)
         XCTAssertEqual(before.tangents[0]?.drawn, true)
         tap(vm, SIMD2(10, 15))
+        await vm.session.rebuildsSettled()
         XCTAssertTrue(vm.beginSketchStroke(ray: ray(vm, SIMD2(10, 15))))
         vm.updateSketchStroke(ray: ray(vm, SIMD2(13, 15.1)))
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(Set(vm.activeGuides.map(\.kind)), [.horizontal, .vertical], "the point sits on a grid corner")
         vm.endSketchStroke(ray: ray(vm, SIMD2(13, 15.1)))
+        await vm.session.rebuildsSettled()
         XCTAssertTrue(vm.activeGuides.isEmpty)
         let after = try XCTUnwrap(splines(vm).first?.design)
         XCTAssertEqual(after.points.last, SIMD2(13, 15))

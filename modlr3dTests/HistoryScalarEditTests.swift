@@ -84,18 +84,24 @@ final class HistoryScalarEditTests: XCTestCase {
         XCTAssertEqual(d.map(\.value), [30, 5])
     }
 
-    func testEditingByKeyRewritesTheNodeAndTheRowFollows() throws {
+    func testEditingByKeyRewritesTheNodeAndTheRowFollows() async throws {
         let vm = try makeViewModel()
         let draft = append(vm, "D", .draftExtrude(profile: profile, plane: plane, distance: Expr(value: 30),
                                                   taperAngle: Expr(value: 5), symmetric: true, boolean: intent))
+        await vm.session.rebuildsSettled()
         let revolve = append(vm, "R", .revolve(profile: profile, plane: plane,
                                                axis: AxisRef(source: .sketchLine(SketchID(), UUID())),
                                                angle: Expr(value: 270), boolean: intent))
+        await vm.session.rebuildsSettled()
         let fillet = append(vm, "F", .fillet(body: body, edges: [], radius: Expr(value: 2.5)))
+        await vm.session.rebuildsSettled()
         let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2)))
+        await vm.session.rebuildsSettled()
 
         vm.editFeatureScalar(draft, key: .taperAngle, value: 12)
+        await vm.session.rebuildsSettled()
         vm.editFeatureScalar(draft, key: .primary, value: 45)
+        await vm.session.rebuildsSettled()
         guard case let .draftExtrude(_, _, distance, taper, symmetric, _)? = kind(vm, draft) else {
             return XCTFail("draft extrude kind kept")
         }
@@ -105,33 +111,41 @@ final class HistoryScalarEditTests: XCTestCase {
         XCTAssertEqual(scalars(vm, draft).map(\.value), [45, 12])
 
         vm.editFeatureScalar(revolve, key: .primary, value: 90)
+        await vm.session.rebuildsSettled()
         guard case let .revolve(_, _, _, angle, _)? = kind(vm, revolve) else { return XCTFail("revolve kept") }
         XCTAssertEqual(angle.value, 90)
 
         vm.editFeatureScalar(fillet, key: .primary, value: 4)
+        await vm.session.rebuildsSettled()
         guard case let .fillet(_, _, radius)? = kind(vm, fillet) else { return XCTFail("fillet kept") }
         XCTAssertEqual(radius.value, 4)
 
         vm.editFeatureScalar(shell, key: .primary, value: 0.8)
+        await vm.session.rebuildsSettled()
         guard case let .shell(_, _, thickness)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(thickness.value, 0.8)
 
         // A key the kind does not have is ignored.
         vm.editFeatureScalar(fillet, key: .taperAngle, value: 99)
+        await vm.session.rebuildsSettled()
         guard case let .fillet(_, _, radius2)? = kind(vm, fillet) else { return XCTFail("fillet kept") }
         XCTAssertEqual(radius2.value, 4)
     }
 
-    func testAScalarEditIsOneUndoStep() throws {
+    func testAScalarEditIsOneUndoStep() async throws {
         let vm = try makeViewModel()
         let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2)))
+        await vm.session.rebuildsSettled()
         vm.editFeatureScalar(shell, key: .primary, value: 3)
+        await vm.session.rebuildsSettled()
         guard case let .shell(_, _, t1)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(t1.value, 3)
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         guard case let .shell(_, _, t0)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(t0.value, 1.2, "undo restores the previous thickness")
         vm.session.redo()
+        await vm.session.rebuildsSettled()
         guard case let .shell(_, _, t2)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(t2.value, 3)
     }
