@@ -67,17 +67,22 @@ final class HistoryFaceEditTests: XCTestCase {
         vm.handle(.tap(ray: Ray(origin: origin, direction: simd_normalize(direction))))
     }
 
-    func testEditFacesReopensAShellSeededAndCommitsInPlace() throws {
+    func testEditFacesReopensAShellSeededAndCommitsInPlace() async throws {
         let vm = try makeViewModel()
         let boxID = ownedBox(vm)
+        await vm.session.rebuildsSettled()
 
         // Shell the box with its top open, the way the tool does it.
         vm.toggleSelection(of: boxID)
+        await vm.session.rebuildsSettled()
         vm.beginShell()
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .pickingShellFaces)
         tap(vm, from: SIMD3(0, 20, 0), toward: SIMD3(0, -1, 0)) // top face (y = 10)
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.shellSelectedFaces.count, 1)
         vm.commitShell()
+        await vm.session.rebuildsSettled()
         let shellNode = try XCTUnwrap(vm.session.document.features.nodes.last)
         guard case let .shell(_, faces1, thickness) = shellNode.kind else { return XCTFail("shell node recorded") }
         XCTAssertEqual(faces1.count, 1)
@@ -92,13 +97,15 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.shellEditingFeature, shellNode.id)
         XCTAssertEqual(vm.shellSelectedFaces.count, 1, "seeded with the open face it has")
         XCTAssertEqual(vm.shellThickness, 2, accuracy: 1e-9)
-        waitUntil("previewing the input re-shelled") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        await waitUntilAsync("previewing the input re-shelled") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
         XCTAssertNotNil(vm.shellPreview, "previewing the input re-shelled")
 
         // Add the +x side; the document's copy is hollow, the pick is not fooled.
         tap(vm, from: SIMD3(20, 5, 0), toward: SIMD3(-1, 0, 0))
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.shellSelectedFaces.count, 2)
         vm.commitShell()
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.session.document.features.nodes.count, 2, "edited in place — no second shell")
         guard case let .shell(_, faces2, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
             return XCTFail("shell node kept")
@@ -111,6 +118,7 @@ final class HistoryFaceEditTests: XCTestCase {
 
         // One undo step back to the single-face shell.
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         guard case let .shell(_, faces3, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
             return XCTFail("shell node kept")
         }
@@ -176,6 +184,19 @@ final class HistoryFaceEditTests: XCTestCase {
         }
         poll()
         wait(for: [landed], timeout: timeout)
+    }
+
+    /// `waitUntil` for async tests: `wait(for:)` would block the main actor.
+    private func waitUntilAsync(_ what: String, timeout: TimeInterval = 20,
+                                _ done: @escaping () -> Bool) async {
+        let landed = expectation(description: what)
+        func poll() {
+            if done() { landed.fulfill() } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        await fulfillment(of: [landed], timeout: timeout)
     }
 
     func testOffsetFaceBackgroundDragSettlesToExactOCCTOnRelease() throws {

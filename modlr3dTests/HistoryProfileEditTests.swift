@@ -33,10 +33,12 @@ final class HistoryProfileEditTests: XCTestCase {
         return sketch
     }
 
-    func testEditProfilePointsAnExtrudeAtAnotherFillAndReplaysIt() throws {
+    func testEditProfilePointsAnExtrudeAtAnotherFillAndReplaysIt() async throws {
         let vm = try makeViewModel()
         let a = rectSketch(vm, name: "A", x0: -5, x1: 5)
+        await vm.session.rebuildsSettled()
         let b = rectSketch(vm, name: "B", x0: 20, x1: 30)
+        await vm.session.rebuildsSettled()
         let bodyID = BodyID()
         let extrude = FeatureNode(name: "Extrude", kind: .extrude(
             profile: ProfileRef(sketchID: a.id, entityIDs: a.entities.map(\.id), holeEntityIDs: [], seedPoint: SIMD2(0, 0)),
@@ -44,6 +46,7 @@ final class HistoryProfileEditTests: XCTestCase {
             symmetric: false, boolean: BooleanIntent(op: .newBody, resolvedTargets: []), extraProfiles: []),
             outputBodyIDs: [bodyID])
         vm.session.recordAndRebuild([extrude], title: "Extrude")
+        await vm.session.rebuildsSettled()
         XCTAssertNil(vm.session.lastEvalErrors[extrude.id])
         let first = try XCTUnwrap(vm.session.document.body(with: bodyID))
         XCTAssertEqual(Double(first.render.localAABB.max.x), 5, accuracy: 1e-3)
@@ -55,6 +58,7 @@ final class HistoryProfileEditTests: XCTestCase {
 
         // Tap inside B's fill from above (the ground plane's fill at x = 25).
         vm.handle(.tap(ray: Ray(origin: SIMD3(25, 30, 0), direction: SIMD3(0, -1, 0))))
+        await vm.session.rebuildsSettled()
         guard case let .extrude(profile, plane, distance, _, _, extras)? = vm.session.document.features.node(extrude.id)?.kind else {
             return XCTFail("extrude node kept")
         }
@@ -71,15 +75,17 @@ final class HistoryProfileEditTests: XCTestCase {
         XCTAssertEqual(vm.mode, .selected(bodyID))
 
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         guard case let .extrude(profile0, _, _, _, _, _)? = vm.session.document.features.node(extrude.id)?.kind else {
             return XCTFail("extrude node kept")
         }
         XCTAssertEqual(profile0.sketchID, a.id, "one undo step back to A")
     }
 
-    func testAMissKeepsThePickAndTheSameFillEndsIt() throws {
+    func testAMissKeepsThePickAndTheSameFillEndsIt() async throws {
         let vm = try makeViewModel()
         let a = rectSketch(vm, name: "A", x0: -5, x1: 5)
+        await vm.session.rebuildsSettled()
         let bodyID = BodyID()
         let extrude = FeatureNode(name: "Extrude", kind: .extrude(
             profile: ProfileRef(sketchID: a.id, entityIDs: a.entities.map(\.id), holeEntityIDs: [], seedPoint: SIMD2(0, 0)),
@@ -87,10 +93,13 @@ final class HistoryProfileEditTests: XCTestCase {
             symmetric: false, boolean: BooleanIntent(op: .newBody, resolvedTargets: []), extraProfiles: []),
             outputBodyIDs: [bodyID])
         vm.session.recordAndRebuild([extrude], title: "Extrude")
+        await vm.session.rebuildsSettled()
         XCTAssertTrue(vm.beginReferenceEdit(extrude.id))
         vm.handle(.tap(ray: Ray(origin: SIMD3(100, 30, 100), direction: SIMD3(0, -1, 0))))
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .pickingFeatureProfile(extrude.id), "nothing under the tap: still picking")
         vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 0), direction: SIMD3(0, -1, 0))))
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.mode, .idle, "the profile it already has: the pick just ends")
         XCTAssertEqual(vm.session.document.features.nodes.count, 1)
     }

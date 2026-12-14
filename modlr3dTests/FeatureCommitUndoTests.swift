@@ -35,16 +35,18 @@ final class FeatureCommitUndoTests: XCTestCase {
             outputBodyIDs: [BodyID()])
     }
 
-    func testAFeatureIsOneUndoStepWhetherItBuildsOrFails() throws {
+    func testAFeatureIsOneUndoStepWhetherItBuildsOrFails() async throws {
         let vm = try makeViewModel()
         let p = [SIMD2<Double>(-5, -10), SIMD2(5, -10), SIMD2(5, 10), SIMD2(-5, 10)]
         let sketch = Sketch(name: "A", plane: .ground,
                             entities: (0..<4).map { .line(id: UUID(), a: p[$0], b: p[($0 + 1) % 4]) })
         vm.session.perform(AddSketchCommand(sketch: sketch))
+        await vm.session.rebuildsSettled()
 
         let builds = extrude(sketch, seed: .zero, entityIDs: sketch.entities.map(\.id))
         var depth = vm.session.undoStack.undoCommands.count
         vm.session.recordAndRebuild([builds], title: builds.name)
+        await vm.session.rebuildsSettled()
         XCTAssertNil(vm.session.lastEvalErrors[builds.id])
         XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1, "a feature that builds: one step")
         let bodyID = try XCTUnwrap(builds.outputBodyIDs.first)
@@ -54,17 +56,20 @@ final class FeatureCommitUndoTests: XCTestCase {
         let fails = extrude(sketch, seed: SIMD2(500, 500), entityIDs: [])
         depth = vm.session.undoStack.undoCommands.count
         vm.session.recordAndRebuild([fails], title: fails.name)
+        await vm.session.rebuildsSettled()
         XCTAssertNotNil(vm.session.lastEvalErrors[fails.id])
         XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1, "a feature that fails: one step")
         XCTAssertEqual(vm.session.document.features.nodes.count, 2)
 
         // One undo removes exactly the failed node; the first stays built.
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.session.document.features.nodes.map(\.id), [builds.id])
         XCTAssertNotNil(vm.session.document.body(with: bodyID))
 
         // And one more removes the first feature and its body together.
         vm.session.undo()
+        await vm.session.rebuildsSettled()
         XCTAssertTrue(vm.session.document.features.nodes.isEmpty)
         XCTAssertNil(vm.session.document.body(with: bodyID))
     }

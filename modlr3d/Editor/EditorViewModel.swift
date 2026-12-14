@@ -3554,7 +3554,9 @@ final class EditorViewModel {
             session.perform(TransformBodiesCommand(title: title, before: directBefore, after: directAfter))
         }
         if !nodes.isEmpty {
-            session.recordAndRebuild(nodes, title: title)
+            // Inline: the gizmo's live transform is already on screen, and a
+            // detached replay would show the body snap back until it lands.
+            session.recordAndRebuild(nodes, title: title, mode: .inline)
         }
     }
 
@@ -6559,8 +6561,9 @@ final class EditorViewModel {
             settleBlendPreviewJobs()
             prepareForHistoryChange()
             resetBlendState()
-            session.editFeature(featureID, to: after)
-            session.scheduleSave()
+            session.editFeature(featureID, to: after) { [weak self] in
+                self?.session.scheduleSave()
+            }
             finishBlendWithNothingSelected()
             return
         }
@@ -7179,8 +7182,9 @@ final class EditorViewModel {
                 body: bodyRef, openFaces: faceRefs, thickness: Expr(value: shellThickness))
             prepareForHistoryChange()
             resetShellState()
-            session.editFeature(featureID, to: after)
-            session.scheduleSave()
+            session.editFeature(featureID, to: after) { [weak self] in
+                self?.session.scheduleSave()
+            }
             deselectAfterModification()
             return
         }
@@ -7494,8 +7498,9 @@ final class EditorViewModel {
             }
             prepareForHistoryChange()
             resetDeleteFaceState()
-            session.editFeature(featureID, to: .deleteFace(body: bodyRef, faces: faceRefs))
-            session.save()
+            session.editFeature(featureID, to: .deleteFace(body: bodyRef, faces: faceRefs)) { [weak self] in
+                self?.session.save()
+            }
             deselectAfterModification()
             return
         }
@@ -8477,35 +8482,47 @@ final class EditorViewModel {
             selectedConstraintID = nil
             editingDimension = nil
         }
-        // Direct radius Unlock while Circle is armed clears/disarms on native
-        // Undo. Keep this scoped to that command, not radial drag/transform history.
-        if mode.sketchTool == .circle,
-           let removal = session.undoStack.undoCommands.last as? RemoveSketchDimensionCommand,
-           removal.sketchID == activeSketch?.id, removal.dimension.kind == .radius,
-           removal.dimension.refs.count == 1,
-           let id = removal.dimension.refs.first?.entityID,
-           selectedSketchEntityIDs.contains(id), let sketch = activeSketch,
-           case .circle? = sketchEntity(id, in: sketch) {
-            deselectSketchTool()
-            clearCircleNumericSelection()
+        // Behind a queued rebuild the command being undone is not yet the
+        // last one: read it inside the slot, right before the undo runs.
+        session.enqueueRebuild(.inline, then: { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+        }) { [weak self] in
+            guard let self else { return nil }
+            // Direct radius Unlock while Circle is armed clears/disarms on native
+            // Undo. Keep this scoped to that command, not radial drag/transform history.
+            if self.mode.sketchTool == .circle,
+               let removal = self.session.undoStack.undoCommands.last as? RemoveSketchDimensionCommand,
+               removal.sketchID == self.activeSketch?.id, removal.dimension.kind == .radius,
+               removal.dimension.refs.count == 1,
+               let id = removal.dimension.refs.first?.entityID,
+               self.selectedSketchEntityIDs.contains(id), let sketch = self.activeSketch,
+               case .circle? = self.sketchEntity(id, in: sketch) {
+                self.deselectSketchTool()
+                self.clearCircleNumericSelection()
+            }
+            self.clearCircleNumericSelection(for: self.session.undoStack.undoCommands.last)
+            self.clearLineDimensionSelection(for: self.session.undoStack.undoCommands.last)
+            self.clearAppliedRelationSelection(for: self.session.undoStack.undoCommands.last)
+            self.clearItemRenameSelection(for: self.session.undoStack.undoCommands.last)
+            self.prepareForHistoryChange()
+            self.session.undo()
+            return nil
         }
-        clearCircleNumericSelection(for: session.undoStack.undoCommands.last)
-        clearLineDimensionSelection(for: session.undoStack.undoCommands.last)
-        clearAppliedRelationSelection(for: session.undoStack.undoCommands.last)
-        clearItemRenameSelection(for: session.undoStack.undoCommands.last)
-        prepareForHistoryChange()
-        session.undo()
-        sanitizeAfterHistoryChange()
     }
 
     func redo() {
-        clearCircleNumericSelection(for: session.undoStack.redoCommands.last)
-        clearLineDimensionSelection(for: session.undoStack.redoCommands.last)
-        clearAppliedRelationSelection(for: session.undoStack.redoCommands.last)
-        clearItemRenameSelection(for: session.undoStack.redoCommands.last)
-        prepareForHistoryChange()
-        session.redo()
-        sanitizeAfterHistoryChange()
+        session.enqueueRebuild(.inline, then: { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+        }) { [weak self] in
+            guard let self else { return nil }
+            self.clearCircleNumericSelection(for: self.session.undoStack.redoCommands.last)
+            self.clearLineDimensionSelection(for: self.session.undoStack.redoCommands.last)
+            self.clearAppliedRelationSelection(for: self.session.undoStack.redoCommands.last)
+            self.clearItemRenameSelection(for: self.session.undoStack.redoCommands.last)
+            self.prepareForHistoryChange()
+            self.session.redo()
+            return nil
+        }
     }
 
     private func clearItemRenameSelection(for command: DocumentCommand?) {
@@ -10780,12 +10797,18 @@ final class EditorViewModel {
         }
         cancelFeatureProfilePick()
         prepareForHistoryChange()
-        session.editFeature(featureID, to: after)
-        session.save()
-        let produced = node.outputBodyIDs.filter { session.document.body(with: $0) != nil }
-        if let first = produced.first {
-            selection = Set(produced)
-            mode = .selected(first)
+        // The selection follows only if nothing moved the editor on meanwhile.
+        let modeAtCall = mode
+        session.editFeature(featureID, to: after) { [weak self] in
+            guard let self else { return }
+            self.session.save()
+            if self.mode == modeAtCall {
+                let produced = node.outputBodyIDs.filter { self.session.document.body(with: $0) != nil }
+                if let first = produced.first {
+                    self.selection = Set(produced)
+                    self.mode = .selected(first)
+                }
+            }
         }
     }
 
@@ -10848,11 +10871,17 @@ final class EditorViewModel {
         let bodyID = current.body.bodyID
         cancelFeatureFacePick()
         prepareForHistoryChange()
-        session.editFeature(featureID, to: after)
-        session.save()
-        if session.document.body(with: bodyID) != nil {
-            selection = [bodyID]
-            mode = .selected(bodyID)
+        // The selection follows only if nothing moved the editor on meanwhile.
+        let modeAtCall = mode
+        session.editFeature(featureID, to: after) { [weak self] in
+            guard let self else { return }
+            self.session.save()
+            if self.mode == modeAtCall {
+                if self.session.document.body(with: bodyID) != nil {
+                    self.selection = [bodyID]
+                    self.mode = .selected(bodyID)
+                }
+            }
         }
     }
 
@@ -10896,11 +10925,18 @@ final class EditorViewModel {
         }
         mode = .idle
         prepareForHistoryChange()
-        session.editFeature(featureID, to: after)
-        session.save()
-        if session.document.body(with: hit.bodyID) != nil {
-            selection = [hit.bodyID]
-            mode = .selected(hit.bodyID)
+        let hitBodyID = hit.bodyID
+        // The selection follows only if nothing moved the editor on meanwhile.
+        let modeAtCall = mode
+        session.editFeature(featureID, to: after) { [weak self] in
+            guard let self else { return }
+            self.session.save()
+            if self.mode == modeAtCall {
+                if self.session.document.body(with: hitBodyID) != nil {
+                    self.selection = [hitBodyID]
+                    self.mode = .selected(hitBodyID)
+                }
+            }
         }
     }
 
@@ -10935,8 +10971,9 @@ final class EditorViewModel {
             let tools = [BodyRef(producer: owner.id, bodyID: hit.bodyID)]
             booleanEditingFeature = nil
             prepareForHistoryChange()
-            session.editFeature(featureID, to: .boolean(kind: nodeKind, target: target, tools: tools))
-            session.save()
+            session.editFeature(featureID, to: .boolean(kind: nodeKind, target: target, tools: tools)) { [weak self] in
+                self?.session.save()
+            }
             selection = [targetID]
             mode = .selected(targetID)
             return
@@ -11143,6 +11180,10 @@ final class EditorViewModel {
     // MARK: - Profile tools (Extrude / Revolve)
 
     struct ToolContext {
+        /// Which tool this is: a drag rewrites the context in place and keeps
+        /// it; a new tool (even one replacing another directly) gets a new one.
+        let instance = UUID()
+
         enum Kind {
             case extrude(distance: Double)
             /// Axis is a line in sketch-plane coordinates; angle in degrees.
@@ -11276,6 +11317,9 @@ final class EditorViewModel {
 
     var toolContext: ToolContext? {
         didSet {
+            // A tool closing, opening or being replaced by another ends the
+            // tool a pending commit belongs to (see `toolGeneration`).
+            if oldValue?.instance != toolContext?.instance { toolGeneration &+= 1 }
             // Kept in step, and written only when it differs: a drag on the
             // arrow sets `toolContext` on every step and leaves this alone.
             let outline = toolContext.map(ToolOutline.init)
@@ -13985,6 +14029,9 @@ final class EditorViewModel {
         title: String,
         context: ToolContext
     ) {
+        // A commit whose replay is still queued or in flight owns the tool
+        // until its `then` lands; a second commit meanwhile is ignored.
+        guard !(toolCommitOutstanding && session.isRebuildPending) else { return }
         if context.booleanOverride == .newBody {
             addStandaloneToolBody(preview: preview, title: title, context: context)
             return
@@ -14064,6 +14111,10 @@ final class EditorViewModel {
         // body; union/intersect keep the first touched target.
         let targets = kind == .subtract ? touched : [touched[0]]
         let hides = consumedSketchHideCommands(context)
+        /// False once the tool this commit came from is gone: the commit
+        /// still lands, but no message, mode or selection change follows.
+        var ui = true
+        func refuse(_ message: String) { if ui { errorMessage = message } }
 
         // Phase D: a SINGLE feature-owned target replays through the graph, so
         // the committed body is the evaluator's result — an OCCT B-rep with
@@ -14084,136 +14135,161 @@ final class EditorViewModel {
                    resolvedTargets: [BodyRef(
                        producer: targetOwner.id, bodyID: targets[0].target.id)]),
                outputBodyIDs: [targets[0].target.id]) {
-            session.recordAndRebuild([node], extra: hides, title: title)
-            if session.lastEvalErrors[node.id] == nil {
-                if replayIsSound(targets[0]) {
-                    finishToolCommit()
-                    return
-                }
-                session.undo()
-                errorMessage = MeshSeamKit.refusalMessage(for: targets[0].target.name)
-                return // the tool stays up
-            }
-            session.undo()
-        }
-
-        // Work every target out before changing any: a refused cut changes
-        // nothing and leaves the tool up.
-        var replacements: [ReplaceBodyCommand] = []
-        for entry in targets {
-            // Every kind, not just a cut: a union through the mesh below
-            // drops an analytic target (an imported part) to facets for good.
-            if case .extrude(let distance) = context.kind {
-                switch ExtrudeCutKit.cut(
-                    entry.target, outer: context.profile, holes: context.holes,
-                    extras: context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) },
-                    plane: context.plane, distance: distance, symmetric: context.symmetric,
-                    kind: kind
-                ) {
-                case .cut(let after):
-                    replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
-                    continue
-                case .failed(let message):
-                    errorMessage = message
+            toolCommitOutstanding = true
+            let generation = toolGeneration
+            // Everything that reads the replay's result runs once it lands.
+            session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
+                guard let self else { return }
+                self.toolCommitOutstanding = false
+                ui = generation == self.toolGeneration
+                if self.session.lastEvalErrors[node.id] == nil {
+                    if self.replayIsSound(targets[0]) {
+                        self.finishToolCommitIfCurrent(ui)
+                        return
+                    }
+                    self.session.undo()
+                    refuse(MeshSeamKit.refusalMessage(for: targets[0].target.name))
                     return // the tool stays up
-                case .declined:
-                    break // a mesh body: cut as a mesh, below
                 }
+                self.session.undo()
+                meshFallback()
             }
-            let merged: Euclid.Mesh
-            switch kind {
-            case .union:
-                merged = entry.worldTarget.union(mergeTool).makeWatertight()
-            case .subtract:
-                merged = entry.worldTarget.subtracting(mergeTool).makeWatertight()
-            case .intersect:
-                merged = entry.worldTarget.intersection(mergeTool).makeWatertight()
-            }
-            guard !merged.polygons.isEmpty else {
-                errorMessage = kind == .intersect
-                    ? L("The intersection is empty — the bodies don't overlap.")
-                    : L("The cut removed the entire body.")
-                cancelTool()
-                return
-            }
-            guard !MeshSeamKit.boolean(merged, opened: entry.worldTarget) else {
-                errorMessage = MeshSeamKit.refusalMessage(for: entry.target.name)
-                return // the tool stays up
-            }
-
-            // Preserve the pivot; rotation/scale bake into the mesh.
-            let pivot = entry.target.transform.translation
-            var transform = Transform3D.identity
-            transform.translation = pivot
-            let localMesh = merged.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
-            let after = Body(
-                id: entry.target.id,
-                name: entry.target.name,
-                transform: transform,
-                primitive: nil,
-                euclidMesh: localMesh,
-                revision: 0 // assigned by the command
-            )
-            replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
+            return
         }
+        meshFallback()
 
-        // A cut through several bodies: one history step for each body that
-        // has history, or the next rebuild would bring the uncut body back.
-        // Bodies without history are replaced in the same undo step.
-        if targets.count > 1 {
-            var nodes: [FeatureNode] = []
-            var unowned: [DocumentCommand] = []
-            for (entry, replacement) in zip(targets, replacements) {
-                if let owner = featureNode(owning: entry.target.id),
-                   let node = toolFeatureNode(
-                       context: context,
-                       boolean: BooleanIntent(
-                           op: kind.featureOp,
-                           resolvedTargets: [BodyRef(producer: owner.id, bodyID: entry.target.id)]),
-                       outputBodyIDs: [entry.target.id]) {
-                    nodes.append(node)
-                } else {
-                    unowned.append(replacement)
+        // The mesh path: the fallback when the replay reports an error, and
+        // the path for multi-body cuts and non-feature targets.
+        func meshFallback() {
+            // Work every target out before changing any: a refused cut changes
+            // nothing and leaves the tool up.
+            var replacements: [ReplaceBodyCommand] = []
+            for entry in targets {
+                // Every kind, not just a cut: a union through the mesh below
+                // drops an analytic target (an imported part) to facets for good.
+                if case .extrude(let distance) = context.kind {
+                    switch ExtrudeCutKit.cut(
+                        entry.target, outer: context.profile, holes: context.holes,
+                        extras: context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) },
+                        plane: context.plane, distance: distance, symmetric: context.symmetric,
+                        kind: kind
+                    ) {
+                    case .cut(let after):
+                        replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
+                        continue
+                    case .failed(let message):
+                        refuse(message)
+                        return // the tool stays up
+                    case .declined:
+                        break // a mesh body: cut as a mesh, below
+                    }
                 }
-            }
-            if !nodes.isEmpty {
-                session.recordAndRebuild(nodes, extra: unowned + hides, title: title)
-                let replayed = nodes.allSatisfy { session.lastEvalErrors[$0.id] == nil }
-                if replayed, targets.allSatisfy(replayIsSound) {
-                    finishToolCommit()
+                let merged: Euclid.Mesh
+                switch kind {
+                case .union:
+                    merged = entry.worldTarget.union(mergeTool).makeWatertight()
+                case .subtract:
+                    merged = entry.worldTarget.subtracting(mergeTool).makeWatertight()
+                case .intersect:
+                    merged = entry.worldTarget.intersection(mergeTool).makeWatertight()
+                }
+                guard !merged.polygons.isEmpty else {
+                    refuse(kind == .intersect
+                        ? L("The intersection is empty — the bodies don't overlap.")
+                        : L("The cut removed the entire body."))
+                    if ui { cancelTool() }
                     return
                 }
-                session.undo()
+                guard !MeshSeamKit.boolean(merged, opened: entry.worldTarget) else {
+                    refuse(MeshSeamKit.refusalMessage(for: entry.target.name))
+                    return // the tool stays up
+                }
+
+                // Preserve the pivot; rotation/scale bake into the mesh.
+                let pivot = entry.target.transform.translation
+                var transform = Transform3D.identity
+                transform.translation = pivot
+                let localMesh = merged.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
+                let after = Body(
+                    id: entry.target.id,
+                    name: entry.target.name,
+                    transform: transform,
+                    primitive: nil,
+                    euclidMesh: localMesh,
+                    revision: 0 // assigned by the command
+                )
+                replacements.append(ReplaceBodyCommand(title: title, before: entry.target, after: after))
             }
+
+            // A cut through several bodies: one history step for each body that
+            // has history, or the next rebuild would bring the uncut body back.
+            // Bodies without history are replaced in the same undo step.
+            if targets.count > 1 {
+                var nodes: [FeatureNode] = []
+                var unowned: [DocumentCommand] = []
+                for (entry, replacement) in zip(targets, replacements) {
+                    if let owner = featureNode(owning: entry.target.id),
+                       let node = toolFeatureNode(
+                           context: context,
+                           boolean: BooleanIntent(
+                               op: kind.featureOp,
+                               resolvedTargets: [BodyRef(producer: owner.id, bodyID: entry.target.id)]),
+                           outputBodyIDs: [entry.target.id]) {
+                        nodes.append(node)
+                    } else {
+                        unowned.append(replacement)
+                    }
+                }
+                if !nodes.isEmpty {
+                    toolCommitOutstanding = true
+                    let generation = toolGeneration
+                    session.recordAndRebuild(nodes, extra: unowned + hides, title: title) { [weak self] in
+                        guard let self else { return }
+                        self.toolCommitOutstanding = false
+                        ui = generation == self.toolGeneration
+                        let replayed = nodes.allSatisfy { self.session.lastEvalErrors[$0.id] == nil }
+                        if replayed, targets.allSatisfy(self.replayIsSound) {
+                            self.finishToolCommitIfCurrent(ui)
+                            return
+                        }
+                        self.session.undo()
+                        meshCommit(replacements)
+                    }
+                    return
+                }
+            }
+            meshCommit(replacements)
         }
 
-        var commands: [DocumentCommand] = replacements
-        // Spec §11: sketches auto-hide once a tool consumes
-        // them into a body, in the same undo step.
-        commands.append(contentsOf: hides)
-        // Record the tool's feature node with the resolved boolean intent even
-        // on this mesh path (as before the replay above existed), but only for
-        // a SINGLE feature-owned target — the evaluators apply one boolean
-        // into one target, so a multi-body cut or a non-feature target
-        // couldn't be faithfully replayed.
-        if targets.count == 1,
-           let targetOwner = featureNode(owning: targets[0].target.id),
-           let node = toolFeatureNode(
-               context: context,
-               boolean: BooleanIntent(
-                   op: kind.featureOp,
-                   resolvedTargets: [BodyRef(
-                       producer: targetOwner.id, bodyID: targets[0].target.id)]),
-               outputBodyIDs: [targets[0].target.id]) {
-            commands.append(AppendFeatureCommand(node: node))
+        func meshCommit(_ replacements: [ReplaceBodyCommand]) {
+            var commands: [DocumentCommand] = replacements
+            // Spec §11: sketches auto-hide once a tool consumes
+            // them into a body, in the same undo step.
+            commands.append(contentsOf: hides)
+            // Record the tool's feature node with the resolved boolean intent even
+            // on this mesh path (as before the replay above existed), but only for
+            // a SINGLE feature-owned target — the evaluators apply one boolean
+            // into one target, so a multi-body cut or a non-feature target
+            // couldn't be faithfully replayed.
+            if targets.count == 1,
+               let targetOwner = featureNode(owning: targets[0].target.id),
+               let node = toolFeatureNode(
+                   context: context,
+                   boolean: BooleanIntent(
+                       op: kind.featureOp,
+                       resolvedTargets: [BodyRef(
+                           producer: targetOwner.id, bodyID: targets[0].target.id)]),
+                   outputBodyIDs: [targets[0].target.id]) {
+                commands.append(AppendFeatureCommand(node: node))
+            }
+            if commands.count == 1 {
+                session.perform(commands[0])
+            } else {
+                // Multi-body cut is one undo step.
+                session.perform(CompositeCommand(title: title, commands: commands))
+            }
+            finishToolCommitIfCurrent(ui)
         }
-        if commands.count == 1 {
-            session.perform(commands[0])
-        } else {
-            // Multi-body cut is one undo step.
-            session.perform(CompositeCommand(title: title, commands: commands))
-        }
-        finishToolCommit()
     }
 
     /// A replayed cut left its body whole: a solid, or a mesh that wasn't
@@ -14229,6 +14305,20 @@ final class EditorViewModel {
 
     /// The tool is down. Nothing stays selected — the tap that ended it
     /// was on empty space, and a second tap to clear the body was a chore.
+    /// A tool commit's replay has not landed yet (see `commitToolResult`).
+    private var toolCommitOutstanding = false
+
+    /// Bumped whenever a tool opens or closes. A commit captures it; when its
+    /// replay lands under a different value the user cancelled or moved on,
+    /// so the result is kept but the tool's UI follow-ups are skipped.
+    private var toolGeneration = 0
+
+    /// `finishToolCommit` when the commit's tool is still the one up;
+    /// otherwise only the save it owes.
+    private func finishToolCommitIfCurrent(_ current: Bool) {
+        if current { finishToolCommit() } else { session.scheduleSave() }
+    }
+
     private func finishToolCommit() {
         toolContext = nil
         deselectAfterModification()
@@ -14261,6 +14351,9 @@ final class EditorViewModel {
             revision: preview.meshRevision
         )
         let hides = consumedSketchHideCommands(context)
+        /// False once the tool this commit came from is gone (see
+        /// `commitToolResult`).
+        var ui = true
         // A new stand-alone tool body is a `.newBody` history node; replaying
         // it makes the body the evaluator's B-rep (see `commitToolResult`).
         // The preview mesh below is the fallback when the replay errors.
@@ -14268,28 +14361,41 @@ final class EditorViewModel {
             context: context,
             boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
             outputBodyIDs: [body.id]) {
-            session.recordAndRebuild([node], extra: hides, title: title)
-            if session.lastEvalErrors[node.id] == nil,
-               session.document.bodies.contains(where: { $0.id == body.id }) {
-                finishToolCommit()
-                return
+            toolCommitOutstanding = true
+            let generation = toolGeneration
+            session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
+                guard let self else { return }
+                self.toolCommitOutstanding = false
+                ui = generation == self.toolGeneration
+                if self.session.lastEvalErrors[node.id] == nil,
+                   self.session.document.bodies.contains(where: { $0.id == body.id }) {
+                    self.finishToolCommitIfCurrent(ui)
+                    return
+                }
+                self.session.undo()
+                meshCommit()
             }
-            session.undo()
+            return
         }
-        var commands: [DocumentCommand] = [AddBodyCommand(body: body, title: title)]
-        commands.append(contentsOf: hides)
-        if let node = toolFeatureNode(
-            context: context,
-            boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
-            outputBodyIDs: [body.id]) {
-            commands.append(AppendFeatureCommand(node: node))
+        meshCommit()
+
+        // The preview mesh, when the replay errored.
+        func meshCommit() {
+            var commands: [DocumentCommand] = [AddBodyCommand(body: body, title: title)]
+            commands.append(contentsOf: hides)
+            if let node = toolFeatureNode(
+                context: context,
+                boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
+                outputBodyIDs: [body.id]) {
+                commands.append(AppendFeatureCommand(node: node))
+            }
+            if commands.count == 1 {
+                session.perform(commands[0])
+            } else {
+                session.perform(CompositeCommand(title: title, commands: commands))
+            }
+            finishToolCommitIfCurrent(ui)
         }
-        if commands.count == 1 {
-            session.perform(commands[0])
-        } else {
-            session.perform(CompositeCommand(title: title, commands: commands))
-        }
-        finishToolCommit()
     }
 
     /// Hide-the-consumed-sketch commands for a committing tool
@@ -14369,6 +14475,9 @@ final class EditorViewModel {
 
     func cancelTool() {
         toolContext = nil
+        // A commit still in flight no longer owns the tool; its landing
+        // clears nothing that matters, so the guard must not wait for it.
+        toolCommitOutstanding = false
         extrudeDragAnchor = nil
         cachedPullWorldBody = nil
         faceMoveActive = false
@@ -25232,9 +25341,10 @@ final class EditorViewModel {
     func rollbackToFeature(_ id: FeatureID) {
         guard let idx = session.document.features.index(of: id) else { return }
         prepareForHistoryChange()
-        session.setRollback(idx + 1)
-        sanitizeAfterHistoryChange()
-        session.save()
+        session.setRollback(idx + 1) { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+            self?.session.save()
+        }
     }
 
     /// Clear the rollback marker, returning the model to its latest state
@@ -25242,9 +25352,10 @@ final class EditorViewModel {
     /// but sanitize anyway for symmetry/safety.
     func clearRollback() {
         prepareForHistoryChange()
-        session.setRollback(nil)
-        sanitizeAfterHistoryChange()
-        session.save()
+        session.setRollback(nil) { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+            self?.session.save()
+        }
     }
 
     /// Select the bodies a feature owns, reusing the normal body-selection state.
@@ -25279,29 +25390,32 @@ final class EditorViewModel {
     /// Delete a history node and rebuild everything downstream in one undo step.
     func deleteFeature(_ id: FeatureID) {
         prepareForHistoryChange()
-        session.deleteFeature(id)
         // The deleted node's bodies are gone: a blend/shell pick or tool
         // context still holding one would keep drawing a ghost preview in a
         // stuck mode — the Items-panel bug, reachable from History too
         // (2026-08-25 review round 2).
-        sanitizeAfterHistoryChange()
-        session.save()
+        session.deleteFeature(id) { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+            self?.session.save()
+        }
     }
 
     /// Suppress / un-suppress a history node and rebuild downstream.
     func setFeatureSuppressed(_ id: FeatureID, _ value: Bool) {
         prepareForHistoryChange()
-        session.setSuppressed(id, value)
-        sanitizeAfterHistoryChange()
-        session.save()
+        session.setSuppressed(id, value) { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+            self?.session.save()
+        }
     }
 
     /// Drag-reorder a history node to a new position and rebuild downstream.
     func moveFeature(_ id: FeatureID, to newIndex: Int) {
         prepareForHistoryChange()
-        session.moveFeature(id, to: newIndex)
-        sanitizeAfterHistoryChange()
-        session.save()
+        session.moveFeature(id, to: newIndex) { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+            self?.session.save()
+        }
     }
 
     /// Fit the camera to the world AABB of a feature's output bodies.
@@ -25328,8 +25442,9 @@ final class EditorViewModel {
               let after = Self.kind(node.kind, replacingScalar: value)
         else { return }
         prepareForHistoryChange()
-        session.editFeature(id, to: after)
-        session.save()
+        session.editFeature(id, to: after) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Edit one of a feature's scalars by key (History row fields). The
@@ -25347,8 +25462,9 @@ final class EditorViewModel {
             prepareForHistoryChange()
             session.editFeature(id, to: .draftExtrude(
                 profile: profile, plane: plane, distance: distance,
-                taperAngle: Expr(value: value), symmetric: symmetric, boolean: boolean))
-            session.save()
+                taperAngle: Expr(value: value), symmetric: symmetric, boolean: boolean)) { [weak self] in
+                self?.session.save()
+            }
         case .rotateAngle:
             guard let node = session.document.features.node(id),
                   case let .rotateFace(face, angle, axis) = node.kind
@@ -25356,8 +25472,9 @@ final class EditorViewModel {
             let radians = value * Double.pi / 180
             guard abs(radians - angle.value) > 1e-12 else { return }
             prepareForHistoryChange()
-            session.editFeature(id, to: .rotateFace(face: face, angle: Expr(value: radians), axis: axis))
-            session.save()
+            session.editFeature(id, to: .rotateFace(face: face, angle: Expr(value: radians), axis: axis)) { [weak self] in
+                self?.session.save()
+            }
         }
     }
 
@@ -25382,8 +25499,9 @@ final class EditorViewModel {
             return
         }
         prepareForHistoryChange()
-        session.editFeature(id, to: after)
-        session.save()
+        session.editFeature(id, to: after) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Pick one of a feature's choice options by its label (History row
@@ -25396,8 +25514,9 @@ final class EditorViewModel {
               picked != current
         else { return }
         prepareForHistoryChange()
-        session.editFeature(id, to: .boolean(kind: picked, target: target, tools: tools))
-        session.save()
+        session.editFeature(id, to: .boolean(kind: picked, target: target, tools: tools)) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// The same feature kind with its primary scalar replaced, or nil if it has
@@ -25461,8 +25580,9 @@ final class EditorViewModel {
         let formula = ExpressionEvaluator.identifiers(in: text).isEmpty ? nil : text
         guard let after = Self.kind(node.kind, replacingExpr: Expr(value: value, formula: formula)) else { return }
         prepareForHistoryChange()
-        session.editFeature(id, to: after)
-        session.save()
+        session.editFeature(id, to: after) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// The current `PatternSpec` of a `.pattern` node, or nil if `id` isn't a
@@ -25484,8 +25604,9 @@ final class EditorViewModel {
         guard clamped != spec.count else { return }
         spec.count = clamped
         prepareForHistoryChange()
-        session.editPatternFeature(id, spec: spec)
-        session.save()
+        session.editPatternFeature(id, spec: spec) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// History-panel edit: change a linear pattern's adjacent-center spacing.
@@ -25495,8 +25616,9 @@ final class EditorViewModel {
         guard v != spec.spacing else { return }
         spec.spacing = v
         prepareForHistoryChange()
-        session.editPatternFeature(id, spec: spec)
-        session.save()
+        session.editPatternFeature(id, spec: spec) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// History-panel edit: change a circular pattern's first→last sweep, given
@@ -25508,8 +25630,9 @@ final class EditorViewModel {
         guard radians != spec.totalAngle else { return }
         spec.totalAngle = radians
         prepareForHistoryChange()
-        session.editPatternFeature(id, spec: spec)
-        session.save()
+        session.editPatternFeature(id, spec: spec) { [weak self] in
+            self?.session.save()
+        }
     }
 
     /// Short label for a feature kind (History panel row subtitle).
