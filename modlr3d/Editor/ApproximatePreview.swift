@@ -55,7 +55,7 @@ nonisolated enum ApproximatePreview {
         let fixedNormal: SIMD3<Float>?
         if let planarNormal {
             let len = simd_length(planarNormal)
-            guard len > 1e-6 else { return nil }
+            guard len.isFinite, len > 1e-6 else { return nil }
             fixedNormal = planarNormal / len
         } else {
             fixedNormal = nil
@@ -161,6 +161,9 @@ nonisolated enum ApproximatePreview {
     /// moved cap + walls along each boundary edge + the original face reversed as the base.
     /// Outward-facing for either sign of `distance`.
     static func prism(_ loop: FaceLoop, distance: Float) -> RenderMesh {
+        guard distance.isFinite else {
+            return RenderMesh(positions: [], normals: [], indices: [])
+        }
         #if DEBUG
         Debug.recordPrism()
         #endif

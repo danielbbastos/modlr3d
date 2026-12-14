@@ -1491,6 +1491,8 @@ final class EditorViewModel {
                 id: approxFacePreviewID,
                 renderMesh: approx.mesh,
                 edges: nil,
+                // Bit 60 is reserved for approximate drag previews (distinct from
+                // blends 62, shell 61, delete-face 57, and replace-face 56).
                 meshRevision: (1 << 60) | approx.revision,
                 modelMatrix: source.transform.matrixFloat,
                 baseColor: approx.isAdditive ? Renderer.approximateAdditiveColor : Renderer.approximateSubtractiveColor,
@@ -11462,8 +11464,6 @@ final class EditorViewModel {
             }
             // A prism shows beside its body, never in its place — except the
             // face's own prism, whose result is shown below.
-            context.previewReplacesSource = false
-            context.prismTool = nil
             if context.extrudesFacePrism {
                 if abs(distance) <= 1e-4 {
                     clearApproximateFacePreview()
@@ -11479,23 +11479,9 @@ final class EditorViewModel {
                     clearApproximateFacePreview()
                 }
             }
-            var solid = KernelOps.extrude(
-                profile: context.profile,
-                holes: context.holes,
-                in: context.plane,
-                distance: distance,
-                symmetric: context.symmetric
-            )
-            for extra in context.extraProfiles {
-                solid = solid.union(KernelOps.extrude(
-                    profile: extra.profile,
-                    holes: extra.holes,
-                    in: context.plane,
-                    distance: distance,
-                    symmetric: context.symmetric
-                ))
-            }
-            mesh = solid
+            context.previewReplacesSource = false
+            context.prismTool = nil
+            mesh = extrudeSolidMesh(context, distance: distance)
         case .revolve(let axis, let angle):
             mesh = KernelOps.revolve(
                 profile: context.profile,
@@ -11575,6 +11561,41 @@ final class EditorViewModel {
         }
     }
 
+    /// The Euclid extrude solid for `context` at `distance`.
+    private func extrudeSolidMesh(_ context: ToolContext, distance: Double) -> Euclid.Mesh {
+        var solid = KernelOps.extrude(
+            profile: context.profile,
+            holes: context.holes,
+            in: context.plane,
+            distance: distance,
+            symmetric: context.symmetric
+        )
+        for extra in context.extraProfiles {
+            solid = solid.union(KernelOps.extrude(
+                profile: extra.profile,
+                holes: extra.holes,
+                in: context.plane,
+                distance: distance,
+                symmetric: context.symmetric
+            ))
+        }
+        return solid
+    }
+
+    private func facePrismToolBody(_ context: ToolContext, distance: Double,
+                                   revision: UInt64) -> Body? {
+        let mesh = extrudeSolidMesh(context, distance: distance)
+        guard !mesh.polygons.isEmpty else { return nil }
+        return Body(
+            id: toolPreviewID,
+            name: "Tool Preview",
+            transform: .identity,
+            primitive: nil,
+            euclidMesh: mesh,
+            revision: revision
+        )
+    }
+
     /// The kernel inputs of a face-prism Extrude preview; nil when the body
     /// has no B-rep or the Result is New Body or Intersect (the plain prism
     /// preview then stays).
@@ -11614,6 +11635,7 @@ final class EditorViewModel {
             context.facePrismRefused = nil
         case let .failure(error):
             context.preview = context.prismTool
+                ?? facePrismToolBody(context, distance: distance, revision: context.previewRevision)
             context.previewReplacesSource = false
             context.lastBuiltDistance = nil
             context.previewSourceRevision = nil
@@ -13038,13 +13060,15 @@ final class EditorViewModel {
             case let .failure(error):
                 if isSubtract {
                     self.errorMessage = L("The cut in “\(live.name)” failed: \(error.message)")
-                } else if let preview = current.preview {
+                } else if let prism = current.prismTool
+                    ?? self.facePrismToolBody(current, distance: distance,
+                                              revision: current.previewRevision) {
                     let n = current.plane.normal
                     let sign: Double = distance >= 0 ? 1 : -1
                     let sampleWorld = current.plane.toWorld(current.profile.centroid) + n * sign * 0.01
                     let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
                     self.commitToolResult(
-                        preview: current.prismTool ?? preview,
+                        preview: prism,
                         mergeTool: self.overlapExtrudeTool(current, distance: distance),
                         sample: sample,
                         title: L("Extrude"),
