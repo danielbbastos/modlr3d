@@ -2042,6 +2042,16 @@ its right; Normal to Sketch is its own button under it (plane-with-normal
 glyph, `LookAtSketch`). While sketching, Delete sits right of Undo|Redo
 (`DeleteButton`). The gizmo/sketch/section badges and the bottom bars inset
 past open side panels so they no longer overlap the Items panel.
+**Body rail reorganized (2026-12-15):** the body-mode rail is Sketch,
+Modify, Transform, Reference and Measure, each with its own line glyph in the
+sketch-tool style (`SketchToolIconKind.railSketch` … `.railMeasure`). Union,
+Subtract and Intersect moved from Combine to the end of Modify; the old
+Construct group is labelled Reference (its id stays `ConstructGroup`); Delete
+left the rail and sits right of Undo|Redo in body mode too (`DeleteButton`),
+as it does while sketching. Material left the rail for the Visualization
+panel, and Variables left the top bar for an `f(x)` chip beside History
+(`VariablesButton`). The view cube is larger (104 pt) and sits lower, so its
+Y axis clears the top bar.
 **Sketch rail round 5 (2026-12-09):** the rail is Exit Sketch, Construct
 (`ConstructionButton`), a divider, exactly six draw tools (Line/Arc, Spline,
 Rectangle, Circle, Ellipse, Polygon) and More; Text, Offset Edge, Project,
@@ -2463,8 +2473,10 @@ Items panel's place. **Materials:** a 48-entry library in ten categories
 (Metal, Plastic, Rubber, Wood, Glass, Stone, Ceramic, Fabric, Paint,
 Emissive) with instant search and a category filter, a **Used Materials**
 row (most used first), tap-to-apply over the selection (one undo step),
-Edit… (the Material sheet, now with Opacity and **Glow**) and Reset to
-Default. Glass is see-through (drawn in the blended pass). **Glow**
+Reset to Default, and below the library the **Custom** and **Texture
+Mapping** sections (formerly the Material sheet, with Opacity and **Glow**)
+with an Apply button. The panel fills the height beside the viewport and has
+a resize grip up to 1.5× its 340 pt width. Glass is see-through (drawn in the blended pass). **Glow**
 (`BodyMaterialSpec.emission`, optional in the record) shows the surface's
 own colour, brightened, whatever the light — no bloom. **Environment**
 (`VisualizationEnvironment`, saved with the design: `Project.visualizationData`
@@ -2504,7 +2516,7 @@ image textures for library materials, auto-match mapping, custom
 USDZ / AR, Generative Render.
 **Texture mapping (2026-10-15):** a material can carry a pattern — Wood
 Grain, Brushed, Carbon Fibre, Knurl, Speckle, Marble — with its **Size**
-(one repeat, mm on the part) and **Rotation**, set in the Material sheet's
+(one repeat, mm on the part) and **Rotation**, set in the Visualization panel's
 Texture Mapping section (a new pattern starts at its own size). Patterns
 are computed in the shader from the body's own coordinates
 (`patternAlbedo` in Shaders.metal and renderer.ts, kept in step), so they

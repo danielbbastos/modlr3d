@@ -4,7 +4,8 @@
 //
 //  Tools ▸ Visualize (spec §14): the Visualization panel. Materials — the
 //  library by category with search, the materials the design already uses,
-//  and the selected bodies' material to edit or reset — and Environment —
+//  and the selection's material to reset or edit (`MaterialEditor`: custom
+//  colour and finish, texture mapping) — and Environment —
 //  lighting presets, the sun's rotation, elevation and intensity, the
 //  background and the ground shadow — Decals — images put on the bodies —
 //  plus Capture for a clean picture.
@@ -13,6 +14,10 @@
 import SwiftUI
 
 struct VisualizationPanelView: View {
+    /// Default width; the person can drag it up to half as wide again.
+    static let baseWidth: CGFloat = 340
+    static let widthRange: ClosedRange<CGFloat> = baseWidth...(baseWidth * 1.5)
+
     @Bindable var viewModel: EditorViewModel
     /// Opens the Screenshot sheet (owned by EditorView).
     let onCapture: () -> Void
@@ -54,8 +59,9 @@ struct VisualizationPanelView: View {
             }
         }
         .padding(12)
-        .frame(width: 300)
-        .frame(maxHeight: 600)
+        // Width and height come from `ResizableSidePanel`: full height,
+        // drag-resizable; the tabs scroll inside.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
         // A container, so the panel's id does not replace its controls' ids.
@@ -84,9 +90,6 @@ struct VisualizationPanelView: View {
                         .font(.caption)
                         .foregroundStyle(Color.barLabel)
                     Spacer()
-                    Button("Edit…") { viewModel.showMaterialSheet = true }
-                        .font(.caption)
-                        .accessibilityIdentifier("VisualizeEditMaterial")
                     Button("Reset") { viewModel.resetMaterial() }
                         .font(.caption)
                         .accessibilityIdentifier("VisualizeResetMaterial")
@@ -115,6 +118,10 @@ struct VisualizationPanelView: View {
                 Text("No materials match “\(query)”.").font(.caption).foregroundStyle(Color.barLabel)
             }
             swatchGrid(found.map { ($0.name, $0.spec) }, idPrefix: "Material")
+            // The selection's own material, to fine-tune or texture.
+            if viewModel.visualizeHasSelection {
+                MaterialEditor(current: viewModel.materialForSelection) { viewModel.applyMaterial($0) }
+            }
         }
     }
 
@@ -126,7 +133,7 @@ struct VisualizationPanelView: View {
     }
 
     private func swatchGrid(_ items: [(name: String, spec: BodyMaterialSpec)], idPrefix: String) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 10) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 Button {
                     viewModel.applyMaterial(item.spec)

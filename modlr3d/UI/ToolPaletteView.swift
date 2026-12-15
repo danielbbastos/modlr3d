@@ -269,7 +269,7 @@ struct ToolPaletteView: View {
     private var bodyEntries: [PaletteEntry] {
         // Delete sits in the bottom-left cluster beside Undo/Redo, as in sketch mode.
         [.item(sketchItem), .group(modifyGroup), .group(transformGroup),
-         .group(constructGroup), .item(measureItem), .item(materialItem)]
+         .group(constructGroup), .item(measureItem)]
     }
 
     /// Tools that always live in the More column (in this order) unless one
@@ -542,12 +542,6 @@ struct ToolPaletteView: View {
                  active: isMode { if case .measuring = $0 { return true }; return false },
                  accessibilityID: "MeasureButton", run: { viewModel.toggleMeasure() },
                  iconKind: .railMeasure)
-    }
-
-    private var materialItem: ToolItem {
-        ToolItem(id: "Material", label: L("Material"), icon: "paintpalette",
-                 enabled: !viewModel.selection.isEmpty, accessibilityID: "MaterialButton",
-                 run: { viewModel.showMaterialSheet = true }, iconKind: .railMaterial)
     }
 
     /// Sketch ▸ Mirror: select shapes, tap Mirror, then tap the line to

@@ -18,8 +18,9 @@ Circle (204,421) Arc (252,421) Ellipse (300,421) Polygon (348,421).
 Modify (46,485) → flyout row at y ≈ 480 (it follows the palette's vertical
 centring, 473–485): Extrude (108) Revolve (156) Sweep (204) Loft (252)
 Helix (300) Chamfer (348) Fillet (396) Shell (443) Replace Face (498) Delete
-Face (558). Transform (46,550), Combine (46,612), Select (45,860), Delete
-(45,927). Toolbar: Undo (427,54), Zoom to Fit (537,54), Views menu (593,54),
+Face (558), then Union, Subtract and Intersect. Transform (46,550), Reference
+and Measure follow; Delete sits right of Undo|Redo in the bottom-left corner
+(coordinates predate the 2026-12-15 rail change: re-measure before use). Toolbar: Undo (427,54), Zoom to Fit (537,54), Views menu (593,54),
 History (647,54), Items panel (773,54).
 
 Sketch mode palette: Line (46,277) Rect (46,341) Circle (46,405) Arc

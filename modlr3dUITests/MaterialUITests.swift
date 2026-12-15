@@ -2,10 +2,10 @@
 //  MaterialUITests.swift
 //  modlr3dUITests
 //
-//  Plan §B15: the Material sheet on the seeded selected box — pick the Steel
-//  preset, Apply (undoable SetMaterialCommand), then Undo restores the
-//  default material (verified through the sheet's metallic readout). Plus a
-//  Ground Shadow toggle smoke test in the Views menu.
+//  Plan §B15: the Visualization panel's material editor on the seeded
+//  selected box — apply Steel from the library (undoable SetMaterialCommand),
+//  then Undo restores the default material (verified through the editor's
+//  metallic readout). Plus a Ground Shadow toggle smoke test in the Views menu.
 //
 
 import XCTest
@@ -26,15 +26,20 @@ final class MaterialUITests: XCTestCase {
         return app
     }
 
-    /// Opens the Material sheet (seeded box is selected) and returns the
-    /// metallic readout element.
-    private func openMaterialSheet(_ app: XCUIApplication) -> XCUIElement {
-        let materialButton = app.buttons["MaterialButton"]
-        XCTAssertTrue(materialButton.waitForExistence(timeout: 10))
-        materialButton.tap()
+    /// Opens the Visualization panel (the seeded box is selected) and
+    /// scrolls its material editor's metallic readout into view.
+    private func openMaterialEditor(_ app: XCUIApplication) -> XCUIElement {
+        let panel = app.descendants(matching: .any)["VisualizationPanel"]
+        if !panel.exists {
+            let visualize = app.buttons["VisualizeButton"]
+            XCTAssertTrue(visualize.waitForExistence(timeout: 10))
+            visualize.tap()
+            XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        }
         let metallicValue = app.staticTexts["MaterialMetallicValue"]
         XCTAssertTrue(metallicValue.waitForExistence(timeout: 3),
-                      "The Material sheet should present with its sliders")
+                      "The panel should show the material editor for the selection")
+        for _ in 0..<8 where !metallicValue.isHittable { panel.swipeUp(velocity: .slow) }
         return metallicValue
     }
 
@@ -42,37 +47,31 @@ final class MaterialUITests: XCTestCase {
         let app = launchSeeded()
 
         // The seeded box carries the default material: metallic 0%.
-        var metallicValue = openMaterialSheet(app)
+        let metallicValue = openMaterialEditor(app)
         XCTAssertEqual(metallicValue.label, "0%",
                        "Seeded box should open on the default material")
 
-        // Pick Steel: the sliders jump to the preset (metallic 100%).
-        let steel = app.buttons["MaterialPresetSteel"]
+        // Steel from the library: one undoable SetMaterialCommand, and the
+        // editor follows the body's new material (metallic 100%).
+        let search = app.textFields["MaterialSearch"]
+        let panel = app.descendants(matching: .any)["VisualizationPanel"]
+        for _ in 0..<8 where !search.isHittable { panel.swipeDown(velocity: .slow) }
+        search.tap()
+        // Return dismisses the keyboard, which would otherwise cover Undo.
+        search.typeText("steel\n")
+        let steel = app.buttons["Material_Steel"]
         XCTAssertTrue(steel.waitForExistence(timeout: 3))
         steel.tap()
-        XCTAssertEqual(metallicValue.label, "100%",
-                       "Picking Steel should load its metallic factor")
-
-        // Apply commits one undoable SetMaterialCommand.
-        app.buttons["MaterialApply"].tap()
-        XCTAssertFalse(metallicValue.waitForExistence(timeout: 2),
-                       "Apply should dismiss the sheet")
-
-        // Reopen: the stored material is Steel now.
-        metallicValue = openMaterialSheet(app)
-        XCTAssertEqual(metallicValue.label, "100%",
-                       "The applied Steel material should persist on the body")
-        app.buttons["MaterialCancel"].tap()
-        XCTAssertFalse(metallicValue.waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["UsedMaterial_Steel"].waitForExistence(timeout: 3))
+        XCTAssertEqual(openMaterialEditor(app).label, "100%",
+                       "The applied Steel material should show in the editor")
 
         // Undo restores the default material (selection is untouched).
         let undo = app.buttons["UndoButton"]
         XCTAssertTrue(undo.isEnabled)
         undo.tap()
-        metallicValue = openMaterialSheet(app)
-        XCTAssertEqual(metallicValue.label, "0%",
+        XCTAssertEqual(openMaterialEditor(app).label, "0%",
                        "Undo should restore the default material")
-        app.buttons["MaterialCancel"].tap()
     }
 
     func testGroundShadowToggleSmoke() throws {

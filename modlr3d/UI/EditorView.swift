@@ -267,6 +267,8 @@ struct EditorView: View {
     /// Side panel widths the person dragged (see `ResizableSidePanel`).
     @AppStorage("historyPanelWidth") private var historyPanelWidth: Double = 290
     @AppStorage("itemsPanelWidth") private var itemsPanelWidth: Double = 290
+    @AppStorage("visualizationPanelWidth") private var visualizationPanelWidth: Double =
+        Double(VisualizationPanelView.baseWidth)
     /// The viewport's width, for the side panels' upper clamp.
     @State private var viewportWidth: CGFloat = 0
     @State private var viewportHeight: CGFloat = 0
@@ -1671,18 +1673,25 @@ struct EditorView: View {
                 // Visualization panel (spec §14) in place of the Items panel.
                 if viewModel.visualizeActive {
                     if !viewModel.visualizePanelHidden {
-                    VisualizationPanelView(viewModel: viewModel, onCapture: { showScreenshotOptions = true },
-                                           onAddDecal: { fromPhotos in
-                        if fromPhotos {
-                            photoPickerForDecal = true
-                            showPhotoPicker = true
-                        } else {
-                            importRequest = .decal
-                            showImporter = true
+                        // Full height down to the bottom bars, like Items; drag
+                        // the left edge up to half as wide again.
+                        ResizableSidePanel(edge: .trailing, width: $visualizationPanelWidth,
+                                           availableWidth: viewportWidth,
+                                           widthRange: VisualizationPanelView.widthRange) {
+                            VisualizationPanelView(viewModel: viewModel, onCapture: { showScreenshotOptions = true },
+                                                   onAddDecal: { fromPhotos in
+                                if fromPhotos {
+                                    photoPickerForDecal = true
+                                    showPhotoPicker = true
+                                } else {
+                                    importRequest = .decal
+                                    showImporter = true
+                                }
+                            })
                         }
-                    })
                         .padding(.trailing, 14)
                         .padding(.top, 8)
+                        .padding(.bottom, rightClusterRestingBottom)
                     }
                 } else if showAssistantPanel {
                     // No inset for the bottom bars: on an iPhone in landscape
@@ -1774,22 +1783,37 @@ struct EditorView: View {
             }
     }
 
-    /// Bottom-left corner: History over the Undo | Redo capsule.
+    /// Bottom-left corner: History and Variables over the Undo | Redo
+    /// capsule. Variables sits here because its panel opens just above.
     private func leftCornerCluster(_ viewModel: EditorViewModel) -> some View {
         let canUndo = viewModel.session.undoStack.canUndo || viewModel.hasPendingRectangle
         let canRedo = viewModel.session.undoStack.canRedo
         return VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(Self.panelAnimation) { viewModel.showHistoryPanel.toggle() }
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
-                    .frame(width: 44, height: 44)
-                    .chromeChip(selected: viewModel.showHistoryPanel)
+            HStack(spacing: 14) {
+                Button {
+                    withAnimation(Self.panelAnimation) { viewModel.showHistoryPanel.toggle() }
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .frame(width: 44, height: 44)
+                        .chromeChip(selected: viewModel.showHistoryPanel)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("History")
+                .accessibilityAddTraits(viewModel.showHistoryPanel ? .isSelected : [])
+                .accessibilityIdentifier("HistoryButton")
+
+                Button {
+                    viewModel.showVariablesPanel.toggle()
+                } label: {
+                    Image(systemName: "function")
+                        .frame(width: 44, height: 44)
+                        .chromeChip(selected: viewModel.showVariablesPanel)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("Variables"))
+                .accessibilityAddTraits(viewModel.showVariablesPanel ? .isSelected : [])
+                .accessibilityIdentifier("VariablesButton")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("History")
-            .accessibilityAddTraits(viewModel.showHistoryPanel ? .isSelected : [])
-            .accessibilityIdentifier("HistoryButton")
 
             HStack(spacing: 14) {
                 HStack(spacing: 0) {
@@ -2386,13 +2410,6 @@ struct EditorView: View {
                     }
                     .accessibilityIdentifier("ViewsMenu")
 
-                    Button {
-                        viewModel.showVariablesPanel.toggle()
-                    } label: {
-                        ToolbarLabel(L("Variables"), systemImage: "function")
-                    }
-                    .accessibilityIdentifier("VariablesButton")
-
                     // The built-in assistant (#119), on the person's own API key.
                     Button {
                         withAnimation(Self.panelAnimation) { showAssistantPanel.toggle() }
@@ -2914,16 +2931,6 @@ struct EditorView: View {
             .fullScreenCover(isPresented: Binding(get: { viewModel.showDrawingSheet },
                                                   set: { if !$0 { viewModel.closeDrawing() } })) {
                 DrawingSheetView(viewModel: viewModel)
-            }
-            .dismissibleSheet(isPresented: Binding(
-                get: { viewModel.showMaterialSheet },
-                set: { viewModel.showMaterialSheet = $0 }
-            )) {
-                // Body material assignment (plan §B15): one undoable
-                // SetMaterialCommand over the whole selection.
-                MaterialSheet(initial: viewModel.materialForSelection) { spec in
-                    viewModel.applyMaterial(spec)
-                }
             }
             .dismissibleSheet(isPresented: Binding(
                 get: { viewModel.showFieldOfViewSheet },

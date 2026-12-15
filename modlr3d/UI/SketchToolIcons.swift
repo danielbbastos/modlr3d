@@ -13,8 +13,8 @@ enum SketchToolIconKind: Equatable {
     case sketchMenu, renameSketch, moveSketchToPlane, mergeSketches, newSketchHere
     case constraint(SketchConstraintKind)
     /// Body-mode left rail: Sketch, the Modify / Transform / Reference
-    /// groups, Measure and Material.
-    case railSketch, railModify, railTransform, railReference, railMeasure, railMaterial
+    /// groups and Measure.
+    case railSketch, railModify, railTransform, railReference, railMeasure
 
     /// The tool's name in the rail label beside the bar.
     var railTitle: String {
@@ -47,7 +47,6 @@ enum SketchToolIconKind: Equatable {
         case .railTransform: L("Transform")
         case .railReference: L("Reference")
         case .railMeasure: L("Measure")
-        case .railMaterial: L("Material")
         }
     }
 
@@ -336,7 +335,7 @@ struct SketchToolIcon: View {
                         local([(33, 4), (33, 14)]), local([(28, 9), (38, 9)])]
         case .constraint(let kind):
             constraintParts(kind, g, &r)
-        case .railSketch, .railModify, .railTransform, .railReference, .railMeasure, .railMaterial:
+        case .railSketch, .railModify, .railTransform, .railReference, .railMeasure:
             railParts(kind, g, &r)
         }
         return r
@@ -385,22 +384,6 @@ struct SketchToolIcon: View {
                 + ([14, 20, 26, 32] as [CGFloat]).map { x in g.poly([(x, 37), (x, 34)]) }
             r.dots = [(8, 37)]
             r.dotRadius = 2
-        case .railMaterial:
-            // A paint palette: thumb notch, three ring wells and one dot.
-            var palette = Path()
-            palette.move(to: CGPoint(x: 22, y: 6))
-            palette.addCurve(to: CGPoint(x: 5, y: 22), control1: CGPoint(x: 10, y: 6), control2: CGPoint(x: 5, y: 14))
-            palette.addCurve(to: CGPoint(x: 22, y: 38), control1: CGPoint(x: 5, y: 32), control2: CGPoint(x: 13, y: 38))
-            palette.addCurve(to: CGPoint(x: 25.5, y: 32), control1: CGPoint(x: 26, y: 38), control2: CGPoint(x: 27.5, y: 35))
-            palette.addCurve(to: CGPoint(x: 29, y: 26.5), control1: CGPoint(x: 23.5, y: 29), control2: CGPoint(x: 25.5, y: 26.5))
-            palette.addLine(to: CGPoint(x: 32, y: 26.5))
-            palette.addCurve(to: CGPoint(x: 39, y: 19.5), control1: CGPoint(x: 36, y: 26.5), control2: CGPoint(x: 39, y: 23.5))
-            palette.addCurve(to: CGPoint(x: 22, y: 6), control1: CGPoint(x: 39, y: 11.5), control2: CGPoint(x: 32, y: 6))
-            palette.closeSubpath()
-            r.shapes = [g.design(palette)]
-            r.thin = [g.ellipse(21.5, 12.5, 2.6, 2.6), g.ellipse(30.5, 15, 2.6, 2.6), g.ellipse(12.5, 27.5, 2.6, 2.6)]
-            r.dots = [(14, 18.5)]
-            r.dotRadius = 2.6
         default:
             break
         }

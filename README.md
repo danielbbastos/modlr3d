@@ -194,9 +194,10 @@ rebuild the framework from OCCT source instead, see `scripts/build_occt_ios.sh`.
   Bodies/Sketches filter chips, a multi-selection info bar, and one-command
   Delete. **Select Through**: long-press lists every body under the point
   by depth.
-- **Materials (visualization-lite)** — a Material sheet on the selection
-  with presets (Steel, Aluminum, Brass, plastics, Rubber, Wood), custom
-  color + metallic/roughness sliders, persisted per body and undoable;
+- **Materials (visualization-lite)** — in the Visualization panel: a
+  preset library (Steel, Aluminum, Brass, plastics, Rubber, Wood…), custom
+  color + metallic/roughness sliders and texture mapping for the selection,
+  persisted per body and undoable;
   optional ground blob shadows.
 - **Insert Image** — place PNG/JPEG reference pictures from Photos or Files
   on any plane (auto-sized, aspect preserved); move with the gizmo, tune

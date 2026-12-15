@@ -41,12 +41,14 @@ struct ResizableSidePanel<Content: View>: View {
     @Binding var width: Double
     /// The viewport's width, for the upper clamp.
     let availableWidth: CGFloat
+    /// Narrowest and widest the panel may be dragged (before the viewport clamp).
+    var widthRange: ClosedRange<CGFloat> = ResizablePanelWidth.defaultRange
     @ViewBuilder let content: () -> Content
 
     @State private var dragStartWidth: CGFloat?
 
     var body: some View {
-        let shown = ResizablePanelWidth.clamped(width, available: availableWidth)
+        let shown = ResizablePanelWidth.clamped(width, available: availableWidth, range: widthRange)
         content()
             .frame(width: shown)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -75,7 +77,8 @@ struct ResizableSidePanel<Content: View>: View {
                 let start = dragStartWidth ?? shown
                 if dragStartWidth == nil { dragStartWidth = start }
                 let delta = edge == .leading ? translation : -translation
-                width = Double(ResizablePanelWidth.clamped(start + delta, available: availableWidth))
+                width = Double(ResizablePanelWidth.clamped(start + delta, available: availableWidth,
+                                                           range: widthRange))
             } onEnded: {
                 dragStartWidth = nil
             }
@@ -122,12 +125,17 @@ private struct PanelResizePanRecognizer: UIViewRepresentable {
 /// Width rule for `ResizableSidePanel`, kept non-generic so tests and the
 /// editor's layout can call it.
 enum ResizablePanelWidth {
-    /// `width` held between the base (290) and twice that, and never wider
-    /// than the viewport less a margin; an unmeasured (0) viewport gives the
-    /// base width.
-    static func clamped(_ width: CGFloat, available: CGFloat) -> CGFloat {
-        let minWidth = ResizableSidePanel<EmptyView>.minWidth
-        let upper = max(minWidth, min(ResizableSidePanel<EmptyView>.maxWidth,
+    /// History and Items: the base (290) to twice that.
+    static var defaultRange: ClosedRange<CGFloat> {
+        ResizableSidePanel<EmptyView>.minWidth...ResizableSidePanel<EmptyView>.maxWidth
+    }
+
+    /// `width` held within `range`, and never wider than the viewport less a
+    /// margin; an unmeasured (0) viewport gives the range's lower bound.
+    static func clamped(_ width: CGFloat, available: CGFloat,
+                        range: ClosedRange<CGFloat> = defaultRange) -> CGFloat {
+        let minWidth = range.lowerBound
+        let upper = max(minWidth, min(range.upperBound,
                                       available - ResizableSidePanel<EmptyView>.margin))
         guard width.isFinite else { return minWidth }
         return min(max(width, minWidth), upper)

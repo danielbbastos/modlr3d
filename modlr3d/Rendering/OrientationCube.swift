@@ -17,8 +17,8 @@ import CoreGraphics
 nonisolated enum OrientationCube {
     /// On-screen footprint (points) and placement in the top-trailing corner,
     /// below the navigation bar chrome.
-    static let sizePoints: CGFloat = 92
-    static let topInset: CGFloat = 96
+    static let sizePoints: CGFloat = 104
+    static let topInset: CGFloat = 112
     static let trailingInset: CGFloat = 34
 
     /// Cube-local half extent; the ortho volume leaves margin so the rotated
