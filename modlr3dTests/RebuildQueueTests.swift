@@ -385,4 +385,92 @@ final class RebuildQueueTests: XCTestCase {
         await session.rebuildsSettled()
         XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
     }
+
+    func testTwoDifferentSketchesEditedBackToBackWhileBusyUndoAtomically() async throws {
+        let (session, s1, a) = try seeded()
+        let rect2 = UUID()
+        let r2_10 = SketchEntity.rect(id: rect2, min: SIMD2(60, 0), max: SIMD2(70, 10))
+        let r2_20 = SketchEntity.rect(id: rect2, min: SIMD2(60, 0), max: SIMD2(80, 10))
+        let s2 = Sketch(name: "S2", plane: .ground, entities: [r2_10])
+        session.perform(AddSketchCommand(sketch: s2))
+        let c = extrude(s2, rect: rect2, seed: SIMD2(65, 5))
+        let seedC = session.recordAndRebuild([c], title: "C", mode: .inline)
+        XCTAssertTrue(seedC.isLanded)
+
+        let depth = session.undoStack.undoCommands.count
+        let r1_10 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10))
+        let r1_20 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(20, 10))
+
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s1.id, before: r1_10, after: r1_20),
+                                         sketchID: s1.id)
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s2.id, before: r2_10, after: r2_20),
+                                         sketchID: s2.id)
+        await session.rebuildsSettled()
+
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 2)
+        let bodyA20 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyA20.render.localAABB.max.x - bodyA20.render.localAABB.min.x), 20, accuracy: 1e-3)
+        let bodyC20 = try XCTUnwrap(session.document.body(with: c.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyC20.render.localAABB.max.x - bodyC20.render.localAABB.min.x), 20, accuracy: 1e-3)
+
+        // Undo 1: only s2 and c return to width 10; s1 and a stay at width 20.
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s2.id }?.entities.first, r2_10)
+        XCTAssertEqual(session.document.sketches.first { $0.id == s1.id }?.entities.first, r1_20)
+        let bodyC10 = try XCTUnwrap(session.document.body(with: c.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyC10.render.localAABB.max.x - bodyC10.render.localAABB.min.x), 10, accuracy: 1e-3)
+        let bodyAStill20 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyAStill20.render.localAABB.max.x - bodyAStill20.render.localAABB.min.x), 20, accuracy: 1e-3)
+
+        // Undo 2: s1 and a return to width 10 together.
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s1.id }?.entities.first, r1_10)
+        let bodyA10 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyA10.render.localAABB.max.x - bodyA10.render.localAABB.min.x), 10, accuracy: 1e-3)
+    }
+
+    func testUnreferencedSketchEditBeforeReferencedEditWhileBusyStillCommutes() async throws {
+        let (session, s, a) = try seeded()
+        let rectU = UUID()
+        let ru10 = SketchEntity.rect(id: rectU, min: SIMD2(60, 0), max: SIMD2(70, 10))
+        let ru20 = SketchEntity.rect(id: rectU, min: SIMD2(60, 0), max: SIMD2(80, 10))
+        let u = Sketch(name: "Unref", plane: .ground, entities: [ru10])
+        session.perform(AddSketchCommand(sketch: u))
+
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        let depth = session.undoStack.undoCommands.count
+        let r10 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10))
+        let r20 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(20, 10))
+
+        session.recordAndRebuild([b], title: "B")
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: u.id, before: ru10, after: ru20),
+                                         sketchID: u.id)
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s.id, before: r10, after: r20),
+                                         sketchID: s.id)
+        await session.rebuildsSettled()
+
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 3)
+        let bodyA20 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyA20.render.localAABB.max.x - bodyA20.render.localAABB.min.x), 20, accuracy: 1e-3)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, r10)
+        let bodyA10 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyA10.render.localAABB.max.x - bodyA10.render.localAABB.min.x), 10, accuracy: 1e-3)
+        XCTAssertEqual(session.document.sketches.first { $0.id == u.id }?.entities.first, ru20)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == u.id }?.entities.first, ru10)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+    }
 }

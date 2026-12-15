@@ -917,11 +917,14 @@ final class DocumentSession {
         perform(command)
         let appendCount = undoAppendCount
         let resetGen = undoResetGeneration
-        let touchedSketches = Dictionary(
-            uniqueKeysWithValues: document.sketches
-                .filter { sketchIDs.contains($0.id) }
-                .map { ($0.id, $0) }
-        )
+        let sketchesSnapshot = document.sketches
+        if trackCommute,
+           let featuresBefore,
+           EvalFingerprint.json(document.features) == featuresBefore,
+           changeCount == inFlightExpectedChangeCount + 1 {
+            inFlightExpectedChangeCount = changeCount
+            pendingSketchEditsDuringInFlight += 1
+        }
         guard !isRebuilding,
               document.features.nodes.contains(where: {
                   !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
@@ -932,21 +935,16 @@ final class DocumentSession {
             ticket.markLanded()
             return ticket
         }
-        if trackCommute,
-           let featuresBefore,
-           EvalFingerprint.json(document.features) == featuresBefore,
-           changeCount == inFlightExpectedChangeCount + 1 {
-            inFlightExpectedChangeCount = changeCount
-            pendingSketchEditsDuringInFlight += 1
-        }
         return enqueueRebuild(mode, then: then) { [weak self] in
             guard let self, !self.isRebuilding else { return nil }
             guard self.document.features.nodes.contains(where: {
                 !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
             }) else { return nil }
-            let snapshots: [Sketch]? = (self.undoResetGeneration == resetGen && self.undoAppendCount > appendCount)
-                ? self.document.sketches.map { touchedSketches[$0.id] ?? $0 }
-                : nil
+            var snapshots: [Sketch]?
+            if self.undoResetGeneration == resetGen && self.undoAppendCount > appendCount {
+                let liveIDs = Set(self.document.sketches.map(\.id))
+                snapshots = sketchesSnapshot.filter { liveIDs.contains($0.id) }
+            }
             return RebuildRequest(
                 editedGraph: self.document.features,
                 leadingCommands: [],
