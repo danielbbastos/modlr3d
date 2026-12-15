@@ -658,6 +658,20 @@ final class ApproximatePreviewTests: XCTestCase {
             in: built.mesh, triangles: built.quadTriangles[0], planarNormal: SIMD3(0, 1, 0)))
         XCTAssertEqual(loop.oldRimStays, Array(repeating: false, count: loop.boundary.count),
                        "the wall rises from the deck, so the move only trims or extends it")
+
+        // The two corners against the wall see it rise; the open-side ones do not.
+        let rising = Set(loop.corners.filter(\.rising).map { loop.positions[Int($0.vertex)].x })
+        XCTAssertEqual(rising, [0])
+        XCTAssertEqual(loop.corners.filter(\.rising).count, 2)
+        // Pushing the deck down carries the wall's corners down with it.
+        let carved = ApproximatePreview.prismEdges(loop, distance: -2, pad: 0, carves: true)
+        XCTAssertTrue(has(carved, SIMD3(0, 5, -5), SIMD3(0, 3, -5)))
+        XCTAssertTrue(has(carved, SIMD3(0, 5, 5), SIMD3(0, 3, 5)))
+        XCTAssertFalse(has(carved, SIMD3(-10, 5, -5), SIMD3(-10, 3, -5)), "flush outer corner: removed space")
+        // Pulling it up buries those corners in the wall; the open-side seams stay.
+        let grown = ApproximatePreview.prismEdges(loop, distance: 2, pad: 0, carves: false)
+        XCTAssertFalse(has(grown, SIMD3(0, 5, -5), SIMD3(0, 7, -5)))
+        XCTAssertTrue(has(grown, SIMD3(-10, 5, -5), SIMD3(-10, 7, -5)))
     }
 
     func testRemovingClipsCollinearSourceSegments() throws {
