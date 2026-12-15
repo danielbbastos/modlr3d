@@ -35,7 +35,12 @@ nonisolated struct RenderMesh: Sendable, Equatable {
             derivedMemo = DerivedMemo()
         }
     }
-    var normals: [SIMD3<Float>]
+    var normals: [SIMD3<Float>] {
+        didSet {
+            faceRanges = nil
+            derivedMemo = DerivedMemo()
+        }
+    }
     var indices: [UInt32] {
         didSet {
             faceRanges = nil

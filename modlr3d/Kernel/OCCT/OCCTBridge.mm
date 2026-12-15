@@ -1129,6 +1129,8 @@ struct M3DFaceMeshKeyHash {
 struct M3DFaceMeshPayload {
     std::vector<float> positions, normals;
     std::vector<uint32_t> indices;   // face-local
+    uint64_t contentKey = 0;
+    size_t heldBytes = 0;   // packed buffers + the triangulation this payload keeps alive
 };
 struct M3DFaceMeshEntry {
     M3DFaceMeshKey key;
@@ -1137,8 +1139,6 @@ struct M3DFaceMeshEntry {
     TopLoc_Location surfLocation;
     Handle(Poly_Triangulation) triangulation;
     std::shared_ptr<const M3DFaceMeshPayload> payload;
-    size_t heldBytes = 0;   // packed buffers + the triangulation this entry keeps alive (0 for aliases)
-    size_t bytes() const { return heldBytes; }
 };
 using M3DFaceMeshList = std::list<std::shared_ptr<const M3DFaceMeshEntry>>;
 const size_t kM3DFaceMeshCacheCapacity = 4096;
@@ -1150,6 +1150,7 @@ std::mutex gM3DFaceMeshMutex;
 M3DFaceMeshList gM3DFaceMeshLRU;   // front = most recent
 std::unordered_map<M3DFaceMeshKey, M3DFaceMeshList::iterator, M3DFaceMeshKeyHash> gM3DFaceMeshIndex;
 std::unordered_map<const void *, std::vector<M3DFaceMeshKey>> gM3DFaceMeshByTri;
+std::unordered_map<const M3DFaceMeshPayload *, size_t> gM3DFaceMeshPayloadRefs;
 long gM3DFaceMeshLastHits = 0, gM3DFaceMeshLastMisses = 0;
 #if DEBUG
 // Per thread, so a background preview tessellation never overwrites the
@@ -1158,7 +1159,54 @@ thread_local long gM3DLastTessellatedFaces = 0;
 #endif
 
 void M3DFaceMeshClearLocked() {
-    gM3DFaceMeshIndex.clear(); gM3DFaceMeshLRU.clear(); gM3DFaceMeshByTri.clear(); gM3DFaceMeshBytes = 0;
+    gM3DFaceMeshIndex.clear();
+    gM3DFaceMeshLRU.clear();
+    gM3DFaceMeshByTri.clear();
+    gM3DFaceMeshPayloadRefs.clear();
+    gM3DFaceMeshBytes = 0;
+}
+
+void M3DFaceMeshRetainPayloadBytesLocked(const M3DFaceMeshPayload *payload) {
+    if (!payload) return;
+    if (++gM3DFaceMeshPayloadRefs[payload] == 1) {
+        gM3DFaceMeshBytes += payload->heldBytes;
+    }
+}
+
+void M3DFaceMeshReleasePayloadBytesLocked(const M3DFaceMeshPayload *payload) {
+    if (!payload) return;
+    auto it = gM3DFaceMeshPayloadRefs.find(payload);
+    if (it == gM3DFaceMeshPayloadRefs.end()) return;
+    if (--it->second == 0) {
+        gM3DFaceMeshBytes -= payload->heldBytes;
+        gM3DFaceMeshPayloadRefs.erase(it);
+    }
+}
+
+uint64_t M3DHashFaceGeometry(const float *pos, const float *norm, size_t floatCount,
+                             const uint32_t *idx, uint32_t indexBase, size_t indexCount) {
+    uint64_t h = 0xcbf29ce484222325ULL;
+    auto mixWord = [&](uint32_t w) {
+        h ^= (uint64_t)w;
+        h *= 0x100000001b3ULL;
+    };
+    auto mixFloat = [&](float f) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &f, sizeof(uint32_t));
+        if (bits == 0x80000000u) bits = 0;   // canonicalize -0.0f
+        mixWord(bits);
+    };
+    mixWord((uint32_t)floatCount);
+    mixWord((uint32_t)indexCount);
+    for (size_t i = 0; i < floatCount; ++i) mixFloat(pos[i]);
+    for (size_t i = 0; i < floatCount; ++i) mixFloat(norm[i]);
+    for (size_t i = 0; i < indexCount; ++i) mixWord(idx[i] - indexBase);
+    h ^= h >> 33;
+    h *= 0xff51afd7ed558ccdULL;
+    h ^= h >> 33;
+    h *= 0xc4ceb9fe1a85ec53ULL;
+    h ^= h >> 33;
+    return h;
 }
 
 void M3DFaceMeshRemoveFromByTriLocked(const M3DFaceMeshKey &key) {
@@ -1187,14 +1235,15 @@ std::shared_ptr<const M3DFaceMeshEntry> M3DFaceMeshLookup(
 }
 
 void M3DFaceMeshInsertLocked(std::shared_ptr<const M3DFaceMeshEntry> entry) {
+    M3DFaceMeshRetainPayloadBytesLocked(entry->payload.get());
     auto it = gM3DFaceMeshIndex.find(entry->key);
     const bool existed = (it != gM3DFaceMeshIndex.end());
     if (existed) {
-        gM3DFaceMeshBytes -= (*it->second)->bytes();
+        const auto oldPayload = (*it->second)->payload;
         gM3DFaceMeshLRU.erase(it->second);
         gM3DFaceMeshIndex.erase(it);
+        M3DFaceMeshReleasePayloadBytesLocked(oldPayload.get());
     }
-    gM3DFaceMeshBytes += entry->bytes();
     gM3DFaceMeshLRU.push_front(entry);
     gM3DFaceMeshIndex[entry->key] = gM3DFaceMeshLRU.begin();
     if (!existed) {
@@ -1203,10 +1252,11 @@ void M3DFaceMeshInsertLocked(std::shared_ptr<const M3DFaceMeshEntry> entry) {
     while (gM3DFaceMeshLRU.size() > kM3DFaceMeshCacheCapacity
            || (gM3DFaceMeshBytes > kM3DFaceMeshCacheByteBudget && gM3DFaceMeshLRU.size() > 1)) {
         const M3DFaceMeshKey evictedKey = gM3DFaceMeshLRU.back()->key;
-        gM3DFaceMeshBytes -= gM3DFaceMeshLRU.back()->bytes();
+        const auto evictedPayload = gM3DFaceMeshLRU.back()->payload;
         gM3DFaceMeshIndex.erase(evictedKey);
         gM3DFaceMeshLRU.pop_back();
         M3DFaceMeshRemoveFromByTriLocked(evictedKey);
+        M3DFaceMeshReleasePayloadBytesLocked(evictedPayload.get());
     }
 }
 
@@ -1237,7 +1287,6 @@ void M3DFaceMeshAliasCopiedSurfaces(const std::vector<M3DCopiedSurfaceAlias> &al
             newEntry->surfLocation = oldEntry->surfLocation;
             newEntry->triangulation = oldEntry->triangulation;
             newEntry->payload = oldEntry->payload;
-            newEntry->heldBytes = 0;
             M3DFaceMeshInsertLocked(std::move(newEntry));
         }
     }
@@ -1331,16 +1380,6 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     if (useCache) M3DFaceMeshWatchMemory();
     std::vector<std::shared_ptr<const M3DFaceMeshEntry>> newEntries;
 
-    auto mix64 = [](uint64_t x) -> uint64_t {
-        x += 0x9e3779b97f4a7c15ULL;
-        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-        return x ^ (x >> 31);
-    };
-    uint64_t linBits = 0, angBits = 0;
-    std::memcpy(&linBits, &linearDeflection, sizeof(double));
-    std::memcpy(&angBits, &angularDeflection, sizeof(double));
-
     for (TopExp_Explorer ex(solid, TopAbs_FACE); ex.More(); ex.Next()) {
         TopoDS_Face face = TopoDS::Face(ex.Current());
         const uint32_t faceIndex = (uint32_t)faceMap.FindIndex(face);
@@ -1350,13 +1389,6 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         TopLoc_Location surfLoc;
         Handle(Geom_Surface) surf = BRep_Tool::Surface(face, surfLoc);
         const bool cacheEligible = useCache && !surf.IsNull();
-
-        uint64_t contentKey = mix64((uint64_t)(uintptr_t)tri.get());
-        contentKey = mix64(contentKey ^ (uint64_t)loc.HashCode());
-        contentKey = mix64(contentKey ^ (uint64_t)surfLoc.HashCode());
-        contentKey = mix64(contentKey ^ (uint64_t)face.Orientation());
-        contentKey = mix64(contentKey ^ linBits);
-        contentKey = mix64(contentKey ^ angBits);
 
         const uint32_t base = (uint32_t)(positions.size() / 3);
         const size_t i0 = indices.size();
@@ -1375,7 +1407,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                 (uint32_t)i0,
                 (uint32_t)(indices.size() - i0),
                 0,
-                contentKey
+                hit->payload->contentKey
             });
             continue;
         }
@@ -1420,6 +1452,13 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
             faceIndices.push_back(faceIndex);
         }
 
+        const uint64_t contentKey = M3DHashFaceGeometry(
+            positions.data() + p0,
+            normals.data() + p0,
+            positions.size() - p0,
+            indices.data() + i0,
+            base,
+            indices.size() - i0);
         faceRanges.push_back(OCCTFaceMeshRange{
             faceIndex,
             base,
@@ -1436,6 +1475,10 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         payload->normals.assign(normals.begin() + p0, normals.end());
         payload->indices.reserve(indices.size() - i0);
         for (size_t k = i0; k < indices.size(); ++k) payload->indices.push_back(indices[k] - base);
+        payload->contentKey = contentKey;
+        payload->heldBytes = (payload->positions.size() + payload->normals.size()) * sizeof(float)
+            + payload->indices.size() * sizeof(uint32_t)
+            + (size_t)tri->NbNodes() * sizeof(gp_Pnt) + (size_t)tri->NbTriangles() * sizeof(Poly_Triangle);
 
         auto entry = std::make_shared<M3DFaceMeshEntry>();   // inserted after the walk
         entry->key = key;
@@ -1443,9 +1486,6 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         entry->location = loc;
         entry->surfLocation = surfLoc;
         entry->triangulation = tri;
-        entry->heldBytes = (payload->positions.size() + payload->normals.size()) * sizeof(float)
-            + payload->indices.size() * sizeof(uint32_t)
-            + (size_t)tri->NbNodes() * sizeof(gp_Pnt) + (size_t)tri->NbTriangles() * sizeof(Poly_Triangle);
         entry->payload = std::move(payload);
         newEntries.push_back(std::move(entry));
     }
@@ -1453,7 +1493,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     // order every call, strict LRU would evict each face just before it is
     // needed again, so it would only churn.
     size_t newBytes = 0;
-    for (const auto &e : newEntries) newBytes += e->bytes();
+    for (const auto &e : newEntries) newBytes += e->payload->heldBytes;
     if (newBytes <= kM3DFaceMeshCacheByteBudget / 2) {
         for (auto &e : newEntries) M3DFaceMeshInsert(std::move(e));
     }
@@ -4548,6 +4588,8 @@ static std::atomic<uint64_t> gM3DNearestEdgeIndexCalls{0};
                                              zMin:(double)zMin
                                              zMax:(double)zMax {
     if (shape == nil || shape->_shape.IsNull()) return nil;
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)
+        || !std::isfinite(tolerance) || tolerance < 0.0) return nil;
     const double height = zMax - zMin;
     if (!std::isfinite(zMin) || !std::isfinite(zMax) || !std::isfinite(height)
         || std::fabs(height) <= 1e-7) return nil;
@@ -4557,6 +4599,7 @@ static std::atomic<uint64_t> gM3DNearestEdgeIndexCalls{0};
     dir.Scale(1.0 / dirMag);
     M3DSignalScope signalScope;
     try {
+        OCC_CATCH_SIGNALS
         TopTools_IndexedMapOfShape faceMap;
         TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
         if (faceMap.Extent() == 0) return nil;
@@ -4564,7 +4607,10 @@ static std::atomic<uint64_t> gM3DNearestEdgeIndexCalls{0};
         const std::set<Standard_Integer> found = M3DNearestFaces(faceMap, pt, 1, tolerance);
         if (found.empty()) return nil;
         const TopoDS_Face picked = TopoDS::Face(faceMap(*found.begin()));
-        if (BRepAdaptor_Surface(picked, Standard_False).GetType() != GeomAbs_Plane) return nil;
+        BRepAdaptor_Surface pickedSurf(picked, Standard_False);
+        if (pickedSurf.GetType() != GeomAbs_Plane) return nil;
+        const gp_Dir planeDir = pickedSurf.Plane().Axis().Direction();
+        if (std::fabs(gp_Vec(planeDir).Dot(dir)) <= 0.999) return nil;
 
         BRepBuilderAPI_Copy copy(picked, Standard_True, Standard_False);
         if (!copy.IsDone() || copy.Shape().IsNull() || copy.Shape().ShapeType() != TopAbs_FACE) return nil;

@@ -1834,16 +1834,18 @@ final class DocumentSession {
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             while !Task.isCancelled {
-                guard let self, !self.storeIsNewerThanApp else { return }
-                let snapshot = self.makeSaveSnapshot()
+                guard let snapshot = self?.makeSaveSnapshotIfWritable() else { return }
                 let payload = await Task.detached(priority: .utility) {
                     Self.encodeSavePayload(snapshot)
                 }.value
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, let self else { return }
                 if self.changeCount == snapshot.changeCount {
                     self.applyEncodedSave(payload)
                     self.saveTask = nil
                     return
+                }
+                if delay > .zero {
+                    try? await Task.sleep(for: delay)
                 }
             }
         }
@@ -1870,6 +1872,7 @@ final class DocumentSession {
     private nonisolated struct SaveSnapshot: Sendable {
         let document: DesignDocument
         let savedGeometry: [UUID: SavedGeometry]
+        let persistedBodyIDs: Set<UUID>
         let unreadableRows: UnreadableRows
         let changeCount: Int
     }
@@ -1934,10 +1937,15 @@ final class DocumentSession {
         let encodedOffMain: Bool
     }
 
+    private func makeSaveSnapshotIfWritable() -> SaveSnapshot? {
+        storeIsNewerThanApp ? nil : makeSaveSnapshot()
+    }
+
     private func makeSaveSnapshot() -> SaveSnapshot {
         SaveSnapshot(
             document: document,
             savedGeometry: savedGeometry,
+            persistedBodyIDs: Set(project.bodies.map(\.bodyID)),
             unreadableRows: unreadableRows,
             changeCount: changeCount
         )
@@ -1956,7 +1964,8 @@ final class DocumentSession {
             let materialData = body.material.flatMap { try? encoder.encode($0) }
             let faceMaterialsData = body.faceMaterials.isEmpty ? nil : try? encoder.encode(body.faceMaterials)
             let geometry: EncodedGeometryPayload?
-            if snapshot.savedGeometry[body.id.raw]?.matches(body) == true {
+            if snapshot.persistedBodyIDs.contains(body.id.raw),
+               snapshot.savedGeometry[body.id.raw]?.matches(body) == true {
                 geometry = nil
             } else {
                 let primitiveData = body.primitive.flatMap { try? encoder.encode($0) }
@@ -2204,6 +2213,7 @@ final class DocumentSession {
         for persisted in project.bodies
         where !payload.liveBodyIDs.contains(persisted.bodyID)
             && !unreadableRows.bodies.contains(persisted.bodyID) {
+            savedGeometry.removeValue(forKey: persisted.bodyID)
             modelContext.delete(persisted)
         }
 
