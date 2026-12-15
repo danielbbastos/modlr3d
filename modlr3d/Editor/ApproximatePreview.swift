@@ -18,7 +18,22 @@ nonisolated enum ApproximatePreview {
         var positions: [SIMD3<Float>]        // face vertices, compacted (body-local)
         var normals: [SIMD3<Float>]          // per-vertex offset direction (unit)
         var boundary: [(a: UInt32, b: UInt32)] // boundary edges, directed as in face winding
+        /// Per boundary edge: whether the face's old rim stays an edge of the
+        /// result once the face moves (the neighbour across it is not a wall
+        /// along the drag: a coplanar surrounding face, a slope, a chamfer).
+        /// False when the neighbour is a wall the move just extends or trims.
+        var oldRimStays: [Bool] = []
+        /// Boundary vertices where the rim turns by more than `cornerAngle`:
+        /// the wall seams. `inBody` says whether the rim stays on both sides
+        /// of the corner (a pocket corner), as opposed to a flush carve's
+        /// corner, which lies in removed space.
+        var corners: [(vertex: UInt32, inBody: Bool)] = []
+        /// Diagonal of the face's bounding box (body-local mm).
+        var extent: Float = 0
     }
+
+    /// The rim turn (degrees) past which a boundary vertex has a wall seam.
+    static let cornerAngle: Float = 20
 
     private static let weldQuantum: Float = 1e-5
 
@@ -149,12 +164,132 @@ nonisolated enum ApproximatePreview {
             }
         }
 
-        return FaceLoop(
+        var loop = FaceLoop(
             faceTriangles: faceTriangles,
             positions: positions,
             normals: normals,
             boundary: boundary
         )
+        classifyRim(&loop, in: mesh, faceTriangles: triangles)
+        return loop
+    }
+
+    /// Outward in the face plane at each boundary vertex: the sum of its
+    /// boundary edges' outward unit directions (a miter, so each wall moves by
+    /// exactly `pad`). For a boundary edge directed as in the face winding,
+    /// outward is (direction x normal).
+    private static func lateralSums(_ loop: FaceLoop) -> [SIMD3<Float>] {
+        var lateral = [SIMD3<Float>](repeating: .zero, count: loop.positions.count)
+        for edge in loop.boundary {
+            let a = Int(edge.a), b = Int(edge.b)
+            let d = loop.positions[b] - loop.positions[a]
+            let out = simd_cross(d, loop.normals[a])
+            let len = simd_length(out)
+            guard len > 1e-9 else { continue }
+            lateral[a] += out / len
+            lateral[b] += out / len
+        }
+        return lateral
+    }
+
+    /// How near to the drag direction a neighbour's plane must lie (sine of
+    /// the angle to it) for the wall to just extend or shorten.
+    private static let wallSine: Float = sin(5 * .pi / 180)
+
+    private struct QuantKey: Hashable {
+        let x, y, z: Int64
+        init(_ p: SIMD3<Float>, _ inv: Float) {
+            x = MeshQuantize.key64(p.x, inverseQuantum: inv)
+            y = MeshQuantize.key64(p.y, inverseQuantum: inv)
+            z = MeshQuantize.key64(p.z, inverseQuantum: inv)
+        }
+        var order: (Int64, Int64, Int64) { (x, y, z) }
+    }
+
+    private struct QuantEdge: Hashable {
+        let a, b: QuantKey
+        init(_ p: QuantKey, _ q: QuantKey) {
+            if p.order <= q.order { a = p; b = q } else { a = q; b = p }
+        }
+    }
+
+    /// Fills `oldRimStays`, `corners` and `extent`, once per drag, from the
+    /// neighbours across the rim: only source triangles with a vertex near the
+    /// face are looked at (one linear pass over the positions), matched to the
+    /// boundary edges by quantized endpoints. A neighbour whose plane holds the
+    /// drag direction (a wall, flush or rising) is just extended or trimmed, so
+    /// the old rim goes; anything else (a coplanar surrounding face, a slope,
+    /// a chamfer) keeps it, as does no neighbour at all.
+    private static func classifyRim(_ loop: inout FaceLoop, in mesh: RenderMesh,
+                                    faceTriangles: [Int]) {
+        var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
+        for p in loop.positions { low = simd_min(low, p); high = simd_max(high, p) }
+        loop.extent = simd_length(high - low)
+        let margin = SIMD3<Float>(repeating: max(1e-3 * loop.extent, 1e-4))
+        low -= margin
+        high += margin
+        let inv = 1 / max(1e-4 * loop.extent, 1e-6)
+
+        var edgeIndex: [QuantEdge: Int] = [:]
+        for (i, e) in loop.boundary.enumerated() {
+            edgeIndex[QuantEdge(QuantKey(loop.positions[Int(e.a)], inv),
+                                QuantKey(loop.positions[Int(e.b)], inv))] = i
+        }
+        var touching = [Bool](repeating: false, count: loop.boundary.count)
+        var parallel = [Bool](repeating: true, count: loop.boundary.count)
+        let ownTriangles = Set(faceTriangles)
+        let positions = mesh.positions
+        func near(_ i: Int) -> Bool {
+            let p = positions[i]
+            return p.x >= low.x && p.y >= low.y && p.z >= low.z
+                && p.x <= high.x && p.y <= high.y && p.z <= high.z
+        }
+        for t in 0..<mesh.triangleCount where !ownTriangles.contains(t) {
+            let i0 = Int(mesh.indices[t * 3]), i1 = Int(mesh.indices[t * 3 + 1]), i2 = Int(mesh.indices[t * 3 + 2])
+            guard i0 < positions.count, i1 < positions.count, i2 < positions.count,
+                  near(i0) || near(i1) || near(i2) else { continue }
+            #if DEBUG
+            Debug.recordClassified()
+            #endif
+            let c = [positions[i0], positions[i1], positions[i2]]
+            let keys = c.map { QuantKey($0, inv) }
+            let cross = simd_cross(c[1] - c[0], c[2] - c[0])
+            let len = simd_length(cross)
+            guard len > 1e-12 else { continue }
+            let m = cross / len
+            for k in 0..<3 {
+                guard let i = edgeIndex[QuantEdge(keys[k], keys[(k + 1) % 3])] else { continue }
+                let e = loop.boundary[i]
+                let n = simd_normalize(loop.normals[Int(e.a)] + loop.normals[Int(e.b)])
+                touching[i] = true
+                if !(abs(simd_dot(m, n)) < wallSine) { parallel[i] = false }
+            }
+        }
+        // No neighbour found: stays.
+        loop.oldRimStays = (0..<loop.boundary.count).map { !touching[$0] || !parallel[$0] }
+
+        var incident: [UInt32: [Int]] = [:]
+        for (i, edge) in loop.boundary.enumerated() {
+            incident[edge.a, default: []].append(i)
+            incident[edge.b, default: []].append(i)
+        }
+        let cosLimit = cos(cornerAngle * .pi / 180)
+        func isCorner(_ v: UInt32, _ edges: [Int]) -> Bool {
+            guard edges.count == 2 else { return true }
+            func away(_ i: Int) -> SIMD3<Float> {
+                let e = loop.boundary[i]
+                let d = loop.positions[Int(e.a == v ? e.b : e.a)] - loop.positions[Int(v)]
+                let len = simd_length(d)
+                return len > 1e-9 ? d / len : .zero
+            }
+            return -simd_dot(away(edges[0]), away(edges[1])) < cosLimit
+        }
+        // A seam survives a carve where the rim on both sides stays.
+        loop.corners = incident.keys.sorted().compactMap { v -> (vertex: UInt32, inBody: Bool)? in
+            let edges = incident[v] ?? []
+            guard isCorner(v, edges) else { return nil }
+            return (v, edges.allSatisfy { loop.oldRimStays[$0] })
+        }
     }
 
     /// Closed prism between the face and the face moved `distance` (body-local mm):
@@ -180,22 +315,7 @@ nonisolated enum ApproximatePreview {
 
         let vertexCount = loop.positions.count
         let padding = pad.isFinite && pad > 0 ? pad : 0
-        var lateral = [SIMD3<Float>](repeating: .zero, count: padding > 0 && carves ? vertexCount : 0)
-        if !lateral.isEmpty {
-            // Outward in the face plane at each boundary vertex: the sum of its
-            // boundary edges' outward unit directions (a miter, so each wall
-            // moves by exactly `pad`). For a boundary edge directed as in the
-            // face winding, outward is (direction x normal).
-            for edge in loop.boundary {
-                let a = Int(edge.a), b = Int(edge.b)
-                let d = loop.positions[b] - loop.positions[a]
-                let out = simd_cross(d, loop.normals[a])
-                let len = simd_length(out)
-                guard len > 1e-9 else { continue }
-                lateral[a] += out / len
-                lateral[b] += out / len
-            }
-        }
+        let lateral = padding > 0 && carves ? lateralSums(loop) : []
         // Face normals point out of the body.
         let behind: Float = carves ? 1 : -1
         // When the role and the drag disagree (a subtract pulled out, a union
@@ -265,6 +385,101 @@ nonisolated enum ApproximatePreview {
         }
 
         return RenderMesh(positions: positions, normals: normals, indices: indices)
+    }
+
+    /// The result's own edges for a face drag of `distance` (same arguments as
+    /// `prism`), as line segments in the loop's body-local space, from the
+    /// loop's cached classification: the moved face's rim, the old rim where
+    /// it stays a crease, and the wall seams at the rim's corners (always for
+    /// a growing slab; for a carving one only where the corner lies in the
+    /// body, since a flush carve's seams lie in removed space).
+    static func prismEdges(_ loop: FaceLoop, distance: Float, pad: Float = 0,
+                           carves: Bool = false) -> FeatureEdgeSet {
+        guard distance.isFinite, abs(distance) > max(1e-5, 1e-4 * loop.extent),
+              loop.oldRimStays.count == loop.boundary.count else {
+            return FeatureEdgeSet(segments: [])
+        }
+        let padding = pad.isFinite && pad > 0 && carves ? pad : 0
+        let lateral = padding > 0 ? lateralSums(loop) : []
+        func base(_ i: Int) -> SIMD3<Float> {
+            lateral.isEmpty ? loop.positions[i] : loop.positions[i] + lateral[i] * padding
+        }
+        func moved(_ i: Int) -> SIMD3<Float> { base(i) + loop.normals[i] * distance }
+
+        var segments: [SIMD3<Float>] = []
+        segments.reserveCapacity((loop.boundary.count * 2 + loop.corners.count) * 2)
+        for (i, edge) in loop.boundary.enumerated() {
+            let a = Int(edge.a), b = Int(edge.b)
+            segments.append(moved(a))
+            segments.append(moved(b))
+            if loop.oldRimStays[i] {
+                segments.append(base(a))
+                segments.append(base(b))
+            }
+        }
+        for corner in loop.corners where !carves || corner.inBody {
+            let v = Int(corner.vertex)
+            segments.append(base(v))
+            segments.append(moved(v))
+        }
+        return FeatureEdgeSet(segments: segments)
+    }
+
+    /// The face's old rim edges that disappear from the result (flush
+    /// neighbours), as body-local segments, to be filtered out of the source
+    /// body's edges when the slab grows.
+    static func vanishingRim(_ loop: FaceLoop) -> [(SIMD3<Float>, SIMD3<Float>)] {
+        guard loop.oldRimStays.count == loop.boundary.count else { return [] }
+        return loop.boundary.enumerated().compactMap { i, edge in
+            loop.oldRimStays[i] ? nil : (loop.positions[Int(edge.a)], loop.positions[Int(edge.b)])
+        }
+    }
+
+    /// `edges` without the stretches that lie on any of `lines` (within
+    /// `tolerance`): a source segment collinear with a line loses the part
+    /// that overlaps it. Returns nil when nothing was removed. Not per frame.
+    static func removing(_ lines: [(SIMD3<Float>, SIMD3<Float>)], from edges: FeatureEdgeSet,
+                         tolerance: Float) -> FeatureEdgeSet? {
+        guard !lines.isEmpty, !edges.segments.isEmpty else { return nil }
+        func distance(_ p: SIMD3<Float>, toLineThrough a: SIMD3<Float>, _ dir: SIMD3<Float>) -> Float {
+            simd_length(p - a - simd_dot(p - a, dir) * dir)
+        }
+        var out: [SIMD3<Float>] = []
+        out.reserveCapacity(edges.segments.count)
+        var removedAny = false
+        var i = 0
+        while i + 1 < edges.segments.count {
+            let s0 = edges.segments[i], s1 = edges.segments[i + 1]
+            i += 2
+            let d = s1 - s0
+            let length = simd_length(d)
+            guard length > 1e-9 else { out.append(s0); out.append(s1); continue }
+            let dir = d / length
+            var cut: [(Float, Float)] = []
+            for (a, b) in lines {
+                guard distance(a, toLineThrough: s0, dir) < tolerance,
+                      distance(b, toLineThrough: s0, dir) < tolerance else { continue }
+                let ta = simd_dot(a - s0, dir), tb = simd_dot(b - s0, dir)
+                let lo = max(0, min(ta, tb)), hi = min(length, max(ta, tb))
+                if hi - lo > tolerance { cut.append((lo, hi)) }
+            }
+            guard !cut.isEmpty else { out.append(s0); out.append(s1); continue }
+            removedAny = true
+            cut.sort { $0.0 < $1.0 }
+            var cursor: Float = 0
+            for (lo, hi) in cut {
+                if lo - cursor > tolerance {
+                    out.append(s0 + dir * cursor)
+                    out.append(s0 + dir * lo)
+                }
+                cursor = max(cursor, hi)
+            }
+            if length - cursor > tolerance {
+                out.append(s0 + dir * cursor)
+                out.append(s1)
+            }
+        }
+        return removedAny ? FeatureEdgeSet(segments: out) : nil
     }
 
     /// Distance-independent frame of one selected edge segment for blend strips.
@@ -452,6 +667,66 @@ nonisolated enum ApproximatePreview {
         return RenderMesh(positions: positions, normals: normals, indices: indices)
     }
 
+    /// One edge's blend cross-section: offsets from the edge point (the first
+    /// is the edge point itself, the next and the last are where the blend
+    /// meets faces A and B) with the outward direction each is padded along,
+    /// and the smooth-shading normals of the blend surface (one per point
+    /// after the first).
+    private static func blendSection(
+        _ e: BlendEdge, kind: BlendKind, size: Float, segments n: Int
+    ) -> (section: [(offset: SIMD3<Float>, out: SIMD3<Float>)], surfaceNormals: [SIMD3<Float>]) {
+        let s: Float = e.isConvex ? -1 : 1
+        var section: [(offset: SIMD3<Float>, out: SIMD3<Float>)] = [(.zero, e.normalA + e.normalB)]
+        var surfaceNormals: [SIMD3<Float>] = []
+        switch kind {
+        case .chamfer:
+            section.append((e.tangentA * size, e.normalA))
+            section.append((e.tangentB * size, e.normalB))
+            surfaceNormals = [e.bisector, e.bisector]
+        case .fillet:
+            let cosAlpha = max(cos(e.halfAngle), 0.15)
+            let centerOffset = e.bisector * (s * size / cosAlpha)
+            let twoAlpha = 2 * e.halfAngle
+            let sinTwoAlpha = sin(twoAlpha)
+            for k in 0...n {
+                let u = Float(k) / Float(n)
+                let mk: SIMD3<Float>
+                if sinTwoAlpha > 1e-5 {
+                    mk = (sin((1 - u) * twoAlpha) * e.normalA + sin(u * twoAlpha) * e.normalB) / sinTwoAlpha
+                } else {
+                    mk = simd_normalize((1 - u) * e.normalA + u * e.normalB)
+                }
+                section.append((centerOffset - mk * (s * size), mk))
+                surfaceNormals.append(mk)
+            }
+        }
+        return (section, surfaceNormals)
+    }
+
+    /// The result's edges for a blend of `size`: the two tangent lines where
+    /// the blend meets faces A and B, swept along each edge (body-local mm).
+    /// The original sharp edge is not among them.
+    static func blendTangentEdges(_ edges: [BlendEdge], kind: BlendKind, size: Float,
+                                  filletSegments: Int = 6) -> FeatureEdgeSet {
+        guard size.isFinite, size > 1e-6 else { return FeatureEdgeSet(segments: []) }
+        var segments: [SIMD3<Float>] = []
+        segments.reserveCapacity(edges.count * 4)
+        for e in edges {
+            let section = blendSection(e, kind: kind, size: size, segments: max(2, filletSegments)).section
+            guard let first = section.dropFirst().first, let last = section.last else { continue }
+            for offset in [first.offset, last.offset] {
+                segments.append(e.start + offset)
+                segments.append(e.end + offset)
+            }
+        }
+        return FeatureEdgeSet(segments: segments)
+    }
+
+    /// The selected edges as segments, for `removing(_:from:tolerance:)`.
+    static func blendLines(_ edges: [BlendEdge]) -> [(SIMD3<Float>, SIMD3<Float>)] {
+        edges.map { ($0.start, $0.end) }
+    }
+
     /// The volume a blend adds or removes along each edge, as a CLOSED,
     /// outward-wound prism per edge: the cross-section (the edge point, then
     /// the chamfer's two end points or the fillet's arc) swept along the edge.
@@ -485,36 +760,7 @@ nonisolated enum ApproximatePreview {
         var indices: [UInt32] = []
 
         for e in edges {
-            let s: Float = e.isConvex ? -1 : 1
-            // Cross-section polygon (offsets from the edge point) with the
-            // outward direction (away from the body's faces) each point is
-            // padded along; the first is the edge point itself.
-            var section: [(offset: SIMD3<Float>, out: SIMD3<Float>)] = [(.zero, e.normalA + e.normalB)]
-            // Smooth shading normals of the blend surface: one per section
-            // point after the first (nil for the chamfer's flat plane).
-            var surfaceNormals: [SIMD3<Float>] = []
-            switch kind {
-            case .chamfer:
-                section.append((e.tangentA * size, e.normalA))
-                section.append((e.tangentB * size, e.normalB))
-                surfaceNormals = [e.bisector, e.bisector]
-            case .fillet:
-                let cosAlpha = max(cos(e.halfAngle), 0.15)
-                let centerOffset = e.bisector * (s * size / cosAlpha)
-                let twoAlpha = 2 * e.halfAngle
-                let sinTwoAlpha = sin(twoAlpha)
-                for k in 0...n {
-                    let u = Float(k) / Float(n)
-                    let mk: SIMD3<Float>
-                    if sinTwoAlpha > 1e-5 {
-                        mk = (sin((1 - u) * twoAlpha) * e.normalA + sin(u * twoAlpha) * e.normalB) / sinTwoAlpha
-                    } else {
-                        mk = simd_normalize((1 - u) * e.normalA + u * e.normalB)
-                    }
-                    section.append((centerOffset - mk * (s * size), mk))
-                    surfaceNormals.append(mk)
-                }
-            }
+            let (section, surfaceNormals) = blendSection(e, kind: kind, size: size, segments: n)
 
             let axis = e.end - e.start
             let axisLen = simd_length(axis)
@@ -580,12 +826,14 @@ nonisolated enum ApproximatePreview {
 
     #if DEBUG
     enum Debug {
-        private static let countLock = OSAllocatedUnfairLock(initialState: (prism: 0, blendStrip: 0))
+        private static let countLock = OSAllocatedUnfairLock(initialState: (prism: 0, blendStrip: 0, classified: 0))
         static var prismCount: Int { countLock.withLock { $0.prism } }
         static var blendStripCount: Int { countLock.withLock { $0.blendStrip } }
+        static var classifiedCount: Int { countLock.withLock { $0.classified } }
+        static func recordClassified() { countLock.withLock { $0.classified += 1 } }
         static func recordPrism() { countLock.withLock { $0.prism += 1 } }
         static func recordBlendStrip() { countLock.withLock { $0.blendStrip += 1 } }
-        static func reset() { countLock.withLock { $0 = (0, 0) } }
+        static func reset() { countLock.withLock { $0 = (0, 0, 0) } }
     }
     #endif
 }
