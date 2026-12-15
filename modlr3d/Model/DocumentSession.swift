@@ -140,7 +140,7 @@ final class DocumentSession {
     /// beats deletion.
     private var unreadableRows = UnreadableRows()
 
-    private struct UnreadableRows {
+    private nonisolated struct UnreadableRows: Sendable {
         var bodies: Set<UUID> = []
         var sketches: Set<UUID> = []
         var planes: Set<UUID> = []
@@ -190,6 +190,9 @@ final class DocumentSession {
     private(set) var lastSaveError: String?
 
     private var saveTask: Task<Void, Never>?
+    #if DEBUG
+    private(set) var debugLastSaveEncodedOffMain: Bool?
+    #endif
 
     init(project: Project, modelContext: ModelContext) {
         self.project = project
@@ -1830,10 +1833,27 @@ final class DocumentSession {
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            self?.save()
+            while !Task.isCancelled {
+                guard let self, !self.storeIsNewerThanApp else { return }
+                let snapshot = self.makeSaveSnapshot()
+                let payload = await Task.detached(priority: .utility) {
+                    Self.encodeSavePayload(snapshot)
+                }.value
+                guard !Task.isCancelled else { return }
+                if self.changeCount == snapshot.changeCount {
+                    self.applyEncodedSave(payload)
+                    self.saveTask = nil
+                    return
+                }
+            }
         }
     }
+
+    #if DEBUG
+    func debugFlushScheduledSave() async {
+        await saveTask?.value
+    }
+    #endif
 
     func save() {
         saveTask?.cancel()
@@ -1843,6 +1863,267 @@ final class DocumentSession {
         // build — the diffs below would delete every row it couldn't decode.
         // The user was warned at load (`loadWarning`).
         guard !storeIsNewerThanApp else { return }
+        let payload = Self.encodeSavePayload(makeSaveSnapshot())
+        applyEncodedSave(payload)
+    }
+
+    private nonisolated struct SaveSnapshot: Sendable {
+        let document: DesignDocument
+        let savedGeometry: [UUID: SavedGeometry]
+        let unreadableRows: UnreadableRows
+        let changeCount: Int
+    }
+
+    private nonisolated struct EncodedGeometryPayload: Sendable {
+        let primitiveData: Data?
+        let meshData: Data
+        let brepData: Data?
+        let savedGeometry: SavedGeometry
+    }
+
+    private nonisolated struct EncodedBody: Sendable {
+        let id: UUID
+        let name: String
+        let isHidden: Bool
+        let transformData: Data
+        let materialData: Data?
+        let faceMaterialsData: Data?
+        let geometry: EncodedGeometryPayload?
+    }
+
+    private nonisolated struct EncodedFeature: Sendable {
+        let id: UUID
+        let orderIndex: Int
+        let name: String
+        let suppressed: Bool
+        let kindData: Data
+        let outputBodyIDData: Data
+    }
+
+    private nonisolated struct EncodedVariable: Sendable {
+        let id: UUID
+        let orderIndex: Int
+        let name: String
+        let expression: String
+        let value: Double
+    }
+
+    private nonisolated struct EncodedSavePayload: Sendable {
+        let liveBodyIDs: Set<UUID>
+        let bodies: [EncodedBody]
+        let liveSketchIDs: Set<UUID>
+        let sketches: [(id: UUID, data: Data)]
+        let livePlaneIDs: Set<UUID>
+        let planes: [(id: UUID, data: Data)]
+        let liveAxisIDs: Set<UUID>
+        let axes: [(id: UUID, data: Data)]
+        let liveImageIDs: Set<UUID>
+        let images: [(id: UUID, infoData: Data, imageData: Data)]
+        let liveSymbolIDs: Set<UUID>
+        let symbols: [(id: UUID, data: Data)]
+        let liveFeatureIDs: Set<UUID>
+        let features: [EncodedFeature]
+        let rollbackIndex: Int?
+        let liveVariableIDs: Set<UUID>
+        let variables: [EncodedVariable]
+        let itemFoldersData: Data??
+        let pinnedMeasurementsData: Data??
+        let drawingsData: Data??
+        let decalsData: Data??
+        let visualizationData: Data??
+        let encodedOffMain: Bool
+    }
+
+    private func makeSaveSnapshot() -> SaveSnapshot {
+        SaveSnapshot(
+            document: document,
+            savedGeometry: savedGeometry,
+            unreadableRows: unreadableRows,
+            changeCount: changeCount
+        )
+    }
+
+    private nonisolated static func encodeSavePayload(_ snapshot: SaveSnapshot) -> EncodedSavePayload {
+        let document = snapshot.document
+        let encoder = JSONEncoder()
+
+        var liveBodyIDs = Set<UUID>()
+        var encodedBodies = [EncodedBody]()
+        encodedBodies.reserveCapacity(document.bodies.count)
+        for body in document.bodies {
+            liveBodyIDs.insert(body.id.raw)
+            guard let transformData = try? encoder.encode(body.transform) else { continue }
+            let materialData = body.material.flatMap { try? encoder.encode($0) }
+            let faceMaterialsData = body.faceMaterials.isEmpty ? nil : try? encoder.encode(body.faceMaterials)
+            let geometry: EncodedGeometryPayload?
+            if snapshot.savedGeometry[body.id.raw]?.matches(body) == true {
+                geometry = nil
+            } else {
+                let primitiveData = body.primitive.flatMap { try? encoder.encode($0) }
+                let meshData = MeshBlob.encode(body.render)
+                let brepData = body.brep.flatMap { OCCTKernel.serialize($0) }
+                geometry = EncodedGeometryPayload(
+                    primitiveData: primitiveData,
+                    meshData: meshData,
+                    brepData: brepData,
+                    savedGeometry: SavedGeometry(body)
+                )
+            }
+            encodedBodies.append(EncodedBody(
+                id: body.id.raw,
+                name: body.name,
+                isHidden: body.isHidden,
+                transformData: transformData,
+                materialData: materialData,
+                faceMaterialsData: faceMaterialsData,
+                geometry: geometry
+            ))
+        }
+
+        var liveSketchIDs = Set<UUID>()
+        var encodedSketches = [(id: UUID, data: Data)]()
+        for sketch in document.sketches {
+            liveSketchIDs.insert(sketch.id.raw)
+            guard let data = try? encoder.encode(sketch) else { continue }
+            encodedSketches.append((sketch.id.raw, data))
+        }
+
+        var livePlaneIDs = Set<UUID>()
+        var encodedPlanes = [(id: UUID, data: Data)]()
+        for plane in document.planes {
+            livePlaneIDs.insert(plane.id.raw)
+            guard let data = try? encoder.encode(plane) else { continue }
+            encodedPlanes.append((plane.id.raw, data))
+        }
+
+        var liveAxisIDs = Set<UUID>()
+        var encodedAxes = [(id: UUID, data: Data)]()
+        for axis in document.axes {
+            liveAxisIDs.insert(axis.id.raw)
+            guard let data = try? encoder.encode(axis) else { continue }
+            encodedAxes.append((axis.id.raw, data))
+        }
+
+        var liveImageIDs = Set<UUID>()
+        var encodedImages = [(id: UUID, infoData: Data, imageData: Data)]()
+        for image in document.images {
+            liveImageIDs.insert(image.id.raw)
+            // Blob lives in the externalStorage column; strip it from the JSON.
+            var info = image
+            info.imageData = Data()
+            guard let infoData = try? encoder.encode(info) else { continue }
+            encodedImages.append((image.id.raw, infoData, image.imageData))
+        }
+
+        var liveSymbolIDs = Set<UUID>()
+        var encodedSymbols = [(id: UUID, data: Data)]()
+        for symbol in document.symbols {
+            liveSymbolIDs.insert(symbol.id.raw)
+            guard let data = try? encoder.encode(symbol) else { continue }
+            encodedSymbols.append((symbol.id.raw, data))
+        }
+
+        var liveFeatureIDs = Set<UUID>()
+        var encodedFeatures = [EncodedFeature]()
+        encodedFeatures.reserveCapacity(document.features.nodes.count)
+        for (index, node) in document.features.nodes.enumerated() {
+            liveFeatureIDs.insert(node.id.raw)
+            encodedFeatures.append(EncodedFeature(
+                id: node.id.raw,
+                orderIndex: index,
+                name: node.name,
+                suppressed: node.suppressed,
+                kindData: encodeFeatureKind(node.kind),
+                outputBodyIDData: encodeBodyIDs(node.outputBodyIDs)
+            ))
+        }
+
+        var liveVariableIDs = Set<UUID>()
+        var encodedVariables = [EncodedVariable]()
+        encodedVariables.reserveCapacity(document.variables.count)
+        for (index, variable) in document.variables.enumerated() {
+            liveVariableIDs.insert(variable.id.raw)
+            encodedVariables.append(EncodedVariable(
+                id: variable.id.raw,
+                orderIndex: index,
+                name: variable.name,
+                expression: variable.expression,
+                value: variable.value
+            ))
+        }
+
+        let itemFoldersData: Data??
+        if !snapshot.unreadableRows.itemFolders {
+            let folders = ItemFolderTree(document.itemFolders).pruned(to: document.itemKeys)
+            itemFoldersData = .some(folders.isEmpty ? nil : try? encoder.encode(folders))
+        } else {
+            itemFoldersData = nil
+        }
+
+        let pinnedMeasurementsData: Data??
+        if !snapshot.unreadableRows.pinnedMeasurements {
+            let pins = document.pinnedMeasurements
+            pinnedMeasurementsData = .some(pins.isEmpty ? nil : try? encoder.encode(pins))
+        } else {
+            pinnedMeasurementsData = nil
+        }
+
+        let drawingsData: Data??
+        if !snapshot.unreadableRows.drawings {
+            let drawings = document.drawings
+            drawingsData = .some(drawings.isEmpty ? nil : try? encoder.encode(drawings))
+        } else {
+            drawingsData = nil
+        }
+
+        let decalsData: Data??
+        if !snapshot.unreadableRows.decals {
+            let decals = document.decals
+            decalsData = .some(decals.isEmpty ? nil : try? encoder.encode(decals))
+        } else {
+            decalsData = nil
+        }
+
+        let visualizationData: Data??
+        if !snapshot.unreadableRows.visualization {
+            let environment = document.visualization
+            visualizationData = .some(environment == VisualizationEnvironment() ? nil : try? encoder.encode(environment))
+        } else {
+            visualizationData = nil
+        }
+
+        return EncodedSavePayload(
+            liveBodyIDs: liveBodyIDs,
+            bodies: encodedBodies,
+            liveSketchIDs: liveSketchIDs,
+            sketches: encodedSketches,
+            livePlaneIDs: livePlaneIDs,
+            planes: encodedPlanes,
+            liveAxisIDs: liveAxisIDs,
+            axes: encodedAxes,
+            liveImageIDs: liveImageIDs,
+            images: encodedImages,
+            liveSymbolIDs: liveSymbolIDs,
+            symbols: encodedSymbols,
+            liveFeatureIDs: liveFeatureIDs,
+            features: encodedFeatures,
+            rollbackIndex: document.features.rollbackIndex,
+            liveVariableIDs: liveVariableIDs,
+            variables: encodedVariables,
+            itemFoldersData: itemFoldersData,
+            pinnedMeasurementsData: pinnedMeasurementsData,
+            drawingsData: drawingsData,
+            decalsData: decalsData,
+            visualizationData: visualizationData,
+            encodedOffMain: !Thread.isMainThread
+        )
+    }
+
+    private func applyEncodedSave(_ payload: EncodedSavePayload) {
+        guard !storeIsNewerThanApp else { return }
+        #if DEBUG
+        debugLastSaveEncodedOffMain = payload.encodedOffMain
+        #endif
 
         // Diff by ID against the persisted objects. Every deletion loop
         // excludes `unreadableRows` — rows load() couldn't decode are not in
@@ -1855,58 +2136,29 @@ final class DocumentSession {
             persistedByID[persisted.bodyID] = persisted
         }
 
-        var liveIDs = Set<UUID>()
-        for body in document.bodies {
-            liveIDs.insert(body.id.raw)
-            guard let transformData = try? JSONEncoder().encode(body.transform) else { continue }
-            let materialData = body.material.flatMap { try? JSONEncoder().encode($0) }
-            let faceMaterialsData = body.faceMaterials.isEmpty ? nil : try? JSONEncoder().encode(body.faceMaterials)
+        for body in payload.bodies {
+            let id = body.id
             // Geometry this session already wrote to the row is not encoded
             // again: re-encoding every mesh and B-rep on every autosave held
             // the main thread for seconds on a large model, after any edit
             // at all — a sketch line, an undo.
-            if let persisted = persistedByID[body.id.raw],
-               savedGeometry[body.id.raw]?.matches(body) == true {
-                let id = body.id.raw
-                persisted.name = body.name
-                persisted.transformData = transformData
-                persisted.isHidden = body.isHidden
-                if !(materialData == nil && unreadableRows.bodyMaterial.contains(id)) {
-                    persisted.materialData = materialData
-                }
-                if !(faceMaterialsData == nil && unreadableRows.bodyFaceMaterials.contains(id)) {
-                    persisted.faceMaterialsData = faceMaterialsData
+            guard let geo = body.geometry else {
+                if let persisted = persistedByID[id] {
+                    persisted.name = body.name
+                    persisted.transformData = body.transformData
+                    persisted.isHidden = body.isHidden
+                    if !(body.materialData == nil && unreadableRows.bodyMaterial.contains(id)) {
+                        persisted.materialData = body.materialData
+                    }
+                    if !(body.faceMaterialsData == nil && unreadableRows.bodyFaceMaterials.contains(id)) {
+                        persisted.faceMaterialsData = body.faceMaterialsData
+                    }
                 }
                 continue
             }
-            let primitiveData = body.primitive.flatMap { try? JSONEncoder().encode($0) }
-            let meshData = MeshBlob.encode(body.render)
-            defer { savedGeometry[body.id.raw] = SavedGeometry(body) }
-            // Analytic geometry, when this body has it — so roundness and boolean
-            // composability survive a reload instead of degrading to triangles.
-            let brepData = body.brep.flatMap { OCCTKernel.serialize($0) }
+            defer { savedGeometry[id] = geo.savedGeometry }
 
-            if let persisted = persistedByID[body.id.raw] {
-                let id = body.id.raw
-                // Columns load() couldn't decode keep their stored blob: we
-                // decoded them to nil, so writing that nil back would destroy
-                // data this build merely couldn't read.
-                //
-                // But the GEOMETRY-tied columns (primitive spec, brep) may only
-                // be preserved while the mesh they describe is UNCHANGED. If the
-                // user reshaped the body, the preserved blob describes geometry
-                // that no longer exists, and a newer build would load a stale
-                // analytic solid alongside the new mesh — precisely the
-                // mesh/brep divergence the B-rep work exists to prevent. So a
-                // changed mesh drops them. This also covers the inverse case:
-                // a body that GAINED a brep this session (rebuild composed one)
-                // has a changed mesh too, so the new brep is written, not
-                // discarded by the preservation rule.
-                // Preserve a column ONLY while there is nothing real to put in
-                // its place. Keying purely on "load couldn't decode it" would
-                // freeze the column for the whole session and silently discard
-                // the user's own later edits — applying a material to such a
-                // body would never reach disk.
+            if let persisted = persistedByID[id] {
                 func preserve(_ unreadable: Set<UUID>, _ encoded: Data?) -> Bool {
                     encoded == nil && unreadable.contains(id)
                 }
@@ -1914,43 +2166,43 @@ final class DocumentSession {
                     || unreadableRows.bodyBrep.contains(id)
                 // Only faults in the stored blob for the rare preserved rows.
                 let meshUnchanged = preservesGeometry
-                    && MeshBlob.sameEncodedGeometry(persisted.meshData, meshData)
+                    && MeshBlob.sameEncodedGeometry(persisted.meshData, geo.meshData)
 
                 persisted.name = body.name
-                persisted.transformData = transformData
-                if !(preserve(unreadableRows.bodyPrimitive, primitiveData) && meshUnchanged) {
-                    persisted.primitiveData = primitiveData
+                persisted.transformData = body.transformData
+                if !(preserve(unreadableRows.bodyPrimitive, geo.primitiveData) && meshUnchanged) {
+                    persisted.primitiveData = geo.primitiveData
                 }
-                persisted.meshData = meshData
+                persisted.meshData = geo.meshData
                 persisted.isHidden = body.isHidden
                 // Material is independent of geometry — no mesh condition.
-                if !preserve(unreadableRows.bodyMaterial, materialData) {
-                    persisted.materialData = materialData
+                if !preserve(unreadableRows.bodyMaterial, body.materialData) {
+                    persisted.materialData = body.materialData
                 }
-                if !preserve(unreadableRows.bodyFaceMaterials, faceMaterialsData) {
-                    persisted.faceMaterialsData = faceMaterialsData
+                if !preserve(unreadableRows.bodyFaceMaterials, body.faceMaterialsData) {
+                    persisted.faceMaterialsData = body.faceMaterialsData
                 }
-                if !(preserve(unreadableRows.bodyBrep, brepData) && meshUnchanged) {
-                    persisted.brepData = brepData
+                if !(preserve(unreadableRows.bodyBrep, geo.brepData) && meshUnchanged) {
+                    persisted.brepData = geo.brepData
                 }
             } else {
                 let persisted = PersistedBody(
-                    bodyID: body.id.raw,
+                    bodyID: id,
                     name: body.name,
-                    transformData: transformData,
-                    primitiveData: primitiveData,
-                    meshData: meshData
+                    transformData: body.transformData,
+                    primitiveData: geo.primitiveData,
+                    meshData: geo.meshData
                 )
                 persisted.isHidden = body.isHidden
-                persisted.materialData = materialData
-                persisted.faceMaterialsData = faceMaterialsData
-                persisted.brepData = brepData
+                persisted.materialData = body.materialData
+                persisted.faceMaterialsData = body.faceMaterialsData
+                persisted.brepData = geo.brepData
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
         for persisted in project.bodies
-        where !liveIDs.contains(persisted.bodyID)
+        where !payload.liveBodyIDs.contains(persisted.bodyID)
             && !unreadableRows.bodies.contains(persisted.bodyID) {
             modelContext.delete(persisted)
         }
@@ -1959,20 +2211,17 @@ final class DocumentSession {
         for persisted in project.sketches {
             persistedSketchByID[persisted.sketchID] = persisted
         }
-        var liveSketchIDs = Set<UUID>()
-        for sketch in document.sketches {
-            liveSketchIDs.insert(sketch.id.raw)
-            guard let data = try? JSONEncoder().encode(sketch) else { continue }
-            if let persisted = persistedSketchByID[sketch.id.raw] {
+        for (sketchID, data) in payload.sketches {
+            if let persisted = persistedSketchByID[sketchID] {
                 persisted.sketchData = data
             } else {
-                let persisted = PersistedSketch(sketchID: sketch.id.raw, sketchData: data)
+                let persisted = PersistedSketch(sketchID: sketchID, sketchData: data)
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
         for persisted in project.sketches
-        where !liveSketchIDs.contains(persisted.sketchID)
+        where !payload.liveSketchIDs.contains(persisted.sketchID)
             && !unreadableRows.sketches.contains(persisted.sketchID) {
             modelContext.delete(persisted)
         }
@@ -1981,20 +2230,17 @@ final class DocumentSession {
         for persisted in project.planes {
             persistedPlaneByID[persisted.planeID] = persisted
         }
-        var livePlaneIDs = Set<UUID>()
-        for plane in document.planes {
-            livePlaneIDs.insert(plane.id.raw)
-            guard let data = try? JSONEncoder().encode(plane) else { continue }
-            if let persisted = persistedPlaneByID[plane.id.raw] {
+        for (planeID, data) in payload.planes {
+            if let persisted = persistedPlaneByID[planeID] {
                 persisted.planeData = data
             } else {
-                let persisted = PersistedPlane(planeID: plane.id.raw, planeData: data)
+                let persisted = PersistedPlane(planeID: planeID, planeData: data)
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
         for persisted in project.planes
-        where !livePlaneIDs.contains(persisted.planeID)
+        where !payload.livePlaneIDs.contains(persisted.planeID)
             && !unreadableRows.planes.contains(persisted.planeID) {
             modelContext.delete(persisted)
         }
@@ -2003,20 +2249,17 @@ final class DocumentSession {
         for persisted in project.axes {
             persistedAxisByID[persisted.axisID] = persisted
         }
-        var liveAxisIDs = Set<UUID>()
-        for axis in document.axes {
-            liveAxisIDs.insert(axis.id.raw)
-            guard let data = try? JSONEncoder().encode(axis) else { continue }
-            if let persisted = persistedAxisByID[axis.id.raw] {
+        for (axisID, data) in payload.axes {
+            if let persisted = persistedAxisByID[axisID] {
                 persisted.axisData = data
             } else {
-                let persisted = PersistedAxis(axisID: axis.id.raw, axisData: data)
+                let persisted = PersistedAxis(axisID: axisID, axisData: data)
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
         for persisted in project.axes
-        where !liveAxisIDs.contains(persisted.axisID)
+        where !payload.liveAxisIDs.contains(persisted.axisID)
             && !unreadableRows.axes.contains(persisted.axisID) {
             modelContext.delete(persisted)
         }
@@ -2025,26 +2268,20 @@ final class DocumentSession {
         for persisted in project.images {
             persistedImageByID[persisted.imageID] = persisted
         }
-        var liveImageIDs = Set<UUID>()
-        for image in document.images {
-            liveImageIDs.insert(image.id.raw)
-            // Blob lives in the externalStorage column; strip it from the JSON.
-            var info = image
-            info.imageData = Data()
-            guard let infoData = try? JSONEncoder().encode(info) else { continue }
-            if let persisted = persistedImageByID[image.id.raw] {
+        for (imageID, infoData, imageData) in payload.images {
+            if let persisted = persistedImageByID[imageID] {
                 persisted.infoData = infoData
-                persisted.imageData = image.imageData
+                persisted.imageData = imageData
             } else {
                 let persisted = PersistedImage(
-                    imageID: image.id.raw, infoData: infoData, imageData: image.imageData
+                    imageID: imageID, infoData: infoData, imageData: imageData
                 )
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
         for persisted in project.images
-        where !liveImageIDs.contains(persisted.imageID)
+        where !payload.liveImageIDs.contains(persisted.imageID)
             && !unreadableRows.images.contains(persisted.imageID) {
             modelContext.delete(persisted)
         }
@@ -2053,20 +2290,17 @@ final class DocumentSession {
         for persisted in project.symbols {
             persistedSymbolByID[persisted.symbolID] = persisted
         }
-        var liveSymbolIDs = Set<UUID>()
-        for symbol in document.symbols {
-            liveSymbolIDs.insert(symbol.id.raw)
-            guard let data = try? JSONEncoder().encode(symbol) else { continue }
-            if let persisted = persistedSymbolByID[symbol.id.raw] {
+        for (symbolID, data) in payload.symbols {
+            if let persisted = persistedSymbolByID[symbolID] {
                 persisted.symbolData = data
             } else {
-                let persisted = PersistedSymbol(symbolID: symbol.id.raw, symbolData: data)
+                let persisted = PersistedSymbol(symbolID: symbolID, symbolData: data)
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
         for persisted in project.symbols
-        where !liveSymbolIDs.contains(persisted.symbolID)
+        where !payload.liveSymbolIDs.contains(persisted.symbolID)
             && !unreadableRows.symbols.contains(persisted.symbolID) {
             modelContext.delete(persisted)
         }
@@ -2078,31 +2312,34 @@ final class DocumentSession {
         for persisted in project.features {
             persistedFeatureByID[persisted.featureID] = persisted
         }
-        var liveFeatureIDs = Set<UUID>()
-        for (index, node) in document.features.nodes.enumerated() {
-            liveFeatureIDs.insert(node.id.raw)
-            let kindData = encodeFeatureKind(node.kind)
-            let outputBodyIDData = encodeBodyIDs(node.outputBodyIDs)
-            if let persisted = persistedFeatureByID[node.id.raw] {
-                persisted.orderIndex = index
-                persisted.name = node.name
-                persisted.suppressed = node.suppressed
-                persisted.kindData = kindData
-                persisted.outputBodyIDData = outputBodyIDData
+        for f in payload.features {
+            if let persisted = persistedFeatureByID[f.id] {
+                persisted.orderIndex = f.orderIndex
+                persisted.name = f.name
+                persisted.suppressed = f.suppressed
+                persisted.kindData = f.kindData
+                persisted.outputBodyIDData = f.outputBodyIDData
             } else {
-                let persisted = encodeFeature(node, orderIndex: index)
+                let persisted = PersistedFeature(
+                    featureID: f.id,
+                    orderIndex: f.orderIndex,
+                    name: f.name,
+                    suppressed: f.suppressed,
+                    kindData: f.kindData,
+                    outputBodyIDData: f.outputBodyIDData
+                )
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
         for persisted in project.features
-        where !liveFeatureIDs.contains(persisted.featureID)
+        where !payload.liveFeatureIDs.contains(persisted.featureID)
             && !unreadableRows.features.contains(persisted.featureID) {
             modelContext.delete(persisted)
         }
         // Phase D (Tranche 5) rollback marker: mirror the in-memory graph's marker
         // onto the Project scalar column (nil = all nodes active).
-        project.rollbackIndex = document.features.rollbackIndex
+        project.rollbackIndex = payload.rollbackIndex
 
         // Phase D variables (spec §6.6): diff by variableID, mirroring the
         // PersistedFeature block. `orderIndex` is the variable's array position so
@@ -2112,50 +2349,44 @@ final class DocumentSession {
         for persisted in project.variables {
             persistedVariableByID[persisted.variableID] = persisted
         }
-        var liveVariableIDs = Set<UUID>()
-        for (index, variable) in document.variables.enumerated() {
-            liveVariableIDs.insert(variable.id.raw)
-            if let persisted = persistedVariableByID[variable.id.raw] {
-                persisted.orderIndex = index
-                persisted.name = variable.name
-                persisted.expression = variable.expression
-                persisted.value = variable.value
+        for v in payload.variables {
+            if let persisted = persistedVariableByID[v.id] {
+                persisted.orderIndex = v.orderIndex
+                persisted.name = v.name
+                persisted.expression = v.expression
+                persisted.value = v.value
             } else {
-                let persisted = encodeVariable(variable, orderIndex: index)
+                let persisted = PersistedVariable(
+                    variableID: v.id,
+                    orderIndex: v.orderIndex,
+                    name: v.name,
+                    expression: v.expression,
+                    value: v.value
+                )
                 persisted.project = project
                 modelContext.insert(persisted)
             }
         }
-        for persisted in project.variables where !liveVariableIDs.contains(persisted.variableID) {
+        for persisted in project.variables where !payload.liveVariableIDs.contains(persisted.variableID) {
             modelContext.delete(persisted)
         }
 
         // Items Manager folders: members whose item is gone stay in memory
         // (undo of a delete puts the item back in its folder) but are pruned
         // on the way to disk. A blob load() couldn't decode is left alone.
-        if !unreadableRows.itemFolders {
-            let folders = ItemFolderTree(document.itemFolders).pruned(to: document.itemKeys)
-            let data = folders.isEmpty ? nil : try? JSONEncoder().encode(folders)
+        if let data = payload.itemFoldersData {
             if project.itemFoldersData != data { project.itemFoldersData = data }
         }
-        if !unreadableRows.pinnedMeasurements {
-            let pins = document.pinnedMeasurements
-            let data = pins.isEmpty ? nil : try? JSONEncoder().encode(pins)
+        if let data = payload.pinnedMeasurementsData {
             if project.pinnedMeasurementsData != data { project.pinnedMeasurementsData = data }
         }
-        if !unreadableRows.drawings {
-            let drawings = document.drawings
-            let data = drawings.isEmpty ? nil : try? JSONEncoder().encode(drawings)
+        if let data = payload.drawingsData {
             if project.drawingsData != data { project.drawingsData = data }
         }
-        if !unreadableRows.decals {
-            let decals = document.decals
-            let data = decals.isEmpty ? nil : try? JSONEncoder().encode(decals)
+        if let data = payload.decalsData {
             if project.decalsData != data { project.decalsData = data }
         }
-        if !unreadableRows.visualization {
-            let environment = document.visualization
-            let data = environment == VisualizationEnvironment() ? nil : try? JSONEncoder().encode(environment)
+        if let data = payload.visualizationData {
             if project.visualizationData != data { project.visualizationData = data }
         }
 
