@@ -198,6 +198,48 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 
+// Lazy, thread-safe per-shape topology and property cache. `OCCTShape->_shape`
+// is immutable after creation, so each `once_flag` populates once and readers
+// share const references lock-free.
+struct M3DShapeCache {
+    std::once_flag finiteBoundsOnce;
+    bool finiteBounds = false;
+
+    std::once_flag boundsOnce;
+    bool hasBounds = false;
+    double boundsMin[3] = {0.0, 0.0, 0.0};
+    double boundsMax[3] = {0.0, 0.0, 0.0};
+
+    std::once_flag singleSolidOnce;
+    TopoDS_Shape singleSolid;
+    int solidCount = 0;
+
+    std::once_flag volumeOnce;
+    double volume = 0.0;
+
+    std::once_flag singleSolidVolumeOnce;
+    double singleSolidVolume = 0.0;
+
+    std::once_flag faceMapOnce;
+    TopTools_IndexedMapOfShape faceMap;
+
+    std::once_flag edgeMapOnce;
+    TopTools_IndexedMapOfShape edgeMap;
+
+    std::once_flag edgeFacesOnce;
+    TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+
+    std::once_flag inputEdgeFacesOnce;
+    TopTools_IndexedDataMapOfShapeListOfShape inputEdgeFaces;
+};
+
+#if DEBUG
+static std::atomic<int64_t> gM3DDebugBoundsBuilds{0};
+static std::atomic<int64_t> gM3DDebugVolumeBuilds{0};
+static std::atomic<int64_t> gM3DDebugEdgeFacesBuilds{0};
+static std::atomic<int64_t> gM3DDebugDragPlanBuilds{0};
+#endif
+
 // Opaque handle: a world-space solid. The C++ TopoDS_Shape ivar is destroyed
 // automatically (ARC runs C++ ivar destructors in Obj-C++).
 @interface OCCTShape () {
@@ -212,12 +254,14 @@
     // the pre-heal baseline in `ensureValidShape:status:` as they do on the
     // validated boolean path.
     std::vector<TopoDS_Shape> _toleranceInputs;
+    std::unique_ptr<M3DShapeCache> _cache;
 }
 @end
 @implementation OCCTShape
 - (instancetype)init {
     if ((self = [super init])) {
         _knownValid.store(false, std::memory_order_relaxed);
+        _cache = std::make_unique<M3DShapeCache>();
     }
     return self;
 }
@@ -461,6 +505,7 @@ static void M3DBuildBoolean(BRepAlgoAPI_BooleanOperation &op,
     tools.Append(b);
     op.SetArguments(args);
     op.SetTools(tools);
+    op.SetNonDestructive(Standard_True);
     M3DConfigureBoolean(op);
     op.Build();
 }
@@ -715,6 +760,159 @@ static TopoDS_Shape M3DExtractSingleSolid(const TopoDS_Shape &shape,
         if (solidCount == 1) single = ex.Current();
     }
     return solidCount == 1 ? single : TopoDS_Shape();
+}
+
+// Exact volume via BRepGProp; 0 on any failure. Shared by the public
+// volumeOfShape: and the shell sanity check.
+//
+// The ADAPTIVE overload, integrating per knot span to a relative precision.
+// The default fixed-order Gauss rule is exact for planar and analytic faces
+// but not across a B-spline's knot spans: a spline-walled extrude read 0.4–
+// 1.3% high depending only on how the same curve was parameterised (found by
+// the spline-profile pin, 2026-09-02). With Eps + IsUseSpan the B-rep volume
+// matches the closed-form area × height to 1e-6.
+static double M3DVolume(const TopoDS_Shape &shape) {
+    if (shape.IsNull()) return 0.0;
+    try {
+        GProp_GProps props;
+        BRepGProp::VolumePropertiesGK(shape, props, /*Eps*/ 1e-7,
+                                      /*OnlyClosed*/ Standard_False,
+                                      /*IsUseSpan*/ Standard_True);
+        return props.Mass();
+    } catch (...) {
+        return 0.0;
+    }
+}
+
+static bool M3DCachedFiniteBounds(OCCTShape *shape) {
+    if (shape == nil || shape->_shape.IsNull()) return false;
+    M3DShapeCache *cache = shape->_cache.get();
+    if (cache == nullptr) return M3DFiniteBounds(shape->_shape);
+    std::call_once(cache->finiteBoundsOnce, [&] {
+        cache->finiteBounds = M3DFiniteBounds(shape->_shape);
+    });
+    return cache->finiteBounds;
+}
+
+static bool M3DCachedBounds(OCCTShape *shape, double *outMin, double *outMax) {
+    if (shape == nil || shape->_shape.IsNull()) return false;
+    M3DShapeCache *cache = shape->_cache.get();
+    if (cache == nullptr) return false;
+    std::call_once(cache->boundsOnce, [&] {
+#if DEBUG
+        gM3DDebugBoundsBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        try {
+            Bnd_Box box;
+            BRepBndLib::AddOptimal(shape->_shape, box, Standard_False, Standard_False);
+            if (box.IsVoid()) return;
+            double mn[3], mx[3];
+            box.Get(mn[0], mn[1], mn[2], mx[0], mx[1], mx[2]);
+            for (int i = 0; i < 3; ++i) {
+                if (!std::isfinite(mn[i]) || !std::isfinite(mx[i])) return;
+            }
+            for (int i = 0; i < 3; ++i) {
+                cache->boundsMin[i] = mn[i];
+                cache->boundsMax[i] = mx[i];
+            }
+            cache->hasBounds = true;
+        } catch (...) {
+            cache->hasBounds = false;
+        }
+    });
+    if (!cache->hasBounds) return false;
+    if (outMin != nullptr) {
+        for (int i = 0; i < 3; ++i) outMin[i] = cache->boundsMin[i];
+    }
+    if (outMax != nullptr) {
+        for (int i = 0; i < 3; ++i) outMax[i] = cache->boundsMax[i];
+    }
+    return true;
+}
+
+static const TopoDS_Shape &M3DCachedSingleSolid(OCCTShape *shape, int &solidCount) {
+    M3DShapeCache *cache = shape->_cache.get();
+    std::call_once(cache->singleSolidOnce, [&] {
+        cache->singleSolid = M3DExtractSingleSolid(shape->_shape, cache->solidCount);
+    });
+    solidCount = cache->solidCount;
+    return cache->singleSolid;
+}
+
+static const TopoDS_Shape &M3DCachedInputSolid(OCCTShape *shape) {
+    int solidCount = 0;
+    const TopoDS_Shape &single = M3DCachedSingleSolid(shape, solidCount);
+    return single.IsNull() ? shape->_shape : single;
+}
+
+static double M3DCachedVolume(OCCTShape *shape) {
+    if (shape == nil || shape->_shape.IsNull()) return 0.0;
+    M3DShapeCache *cache = shape->_cache.get();
+    if (cache == nullptr) return M3DVolume(shape->_shape);
+    std::call_once(cache->volumeOnce, [&] {
+#if DEBUG
+        gM3DDebugVolumeBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        cache->volume = M3DVolume(shape->_shape);
+    });
+    return cache->volume;
+}
+
+static double M3DCachedSingleSolidVolume(OCCTShape *shape) {
+    const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+    if (input.IsSame(shape->_shape)) {
+        return M3DCachedVolume(shape);
+    }
+    M3DShapeCache *cache = shape->_cache.get();
+    std::call_once(cache->singleSolidVolumeOnce, [&] {
+#if DEBUG
+        gM3DDebugVolumeBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        cache->singleSolidVolume = M3DVolume(input);
+    });
+    return cache->singleSolidVolume;
+}
+
+static const TopTools_IndexedMapOfShape &M3DCachedFaceMap(OCCTShape *shape) {
+    M3DShapeCache *cache = shape->_cache.get();
+    std::call_once(cache->faceMapOnce, [&] {
+        TopExp::MapShapes(M3DCachedInputSolid(shape), TopAbs_FACE, cache->faceMap);
+    });
+    return cache->faceMap;
+}
+
+static const TopTools_IndexedMapOfShape &M3DCachedEdgeMap(OCCTShape *shape) {
+    M3DShapeCache *cache = shape->_cache.get();
+    std::call_once(cache->edgeMapOnce, [&] {
+        TopExp::MapShapes(shape->_shape, TopAbs_EDGE, cache->edgeMap);
+    });
+    return cache->edgeMap;
+}
+
+static const TopTools_IndexedDataMapOfShapeListOfShape &M3DCachedEdgeFaces(OCCTShape *shape) {
+    M3DShapeCache *cache = shape->_cache.get();
+    std::call_once(cache->edgeFacesOnce, [&] {
+#if DEBUG
+        gM3DDebugEdgeFacesBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        TopExp::MapShapesAndAncestors(shape->_shape, TopAbs_EDGE, TopAbs_FACE, cache->edgeFaces);
+    });
+    return cache->edgeFaces;
+}
+
+static const TopTools_IndexedDataMapOfShapeListOfShape &M3DCachedInputEdgeFaces(OCCTShape *shape) {
+    const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+    if (input.IsSame(shape->_shape)) {
+        return M3DCachedEdgeFaces(shape);
+    }
+    M3DShapeCache *cache = shape->_cache.get();
+    std::call_once(cache->inputEdgeFacesOnce, [&] {
+#if DEBUG
+        gM3DDebugEdgeFacesBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, cache->inputEdgeFaces);
+    });
+    return cache->inputEdgeFaces;
 }
 
 // A progress indicator whose only job is to abort a runaway kernel loop: the
@@ -1196,6 +1394,66 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
 - (NSInteger)segmentCount { return _segmentCount; }
 @end
 
+struct M3DRoundGeometry {
+    gp_Ax1 axis; double t0 = 0, t1 = 0; gp_Vec nA, nB;
+};
+
+struct M3DPreparedReblendSpec {
+    Standard_Integer faceIndex = 0;
+    int s0 = -1, s1 = -1;
+    double oldRadius = 0;
+    int convexity = 0;
+    bool geomValid = false;
+    M3DRoundGeometry geom;
+};
+
+@interface OCCTBlendPlan () {
+@public
+    OCCTShape *_shape;
+    std::set<Standard_Integer> _qualified;
+}
+@end
+@implementation OCCTBlendPlan
+@end
+
+@interface OCCTShellPlan () {
+@public
+    OCCTShape *_shape;
+    TopoDS_Shape _input;
+    TopTools_ListOfShape _openFaces;
+}
+@end
+@implementation OCCTShellPlan
+@end
+
+@interface OCCTOffsetFacePlan () {
+@public
+    OCCTShape *_shape;
+    TopoDS_Shape _input;
+    std::set<Standard_Integer> _picked;
+    TopoDS_Face _pickedFace;
+    TopTools_ListOfShape _faces;
+    double _beforeVolume;
+    double _tolerance;
+    BOOL _includeTangent;
+}
+@end
+@implementation OCCTOffsetFacePlan
+@end
+
+@interface OCCTReblendPlan () {
+@public
+    OCCTShape *_shape;
+    TopoDS_Shape _sharp;
+    std::vector<TopoDS_Edge> _restored;
+    std::vector<M3DPreparedReblendSpec> _specs;
+    std::vector<long> _restoredOwners;
+    bool _allGeomValid;
+}
+@end
+@implementation OCCTReblendPlan
+@end
+
 @implementation OCCTBridge
 
 + (NSString *)occtVersion {
@@ -1222,7 +1480,7 @@ static OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         return shape;
     }
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeInvalidResult, @"the solid failed validity checking");
             return nil;
         }
@@ -3082,7 +3340,7 @@ static std::set<Standard_Integer> M3DNearestFaces(
     const double *pts = (const double *)worldPoints.bytes;
 
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
@@ -3194,7 +3452,7 @@ static bool M3DSegEdges(NSData *segs, std::vector<TopoDS_Edge> &out) {
     M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
     if (shape == nil || segments.length == 0 || basis == nil) return nil;
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
@@ -3403,10 +3661,16 @@ static std::set<Standard_Integer> M3DBlendableEdges(
     const TopoDS_Shape &shape,
     const TopTools_IndexedMapOfShape &edgeMap,
     const std::set<Standard_Integer> &candidates,
-    NSString *__strong *reason
+    NSString *__strong *reason,
+    const TopTools_IndexedDataMapOfShapeListOfShape *precomputedEdgeFaces = nullptr
 ) {
-    TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
-    TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+    TopTools_IndexedDataMapOfShapeListOfShape localEdgeFaces;
+    const TopTools_IndexedDataMapOfShapeListOfShape *edgeFacesPtr = precomputedEdgeFaces;
+    if (edgeFacesPtr == nullptr) {
+        TopExp::MapShapesAndAncestors(shape, TopAbs_EDGE, TopAbs_FACE, localEdgeFaces);
+        edgeFacesPtr = &localEdgeFaces;
+    }
+    const TopTools_IndexedDataMapOfShapeListOfShape &edgeFaces = *edgeFacesPtr;
 
     std::set<Standard_Integer> out;
     NSString *why = nil;
@@ -3562,20 +3826,13 @@ struct M3DLegacyBlendScope {
     }
 };
 
-static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
-                                   const TopTools_IndexedMapOfShape &edgeMap,
-                                   const std::set<Standard_Integer> &chosen,
-                                   double amount, bool isFillet,
-                                   OCCTOpStatus *status,
-                                   OCCTShapeHistory *history) {
+static OCCTShape *M3DBlendQualifiedEdges(const TopoDS_Shape &shape,
+                                           const TopTools_IndexedMapOfShape &edgeMap,
+                                           const std::set<Standard_Integer> &qualified,
+                                           double amount, bool isFillet,
+                                           OCCTOpStatus *status,
+                                           OCCTShapeHistory *history) {
     M3DValidateForHistoryScope validateForHistory(history != nil);
-    NSString *reason = nil;
-    const std::set<Standard_Integer> qualified =
-        M3DBlendableEdges(shape, edgeMap, chosen, &reason);
-    if (qualified.empty()) {
-        M3DSetStatus(status, OCCTOpCodeNoTargetMatched, reason);
-        return nil;
-    }
     if (isFillet) {
         BRepFilletAPI_MakeFillet mk(shape);
         for (Standard_Integer i : qualified) {
@@ -3650,6 +3907,23 @@ static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
     return M3DNoteToleranceInputs(out, {&shape});
 }
 
+static OCCTShape *M3DBlendEdgeSet(const TopoDS_Shape &shape,
+                                   const TopTools_IndexedMapOfShape &edgeMap,
+                                   const std::set<Standard_Integer> &chosen,
+                                   double amount, bool isFillet,
+                                   OCCTOpStatus *status,
+                                   OCCTShapeHistory *history,
+                                   const TopTools_IndexedDataMapOfShapeListOfShape *precomputedEdgeFaces = nullptr) {
+    NSString *reason = nil;
+    const std::set<Standard_Integer> qualified =
+        M3DBlendableEdges(shape, edgeMap, chosen, &reason, precomputedEdgeFaces);
+    if (qualified.empty()) {
+        M3DSetStatus(status, OCCTOpCodeNoTargetMatched, reason);
+        return nil;
+    }
+    return M3DBlendQualifiedEdges(shape, edgeMap, qualified, amount, isFillet, status, history);
+}
+
 // Shared entry for the identity-addressed blends: 1-based edge indices into
 // the shape's indexed edge map (the numbering edgeFaceAdjacencyOfShape:
 // reports). An out-of-range index fails the WHOLE op — identity addressing
@@ -3663,13 +3937,12 @@ static OCCTShape *M3DBlendByIndices(OCCTShape *shape, NSData *edgeIndices,
     const NSUInteger count = edgeIndices.length / sizeof(int32_t);
     if (count == 0) return nil;
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
         }
-        TopTools_IndexedMapOfShape edgeMap;
-        TopExp::MapShapes(shape->_shape, TopAbs_EDGE, edgeMap);
+        const TopTools_IndexedMapOfShape &edgeMap = M3DCachedEdgeMap(shape);
         const int32_t *indices = (const int32_t *)edgeIndices.bytes;
         std::set<Standard_Integer> chosen;
         for (NSUInteger i = 0; i < count; ++i) {
@@ -3681,7 +3954,129 @@ static OCCTShape *M3DBlendByIndices(OCCTShape *shape, NSData *edgeIndices,
             chosen.insert((Standard_Integer)indices[i]);
         }
         return M3DBlendEdgeSet(shape->_shape, edgeMap, chosen,
-                                amount, isFillet, status, history);
+                                amount, isFillet, status, history,
+                                &M3DCachedEdgeFaces(shape));
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (nullable OCCTBlendPlan *)prepareBlendPlanForShape:(OCCTShape *)shape
+                                         edgeIndices:(NSData *)edgeIndices
+                                              status:(nullable OCCTOpStatus *)status {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    const NSUInteger count = edgeIndices.length / sizeof(int32_t);
+    if (shape == nil || shape->_shape.IsNull() || count == 0) return nil;
+    try {
+        if (!M3DCachedFiniteBounds(shape)) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the body has empty or non-finite geometry");
+            return nil;
+        }
+        const TopTools_IndexedMapOfShape &edgeMap = M3DCachedEdgeMap(shape);
+        const int32_t *indices = (const int32_t *)edgeIndices.bytes;
+        std::set<Standard_Integer> chosen;
+        for (NSUInteger i = 0; i < count; ++i) {
+            if (indices[i] < 1 || indices[i] > edgeMap.Extent()) {
+                M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                              @"an edge index is out of range for this body");
+                return nil;
+            }
+            chosen.insert((Standard_Integer)indices[i]);
+        }
+        NSString *reason = nil;
+        const std::set<Standard_Integer> qualified =
+            M3DBlendableEdges(shape->_shape, edgeMap, chosen, &reason,
+                              &M3DCachedEdgeFaces(shape));
+        if (qualified.empty()) {
+            M3DSetStatus(status, OCCTOpCodeNoTargetMatched, reason);
+            return nil;
+        }
+#if DEBUG
+        gM3DDebugDragPlanBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        OCCTBlendPlan *plan = [OCCTBlendPlan new];
+        plan->_shape = shape;
+        plan->_qualified = qualified;
+        M3DSetStatus(status, OCCTOpCodeOK, nil);
+        return plan;
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (nullable OCCTBlendPlan *)prepareBlendPlanForShape:(OCCTShape *)shape
+                                       atWorldPoints:(NSData *)worldPoints
+                                           tolerance:(double)tolerance
+                                              status:(nullable OCCTOpStatus *)status {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    if (shape == nil || shape->_shape.IsNull() || count == 0) return nil;
+    const double *pts = (const double *)worldPoints.bytes;
+    try {
+        if (!M3DCachedFiniteBounds(shape)) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the body has empty or non-finite geometry");
+            return nil;
+        }
+        const TopTools_IndexedMapOfShape &edgeMap = M3DCachedEdgeMap(shape);
+        if (edgeMap.Extent() == 0) {
+            M3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"the body has no edges");
+            return nil;
+        }
+        const std::set<Standard_Integer> chosen =
+            M3DNearestEdges(edgeMap, pts, count, tolerance);
+        if (chosen.empty()) {
+            M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                          @"no edge within tolerance of the pick");
+            return nil;
+        }
+        NSString *reason = nil;
+        const std::set<Standard_Integer> qualified =
+            M3DBlendableEdges(shape->_shape, edgeMap, chosen, &reason,
+                              &M3DCachedEdgeFaces(shape));
+        if (qualified.empty()) {
+            M3DSetStatus(status, OCCTOpCodeNoTargetMatched, reason);
+            return nil;
+        }
+#if DEBUG
+        gM3DDebugDragPlanBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        OCCTBlendPlan *plan = [OCCTBlendPlan new];
+        plan->_shape = shape;
+        plan->_qualified = qualified;
+        M3DSetStatus(status, OCCTOpCodeOK, nil);
+        return plan;
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (nullable OCCTShape *)blendedShapeWithPlan:(OCCTBlendPlan *)plan
+                                      amount:(double)amount
+                                    isFillet:(BOOL)isFillet
+                                      status:(nullable OCCTOpStatus *)status
+                                     history:(nullable OCCTShapeHistory *)history {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (plan == nil || plan->_shape == nil || !std::isfinite(amount) || amount <= 0.0) return nil;
+    try {
+        return M3DBlendQualifiedEdges(plan->_shape->_shape, M3DCachedEdgeMap(plan->_shape),
+                                      plan->_qualified, amount, isFillet == YES, status, history);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -3932,12 +4327,13 @@ static double M3DSpanExactArea(const TopoDS_Face &face) {
 + (nullable NSData *)edgeFaceAdjacencyOfShape:(OCCTShape *)shape {
     if (shape == nil || shape->_shape.IsNull()) return nil;
     try {
-        TopTools_IndexedMapOfShape faceMap, edgeMap;
-        TopExp::MapShapes(shape->_shape, TopAbs_FACE, faceMap);
-        TopExp::MapShapes(shape->_shape, TopAbs_EDGE, edgeMap);
-        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
-        TopExp::MapShapesAndAncestors(shape->_shape, TopAbs_EDGE, TopAbs_FACE,
-                                      edgeFaces);
+        TopTools_IndexedMapOfShape localFaceMap;
+        const TopTools_IndexedMapOfShape &faceMap =
+            M3DCachedInputSolid(shape).IsSame(shape->_shape)
+            ? M3DCachedFaceMap(shape)
+            : (TopExp::MapShapes(shape->_shape, TopAbs_FACE, localFaceMap), localFaceMap);
+        const TopTools_IndexedMapOfShape &edgeMap = M3DCachedEdgeMap(shape);
+        const TopTools_IndexedDataMapOfShapeListOfShape &edgeFaces = M3DCachedEdgeFaces(shape);
         std::vector<int32_t> rows;
         // Keyed explicitly through edgeMap so the numbering here is BY
         // CONSTRUCTION the one every other per-shape query uses — never an
@@ -4130,13 +4526,12 @@ static M3DEdgeSegmentData M3DEdgeSegments(const TopoDS_Shape &shape) {
     const double *pts = (const double *)worldPoints.bytes;
 
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
         }
-        TopTools_IndexedMapOfShape edgeMap;
-        TopExp::MapShapes(shape->_shape, TopAbs_EDGE, edgeMap);
+        const TopTools_IndexedMapOfShape &edgeMap = M3DCachedEdgeMap(shape);
         if (edgeMap.Extent() == 0) {
             M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
                           @"the body has no edges");
@@ -4151,7 +4546,8 @@ static M3DEdgeSegmentData M3DEdgeSegments(const TopoDS_Shape &shape) {
             return nil;
         }
         return M3DBlendEdgeSet(shape->_shape, edgeMap, chosen,
-                                radius, /*isFillet*/ true, status, nil);
+                                radius, /*isFillet*/ true, status, nil,
+                                &M3DCachedEdgeFaces(shape));
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -4286,28 +4682,26 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
     const double *pts = (const double *)worldPoints.bytes;
 
     try {
-        if (!M3DFiniteBounds(shape->_shape)) return 0.0;
-        TopTools_IndexedMapOfShape edgeMap;
-        TopExp::MapShapes(shape->_shape, TopAbs_EDGE, edgeMap);
+        if (!M3DCachedFiniteBounds(shape)) return 0.0;
+        const TopTools_IndexedMapOfShape &edgeMap = M3DCachedEdgeMap(shape);
         if (edgeMap.Extent() == 0) return 0.0;
         const std::set<Standard_Integer> chosen =
             M3DNearestEdges(edgeMap, pts, count, tolerance);
         if (chosen.empty()) return 0.0;
+        const TopTools_IndexedDataMapOfShapeListOfShape &edgeFaces = M3DCachedEdgeFaces(shape);
         NSString *reason = nil;
         const std::set<Standard_Integer> qualified =
-            M3DBlendableEdges(shape->_shape, edgeMap, chosen, &reason);
+            M3DBlendableEdges(shape->_shape, edgeMap, chosen, &reason, &edgeFaces);
         if (qualified.empty()) return 0.0;
 
         // Upper bracket: half the body diagonal, tightened by the local
         // curvature of any cylindrical/spherical face adjacent to a chosen
         // edge — a blend can never exceed the radius of the surface it eats
         // into.
-        Bnd_Box bounds;
-        BRepBndLib::Add(shape->_shape, bounds);
-        double hi = 0.5 * sqrt(bounds.SquareExtent());
-        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
-        TopExp::MapShapesAndAncestors(shape->_shape, TopAbs_EDGE, TopAbs_FACE,
-                                      edgeFaces);
+        double bmin[3], bmax[3];
+        if (!M3DCachedBounds(shape, bmin, bmax)) return 0.0;
+        const double dx = bmax[0] - bmin[0], dy = bmax[1] - bmin[1], dz = bmax[2] - bmin[2];
+        double hi = 0.5 * sqrt(dx * dx + dy * dy + dz * dz);
         for (Standard_Integer i : qualified) {
             const TopoDS_Edge edge = TopoDS::Edge(edgeMap(i));
             if (!edgeFaces.Contains(edge)) continue;
@@ -4411,13 +4805,12 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
     const double *pts = (const double *)worldPoints.bytes;
 
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
         }
-        TopTools_IndexedMapOfShape edgeMap;
-        TopExp::MapShapes(shape->_shape, TopAbs_EDGE, edgeMap);
+        const TopTools_IndexedMapOfShape &edgeMap = M3DCachedEdgeMap(shape);
         if (edgeMap.Extent() == 0) {
             M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
                           @"the body has no edges");
@@ -4433,7 +4826,8 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
             return nil;
         }
         return M3DBlendEdgeSet(shape->_shape, edgeMap, chosen,
-                                distance, /*isFillet*/ false, status, nil);
+                                distance, /*isFillet*/ false, status, nil,
+                                &M3DCachedEdgeFaces(shape));
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -4441,28 +4835,6 @@ static double M3DMaxBlendSize(OCCTShape *shape, NSData *worldPoints,
     } catch (...) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
         return nil;
-    }
-}
-
-// Exact volume via BRepGProp; 0 on any failure. Shared by the public
-// volumeOfShape: and the shell sanity check.
-//
-// The ADAPTIVE overload, integrating per knot span to a relative precision.
-// The default fixed-order Gauss rule is exact for planar and analytic faces
-// but not across a B-spline's knot spans: a spline-walled extrude read 0.4–
-// 1.3% high depending only on how the same curve was parameterised (found by
-// the spline-profile pin, 2026-09-02). With Eps + IsUseSpan the B-rep volume
-// matches the closed-form area × height to 1e-6.
-static double M3DVolume(const TopoDS_Shape &shape) {
-    if (shape.IsNull()) return 0.0;
-    try {
-        GProp_GProps props;
-        BRepGProp::VolumePropertiesGK(shape, props, /*Eps*/ 1e-7,
-                                      /*OnlyClosed*/ Standard_False,
-                                      /*IsUseSpan*/ Standard_True);
-        return props.Mass();
-    } catch (...) {
-        return 0.0;
     }
 }
 
@@ -4510,7 +4882,7 @@ static Standard_Integer M3DPlanarFaceFacing(const TopTools_IndexedMapOfShape &fa
     if (shape == nil || fabs(distance) < 1e-9 || normalLength < 1e-9) return nil;
 
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
@@ -5226,6 +5598,285 @@ static void M3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
     }
 }
 
+static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
+                                    const TopoDS_Shape &input,
+                                    const TopTools_ListOfShape &openFaces,
+                                    double thickness,
+                                    OCCTOpStatus *status,
+                                    OCCTShapeHistory *history) {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (sourceShape == nil || !std::isfinite(thickness) || thickness == 0.0) return nil;
+    // Signed: positive hollows INWARD (the wall lies inside the original
+    // surface), negative grows OUTWARD (the original surface becomes the
+    // cavity) — the tutorial move for a profile whose grooves are tighter
+    // than any inward wall (2026-09-02, a revolved bottle).
+    const bool outward = thickness < 0;
+    const double offset = outward ? fabs(thickness) : -fabs(thickness);
+
+    TopoDS_Shape built;
+    std::vector<M3DHistEdge> histEdges;
+    if (openFaces.IsEmpty()) {
+        // Fully-enclosed hollow: offset the solid inward and SUBTRACT the
+        // shrunken copy. (ByJoin with an empty closing-face list hands
+        // back the original solid, and MakeThickSolidBySimple refuses a
+        // closed solid outright — it never worked; the mesh fallback was
+        // silently covering for it until eval stopped degrading.)
+        BRepOffsetAPI_MakeOffsetShape off;
+        off.PerformByJoin(input, offset, 1.0e-3);
+        BRepOffsetAPI_MakeOffsetShape offSplit;
+        BRepOffsetAPI_MakeOffsetShape *offMade =
+            (off.IsDone() && !off.Shape().IsNull()) ? &off : nullptr;
+        int offCode = -1;
+        if (offMade == nullptr) {
+            try { offCode = (int)off.MakeOffset().Error(); } catch (...) {}
+        }
+        // The same C0 split as the open shell below.
+        if (offMade == nullptr && offCode == (int)BRepOffset_C0Geometry) {
+            Handle(BRepTools_History) splitHistory;
+            const TopoDS_Shape split = M3DSplitAtC0(input, splitHistory);
+            if (!split.IsNull()) {
+                try {
+                    offSplit.PerformByJoin(split, offset, 1.0e-3);
+                    if (offSplit.IsDone() && !offSplit.Shape().IsNull()) {
+                        offMade = &offSplit;
+                        M3DSetSameRangeOnNewEdges(offSplit.Shape(), input);
+                    }
+                } catch (...) {
+                    offMade = nullptr;
+                }
+            }
+        }
+        if (offMade == nullptr) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the wall thickness is out of range for this shape");
+            return nil;
+        }
+        int innerSolids = 0;
+        TopoDS_Shape inner = M3DExtractSingleSolid(offMade->Shape(), innerSolids);
+        if (inner.IsNull()) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the wall thickness is out of range for this shape");
+            return nil;
+        }
+        // Inward: the original minus its shrunken copy. Outward: the
+        // grown copy minus the original. Non-destructive, like
+        // booleanOfShape: a default cut writes pcurves onto the input's
+        // edges in place (24 on 18.23's filleted body, 2026-09-17), and
+        // the input is the stored body undo snapshots share.
+        TopTools_ListOfShape cutArgs, cutTools;
+        cutArgs.Append(outward ? inner : input);
+        cutTools.Append(outward ? input : inner);
+        BRepAlgoAPI_Cut cut;
+        cut.SetArguments(cutArgs);
+        cut.SetTools(cutTools);
+        cut.SetNonDestructive(Standard_True);
+        M3DConfigureBoolean(cut);
+        M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
+        Handle(Message_ProgressIndicator) progress(deadline);
+        cut.Build(progress->Start());
+        if (deadline->Fired()) {
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
+                          @"the operation exceeded the kernel deadline");
+            return nil;
+        }
+        if (!cut.IsDone() || cut.HasErrors()) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"hollowing failed on this shape");
+            return nil;
+        }
+        built = cut.Shape();
+    } else {
+        BRepOffsetAPI_MakeThickSolid mk;
+        mk.MakeThickSolidByJoin(input, openFaces, offset, 1.0e-3);
+        // Arc joins are OCCT's default and the robust choice on analytic
+        // walls; a B-spline wall (a revolved traced profile) can fail
+        // them and still offset with INTERSECTION joins. Try those
+        // before refusing.
+        BRepOffsetAPI_MakeThickSolid mkIntersection;
+        BRepOffsetAPI_MakeThickSolid *made = mk.IsDone() ? &mk : nullptr;
+        int code = -1;
+        if (made == nullptr) {
+            try { code = (int)mk.MakeOffset().Error(); } catch (...) {}
+        }
+        // A fillet's B-spline faces refuse every join (C0Geometry): split
+        // the body where they are C0 and retry with arc joins. Intersection
+        // joins on the split body did not heal (18.23, 2026-09-16).
+        BRepOffsetAPI_MakeThickSolid mkSplit;
+        TopoDS_Shape split;
+        Handle(BRepTools_History) splitHistory;
+        NSString *retryNote = @"";
+        if (made == nullptr && code == (int)BRepOffset_C0Geometry) {
+            split = M3DSplitAtC0(input, splitHistory);
+            if (!split.IsNull()) {
+                TopTools_ListOfShape splitOpenFaces;
+                for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
+                    for (const TopoDS_Shape &piece : M3DImagesThrough(splitHistory, it.Value())) {
+                        splitOpenFaces.Append(piece);
+                    }
+                }
+                // The refusal names the retry's own failure: reporting
+                // the first C0Geometry sent readers after C0 faces the
+                // split had already removed (18.23, 2026-09-17).
+                try {
+                    mkSplit.MakeThickSolidByJoin(split, splitOpenFaces, offset, 1.0e-3);
+                    if (mkSplit.IsDone()) {
+                        made = &mkSplit;
+                    } else {
+                        code = (int)mkSplit.MakeOffset().Error();
+                        retryNote = @", after splitting its C0 faces";
+                    }
+                } catch (Standard_Failure &e) {
+                    made = nullptr;
+                    code = -2;
+                    NSString *what = [@(e.GetMessageString()) stringByTrimmingCharactersInSet:
+                                      [NSCharacterSet whitespaceCharacterSet]];
+                    if (what.length > 0) retryNote = [@": " stringByAppendingString:what];
+                } catch (...) {
+                    made = nullptr;
+                    code = -2;
+                }
+            }
+        }
+        if (made == nullptr && split.IsNull()) {
+            try {
+                mkIntersection.MakeThickSolidByJoin(
+                    input, openFaces, offset, 1.0e-3, BRepOffset_Skin,
+                    Standard_True, Standard_False, GeomAbs_Intersection);
+                if (mkIntersection.IsDone()) made = &mkIntersection;
+            } catch (...) {
+                made = nullptr;
+            }
+        }
+        if (made == nullptr) {
+            // Say WHY: BRepOffset's own error code, so a refusal on a
+            // curved wall can be told apart from a wall eating the body.
+            static const char *const kOffsetErrors[] = {
+                "NoError", "UnknownError", "BadNormalsOnGeometry",
+                "C0Geometry", "NullOffset", "NotConnectedShell",
+                "CannotTrimEdges", "CannotFuseVertices", "CannotExtentEdge",
+                "UserBreak", "MixedConnectivity"};
+            const char *name = (code >= 0 && code < 11) ? kOffsetErrors[code] : "?";
+            M3DSetStatus(status, OCCTOpCodeKernelRefused, code == -2
+                ? [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset threw after splitting its C0 faces%@)", retryNote]
+                : [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset: %s%@)", name, retryNote]);
+            return nil;
+        }
+        built = made->Shape();
+        if (made == &mkSplit) M3DSetSameRangeOnNewEdges(built, input);
+        // Harvest before the maker dies with this scope.
+        if (history != nil) {
+            if (made == &mkSplit) {
+                M3DCollectMakerHistoryThrough(*made, input, splitHistory, histEdges);
+            } else {
+                M3DCollectMakerHistory(*made, {input}, histEdges);
+            }
+        }
+    }
+
+    int solidCount = 0;
+    TopoDS_Shape result = M3DExtractSingleSolid(built, solidCount);
+    if (result.IsNull()) result = built;
+    const TopoDS_Shape valid = M3DHealAndValidate(result);
+    if (valid.IsNull()) {
+        M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                      @"the shelled solid failed validity checking");
+        return nil;
+    }
+    // A shell moves material by definition: INWARD removes it, OUTWARD
+    // adds it. A "hollow" whose volume went nowhere — or the wrong way —
+    // is the sealed-body failure mode wearing a valid topology; refuse
+    // it (docs/FREECAD_PLAYBOOK.md B2).
+    const double before = M3DCachedSingleSolidVolume(sourceShape);
+    const double after = M3DVolume(valid);
+    if (before > 0) {
+        const bool unchanged = fabs(after - before) <= before * 1e-9;
+        const bool wrongWay = outward ? (after <= before) : (after >= before);
+        if (unchanged || wrongWay) {
+            M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                          outward ? @"the shell added no material"
+                                  : @"the shell removed no material");
+            return nil;
+        }
+    }
+
+    M3DSetStatus(status, OCCTOpCodeOK, nil);
+    // Same-face survival plus whatever the thick-solid maker reported;
+    // the closed-hollow branch harvests nothing, so its OUTER faces
+    // inherit via the survival pass and the new inner faces stay
+    // honestly unnamed.
+    if (history != nil) {
+        M3DFillHistory(history, histEdges, {input},
+                        Handle(BRepTools_History)(), valid,
+                        /*truncatedByHeal*/ !valid.IsSame(result));
+    }
+    return M3DWrapValidShape(valid);
+}
+
++ (nullable OCCTShellPlan *)prepareShellPlanForShape:(OCCTShape *)shape
+                                       atWorldPoints:(NSData *)worldPoints
+                                           tolerance:(double)tolerance
+                                              status:(nullable OCCTOpStatus *)status {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    const double *pts = count > 0 ? (const double *)worldPoints.bytes : NULL;
+    try {
+        if (!M3DCachedFiniteBounds(shape)) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the body has empty or non-finite geometry");
+            return nil;
+        }
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+        TopTools_ListOfShape openFaces;
+        if (count > 0) {
+            const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
+            for (Standard_Integer i : M3DNearestFaces(faceMap, pts, count, tolerance)) {
+                openFaces.Append(TopoDS::Face(faceMap(i)));
+            }
+            if (openFaces.IsEmpty()) {
+                M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                              @"no face within tolerance of the pick");
+                return nil;
+            }
+        }
+#if DEBUG
+        gM3DDebugDragPlanBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        OCCTShellPlan *plan = [OCCTShellPlan new];
+        plan->_shape = shape;
+        plan->_input = input;
+        plan->_openFaces = openFaces;
+        M3DSetStatus(status, OCCTOpCodeOK, nil);
+        return plan;
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (nullable OCCTShape *)shelledShapeWithPlan:(OCCTShellPlan *)plan
+                                   thickness:(double)thickness
+                                      status:(nullable OCCTOpStatus *)status
+                                     history:(nullable OCCTShapeHistory *)history {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (plan == nil || plan->_shape == nil || !std::isfinite(thickness) || thickness == 0.0) return nil;
+    try {
+        return M3DShellPrepared(plan->_shape, plan->_input, plan->_openFaces,
+                                thickness, status, history);
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
 + (nullable OCCTShape *)shelledShape:(OCCTShape *)shape
                        atWorldPoints:(NSData *)worldPoints
                            thickness:(double)thickness
@@ -5248,7 +5899,7 @@ static void M3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
     const double *pts = count > 0 ? (const double *)worldPoints.bytes : NULL;
 
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
@@ -5256,25 +5907,16 @@ static void M3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
         // MakeThickSolid is specified for a SOLID. A body stored before
         // boolean results were normalized can still carry a one-solid
         // COMPOUND — unwrap it here so the op stays in contract.
-        int inputSolids = 0;
-        TopoDS_Shape input = M3DExtractSingleSolid(shape->_shape, inputSolids);
-        if (input.IsNull()) input = shape->_shape;
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
 
         // Faces to open: those with a sample within tolerance of a picked point.
         // Empty selection => fully-enclosed hollow.
         TopTools_ListOfShape openFaces;
-        // Signed: positive hollows INWARD (the wall lies inside the original
-        // surface), negative grows OUTWARD (the original surface becomes the
-        // cavity) — the tutorial move for a profile whose grooves are tighter
-        // than any inward wall (2026-09-02, a revolved bottle).
-        const bool outward = thickness < 0;
-        const double offset = outward ? fabs(thickness) : -fabs(thickness);
         if (count > 0) {
             // Nearest-wins (see M3DNearestFaces): the old rule opened every
             // face within tolerance, which on a thin plate meant picking the
             // top also opened the bottom.
-            TopTools_IndexedMapOfShape faceMap;
-            TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+            const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
             for (Standard_Integer i : M3DNearestFaces(faceMap, pts, count, tolerance)) {
                 openFaces.Append(TopoDS::Face(faceMap(i)));
             }
@@ -5289,204 +5931,7 @@ static void M3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
                 return nil;
             }
         }
-
-        TopoDS_Shape built;
-        std::vector<M3DHistEdge> histEdges;
-        if (openFaces.IsEmpty()) {
-            // Fully-enclosed hollow: offset the solid inward and SUBTRACT the
-            // shrunken copy. (ByJoin with an empty closing-face list hands
-            // back the original solid, and MakeThickSolidBySimple refuses a
-            // closed solid outright — it never worked; the mesh fallback was
-            // silently covering for it until eval stopped degrading.)
-            BRepOffsetAPI_MakeOffsetShape off;
-            off.PerformByJoin(input, offset, 1.0e-3);
-            BRepOffsetAPI_MakeOffsetShape offSplit;
-            BRepOffsetAPI_MakeOffsetShape *offMade =
-                (off.IsDone() && !off.Shape().IsNull()) ? &off : nullptr;
-            int offCode = -1;
-            if (offMade == nullptr) {
-                try { offCode = (int)off.MakeOffset().Error(); } catch (...) {}
-            }
-            // The same C0 split as the open shell below.
-            if (offMade == nullptr && offCode == (int)BRepOffset_C0Geometry) {
-                Handle(BRepTools_History) splitHistory;
-                const TopoDS_Shape split = M3DSplitAtC0(input, splitHistory);
-                if (!split.IsNull()) {
-                    try {
-                        offSplit.PerformByJoin(split, offset, 1.0e-3);
-                        if (offSplit.IsDone() && !offSplit.Shape().IsNull()) {
-                            offMade = &offSplit;
-                            M3DSetSameRangeOnNewEdges(offSplit.Shape(), input);
-                        }
-                    } catch (...) {
-                        offMade = nullptr;
-                    }
-                }
-            }
-            if (offMade == nullptr) {
-                M3DSetStatus(status, OCCTOpCodeKernelRefused,
-                              @"the wall thickness is out of range for this shape");
-                return nil;
-            }
-            int innerSolids = 0;
-            TopoDS_Shape inner = M3DExtractSingleSolid(offMade->Shape(), innerSolids);
-            if (inner.IsNull()) {
-                M3DSetStatus(status, OCCTOpCodeKernelRefused,
-                              @"the wall thickness is out of range for this shape");
-                return nil;
-            }
-            // Inward: the original minus its shrunken copy. Outward: the
-            // grown copy minus the original. Non-destructive, like
-            // booleanOfShape: a default cut writes pcurves onto the input's
-            // edges in place (24 on 18.23's filleted body, 2026-09-17), and
-            // the input is the stored body undo snapshots share.
-            TopTools_ListOfShape cutArgs, cutTools;
-            cutArgs.Append(outward ? inner : input);
-            cutTools.Append(outward ? input : inner);
-            BRepAlgoAPI_Cut cut;
-            cut.SetArguments(cutArgs);
-            cut.SetTools(cutTools);
-            cut.SetNonDestructive(Standard_True);
-            M3DConfigureBoolean(cut);
-            M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
-            Handle(Message_ProgressIndicator) progress(deadline);
-            cut.Build(progress->Start());
-            if (deadline->Fired()) {
-                M3DSetStatus(status, OCCTOpCodeTimedOut,
-                              @"the operation exceeded the kernel deadline");
-                return nil;
-            }
-            if (!cut.IsDone() || cut.HasErrors()) {
-                M3DSetStatus(status, OCCTOpCodeKernelRefused,
-                              @"hollowing failed on this shape");
-                return nil;
-            }
-            built = cut.Shape();
-        } else {
-            BRepOffsetAPI_MakeThickSolid mk;
-            mk.MakeThickSolidByJoin(input, openFaces, offset, 1.0e-3);
-            // Arc joins are OCCT's default and the robust choice on analytic
-            // walls; a B-spline wall (a revolved traced profile) can fail
-            // them and still offset with INTERSECTION joins. Try those
-            // before refusing.
-            BRepOffsetAPI_MakeThickSolid mkIntersection;
-            BRepOffsetAPI_MakeThickSolid *made = mk.IsDone() ? &mk : nullptr;
-            int code = -1;
-            if (made == nullptr) {
-                try { code = (int)mk.MakeOffset().Error(); } catch (...) {}
-            }
-            // A fillet's B-spline faces refuse every join (C0Geometry): split
-            // the body where they are C0 and retry with arc joins. Intersection
-            // joins on the split body did not heal (18.23, 2026-09-16).
-            BRepOffsetAPI_MakeThickSolid mkSplit;
-            TopoDS_Shape split;
-            Handle(BRepTools_History) splitHistory;
-            NSString *retryNote = @"";
-            if (made == nullptr && code == (int)BRepOffset_C0Geometry) {
-                split = M3DSplitAtC0(input, splitHistory);
-                if (!split.IsNull()) {
-                    TopTools_ListOfShape splitOpenFaces;
-                    for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
-                        for (const TopoDS_Shape &piece : M3DImagesThrough(splitHistory, it.Value())) {
-                            splitOpenFaces.Append(piece);
-                        }
-                    }
-                    // The refusal names the retry's own failure: reporting
-                    // the first C0Geometry sent readers after C0 faces the
-                    // split had already removed (18.23, 2026-09-17).
-                    try {
-                        mkSplit.MakeThickSolidByJoin(split, splitOpenFaces, offset, 1.0e-3);
-                        if (mkSplit.IsDone()) {
-                            made = &mkSplit;
-                        } else {
-                            code = (int)mkSplit.MakeOffset().Error();
-                            retryNote = @", after splitting its C0 faces";
-                        }
-                    } catch (Standard_Failure &e) {
-                        made = nullptr;
-                        code = -2;
-                        NSString *what = [@(e.GetMessageString()) stringByTrimmingCharactersInSet:
-                                          [NSCharacterSet whitespaceCharacterSet]];
-                        if (what.length > 0) retryNote = [@": " stringByAppendingString:what];
-                    } catch (...) {
-                        made = nullptr;
-                        code = -2;
-                    }
-                }
-            }
-            if (made == nullptr && split.IsNull()) {
-                try {
-                    mkIntersection.MakeThickSolidByJoin(
-                        input, openFaces, offset, 1.0e-3, BRepOffset_Skin,
-                        Standard_True, Standard_False, GeomAbs_Intersection);
-                    if (mkIntersection.IsDone()) made = &mkIntersection;
-                } catch (...) {
-                    made = nullptr;
-                }
-            }
-            if (made == nullptr) {
-                // Say WHY: BRepOffset's own error code, so a refusal on a
-                // curved wall can be told apart from a wall eating the body.
-                static const char *const kOffsetErrors[] = {
-                    "NoError", "UnknownError", "BadNormalsOnGeometry",
-                    "C0Geometry", "NullOffset", "NotConnectedShell",
-                    "CannotTrimEdges", "CannotFuseVertices", "CannotExtentEdge",
-                    "UserBreak", "MixedConnectivity"};
-                const char *name = (code >= 0 && code < 11) ? kOffsetErrors[code] : "?";
-                M3DSetStatus(status, OCCTOpCodeKernelRefused, code == -2
-                    ? [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset threw after splitting its C0 faces%@)", retryNote]
-                    : [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset: %s%@)", name, retryNote]);
-                return nil;
-            }
-            built = made->Shape();
-            if (made == &mkSplit) M3DSetSameRangeOnNewEdges(built, input);
-            // Harvest before the maker dies with this scope.
-            if (history != nil) {
-                if (made == &mkSplit) {
-                    M3DCollectMakerHistoryThrough(*made, input, splitHistory, histEdges);
-                } else {
-                    M3DCollectMakerHistory(*made, {input}, histEdges);
-                }
-            }
-        }
-
-        int solidCount = 0;
-        TopoDS_Shape result = M3DExtractSingleSolid(built, solidCount);
-        if (result.IsNull()) result = built;
-        const TopoDS_Shape valid = M3DHealAndValidate(result);
-        if (valid.IsNull()) {
-            M3DSetStatus(status, OCCTOpCodeInvalidResult,
-                          @"the shelled solid failed validity checking");
-            return nil;
-        }
-        // A shell moves material by definition: INWARD removes it, OUTWARD
-        // adds it. A "hollow" whose volume went nowhere — or the wrong way —
-        // is the sealed-body failure mode wearing a valid topology; refuse
-        // it (docs/FREECAD_PLAYBOOK.md B2).
-        const double before = M3DVolume(input);
-        const double after = M3DVolume(valid);
-        if (before > 0) {
-            const bool unchanged = fabs(after - before) <= before * 1e-9;
-            const bool wrongWay = outward ? (after <= before) : (after >= before);
-            if (unchanged || wrongWay) {
-                M3DSetStatus(status, OCCTOpCodeInvalidResult,
-                              outward ? @"the shell added no material"
-                                      : @"the shell removed no material");
-                return nil;
-            }
-        }
-
-        M3DSetStatus(status, OCCTOpCodeOK, nil);
-        // Same-face survival plus whatever the thick-solid maker reported;
-        // the closed-hollow branch harvests nothing, so its OUTER faces
-        // inherit via the survival pass and the new inner faces stay
-        // honestly unnamed.
-        if (history != nil) {
-            M3DFillHistory(history, histEdges, {input},
-                            Handle(BRepTools_History)(), valid,
-                            /*truncatedByHeal*/ !valid.IsSame(result));
-        }
-        return M3DWrapValidShape(valid);
+        return M3DShellPrepared(shape, input, openFaces, thickness, status, history);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -5534,11 +5979,18 @@ static bool M3DTangentAlong(const TopoDS_Edge &edge, const TopoDS_Face &a,
 // The picked faces plus every face reached from them across tangent edges
 // ("tangent faces are included automatically"). 1-based indices
 // into `faceMap`.
-static std::set<Standard_Integer> M3DTangentChain(const TopoDS_Shape &solid,
-                                                   const TopTools_IndexedMapOfShape &faceMap,
-                                                   const std::set<Standard_Integer> &seeds) {
-    TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
-    TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+static std::set<Standard_Integer> M3DTangentChain(
+    const TopoDS_Shape &solid,
+    const TopTools_IndexedMapOfShape &faceMap,
+    const std::set<Standard_Integer> &seeds,
+    const TopTools_IndexedDataMapOfShapeListOfShape *precomputedEdgeFaces = nullptr) {
+    TopTools_IndexedDataMapOfShapeListOfShape localEdgeFaces;
+    const TopTools_IndexedDataMapOfShapeListOfShape *edgeFacesPtr = precomputedEdgeFaces;
+    if (edgeFacesPtr == nullptr) {
+        TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, localEdgeFaces);
+        edgeFacesPtr = &localEdgeFaces;
+    }
+    const TopTools_IndexedDataMapOfShapeListOfShape &edgeFaces = *edgeFacesPtr;
     std::set<Standard_Integer> chosen = seeds;
     std::vector<Standard_Integer> queue(seeds.begin(), seeds.end());
     while (!queue.empty()) {
@@ -6012,10 +6464,8 @@ static TopoDS_Shape M3DConcentricRoundWedge(const gp_Ax1 &axis, double newRadius
 
 // What M3DConcentricRoundWedge needs to re-make a cylindrical round with
 // two flat supports: its axis, its extent along it, and the supports'
-// outward normals. False for any other round.
-struct M3DRoundGeometry {
-    gp_Ax1 axis; double t0 = 0, t1 = 0; gp_Vec nA, nB;
-};
+// outward normals. False for any other round. (Struct M3DRoundGeometry is
+// declared earlier for OCCTReblendPlan.)
 static bool M3DRoundGeometryOf(const TopoDS_Face &face,
                                 const std::vector<TopoDS_Face> &supports,
                                 M3DRoundGeometry &out) {
@@ -6132,17 +6582,24 @@ static bool M3DFilletMatchesExpectedCylinders(
 // offset the chain's other faces by `distance`, and round the sharp edges
 // again at their new radius, or leave them sharp. Only cylindrical rounds;
 // null with `why` when a step fails.
-static TopoDS_Shape M3DOffsetChainThroughSharp(const TopoDS_Shape &input,
-                                                const TopTools_IndexedMapOfShape &faceMap,
-                                                const std::set<Standard_Integer> &chain,
-                                                double distance, double tolerance,
-                                                double endTime, NSString *__autoreleasing *why) {
+static TopoDS_Shape M3DOffsetChainThroughSharp(
+    const TopoDS_Shape &input,
+    const TopTools_IndexedMapOfShape &faceMap,
+    const std::set<Standard_Integer> &chain,
+    double distance, double tolerance,
+    double endTime, NSString *__autoreleasing *why,
+    const TopTools_IndexedDataMapOfShapeListOfShape *precomputedEdgeFaces = nullptr) {
     auto fail = [&](NSString *reason) {
         if (why != nullptr) *why = reason;
         return TopoDS_Shape();
     };
-    TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
-    TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+    TopTools_IndexedDataMapOfShapeListOfShape localEdgeFaces;
+    const TopTools_IndexedDataMapOfShapeListOfShape *edgeFacesPtr = precomputedEdgeFaces;
+    if (edgeFacesPtr == nullptr) {
+        TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, localEdgeFaces);
+        edgeFacesPtr = &localEdgeFaces;
+    }
+    const TopTools_IndexedDataMapOfShapeListOfShape &edgeFaces = *edgeFacesPtr;
     // Each round with the faces it joins (its tangent neighbours): a restored
     // edge belongs to the round whose two faces it now joins.
     // `wedgeable`: two flat supports, so M3DConcentricRoundWedge can re-make
@@ -6722,18 +7179,14 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     }
 }
 
-+ (nullable OCCTShape *)reblendedShape:(OCCTShape *)shape
-                         atWorldPoints:(NSData *)worldPoints
-                                radius:(double)radius
-                             tolerance:(double)tolerance
-                       deadlineSeconds:(double)deadlineSeconds
-                                status:(nullable OCCTOpStatus *)status {
+static OCCTReblendPlan *M3DPrepareReblendPlan(OCCTShape *shape,
+                                              NSData *worldPoints,
+                                              double tolerance,
+                                              double deadlineSeconds,
+                                              OCCTOpStatus *status,
+                                              bool countPlanBuild) {
     M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
     if (shape == nil || shape->_shape.IsNull()) return nil;
-    if (!std::isfinite(radius) || radius <= 1e-7) {
-        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the blend radius must have a positive value");
-        return nil;
-    }
     const NSUInteger count = worldPoints.length / (3 * sizeof(double));
     if (count == 0) {
         M3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face was picked");
@@ -6742,18 +7195,14 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     const double endTime = CFAbsoluteTimeGetCurrent()
         + (deadlineSeconds > 0 ? deadlineSeconds : kM3DOpDeadlineSeconds);
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
+        if (!M3DCachedFiniteBounds(shape)) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the body has empty or non-finite geometry");
             return nil;
         }
-        int inputSolids = 0;
-        TopoDS_Shape input = M3DExtractSingleSolid(shape->_shape, inputSolids);
-        if (input.IsNull()) input = shape->_shape;
-        TopTools_IndexedMapOfShape faceMap;
-        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
-        TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
-        TopExp::MapShapesAndAncestors(input, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+        const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
+        const TopTools_IndexedDataMapOfShapeListOfShape &edgeFaces = M3DCachedInputEdgeFaces(shape);
 
         // The picked blends, then every blend of the same radius tangent to
         // them (a round that runs on around a corner is one round).
@@ -6860,17 +7309,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             }
             return -1;
         };
-        struct ReblendSpec {
-            Standard_Integer faceIndex;
-            int s0 = -1, s1 = -1;
-            double oldRadius = 0;
-            int convexity = 0;
-            bool wedgeable = false;
-            M3DRoundGeometry geom;
-            gp_Ax1 expectedAxis;
-        };
-        std::vector<ReblendSpec> specs;
-        bool allWedgeable = true;
+        std::vector<M3DPreparedReblendSpec> specs;
+        bool allGeomValid = true;
         auto supportIndexInList = [&](const TopoDS_Face &f) -> int {
             for (size_t j = 0; j < supports.size(); ++j) {
                 if (supports[j].IsSame(f)) return (int)j;
@@ -6882,7 +7322,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             std::vector<TopoDS_Face> own;
             const double r = M3DBlendRadius(face, edgeFaces, &own);
             const int convexity = M3DBlendConvexity(face);
-            ReblendSpec spec;
+            M3DPreparedReblendSpec spec;
             spec.faceIndex = i;
             spec.oldRadius = r;
             spec.convexity = convexity;
@@ -6890,17 +7330,23 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 spec.s0 = supportIndexInList(own[0]);
                 spec.s1 = supportIndexInList(own[1]);
             }
-            if (r > 0 && convexity != 0 && M3DRoundGeometryOf(face, own, spec.geom)
-                && M3DShiftedRoundAxis(spec.geom, r, radius, convexity, spec.expectedAxis)) {
-                spec.wedgeable = true;
+            if (r > 0 && convexity != 0 && M3DRoundGeometryOf(face, own, spec.geom)) {
+                spec.geomValid = true;
             } else {
-                allWedgeable = false;
+                allGeomValid = false;
             }
             specs.push_back(spec);
         }
 
-        TopTools_IndexedMapOfShape oldEdges;
-        TopExp::MapShapes(input, TopAbs_EDGE, oldEdges);
+        TopTools_IndexedMapOfShape localOldEdges;
+        const TopTools_IndexedMapOfShape *oldEdgesPtr = nullptr;
+        if (input.IsSame(shape->_shape)) {
+            oldEdgesPtr = &M3DCachedEdgeMap(shape);
+        } else {
+            TopExp::MapShapes(input, TopAbs_EDGE, localOldEdges);
+            oldEdgesPtr = &localOldEdges;
+        }
+        const TopTools_IndexedMapOfShape &oldEdges = *oldEdgesPtr;
         TopTools_IndexedDataMapOfShapeListOfShape sharpEdgeFaces;
         TopExp::MapShapesAndAncestors(sharp, TopAbs_EDGE, TopAbs_FACE, sharpEdgeFaces);
         TopoDS_Compound removed;
@@ -6908,7 +7354,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         builder.MakeCompound(removed);
         for (Standard_Integer i : blends) builder.Add(removed, faceMap(i));
         std::vector<TopoDS_Edge> restored;
-        std::vector<M3DExpectedCylinderRound> expectedRounds;
+        std::vector<long> restoredOwners;
         for (Standard_Integer i = 1; i <= sharpEdgeFaces.Extent(); ++i) {
             const TopoDS_Edge edge = TopoDS::Edge(sharpEdgeFaces.FindKey(i));
             if (oldEdges.Contains(edge) || BRep_Tool::Degenerated(edge)) continue;
@@ -6926,8 +7372,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 continue;
             }
             restored.push_back(edge);
-            if (allWedgeable) {
-                long owner = -1;
+            long owner = -1;
+            if (allGeomValid) {
                 double best = 1e300;
                 for (size_t k = 0; k < specs.size(); ++k) {
                     const bool matchesSupports = (specs[k].s0 == a && specs[k].s1 == b)
@@ -6943,14 +7389,76 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                     }
                     if (d < best) { best = d; owner = (long)k; }
                 }
-                if (owner >= 0) {
-                    expectedRounds.push_back({edge, specs[(size_t)owner].expectedAxis, radius});
-                }
             }
+            restoredOwners.push_back(owner);
         }
         if (restored.empty()) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the edge under the fillet could not be found");
             return nil;
+        }
+#if DEBUG
+        if (countPlanBuild) gM3DDebugDragPlanBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        OCCTReblendPlan *plan = [OCCTReblendPlan new];
+        plan->_shape = shape;
+        plan->_sharp = sharp;
+        plan->_restored = std::move(restored);
+        plan->_specs = std::move(specs);
+        plan->_restoredOwners = std::move(restoredOwners);
+        plan->_allGeomValid = allGeomValid;
+        M3DSetStatus(status, OCCTOpCodeOK, nil);
+        return plan;
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (nullable OCCTReblendPlan *)prepareReblendPlanForShape:(OCCTShape *)shape
+                                           atWorldPoints:(NSData *)worldPoints
+                                               tolerance:(double)tolerance
+                                         deadlineSeconds:(double)deadlineSeconds
+                                                  status:(nullable OCCTOpStatus *)status {
+    return M3DPrepareReblendPlan(shape, worldPoints, tolerance, deadlineSeconds, status, true);
+}
+
++ (nullable OCCTShape *)reblendedShapeWithPlan:(OCCTReblendPlan *)plan
+                                        radius:(double)radius
+                               deadlineSeconds:(double)deadlineSeconds
+                                        status:(nullable OCCTOpStatus *)status {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (plan == nil || plan->_shape == nil || plan->_sharp.IsNull()) return nil;
+    if (!std::isfinite(radius) || radius <= 1e-7) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the blend radius must have a positive value");
+        return nil;
+    }
+    const double endTime = CFAbsoluteTimeGetCurrent()
+        + (deadlineSeconds > 0 ? deadlineSeconds : kM3DOpDeadlineSeconds);
+    try {
+        std::vector<gp_Ax1> expectedAxes(plan->_specs.size());
+        bool allWedgeable = plan->_allGeomValid;
+        if (allWedgeable) {
+            for (size_t k = 0; k < plan->_specs.size(); ++k) {
+                const M3DPreparedReblendSpec &spec = plan->_specs[k];
+                if (!spec.geomValid || !M3DShiftedRoundAxis(spec.geom, spec.oldRadius, radius,
+                                                            spec.convexity, expectedAxes[k])) {
+                    allWedgeable = false;
+                    break;
+                }
+            }
+        }
+        std::vector<M3DExpectedCylinderRound> expectedRounds;
+        if (allWedgeable) {
+            for (size_t j = 0; j < plan->_restored.size(); ++j) {
+                const long owner = j < plan->_restoredOwners.size() ? plan->_restoredOwners[j] : -1;
+                if (owner >= 0 && (size_t)owner < expectedAxes.size()) {
+                    expectedRounds.push_back({plan->_restored[j], expectedAxes[(size_t)owner], radius});
+                }
+            }
         }
 
         // When the fillet can't be made — the bigger round is wider than a
@@ -6960,12 +7468,13 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         // cylindrical rounds between two flat faces; null otherwise.
         auto byWedges = [&]() -> TopoDS_Shape {
             if (!allWedgeable) return TopoDS_Shape();
-            TopoDS_Shape out = sharp;
-            for (const ReblendSpec &spec : specs) {
+            TopoDS_Shape out = plan->_sharp;
+            for (size_t k = 0; k < plan->_specs.size(); ++k) {
                 if (CFAbsoluteTimeGetCurrent() > endTime) return TopoDS_Shape();
+                const M3DPreparedReblendSpec &spec = plan->_specs[k];
                 try {
                     const TopoDS_Shape wedge = M3DConcentricRoundWedge(
-                        spec.expectedAxis, radius, spec.convexity,
+                        expectedAxes[k], radius, spec.convexity,
                         spec.geom.nA, spec.geom.nB, spec.geom.t0, spec.geom.t1);
                     if (wedge.IsNull()) return TopoDS_Shape();
                     TopoDS_Shape next;
@@ -6990,8 +7499,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             }
             return M3DUnified(out);
         };
-        BRepFilletAPI_MakeFillet fillet(sharp);
-        for (const TopoDS_Edge &edge : restored) fillet.Add(radius, edge);
+        BRepFilletAPI_MakeFillet fillet(plan->_sharp);
+        for (const TopoDS_Edge &edge : plan->_restored) fillet.Add(radius, edge);
         bool filleted = false;
         {
             M3DDeadlineProgress *deadline =
@@ -7010,7 +7519,7 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 return nil;
             }
         }
-        if (filleted && allWedgeable && expectedRounds.size() == restored.size()
+        if (filleted && allWedgeable && expectedRounds.size() == plan->_restored.size()
             && !M3DFilletMatchesExpectedCylinders(fillet, expectedRounds)) {
             filleted = false;
         }
@@ -7025,6 +7534,15 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
                 M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the fillet can't take this radius here");
                 return nil;
             }
+        }
+        if (M3DShouldSkipValidation()) {
+            if (result.IsNull() || !(M3DVolume(result) > 0)) {
+                M3DSetStatus(status, OCCTOpCodeInvalidResult,
+                              @"the resulting body wouldn't be valid");
+                return nil;
+            }
+            M3DSetStatus(status, OCCTOpCodeOK, nil);
+            return M3DNoteToleranceInputs(M3DWrapUncheckedShape(result), {&plan->_sharp});
         }
         const TopoDS_Shape valid = M3DHealAndValidate(result);
         if (valid.IsNull() || !(M3DVolume(valid) > 0)) {
@@ -7044,6 +7562,29 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     }
 }
 
++ (nullable OCCTShape *)reblendedShape:(OCCTShape *)shape
+                         atWorldPoints:(NSData *)worldPoints
+                                radius:(double)radius
+                             tolerance:(double)tolerance
+                       deadlineSeconds:(double)deadlineSeconds
+                                status:(nullable OCCTOpStatus *)status {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    if (!std::isfinite(radius) || radius <= 1e-7) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the blend radius must have a positive value");
+        return nil;
+    }
+    const double start = CFAbsoluteTimeGetCurrent();
+    const double totalBudget = deadlineSeconds > 0 ? deadlineSeconds : kM3DOpDeadlineSeconds;
+    OCCTReblendPlan *plan = M3DPrepareReblendPlan(
+        shape, worldPoints, tolerance, totalBudget, status, false);
+    if (plan == nil) return nil;
+    const double elapsed = CFAbsoluteTimeGetCurrent() - start;
+    const double remaining = std::max(0.001, totalBudget - elapsed);
+    return [self reblendedShapeWithPlan:plan radius:radius
+                        deadlineSeconds:remaining status:status];
+}
+
 + (NSData *)offsetFaceIndicesOfShape:(OCCTShape *)shape
                        atWorldPoints:(NSData *)worldPoints
                            tolerance:(double)tolerance
@@ -7053,15 +7594,12 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     const NSUInteger count = worldPoints.length / (3 * sizeof(double));
     if (count == 0) return out;
     try {
-        int solids = 0;
-        TopoDS_Shape input = M3DExtractSingleSolid(shape->_shape, solids);
-        if (input.IsNull()) input = shape->_shape;
-        TopTools_IndexedMapOfShape faceMap;
-        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+        const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
         std::set<Standard_Integer> picked = M3DNearestFaces(
             faceMap, (const double *)worldPoints.bytes, count, tolerance);
         if (includeTangent && !picked.empty()) {
-            picked = M3DTangentChain(input, faceMap, picked);
+            picked = M3DTangentChain(input, faceMap, picked, &M3DCachedInputEdgeFaces(shape));
         }
         for (Standard_Integer i : picked) {
             const int32_t v = (int32_t)i;
@@ -7073,55 +7611,31 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     return out;
 }
 
-+ (nullable OCCTShape *)offsetFacesOfShape:(OCCTShape *)shape
-                             atWorldPoints:(NSData *)worldPoints
-                                  distance:(double)distance
-                                 tolerance:(double)tolerance
-                            includeTangent:(BOOL)includeTangent
-                           deadlineSeconds:(double)deadlineSeconds
-                                    status:(nullable OCCTOpStatus *)status
-                                   history:(nullable OCCTShapeHistory *)history {
+static OCCTShape *M3DOffsetFacesPrepared(OCCTShape *sourceShape,
+                                          const TopoDS_Shape &input,
+                                          const TopTools_IndexedMapOfShape &faceMap,
+                                          const TopTools_IndexedDataMapOfShapeListOfShape &inputEdgeFaces,
+                                          const std::set<Standard_Integer> &picked,
+                                          const TopoDS_Face &pickedFace,
+                                          const TopTools_ListOfShape &faces,
+                                          double before,
+                                          double distance,
+                                          double tolerance,
+                                          BOOL includeTangent,
+                                          double deadlineSeconds,
+                                          OCCTOpStatus *status,
+                                          OCCTShapeHistory *history) {
     M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
     const double endTime = CFAbsoluteTimeGetCurrent()
         + (deadlineSeconds > 0 ? deadlineSeconds : kM3DOpDeadlineSeconds);
-    if (shape == nil || shape->_shape.IsNull()) return nil;
+    if (sourceShape == nil || input.IsNull()) return nil;
     M3DValidateForHistoryScope validateForHistory(history != nil);
     if (!std::isfinite(distance) || fabs(distance) < 1e-7) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the offset distance is zero");
         return nil;
     }
-    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
-    if (count == 0) {
-        M3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face was picked");
-        return nil;
-    }
-    const double *pts = (const double *)worldPoints.bytes;
 
     try {
-        if (!M3DFiniteBounds(shape->_shape)) {
-            M3DSetStatus(status, OCCTOpCodeKernelRefused,
-                          @"the body has empty or non-finite geometry");
-            return nil;
-        }
-        int inputSolids = 0;
-        TopoDS_Shape input = M3DExtractSingleSolid(shape->_shape, inputSolids);
-        if (input.IsNull()) input = shape->_shape;
-
-        TopTools_IndexedMapOfShape faceMap;
-        TopExp::MapShapes(input, TopAbs_FACE, faceMap);
-        std::set<Standard_Integer> picked = M3DNearestFaces(faceMap, pts, count, tolerance);
-        if (picked.empty()) {
-            M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
-                          @"no face within tolerance of the pick");
-            return nil;
-        }
-        // The one face picked, before its tangent chain joins it: what the
-        // flat-push fallback below cuts along.
-        const TopoDS_Face pickedFace = picked.size() == 1
-            ? TopoDS::Face(faceMap(*picked.begin())) : TopoDS_Face();
-        if (includeTangent) picked = M3DTangentChain(input, faceMap, picked);
-        TopTools_ListOfShape faces;
-        for (Standard_Integer i : picked) faces.Append(faceMap(i));
         TopoDS_Vertex witness;
         double witnessMargin = 0;
         const bool hasWitness = M3DPushWitness(input, pickedFace, faces, distance,
@@ -7150,7 +7664,6 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
         bool sawC0 = false;
         // Why the last candidate that DID build was turned down.
         NSString *rejected = nil;
-        const double before = M3DVolume(input);
         Handle(BRepTools_History) splitHistory;
 
         const bool skipValidation = M3DShouldSkipValidation();
@@ -7244,7 +7757,8 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
             sharpTried = true;
             NSString *why = nil;
             const TopoDS_Shape shape = M3DOffsetChainThroughSharp(
-                input, faceMap, picked, distance, tolerance, endTime, &why);
+                input, faceMap, picked, distance, tolerance, endTime, &why,
+                &inputEdgeFaces);
             if (shape.IsNull()) {
                 if (why != nil && [why hasPrefix:@"it took too long"]) code = -3;
                 return false;
@@ -7428,25 +7942,142 @@ static bool M3DChainRoundCollapses(const TopoDS_Shape &input,
     }
 }
 
++ (nullable OCCTOffsetFacePlan *)prepareOffsetFacePlanForShape:(OCCTShape *)shape
+                                                 atWorldPoints:(NSData *)worldPoints
+                                                     tolerance:(double)tolerance
+                                                includeTangent:(BOOL)includeTangent
+                                                        status:(nullable OCCTOpStatus *)status {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    if (count == 0) {
+        M3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face was picked");
+        return nil;
+    }
+    const double *pts = (const double *)worldPoints.bytes;
+    try {
+        if (!M3DCachedFiniteBounds(shape)) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the body has empty or non-finite geometry");
+            return nil;
+        }
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+        const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
+        std::set<Standard_Integer> picked = M3DNearestFaces(faceMap, pts, count, tolerance);
+        if (picked.empty()) {
+            M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                          @"no face within tolerance of the pick");
+            return nil;
+        }
+        const TopoDS_Face pickedFace = picked.size() == 1
+            ? TopoDS::Face(faceMap(*picked.begin())) : TopoDS_Face();
+        if (includeTangent) {
+            picked = M3DTangentChain(input, faceMap, picked, &M3DCachedInputEdgeFaces(shape));
+        }
+        TopTools_ListOfShape faces;
+        for (Standard_Integer i : picked) faces.Append(faceMap(i));
+        const double beforeVolume = M3DCachedSingleSolidVolume(shape);
+#if DEBUG
+        gM3DDebugDragPlanBuilds.fetch_add(1, std::memory_order_relaxed);
+#endif
+        OCCTOffsetFacePlan *plan = [OCCTOffsetFacePlan new];
+        plan->_shape = shape;
+        plan->_input = input;
+        plan->_picked = std::move(picked);
+        plan->_pickedFace = pickedFace;
+        plan->_faces = faces;
+        plan->_beforeVolume = beforeVolume;
+        plan->_tolerance = tolerance;
+        plan->_includeTangent = includeTangent;
+        M3DSetStatus(status, OCCTOpCodeOK, nil);
+        return plan;
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
++ (nullable OCCTShape *)offsetFacesWithPlan:(OCCTOffsetFacePlan *)plan
+                                   distance:(double)distance
+                            deadlineSeconds:(double)deadlineSeconds
+                                     status:(nullable OCCTOpStatus *)status
+                                    history:(nullable OCCTShapeHistory *)history {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (plan == nil || plan->_shape == nil) return nil;
+    return M3DOffsetFacesPrepared(
+        plan->_shape, plan->_input, M3DCachedFaceMap(plan->_shape),
+        M3DCachedInputEdgeFaces(plan->_shape), plan->_picked, plan->_pickedFace,
+        plan->_faces, plan->_beforeVolume, distance, plan->_tolerance,
+        plan->_includeTangent, deadlineSeconds, status, history);
+}
+
++ (nullable OCCTShape *)offsetFacesOfShape:(OCCTShape *)shape
+                             atWorldPoints:(NSData *)worldPoints
+                                  distance:(double)distance
+                                 tolerance:(double)tolerance
+                            includeTangent:(BOOL)includeTangent
+                           deadlineSeconds:(double)deadlineSeconds
+                                    status:(nullable OCCTOpStatus *)status
+                                   history:(nullable OCCTShapeHistory *)history {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (shape == nil || shape->_shape.IsNull()) return nil;
+    if (!std::isfinite(distance) || fabs(distance) < 1e-7) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"the offset distance is zero");
+        return nil;
+    }
+    const NSUInteger count = worldPoints.length / (3 * sizeof(double));
+    if (count == 0) {
+        M3DSetStatus(status, OCCTOpCodeNoTargetMatched, @"no face was picked");
+        return nil;
+    }
+    const double *pts = (const double *)worldPoints.bytes;
+
+    try {
+        if (!M3DCachedFiniteBounds(shape)) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the body has empty or non-finite geometry");
+            return nil;
+        }
+        const TopoDS_Shape &input = M3DCachedInputSolid(shape);
+        const TopTools_IndexedMapOfShape &faceMap = M3DCachedFaceMap(shape);
+        std::set<Standard_Integer> picked = M3DNearestFaces(faceMap, pts, count, tolerance);
+        if (picked.empty()) {
+            M3DSetStatus(status, OCCTOpCodeNoTargetMatched,
+                          @"no face within tolerance of the pick");
+            return nil;
+        }
+        const TopoDS_Face pickedFace = picked.size() == 1
+            ? TopoDS::Face(faceMap(*picked.begin())) : TopoDS_Face();
+        const TopTools_IndexedDataMapOfShapeListOfShape &inputEdgeFaces =
+            M3DCachedInputEdgeFaces(shape);
+        if (includeTangent) picked = M3DTangentChain(input, faceMap, picked, &inputEdgeFaces);
+        TopTools_ListOfShape faces;
+        for (Standard_Integer i : picked) faces.Append(faceMap(i));
+        const double before = M3DCachedSingleSolidVolume(shape);
+        return M3DOffsetFacesPrepared(
+            shape, input, faceMap, inputEdgeFaces, picked, pickedFace, faces,
+            before, distance, tolerance, includeTangent, deadlineSeconds, status, history);
+    } catch (Standard_Failure &e) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      [NSString stringWithFormat:@"%s", e.GetMessageString()]);
+        return nil;
+    } catch (...) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"kernel exception");
+        return nil;
+    }
+}
+
 + (double)volumeOfShape:(OCCTShape *)shape {
-    if (shape == nil) return 0.0;
-    return M3DVolume(shape->_shape);
+    return M3DCachedVolume(shape);
 }
 
 + (BOOL)boundsOfShape:(OCCTShape *)shape min:(double *)outMin max:(double *)outMax {
-    if (shape == nil || shape->_shape.IsNull() || outMin == nullptr || outMax == nullptr) return NO;
-    try {
-        Bnd_Box box;
-        BRepBndLib::AddOptimal(shape->_shape, box, Standard_False, Standard_False);
-        if (box.IsVoid()) return NO;
-        box.Get(outMin[0], outMin[1], outMin[2], outMax[0], outMax[1], outMax[2]);
-        for (int i = 0; i < 3; ++i) {
-            if (!std::isfinite(outMin[i]) || !std::isfinite(outMax[i])) return NO;
-        }
-        return YES;
-    } catch (...) {
-        return NO;
-    }
+    if (outMin == nullptr || outMax == nullptr) return NO;
+    return M3DCachedBounds(shape, outMin, outMax) ? YES : NO;
 }
 
 + (double)maxToleranceOfShape:(OCCTShape *)shape {
@@ -8734,6 +9365,22 @@ static bool M3DPlausibleSectionCounts(NSData *data) {
 
 + (void)debugResetValidationCallCount {
     gM3DValidationCallCount.store(0, std::memory_order_relaxed);
+}
+
++ (NSDictionary<NSString *, NSNumber *> *)debugDragCacheStats {
+    return @{
+        @"boundsBuilds": @(gM3DDebugBoundsBuilds.load(std::memory_order_relaxed)),
+        @"volumeBuilds": @(gM3DDebugVolumeBuilds.load(std::memory_order_relaxed)),
+        @"edgeFacesBuilds": @(gM3DDebugEdgeFacesBuilds.load(std::memory_order_relaxed)),
+        @"dragPlanBuilds": @(gM3DDebugDragPlanBuilds.load(std::memory_order_relaxed)),
+    };
+}
+
++ (void)debugResetDragCacheStats {
+    gM3DDebugBoundsBuilds.store(0, std::memory_order_relaxed);
+    gM3DDebugVolumeBuilds.store(0, std::memory_order_relaxed);
+    gM3DDebugEdgeFacesBuilds.store(0, std::memory_order_relaxed);
+    gM3DDebugDragPlanBuilds.store(0, std::memory_order_relaxed);
 }
 
 + (nullable OCCTShape *)debugInvalidOpenBoxWithSize:(double)size {
