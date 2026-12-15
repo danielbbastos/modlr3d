@@ -1576,7 +1576,7 @@ Point #1–3, Edge, Angle (plus Offset distance where applicable). Plane
 icons can be visually scaled down. Sketches attached to a plane follow it
 parametrically (offset edit moves plane + sketch).
 **Status:** 🟡 partial — **all seven plane tools ship (2026-10-12).**
-Construct ▸ Plane in the palette lists Offset Plane, Midplane, Plane Through
+Reference ▸ Plane in the palette (Construct until 2026-12-15) lists Offset Plane, Midplane, Plane Through
 3 Points, Plane on Curve at Point, Plane Perpendicular to Edge at Point,
 Plane Through Edge at Angle and Plane Parallel to Face at Point (also in
 Command Search as "Add Plane - …"). Each construction declares typed pick
@@ -2497,7 +2497,8 @@ adds or removes; empty space clears) — a flat face alone, or a curve's
 connected facets short of the flat faces (within one smooth region a flat
 face is told from a curve's facets by size, so a filleted plate's top,
 fillets and sides are separate), shown with a light tint and an outline —
-and a material, Edit… or Reset then dresses just those faces (one undo
+and a library material, the Custom editor's Apply or Reset then dresses
+just those faces (one undo
 step; a whole-body material clears them, undoably). Stored per body
 (`Body.faceMaterials`: a point on the face and its normal, body-local, plus
 the material; `PersistedBody.faceMaterialsData`, the archive's
