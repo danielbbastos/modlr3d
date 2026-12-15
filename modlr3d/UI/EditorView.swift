@@ -1744,7 +1744,7 @@ struct EditorView: View {
                              settings.paletteOnRight ? rightInset(viewModel) : leftInset(viewModel))
                     // Keep the (scrollable) palette clear of the top bar and
                     // the bottom info/input bars, which span the full width:
-                    // without the inset the last tools (Delete) can sit under
+                    // without the inset the last tools (Measure) can sit under
                     // the numeric bar and become untappable in portrait.
                     .padding(.top, 8)
                     // ...and clear of the corner cluster on its side.
