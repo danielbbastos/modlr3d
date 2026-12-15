@@ -261,8 +261,9 @@ or edit now await `rebuildsSettled()`. Not yet measured with `sample` on the 20-
   `CompositeCommand` below those top sketch edits (`UndoStack.insertBeforeTop`),
   so each sketch edit's subsequent rebuild still amends its own step
   atomically and one undo reverts both the sketch edit and its rebuilt bodies. `deleteBodiesRequest` builds a pure `RebuildRequest` for dependent
-  sketch deletions too, and `variablesDidChange` resolves variables + 2D sketch
-  dimensions synchronously while enqueueing feature/sketch rebuilds.
+  sketch deletions too, and `variablesDidChange` defers variable resolution,
+  2D sketch dimension re-solve, and dependent feature/sketch rebuilds through
+  the rebuild queue.
 - **Between-node cancellation:** `FeatureGraph.evaluate(..., cache:isCancelled:)`
   checks `isCancelled()` before each node; on cancellation it merges only the
   nodes that finished into `cache` (preserving untouched downstream entries) and

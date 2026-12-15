@@ -291,6 +291,8 @@ final class AsyncRebuildTests: XCTestCase {
             })
 
         XCTAssertTrue(result.wasCancelled)
+        XCTAssertTrue(result.bodies.isEmpty)
+        XCTAssertTrue(result.errors.isEmpty)
         XCTAssertEqual(cache.lastRan, 1, "only nodeA ran before cancellation")
         XCTAssertEqual(cache.lastSkipped, 0)
         XCTAssertNotEqual(cache.entries[f.nodeA]?.fingerprint, base.cache.entries[f.nodeA]?.fingerprint)
