@@ -28,6 +28,18 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSInteger other;
 @end
 
+/// Per-face slice inside `OCCTRenderMesh`, allowing `GPUResourceCache` to
+/// reuse unchanged faces' vertex/normal slots in existing Metal buffers.
+typedef struct {
+    uint32_t faceIndex;
+    uint32_t vertexOffset;
+    uint32_t vertexCount;
+    uint32_t indexOffset;
+    uint32_t indexCount;
+    uint32_t _pad;
+    uint64_t contentKey;
+} OCCTFaceMeshRange;
+
 /// A tessellated triangle mesh with SMOOTH per-vertex normals evaluated from the
 /// analytic surface (not per-facet). Buffers are tightly packed:
 ///   positions/normals: `vertexCount` × 3 floats (x,y,z), plane-local
@@ -45,6 +57,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// (docs/TOPO_NAMING_HISTORY_DESIGN.md step 1): a mesh face claims an OCCT
 /// face by majority vote over its triangles' entries here.
 @property (nonatomic, readonly) NSData *faceIndices;
+/// Packed `OCCTFaceMeshRange` array, one entry per tessellated face.
+@property (nonatomic, readonly) NSData *faceRanges;
 @end
 
 /// The B-rep's edges as line-list segments on the face triangulation, paired
@@ -277,6 +291,17 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                               zMax:(double)zMax
                                              basis:(OCCTPlaneBasis *)basis
                                            history:(nullable OCCTShapeHistory *)history;
+
+/// Extrude a planar face of `shape` (picked near `x,y,z`) directly along
+/// `nx,ny,nz` from `zMin` to `zMax`, preserving exact analytic boundaries
+/// (arcs, circles, ellipses, splines) instead of re-building from a tessellated
+/// polyline. Returns nil when the face is not planar or fails to extrude.
++ (nullable OCCTShape *)extrudedPlanarFaceOfShape:(OCCTShape *)shape
+                                         atPointX:(double)x y:(double)y z:(double)z
+                                        tolerance:(double)tolerance
+                                          normalX:(double)nx y:(double)ny z:(double)nz
+                                             zMin:(double)zMin
+                                             zMax:(double)zMax;
 
 /// Revolve a profile about a WORLD-space axis.
 ///

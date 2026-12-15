@@ -20,6 +20,9 @@
 #include <Standard.hxx>
 
 #include <setjmp.h>
+#if defined(__APPLE__) && defined(OCC_CONVERT_SIGNALS)
+  #include <signal.h>
+#endif
 #include <variant>
 #include <iostream>
 
@@ -71,12 +74,21 @@
 
   // Exceptions are raised as usual, signal cause jumps in the nearest
   // OCC_CATCH_SIGNALS and then thrown as exceptions.
-  #define OCC_CATCH_SIGNALS                                                                        \
-    Standard_ErrorHandler _aHandler;                                                               \
-    if (setjmp(_aHandler.Label()))                                                                 \
-    {                                                                                              \
-      _aHandler.Raise();                                                                           \
-    }
+  #if defined(__APPLE__)
+    #define OCC_CATCH_SIGNALS                                                                      \
+      Standard_ErrorHandler _aHandler;                                                             \
+      if (_setjmp(_aHandler.Label()))                                                              \
+      {                                                                                            \
+        _aHandler.Raise();                                                                         \
+      }
+  #else
+    #define OCC_CATCH_SIGNALS                                                                      \
+      Standard_ErrorHandler _aHandler;                                                             \
+      if (setjmp(_aHandler.Label()))                                                               \
+      {                                                                                            \
+        _aHandler.Raise();                                                                         \
+      }
+  #endif
 
   // Suppress GCC warning "variable ...  might be clobbered by 'longjmp' or 'vfork'"
   #if defined(__GNUC__) && !defined(__INTEL_COMPILER) && !defined(__clang__)
@@ -252,7 +264,20 @@ void Standard_ErrorHandler::Abort(const T& theError)
     exit(1);
   }
   anActive->myCaughtError = theError;
+  #if defined(__APPLE__)
+  sigset_t aSet;
+  sigemptyset(&aSet);
+  sigaddset(&aSet, SIGSEGV);
+  sigaddset(&aSet, SIGBUS);
+  sigaddset(&aSet, SIGFPE);
+  sigaddset(&aSet, SIGILL);
+  sigaddset(&aSet, SIGSYS);
+  sigaddset(&aSet, SIGABRT);
+  sigprocmask(SIG_UNBLOCK, &aSet, nullptr);
+  _longjmp(anActive->myLabel, 1);
+  #else
   longjmp(anActive->myLabel, true);
+  #endif
 #endif
 }
 
