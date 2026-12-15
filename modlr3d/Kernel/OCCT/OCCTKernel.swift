@@ -987,6 +987,161 @@ nonisolated enum OCCTKernel {
         return .success(BRepHandle(shape))
     }
 
+    nonisolated final class BlendPlan: @unchecked Sendable {
+        let plan: OCCTBlendPlan
+        init(_ plan: OCCTBlendPlan) { self.plan = plan }
+    }
+
+    nonisolated final class ShellPlan: @unchecked Sendable {
+        let plan: OCCTShellPlan
+        init(_ plan: OCCTShellPlan) { self.plan = plan }
+    }
+
+    nonisolated final class OffsetFacePlan: @unchecked Sendable {
+        let plan: OCCTOffsetFacePlan
+        init(_ plan: OCCTOffsetFacePlan) { self.plan = plan }
+    }
+
+    nonisolated final class ReblendPlan: @unchecked Sendable {
+        let plan: OCCTReblendPlan
+        init(_ plan: OCCTReblendPlan) { self.plan = plan }
+    }
+
+    static func prepareBlendPlan(_ handle: BRepHandle, edgeIndices: [Int])
+        -> Result<BlendPlan, OCCTOpError> {
+        guard !edgeIndices.isEmpty else {
+            return .failure(.kernelRefused(L("nothing to blend")))
+        }
+        let status = OCCTOpStatus()
+        guard let plan = OCCTBridge.prepareBlendPlan(
+            for: handle.shape, edgeIndices: packIndices(edgeIndices), status: status) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(BlendPlan(plan))
+    }
+
+    static func prepareBlendPlan(_ handle: BRepHandle, at points: [SIMD3<Double>],
+                                 tolerance: Double) -> Result<BlendPlan, OCCTOpError> {
+        guard !points.isEmpty else {
+            return .failure(.kernelRefused(L("nothing to blend")))
+        }
+        let status = OCCTOpStatus()
+        guard let plan = OCCTBridge.prepareBlendPlan(
+            for: handle.shape, atWorldPoints: pack(points),
+            tolerance: tolerance, status: status) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(BlendPlan(plan))
+    }
+
+    static func blendResult(with plan: BlendPlan, amount: Double, isFillet: Bool)
+        -> Result<BRepHandle, OCCTOpError> {
+        guard amount > 0 else {
+            return .failure(.kernelRefused(L(isFillet ? "nothing to fillet" : "nothing to chamfer")))
+        }
+        let status = OCCTOpStatus()
+        guard let shape = OCCTBridge.blendedShape(
+            with: plan.plan, amount: amount, isFillet: isFillet,
+            status: status, history: nil) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(BRepHandle(shape))
+    }
+
+    static func prepareShellPlan(_ handle: BRepHandle, openingAt points: [SIMD3<Double>],
+                                 tolerance: Double) -> Result<ShellPlan, OCCTOpError> {
+        let status = OCCTOpStatus()
+        guard let plan = OCCTBridge.prepareShellPlan(
+            for: handle.shape, atWorldPoints: pack(points),
+            tolerance: tolerance, status: status) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(ShellPlan(plan))
+    }
+
+    static func shellResult(with plan: ShellPlan, thickness: Double)
+        -> Result<BRepHandle, OCCTOpError> {
+        guard abs(thickness) > 0 else {
+            return .failure(.kernelRefused(L("thickness must be non-zero")))
+        }
+        let status = OCCTOpStatus()
+        guard let shape = OCCTBridge.shelledShape(
+            with: plan.plan, thickness: thickness, status: status, history: nil) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(BRepHandle(shape))
+    }
+
+    static func prepareOffsetFacePlan(_ handle: BRepHandle, at points: [SIMD3<Double>],
+                                      tolerance: Double, includeTangent: Bool = true)
+        -> Result<OffsetFacePlan, OCCTOpError> {
+        guard !points.isEmpty else {
+            return .failure(.noTargetMatched(L("no face was picked")))
+        }
+        let status = OCCTOpStatus()
+        guard let plan = OCCTBridge.prepareOffsetFacePlan(
+            for: handle.shape, atWorldPoints: pack(points),
+            tolerance: tolerance, includeTangent: includeTangent, status: status) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(OffsetFacePlan(plan))
+    }
+
+    static func offsetFacesResult(with plan: OffsetFacePlan, source: BRepHandle,
+                                  distance: Double, capturingFailure: Bool = true,
+                                  deadlineSeconds: Double = 0)
+        -> Result<BRepHandle, OCCTOpError> {
+        let status = OCCTOpStatus()
+        guard let shape = OCCTBridge.offsetFaces(
+            with: plan.plan, distance: distance,
+            deadlineSeconds: deadlineSeconds, status: status, history: nil) else {
+            let error = OCCTOpError(status)
+            if capturingFailure {
+                KernelCapture.recordFailure(
+                    op: "offsetFaces", inputs: [("shape", source)],
+                    params: ["distance": distance],
+                    error: error)
+            }
+            return .failure(error)
+        }
+        return .success(BRepHandle(shape))
+    }
+
+    static func prepareReblendPlan(_ handle: BRepHandle, at points: [SIMD3<Double>],
+                                   tolerance: Double, deadlineSeconds: Double = 0)
+        -> Result<ReblendPlan, OCCTOpError> {
+        guard !points.isEmpty else {
+            return .failure(.noTargetMatched(L("no face was picked")))
+        }
+        let status = OCCTOpStatus()
+        guard let plan = OCCTBridge.prepareReblendPlan(
+            for: handle.shape, atWorldPoints: pack(points),
+            tolerance: tolerance, deadlineSeconds: deadlineSeconds, status: status) else {
+            return .failure(OCCTOpError(status))
+        }
+        return .success(ReblendPlan(plan))
+    }
+
+    static func reblendResult(with plan: ReblendPlan, source: BRepHandle,
+                              radius: Double, capturingFailure: Bool = true,
+                              deadlineSeconds: Double = 0)
+        -> Result<BRepHandle, OCCTOpError> {
+        let status = OCCTOpStatus()
+        guard let shape = OCCTBridge.reblendedShape(
+            with: plan.plan, radius: radius,
+            deadlineSeconds: deadlineSeconds, status: status) else {
+            let error = OCCTOpError(status)
+            if capturingFailure {
+                KernelCapture.recordFailure(
+                    op: "reblend", inputs: [("shape", source)],
+                    params: ["radius": radius],
+                    error: error)
+            }
+            return .failure(error)
+        }
+        return .success(BRepHandle(shape))
+    }
+
     /// Internal (not private): the ancestry variants in ShapeAncestry.swift
     /// share these packers.
     static func packIndices(_ indices: [Int]) -> Data {
@@ -1812,6 +1967,20 @@ nonisolated enum OCCTKernel {
 
     static func debugResetValidationCallCount() {
         OCCTBridge.debugResetValidationCallCount()
+    }
+
+    static var debugDragCacheStats: (boundsBuilds: Int, volumeBuilds: Int, edgeFacesBuilds: Int, dragPlanBuilds: Int) {
+        let stats = OCCTBridge.debugDragCacheStats()
+        return (
+            boundsBuilds: stats["boundsBuilds"]?.intValue ?? 0,
+            volumeBuilds: stats["volumeBuilds"]?.intValue ?? 0,
+            edgeFacesBuilds: stats["edgeFacesBuilds"]?.intValue ?? 0,
+            dragPlanBuilds: stats["dragPlanBuilds"]?.intValue ?? 0
+        )
+    }
+
+    static func debugResetDragCacheStats() {
+        OCCTBridge.debugResetDragCacheStats()
     }
 #endif
 }

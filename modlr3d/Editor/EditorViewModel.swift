@@ -5670,9 +5670,11 @@ final class EditorViewModel {
     /// is the bar's reason when `body` is nil. A background job passes its
     /// `ticket`: revoked before the kernel was reached, it builds nothing.
     nonisolated static func buildBlend(_ inputs: BlendPreviewInputs, revision: UInt64,
-                                       ticket: PreviewKernelGate.Ticket? = nil)
+                                       ticket: PreviewKernelGate.Ticket? = nil,
+                                       sourceCopy: FacePreviewSourceCopy? = nil)
         -> (body: Body?, failure: String?) {
-        let built = buildBlendResult(inputs, revision: revision, ticket: ticket)
+        let built = buildBlendResult(inputs, revision: revision, ticket: ticket,
+                                     sourceCopy: sourceCopy)
         return (built.body, built.failure)
     }
 
@@ -5750,6 +5752,25 @@ final class EditorViewModel {
             if !privateCopy { BlendPreviewDebug.record() }
             #endif
             let runKernel = { () -> Result<BRepHandle, OCCTOpError> in
+                if let cache = sourceCopy, !privateCopy, onCopy {
+                    let planResult: Result<OCCTKernel.BlendPlan, OCCTOpError>
+                    if let edgeIndices = inputs.edgeIndices {
+                        planResult = cache.blendPlan(for: liveBrep, edgeIndices: edgeIndices, points: []) {
+                            OCCTKernel.prepareBlendPlan(brep, edgeIndices: edgeIndices)
+                        }
+                    } else {
+                        let tolerance = OCCTKernel.matchTolerance(for: brep)
+                        planResult = cache.blendPlan(for: liveBrep, edgeIndices: nil, points: midpoints) {
+                            OCCTKernel.prepareBlendPlan(brep, at: midpoints, tolerance: tolerance)
+                        }
+                    }
+                    switch planResult {
+                    case let .failure(error):
+                        return .failure(error)
+                    case let .success(plan):
+                        return OCCTKernel.blendResult(with: plan, amount: inputs.value, isFillet: inputs.isFillet)
+                    }
+                }
                 if let edgeIndices = inputs.edgeIndices {
                     return inputs.isFillet
                         ? OCCTKernel.filletResult(brep, edgeIndices: edgeIndices, radius: inputs.value)
@@ -7025,9 +7046,21 @@ final class EditorViewModel {
             #if DEBUG
             if !privateCopy { ShellPreviewDebug.record() }
             #endif
-            let tolerance = OCCTKernel.matchTolerance(for: brep)
-            let shelled = OCCTKernel.withCancelToken(cancelToken ?? ticket?.cancelToken) {
-                OCCTKernel.shellResult(
+            let shelled = OCCTKernel.withCancelToken(cancelToken ?? ticket?.cancelToken) { () -> Result<BRepHandle, OCCTOpError> in
+                if let cache = sourceCopy, !privateCopy, onCopy {
+                    let tolerance = OCCTKernel.matchTolerance(for: brep)
+                    let planResult = cache.shellPlan(for: liveBrep, points: inputs.openPoints) {
+                        OCCTKernel.prepareShellPlan(brep, openingAt: inputs.openPoints, tolerance: tolerance)
+                    }
+                    switch planResult {
+                    case let .failure(error):
+                        return .failure(error)
+                    case let .success(plan):
+                        return OCCTKernel.shellResult(with: plan, thickness: inputs.thickness)
+                    }
+                }
+                let tolerance = OCCTKernel.matchTolerance(for: brep)
+                return OCCTKernel.shellResult(
                     brep, openingAt: inputs.openPoints, thickness: inputs.thickness,
                     tolerance: tolerance)
             }
@@ -12560,6 +12593,11 @@ final class EditorViewModel {
     nonisolated final class FacePreviewSourceCopy: @unchecked Sendable {
         private let lock = NSLock()
         private var entry: (source: BRepHandle, copy: BRepHandle)?
+        private var blendPlanEntry: (source: BRepHandle, edgeIndices: [Int]?, points: [SIMD3<Double>], plan: OCCTKernel.BlendPlan)?
+        private var shellPlanEntry: (source: BRepHandle, points: [SIMD3<Double>], plan: OCCTKernel.ShellPlan)?
+        private var offsetFacePlanEntry: (source: BRepHandle, points: [SIMD3<Double>], plan: OCCTKernel.OffsetFacePlan)?
+        private var reblendPlanEntry: (source: BRepHandle, points: [SIMD3<Double>], plan: OCCTKernel.ReblendPlan)?
+        private var placedCopyEntry: (source: BRepHandle, transform: Transform3D, placed: BRepHandle)?
         init() {}
         /// The cached copy of `source`, or `make`'s, cached when it succeeds.
         /// One lock around lookup and copy, so two callers could never make
@@ -12570,6 +12608,80 @@ final class EditorViewModel {
             if let entry, entry.source === source { return .success(entry.copy) }
             let made = make()
             if case let .success(copy) = made { entry = (source, copy) }
+            return made
+        }
+
+        func blendPlan(for source: BRepHandle, edgeIndices: [Int]?, points: [SIMD3<Double>],
+                       orMake make: () -> Result<OCCTKernel.BlendPlan, OCCTOpError>)
+            -> Result<OCCTKernel.BlendPlan, OCCTOpError> {
+            lock.lock(); defer { lock.unlock() }
+            if let blendPlanEntry, blendPlanEntry.source === source,
+               blendPlanEntry.edgeIndices == edgeIndices, blendPlanEntry.points == points {
+                return .success(blendPlanEntry.plan)
+            }
+            let made = make()
+            if case let .success(plan) = made {
+                blendPlanEntry = (source, edgeIndices, points, plan)
+            }
+            return made
+        }
+
+        func shellPlan(for source: BRepHandle, points: [SIMD3<Double>],
+                       orMake make: () -> Result<OCCTKernel.ShellPlan, OCCTOpError>)
+            -> Result<OCCTKernel.ShellPlan, OCCTOpError> {
+            lock.lock(); defer { lock.unlock() }
+            if let shellPlanEntry, shellPlanEntry.source === source, shellPlanEntry.points == points {
+                return .success(shellPlanEntry.plan)
+            }
+            let made = make()
+            if case let .success(plan) = made {
+                shellPlanEntry = (source, points, plan)
+            }
+            return made
+        }
+
+        func offsetFacePlan(for source: BRepHandle, points: [SIMD3<Double>],
+                            orMake make: () -> Result<OCCTKernel.OffsetFacePlan, OCCTOpError>)
+            -> Result<OCCTKernel.OffsetFacePlan, OCCTOpError> {
+            lock.lock(); defer { lock.unlock() }
+            if let offsetFacePlanEntry, offsetFacePlanEntry.source === source,
+               offsetFacePlanEntry.points == points {
+                return .success(offsetFacePlanEntry.plan)
+            }
+            let made = make()
+            if case let .success(plan) = made {
+                offsetFacePlanEntry = (source, points, plan)
+            }
+            return made
+        }
+
+        func reblendPlan(for source: BRepHandle, points: [SIMD3<Double>],
+                         orMake make: () -> Result<OCCTKernel.ReblendPlan, OCCTOpError>)
+            -> Result<OCCTKernel.ReblendPlan, OCCTOpError> {
+            lock.lock(); defer { lock.unlock() }
+            if let reblendPlanEntry, reblendPlanEntry.source === source,
+               reblendPlanEntry.points == points {
+                return .success(reblendPlanEntry.plan)
+            }
+            let made = make()
+            if case let .success(plan) = made {
+                reblendPlanEntry = (source, points, plan)
+            }
+            return made
+        }
+
+        func placedCopy(for source: BRepHandle, transform: Transform3D,
+                        orMake make: () -> Result<BRepHandle, OCCTOpError>)
+            -> Result<BRepHandle, OCCTOpError> {
+            lock.lock(); defer { lock.unlock() }
+            if let placedCopyEntry, placedCopyEntry.source === source,
+               placedCopyEntry.transform == transform {
+                return .success(placedCopyEntry.placed)
+            }
+            let made = make()
+            if case let .success(placed) = made {
+                placedCopyEntry = (source, transform, placed)
+            }
             return made
         }
     }
@@ -12696,11 +12808,44 @@ final class EditorViewModel {
             let runKernel = { () -> Result<BRepHandle, OCCTOpError> in
                 switch inputs.op {
                 case let .offset(points, local, flat):
+                    if let cache = sourceCopy, !privateCopy, onCopy {
+                        let tolerance = OCCTKernel.matchTolerance(for: brep)
+                        let planResult = cache.offsetFacePlan(for: liveBrep, points: points) {
+                            OCCTKernel.prepareOffsetFacePlan(brep, at: points, tolerance: tolerance)
+                        }
+                        switch planResult {
+                        case let .failure(error):
+                            return .failure(error)
+                        case let .success(plan):
+                            return OCCTKernel.checkedOffsetFacesResult(
+                                with: plan, source: brep, distance: local, flat: flat,
+                                render: source.render, cachingRoundStrip: true,
+                                capturingFailure: forCommit, deadlineSeconds: deadline)
+                        }
+                    }
                     return OCCTKernel.checkedOffsetFacesResultWithAncestry(
                         brep, at: points, distance: local, tolerance: OCCTKernel.matchTolerance(for: brep),
                         flat: flat, render: source.render,
                         capturingFailure: forCommit, deadlineSeconds: deadline).map(\.handle)
                 case let .reblend(points, radius):
+                    if let cache = sourceCopy, !privateCopy, onCopy {
+                        guard radius.isFinite && radius > 1e-7 else {
+                            return .failure(.kernelRefused(L("the blend radius must have a positive value")))
+                        }
+                        let tolerance = OCCTKernel.matchTolerance(for: brep)
+                        let planResult = cache.reblendPlan(for: liveBrep, points: points) {
+                            OCCTKernel.prepareReblendPlan(
+                                brep, at: points, tolerance: tolerance, deadlineSeconds: deadline)
+                        }
+                        switch planResult {
+                        case let .failure(error):
+                            return .failure(error)
+                        case let .success(plan):
+                            return OCCTKernel.reblendResult(
+                                with: plan, source: brep, radius: radius,
+                                capturingFailure: forCommit, deadlineSeconds: deadline)
+                        }
+                    }
                     return OCCTKernel.reblendResult(
                         brep, at: points, radius: radius, tolerance: OCCTKernel.matchTolerance(for: brep),
                         capturingFailure: forCommit, deadlineSeconds: deadline)
@@ -12713,7 +12858,24 @@ final class EditorViewModel {
                     var placedTransform = Transform3D.identity
                     placedTransform.translation = pivot
                     transform = placedTransform
-                    if let placed = OCCTKernel.transformed(brep, by: source.transform),
+                    let placed: BRepHandle?
+                    if source.transform == .identity {
+                        placed = brep
+                    } else if let cache = sourceCopy, !privateCopy, onCopy {
+                        let placedResult = cache.placedCopy(for: liveBrep, transform: source.transform) {
+                            guard let made = OCCTKernel.transformed(brep, by: source.transform) else {
+                                return .failure(.kernelRefused(L("the face's prism could not be placed")))
+                            }
+                            return .success(made)
+                        }
+                        switch placedResult {
+                        case let .success(cached): placed = cached
+                        case let .failure(error): return .failure(error)
+                        }
+                    } else {
+                        placed = OCCTKernel.transformed(brep, by: source.transform)
+                    }
+                    if let placed,
                        let prism = OCCTKernel.extrudeShape(
                            outerLoop: outer, outerConic: conic, holes: holes, zMin: zMin, zMax: zMax,
                            origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis,
