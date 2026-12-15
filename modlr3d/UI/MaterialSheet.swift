@@ -2,145 +2,96 @@
 //  MaterialSheet.swift
 //  modlr3d
 //
-//  Body material dialog (plan §B15): preset grid + custom color picker +
-//  metallic/roughness/opacity/glow sliders, and texture mapping — a pattern
-//  (wood grain, brushed, carbon fibre…) or a picture of your own, with its
-//  size and rotation. Apply commits one SetMaterialCommand over the whole
-//  selection (EditorViewModel.applyMaterial).
+//  The Visualization panel's material editor (plan §B15, spec §14): the
+//  Custom controls — colour, metallic, roughness, opacity, glow — and Texture
+//  Mapping — a pattern (wood grain, brushed, carbon fibre…) or a picture of
+//  your own, with its size and rotation. Apply commits one undoable material
+//  change over the selection or the picked faces (EditorViewModel.applyMaterial).
+//  It used to be a sheet of its own, opened from the left rail's Material.
 //
 
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct MaterialSheet: View {
-    @State private var color: Color
-    @State private var metallic: Double
-    @State private var roughness: Double
-    @State private var opacity: Double
-    @State private var emission: Double
-    @State private var pattern: MaterialPattern
-    @State private var patternSize: Double
-    @State private var patternRotation: Double
+struct MaterialEditor: View {
+    /// The selection's material; the controls reload when it changes (a
+    /// library swatch applied, another body picked).
+    let current: BodyMaterialSpec
+    let onApply: (BodyMaterialSpec) -> Void
+
+    @State private var color: Color = .white
+    @State private var metallic: Double = 0
+    @State private var roughness: Double = 0
+    @State private var opacity: Double = 1
+    @State private var emission: Double = 0
+    @State private var pattern: MaterialPattern = .none
+    @State private var patternSize: Double = 1
+    @State private var patternRotation: Double = 0
     /// The `.image` pattern's picture, and an imported mesh's own texture
     /// (laid on through its texcoords), kept apart: choosing a pattern must
     /// not turn one into the other.
     @State private var image: Data?
-    private let meshTexture: Data?
+    @State private var meshTexture: Data?
+    @State private var loaded = false
     @State private var showImagePhotos = false
     @State private var imagePhotoItem: PhotosPickerItem?
     @State private var showImageFiles = false
     @State private var imageError = false
 
-    @Environment(\.dismiss) private var dismiss
-    let onApply: (BodyMaterialSpec) -> Void
-
-    init(initial: BodyMaterialSpec, onApply: @escaping (BodyMaterialSpec) -> Void) {
-        let spec = initial.clamped
-        _color = State(initialValue: Color(
-            red: spec.baseColor.x, green: spec.baseColor.y, blue: spec.baseColor.z
-        ))
-        _metallic = State(initialValue: spec.metallic)
-        _roughness = State(initialValue: spec.roughness)
-        _opacity = State(initialValue: spec.baseColor.w)
-        _emission = State(initialValue: spec.emission)
-        _pattern = State(initialValue: spec.pattern)
-        _patternSize = State(initialValue: spec.patternSize)
-        _patternRotation = State(initialValue: spec.patternRotation)
-        _image = State(initialValue: spec.pattern == .image ? spec.baseColorTexture : nil)
-        meshTexture = spec.pattern == .image ? nil : spec.baseColorTexture
-        self.onApply = onApply
-    }
-
-    private static let gridColumns = [GridItem(.adaptive(minimum: 74), spacing: 10)]
-
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Presets") {
-                    LazyVGrid(columns: Self.gridColumns, spacing: 10) {
-                        ForEach(MaterialPreset.library) { preset in
-                            presetSwatch(preset)
-                        }
-                    }
-                    .padding(.vertical, 4)
+        VStack(alignment: .leading, spacing: 10) {
+            header(L("Custom"))
+            ColorPicker("Color", selection: $color, supportsOpacity: false)
+                .font(.caption)
+                .accessibilityIdentifier("MaterialColorPicker")
+            sliderRow(L("Metallic"), value: $metallic,
+                      sliderID: "MaterialMetallicSlider", valueID: "MaterialMetallicValue")
+            sliderRow(L("Roughness"), value: $roughness,
+                      sliderID: "MaterialRoughnessSlider", valueID: "MaterialRoughnessValue")
+            sliderRow(L("Opacity"), value: $opacity,
+                      sliderID: "MaterialOpacitySlider", valueID: "MaterialOpacityValue")
+            sliderRow(L("Glow"), value: $emission,
+                      sliderID: "MaterialGlowSlider", valueID: "MaterialGlowValue")
+
+            header(L("Texture Mapping"))
+            HStack {
+                Text(L("Pattern", context: "texture")).font(.caption)
+                Spacer()
+                Picker(L("Pattern", context: "texture"), selection: Binding(get: { pattern }, set: { next in
+                    // A new pattern starts at its own size.
+                    if next != pattern { patternSize = next.defaultSize }
+                    pattern = next
+                })) {
+                    ForEach(MaterialPattern.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                Section("Custom") {
-                    ColorPicker("Color", selection: $color, supportsOpacity: false)
-                        .accessibilityIdentifier("MaterialColorPicker")
-                    sliderRow(
-                        L("Metallic"), value: $metallic,
-                        sliderID: "MaterialMetallicSlider",
-                        valueID: "MaterialMetallicValue"
-                    )
-                    sliderRow(
-                        L("Roughness"), value: $roughness,
-                        sliderID: "MaterialRoughnessSlider",
-                        valueID: "MaterialRoughnessValue"
-                    )
-                    sliderRow(
-                        L("Opacity"), value: $opacity,
-                        sliderID: "MaterialOpacitySlider",
-                        valueID: "MaterialOpacityValue"
-                    )
-                    sliderRow(
-                        L("Glow"), value: $emission,
-                        sliderID: "MaterialGlowSlider",
-                        valueID: "MaterialGlowValue"
-                    )
+                .accessibilityIdentifier("MaterialPatternPicker")
+            }
+            if pattern == .image { imageRow }
+            if pattern != .none {
+                valueSlider(L("Size"), format: AppSettings.shared.unit.compactLengthString(fromMM: patternSize)) {
+                    Slider(value: Binding(get: { log10(patternSize) },
+                                          set: { patternSize = DecalKit.tidyWidth(pow(10, $0)) }),
+                           in: log10(MaterialPattern.sizeRange.lowerBound)...log10(MaterialPattern.sizeRange.upperBound))
+                        .accessibilityIdentifier("MaterialPatternSize")
                 }
-                Section("Texture Mapping") {
-                    Picker(L("Pattern", context: "texture"), selection: Binding(get: { pattern }, set: { next in
-                        // A new pattern starts at its own size.
-                        if next != pattern { patternSize = next.defaultSize }
-                        pattern = next
-                    })) {
-                        ForEach(MaterialPattern.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .accessibilityIdentifier("MaterialPatternPicker")
-                    if pattern == .image { imageRow }
-                    if pattern != .none {
-                        HStack {
-                            Text("Size")
-                            Slider(value: Binding(get: { log10(patternSize) }, set: { patternSize = DecalKit.tidyWidth(pow(10, $0)) }),
-                                   in: log10(MaterialPattern.sizeRange.lowerBound)...log10(MaterialPattern.sizeRange.upperBound))
-                                .accessibilityIdentifier("MaterialPatternSize")
-                            Text(AppSettings.shared.unit.compactLengthString(fromMM: patternSize))
-                                .font(.callout.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 60, alignment: .trailing)
-                        }
-                        HStack {
-                            Text("Rotation")
-                            Slider(value: $patternRotation, in: -180...180, step: 1)
-                                .accessibilityIdentifier("MaterialPatternRotation")
-                            Text("\(Int(patternRotation.rounded()))°")
-                                .font(.callout.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 44, alignment: .trailing)
-                        }
-                    }
+                valueSlider(L("Rotation"), format: "\(Int(patternRotation.rounded()))°") {
+                    Slider(value: $patternRotation, in: -180...180, step: 1)
+                        .accessibilityIdentifier("MaterialPatternRotation")
                 }
             }
-            .navigationTitle("Material")
-            .onDisappear { MacWindowTitle.restore() }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .accessibilityIdentifier("MaterialCancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
-                        onApply(currentSpec)
-                        dismiss()
-                    }
+
+            HStack {
+                Spacer()
+                Button(L("Apply")) { onApply(currentSpec) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                     .disabled(pattern == .image && image == nil)
                     .accessibilityIdentifier("MaterialApply")
-                }
             }
         }
-        .presentationDetents([.medium, .large])
+        .onAppear { if !loaded { load(current); loaded = true } }
+        .onChange(of: current) { _, next in load(next) }
         .photosPicker(isPresented: $showImagePhotos, selection: $imagePhotoItem, matching: .images)
         .onChange(of: imagePhotoItem) { _, item in
             guard let item else { return }
@@ -156,6 +107,27 @@ struct MaterialSheet: View {
         .alert("Couldn't read the selected image.", isPresented: $imageError) { Button("OK", role: .cancel) {} }
     }
 
+    private func load(_ initial: BodyMaterialSpec) {
+        let spec = initial.clamped
+        color = Color(red: spec.baseColor.x, green: spec.baseColor.y, blue: spec.baseColor.z)
+        metallic = spec.metallic
+        roughness = spec.roughness
+        opacity = spec.baseColor.w
+        emission = spec.emission
+        pattern = spec.pattern
+        patternSize = spec.patternSize
+        patternRotation = spec.patternRotation
+        image = spec.pattern == .image ? spec.baseColorTexture : nil
+        meshTexture = spec.pattern == .image ? nil : spec.baseColorTexture
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color.barLabel)
+            .padding(.top, 4)
+    }
+
     /// Texture Mapping ▸ Image: the picture, and where to get another.
     @ViewBuilder
     private var imageRow: some View {
@@ -164,19 +136,20 @@ struct MaterialSheet: View {
                 Image(uiImage: picture)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 44, height: 44)
+                    .frame(width: 36, height: 36)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .accessibilityIdentifier("MaterialImagePreview")
             } else {
                 Text("Choose a picture to lay on the part.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(Color.barLabel)
             }
             Spacer()
             Menu(image == nil ? L("Choose Image…") : L("Replace…")) {
                 Button("Photos") { pickImage(fromPhotos: true) }
                 Button("Files") { pickImage(fromPhotos: false) }
             }
+            .font(.caption)
             .accessibilityIdentifier("MaterialChooseImage")
         }
     }
@@ -203,62 +176,36 @@ struct MaterialSheet: View {
         image = prepared
     }
 
-    private func presetSwatch(_ preset: MaterialPreset) -> some View {
-        Button {
-            let spec = preset.spec
-            color = Color(
-                red: spec.baseColor.x, green: spec.baseColor.y, blue: spec.baseColor.z
-            )
-            metallic = spec.metallic
-            roughness = spec.roughness
-            opacity = spec.baseColor.w
-            emission = spec.emission
-            pattern = spec.pattern
-            patternSize = spec.patternSize
-            patternRotation = spec.patternRotation
-        } label: {
-            VStack(spacing: 4) {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(Color(
-                        red: preset.spec.baseColor.x,
-                        green: preset.spec.baseColor.y,
-                        blue: preset.spec.baseColor.z
-                    ))
-                    .frame(height: 34)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(Color.primary.opacity(0.15))
-                    )
-                Text(preset.displayName)
-                    .font(.caption2)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+    /// A caption row with its value on the right, the control under it (the
+    /// panel's Environment sliders' layout).
+    private func valueSlider(_ title: String, format: String,
+                             @ViewBuilder control: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title).font(.caption)
+                Spacer()
+                Text(format).font(.caption.monospacedDigit()).foregroundStyle(Color.barLabel)
             }
-            .contentShape(Rectangle())
+            control()
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(
-            "MaterialPreset\(preset.name.replacingOccurrences(of: " ", with: ""))"
-        )
     }
 
-    private func sliderRow(
-        _ title: String, value: Binding<Double>, sliderID: String, valueID: String
-    ) -> some View {
-        HStack {
-            Text(title)
+    private func sliderRow(_ title: String, value: Binding<Double>, sliderID: String, valueID: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title).font(.caption)
+                Spacer()
+                Text("\(Int((value.wrappedValue * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Color.barLabel)
+                    .accessibilityIdentifier(valueID)
+            }
             Slider(value: value, in: 0...1)
                 .accessibilityIdentifier(sliderID)
-            Text("\(Int((value.wrappedValue * 100).rounded()))%")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, alignment: .trailing)
-                .accessibilityIdentifier(valueID)
         }
     }
 
-    /// The sheet state as a model spec (sRGB components from the picker).
+    /// The editor state as a model spec (sRGB components from the picker).
     private var currentSpec: BodyMaterialSpec {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
         UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)

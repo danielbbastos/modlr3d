@@ -263,33 +263,6 @@ final class SheetDetentTapUITests: XCTestCase {
               reset: { took in if took { next = 1 - next } })
     }
 
-    /// Material at medium: the Color row sits on the bottom edge (the
-    /// sliders are below the fold). Each tap must open the colour picker.
-    func testMaterialColorPicker() {
-        let app = launch(seeded: true)
-        let button = app.buttons["MaterialButton"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
-        button.tap()
-        let row = app.buttons["MaterialColorPicker"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        // The well is the circle at the row's trailing end.
-        let point = CGPoint(x: row.frame.maxX - 14, y: row.frame.midY)
-        let applyFrame = app.buttons["MaterialApply"].frame
-        // The system colour picker opens as a popover with Grid / Spectrum /
-        // Sliders tabs and no close button.
-        let spectrum = app.buttons["Spectrum"]
-        probe(app, sheet: "material", navTitle: "Material",
-              fire: { tap(app, at: point) },
-              landed: { spectrum.exists },
-              reset: { took in
-                  guard took else { return }
-                  // Outside the popover (it opens below the bar), inside the
-                  // sheet's bar: dismisses only the popover.
-                  tap(app, at: CGPoint(x: applyFrame.minX - 150, y: applyFrame.midY))
-                  XCTAssertTrue(poll(3) { !spectrum.exists }, "material: colour picker should close")
-              })
-    }
-
     /// Gallery "Move to Folder" at medium: F04 is the last whole row above
     /// the bottom edge. A tap that takes moves the design and closes the
     /// sheet; the design is then moved back to the root for the next trial.

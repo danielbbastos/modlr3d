@@ -30,7 +30,8 @@ final class VisualizeUITests: XCTestCase {
 
         // Tapping empty space clears the selection; tapping the box selects
         // the whole body (not a face), ready to dress.
-        let edit = app.buttons["VisualizeEditMaterial"]
+        // Reset shows only while something is selected.
+        let edit = app.buttons["VisualizeResetMaterial"]
         XCTAssertTrue(edit.waitForExistence(timeout: 3), "the seeded box starts selected")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.85)).tap()
         XCTAssertTrue(edit.waitForNonExistence(timeout: 3), "empty space deselects")

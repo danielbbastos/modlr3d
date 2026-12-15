@@ -4,7 +4,8 @@
 //
 //  Texture mapping (spec §14): library materials with a pattern — wood
 //  grain, carbon fibre, knurl, marble — dress the seeded box (screenshots
-//  for review), and the Material sheet shows the pattern with its size.
+//  for review), and the Visualization panel's material editor shows the pattern
+//  with its size.
 //
 
 import XCTest
@@ -41,21 +42,20 @@ final class MaterialPatternUITests: XCTestCase {
             // Unselected — switching to Faces clears the pick — so the pattern
             // shows without the selection tint.
             app.segmentedControls["VisualizeApplyTo"].buttons["Faces"].tap()
-            XCTAssertTrue(app.buttons["VisualizeEditMaterial"].waitForNonExistence(timeout: 3), "deselected")
+            XCTAssertTrue(app.buttons["VisualizeResetMaterial"].waitForNonExistence(timeout: 3), "deselected")
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "pattern-\(query)"; shot.lifetime = .keepAlways; add(shot)
             app.segmentedControls["VisualizeApplyTo"].buttons["Bodies"].tap()
             block.tap()
         }
 
-        // The sheet shows the pattern and its size.
-        app.buttons["VisualizeEditMaterial"].tap()
+        // The panel's material editor shows the pattern and its size.
         XCTAssertTrue(app.buttons["MaterialApply"].waitForExistence(timeout: 5))
+        let panel = app.descendants(matching: .any)["VisualizationPanel"]
         let size = app.sliders["MaterialPatternSize"]
-        for _ in 0..<6 where !size.exists { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !size.isHittable { panel.swipeUp(velocity: .slow) }
         XCTAssertTrue(size.waitForExistence(timeout: 3), "Marble's pattern shows with its size")
         XCTAssertTrue(app.descendants(matching: .any)["MaterialPatternPicker"].exists)
-        app.buttons["MaterialCancel"].tap()
     }
 
     /// Texture Mapping ▸ Image: a picture of your own on the block, from its
@@ -72,12 +72,13 @@ final class MaterialPatternUITests: XCTestCase {
         XCTAssertTrue(visualize.waitForExistence(timeout: 10))
         visualize.tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).tap()
-        let edit = app.buttons["VisualizeEditMaterial"]
+        // Reset shows only while something is selected.
+        let edit = app.buttons["VisualizeResetMaterial"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
-        edit.tap()
         XCTAssertTrue(app.buttons["MaterialApply"].waitForExistence(timeout: 5))
+        let panel = app.descendants(matching: .any)["VisualizationPanel"]
         let picker = app.descendants(matching: .any)["MaterialPatternPicker"]
-        for _ in 0..<6 where !picker.isHittable { app.collectionViews.firstMatch.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !picker.isHittable { panel.swipeUp(velocity: .slow) }
         picker.tap()
         let imageOption = app.buttons["Image"]
         XCTAssertTrue(imageOption.waitForExistence(timeout: 3))

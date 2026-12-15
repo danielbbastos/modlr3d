@@ -29,7 +29,7 @@ nonisolated enum ExportAppearance {
     struct Palette: Sendable {
         /// Every distinct material, in the order the bodies first use it.
         var materials: [BodyMaterialSpec] = []
-        /// One name per material, unique: the Material sheet's preset name
+        /// One name per material, unique: the material preset's name
         /// when the material is one, otherwise "Material 1", "Material 2", …
         var names: [String] = []
         /// Per body, in the order given: its own material's run first (when

@@ -245,7 +245,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         tapPaletteTool(app, group: "Transform", id: "PatternButton")
         XCTAssertTrue(app.buttons["PatternApply"].waitForExistence(timeout: 3))
         app.buttons["PatternApply"].tap()
-        app.buttons["Fit View"].tap()
+        fitView(app)
         sleep(1)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)).tap()
 
@@ -274,11 +274,15 @@ final class ParityWalkthroughUITests: XCTestCase {
                       "The crossing marquee should select every pattern instance")
         snap("22-marquee-multi-selection-info")
 
-        // Material sheet over the selection.
-        app.buttons["MaterialButton"].tap()
-        XCTAssertTrue(app.staticTexts["MaterialMetallicValue"].waitForExistence(timeout: 3))
-        snap("23-material-sheet")
-        app.buttons["MaterialCancel"].tap()
+        // The material editor over the selection, in the Visualization panel.
+        app.buttons["VisualizeButton"].tap()
+        let metallic = app.staticTexts["MaterialMetallicValue"]
+        let panel = app.descendants(matching: .any)["VisualizationPanel"]
+        XCTAssertTrue(panel.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !metallic.isHittable { panel.swipeUp(velocity: .slow) }
+        XCTAssertTrue(metallic.isHittable)
+        snap("23-material-editor")
+        app.buttons["VisualizeDone"].tap()
     }
 
     func testWalkthrough08ImageSelected() throws {

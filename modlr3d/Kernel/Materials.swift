@@ -4,7 +4,7 @@
 //
 //  Visualization-lite body materials (plan §B15): a persisted per-body
 //  appearance (flat color + metallic/roughness) plus the small preset
-//  library the Material sheet offers. Model space is Double; the editor
+//  library (`MaterialPreset`). Model space is Double; the editor
 //  bridges to the Float32 BodyMaterial render uniform.
 //
 

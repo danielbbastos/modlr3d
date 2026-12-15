@@ -13,14 +13,15 @@ Tap space is 1032 × 1376 pt. `xcrun simctl io <UDID> screenshot f.png` is
 2064 × 2752 px, so **pt = px / 2**. The tool's own screenshot is 1500 × 2000:
 pt = px × 0.688. Always pass `udid`.
 
-Palette, body mode: Sketch (46,423) → flyout Line (108,421) Rect (156,421)
-Circle (204,421) Arc (252,421) Ellipse (300,421) Polygon (348,421).
-Modify (46,485) → flyout row at y ≈ 480 (it follows the palette's vertical
-centring, 473–485): Extrude (108) Revolve (156) Sweep (204) Loft (252)
-Helix (300) Chamfer (348) Fillet (396) Shell (443) Replace Face (498) Delete
-Face (558). Transform (46,550), Combine (46,612), Select (45,860), Delete
-(45,927). Toolbar: Undo (427,54), Zoom to Fit (537,54), Views menu (593,54),
-History (647,54), Items panel (773,54).
+Palette, body mode (top to bottom; positions follow the rail's vertical
+centring, so find them by id): Sketch (`SketchGroup`), Modify (`ModifyGroup`:
+Extrude, Revolve, Sweep, Loft, Helix, Chamfer, Fillet, Shell, Replace Face,
+Imprint Edge, Delete Face, then Union, Subtract and Intersect), Transform
+(`TransformGroup`), Reference (`ConstructGroup`) and Measure
+(`MeasureButton`). Bottom-left corner: History (`HistoryButton`) and
+Variables (`VariablesButton`) above Undo | Redo (`UndoButton`, `RedoButton`)
+and Delete (`DeleteButton`); Items (`ItemsButton`) bottom right. Top bar:
+View & Appearance (`ViewsMenu`, Zoom to Fit inside its View tab).
 
 Sketch mode palette: Line (46,277) Rect (46,341) Circle (46,405) Arc
 (46,469) Ellipse (46,533) Polygon (46,597) … Delete (45,1087). Header:

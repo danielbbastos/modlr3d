@@ -33,6 +33,11 @@ final class BooleanFlowUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: start)
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: end))
         app.buttons["ExitSketchButton"].tap()
+        // The rectangle just drawn is still selected, so Exit Sketch arms
+        // Transform ▸ Move on it; an empty tap drops that pick, so the tap
+        // inside the profile arms Extrude.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        sleep(1)
 
         window.coordinate(withNormalizedOffset: tapInside).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
@@ -47,7 +52,7 @@ final class BooleanFlowUITests: XCTestCase {
         typeExtrudeHeight(app)
         // The commit dismisses the keyboard + extrude bar, and the tool
         // palette re-centers. A palette tap issued mid-animation uses a stale
-        // frame and lands one button off (CombineGroup's tap armed Measure).
+        // frame and lands one button off (a group's tap armed Measure).
         // Wait for the bar to leave, then let the palette settle.
         XCTAssertTrue(app.staticTexts["Extrude"].waitForNonExistence(timeout: 5))
         sleep(1)
@@ -81,18 +86,25 @@ final class BooleanFlowUITests: XCTestCase {
 
         let window = app.windows.firstMatch
 
-        // Select the first body (bodies occlude their profiles from above).
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.37, dy: 0.5)).tap()
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        // Select the first body from the Items list: on the canvas a single
+        // tap picks its top face (arming Offset Face) and a double-tap reopens
+        // the sketch beneath it, while a boolean needs the whole body.
+        app.buttons["ItemsButton"].tap()
+        let firstBody = app.otherElements["ItemRow-Extrude"].firstMatch
+        XCTAssertTrue(firstBody.waitForExistence(timeout: 3))
+        firstBody.tap()
+        app.buttons["ItemsButton"].tap()
+        sleep(1)
+        let deleteButton = app.buttons["DeleteButton"]
         XCTAssertTrue(deleteButton.isEnabled, "First body should be selected")
         // Selecting slides the info strip in and the palette re-centers; a
         // palette tap mid-animation lands on a stale frame one button off
-        // (CombineGroup's tap armed Measure). Let it settle.
+        // (a group's tap armed Measure). Let it settle.
         sleep(1)
 
-        // Arm Subtract (in the Combine flyout) and tap the second body.
-        app.buttons["CombineGroup"].tap()
-        let subtractButton = app.buttons.containing(.staticText, identifier: "Subtract").firstMatch
+        // Arm Subtract (in the Modify flyout) and tap the second body.
+        app.buttons["ModifyGroup"].tap()
+        let subtractButton = app.buttons.matching(NSPredicate(format: "label == %@", "Subtract")).firstMatch
         XCTAssertTrue(subtractButton.waitForExistence(timeout: 2))
         XCTAssertTrue(subtractButton.isEnabled)
         subtractButton.tap()

@@ -92,7 +92,7 @@ final class SelectionUITests: XCTestCase {
 
         // Frame all instances, then clear the pattern's selection with an
         // empty tap so the marquee does the selecting.
-        app.buttons["Fit View"].tap()
+        fitView(app)
         sleep(1) // camera flight settles
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)).tap()
 

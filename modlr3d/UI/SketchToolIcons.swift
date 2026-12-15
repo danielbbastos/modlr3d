@@ -12,6 +12,9 @@ enum SketchToolIconKind: Equatable {
     /// The sketch rail's Sketch button and the rows of the menu it opens.
     case sketchMenu, renameSketch, moveSketchToPlane, mergeSketches, newSketchHere
     case constraint(SketchConstraintKind)
+    /// Body-mode left rail: Sketch, the Modify / Transform / Reference
+    /// groups and Measure.
+    case railSketch, railModify, railTransform, railReference, railMeasure
 
     /// The tool's name in the rail label beside the bar.
     var railTitle: String {
@@ -39,6 +42,11 @@ enum SketchToolIconKind: Equatable {
         case .mergeSketches: L("Merge Sketches")
         case .newSketchHere: L("New Sketch on Same Plane")
         case .constraint(let kind): Self.constraintTitle(kind)
+        case .railSketch: L("Sketch")
+        case .railModify: L("Modify")
+        case .railTransform: L("Transform")
+        case .railReference: L("Reference")
+        case .railMeasure: L("Measure")
         }
     }
 
@@ -327,8 +335,68 @@ struct SketchToolIcon: View {
                         local([(33, 4), (33, 14)]), local([(28, 9), (38, 9)])]
         case .constraint(let kind):
             constraintParts(kind, g, &r)
+        case .railSketch, .railModify, .railTransform, .railReference, .railMeasure:
+            railParts(kind, g, &r)
         }
         return r
+    }
+
+    /// Body-mode left rail glyphs, in the sketch tools' line-and-dot style.
+    fileprivate static func railParts(_ kind: SketchToolIconKind, _ g: Glyph, _ r: inout Parts) {
+        switch kind {
+        case .railSketch:
+            // Exit Sketch's pencil without the dashed strike-through.
+            r.shapes = [g.poly([(10, 34), (12, 26), (26, 12), (32, 18), (18, 32)], closed: true),
+                        g.poly([(23, 15), (29, 21)])]
+        case .railModify:
+            // An isometric block with its top front corner cut away.
+            func q(_ x: CGFloat, _ z: CGFloat, _ y: CGFloat) -> (CGFloat, CGFloat) {
+                (22 + 14 * (x - z), 7 + 7.98 * (x + z) + 16 * (1 - y))
+            }
+            r.shapes = [g.poly([q(0, 0, 1), q(1, 0, 1), q(1, 0.5, 1), q(0.5, 0.5, 1), q(0.5, 1, 1), q(0, 1, 1)],
+                               closed: true),
+                        g.poly([q(1, 0, 1), q(1, 0, 0), q(1, 1, 0), q(1, 1, 0.5), q(1, 0.5, 0.5), q(1, 0.5, 1)]),
+                        g.poly([q(0, 1, 1), q(0, 1, 0), q(1, 1, 0)]),
+                        g.poly([q(0.5, 1, 1), q(0.5, 1, 0.5), q(1, 1, 0.5)])]
+            r.thin = [g.poly([q(0.5, 0.5, 1), q(0.5, 0.5, 0.5), q(1, 0.5, 0.5)]),
+                      g.poly([q(0.5, 0.5, 0.5), q(0.5, 1, 0.5)])]
+            r.dots = [q(0.5, 0.5, 0.5)]
+            r.dotRadius = 2
+        case .railTransform:
+            // The move.3d axes: up, and down to either side, from an origin dot.
+            let o: (CGFloat, CGFloat) = (22, 24)
+            for end: (CGFloat, CGFloat) in [(22, 5), (6, 34), (38, 34)] {
+                r.shapes.append(g.poly([o, end]))
+                r.shapes.append(arrowHead(g, at: end, from: o, length: 5))
+            }
+            r.dots = [o]
+            r.dotRadius = 2.6
+        case .railReference:
+            // A dashed plane with an axis through it.
+            r.fixed = [g.poly([(5, 32), (15, 20), (39, 20), (29, 32)], closed: true)]
+            r.shapes = [g.poly([(22, 5), (22, 39)])]
+            r.dots = [(22, 26)]
+            r.dotRadius = 2.4
+        case .railMeasure:
+            // A set square with its cut-out and scale ticks.
+            r.shapes = [g.poly([(8, 37), (8, 7), (38, 37)], closed: true)]
+            r.thin = [g.poly([(14, 31), (14, 22), (23, 31)], closed: true)]
+                + ([14, 20, 26, 32] as [CGFloat]).map { x in g.poly([(x, 37), (x, 34)]) }
+            r.dots = [(8, 37)]
+            r.dotRadius = 2
+        default:
+            break
+        }
+    }
+
+    /// An open arrowhead at `tip`, pointing away from `from` (design units).
+    private static func arrowHead(_ g: Glyph, at tip: (CGFloat, CGFloat), from: (CGFloat, CGFloat),
+                                  length l: CGFloat) -> Path {
+        let dx = tip.0 - from.0, dy = tip.1 - from.1
+        let n = (dx * dx + dy * dy).squareRoot()
+        let ux = dx / n, uy = dy / n
+        return g.poly([(tip.0 - ux * l - uy * l, tip.1 - uy * l + ux * l), tip,
+                       (tip.0 - ux * l + uy * l, tip.1 - uy * l - ux * l)])
     }
 
     /// Constraint glyphs (right rail). Exhaustive over the solver's kinds.

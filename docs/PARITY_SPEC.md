@@ -510,7 +510,7 @@ app-wide §8.4 gap.
 **Spec:** Select sketch element(s) within a sketch, then Delete. Finish with
 Escape or "Exit sketching".
 **Status:** ✅ implemented — tap toggles entity selection while sketching;
-the palette Delete removes the selection as one undoable
+the Delete button removes the selection as one undoable
 `RemoveSketchEntitiesCommand`; "Exit Sketching" finishes. (Escape rides the
 §8.4 keyboard gap.)
 **Feasibility:** [mesh-kernel OK]
@@ -1576,7 +1576,7 @@ Point #1–3, Edge, Angle (plus Offset distance where applicable). Plane
 icons can be visually scaled down. Sketches attached to a plane follow it
 parametrically (offset edit moves plane + sketch).
 **Status:** 🟡 partial — **all seven plane tools ship (2026-10-12).**
-Construct ▸ Plane in the palette lists Offset Plane, Midplane, Plane Through
+Reference ▸ Plane in the palette (Construct until 2026-12-15) lists Offset Plane, Midplane, Plane Through
 3 Points, Plane on Curve at Point, Plane Perpendicular to Edge at Point,
 Plane Through Edge at Angle and Plane Parallel to Face at Point (also in
 Command Search as "Add Plane - …"). Each construction declares typed pick
@@ -1902,7 +1902,7 @@ right→left = crossing (dashed rect, touched selects). It arms only in the
 passive modes (no tool active), so a pause inside a tool's drag stays the
 tool's. `AreaSelect` implements the membership rules over projected mesh
 vertices / tessellated sketch points, skipping hidden items; the resulting
-multi-selection shows a count + combined-bounds info bar, palette Delete
+multi-selection shows a count + combined-bounds info bar, the Delete button
 removes it in one command. The palette Select mode is gone. Missing:
 faces/edges filters (B/F/E), Tab filter cycling, the post-drag limit slider.
 **Feasibility:** [mesh-kernel OK]
@@ -2008,8 +2008,8 @@ Desktop menu bar File/Edit/View/Help (+ Sketch/Add/Transform/Tools on macOS).
 Top bar: back, project name + sync, undo/redo, Share, More (Import/Export/
 Settings).
 **Status:** 🟡 partial — a floating left palette exists with Sketch
-(Line/Rect/Circle/Arc/Ellipse/Polygon/Trim), Combine (booleans), Transform
-(Scale/Mirror), and Edit (Measure/Delete) sections (`ToolPaletteView`), plus
+tools, Modify (features and the booleans), Transform, Reference and Measure
+(`ToolPaletteView`; see the 2026-12-15 note below), plus
 a top status pill for mode prompts and a navigation toolbar
 (undo/redo/fit/Views/Items/Import/Export). Selected palette tools sit on a
 faint amber tile (the viewport's selection colour) with white ink in dark mode
@@ -2042,6 +2042,16 @@ its right; Normal to Sketch is its own button under it (plane-with-normal
 glyph, `LookAtSketch`). While sketching, Delete sits right of Undo|Redo
 (`DeleteButton`). The gizmo/sketch/section badges and the bottom bars inset
 past open side panels so they no longer overlap the Items panel.
+**Body rail reorganized (2026-12-15):** the body-mode rail is Sketch,
+Modify, Transform, Reference and Measure, each with its own line glyph in the
+sketch-tool style (`SketchToolIconKind.railSketch` … `.railMeasure`). Union,
+Subtract and Intersect moved from Combine to the end of Modify; the old
+Construct group is labelled Reference (its id stays `ConstructGroup`); Delete
+left the rail and sits right of Undo|Redo in body mode too (`DeleteButton`),
+as it does while sketching. Material left the rail for the Visualization
+panel, and Variables left the top bar for an `f(x)` chip beside History
+(`VariablesButton`). The view cube is larger (104 pt) and sits lower, so its
+Y axis clears the top bar.
 **Sketch rail round 5 (2026-12-09):** the rail is Exit Sketch, Construct
 (`ConstructionButton`), a divider, exactly six draw tools (Line/Arc, Spline,
 Rectangle, Circle, Ellipse, Polygon) and More; Text, Offset Edge, Project,
@@ -2463,8 +2473,10 @@ Items panel's place. **Materials:** a 48-entry library in ten categories
 (Metal, Plastic, Rubber, Wood, Glass, Stone, Ceramic, Fabric, Paint,
 Emissive) with instant search and a category filter, a **Used Materials**
 row (most used first), tap-to-apply over the selection (one undo step),
-Edit… (the Material sheet, now with Opacity and **Glow**) and Reset to
-Default. Glass is see-through (drawn in the blended pass). **Glow**
+Reset to Default, and below the library the **Custom** and **Texture
+Mapping** sections (formerly the Material sheet, with Opacity and **Glow**)
+with an Apply button. The panel fills the height beside the viewport and has
+a resize grip up to 1.5× its 340 pt width. Glass is see-through (drawn in the blended pass). **Glow**
 (`BodyMaterialSpec.emission`, optional in the record) shows the surface's
 own colour, brightened, whatever the light — no bloom. **Environment**
 (`VisualizationEnvironment`, saved with the design: `Project.visualizationData`
@@ -2485,7 +2497,8 @@ adds or removes; empty space clears) — a flat face alone, or a curve's
 connected facets short of the flat faces (within one smooth region a flat
 face is told from a curve's facets by size, so a filleted plate's top,
 fillets and sides are separate), shown with a light tint and an outline —
-and a material, Edit… or Reset then dresses just those faces (one undo
+and a library material, the Custom editor's Apply or Reset then dresses
+just those faces (one undo
 step; a whole-body material clears them, undoably). Stored per body
 (`Body.faceMaterials`: a point on the face and its normal, body-local, plus
 the material; `PersistedBody.faceMaterialsData`, the archive's
@@ -2504,7 +2517,7 @@ image textures for library materials, auto-match mapping, custom
 USDZ / AR, Generative Render.
 **Texture mapping (2026-10-15):** a material can carry a pattern — Wood
 Grain, Brushed, Carbon Fibre, Knurl, Speckle, Marble — with its **Size**
-(one repeat, mm on the part) and **Rotation**, set in the Material sheet's
+(one repeat, mm on the part) and **Rotation**, set in the Visualization panel's
 Texture Mapping section (a new pattern starts at its own size). Patterns
 are computed in the shader from the body's own coordinates
 (`patternAlbedo` in Shaders.metal and renderer.ts, kept in step), so they

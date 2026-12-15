@@ -8619,10 +8619,7 @@ final class EditorViewModel {
 
     // MARK: - Materials (plan §B15)
 
-    /// Material sheet presentation flag (Material palette action).
-    var showMaterialSheet = false
-
-    /// The material the sheet opens on: the first picked face's, or the
+    /// The material the Visualization panel's editor shows: the first picked face's, or the
     /// first selected body's, or the document default.
     var materialForSelection: BodyMaterialSpec {
         if visualizePicksFaces, let face = visualizeFaces.first,
@@ -8637,7 +8634,7 @@ final class EditorViewModel {
         return .default
     }
 
-    /// Material sheet Apply: one undo step over the whole selection — or
+    /// Material editor Apply, or a library swatch: one undo step over the whole selection — or
     /// over the picked faces.
     func applyMaterial(_ spec: BodyMaterialSpec) {
         if visualizeActive, visualizePicksFaces { setFaceMaterial(spec.clamped); return }
