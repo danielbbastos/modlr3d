@@ -257,11 +257,15 @@ final class ApproximateBlendDragTests: XCTestCase {
         vm.blendValue = 2.0
         XCTAssertNotNil(vm.approximateBlendPreview)
 
-        let ghost = vm.scene.bodies.first { $0.id != body.id && $0.isGhost }
-        let approxDrawable = vm.scene.bodies.first { $0.isApproximate }
-        XCTAssertNotNil(ghost)
-        XCTAssertNotNil(approxDrawable)
-        XCTAssertFalse(vm.scene.bodies.contains { $0.id == body.id && !$0.isGhost })
+        let source = try XCTUnwrap(vm.scene.bodies.first { $0.id == body.id })
+        let slab = try XCTUnwrap(vm.scene.bodies.first { $0.id != body.id })
+        XCTAssertEqual(source.carvedBy, slab.id)
+        XCTAssertEqual(source.selectionState, SelectionStateNone.rawValue)
+        XCTAssertFalse(source.isGhost)
+        XCTAssertTrue(slab.isGhost)
+        XCTAssertTrue(slab.isTranslucent)
+        XCTAssertEqual(slab.baseColor, source.baseColor)
+        XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
     }
     #endif
 }

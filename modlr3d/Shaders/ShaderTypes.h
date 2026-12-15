@@ -64,6 +64,8 @@ typedef struct {
     float pattern;                     // MaterialPattern.shaderValue (0 none)
     float patternSize;                 // one repeat, mm (body-local)
     float patternRotation;             // radians
+    float flipNormal;                  // 1: shade with the negated normal (a carve's hole wall,
+                                       // a closed mesh's back face seen from inside)
 } BodyUniforms;
 
 // A decal (spec §14): its box in world space (DecalDrawable).

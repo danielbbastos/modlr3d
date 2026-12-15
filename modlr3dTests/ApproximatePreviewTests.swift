@@ -379,4 +379,136 @@ final class ApproximatePreviewTests: XCTestCase {
         XCTAssertEqual(ApproximatePreview.Debug.prismCount, 0)
         #endif
     }
+
+    // MARK: Closed, outward-wound slabs (the renderer's carve needs both)
+
+    private struct Welded: Hashable { let x, y, z: Int }
+    private func weld(_ p: SIMD3<Float>) -> Welded {
+        Welded(x: Int((p.x * 1e4).rounded()), y: Int((p.y * 1e4).rounded()), z: Int((p.z * 1e4).rounded()))
+    }
+
+    /// Every undirected edge is shared by exactly two triangles, and the two
+    /// run in opposite directions (consistent winding).
+    private func assertClosedManifold(_ mesh: RenderMesh, _ label: String,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        struct Edge: Hashable { let a, b: Welded }
+        var directed: [Edge: Int] = [:]
+        for t in 0..<mesh.triangleCount {
+            let v = (0..<3).map { weld(mesh.positions[Int(mesh.indices[t * 3 + $0])]) }
+            for i in 0..<3 {
+                directed[Edge(a: v[i], b: v[(i + 1) % 3]), default: 0] += 1
+            }
+        }
+        XCTAssertFalse(directed.isEmpty, label, file: file, line: line)
+        for (edge, count) in directed {
+            XCTAssertEqual(count, 1, "\(label): directed edge repeated", file: file, line: line)
+            XCTAssertEqual(directed[Edge(a: edge.b, b: edge.a)], 1,
+                           "\(label): edge not shared by exactly two opposite triangles",
+                           file: file, line: line)
+        }
+    }
+
+    private func topFaceLoop() throws -> ApproximatePreview.FaceLoop {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(.box(width: 10, depth: 8, height: 6), placement: .identity))
+        let mesh = renderMesh(from: box)
+        let topSeed = try XCTUnwrap((0..<mesh.triangleCount).first { t in
+            let p0 = mesh.positions[Int(mesh.indices[t * 3])]
+            let p1 = mesh.positions[Int(mesh.indices[t * 3 + 1])]
+            let p2 = mesh.positions[Int(mesh.indices[t * 3 + 2])]
+            return simd_normalize(simd_cross(p1 - p0, p2 - p0)).y > 0.99
+        })
+        let face = try XCTUnwrap(FaceTopology.planarFace(in: mesh, seedTriangle: topSeed))
+        return try XCTUnwrap(ApproximatePreview.faceLoop(
+            in: mesh, triangles: face.triangles, planarNormal: face.normal))
+    }
+
+    func testPrismIsClosedAndOutwardWoundForBothSignsAndPadded() throws {
+        let loop = try topFaceLoop()
+        for distance: Float in [3, -3] {
+            let exact = ApproximatePreview.prism(loop, distance: distance)
+            assertClosedManifold(exact, "prism \(distance)")
+            XCTAssertEqual(signedVolume(of: exact), 80 * Double(abs(distance)), accuracy: 1e-2)
+
+            for walls in [false, true] {
+                let padded = ApproximatePreview.prism(loop, distance: distance, pad: 0.05, outwardWalls: walls)
+                assertClosedManifold(padded, "padded prism \(distance) walls \(walls)")
+                XCTAssertGreaterThan(signedVolume(of: padded), signedVolume(of: exact) - 1e-3)
+                XCTAssertGreaterThan(signedVolume(of: padded), 0)
+            }
+        }
+    }
+
+    func testCarvingPrismPadCoversTheFaceAndItsNeighboursStrictly() throws {
+        // Box top face at y = 6 (or 3 after centring): a prism pushed into the
+        // body must stand outside the face and outside the four side planes.
+        let loop = try topFaceLoop()
+        let face = aabb(of: loop.positions)
+        let pad: Float = 0.05
+        let carve = ApproximatePreview.prism(loop, distance: -2, pad: pad, outwardWalls: true)
+        let box = aabb(of: carve.positions)
+        XCTAssertEqual(box.max.y, face.max.y + pad, accuracy: 1e-4, "base above the face")
+        XCTAssertEqual(box.min.y, face.max.y - 2, accuracy: 1e-4)
+        XCTAssertLessThan(box.min.x, face.min.x - pad * 0.99)
+        XCTAssertGreaterThan(box.max.x, face.max.x + pad * 0.99)
+        XCTAssertLessThan(box.min.z, face.min.z - pad * 0.99)
+        XCTAssertGreaterThan(box.max.z, face.max.z + pad * 0.99)
+
+        // A growing prism sinks its base into the body and keeps its walls.
+        let grow = aabb(of: ApproximatePreview.prism(loop, distance: 2, pad: pad).positions)
+        XCTAssertEqual(grow.min.y, face.max.y - pad, accuracy: 1e-4)
+        XCTAssertEqual(grow.min.x, face.min.x, accuracy: 1e-4)
+    }
+
+    func testBlendWedgeIsClosedAndOutwardWoundConvexAndConcave() throws {
+        let convex = SelectableEdge(
+            start: SIMD3(-5, 12, 15), end: SIMD3(5, 12, 15),
+            normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, 0, 1), isConvex: true)
+        let concave = SelectableEdge(
+            start: SIMD3(-5, 12, 15), end: SIMD3(5, 12, 15),
+            normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, 0, -1), isConvex: false)
+        for (label, edge) in [("convex", convex), ("concave", concave)] {
+            let frames = ApproximatePreview.blendEdges(from: [edge])
+            XCTAssertEqual(frames.count, 1)
+            for kind in [BlendKind.chamfer, .fillet] {
+                for pad: Float in [0, 0.05, -0.05] {
+                    let wedge = ApproximatePreview.blendWedge(frames, kind: kind, size: 2, pad: pad)
+                    let name = "\(label) \(kind) pad \(pad)"
+                    XCTAssertGreaterThan(wedge.triangleCount, 0, name)
+                    assertClosedManifold(wedge, name)
+                    XCTAssertGreaterThan(signedVolume(of: wedge), 0, name)
+                    XCTAssertEqual(wedge.normals.count, wedge.positions.count)
+                    // Shading normals agree with the winding.
+                    for t in 0..<wedge.triangleCount {
+                        let i0 = Int(wedge.indices[t * 3]), i1 = Int(wedge.indices[t * 3 + 1])
+                        let i2 = Int(wedge.indices[t * 3 + 2])
+                        let geo = simd_cross(wedge.positions[i1] - wedge.positions[i0],
+                                             wedge.positions[i2] - wedge.positions[i0])
+                        XCTAssertGreaterThanOrEqual(simd_dot(geo, wedge.normals[i0]), -1e-4, name)
+                    }
+                }
+            }
+        }
+    }
+
+    func testChamferWedgeVolumeAndCarvePadding() throws {
+        let edge = SelectableEdge(
+            start: SIMD3(-5, 12, 15), end: SIMD3(5, 12, 15),
+            normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, 0, 1), isConvex: true)
+        let frames = ApproximatePreview.blendEdges(from: [edge])
+        // A right triangle with 2 mm legs, 10 mm long.
+        let exact = ApproximatePreview.blendWedge(frames, kind: .chamfer, size: 2)
+        XCTAssertEqual(signedVolume(of: exact), 20, accuracy: 1e-3)
+
+        // Padded out of the body: the corner and the ends are strictly inside.
+        let pad: Float = 0.05
+        let carve = aabb(of: ApproximatePreview.blendWedge(frames, kind: .chamfer, size: 2, pad: pad).positions)
+        XCTAssertGreaterThanOrEqual(carve.max.y, 12 + pad * 0.99)
+        XCTAssertGreaterThanOrEqual(carve.max.z, 15 + pad * 0.99)
+        XCTAssertLessThanOrEqual(carve.min.x, -5 - pad * 0.99)
+        XCTAssertGreaterThanOrEqual(carve.max.x, 5 + pad * 0.99)
+        // Sunk into the body: nothing pokes out of the faces.
+        let fill = aabb(of: ApproximatePreview.blendWedge(frames, kind: .chamfer, size: 2, pad: -pad).positions)
+        XCTAssertLessThanOrEqual(fill.max.y, 12 + 1e-4)
+        XCTAssertLessThanOrEqual(fill.max.z, 15 + 1e-4)
+    }
 }
