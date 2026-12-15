@@ -505,6 +505,7 @@ static void M3DBuildBoolean(BRepAlgoAPI_BooleanOperation &op,
     tools.Append(b);
     op.SetArguments(args);
     op.SetTools(tools);
+    op.SetNonDestructive(Standard_True);
     M3DConfigureBoolean(op);
     op.Build();
 }
@@ -5604,7 +5605,7 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
                                     OCCTOpStatus *status,
                                     OCCTShapeHistory *history) {
     M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
-    if (sourceShape == nil || thickness == 0.0) return nil;
+    if (sourceShape == nil || !std::isfinite(thickness) || thickness == 0.0) return nil;
     // Signed: positive hollows INWARD (the wall lies inside the original
     // surface), negative grows OUTWARD (the original surface becomes the
     // cavity) — the tutorial move for a profile whose grooves are tighter
@@ -5862,7 +5863,7 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
                                       status:(nullable OCCTOpStatus *)status
                                      history:(nullable OCCTShapeHistory *)history {
     M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
-    if (plan == nil || plan->_shape == nil || thickness == 0.0) return nil;
+    if (plan == nil || plan->_shape == nil || !std::isfinite(thickness) || thickness == 0.0) return nil;
     try {
         return M3DShellPrepared(plan->_shape, plan->_input, plan->_openFaces,
                                 thickness, status, history);

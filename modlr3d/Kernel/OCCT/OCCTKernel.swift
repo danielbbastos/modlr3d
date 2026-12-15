@@ -1061,7 +1061,7 @@ nonisolated enum OCCTKernel {
 
     static func shellResult(with plan: ShellPlan, thickness: Double)
         -> Result<BRepHandle, OCCTOpError> {
-        guard abs(thickness) > 0 else {
+        guard thickness.isFinite, abs(thickness) > 0 else {
             return .failure(.kernelRefused(L("thickness must be non-zero")))
         }
         let status = OCCTOpStatus()
