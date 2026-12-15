@@ -560,4 +560,21 @@ final class RebuildQueueTests: XCTestCase {
         await session.rebuildsSettled()
         XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
     }
+
+    func testSharesStorageDetectsFeatureMutationWithoutJsonEncode() {
+        let s = sketch()
+        let a = extrude(s, rect: rectA, seed: SIMD2(5, 5))
+        let original = FeatureGraph(nodes: [a])
+
+        let copy = original
+        XCTAssertTrue(copy.sharesStorage(with: original))
+
+        var rolledBack = original
+        rolledBack.rollbackIndex = 0
+        XCTAssertFalse(rolledBack.sharesStorage(with: original))
+
+        var mutated = original
+        mutated.nodes[0].name = "Renamed"
+        XCTAssertFalse(mutated.sharesStorage(with: original))
+    }
 }
