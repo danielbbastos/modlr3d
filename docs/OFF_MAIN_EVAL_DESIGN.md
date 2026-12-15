@@ -249,16 +249,18 @@ or edit now await `rebuildsSettled()`. Not yet measured with `sample` on the 20-
   moved into `then:`.
 - **Atomic sketch edits + busy-queue commute:** `performWithSketchRebuild`
   applies the sketch command at once via `perform(command)` (so drawing
-  feedback and immediate sketch reads never wait), records `undoStepToken`, and
-  enqueues the dependent rebuild with `amendUndoStep`. When it lands on an
-  unchanged `undoStepToken`, `performRebuild` applies the body diff directly to
-  `document` and folds it into that top step (`UndoStack.replaceLastWithoutApplying`).
-  If pure sketch edits arrive while an earlier detached request (`sketches == nil`)
-  is warming, `landWarm` applies that request against its snapshotted sketches
-  and inserts its `CompositeCommand` below those top sketch edits
-  (`UndoStack.insertBeforeTop`), so each sketch edit's subsequent rebuild still
-  amends atomically and one undo reverts both the sketch edit and its rebuilt
-  bodies. `deleteBodiesRequest` builds a pure `RebuildRequest` for dependent
+  feedback and immediate sketch reads never wait), records its undo append
+  position (`undoAppendCount`, `undoResetGeneration`) and touched sketch
+  snapshots, and enqueues the dependent rebuild with `amendUndoStep`. When it
+  lands, `performRebuild` applies the body diff directly to `document` and folds
+  it into its original undo entry by offset from top
+  (`UndoStack.replaceWithoutApplying(at:with:)`), even when a second sketch
+  edit landed while warming or queued back-to-back. If pure sketch edits arrive
+  while an earlier detached request (`sketches == nil`) is warming, `landWarm`
+  applies that request against its snapshotted sketches and inserts its
+  `CompositeCommand` below those top sketch edits (`UndoStack.insertBeforeTop`),
+  so each sketch edit's subsequent rebuild still amends its own step
+  atomically and one undo reverts both the sketch edit and its rebuilt bodies. `deleteBodiesRequest` builds a pure `RebuildRequest` for dependent
   sketch deletions too, and `variablesDidChange` resolves variables + 2D sketch
   dimensions synchronously while enqueueing feature/sketch rebuilds.
 - **Between-node cancellation:** `FeatureGraph.evaluate(..., cache:isCancelled:)`
