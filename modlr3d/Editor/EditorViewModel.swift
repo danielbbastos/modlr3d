@@ -1362,7 +1362,7 @@ final class EditorViewModel {
             }
             return distance > 0
         }()
-        let approxSource: (approx: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64), source: Body)? = {
+        let approxSource: (approx: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?), source: Body)? = {
             guard let approx = approximateFacePreview,
                   let context = toolContext, case .extrude = context.kind,
                   let sourceID = context.sourceBody,
@@ -1370,14 +1370,14 @@ final class EditorViewModel {
             return (approx, source)
         }()
         let facePreviewSource: BodyID? = {
-            if let approxSource {
-                return approxSource.approx.isAdditive ? nil : approxSource.source.id
-            }
+            // An approximate drag keeps its source body in the scene (carved
+            // by the removed slab, or grown by the added one).
+            if approxSource != nil { return nil }
             return (toolContext?.previewReplacesSource == true && toolContext?.preview != nil
                     && (!facePullGrows || toolContext?.isOffsetFace == true))
                 ? toolContext?.sourceBody : nil
         }()
-        let approxBlendSource: (approx: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64), source: Body)? = {
+        let approxBlendSource: (approx: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?), source: Body)? = {
             guard let approx = approximateBlendPreview,
                   case .pickingBlendEdges = mode,
                   let source = blendSource else { return nil }
@@ -1386,11 +1386,11 @@ final class EditorViewModel {
         // A live chamfer/fillet preview also replaces its source body (or ghosts
         // it during a subtractive approximate drag).
         let blendPreviewSource: BodyID? = {
-            if let approxBlendSource {
-                if blendEditingFeature != nil || !approxBlendSource.approx.isAdditive {
-                    return blendBodyID
-                }
-                return nil
+            if approxBlendSource != nil {
+                // Editing an existing feature swaps the (already blended)
+                // document body for the unblended source; otherwise the body
+                // itself stays, carved or grown by the slab.
+                return blendEditingFeature != nil ? blendBodyID : nil
             }
             return blendPreview != nil ? blendBodyID : nil
         }()
@@ -1411,6 +1411,34 @@ final class EditorViewModel {
             return BodyMaterial(spec: spec, meshHasTexcoords: preview.render.texcoords != nil)
         }
 
+        // The body an approximate drag edits wears its own look, never the
+        // selection tint, so the preview reads as the result.
+        let approxNeutralBodyID: BodyID? = approxSource?.source.id
+            ?? (blendEditingFeature == nil ? approxBlendSource?.source.id : nil)
+        // The slab that carves a subtractive approximate drag's source body.
+        let approxCarveSlab: (target: BodyID, slab: BodyID)? = {
+            if let approxSource, !approxSource.approx.isAdditive {
+                return (approxSource.source.id, approxFacePreviewID)
+            }
+            if let approxBlendSource, !approxBlendSource.approx.isAdditive {
+                return (approxBlendSource.source.id, approxBlendPreviewID)
+            }
+            return nil
+        }()
+
+        // An additive approximate drag draws its source body's edges without
+        // the old rim the result no longer has (cached once per drag).
+        let approxSourceEdges: (target: BodyID, edges: FeatureEdgeSet)? = {
+            if let approxSource, approxSource.approx.isAdditive, let edges = approxFaceSourceEdges {
+                return (approxSource.source.id, edges)
+            }
+            if let approxBlendSource, approxBlendSource.approx.isAdditive,
+               let edges = approxBlendSourceEdges {
+                return (approxBlendSource.source.id, edges)
+            }
+            return nil
+        }()
+
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
@@ -1423,7 +1451,7 @@ final class EditorViewModel {
             && body.id != replaceFacePreviewSource
             && (isolatedBodyIDs?.contains(body.id) ?? true) {
             var selectionState = SelectionStateNone.rawValue
-            if selection.contains(body.id) {
+            if selection.contains(body.id), body.id != approxNeutralBodyID {
                 selectionState = SelectionStateSelected.rawValue
             }
             // A face selection highlights just the face (bright blue overlay
@@ -1448,6 +1476,17 @@ final class EditorViewModel {
             if let drawn = faceMaterialDrawnIndices(body) {
                 drawable.drawnIndices = drawn.indices
                 drawable.drawnRevision = drawn.revision
+            }
+            if let carve = approxCarveSlab, carve.target == body.id {
+                drawable.carvedBy = carve.slab
+            }
+            if let filtered = approxSourceEdges, filtered.target == body.id {
+                // Different edges than the document's: its own cache entry.
+                drawable.edges = filtered.edges
+                drawable.meshRevision |= Self.approxFilteredEdgesRevisionBit
+                if let drawn = drawable.drawnRevision {
+                    drawable.drawnRevision = drawn | Self.approxFilteredEdgesRevisionBit
+                }
             }
             if let preview = deviationPreview, preview.reference == body.id,
                preview.meshRevision == body.meshRevision, preview.texcoords.count == body.render.positions.count {
@@ -1491,32 +1530,38 @@ final class EditorViewModel {
         // shows its result solid with the old shape as the ghost: where the result covers the old shape, the ghost's
         // edges still show faintly through it.
         if let (approx, source) = approxSource {
-            if !approx.isAdditive {
+            // The result reads like the exact preview: the source in its own
+            // look, an added slab opaque in the same material, a removed one
+            // carved out of the source and shown as the grey ghost.
+            let slabRevision = (1 << 60) | approx.revision
+            if approx.isAdditive {
                 scene.bodies.append(BodyDrawable(
-                    id: facePullGhostID,
-                    renderMesh: source.render,
-                    edges: source.edges,
-                    meshRevision: source.meshRevision,
+                    id: approxFacePreviewID,
+                    renderMesh: approx.mesh,
+                    edges: approx.edges,
+                    // Bit 60 is reserved for approximate drag previews (distinct from
+                    // blends 62, shell 61, delete-face 57, and replace-face 56).
+                    meshRevision: slabRevision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    material: sourceMaterial(source.id, on: source),
+                    isApproxSlab: true
+                ))
+            } else {
+                scene.bodies.append(BodyDrawable(
+                    id: approxFacePreviewID,
+                    renderMesh: approx.mesh,
+                    edges: approx.edges,
+                    meshRevision: slabRevision,
                     modelMatrix: source.transform.matrixFloat,
                     baseColor: SIMD4(0.72, 0.74, 0.78, 1),
                     selectionState: SelectionStateNone.rawValue,
                     isTranslucent: true,
-                    isGhost: true
+                    isGhost: true,
+                    isApproxSlab: true
                 ))
             }
-            scene.bodies.append(BodyDrawable(
-                id: approxFacePreviewID,
-                renderMesh: approx.mesh,
-                edges: nil,
-                // Bit 60 is reserved for approximate drag previews (distinct from
-                // blends 62, shell 61, delete-face 57, and replace-face 56).
-                meshRevision: (1 << 60) | approx.revision,
-                modelMatrix: source.transform.matrixFloat,
-                baseColor: approx.isAdditive ? Renderer.approximateAdditiveColor : Renderer.approximateSubtractiveColor,
-                selectionState: SelectionStateNone.rawValue,
-                isTranslucent: true,
-                isApproximate: true
-            ))
         } else if let preview = toolContext?.preview, facePullGrows, toolContext?.isOffsetFace != true {
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
@@ -1684,45 +1729,54 @@ final class EditorViewModel {
         // ghosted source body, or the exact blended source body rendered
         // neutrally in place of the original (spec §4.3 live feedback).
         if let (approx, source) = approxBlendSource {
-            if !approx.isAdditive {
+            if blendEditingFeature != nil {
+                // The document body is already blended; stand the unblended
+                // source in for it, carved when the slab removes material.
                 scene.bodies.append(BodyDrawable(
-                    id: blendGhostID,
+                    id: source.id,
                     renderMesh: source.render,
-                    edges: source.edges,
-                    meshRevision: source.meshRevision,
+                    edges: approx.isAdditive ? (approxBlendSourceEdges ?? source.edges) : source.edges,
+                    // Bit 58 keeps the unblended edit source distinct from the
+                    // live document body's low revision in GPUResourceCache;
+                    // bit 55 the filtered edges.
+                    meshRevision: (1 << 58) | source.meshRevision
+                        | (approx.isAdditive && approxBlendSourceEdges != nil ? Self.approxFilteredEdgesRevisionBit : 0),
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    material: sourceMaterial(blendBodyID, on: source),
+                    carvedBy: approx.isAdditive ? nil : approxBlendPreviewID
+                ))
+            }
+            // Bit 59 is reserved for approximate blend strips (distinct from
+            // blends 62, shell 61, approximate face 60, delete-face 57, and replace-face 56).
+            let slabRevision = (1 << 59) | approx.revision
+            if approx.isAdditive {
+                scene.bodies.append(BodyDrawable(
+                    id: approxBlendPreviewID,
+                    renderMesh: approx.mesh,
+                    edges: approx.edges,
+                    meshRevision: slabRevision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    material: sourceMaterial(blendBodyID, on: source),
+                    isApproxSlab: true
+                ))
+            } else {
+                scene.bodies.append(BodyDrawable(
+                    id: approxBlendPreviewID,
+                    renderMesh: approx.mesh,
+                    edges: approx.edges,
+                    meshRevision: slabRevision,
                     modelMatrix: source.transform.matrixFloat,
                     baseColor: SIMD4(0.72, 0.74, 0.78, 1),
                     selectionState: SelectionStateNone.rawValue,
                     isTranslucent: true,
-                    isGhost: true
-                ))
-            } else if blendEditingFeature != nil {
-                scene.bodies.append(BodyDrawable(
-                    id: source.id,
-                    renderMesh: source.render,
-                    edges: source.edges,
-                    // Bit 58 keeps the unblended edit source distinct from the
-                    // live document body's low revision in GPUResourceCache.
-                    meshRevision: (1 << 58) | source.meshRevision,
-                    modelMatrix: source.transform.matrixFloat,
-                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                    selectionState: SelectionStateNone.rawValue,
-                    material: sourceMaterial(blendBodyID, on: source)
+                    isGhost: true,
+                    isApproxSlab: true
                 ))
             }
-            scene.bodies.append(BodyDrawable(
-                id: approxBlendPreviewID,
-                renderMesh: approx.mesh,
-                edges: nil,
-                // Bit 59 is reserved for approximate blend strips (distinct from
-                // blends 62, shell 61, approximate face 60, delete-face 57, and replace-face 56).
-                meshRevision: (1 << 59) | approx.revision,
-                modelMatrix: source.transform.matrixFloat,
-                baseColor: approx.isAdditive ? Renderer.approximateAdditiveColor : Renderer.approximateSubtractiveColor,
-                selectionState: SelectionStateNone.rawValue,
-                isTranslucent: true,
-                isApproximate: true
-            ))
         } else if let preview = blendPreview {
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
@@ -1767,7 +1821,11 @@ final class EditorViewModel {
             var highlightMesh = body.render
             var highlightMatrix = body.transform.matrixFloat
             var highlightTriangles = context.faceTriangles
-            if context.isOffsetFace, let preview = context.preview {
+            if context.isOffsetFace, approxSource != nil {
+                // Mid-drag the exact preview is stale; its face would paint
+                // over the carved or grown slab. Back once the exact lands.
+                showHighlight = false
+            } else if context.isOffsetFace, let preview = context.preview {
                 highlightMesh = preview.render
                 highlightMatrix = preview.transform.matrixFloat
                 highlightTriangles = context.previewFaceTriangles
@@ -1775,7 +1833,7 @@ final class EditorViewModel {
                 let n = context.plane.normal
                 offset = SIMD3(Float(n.x * distance), Float(n.y * distance), Float(n.z * distance))
             } else {
-                showHighlight = (facePreviewSource == nil)
+                showHighlight = facePreviewSource == nil && approxSource == nil
             }
             var triangles: [SIMD3<Float>] = []
             if showHighlight {
@@ -5829,12 +5887,17 @@ final class EditorViewModel {
     private var blendPreviewSession = ToolPreviewSession<BlendSessionInput>()
     private var blendLatestRequestSkippedValidation = false
     /// Cached per-drag edge frames for `ApproximatePreview.blendStrip`.
-    private var approxBlendEdges: [ApproximatePreview.BlendEdge]?
+    private var approxBlendEdges: [ApproximatePreview.BlendEdge]? {
+        didSet { if approxBlendEdges == nil { approxBlendSourceEdges = nil } }
+    }
+    /// The source body's edges without the selected (concave) edges the fill
+    /// replaces, built with the frames (nil when none match).
+    private var approxBlendSourceEdges: FeatureEdgeSet?
     /// Monotonic revision for the approximate blend drawable in `GPUResourceCache`.
     private var approxBlendRevision: UInt64 = 0
     /// Current approximate blend drag preview (kept separate from `blendPreview`
     /// so commit reuse never mistakes it for an exact B-rep result).
-    internal(set) var approximateBlendPreview: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64)?
+    internal(set) var approximateBlendPreview: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?)?
     /// Generation counter cancelling superseded blend pause-debounce tasks.
     private var approxBlendPauseGeneration: UInt64 = 0
     var isSettlingBlendDrag: Bool { blendPreviewSession.isSettlingDrag }
@@ -5850,6 +5913,15 @@ final class EditorViewModel {
         if dropEdges { approxBlendEdges = nil }
     }
 
+    /// How far an approximate slab is padded off the source body's faces
+    /// (body-local mm), from the size of the face or edges it starts on (never
+    /// the drag length, which would widen the pocket): far above depth
+    /// precision at working distances, far below anything the eye resolves.
+    nonisolated static func approxSlabPad(extent: Float) -> Float {
+        guard extent.isFinite else { return 0 }
+        return min(max(2e-3 * extent, 1e-4), 0.25)
+    }
+
     private func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double) -> Bool {
         let edges: [ApproximatePreview.BlendEdge]
         if let cached = approxBlendEdges {
@@ -5858,17 +5930,28 @@ final class EditorViewModel {
             let built = ApproximatePreview.blendEdges(from: blendSelectedEdges)
             guard !built.isEmpty else { return false }
             approxBlendEdges = built
+            let longest = built.map { simd_length($0.end - $0.start) }.max() ?? 0
+            approxBlendSourceEdges = ApproximatePreview.removing(
+                ApproximatePreview.blendLines(built.filter { !$0.isConvex }), from: source.edges,
+                tolerance: max(5e-4 * longest, 1e-5))
             edges = built
         }
 
         let local = Float(value / max(source.transform.scale, 1e-6))
-        let mesh = ApproximatePreview.blendStrip(edges, kind: kind, size: local)
+        let isAdditive = edges.allSatisfy { !$0.isConvex }
+        // The blend's solid (the wedge it removes or the fill it adds), padded
+        // off the source's faces: out of the body to carve, into it to fuse.
+        let longest = edges.map { simd_length($0.end - $0.start) }.max() ?? 0
+        let pad = Self.approxSlabPad(extent: longest)
+        let mesh = ApproximatePreview.blendWedge(edges, kind: kind, size: local,
+                                                 pad: isAdditive ? -pad : pad)
         guard mesh.triangleCount > 0 else { return false }
 
-        let isAdditive = edges.allSatisfy { !$0.isConvex }
+        let tangentEdges = ApproximatePreview.blendTangentEdges(edges, kind: kind, size: local)
         approxBlendRevision &+= 1
         approximateBlendPreview = (mesh: mesh, kind: kind, value: value,
-                                   isAdditive: isAdditive, revision: approxBlendRevision)
+                                   isAdditive: isAdditive, revision: approxBlendRevision,
+                                   edges: tangentEdges)
 
         approxBlendPauseGeneration &+= 1
         let gen = approxBlendPauseGeneration
@@ -12925,12 +13008,20 @@ final class EditorViewModel {
     private var facePreviewSession = ToolPreviewSession<Double>()
     private var faceLatestRequestSkippedValidation = false
     /// Cached per-drag face loop for `ApproximatePreview.prism`.
-    private var approxFaceLoop: ApproximatePreview.FaceLoop?
+    private var approxFaceLoop: ApproximatePreview.FaceLoop? {
+        didSet { if approxFaceLoop == nil { approxFaceSourceEdges = nil } }
+    }
+    /// The source body's edges without the face's vanishing old rim, built
+    /// with the loop (nil when none vanish): drawn while the slab grows.
+    private var approxFaceSourceEdges: FeatureEdgeSet?
+    /// Set on a drawable's revision when its edges are the filtered ones, so
+    /// the GPU cache never mixes them with the document body's.
+    private static let approxFilteredEdgesRevisionBit: UInt64 = 1 << 55
     /// Monotonic revision for the approximate drawable in `GPUResourceCache`.
     private var approxFaceRevision: UInt64 = 0
     /// Current approximate drag preview (kept separate from `toolContext.preview`
     /// so commit reuse never mistakes it for a B-rep result).
-    internal(set) var approximateFacePreview: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64)?
+    internal(set) var approximateFacePreview: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?)?
     /// Generation counter cancelling superseded pause-debounce tasks.
     private var approxPauseGeneration: UInt64 = 0
     /// True while `beginSettlingFaceDrag` submits the release kernel job.
@@ -12978,14 +13069,23 @@ final class EditorViewModel {
                 return false
             }
             approxFaceLoop = built
+            approxFaceSourceEdges = ApproximatePreview.removing(
+                ApproximatePreview.vanishingRim(built), from: source.edges,
+                tolerance: max(5e-4 * built.extent, 1e-5))
             loop = built
         }
 
         let local = Float(distance / max(source.transform.scale, 1e-6))
-        let mesh = ApproximatePreview.prism(loop, distance: local)
+        // Padded so the slab never shares a plane with the source body: the
+        // renderer carves with it (removed) or fuses it opaque (added).
+        var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
+        for p in loop.positions { low = simd_min(low, p); high = simd_max(high, p) }
+        let pad = Self.approxSlabPad(extent: simd_length(high - low))
+        let mesh = ApproximatePreview.prism(loop, distance: local, pad: pad, carves: !isAdditive)
+        let edges = ApproximatePreview.prismEdges(loop, distance: local, pad: pad, carves: !isAdditive)
         approxFaceRevision &+= 1
         approximateFacePreview = (mesh: mesh, distance: distance,
-                                  isAdditive: isAdditive, revision: approxFaceRevision)
+                                  isAdditive: isAdditive, revision: approxFaceRevision, edges: edges)
 
         approxPauseGeneration &+= 1
         let gen = approxPauseGeneration

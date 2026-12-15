@@ -31,8 +31,9 @@ final class RenderFlagsTests: XCTestCase {
 
     func testBodyUniformsStride() {
         // float4x4 (64) + float4 (16) + uint + 3 floats (16) + emission
-        // float + pad (16) = 112.
-        XCTAssertEqual(MemoryLayout<BodyUniforms>.stride, 112)
+        // float + pad (16) = 112, plus flipNormal (the carve's hole walls),
+        // which pads the struct out to the next 16 (128).
+        XCTAssertEqual(MemoryLayout<BodyUniforms>.stride, 128)
         XCTAssertEqual(MemoryLayout<BodyUniforms>.stride % 16, 0)
     }
 

@@ -141,6 +141,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         descriptor.colorAttachments[0].resolveTexture = nil
         descriptor.colorAttachments[0].storeAction = .store
         descriptor.depthAttachment.storeAction = .dontCare
+        descriptor.stencilAttachment.storeAction = .dontCare
 
         cache.sync(with: scene, device: context.device)
         quadTextures.sync(quads: scene.imageQuads, device: context.device)
@@ -181,10 +182,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             } else {
                 overlay.colorAttachments[0].storeAction = .store
             }
-            overlay.depthAttachment.texture = descriptor.depthAttachment.texture
-            overlay.depthAttachment.loadAction = .clear
-            overlay.depthAttachment.storeAction = .dontCare
-            overlay.depthAttachment.clearDepth = 1
+            RenderContext.attachDepthStencil(overlay, texture: descriptor.depthAttachment.texture,
+                                             storeDepth: .dontCare)
 
             if let overlayEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: overlay) {
                 gizmoRenderer.prepare(device: context.device)
@@ -293,8 +292,18 @@ final class Renderer: NSObject, MTKViewDelegate {
         // translucent pass (6).
         switch mode {
         case .shaded, .shadedNoEdges:
-            encoder.setDepthStencilState(pipelines.depthReadWrite)
+            // A carved body goes first: its stencil passes read and reset the
+            // depth buffer, which must not yet hold another body's depth. The
+            // editor carves at most one body a frame (one approximate drag);
+            // a second would find the first's depth and stencil in the way.
+            assert(scene.bodies.filter { $0.carvedBy != nil }.count <= 1,
+                   "drawCarvedBody supports one carved body per frame")
             for drawable in scene.bodies where !drawable.isSeeThrough {
+                guard let cutter = drawable.carvedBy else { continue }
+                drawCarvedBody(drawable, cutterID: cutter, encoder: encoder)
+            }
+            encoder.setDepthStencilState(pipelines.depthReadWrite)
+            for drawable in scene.bodies where !drawable.isSeeThrough && drawable.carvedBy == nil {
                 drawBody(drawable, encoder: encoder, pipeline: pipelines.lit)
             }
             drawFacePatches(seeThrough: false, encoder: encoder, pipeline: pipelines.lit)
@@ -314,12 +323,28 @@ final class Renderer: NSObject, MTKViewDelegate {
         if mode != .shadedNoEdges, scene.visualization == nil {
             encoder.setRenderPipelineState(pipelines.edge)
             encoder.setDepthStencilState(pipelines.depthReadOnly)
-            for drawable in scene.bodies where !drawable.isTranslucent {
+            // The approximate slab's edges are the result's (rim, kept old
+            // rim, seams) and draw whatever its translucency. A carved body's
+            // own edges draw only where the carve left stencil 0 (outside the
+            // cutter), so the old rim and corners inside the removed slab
+            // vanish; wireframe and x-ray don't carve and draw them all.
+            func edged(_ drawable: BodyDrawable) -> Bool {
+                !drawable.isTranslucent || drawable.isApproxSlab
+            }
+            func edgeState(_ drawable: BodyDrawable, hidden: Bool) -> MTLDepthStencilState {
+                if mode == .shaded, drawable.carvedBy != nil {
+                    return hidden ? pipelines.edgeOutsideCutHidden : pipelines.edgeOutsideCut
+                }
+                return hidden ? pipelines.depthGreaterReadOnly : pipelines.depthReadOnly
+            }
+            encoder.setStencilReferenceValue(0)
+            for drawable in scene.bodies where edged(drawable) {
+                encoder.setDepthStencilState(edgeState(drawable, hidden: false))
                 drawEdges(drawable, encoder: encoder)
             }
             if scene.showHiddenEdges {
-                encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                for drawable in scene.bodies where !drawable.isTranslucent {
+                for drawable in scene.bodies where edged(drawable) {
+                    encoder.setDepthStencilState(edgeState(drawable, hidden: true))
                     drawEdges(drawable, encoder: encoder, alphaScale: 0.25)
                 }
             }
@@ -405,14 +430,11 @@ final class Renderer: NSObject, MTKViewDelegate {
             // A ghost (the shape before a live face edit) is a darker grey
             // and less faint than a tool preview, so what an edit removes
             // reads clearly against the result.
-            let alpha: Float? = drawable.isApproximate ? 0.45
-                : drawable.isGhost ? max(0.3, scene.toolPreviewOpacity * 0.65)
+            let alpha: Float? = drawable.isGhost ? max(0.3, scene.toolPreviewOpacity * 0.65)
                 : drawable.isTranslucent ? scene.toolPreviewOpacity
                 : mode == .xray ? 0.35 : nil
             var shown = drawable
-            if drawable.isApproximate {
-                shown.material = nil
-            } else if drawable.isGhost {
+            if drawable.isGhost {
                 shown.baseColor = Self.ghostColor
                 shown.material = nil
             }
@@ -434,9 +456,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         // stands outside the result, faint where the result now covers it,
         // so the outline of what the edit changed stays readable.
         if mode != .shadedNoEdges, scene.visualization == nil,
-           scene.bodies.contains(where: \.isGhost) {
+           scene.bodies.contains(where: { $0.isGhost && !$0.isApproxSlab }) {
             encoder.setRenderPipelineState(pipelines.edge)
-            for drawable in scene.bodies where drawable.isGhost {
+            for drawable in scene.bodies where drawable.isGhost && !drawable.isApproxSlab {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
                 drawEdges(drawable, encoder: encoder, alphaScale: 0.85)
                 encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
@@ -448,11 +470,6 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// The fill of a ghost (`BodyDrawable.isGhost`): a mid grey, darker than
     /// a body, so the removed part reads as a shadow of the old shape.
     static let ghostColor = SIMD4<Float>(0.42, 0.44, 0.48, 1)
-    /// Approximate drag-preview tints (`BodyDrawable.isApproximate`): green
-    /// for additive growth, red for subtractive cuts.
-    static let approximateAdditiveColor = SIMD4<Float>(0.30, 0.78, 0.42, 1)
-    static let approximateSubtractiveColor = SIMD4<Float>(0.90, 0.32, 0.30, 1)
-
     /// Insert-Image reference quads: textured, blended, both windings so the
     /// image reads from either side (mirrored from the back, like paper).
     private func drawImageQuads(encoder: MTLRenderCommandEncoder) {
@@ -626,10 +643,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = clearColor
         pass.colorAttachments[0].storeAction = targets.resolved != nil ? .multisampleResolve : .store
-        pass.depthAttachment.texture = targets.depth
-        pass.depthAttachment.loadAction = .clear
-        pass.depthAttachment.storeAction = .store
-        pass.depthAttachment.clearDepth = 1
+        RenderContext.attachDepthStencil(pass, texture: targets.depth, storeDepth: .store)
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encodeScene(encoder: encoder, frame: &frame, drawBackground: drawBackground, drawGrid: drawGrid)
         encoder.endEncoding()
@@ -701,10 +715,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         pass.colorAttachments[0].clearColor = transparentBackground
             ? MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             : MTLClearColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1)
-        pass.depthAttachment.texture = depthTexture
-        pass.depthAttachment.loadAction = .clear
-        pass.depthAttachment.storeAction = .dontCare
-        pass.depthAttachment.clearDepth = 1
+        RenderContext.attachDepthStencil(pass, texture: depthTexture, storeDepth: .dontCare)
 
         cache.sync(with: scene, device: context.device)
         quadTextures.sync(quads: scene.imageQuads, device: context.device)
@@ -769,11 +780,88 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     // MARK: - Draw helpers
 
+    /// A body with a slab carved out of it (`BodyDrawable.carvedBy`): the
+    /// visible surface of A - B for the body A and ONE closed cutter B (an
+    /// approximate drag preview's removed slab), with depth and stencil only.
+    /// A's visible surface is A's front faces where they lie outside B, plus
+    /// B's back faces (the walls of the hole) where they lie inside A:
+    ///
+    /// 1. A's front faces into depth only. Depth now holds A's nearest
+    ///    surface (or what hides it).
+    /// 2. Stencil count: B's faces, both sides, depth LESS and no depth or
+    ///    colour write; a front face adds one, a back face takes one away.
+    ///    B's surfaces in front of A's visible surface are counted, so the
+    ///    stencil ends as the number of B's closed pieces that hold that point
+    ///    of A: non-zero is inside B (the mask). Counting, not parity, keeps
+    ///    a cutter made of overlapping closed pieces (one wedge per blend
+    ///    edge, meeting at joints and corners) a union.
+    /// 3. A's front faces in colour, where the count is zero (depth
+    ///    LESSEQUAL: step 1 left the same depths). The mask pixels keep what
+    ///    was drawn before.
+    /// 4. In the mask only, depth reset to the far plane (a colourless
+    ///    fullscreen triangle).
+    /// 5. In the mask, A's back faces into depth (LESS): the far limit, A's
+    ///    nearest exit, so B shows only where it lies inside A.
+    /// 6. In the mask, B's back faces in colour with their normals flipped
+    ///    (they face into the hole), depth LESS: the nearest wall inside A.
+    ///
+    /// Exact for a convex B; a concave B, or pieces overlapping inside A,
+    /// can show one wall too many. Both
+    /// meshes are padded off each other's planes by the slab builders, so no
+    /// step depends on a depth tie. The slab itself is then drawn as the
+    /// translucent ghost by the blended pass.
+    private func drawCarvedBody(_ drawable: BodyDrawable, cutterID: BodyID,
+                                encoder: MTLRenderCommandEncoder) {
+        let pipelines = context.pipelines
+        guard let cutterResources = cache.resources(for: cutterID), cutterResources.indexCount > 0 else {
+            drawBody(drawable, encoder: encoder, pipeline: pipelines.lit)
+            return
+        }
+        var cutter = drawable
+        cutter.id = cutterID
+        cutter.carvedBy = nil
+        cutter.drawnIndices = nil
+        cutter.drawnRevision = nil
+        // Meshes are wound counter-clockwise outward.
+        encoder.setFrontFacing(.counterClockwise)
+        defer {
+            encoder.setCullMode(.none)
+            encoder.setFrontFacing(.clockwise)
+            encoder.setStencilReferenceValue(0)
+        }
+
+        // 1. A's front faces, depth only.
+        encoder.setCullMode(.back)
+        encoder.setDepthStencilState(pipelines.depthReadWrite)
+        drawBody(drawable, encoder: encoder, pipeline: pipelines.depthOnly)
+        // 2. Count of B's pieces in front of A.
+        encoder.setCullMode(.none)
+        encoder.setDepthStencilState(pipelines.carveCount)
+        encoder.setStencilReferenceValue(0)
+        drawBody(cutter, encoder: encoder, pipeline: pipelines.depthOnly)
+        // 3. A outside B, in colour.
+        encoder.setCullMode(.back)
+        encoder.setDepthStencilState(pipelines.carveOutside)
+        drawBody(drawable, encoder: encoder, pipeline: pipelines.lit)
+        // 4. Mask: depth back to the far plane.
+        encoder.setCullMode(.none)
+        encoder.setRenderPipelineState(pipelines.fullscreenDepthOnly)
+        encoder.setDepthStencilState(pipelines.carveInsideReset)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        // 5. Mask: A's back faces bound the depth.
+        encoder.setCullMode(.front)
+        encoder.setDepthStencilState(pipelines.carveInside)
+        drawBody(drawable, encoder: encoder, pipeline: pipelines.depthOnly)
+        // 6. Mask: B's back faces, the hole's walls.
+        drawBody(cutter, encoder: encoder, pipeline: pipelines.lit, flipNormals: true)
+    }
+
     private func drawBody(
         _ drawable: BodyDrawable,
         encoder: MTLRenderCommandEncoder,
         pipeline: MTLRenderPipelineState,
-        alphaOverride: Float? = nil
+        alphaOverride: Float? = nil,
+        flipNormals: Bool = false
     ) {
         guard let resources = cache.resources(for: drawable.id), resources.indexCount > 0 else { return }
         // An imported body with a texture and texcoords shades through the
@@ -807,6 +895,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let alphaOverride {
             body.baseColor.w = alphaOverride
         }
+        if flipNormals { body.flipNormal = 1 }
         encoder.setVertexBuffer(resources.positionBuffer, offset: 0,
                                 index: Int(BufferIndexPositions.rawValue))
         encoder.setVertexBuffer(resources.normalBuffer, offset: 0,

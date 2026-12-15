@@ -210,7 +210,8 @@ vertex LitOut vertex_lit(
     out.worldPosition = world.xyz;
     // Uniform scale + rotation: transforming with the model matrix and
     // renormalizing is exact.
-    out.worldNormal = normalize((body.modelMatrix * float4(normals[vid], 0.0)).xyz);
+    out.worldNormal = normalize((body.modelMatrix * float4(normals[vid], 0.0)).xyz)
+        * (body.flipNormal > 0.5 ? -1.0 : 1.0);
     out.localPosition = positions[vid];
     out.localNormal = normals[vid];
     return out;
