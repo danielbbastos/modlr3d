@@ -132,7 +132,7 @@ struct ToolPaletteView: View {
                     paletteColumn(spacing: 10, verticalPadding: 6)
                     // Compact height (an iPhone in portrait under the extrude bar):
                     // a tighter column keeps every entry on screen — with the wide
-                    // spacing the last one, Delete, scrolled off and was untappable.
+                    // spacing the last one scrolled off and was untappable.
                     paletteColumn(spacing: 4, verticalPadding: 4)
                     // The identifier lives on the scroll view only: on the plain
                     // column it would make the VStack one accessibility element and
@@ -267,9 +267,9 @@ struct ToolPaletteView: View {
     }
 
     private var bodyEntries: [PaletteEntry] {
-        [.item(sketchItem), .group(modifyGroup), .group(transformGroup), .group(combineGroup),
-         .group(constructGroup), .item(measureItem), .item(materialItem),
-         .item(deleteItem)]
+        // Delete sits in the bottom-left cluster beside Undo/Redo, as in sketch mode.
+        [.item(sketchItem), .group(modifyGroup), .group(transformGroup),
+         .group(constructGroup), .item(measureItem), .item(materialItem)]
     }
 
     /// Tools that always live in the More column (in this order) unless one
@@ -416,7 +416,7 @@ struct ToolPaletteView: View {
     private var sketchItem: ToolItem {
         ToolItem(id: "Sketch", label: L("Sketch"), icon: "pencil.line",
                  accessibilityID: "SketchGroup",
-                 run: { viewModel.startSketch(tool: nil) })
+                 run: { viewModel.startSketch(tool: nil) }, iconKind: .railSketch)
     }
 
     private var modifyGroup: ToolGroup {
@@ -453,7 +453,10 @@ struct ToolPaletteView: View {
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginDeleteFace() },
                        cancel: { viewModel.cancelDeleteFace() }),
-        ])
+            booleanItem(L("Union"), "plus.square.on.square", .union),
+            booleanItem(L("Subtract"), "minus.square", .subtract),
+            booleanItem(L("Intersect"), "square.on.square.intersection.dashed", .intersect),
+        ], iconKind: .railModify)
     }
 
     private var transformGroup: ToolGroup {
@@ -491,15 +494,7 @@ struct ToolPaletteView: View {
                        active: isMode { if case .patterning = $0 { return true }; return false },
                        enabled: viewModel.canBeginPattern,
                        begin: { viewModel.beginPattern() }, cancel: { viewModel.cancelPattern() }),
-        ])
-    }
-
-    private var combineGroup: ToolGroup {
-        ToolGroup(id: "Combine", label: L("Combine"), icon: "square.on.square.dashed", items: [
-            booleanItem(L("Union"), "plus.square.on.square", .union),
-            booleanItem(L("Subtract"), "minus.square", .subtract),
-            booleanItem(L("Intersect"), "square.on.square.intersection.dashed", .intersect),
-        ])
+        ], iconKind: .railTransform)
     }
 
     private var symbolGroup: ToolGroup {
@@ -526,30 +521,33 @@ struct ToolPaletteView: View {
 
     private var textItem: ToolItem { sketchTool(L("Text"), "textformat", .text) }
 
-    /// Construct (spec §6.1–6.2): Plane and Axis, each a menu of the
-    /// constructions it offers. Construction geometry, so it sits with the
-    /// reference tools rather than inside Modify — nothing it makes is a body.
+    /// Reference (spec §6.1–6.2): Plane and Axis, each a menu of the
+    /// constructions it offers. Construction geometry, so it sits apart from
+    /// Modify — nothing it makes is a body. The id stays "Construct" for the
+    /// UI tests; the label is Reference so it never reads like sketch mode's
+    /// Construct toggle.
     private var constructGroup: ToolGroup {
-        ToolGroup(id: "Construct", label: L("Construct"), icon: "square.3.layers.3d", items: [
+        ToolGroup(id: "Construct", label: L("Reference"), icon: "square.3.layers.3d", items: [
             ToolItem(id: "Plane", label: L("Plane"), icon: "square.3.layers.3d.top.filled",
                      active: isMode { if case .pickingPlaneReferences = $0 { return true }; return false },
                      accessibilityID: "PlaneButton", menu: .plane),
             ToolItem(id: "Axis", label: L("Axis"), icon: "line.diagonal.arrow",
                      active: isMode { if case .pickingAxisReferences = $0 { return true }; return false },
                      accessibilityID: "AxisButton", menu: .axis),
-        ])
+        ], iconKind: .railReference)
     }
 
     private var measureItem: ToolItem {
         ToolItem(id: "Measure", label: L("Measure"), icon: "ruler",
                  active: isMode { if case .measuring = $0 { return true }; return false },
-                 accessibilityID: "MeasureButton", run: { viewModel.toggleMeasure() })
+                 accessibilityID: "MeasureButton", run: { viewModel.toggleMeasure() },
+                 iconKind: .railMeasure)
     }
 
     private var materialItem: ToolItem {
         ToolItem(id: "Material", label: L("Material"), icon: "paintpalette",
                  enabled: !viewModel.selection.isEmpty, accessibilityID: "MaterialButton",
-                 run: { viewModel.showMaterialSheet = true })
+                 run: { viewModel.showMaterialSheet = true }, iconKind: .railMaterial)
     }
 
     /// Sketch ▸ Mirror: select shapes, tap Mirror, then tap the line to
@@ -575,15 +573,6 @@ struct ToolPaletteView: View {
                  iconKind: .construct,
                  caption: (SketchToolIconKind.construct.railTitle,
                            viewModel.sketchConstructionMode ? L("On") : nil))
-    }
-
-    private var deleteItem: ToolItem {
-        ToolItem(id: "Delete", label: L("Delete"), icon: "trash",
-                 enabled: viewModel.mode.isSketching
-                    ? (!viewModel.selectedSketchEntityIDs.isEmpty || viewModel.hasSketchGlyphSelection)
-                    : (!viewModel.selection.isEmpty || viewModel.selectedImage != nil
-                       || !viewModel.selectedSketchEntityIDs.isEmpty),
-                 accessibilityID: "DeleteButton", run: { viewModel.deleteSelection() })
     }
 
     // MARK: - Item builders

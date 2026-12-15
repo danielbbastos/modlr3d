@@ -1826,22 +1826,26 @@ struct EditorView: View {
                 }
                 .chromeChip()
 
-                if viewModel.mode.isSketching {
-                    let canDelete = !viewModel.selectedSketchEntityIDs.isEmpty || viewModel.hasSketchGlyphSelection
-                    Button {
-                        viewModel.deleteSelection()
-                    } label: {
-                        SketchToolIcon(kind: .delete, selected: false,
-                                       color: canDelete ? Color.primary : Color(uiColor: .tertiaryLabel))
-                            .frame(width: 26, height: 26)
-                            .frame(width: 44, height: 44)
-                            .chromeChip()
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canDelete)
-                    .accessibilityLabel("Delete")
-                    .accessibilityIdentifier("DeleteButton")
+                // Delete, in both modes (body mode moved it off the tool rail).
+                let canDelete = viewModel.mode.isSketching
+                    ? (!viewModel.selectedSketchEntityIDs.isEmpty || viewModel.hasSketchGlyphSelection)
+                    : (!viewModel.selection.isEmpty || viewModel.selectedImage != nil
+                       || !viewModel.selectedSketchEntityIDs.isEmpty)
+                Button {
+                    viewModel.deleteSelection()
+                } label: {
+                    SketchToolIcon(kind: .delete, selected: false,
+                                   color: canDelete ? Color.primary : Color(uiColor: .tertiaryLabel))
+                        .frame(width: 26, height: 26)
+                        .frame(width: 44, height: 44)
+                        .chromeChip()
+                }
+                .buttonStyle(.plain)
+                .disabled(!canDelete)
+                .accessibilityLabel("Delete")
+                .accessibilityIdentifier("DeleteButton")
 
+                if viewModel.mode.isSketching {
                     // Trim lives here, beside Delete, rather than on the rail.
                     let trimArmed: Bool = {
                         if case .sketching(_, .trim) = viewModel.mode { return true }
