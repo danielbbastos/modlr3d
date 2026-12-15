@@ -198,6 +198,10 @@ nonisolated enum ApproximatePreview {
         }
         // Face normals point out of the body.
         let behind: Float = carves ? 1 : -1
+        // When the role and the drag disagree (a subtract pulled out, a union
+        // pushed in) the base moves TOWARD the cap: keep it short of the cap
+        // so the prism never turns inside out on a tiny drag.
+        let baseOffset = behind * (behind * distance > 0 ? min(padding, abs(distance) / 2) : padding)
         var baseP: [SIMD3<Float>] = []
         var moved: [SIMD3<Float>] = []
         baseP.reserveCapacity(vertexCount)
@@ -206,7 +210,7 @@ nonisolated enum ApproximatePreview {
             var p = loop.positions[i]
             if !lateral.isEmpty { p += lateral[i] * padding }
             moved.append(p + loop.normals[i] * distance)
-            baseP.append(p + loop.normals[i] * (behind * padding))
+            baseP.append(p + loop.normals[i] * baseOffset)
         }
 
         let totalTriangles = loop.faceTriangles.count * 2 + loop.boundary.count * 2
