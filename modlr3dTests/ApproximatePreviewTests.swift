@@ -429,11 +429,15 @@ final class ApproximatePreviewTests: XCTestCase {
             assertClosedManifold(exact, "prism \(distance)")
             XCTAssertEqual(signedVolume(of: exact), 80 * Double(abs(distance)), accuracy: 1e-2)
 
-            for walls in [false, true] {
-                let padded = ApproximatePreview.prism(loop, distance: distance, pad: 0.05, outwardWalls: walls)
-                assertClosedManifold(padded, "padded prism \(distance) walls \(walls)")
-                XCTAssertGreaterThan(signedVolume(of: padded), signedVolume(of: exact) - 1e-3)
+            for carves in [false, true] {
+                let padded = ApproximatePreview.prism(loop, distance: distance, pad: 0.05, carves: carves)
+                assertClosedManifold(padded, "padded prism \(distance) carves \(carves)")
                 XCTAssertGreaterThan(signedVolume(of: padded), 0)
+                // The usual pairing (push in carves, pull out grows) pads the
+                // base away from the cap, so the slab only gets bigger.
+                if carves == (distance < 0) {
+                    XCTAssertGreaterThan(signedVolume(of: padded), signedVolume(of: exact) - 1e-3)
+                }
             }
         }
     }
@@ -444,7 +448,7 @@ final class ApproximatePreviewTests: XCTestCase {
         let loop = try topFaceLoop()
         let face = aabb(of: loop.positions)
         let pad: Float = 0.05
-        let carve = ApproximatePreview.prism(loop, distance: -2, pad: pad, outwardWalls: true)
+        let carve = ApproximatePreview.prism(loop, distance: -2, pad: pad, carves: true)
         let box = aabb(of: carve.positions)
         XCTAssertEqual(box.max.y, face.max.y + pad, accuracy: 1e-4, "base above the face")
         XCTAssertEqual(box.min.y, face.max.y - 2, accuracy: 1e-4)
@@ -457,6 +461,21 @@ final class ApproximatePreviewTests: XCTestCase {
         let grow = aabb(of: ApproximatePreview.prism(loop, distance: 2, pad: pad).positions)
         XCTAssertEqual(grow.min.y, face.max.y - pad, accuracy: 1e-4)
         XCTAssertEqual(grow.min.x, face.min.x, accuracy: 1e-4)
+
+        // The pad side follows the role, not the distance's sign: a subtract
+        // pulled outward still lifts its base off the face, out of the body,
+        // and a union pushed inward still sinks it.
+        let outwardCut = aabb(of: ApproximatePreview.prism(loop, distance: 2, pad: pad, carves: true).positions)
+        XCTAssertEqual(outwardCut.min.y, face.max.y + pad, accuracy: 1e-4)
+        let inwardFill = aabb(of: ApproximatePreview.prism(loop, distance: -2, pad: pad).positions)
+        XCTAssertEqual(inwardFill.max.y, face.max.y - pad, accuracy: 1e-4)
+    }
+
+    func testSlabPadFollowsTheFaceSizeAndIsCapped() {
+        XCTAssertEqual(EditorViewModel.approxSlabPad(extent: 10), 0.02, accuracy: 1e-6)
+        XCTAssertEqual(EditorViewModel.approxSlabPad(extent: 0.01), 1e-4, accuracy: 1e-9)
+        XCTAssertEqual(EditorViewModel.approxSlabPad(extent: 10_000), 0.25, accuracy: 1e-6)
+        XCTAssertEqual(EditorViewModel.approxSlabPad(extent: .infinity), 0)
     }
 
     func testBlendWedgeIsClosedAndOutwardWoundConvexAndConcave() throws {

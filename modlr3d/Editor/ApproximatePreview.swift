@@ -162,14 +162,15 @@ nonisolated enum ApproximatePreview {
     /// Outward-facing for either sign of `distance`.
     ///
     /// `pad` (body-local mm, >= 0) makes the prism safe to combine with the
-    /// source body in the renderer: the base sits `pad` BEHIND the face (away
-    /// from the cap), so it no longer shares the body's face (a depth tie) -
-    /// out of the body for a carving prism, into it for a growing one. With
-    /// `outwardWalls` (a carving prism) the walls also grow `pad` outward in
-    /// the face plane so they no longer share the body's neighbouring faces.
-    /// 0 gives the exact prism.
+    /// source body in the renderer: the base moves `pad` off the face so it no
+    /// longer shares the body's face (a depth tie). A carving prism (`carves`,
+    /// material removed) moves it OUT of the body along the face normal and
+    /// grows its walls `pad` outward in the face plane, off the neighbouring
+    /// faces; a growing one sinks the base INTO the body. The side follows
+    /// the role, not the sign of `distance`: an op can push its slab either
+    /// way. 0 gives the exact prism.
     static func prism(_ loop: FaceLoop, distance: Float, pad: Float = 0,
-                      outwardWalls: Bool = false) -> RenderMesh {
+                      carves: Bool = false) -> RenderMesh {
         guard distance.isFinite else {
             return RenderMesh(positions: [], normals: [], indices: [])
         }
@@ -179,7 +180,7 @@ nonisolated enum ApproximatePreview {
 
         let vertexCount = loop.positions.count
         let padding = pad.isFinite && pad > 0 ? pad : 0
-        var lateral = [SIMD3<Float>](repeating: .zero, count: padding > 0 && outwardWalls ? vertexCount : 0)
+        var lateral = [SIMD3<Float>](repeating: .zero, count: padding > 0 && carves ? vertexCount : 0)
         if !lateral.isEmpty {
             // Outward in the face plane at each boundary vertex: the sum of its
             // boundary edges' outward unit directions (a miter, so each wall
@@ -195,7 +196,8 @@ nonisolated enum ApproximatePreview {
                 lateral[b] += out / len
             }
         }
-        let behind: Float = distance < 0 ? 1 : -1
+        // Face normals point out of the body.
+        let behind: Float = carves ? 1 : -1
         var baseP: [SIMD3<Float>] = []
         var moved: [SIMD3<Float>] = []
         baseP.reserveCapacity(vertexCount)

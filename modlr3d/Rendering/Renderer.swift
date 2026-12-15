@@ -293,7 +293,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         switch mode {
         case .shaded, .shadedNoEdges:
             // A carved body goes first: its stencil passes read and reset the
-            // depth buffer, which must not yet hold another body's depth.
+            // depth buffer, which must not yet hold another body's depth. The
+            // editor carves at most one body a frame (one approximate drag);
+            // a second would find the first's depth and stencil in the way.
+            assert(scene.bodies.filter { $0.carvedBy != nil }.count <= 1,
+                   "drawCarvedBody supports one carved body per frame")
             for drawable in scene.bodies where !drawable.isSeeThrough {
                 guard let cutter = drawable.carvedBy else { continue }
                 drawCarvedBody(drawable, cutterID: cutter, encoder: encoder)
@@ -319,12 +323,18 @@ final class Renderer: NSObject, MTKViewDelegate {
         if mode != .shadedNoEdges, scene.visualization == nil {
             encoder.setRenderPipelineState(pipelines.edge)
             encoder.setDepthStencilState(pipelines.depthReadOnly)
-            for drawable in scene.bodies where !drawable.isTranslucent {
+            // A carved body's edges are the uncarved shape's: the old face's
+            // rim and corners would float through the pocket. They come back
+            // with the exact preview.
+            func edged(_ drawable: BodyDrawable) -> Bool {
+                !drawable.isTranslucent && (drawable.carvedBy == nil || mode != .shaded)
+            }
+            for drawable in scene.bodies where edged(drawable) {
                 drawEdges(drawable, encoder: encoder)
             }
             if scene.showHiddenEdges {
                 encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                for drawable in scene.bodies where !drawable.isTranslucent {
+                for drawable in scene.bodies where edged(drawable) {
                     drawEdges(drawable, encoder: encoder, alphaScale: 0.25)
                 }
             }
@@ -768,21 +778,25 @@ final class Renderer: NSObject, MTKViewDelegate {
     ///
     /// 1. A's front faces into depth only. Depth now holds A's nearest
     ///    surface (or what hides it).
-    /// 2. Stencil parity: B's faces, both sides, depth LESS and no depth or
-    ///    colour write, each flipping stencil bit 0. B's surfaces in front of
-    ///    A's visible surface are counted: an odd count means that point of A
-    ///    lies inside B (the mask).
-    /// 3. A's front faces in colour, where the parity is even (depth
-    ///    LESSEQUAL: step 1 left the same depths, stencil ref 0). The mask
-    ///    pixels keep what was drawn before.
+    /// 2. Stencil count: B's faces, both sides, depth LESS and no depth or
+    ///    colour write; a front face adds one, a back face takes one away.
+    ///    B's surfaces in front of A's visible surface are counted, so the
+    ///    stencil ends as the number of B's closed pieces that hold that point
+    ///    of A: non-zero is inside B (the mask). Counting, not parity, keeps
+    ///    a cutter made of overlapping closed pieces (one wedge per blend
+    ///    edge, meeting at joints and corners) a union.
+    /// 3. A's front faces in colour, where the count is zero (depth
+    ///    LESSEQUAL: step 1 left the same depths). The mask pixels keep what
+    ///    was drawn before.
     /// 4. In the mask only, depth reset to the far plane (a colourless
-    ///    fullscreen triangle, stencil ref 1).
+    ///    fullscreen triangle).
     /// 5. In the mask, A's back faces into depth (LESS): the far limit, A's
     ///    nearest exit, so B shows only where it lies inside A.
     /// 6. In the mask, B's back faces in colour with their normals flipped
     ///    (they face into the hole), depth LESS: the nearest wall inside A.
     ///
-    /// Exact for a convex B; a concave B can show one wall too many. Both
+    /// Exact for a convex B; a concave B, or pieces overlapping inside A,
+    /// can show one wall too many. Both
     /// meshes are padded off each other's planes by the slab builders, so no
     /// step depends on a depth tie. The slab itself is then drawn as the
     /// translucent ghost by the blended pass.
@@ -810,9 +824,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         encoder.setCullMode(.back)
         encoder.setDepthStencilState(pipelines.depthReadWrite)
         drawBody(drawable, encoder: encoder, pipeline: pipelines.depthOnly)
-        // 2. Parity of B in front of A.
+        // 2. Count of B's pieces in front of A.
         encoder.setCullMode(.none)
-        encoder.setDepthStencilState(pipelines.carveParity)
+        encoder.setDepthStencilState(pipelines.carveCount)
         encoder.setStencilReferenceValue(0)
         drawBody(cutter, encoder: encoder, pipeline: pipelines.depthOnly)
         // 3. A outside B, in colour.
@@ -821,7 +835,6 @@ final class Renderer: NSObject, MTKViewDelegate {
         drawBody(drawable, encoder: encoder, pipeline: pipelines.lit)
         // 4. Mask: depth back to the far plane.
         encoder.setCullMode(.none)
-        encoder.setStencilReferenceValue(1)
         encoder.setRenderPipelineState(pipelines.fullscreenDepthOnly)
         encoder.setDepthStencilState(pipelines.carveInsideReset)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)

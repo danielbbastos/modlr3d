@@ -41,16 +41,17 @@ final class PipelineStore {
     /// Reversed test for the Show Hidden Edges pass: only fragments BEHIND
     /// the written depth survive.
     let depthGreaterReadOnly: MTLDepthStencilState
-    /// Carve (`Renderer.drawCarvedBody`) states. Stencil bit 0 is the parity
-    /// of the cutter's surfaces in front of the carved body's surface.
-    /// Depth LESS, no write; every fragment that passes flips the parity.
-    let carveParity: MTLDepthStencilState
-    /// The body's colour where the parity is even (outside the cutter):
+    /// Carve (`Renderer.drawCarvedBody`) states, stencil reference 0. The
+    /// stencil counts the cutter's closed pieces holding the carved body's
+    /// visible surface point. Depth LESS, no write; a passing front face
+    /// adds one, a back face takes one away (both wrapping).
+    let carveCount: MTLDepthStencilState
+    /// The body's colour where the count is zero (outside the cutter):
     /// depth LESSEQUAL (the depth prepass already holds this surface), writes.
     let carveOutside: MTLDepthStencilState
-    /// Where the parity is odd: depth ALWAYS, writes (resets depth).
+    /// Where the count is non-zero: depth ALWAYS, writes (resets depth).
     let carveInsideReset: MTLDepthStencilState
-    /// Where the parity is odd: depth LESS, writes (nearest wins).
+    /// Where the count is non-zero: depth LESS, writes (nearest wins).
     let carveInside: MTLDepthStencilState
     /// Colourless fullscreen triangle, for `carveInsideReset`.
     let fullscreenDepthOnly: MTLRenderPipelineState
@@ -154,31 +155,34 @@ final class PipelineStore {
             return device.makeDepthStencilState(descriptor: descriptor)
         }
 
-        /// A carve state: depth `compare`/`write`, plus the stencil bit-0 test
-        /// (`parityTest` .equal to the reference set on the encoder) or, with
-        /// `flip`, a parity flip on every fragment that passes depth.
+        /// A carve state: depth `compare`/`write`, plus a stencil test of
+        /// `stencil` against reference 0 or, with `count`, the counting ops
+        /// (front face +1, back face -1) on every fragment that passes depth.
         func makeCarveState(compare: MTLCompareFunction, write: Bool,
-                            stencil: MTLCompareFunction, flip: Bool = false) -> MTLDepthStencilState? {
+                            stencil: MTLCompareFunction, count: Bool = false) -> MTLDepthStencilState? {
             let descriptor = MTLDepthStencilDescriptor()
             descriptor.depthCompareFunction = compare
             descriptor.isDepthWriteEnabled = write
-            let face = MTLStencilDescriptor()
-            face.stencilCompareFunction = stencil
-            face.stencilFailureOperation = .keep
-            face.depthFailureOperation = .keep
-            face.depthStencilPassOperation = flip ? .invert : .keep
-            face.readMask = 0x1
-            face.writeMask = flip ? 0x1 : 0
-            descriptor.frontFaceStencil = face
-            descriptor.backFaceStencil = face
+            func face(_ pass: MTLStencilOperation) -> MTLStencilDescriptor {
+                let face = MTLStencilDescriptor()
+                face.stencilCompareFunction = stencil
+                face.stencilFailureOperation = .keep
+                face.depthFailureOperation = .keep
+                face.depthStencilPassOperation = count ? pass : .keep
+                face.readMask = 0xFF
+                face.writeMask = count ? 0xFF : 0
+                return face
+            }
+            descriptor.frontFaceStencil = face(.incrementWrap)
+            descriptor.backFaceStencil = face(.decrementWrap)
             return device.makeDepthStencilState(descriptor: descriptor)
         }
 
         guard
-            let carveParity = makeCarveState(compare: .less, write: false, stencil: .always, flip: true),
+            let carveCount = makeCarveState(compare: .less, write: false, stencil: .always, count: true),
             let carveOutside = makeCarveState(compare: .lessEqual, write: true, stencil: .equal),
-            let carveInsideReset = makeCarveState(compare: .always, write: true, stencil: .equal),
-            let carveInside = makeCarveState(compare: .less, write: true, stencil: .equal),
+            let carveInsideReset = makeCarveState(compare: .always, write: true, stencil: .notEqual),
+            let carveInside = makeCarveState(compare: .less, write: true, stencil: .notEqual),
             let depthReadWrite = makeDepthState(compare: .less, write: true),
             let depthReadOnly = makeDepthState(compare: .less, write: false),
             let depthIgnore = makeDepthState(compare: .always, write: false),
@@ -189,7 +193,7 @@ final class PipelineStore {
         self.depthReadOnly = depthReadOnly
         self.depthIgnore = depthIgnore
         self.depthGreaterReadOnly = depthGreaterReadOnly
-        self.carveParity = carveParity
+        self.carveCount = carveCount
         self.carveOutside = carveOutside
         self.carveInsideReset = carveInsideReset
         self.carveInside = carveInside

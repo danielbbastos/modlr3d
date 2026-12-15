@@ -5882,11 +5882,12 @@ final class EditorViewModel {
     }
 
     /// How far an approximate slab is padded off the source body's faces
-    /// (body-local mm): far above depth precision at working distances, far
-    /// below anything the eye resolves.
-    static func approxSlabPad(extent: Float) -> Float {
+    /// (body-local mm), from the size of the face or edges it starts on (never
+    /// the drag length, which would widen the pocket): far above depth
+    /// precision at working distances, far below anything the eye resolves.
+    nonisolated static func approxSlabPad(extent: Float) -> Float {
         guard extent.isFinite else { return 0 }
-        return max(2e-3 * extent, 1e-4)
+        return min(max(2e-3 * extent, 1e-4), 0.25)
     }
 
     private func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double) -> Bool {
@@ -13030,8 +13031,8 @@ final class EditorViewModel {
         // renderer carves with it (removed) or fuses it opaque (added).
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
         for p in loop.positions { low = simd_min(low, p); high = simd_max(high, p) }
-        let pad = Self.approxSlabPad(extent: max(simd_length(high - low), abs(local)))
-        let mesh = ApproximatePreview.prism(loop, distance: local, pad: pad, outwardWalls: !isAdditive)
+        let pad = Self.approxSlabPad(extent: simd_length(high - low))
+        let mesh = ApproximatePreview.prism(loop, distance: local, pad: pad, carves: !isAdditive)
         approxFaceRevision &+= 1
         approximateFacePreview = (mesh: mesh, distance: distance,
                                   isAdditive: isAdditive, revision: approxFaceRevision)
