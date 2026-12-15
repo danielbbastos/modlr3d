@@ -3,7 +3,7 @@
 //  modlr3dUITests
 //
 //  Step 6b-2: verifies the UI stays responsive while a detached rebuild is
-//  warming off the main actor. Launches with a seeded feature and a 2.5 s debug
+//  warming off the main actor. Launches with a seeded feature and a 5.0 s debug
 //  delay inside `DocumentSession.warmRebuild`, triggers a detached rebuild from
 //  the History panel (`HistorySuppress-Box`), and asserts `ViewsMenu` opens
 //  immediately instead of blocking behind the warm.

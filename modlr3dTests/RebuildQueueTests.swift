@@ -314,4 +314,75 @@ final class RebuildQueueTests: XCTestCase {
                        expectedWidth, accuracy: 1e-3, "inline fallback applied latest sketch geometry")
     }
     #endif
+
+    func testBackToBackSketchEditsWhileWarmingUndoAtomically() async throws {
+        let (session, s, a) = try seeded()
+        let depth = session.undoStack.undoCommands.count
+        let r10 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10))
+        let r20 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(20, 10))
+        let r30 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(30, 10))
+
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s.id, before: r10, after: r20),
+                                         sketchID: s.id)
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s.id, before: r20, after: r30),
+                                         sketchID: s.id)
+        await session.rebuildsSettled()
+
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 2)
+        let body30 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(body30.render.localAABB.max.x - body30.render.localAABB.min.x), 30, accuracy: 1e-3)
+
+        // Undo 1: both sketch and body return to width 20 together.
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, r20)
+        let body20 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(body20.render.localAABB.max.x - body20.render.localAABB.min.x), 20, accuracy: 1e-3)
+
+        // Undo 2: both sketch and body return to width 10 together.
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, r10)
+        let body10 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(body10.render.localAABB.max.x - body10.render.localAABB.min.x), 10, accuracy: 1e-3)
+    }
+
+    func testTwoSketchEditsWhileUnrelatedRebuildWarmsUndoAtomically() async throws {
+        let (session, s, a) = try seeded()
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        let depth = session.undoStack.undoCommands.count
+        let r10 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10))
+        let r20 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(20, 10))
+        let r30 = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(30, 10))
+
+        session.recordAndRebuild([b], title: "B")
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s.id, before: r10, after: r20),
+                                         sketchID: s.id)
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s.id, before: r20, after: r30),
+                                         sketchID: s.id)
+        await session.rebuildsSettled()
+
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 3)
+        let body30 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(body30.render.localAABB.max.x - body30.render.localAABB.min.x), 30, accuracy: 1e-3)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, r20)
+        let body20 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(body20.render.localAABB.max.x - body20.render.localAABB.min.x), 20, accuracy: 1e-3)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, r10)
+        let body10 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(body10.render.localAABB.max.x - body10.render.localAABB.min.x), 10, accuracy: 1e-3)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+    }
 }

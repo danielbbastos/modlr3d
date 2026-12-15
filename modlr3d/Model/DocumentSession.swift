@@ -28,9 +28,10 @@ struct RebuildRequest {
     var leadingCommands: [DocumentCommand]
     var title: String
     var sketches: [Sketch]? = nil
-    /// When set and `token == undoStepToken`, non-empty diff commands are folded
-    /// into the already-performed top undo step instead of pushing a second one.
-    var amendUndoStep: (command: DocumentCommand, token: Int)? = nil
+    /// When set and `resetGeneration == undoResetGeneration`, non-empty diff
+    /// commands fold into the already-performed undo step at
+    /// `undoCommands.count - 1 - (undoAppendCount - appendCount)`.
+    var amendUndoStep: (command: DocumentCommand, appendCount: Int, resetGeneration: Int)? = nil
 }
 
 /// Completes when its rebuild request has landed (or turned out a no-op).
@@ -197,14 +198,14 @@ final class DocumentSession {
 
     func perform(_ command: DocumentCommand) {
         undoStack.perform(command, on: &document)
-        undoStepToken &+= 1
+        undoAppendCount &+= 1
         didChange()
     }
 
     /// Coalesce with the previous command (live drags, slider edits).
     func amend(_ command: DocumentCommand) {
         undoStack.amendLast(command, on: &document)
-        undoStepToken &+= 1
+        undoResetGeneration &+= 1
         didChange()
     }
 
@@ -234,7 +235,7 @@ final class DocumentSession {
 
     private func undoNow() {
         undoStack.undo(on: &document)
-        undoStepToken &+= 1
+        undoResetGeneration &+= 1
         // A rebuild's errors were computed for the state being undone;
         // recompute for the restored state so badges track the document
         // rather than the last live edit (review S6 residual).
@@ -245,7 +246,7 @@ final class DocumentSession {
 
     private func redoNow() {
         undoStack.redo(on: &document)
-        undoStepToken &+= 1
+        undoResetGeneration &+= 1
         didChange()
         refreshEvalErrors()
     }
@@ -565,9 +566,11 @@ final class DocumentSession {
     @ObservationIgnored private var inFlightSnapshotSketches: [Sketch]?
     @ObservationIgnored private var inFlightExpectedChangeCount = 0
     @ObservationIgnored private var pendingSketchEditsDuringInFlight = 0
-    /// Monotonic token bumped whenever a command is pushed/amended/undone/redone,
-    /// so a deferred sketch rebuild only amends its own top undo step.
-    @ObservationIgnored private var undoStepToken = 0
+    /// Monotonic append count (`perform`) and reset generation (`amend`/undo/redo/load),
+    /// so a deferred sketch rebuild folds into its exact undo step even when
+    /// newer steps were pushed ahead of it.
+    @ObservationIgnored private var undoAppendCount = 0
+    @ObservationIgnored private var undoResetGeneration = 0
     /// Depth of the running request's slot (builder, apply, `then`) on the
     /// stack: an `.inline` request made from inside it runs synchronously.
     @ObservationIgnored private var slotDepth = 0
@@ -777,7 +780,7 @@ final class DocumentSession {
     /// nobody awaits forever) and drop any warm still running.
     private func resetRebuildQueue() {
         rebuildGeneration &+= 1
-        undoStepToken &+= 1
+        undoResetGeneration &+= 1
         inFlightWarmTask?.cancel()
         inFlightWarmTask = nil
         let dropped = rebuildQueue.map(\.ticket) + [inFlightRebuild?.ticket].compactMap { $0 }
@@ -912,7 +915,13 @@ final class DocumentSession {
             && changeCount == inFlightExpectedChangeCount
         let featuresBefore = trackCommute ? EvalFingerprint.json(document.features) : nil
         perform(command)
-        let token = undoStepToken
+        let appendCount = undoAppendCount
+        let resetGen = undoResetGeneration
+        let touchedSketches = Dictionary(
+            uniqueKeysWithValues: document.sketches
+                .filter { sketchIDs.contains($0.id) }
+                .map { ($0.id, $0) }
+        )
         guard !isRebuilding,
               document.features.nodes.contains(where: {
                   !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
@@ -935,11 +944,15 @@ final class DocumentSession {
             guard self.document.features.nodes.contains(where: {
                 !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
             }) else { return nil }
+            let snapshots: [Sketch]? = (self.undoResetGeneration == resetGen && self.undoAppendCount > appendCount)
+                ? self.document.sketches.map { touchedSketches[$0.id] ?? $0 }
+                : nil
             return RebuildRequest(
                 editedGraph: self.document.features,
                 leadingCommands: [],
                 title: command.title,
-                amendUndoStep: (command: command, token: token)
+                sketches: snapshots,
+                amendUndoStep: (command: command, appendCount: appendCount, resetGeneration: resetGen)
             )
         }
     }
@@ -966,7 +979,7 @@ final class DocumentSession {
     private func performRebuild(
         _ editedGraph: FeatureGraph, leadingCommands: [DocumentCommand], title: String,
         sketches: [Sketch]? = nil,
-        amendUndoStep: (command: DocumentCommand, token: Int)? = nil,
+        amendUndoStep: (command: DocumentCommand, appendCount: Int, resetGeneration: Int)? = nil,
         commuteBelowTopCount: Int = 0
     ) {
         // Re-entrancy guard: this method ends by `perform`ing one internal
@@ -1013,18 +1026,21 @@ final class DocumentSession {
             evalStateStamp &+= 1
             return
         }
-        if commuteBelowTopCount > 0, commuteBelowTopCount <= undoStack.undoCommands.count {
+        if let amend = amendUndoStep,
+           amend.resetGeneration == undoResetGeneration,
+           undoAppendCount >= amend.appendCount,
+           case let targetIndex = undoStack.undoCommands.count - 1 - (undoAppendCount - amend.appendCount),
+           undoStack.undoCommands.indices.contains(targetIndex) {
+            let bodyDiff = CompositeCommand(title: amend.command.title, commands: plan.commands)
+            bodyDiff.apply(to: &document)
+            undoStack.replaceWithoutApplying(
+                at: targetIndex,
+                with: CompositeCommand(title: amend.command.title, commands: [amend.command] + plan.commands))
+            didChange()
+        } else if commuteBelowTopCount > 0, commuteBelowTopCount <= undoStack.undoCommands.count {
             let composite = CompositeCommand(title: title, commands: plan.commands)
             composite.apply(to: &document)
             undoStack.insertBeforeTop(count: commuteBelowTopCount, command: composite)
-            didChange()
-        } else if let amend = amendUndoStep,
-                  amend.token == undoStepToken,
-                  !undoStack.undoCommands.isEmpty {
-            let bodyDiff = CompositeCommand(title: amend.command.title, commands: plan.commands)
-            bodyDiff.apply(to: &document)
-            undoStack.replaceLastWithoutApplying(
-                CompositeCommand(title: amend.command.title, commands: [amend.command] + plan.commands))
             didChange()
         } else {
             perform(CompositeCommand(title: title, commands: plan.commands))

@@ -40,11 +40,11 @@ final class UndoStack {
         command.apply(to: &document)
     }
 
-    /// Replace the most recent command without re-applying it (used when a
+    /// Replace the command at `index` without re-applying it (used when a
     /// deferred rebuild folds body commands into an already-applied sketch edit).
-    func replaceLastWithoutApplying(_ command: DocumentCommand) {
-        guard !undoCommands.isEmpty else { return }
-        undoCommands[undoCommands.count - 1] = command
+    func replaceWithoutApplying(at index: Int, with command: DocumentCommand) {
+        guard undoCommands.indices.contains(index) else { return }
+        undoCommands[index] = command
     }
 
     /// Insert a command just below the top `count` undo steps without applying
