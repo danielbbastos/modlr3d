@@ -18859,14 +18859,14 @@ final class EditorViewModel {
         selectedConstraintID = nil
         selectedDimensionID = nil
         if case .sketching(let sketchID, _) = mode {
+            mode = .idle
+            removeSketchIfEmpty(sketchID)
             // Phase D (belt-and-suspenders): rebuild dependent features on the
             // way out of the sketch, so any edit not caught at its own commit
             // boundary still propagates. No-op when nothing references it.
             session.rebuildForSketchChange(sketchID) { [weak self] in
                 self?.session.save()
             }
-            mode = .idle
-            removeSketchIfEmpty(sketchID)
         } else {
             session.save()
         }

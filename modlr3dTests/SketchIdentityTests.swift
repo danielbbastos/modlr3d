@@ -6,7 +6,7 @@ import SwiftData
 final class SketchIdentityTests: XCTestCase {
     private static var retained: [EditorViewModel] = []
 
-    private func makeViewModel() throws -> EditorViewModel {
+    private func makeSessionFixture() throws -> (vm: EditorViewModel, project: Project, context: ModelContext) {
         let schema = Schema([Project.self, PersistedBody.self, PersistedSketch.self,
                              PersistedPlane.self, PersistedImage.self, PersistedSymbol.self])
         let container = try ModelContainer(for: schema,
@@ -16,7 +16,11 @@ final class SketchIdentityTests: XCTestCase {
         context.insert(project)
         let vm = EditorViewModel(project: project, modelContext: context)
         Self.retained.append(vm)
-        return vm
+        return (vm, project, context)
+    }
+
+    private func makeViewModel() throws -> EditorViewModel {
+        try makeSessionFixture().vm
     }
 
     private func enterGround(_ vm: EditorViewModel) throws -> Sketch {
@@ -221,5 +225,22 @@ final class SketchIdentityTests: XCTestCase {
         XCTAssertFalse(vm.scene.sketchLines.isEmpty, "Reference outlines remain visible")
         vm.finishSketch()
         XCTAssertFalse(vm.scene.profileFills.isEmpty)
+    }
+
+    func testFinishingEmptyProvisionalSketchDoesNotPersistTransientRow() async throws {
+        let (vm, project, context) = try makeSessionFixture()
+        let transient = try enterGround(vm)
+        XCTAssertEqual(vm.session.document.sketches.map(\.id), [transient.id])
+
+        vm.finishSketch()
+        await vm.session.rebuildsSettled()
+
+        XCTAssertTrue(vm.session.document.sketches.isEmpty,
+                      "Empty provisional sketch must be removed from the live document")
+        XCTAssertTrue(project.sketches.isEmpty,
+                      "save() must run after removeSketchIfEmpty so no PersistedSketch is written")
+        let reloaded = DocumentSession(project: project, modelContext: context)
+        XCTAssertTrue(reloaded.document.sketches.isEmpty,
+                      "Reloading from persisted storage must not resurrect the transient sketch")
     }
 }
