@@ -26,8 +26,11 @@ nonisolated enum ApproximatePreview {
         /// Boundary vertices where the rim turns by more than `cornerAngle`:
         /// the wall seams. `inBody` says whether the rim stays on both sides
         /// of the corner (a pocket corner), as opposed to a flush carve's
-        /// corner, which lies in removed space.
-        var corners: [(vertex: UInt32, inBody: Bool)] = []
+        /// corner, which lies in removed space. `rising` says a wall the move
+        /// trims meets the corner from the face's front (+normal) side, like a
+        /// pocket floor's or a step deck's walls: pushing the face in extends
+        /// that wall's corner down (a seam), pulling it out buries it (none).
+        var corners: [(vertex: UInt32, inBody: Bool, rising: Bool)] = []
         /// Diagonal of the face's bounding box (body-local mm).
         var extent: Float = 0
     }
@@ -237,6 +240,11 @@ nonisolated enum ApproximatePreview {
         }
         var touching = [Bool](repeating: false, count: loop.boundary.count)
         var parallel = [Bool](repeating: true, count: loop.boundary.count)
+        var rises = [Bool](repeating: false, count: loop.boundary.count)
+        #if DEBUG
+        var classified = 0
+        defer { Debug.recordClassified(classified) }
+        #endif
         let ownTriangles = Set(faceTriangles)
         let positions = mesh.positions
         func near(_ i: Int) -> Bool {
@@ -249,7 +257,7 @@ nonisolated enum ApproximatePreview {
             guard i0 < positions.count, i1 < positions.count, i2 < positions.count,
                   near(i0) || near(i1) || near(i2) else { continue }
             #if DEBUG
-            Debug.recordClassified()
+            classified += 1
             #endif
             let c = [positions[i0], positions[i1], positions[i2]]
             let keys = c.map { QuantKey($0, inv) }
@@ -262,7 +270,14 @@ nonisolated enum ApproximatePreview {
                 let e = loop.boundary[i]
                 let n = simd_normalize(loop.normals[Int(e.a)] + loop.normals[Int(e.b)])
                 touching[i] = true
-                if !(abs(simd_dot(m, n)) < wallSine) { parallel[i] = false }
+                if !(abs(simd_dot(m, n)) < wallSine) {
+                    parallel[i] = false
+                } else {
+                    // A wall: which side of the face it stands on.
+                    let centroid = (c[0] + c[1] + c[2]) / 3
+                    let mid = (loop.positions[Int(e.a)] + loop.positions[Int(e.b)]) / 2
+                    if simd_dot(centroid - mid, n) > 0 { rises[i] = true }
+                }
             }
         }
         // No neighbour found: stays.
@@ -284,11 +299,13 @@ nonisolated enum ApproximatePreview {
             }
             return -simd_dot(away(edges[0]), away(edges[1])) < cosLimit
         }
-        // A seam survives a carve where the rim on both sides stays.
-        loop.corners = incident.keys.sorted().compactMap { v -> (vertex: UInt32, inBody: Bool)? in
+        // A seam survives a carve where the rim on both sides stays, or where
+        // a rising wall the carve extends meets the corner.
+        loop.corners = incident.keys.sorted().compactMap { v -> (vertex: UInt32, inBody: Bool, rising: Bool)? in
             let edges = incident[v] ?? []
             guard isCorner(v, edges) else { return nil }
-            return (v, edges.allSatisfy { loop.oldRimStays[$0] })
+            return (v, edges.allSatisfy { loop.oldRimStays[$0] },
+                    edges.contains { !loop.oldRimStays[$0] && rises[$0] })
         }
     }
 
@@ -417,7 +434,9 @@ nonisolated enum ApproximatePreview {
                 segments.append(base(b))
             }
         }
-        for corner in loop.corners where !carves || corner.inBody {
+        // Growing: every seam but one buried in a rising wall. Carving: a
+        // pocket corner, or a rising wall's corner carried down.
+        for corner in loop.corners where carves ? (corner.inBody || corner.rising) : !corner.rising {
             let v = Int(corner.vertex)
             segments.append(base(v))
             segments.append(moved(v))
@@ -830,7 +849,7 @@ nonisolated enum ApproximatePreview {
         static var prismCount: Int { countLock.withLock { $0.prism } }
         static var blendStripCount: Int { countLock.withLock { $0.blendStrip } }
         static var classifiedCount: Int { countLock.withLock { $0.classified } }
-        static func recordClassified() { countLock.withLock { $0.classified += 1 } }
+        static func recordClassified(_ n: Int) { countLock.withLock { $0.classified += n } }
         static func recordPrism() { countLock.withLock { $0.prism += 1 } }
         static func recordBlendStrip() { countLock.withLock { $0.blendStrip += 1 } }
         static func reset() { countLock.withLock { $0 = (0, 0, 0) } }
