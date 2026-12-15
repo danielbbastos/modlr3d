@@ -572,9 +572,16 @@ nonisolated extension FeatureGraph {
             for (id, alts) in next.alternates { cache.alternates[id] = alts }
             cache.lastRan = next.lastRan
             cache.lastSkipped = next.lastSkipped
-        } else {
-            cache = next
+            return EvalResult(
+                bodies: [],
+                faceTables: [:],
+                kernelNames: [:],
+                proposedUpgrades: [:],
+                errors: [:],
+                wasCancelled: true
+            )
         }
+        cache = next
 
         return EvalResult(
             bodies: state.order.compactMap { state.bodies[$0] },
@@ -582,7 +589,7 @@ nonisolated extension FeatureGraph {
             kernelNames: state.kernelNames,
             proposedUpgrades: state.proposedUpgrades,
             errors: state.errors,
-            wasCancelled: cancelled
+            wasCancelled: false
         )
     }
 

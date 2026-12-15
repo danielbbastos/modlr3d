@@ -561,6 +561,7 @@ final class DocumentSession {
     @ObservationIgnored private var inFlightRebuild: PendingRebuild?
     @ObservationIgnored private var inFlightRequest: RebuildRequest?
     @ObservationIgnored private var inFlightWarmTask: Task<Void, Never>?
+    @ObservationIgnored private var inFlightWarmToken: Int = 0
     /// Sketches snapshotted at `launchWarm` when `request.sketches == nil`,
     /// used to commute pure sketch edits that arrive while warming.
     @ObservationIgnored private var inFlightSnapshotSketches: [Sketch]?
@@ -689,6 +690,8 @@ final class DocumentSession {
 
     private func launchWarm(_ request: RebuildRequest, attempt: Int) {
         inFlightWarmTask?.cancel()
+        inFlightWarmToken &+= 1
+        let token = inFlightWarmToken
         let graph = request.editedGraph
         let sketches = request.sketches ?? document.sketches
         let planes = document.planes
@@ -710,13 +713,16 @@ final class DocumentSession {
                                           naming: naming, cache: cache,
                                           isCancelled: { Task.isCancelled })
             await self?.landWarm(warmed, changeCountAtSnapshot: count, evaluatedKey: key,
-                                 generation: generation, attempt: attempt)
+                                 generation: generation, attempt: attempt, token: token)
         }
     }
 
     private func landWarm(_ warmed: EvalCache, changeCountAtSnapshot: Int, evaluatedKey: UInt64?,
-                          generation: Int, attempt: Int) {
-        guard generation == rebuildGeneration, let pending = inFlightRebuild else { return }
+                          generation: Int, attempt: Int, token: Int) {
+        guard !Task.isCancelled,
+              generation == rebuildGeneration,
+              token == inFlightWarmToken,
+              let pending = inFlightRebuild else { return }
         inFlightWarmTask = nil
         #if DEBUG
         debugBeforeLandWarm?(attempt)
@@ -769,6 +775,7 @@ final class DocumentSession {
         inFlightRebuild = nil
         inFlightRequest = nil
         inFlightWarmTask = nil
+        inFlightWarmToken &+= 1
         inFlightSnapshotSketches = nil
         inFlightExpectedChangeCount = 0
         pendingSketchEditsDuringInFlight = 0
@@ -783,6 +790,7 @@ final class DocumentSession {
         undoResetGeneration &+= 1
         inFlightWarmTask?.cancel()
         inFlightWarmTask = nil
+        inFlightWarmToken &+= 1
         let dropped = rebuildQueue.map(\.ticket) + [inFlightRebuild?.ticket].compactMap { $0 }
         rebuildQueue = []
         inFlightRebuild = nil
@@ -1245,7 +1253,10 @@ final class DocumentSession {
     ///     step, SEPARATE from the feature rebuild (atomic bundling is a later
     ///     tranche).
     ///
-    /// Guarded by `isRebuilding` so a rebuild already in flight never re-enters.
+    /// Steps (a)–(c) and the dependent feature/sketch rebuilds are deferred
+    /// through the rebuild queue so an in-flight rebuild settles before
+    /// variables or sketches mutate. Guarded by `isRebuilding` so a rebuild
+    /// already in flight never re-enters.
     @discardableResult
     func variablesDidChange(mode: RebuildMode = .detached,
                             then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
@@ -1256,62 +1267,63 @@ final class DocumentSession {
             return ticket
         }
 
-        // (a) Resolve + cache values back into the variables.
-        let resolved = VariableTable.resolve(document.variables)
-        let values = resolved.values
-        for index in document.variables.indices where index < resolved.resolved.count {
-            document.variables[index].value = resolved.resolved[index].value
-        }
-        didChange()
-
-        let needsFeatureRebuild = document.features.nodes.contains {
-            Self.reevaluatedKind($0.kind, with: values) != nil
-        }
-
-        // (c) Sketch dimension formulas -> one re-solve step per sketch.
+        var didPrepare = false
         var touchedSketchIDs: Set<SketchID> = []
-        for sketchIndex in document.sketches.indices {
-            let sketch = document.sketches[sketchIndex]
-            var proposed = sketch
-            var dimCommands: [DocumentCommand] = []
-            for dimIndex in sketch.dimensions.indices {
-                let before = sketch.dimensions[dimIndex]
-                guard let formula = before.formula else { continue }
-                // Broken formula (deleted/renamed variable) errors to 0 — surface
-                // it rather than silently keeping the stale dimension value.
-                let v = ExpressionEvaluator.evaluate(formula, variables: values) ?? 0
-                guard v != before.value else { continue }
-                var after = before
-                after.value = v
-                proposed.dimensions[dimIndex] = after
-                dimCommands.append(UpdateSketchDimensionCommand(
-                    sketchID: sketch.id, before: before, after: after))
-            }
-            guard !dimCommands.isEmpty else { continue }
 
-            let outcome = SketchSolverBridge.solveOutcome(
-                proposed, movingEntity: nil, dragTarget: nil)
-            var commands = dimCommands
-            // Same gate as the drag path (R2-3): if the new dimension values
-            // make the system CONFLICTING, the dimensions still update (they
-            // are what the user's variable edit means) but the solver's
-            // best-fit compromise is NOT written over the geometry.
-            if outcome.structuralResidual <= 1e-3 {
-                for (before, after) in zip(sketch.entities, outcome.entities) where before != after {
-                    commands.append(UpdateSketchEntityCommand(
+        @MainActor
+        func prepareIfNeeded(_ session: DocumentSession) {
+            guard !didPrepare else { return }
+            didPrepare = true
+
+            // (a) Resolve + cache values back into the variables.
+            let resolved = VariableTable.resolve(session.document.variables)
+            let values = resolved.values
+            for index in session.document.variables.indices where index < resolved.resolved.count {
+                session.document.variables[index].value = resolved.resolved[index].value
+            }
+            session.didChange()
+
+            // (c) Sketch dimension formulas -> one re-solve step per sketch.
+            for sketchIndex in session.document.sketches.indices {
+                let sketch = session.document.sketches[sketchIndex]
+                var proposed = sketch
+                var dimCommands: [DocumentCommand] = []
+                for dimIndex in sketch.dimensions.indices {
+                    let before = sketch.dimensions[dimIndex]
+                    guard let formula = before.formula else { continue }
+                    // Broken formula (deleted/renamed variable) errors to 0 — surface
+                    // it rather than silently keeping the stale dimension value.
+                    let v = ExpressionEvaluator.evaluate(formula, variables: values) ?? 0
+                    guard v != before.value else { continue }
+                    var after = before
+                    after.value = v
+                    proposed.dimensions[dimIndex] = after
+                    dimCommands.append(UpdateSketchDimensionCommand(
                         sketchID: sketch.id, before: before, after: after))
                 }
+                guard !dimCommands.isEmpty else { continue }
+
+                let outcome = SketchSolverBridge.solveOutcome(
+                    proposed, movingEntity: nil, dragTarget: nil)
+                var commands = dimCommands
+                // Same gate as the drag path (R2-3): if the new dimension values
+                // make the system CONFLICTING, the dimensions still update (they
+                // are what the user's variable edit means) but the solver's
+                // best-fit compromise is NOT written over the geometry.
+                if outcome.structuralResidual <= 1e-3 {
+                    for (before, after) in zip(sketch.entities, outcome.entities) where before != after {
+                        commands.append(UpdateSketchEntityCommand(
+                            sketchID: sketch.id, before: before, after: after))
+                    }
+                }
+                session.perform(CompositeCommand(title: L("Variables"), commands: commands))
+                touchedSketchIDs.insert(sketch.id)
             }
-            perform(CompositeCommand(title: L("Variables"), commands: commands))
-            touchedSketchIDs.insert(sketch.id)
         }
 
-        let needsSketchRebuild = !touchedSketchIDs.isEmpty && document.features.nodes.contains {
-            !$0.referencedSketchIDs.isDisjoint(with: touchedSketchIDs)
-        }
-
-        let buildFeatureRequest: @MainActor () -> RebuildRequest? = { [weak self] in
-            guard let self else { return nil }
+        enqueueRebuild(mode, then: nil) { [weak self] in
+            guard let self, !self.isRebuilding else { return nil }
+            prepareIfNeeded(self)
             let resolved = VariableTable.resolve(self.document.variables)
             let currentValues = resolved.values
             var editedGraph = self.document.features
@@ -1327,19 +1339,15 @@ final class DocumentSession {
                                   title: L("Variables"))
         }
 
-        switch (needsFeatureRebuild, needsSketchRebuild) {
-        case (true, true):
-            enqueueRebuild(mode, then: nil, buildFeatureRequest)
-            return rebuildForSketchChange(sketchIDs: touchedSketchIDs, mode: mode, then: then)
-        case (true, false):
-            return enqueueRebuild(mode, then: then, buildFeatureRequest)
-        case (false, true):
-            return rebuildForSketchChange(sketchIDs: touchedSketchIDs, mode: mode, then: then)
-        case (false, false):
-            then?()
-            let ticket = RebuildTicket()
-            ticket.markLanded()
-            return ticket
+        return enqueueRebuild(mode, then: then) { [weak self] in
+            guard let self, !self.isRebuilding else { return nil }
+            prepareIfNeeded(self)
+            guard !touchedSketchIDs.isEmpty,
+                  self.document.features.nodes.contains(where: {
+                      !$0.referencedSketchIDs.isDisjoint(with: touchedSketchIDs)
+                  }) else { return nil }
+            return RebuildRequest(editedGraph: self.document.features, leadingCommands: [],
+                                  title: L("Update Sketch"))
         }
     }
 

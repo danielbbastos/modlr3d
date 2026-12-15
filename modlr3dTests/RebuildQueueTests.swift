@@ -230,6 +230,93 @@ final class RebuildQueueTests: XCTestCase {
         XCTAssertEqual(Double(body.render.localAABB.max.y - body.render.localAABB.min.y), 25, accuracy: 1e-3)
     }
 
+    func testVariablesDidChangeWhileDetachedRebuildWarmsRunsAfterInFlightLands() async throws {
+        let session = try makeSession()
+        var s = sketch()
+        s.constraints = [
+            SketchConstraint(kind: .fixed, refs: [ConstraintRef(entityID: rectA, role: .endpointA)]),
+        ]
+        let cornersA = [
+            ConstraintRef(entityID: rectA, role: .endpointA),
+            ConstraintRef(entityID: rectA, role: .endpointB),
+        ]
+        s.dimensions = [
+            SketchDimension(kind: .horizontal, refs: cornersA, value: 10, formula: "w"),
+            SketchDimension(kind: .vertical, refs: cornersA, value: 10),
+        ]
+        session.perform(AddSketchCommand(sketch: s))
+
+        let variable = Variable(name: "w", expression: "10", value: 10)
+        session.perform(AddVariableCommand(variable: variable))
+
+        let a = FeatureNode(name: "Extrude", kind: .extrude(
+            profile: ProfileRef(sketchID: s.id, entityIDs: [rectA], holeEntityIDs: [], seedPoint: SIMD2(5, 5)),
+            plane: PlaneRef(source: .sketch(s.id)), distance: Expr(value: 10),
+            symmetric: false, boolean: BooleanIntent(op: .newBody, resolvedTargets: []), extraProfiles: []),
+            outputBodyIDs: [BodyID()])
+        let seedA = session.recordAndRebuild([a], title: "A", mode: .inline)
+        XCTAssertTrue(seedA.isLanded)
+        let depth = session.undoStack.undoCommands.count
+
+        // Launch detached B so it is warming off-main when variablesDidChange runs.
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        let ticketB = session.recordAndRebuild([b], title: "B")
+        XCTAssertTrue(session.isRebuildPending)
+        XCTAssertFalse(ticketB.isLanded)
+
+        var updated = variable
+        updated.expression = "20"
+        session.perform(EditVariableCommand(before: variable, after: updated))
+        let varTicket = session.variablesDidChange()
+        XCTAssertFalse(varTicket.isLanded)
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.dimensions.first?.value, 10,
+                       "sketch dimension re-solve is deferred behind in-flight B")
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [a.id], "B has not landed yet")
+
+        await session.rebuildsSettled()
+        XCTAssertTrue(ticketB.isLanded)
+        XCTAssertTrue(varTicket.isLanded)
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [a.id, b.id])
+        XCTAssertEqual(session.document.variables.first?.value, 20)
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.dimensions.first?.value, 20)
+        let bodyA20 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyA20.render.localAABB.max.x - bodyA20.render.localAABB.min.x), 20, accuracy: 1e-3)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        // Undo 1: Update Sketch (bodyA width returns to 10; B intact).
+        session.undo()
+        await session.rebuildsSettled()
+        let bodyA10AfterSketchUndo = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyA10AfterSketchUndo.render.localAABB.max.x - bodyA10AfterSketchUndo.render.localAABB.min.x),
+                       10, accuracy: 1e-3)
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        // Undo 2: Variables sketch dimension + entity step (d1 reverts to 10; A/B intact).
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.dimensions.first?.value, 10)
+        XCTAssertNotNil(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
+
+        // Undo 3: B (removes B without corrupting A).
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [a.id])
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+        let bodyAStill10 = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(bodyAStill10.render.localAABB.max.x - bodyAStill10.render.localAABB.min.x),
+                       10, accuracy: 1e-3)
+
+        // Undo 4: EditVariableCommand (w reverts to 10).
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth)
+        XCTAssertEqual(session.document.variables.first?.expression, "10")
+        XCTAssertEqual(session.document.variables.first?.value, 10)
+        XCTAssertNotNil(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+    }
+
     func testSettleReturnsAtOnceWhenIdle() async throws {
         let (session, _, _) = try seeded()
         XCTAssertFalse(session.isRebuildPending)
