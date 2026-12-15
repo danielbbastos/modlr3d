@@ -77,6 +77,10 @@ final class CarveRenderTests: XCTestCase {
                                     isTranslucent: true, isGhost: true)
             return [body, slab]
         }
+        // The renderer is shared across this class's tests: put its camera
+        // and scene back afterwards.
+        let savedCamera = renderer.camera, savedScene = renderer.scene
+        defer { renderer.camera = savedCamera; renderer.scene = savedScene }
         renderer.camera.target = SIMD3(0, 2, 0)
         renderer.camera.distance = 14
         renderer.camera.azimuth = .pi / 5
