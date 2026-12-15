@@ -3,8 +3,8 @@
 //  modlr3d
 //
 //  Per-body MTLBuffers, keyed by body ID and invalidated by mesh revision.
-//  Meshes change at user-action rate (extrude/boolean commits), so buffers are
-//  simply reallocated fresh when the revision bumps.
+//  Range-tracked OCCT meshes allocate 1.5x vertex/normal buffer capacity so
+//  edits reuse unchanged faces' slots in place and compact on overflow.
 //
 
 import Foundation
@@ -70,7 +70,10 @@ nonisolated final class BodyGPUResources {
 
     init?(drawable: BodyDrawable, device: MTLDevice) {
         let mesh = drawable.renderMesh
-        guard !mesh.positions.isEmpty, !mesh.indices.isEmpty else { return nil }
+        guard !mesh.positions.isEmpty,
+              mesh.normals.count == mesh.positions.count,
+              !mesh.indices.isEmpty
+        else { return nil }
         let stride = MemoryLayout<SIMD3<Float>>.stride
         let drawn = drawable.drawnIndices ?? mesh.indices
         // Every face may be a face material's patch: no triangles of its own,

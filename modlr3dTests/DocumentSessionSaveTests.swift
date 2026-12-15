@@ -89,5 +89,30 @@ final class DocumentSessionSaveTests: XCTestCase {
         let reloaded = DocumentSession(project: project, modelContext: context)
         XCTAssertEqual(Set(reloaded.document.bodies.map(\.name)), Set(["First", "Second"]))
     }
+
+    func testDeleteSaveUndoSaveRestoresPersistedBody() async throws {
+        let (context, project) = try makeContext()
+        let session = DocumentSession(project: project, modelContext: context)
+
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(.box(width: 10, depth: 10, height: 10), placement: .identity))
+        var body = Body(name: "Box", euclidMesh: Euclid.Mesh([]), revision: 1)
+        XCTAssertTrue(body.adoptBRep(brep))
+        session.perform(AddBodyCommand(body: body))
+        session.save()
+
+        session.perform(DeleteBodiesCommand(ids: [body.id], document: session.document))
+        session.save()
+        XCTAssertTrue(project.bodies.isEmpty)
+
+        session.undo()
+        XCTAssertEqual(session.document.bodies.count, 1)
+        session.scheduleSave(delay: .milliseconds(10))
+        await session.debugFlushScheduledSave()
+
+        let reloaded = DocumentSession(project: project, modelContext: context)
+        XCTAssertEqual(reloaded.document.bodies.count, 1)
+        XCTAssertEqual(reloaded.document.bodies.first?.id, body.id)
+        XCTAssertNotNil(reloaded.document.bodies.first?.brep)
+    }
 }
 #endif
