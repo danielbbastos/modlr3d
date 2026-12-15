@@ -323,18 +323,28 @@ final class Renderer: NSObject, MTKViewDelegate {
         if mode != .shadedNoEdges, scene.visualization == nil {
             encoder.setRenderPipelineState(pipelines.edge)
             encoder.setDepthStencilState(pipelines.depthReadOnly)
-            // A carved body's edges are the uncarved shape's: the old face's
-            // rim and corners would float through the pocket. They come back
-            // with the exact preview.
+            // The approximate slab's edges are the result's (rim, kept old
+            // rim, seams) and draw whatever its translucency. A carved body's
+            // own edges draw only where the carve left stencil 0 (outside the
+            // cutter), so the old rim and corners inside the removed slab
+            // vanish; wireframe and x-ray don't carve and draw them all.
             func edged(_ drawable: BodyDrawable) -> Bool {
-                !drawable.isTranslucent && (drawable.carvedBy == nil || mode != .shaded)
+                !drawable.isTranslucent || drawable.isApproxSlab
             }
+            func edgeState(_ drawable: BodyDrawable, hidden: Bool) -> MTLDepthStencilState {
+                if mode == .shaded, drawable.carvedBy != nil {
+                    return hidden ? pipelines.edgeOutsideCutHidden : pipelines.edgeOutsideCut
+                }
+                return hidden ? pipelines.depthGreaterReadOnly : pipelines.depthReadOnly
+            }
+            encoder.setStencilReferenceValue(0)
             for drawable in scene.bodies where edged(drawable) {
+                encoder.setDepthStencilState(edgeState(drawable, hidden: false))
                 drawEdges(drawable, encoder: encoder)
             }
             if scene.showHiddenEdges {
-                encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
                 for drawable in scene.bodies where edged(drawable) {
+                    encoder.setDepthStencilState(edgeState(drawable, hidden: true))
                     drawEdges(drawable, encoder: encoder, alphaScale: 0.25)
                 }
             }
@@ -446,9 +456,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         // stands outside the result, faint where the result now covers it,
         // so the outline of what the edit changed stays readable.
         if mode != .shadedNoEdges, scene.visualization == nil,
-           scene.bodies.contains(where: \.isGhost) {
+           scene.bodies.contains(where: { $0.isGhost && !$0.isApproxSlab }) {
             encoder.setRenderPipelineState(pipelines.edge)
-            for drawable in scene.bodies where drawable.isGhost {
+            for drawable in scene.bodies where drawable.isGhost && !drawable.isApproxSlab {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
                 drawEdges(drawable, encoder: encoder, alphaScale: 0.85)
                 encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)

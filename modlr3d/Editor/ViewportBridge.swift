@@ -85,6 +85,10 @@ struct BodyDrawable: Identifiable {
     /// body reads as the result and the slab as the grey ghost of what went.
     /// Drawing only; picking and section caps use `renderMesh` whole.
     var carvedBy: BodyID?
+    /// The slab of an approximate drag preview (additive or the removed
+    /// ghost): its edges are the RESULT's edges, drawn with the body edges
+    /// whatever the slab's translucency.
+    var isApproxSlab: Bool = false
 
     /// What the GPU buffers are cached on: the drawn triangles' revision.
     var gpuRevision: UInt64 { drawnRevision ?? meshRevision }

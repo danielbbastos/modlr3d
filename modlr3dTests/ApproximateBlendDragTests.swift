@@ -266,6 +266,10 @@ final class ApproximateBlendDragTests: XCTestCase {
         XCTAssertTrue(slab.isTranslucent)
         XCTAssertEqual(slab.baseColor, source.baseColor)
         XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
+        // The two tangent lines of the blend; the source keeps its edges.
+        XCTAssertTrue(slab.isApproxSlab)
+        XCTAssertEqual(slab.edges?.segmentCount, 2)
+        XCTAssertEqual(source.edges?.segmentCount, body.edges.segmentCount)
     }
     #endif
 }

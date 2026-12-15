@@ -53,6 +53,10 @@ final class PipelineStore {
     let carveInsideReset: MTLDepthStencilState
     /// Where the count is non-zero: depth LESS, writes (nearest wins).
     let carveInside: MTLDepthStencilState
+    /// Edges of the carved body outside the cutter (stencil 0, left by the
+    /// carve): depth LESS / GREATER (hidden edges), no write.
+    let edgeOutsideCut: MTLDepthStencilState
+    let edgeOutsideCutHidden: MTLDepthStencilState
     /// Colourless fullscreen triangle, for `carveInsideReset`.
     let fullscreenDepthOnly: MTLRenderPipelineState
 
@@ -183,6 +187,8 @@ final class PipelineStore {
             let carveOutside = makeCarveState(compare: .lessEqual, write: true, stencil: .equal),
             let carveInsideReset = makeCarveState(compare: .always, write: true, stencil: .notEqual),
             let carveInside = makeCarveState(compare: .less, write: true, stencil: .notEqual),
+            let edgeOutsideCut = makeCarveState(compare: .less, write: false, stencil: .equal),
+            let edgeOutsideCutHidden = makeCarveState(compare: .greater, write: false, stencil: .equal),
             let depthReadWrite = makeDepthState(compare: .less, write: true),
             let depthReadOnly = makeDepthState(compare: .less, write: false),
             let depthIgnore = makeDepthState(compare: .always, write: false),
@@ -197,5 +203,7 @@ final class PipelineStore {
         self.carveOutside = carveOutside
         self.carveInsideReset = carveInsideReset
         self.carveInside = carveInside
+        self.edgeOutsideCut = edgeOutsideCut
+        self.edgeOutsideCutHidden = edgeOutsideCutHidden
     }
 }

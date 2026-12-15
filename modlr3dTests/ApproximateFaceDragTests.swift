@@ -247,6 +247,11 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertEqual(slab.baseColor, source.baseColor)
         XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
         XCTAssertEqual(vm.scene.bodies.filter { $0.isGhost }.count, 1)
+        // The ghost slab carries the result's edges (its new rim, at least);
+        // the source keeps its own, to be masked by the carve in the renderer.
+        XCTAssertTrue(slab.isApproxSlab)
+        XCTAssertGreaterThan(slab.edges?.segmentCount ?? 0, 0)
+        XCTAssertEqual(source.edges?.segmentCount, body.edges.segmentCount)
     }
 
     func testAdditiveDragDrawsOpaqueSlabInSourceLookWithoutSelectionTint() throws {
@@ -269,6 +274,11 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertEqual(slab.baseColor, source.baseColor)
         XCTAssertEqual(slab.material?.baseColor, source.material?.baseColor)
         XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
+        XCTAssertTrue(slab.isApproxSlab)
+        XCTAssertGreaterThan(slab.edges?.segmentCount ?? 0, 0)
+        XCTAssertGreaterThan(source.edges?.segmentCount ?? 0, 0)
+        // The face's flush old rim is gone from the source's edges while it grows.
+        XCTAssertLessThan(source.edges?.segmentCount ?? .max, body.edges.segmentCount)
     }
 
     func testFacePrismDragTicksNeverReachKernel() throws {

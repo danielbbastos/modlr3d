@@ -125,4 +125,72 @@ final class CarveRenderTests: XCTestCase {
             $0.sectionPlane = SectionPlaneState(point: SIMD3(0, 3, 0), normal: SIMD3(0, -1, 0))
         })
     }
+
+    /// A 4 mm cube whose top is pushed in 1 mm (flush carve): the slab's edges
+    /// draw the new rim, and the cube's own top rim, inside the removed slab,
+    /// draws nothing.
+    func testCarvedBodyDrawsTheResultsRimAndHidesTheRemovedOldRim() throws {
+        let renderer = try renderer()
+        let cube = box(from: SIMD3(-2, 0, -2), to: SIMD3(2, 4, 2))
+        let cutter = box(from: SIMD3(-2.01, 3, -2.01), to: SIMD3(2.01, 4.01, 2.01))
+        let corners = (0..<8).map { SIMD3<Float>($0 & 1 == 0 ? -2 : 2, $0 & 2 == 0 ? 0 : 4, $0 & 4 == 0 ? -2 : 2) }
+        var cubeEdges: [SIMD3<Float>] = []
+        for a in 0..<8 { for bit in [1, 2, 4] where a & bit == 0 { cubeEdges += [corners[a], corners[a | bit]] } }
+        func rim(_ y: Float, _ h: Float) -> [SIMD3<Float>] {
+            let c = [SIMD3<Float>(-h, y, -h), SIMD3(h, y, -h), SIMD3(h, y, h), SIMD3(-h, y, h)]
+            return (0..<4).flatMap { [c[$0], c[($0 + 1) % 4]] }
+        }
+        let cubeID = BodyID(), cutterID = BodyID()
+        var body = BodyDrawable(id: cubeID, renderMesh: cube, edges: FeatureEdgeSet(segments: cubeEdges),
+                                meshRevision: 1, modelMatrix: matrix_identity_float4x4,
+                                baseColor: SIMD4(0.72, 0.75, 0.79, 1))
+        let plain = body
+        body.carvedBy = cutterID
+        let slab = BodyDrawable(id: cutterID, renderMesh: cutter, edges: FeatureEdgeSet(segments: rim(3, 2.01)),
+                                meshRevision: 1, modelMatrix: matrix_identity_float4x4,
+                                baseColor: SIMD4(0.72, 0.75, 0.79, 1),
+                                isTranslucent: true, isGhost: true, isApproxSlab: true)
+
+        let savedCamera = renderer.camera, savedScene = renderer.scene
+        defer { renderer.camera = savedCamera; renderer.scene = savedScene }
+        renderer.camera.target = SIMD3(0, 2, 0)
+        renderer.camera.distance = 14
+        renderer.camera.azimuth = .pi / 5
+        renderer.camera.elevation = .pi / 3
+        let (width, height) = (320, 240)
+        let viewProjection = renderer.camera.viewProjection(aspect: Float(width) / Float(height))
+
+        func render(_ drawables: [BodyDrawable]) throws -> Image {
+            var scene = ViewportScene()
+            scene.bodies = drawables
+            renderer.scene = scene
+            let png = try XCTUnwrap(renderer.makeThumbnailPNG(width: width, height: height, showGrid: false))
+            return try decode(png)
+        }
+        /// Edge-dark pixels within 2 px of the world point.
+        func dark(_ image: Image, near p: SIMD3<Float>) -> Int {
+            let clip = viewProjection * SIMD4(p, 1)
+            let x = Int(((clip.x / clip.w) * 0.5 + 0.5) * Float(width))
+            let y = Int((1 - ((clip.y / clip.w) * 0.5 + 0.5)) * Float(height))
+            var count = 0
+            for dy in -2...2 { for dx in -2...2 {
+                let q = image.pixel(min(max(x + dx, 0), width - 1), min(max(y + dy, 0), height - 1))
+                if q.x + q.y + q.z < 330 { count += 1 }
+            } }
+            return count
+        }
+        let oldRim: [SIMD3<Float>] = [SIMD3(0, 4, 2), SIMD3(2, 4, 0), SIMD3(0, 4, -2), SIMD3(-2, 4, 0)]
+        let newRim: [SIMD3<Float>] = [SIMD3(0, 3, 2.01), SIMD3(2.01, 3, 0), SIMD3(0, 3, -2.01), SIMD3(-2.01, 3, 0)]
+
+        let uncarved = try render([plain])
+        let visibleOld = oldRim.filter { dark(uncarved, near: $0) > 0 }
+        XCTAssertGreaterThanOrEqual(visibleOld.count, 2, "sanity: the uncarved cube shows its top rim")
+
+        let carved = try render([body, slab])
+        for p in visibleOld {
+            XCTAssertEqual(dark(carved, near: p), 0, "removed old rim at \(p) must not draw")
+        }
+        XCTAssertGreaterThanOrEqual(newRim.filter { dark(carved, near: $0) > 0 }.count, 2,
+                                    "the new rim draws from the slab's edges")
+    }
 }
