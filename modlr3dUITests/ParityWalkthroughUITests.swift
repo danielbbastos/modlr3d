@@ -245,7 +245,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         tapPaletteTool(app, group: "Transform", id: "PatternButton")
         XCTAssertTrue(app.buttons["PatternApply"].waitForExistence(timeout: 3))
         app.buttons["PatternApply"].tap()
-        app.buttons["Fit View"].tap()
+        fitView(app)
         sleep(1)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)).tap()
 

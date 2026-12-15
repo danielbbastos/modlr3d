@@ -5,7 +5,8 @@
 //  Plan §B15: the Visualization panel's material editor on the seeded
 //  selected box — apply Steel from the library (undoable SetMaterialCommand),
 //  then Undo restores the default material (verified through the editor's
-//  metallic readout). Plus a Ground Shadow toggle smoke test in the Views menu.
+//  metallic readout). Plus a Ground Shadow toggle smoke test in the View &
+//  Appearance panel.
 //
 
 import XCTest
@@ -82,23 +83,38 @@ final class MaterialUITests: XCTestCase {
         XCTAssertTrue(viewsButton.waitForExistence(timeout: 10))
         sleep(1) // camera fit settles
 
-        // Views → Ground Shadow on (menu Toggles can surface as buttons or
-        // switches — match either, like SectionDisplayUITests).
-        viewsButton.tap()
-        let groundShadow = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == 'Ground Shadow'")).firstMatch
-        XCTAssertTrue(groundShadow.waitForExistence(timeout: 3),
-                      "The Views menu should offer the Ground Shadow toggle")
-        groundShadow.tap()
+        // View & Appearance ▸ Appearance ▸ Ground Shadow on.
+        let groundShadow = app.switches["Ground Shadow"]
+        openGroundShadow(app, viewsButton, groundShadow)
+        let before = groundShadow.value as? String
+        groundShadow.switches.firstMatch.tap()
+        XCTAssertNotEqual(groundShadow.value as? String, before, "the toggle should switch")
+        viewsButton.tap() // close the panel
+        XCTAssertTrue(groundShadow.waitForNonExistence(timeout: 3))
 
-        // The app stays interactive with shadows on: the menu reopens and
+        // The app stays interactive with shadows on: the panel reopens and
         // the toggle is still there to switch back off.
+        openGroundShadow(app, viewsButton, groundShadow)
+        groundShadow.switches.firstMatch.tap()
+        XCTAssertEqual(groundShadow.value as? String, before, "the toggle should switch back")
         viewsButton.tap()
-        XCTAssertTrue(groundShadow.waitForExistence(timeout: 3))
-        groundShadow.tap()
 
         // Close-out sanity: the viewport still responds (deselect tap).
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.85)).tap()
         XCTAssertTrue(viewsButton.isHittable)
+    }
+
+    /// Opens View & Appearance on its Appearance tab and scrolls the Ground
+    /// Shadow switch into view.
+    private func openGroundShadow(_ app: XCUIApplication, _ viewsButton: XCUIElement, _ toggle: XCUIElement) {
+        viewsButton.tap()
+        let tabs = app.segmentedControls["ViewPopoverTabs"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 3))
+        tabs.buttons["Appearance"].tap()
+        // The list loads rows lazily: scroll until the switch is on screen.
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 3))
+        for _ in 0..<8 where !(toggle.exists && toggle.isHittable) { list.swipeUp(velocity: .slow) }
+        XCTAssertTrue(toggle.isHittable, "The Appearance tab should offer the Ground Shadow toggle")
     }
 }

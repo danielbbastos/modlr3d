@@ -47,7 +47,7 @@ extension XCTestCase {
 
     // MARK: - Context-sensitive palette
     //
-    // Tools now live in flyout groups (Sketch/Modify/Transform/Combine in body
+    // Tools now live in flyout groups (Sketch/Modify/Transform/Construct in body
     // mode; Constrain/Symbol while sketching) and sketch tools are hidden outside
     // a sketch. These helpers open the owning group first if the tool isn't
     // already directly reachable, so tests don't care whether a tool is top-level
@@ -66,10 +66,36 @@ extension XCTestCase {
             line.tap()
             return
         }
-        let visibleLabel = label == "Rect" ? "Rectangle" : label
-        let query = app.buttons.containing(.staticText, identifier: visibleLabel)
+        // Rectangle has a fixed id too: the rail draws its caption outside
+        // the button, so there is no "Rectangle" text inside it to match.
+        if label == "Rect" {
+            let rect = app.buttons.matching(identifier: "Rect").firstMatch
+            revealRailItem(app, rect, group: group)
+            rect.tap()
+            return
+        }
+        let query = app.buttons.containing(.staticText, identifier: label)
         revealRailItem(app, query.firstMatch, group: group)
         query.firstMatch.tap()
+    }
+
+    /// Zoom to Fit, from the View tab of the View & Appearance panel; the
+    /// panel is closed again afterwards.
+    func fitView(_ app: XCUIApplication) {
+        let views = app.buttons["ViewsMenu"]
+        XCTAssertTrue(views.waitForExistence(timeout: 5))
+        views.tap()
+        let tabs = app.segmentedControls["ViewPopoverTabs"]
+        XCTAssertTrue(tabs.waitForExistence(timeout: 3))
+        tabs.buttons["View"].tap()
+        // Zoom to Fit sits below the standard views: scroll the panel's list.
+        let fit = app.buttons["FitViewButton"]
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<6 where !(fit.exists && fit.isHittable) { list.swipeUp(velocity: .slow) }
+        XCTAssertTrue(fit.isHittable, "Zoom to Fit should be in the View tab")
+        fit.tap()
+        views.tap()
+        _ = fit.waitForNonExistence(timeout: 3)
     }
 
     /// Tap a palette tool found by its accessibility id (TranslateButton,

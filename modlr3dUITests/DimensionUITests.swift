@@ -1287,7 +1287,7 @@ final class DimensionUITests: XCTestCase {
         setDimension(app, to: "20")
         // The exact-size edit may extend beyond the initial drawing viewport.
         // This is a selection-ownership test, not an offscreen-label layout test.
-        app.buttons["Fit View"].tap()
+        fitView(app)
         sleep(1)
 
         let badge = app.buttons["DimensionLabel"].firstMatch
