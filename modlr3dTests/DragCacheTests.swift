@@ -12,6 +12,7 @@ import simd
 import Euclid
 @testable import modlr3d
 
+#if DEBUG
 final class DragCacheTests: XCTestCase {
 
     override func setUp() {
@@ -394,3 +395,4 @@ final class DragCacheTests: XCTestCase {
         }
     }
 }
+#endif
