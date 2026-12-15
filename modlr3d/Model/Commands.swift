@@ -1565,7 +1565,7 @@ struct ResizePrimitiveCommand: DocumentCommand {
 
 // MARK: - Materials (plan §B15)
 
-/// Assigns one material to a set of bodies (Material sheet Apply). Per-body
+/// Assigns one material to a set of bodies (material editor Apply, library swatch). Per-body
 /// before-snapshots restore mixed prior materials on undo. The whole body
 /// takes it: its face materials go (and come back on undo).
 struct SetMaterialCommand: DocumentCommand {

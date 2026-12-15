@@ -2008,8 +2008,8 @@ Desktop menu bar File/Edit/View/Help (+ Sketch/Add/Transform/Tools on macOS).
 Top bar: back, project name + sync, undo/redo, Share, More (Import/Export/
 Settings).
 **Status:** 🟡 partial — a floating left palette exists with Sketch
-(Line/Rect/Circle/Arc/Ellipse/Polygon/Trim), Combine (booleans), Transform
-(Scale/Mirror), and Edit (Measure/Delete) sections (`ToolPaletteView`), plus
+tools, Modify (features and the booleans), Transform, Reference and Measure
+(`ToolPaletteView`; see the 2026-12-15 note below), plus
 a top status pill for mode prompts and a navigation toolbar
 (undo/redo/fit/Views/Items/Import/Export). Selected palette tools sit on a
 faint amber tile (the viewport's selection colour) with white ink in dark mode

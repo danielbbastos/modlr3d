@@ -142,9 +142,9 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
     /// Imprint Edge (spec §4.17): split the body's faces along the curves of
     /// the sketches that lie on them.
     case imprint(body: BodyID, sketches: [SketchID])
-    /// The Material sheet's Apply: one appearance over a set of bodies, one
+    /// The material editor's Apply: one appearance over a set of bodies, one
     /// undo step. Not a feature — appearance lives on the body, not in the
-    /// graph — so it goes through `SetMaterialCommand` like the sheet does.
+    /// graph — so it goes through `SetMaterialCommand` like the editor does.
     case setMaterial(bodies: [BodyID], material: BodyMaterialSpec)
     /// The Items panel's eye: hide or show bodies, sketches or planes by id
     /// (the bridge resolves which kind each is), or every sketch at once —
@@ -974,7 +974,7 @@ nonisolated enum AgentExec {
         return (op, targets)
     }
 
-    /// A preset by the name the Material sheet shows, or a raw `color`; either
+    /// A preset by its library name (`MaterialPreset`), or a raw `color`; either
     /// way `metallic`/`roughness` may override. Out-of-range values are refused
     /// rather than clamped — a 255-based color is a caller bug worth naming.
     private static func parseSetMaterial(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {

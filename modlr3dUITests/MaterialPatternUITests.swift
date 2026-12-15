@@ -4,7 +4,8 @@
 //
 //  Texture mapping (spec §14): library materials with a pattern — wood
 //  grain, carbon fibre, knurl, marble — dress the seeded box (screenshots
-//  for review), and the Material sheet shows the pattern with its size.
+//  for review), and the Visualization panel's material editor shows the pattern
+//  with its size.
 //
 
 import XCTest
