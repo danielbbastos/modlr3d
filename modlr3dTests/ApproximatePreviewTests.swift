@@ -469,6 +469,13 @@ final class ApproximatePreviewTests: XCTestCase {
         XCTAssertEqual(outwardCut.min.y, face.max.y + pad, accuracy: 1e-4)
         let inwardFill = aabb(of: ApproximatePreview.prism(loop, distance: -2, pad: pad).positions)
         XCTAssertEqual(inwardFill.max.y, face.max.y - pad, accuracy: 1e-4)
+
+        // A drag shorter than the pad against the role stays a proper prism.
+        for (distance, carves) in [(Float(0.01), true), (Float(-0.01), false)] {
+            let tiny = ApproximatePreview.prism(loop, distance: distance, pad: pad, carves: carves)
+            assertClosedManifold(tiny, "tiny \(distance) carves \(carves)")
+            XCTAssertGreaterThan(signedVolume(of: tiny), 0)
+        }
     }
 
     func testSlabPadFollowsTheFaceSizeAndIsCapped() {

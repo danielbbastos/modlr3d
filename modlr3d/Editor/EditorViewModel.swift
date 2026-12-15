@@ -5906,7 +5906,7 @@ final class EditorViewModel {
         // The blend's solid (the wedge it removes or the fill it adds), padded
         // off the source's faces: out of the body to carve, into it to fuse.
         let longest = edges.map { simd_length($0.end - $0.start) }.max() ?? 0
-        let pad = Self.approxSlabPad(extent: max(longest, local))
+        let pad = Self.approxSlabPad(extent: longest)
         let mesh = ApproximatePreview.blendWedge(edges, kind: kind, size: local,
                                                  pad: isAdditive ? -pad : pad)
         guard mesh.triangleCount > 0 else { return false }
