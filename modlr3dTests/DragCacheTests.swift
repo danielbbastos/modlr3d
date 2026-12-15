@@ -306,4 +306,91 @@ final class DragCacheTests: XCTestCase {
 
         XCTAssertEqual(EditorViewModel.FacePreviewDebug.previewCopies, 1)
     }
+
+    // MARK: 7. World-point BlendPlan, failure non-caching, and byWedges non-destructiveness
+
+    func testWorldPointBlendPlanReusesCopyAndPlanAcrossRadii() throws {
+        let source = try boxBody()
+        let brep = try XCTUnwrap(source.brep)
+        let tol = OCCTKernel.matchTolerance(for: brep)
+        let edgePoint = SIMD3<Double>(10, 0, 20)
+
+        let cache = EditorViewModel.FacePreviewSourceCopy()
+        let ticket = PreviewKernelGate.ticket()
+        EditorViewModel.BlendPreviewDebug.reset()
+        OCCTKernel.debugResetDragCacheStats()
+
+        var cachedBreps: [(Double, BRepHandle)] = []
+        for r in [0.8, 1.5, 2.2] {
+            let inputs = EditorViewModel.BlendPreviewInputs(
+                kind: .fillet, isFillet: true, value: r, source: source,
+                midpoints: [edgePoint], edgeIndices: nil, specs: [],
+                meshRefusal: "mesh", skipValidation: true)
+            let built = EditorViewModel.buildBlend(inputs, revision: 0, ticket: ticket, sourceCopy: cache)
+            cachedBreps.append((r, try XCTUnwrap(built.body?.brep, built.failure ?? "missing fillet body")))
+        }
+
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.previewCopies, 1)
+        XCTAssertEqual(OCCTKernel.debugDragCacheStats.dragPlanBuilds, 1)
+
+        for (r, previewBrep) in cachedBreps {
+            let expected = try OCCTKernel.filletResult(brep, at: [edgePoint], radius: r, tolerance: tol).get()
+            try assertSameGeometry(previewBrep, expected)
+        }
+    }
+
+    func testFailedPlanPreparationIsNotCachedAndNonFiniteShellThicknessRefused() throws {
+        let source = try boxBody()
+        let brep = try XCTUnwrap(source.brep)
+        let tol = OCCTKernel.matchTolerance(for: brep)
+        let cache = EditorViewModel.FacePreviewSourceCopy()
+        let ticket = PreviewKernelGate.ticket()
+
+        // A miss point fails without poisoning subsequent valid requests on the same cache.
+        let missInputs = EditorViewModel.BlendPreviewInputs(
+            kind: .fillet, isFillet: true, value: 1.0, source: source,
+            midpoints: [SIMD3(500, 500, 500)], edgeIndices: nil, specs: [],
+            meshRefusal: "mesh", skipValidation: true)
+        let missBuilt = EditorViewModel.buildBlend(missInputs, revision: 0, ticket: ticket, sourceCopy: cache)
+        XCTAssertNil(missBuilt.body)
+        XCTAssertNotNil(missBuilt.failure)
+
+        let validInputs = EditorViewModel.BlendPreviewInputs(
+            kind: .fillet, isFillet: true, value: 1.2, source: source,
+            midpoints: [SIMD3(10, 0, 20)], edgeIndices: nil, specs: [],
+            meshRefusal: "mesh", skipValidation: true)
+        let validBuilt = EditorViewModel.buildBlend(validInputs, revision: 0, ticket: ticket, sourceCopy: cache)
+        XCTAssertNotNil(validBuilt.body?.brep)
+
+        let shellPlan = try OCCTKernel.prepareShellPlan(brep, openingAt: [SIMD3(0, 0, 20)], tolerance: tol).get()
+        for badThickness in [0.0, Double.nan, Double.infinity, -Double.infinity] {
+            XCTAssertThrowsError(try OCCTKernel.shellResult(with: shellPlan, thickness: badThickness).get())
+        }
+    }
+
+    func testReblendPlanThroughWedgesFallbackLeavesPlanSharpIntact() throws {
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 100, height: 20), placement: .identity))
+        let b = try XCTUnwrap(OCCTKernel.bounds(box))
+        let topEdge = SIMD3((b.min.x + b.max.x) / 2, b.max.y, b.max.z)
+        let chamfered = try OCCTKernel.chamferResult(
+            box, at: [topEdge], distance: 6, tolerance: OCCTKernel.matchTolerance(for: box)).get()
+        let shape = try OCCTKernel.filletResult(
+            chamfered, at: [SIMD3(topEdge.x, b.max.y - 6, b.max.z)], radius: 2,
+            tolerance: OCCTKernel.matchTolerance(for: chamfered)).get()
+        let tol = OCCTKernel.matchTolerance(for: shape)
+        let root2 = 2.0.squareRoot()
+        let t = 2 * tan(Double.pi / 8)
+        let onRound = SIMD3(topEdge.x, b.max.y - 6 - t, b.max.z - 2)
+            + simd_normalize(SIMD3(0.0, 1 / root2, 1 + 1 / root2)) * 2
+
+        let plan = try OCCTKernel.prepareReblendPlan(shape, at: [onRound], tolerance: tol).get()
+        // R5 builds via MakeFillet, R30 drops into byWedges() (cut/fuse on plan->_sharp),
+        // then R5 runs again on the same cached plan to confirm _sharp was untouched.
+        for r in [5.0, 30.0, 5.0] {
+            let reblended = try OCCTKernel.reblendResult(with: plan, source: shape, radius: r).get()
+            let expected = try OCCTKernel.reblendResult(shape, at: [onRound], radius: r, tolerance: tol).get()
+            try assertSameGeometry(reblended, expected)
+        }
+    }
 }
