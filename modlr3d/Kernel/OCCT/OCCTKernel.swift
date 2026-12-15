@@ -334,6 +334,24 @@ nonisolated enum OCCTKernel {
         return BRepHandle(shape)
     }
 
+    static func extrudePlanarFace(
+        _ handle: BRepHandle,
+        at point: SIMD3<Double>,
+        tolerance: Double,
+        normal: SIMD3<Double>,
+        zMin: Double,
+        zMax: Double
+    ) -> BRepHandle? {
+        guard let shape = OCCTBridge.extrudedPlanarFace(
+            of: handle.shape,
+            atPointX: point.x, y: point.y, z: point.z,
+            tolerance: tolerance,
+            normalX: normal.x, y: normal.y, z: normal.z,
+            zMin: zMin, zMax: zMax
+        ) else { return nil }
+        return BRepHandle(shape)
+    }
+
     /// Plain polyline boundaries, for callers with no analytic information
     /// about their holes — `ReplaceFaceKit`'s swept prism takes its
     /// boundaries from a tessellated `PlanarFace`, which has no idea which of
@@ -1818,6 +1836,12 @@ nonisolated enum OCCTKernel {
     /// coarse deflections above).
     static func renderMesh(from handle: BRepHandle, coarse: Bool = false)
         -> (positions: [SIMD3<Float>], normals: [SIMD3<Float>], indices: [UInt32]) {
+        let m = renderMeshData(from: handle, coarse: coarse)
+        return (m.positions, m.normals, m.indices)
+    }
+
+    static func renderMeshData(from handle: BRepHandle, coarse: Bool = false)
+        -> (positions: [SIMD3<Float>], normals: [SIMD3<Float>], indices: [UInt32], faceRanges: [FaceMeshRange]) {
         let mesh = OCCTBridge.renderMesh(
             from: handle.shape,
             angularDeflection: coarse ? coarseAngularDeflection : renderAngularDeflection,
@@ -1832,7 +1856,26 @@ nonisolated enum OCCTKernel {
             positions.append(SIMD3<Float>(p[3*v], p[3*v+1], p[3*v+2]))
             normals.append(SIMD3<Float>(nn[3*v], nn[3*v+1], nn[3*v+2]))
         }
-        return (positions, normals, indices)
+        let faceRanges: [FaceMeshRange] = mesh.faceRanges.withUnsafeBytes { raw in
+            let count = raw.count / MemoryLayout<OCCTFaceMeshRange>.stride
+            guard count > 0 else { return [] }
+            let bound = raw.bindMemory(to: OCCTFaceMeshRange.self)
+            var out = [FaceMeshRange]()
+            out.reserveCapacity(count)
+            for i in 0..<count {
+                let r = bound[i]
+                out.append(FaceMeshRange(
+                    faceIndex: r.faceIndex,
+                    vertexOffset: r.vertexOffset,
+                    vertexCount: r.vertexCount,
+                    indexOffset: r.indexOffset,
+                    indexCount: r.indexCount,
+                    contentKey: r.contentKey
+                ))
+            }
+            return out
+        }
+        return (positions, normals, indices, faceRanges)
     }
 
     /// Per-triangle OCCT face channel for a B-rep render mesh: entry i is the
@@ -2004,9 +2047,10 @@ nonisolated extension Body {
     @discardableResult
     mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false,
                             buildingEuclid: Bool = false) -> Bool {
-        let m = OCCTKernel.renderMesh(from: handle, coarse: coarse)
+        let m = OCCTKernel.renderMeshData(from: handle, coarse: coarse)
         guard !m.positions.isEmpty, !m.indices.isEmpty else { return false }
         var mesh = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
+        if !m.faceRanges.isEmpty { mesh.faceRanges = m.faceRanges }
         if keepingFaceRegions {
             let regions = OCCTKernel.renderMeshFaceChannel(from: handle)
             if regions.count == mesh.triangleCount { mesh.faceRegions = regions }

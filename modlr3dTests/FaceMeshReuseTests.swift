@@ -268,4 +268,38 @@ final class FaceMeshReuseTests: XCTestCase {
                                                    op: OCCTKernel.booleanOp(.subtract)))
         assertWatertight(coarseMesh(cut))
     }
+
+    func testDeepCopyHitsFaceMeshCacheAndMatchesFresh() throws {
+        let block = try fixture()
+        OCCTBridge.debugClearFaceMeshCache()
+        let original = mesh(block)
+        let total = faceCount(original)
+        XCTAssertEqual(OCCTBridge.debugFaceMeshCacheLastHits, 0)
+        XCTAssertEqual(OCCTBridge.debugFaceMeshCacheLastMisses, total)
+
+        let copy = try XCTUnwrap(OCCTKernel.deepCopy(block))
+        let copiedMesh = mesh(copy)
+        XCTAssertEqual(OCCTBridge.debugLastTessellatedFaceCount, 0)
+        XCTAssertEqual(OCCTBridge.debugFaceMeshCacheLastHits, total)
+        XCTAssertEqual(OCCTBridge.debugFaceMeshCacheLastMisses, 0)
+        XCTAssertEqual(copiedMesh.positions, original.positions)
+        XCTAssertEqual(copiedMesh.normals, original.normals)
+        XCTAssertEqual(copiedMesh.indices, original.indices)
+
+        // An offset on the deep copy should re-pack only the changed faces and
+        // hit the aliased cache entries for every untouched face.
+        let moved = try OCCTKernel.offsetFacesResult(
+            copy, at: [SIMD3(2.15, 0.4, 4.1)], distance: -0.2,
+            tolerance: OCCTKernel.matchTolerance(for: copy),
+            includeTangent: true, capturingFailure: false).get()
+        let cachedOffset = mesh(moved)
+        XCTAssertGreaterThan(OCCTBridge.debugFaceMeshCacheLastHits, 0)
+        XCTAssertLessThan(OCCTBridge.debugFaceMeshCacheLastMisses, faceCount(cachedOffset))
+
+        OCCTBridge.debugClearFaceMeshCache()
+        let freshOffset = mesh(moved)
+        XCTAssertEqual(cachedOffset.positions, freshOffset.positions)
+        XCTAssertEqual(cachedOffset.normals, freshOffset.normals)
+        XCTAssertEqual(cachedOffset.indices, freshOffset.indices)
+    }
 }
