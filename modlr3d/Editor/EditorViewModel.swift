@@ -11692,7 +11692,7 @@ final class EditorViewModel {
                           context.extraProfiles.isEmpty, !context.symmetric,
                           let inputs = facePrismInputs(context, distance: distance,
                                                        skipValidation: skipValidation),
-                          case let .prism(_, _, _, _, _, _, _, op) = inputs.op {
+                          case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op {
                     let isAdditive = op != OCCTKernel.booleanOp(.subtract)
                     if buildApproximateFacePreview(context, source: inputs.source,
                                                    distance: distance, isAdditive: isAdditive) {
@@ -11845,7 +11845,8 @@ final class EditorViewModel {
             op: .prism(outer: context.profile.loop, conic: OCCTKernel.ConicSpec(context.profile.kind),
                        segments: context.profile.segments,
                        holes: OCCTKernel.extrudeHoles(context.holes), plane: context.plane,
-                       zMin: z.zMin, zMax: z.zMax, booleanOp: OCCTKernel.booleanOp(kind)),
+                       zMin: z.zMin, zMax: z.zMax, booleanOp: OCCTKernel.booleanOp(kind),
+                       faceSamplePoint: context.offsetTargets.first?.samplePoint),
             isPrism: true,
             skipValidation: skipValidation)
     }
@@ -12590,7 +12591,8 @@ final class EditorViewModel {
             /// added or cut (`booleanOp`). The result is in world space.
             case prism(outer: [SIMD2<Double>], conic: OCCTKernel.ConicSpec?,
                        segments: [Profile.Segment], holes: [OCCTKernel.ExtrudeHole],
-                       plane: SketchPlane, zMin: Double, zMax: Double, booleanOp: Int)
+                       plane: SketchPlane, zMin: Double, zMax: Double, booleanOp: Int,
+                       faceSamplePoint: SIMD3<Double>? = nil)
         }
         let source: Body
         /// The world distance asked for (what `lastBuiltDistance` records).
@@ -12740,7 +12742,7 @@ final class EditorViewModel {
                     name = forCommit ? source.name : "Tool Preview"
                     return OCCTKernel.pushPullResult(brep, face: face, render: source.render,
                                                      distance: local, cachingRoundStrip: !privateCopy)
-                case let .prism(outer, conic, segments, holes, plane, zMin, zMax, op):
+                case let .prism(outer, conic, segments, holes, plane, zMin, zMax, op, faceSamplePoint):
                     let pivot = source.transform.translation
                     var placedTransform = Transform3D.identity
                     placedTransform.translation = pivot
@@ -12762,8 +12764,20 @@ final class EditorViewModel {
                     } else {
                         placed = OCCTKernel.transformed(brep, by: source.transform)
                     }
+                    let analyticPrism: BRepHandle? = placed.flatMap { placedHandle in
+                        faceSamplePoint.flatMap { localPt in
+                            let worldPt = source.transform.applying(to: localPt)
+                            return OCCTKernel.extrudePlanarFace(
+                                placedHandle,
+                                at: worldPt,
+                                tolerance: OCCTKernel.matchTolerance(for: placedHandle),
+                                normal: plane.normal,
+                                zMin: zMin,
+                                zMax: zMax)
+                        }
+                    }
                     if let placed,
-                       let prism = OCCTKernel.extrudeShape(
+                       let prism = analyticPrism ?? OCCTKernel.extrudeShape(
                            outerLoop: outer, outerConic: conic, holes: holes, zMin: zMin, zMax: zMax,
                            origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis,
                            normal: plane.normal, outerSegments: segments) {
@@ -13475,7 +13489,7 @@ final class EditorViewModel {
               let sourceID = context.sourceBody,
               let source = session.document.body(with: sourceID),
               let inputs = facePrismInputs(context, distance: distance),
-              case let .prism(_, _, _, _, _, _, _, op) = inputs.op
+              case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op
         else { return false }
         let toolBounds = context.prismTool.map(Self.worldBounds(of:))
             ?? overlapExtrudeTool(context, distance: distance).bounds

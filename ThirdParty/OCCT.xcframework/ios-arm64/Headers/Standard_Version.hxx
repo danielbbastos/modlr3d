@@ -1,4 +1,4 @@
-// Created on: 2026-12-06
+// Created on: 2026-12-15
 // Copyright (c) 2002-2025 OPEN CASCADE SAS
 //
 // This file is part of Open CASCADE Technology software library.
