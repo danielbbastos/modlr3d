@@ -1301,7 +1301,12 @@ final class DimensionUITests: XCTestCase {
                        "we really did leave sketch mode")
         attach(app, "dimension-after-exit")
 
-        // Leaving the sketch hides it, as by default.
+        // Exit Sketch keeps the line just drawn selected (and arms Move on
+        // it), so its dimension stays up; an empty tap clears the selection.
+        XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.exists,
+                      "the line stays selected after Exit Sketch, so its dimension shows")
+        p(0.50, 0.20).tap()
+        sleep(1)
         XCTAssertFalse(app.buttons["DimensionLabel"].firstMatch.exists,
                        "with Always Show off, nothing selected means nothing shown")
 
