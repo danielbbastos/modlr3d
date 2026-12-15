@@ -510,7 +510,7 @@ app-wide §8.4 gap.
 **Spec:** Select sketch element(s) within a sketch, then Delete. Finish with
 Escape or "Exit sketching".
 **Status:** ✅ implemented — tap toggles entity selection while sketching;
-the palette Delete removes the selection as one undoable
+the Delete button removes the selection as one undoable
 `RemoveSketchEntitiesCommand`; "Exit Sketching" finishes. (Escape rides the
 §8.4 keyboard gap.)
 **Feasibility:** [mesh-kernel OK]
@@ -1902,7 +1902,7 @@ right→left = crossing (dashed rect, touched selects). It arms only in the
 passive modes (no tool active), so a pause inside a tool's drag stays the
 tool's. `AreaSelect` implements the membership rules over projected mesh
 vertices / tessellated sketch points, skipping hidden items; the resulting
-multi-selection shows a count + combined-bounds info bar, palette Delete
+multi-selection shows a count + combined-bounds info bar, the Delete button
 removes it in one command. The palette Select mode is gone. Missing:
 faces/edges filters (B/F/E), Tab filter cycling, the post-drag limit slider.
 **Feasibility:** [mesh-kernel OK]
