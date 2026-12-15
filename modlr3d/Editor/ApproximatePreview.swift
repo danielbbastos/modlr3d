@@ -160,7 +160,16 @@ nonisolated enum ApproximatePreview {
     /// Closed prism between the face and the face moved `distance` (body-local mm):
     /// moved cap + walls along each boundary edge + the original face reversed as the base.
     /// Outward-facing for either sign of `distance`.
-    static func prism(_ loop: FaceLoop, distance: Float) -> RenderMesh {
+    ///
+    /// `pad` (body-local mm, >= 0) makes the prism safe to combine with the
+    /// source body in the renderer: the base sits `pad` BEHIND the face (away
+    /// from the cap), so it no longer shares the body's face (a depth tie) -
+    /// out of the body for a carving prism, into it for a growing one. With
+    /// `outwardWalls` (a carving prism) the walls also grow `pad` outward in
+    /// the face plane so they no longer share the body's neighbouring faces.
+    /// 0 gives the exact prism.
+    static func prism(_ loop: FaceLoop, distance: Float, pad: Float = 0,
+                      outwardWalls: Bool = false) -> RenderMesh {
         guard distance.isFinite else {
             return RenderMesh(positions: [], normals: [], indices: [])
         }
@@ -169,10 +178,33 @@ nonisolated enum ApproximatePreview {
         #endif
 
         let vertexCount = loop.positions.count
+        let padding = pad.isFinite && pad > 0 ? pad : 0
+        var lateral = [SIMD3<Float>](repeating: .zero, count: padding > 0 && outwardWalls ? vertexCount : 0)
+        if !lateral.isEmpty {
+            // Outward in the face plane at each boundary vertex: the sum of its
+            // boundary edges' outward unit directions (a miter, so each wall
+            // moves by exactly `pad`). For a boundary edge directed as in the
+            // face winding, outward is (direction x normal).
+            for edge in loop.boundary {
+                let a = Int(edge.a), b = Int(edge.b)
+                let d = loop.positions[b] - loop.positions[a]
+                let out = simd_cross(d, loop.normals[a])
+                let len = simd_length(out)
+                guard len > 1e-9 else { continue }
+                lateral[a] += out / len
+                lateral[b] += out / len
+            }
+        }
+        let behind: Float = distance < 0 ? 1 : -1
+        var baseP: [SIMD3<Float>] = []
         var moved: [SIMD3<Float>] = []
+        baseP.reserveCapacity(vertexCount)
         moved.reserveCapacity(vertexCount)
         for i in 0..<vertexCount {
-            moved.append(loop.positions[i] + loop.normals[i] * distance)
+            var p = loop.positions[i]
+            if !lateral.isEmpty { p += lateral[i] * padding }
+            moved.append(p + loop.normals[i] * distance)
+            baseP.append(p + loop.normals[i] * (behind * padding))
         }
 
         let totalTriangles = loop.faceTriangles.count * 2 + loop.boundary.count * 2
@@ -211,15 +243,15 @@ nonisolated enum ApproximatePreview {
 
         // Base (original face, reversed).
         for tri in loop.faceTriangles {
-            appendTriangle(loop.positions[Int(tri.x)], loop.positions[Int(tri.z)], loop.positions[Int(tri.y)])
+            appendTriangle(baseP[Int(tri.x)], baseP[Int(tri.z)], baseP[Int(tri.y)])
         }
 
         // Side walls along each directed boundary edge.
         for edge in loop.boundary {
             let a = Int(edge.a)
             let b = Int(edge.b)
-            let pa = loop.positions[a]
-            let pb = loop.positions[b]
+            let pa = baseP[a]
+            let pb = baseP[b]
             let pa1 = moved[a]
             let pb1 = moved[b]
             appendTriangle(pa, pb, pb1)
@@ -408,6 +440,132 @@ nonisolated enum ApproximatePreview {
                         indices.append(contentsOf: [i00, i11, i10, i00, i01, i11])
                     }
                 }
+            }
+        }
+
+        return RenderMesh(positions: positions, normals: normals, indices: indices)
+    }
+
+    /// The volume a blend adds or removes along each edge, as a CLOSED,
+    /// outward-wound prism per edge: the cross-section (the edge point, then
+    /// the chamfer's two end points or the fillet's arc) swept along the edge.
+    /// For a convex edge it is the wedge of material the blend removes; for a
+    /// concave edge, the fill it adds. `blendStrip` is only the blend surface;
+    /// this is its solid, for the renderer's carve and the opaque grown look.
+    ///
+    /// `pad` (body-local mm) displaces the section away from the faces it
+    /// touches so the wedge no longer shares them with the source body (a
+    /// depth tie): positive grows it OUT of the body (a carving wedge contains
+    /// the faces' corner strictly), negative sinks it INTO the body (an added
+    /// fill hides its contact faces). The ends extend by |pad| along the edge.
+    static func blendWedge(
+        _ edges: [BlendEdge],
+        kind: BlendKind,
+        size: Float,
+        filletSegments: Int = 6,
+        pad: Float = 0
+    ) -> RenderMesh {
+        guard size.isFinite, size > 1e-6, !edges.isEmpty else {
+            return RenderMesh(positions: [], normals: [], indices: [])
+        }
+        #if DEBUG
+        Debug.recordBlendStrip()
+        #endif
+        let padding = pad.isFinite ? pad : 0
+        let n = max(2, filletSegments)
+
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var indices: [UInt32] = []
+
+        for e in edges {
+            let s: Float = e.isConvex ? -1 : 1
+            // Cross-section polygon (offsets from the edge point) with the
+            // outward direction (away from the body's faces) each point is
+            // padded along; the first is the edge point itself.
+            var section: [(offset: SIMD3<Float>, out: SIMD3<Float>)] = [(.zero, e.normalA + e.normalB)]
+            // Smooth shading normals of the blend surface: one per section
+            // point after the first (nil for the chamfer's flat plane).
+            var surfaceNormals: [SIMD3<Float>] = []
+            switch kind {
+            case .chamfer:
+                section.append((e.tangentA * size, e.normalA))
+                section.append((e.tangentB * size, e.normalB))
+                surfaceNormals = [e.bisector, e.bisector]
+            case .fillet:
+                let cosAlpha = max(cos(e.halfAngle), 0.15)
+                let centerOffset = e.bisector * (s * size / cosAlpha)
+                let twoAlpha = 2 * e.halfAngle
+                let sinTwoAlpha = sin(twoAlpha)
+                for k in 0...n {
+                    let u = Float(k) / Float(n)
+                    let mk: SIMD3<Float>
+                    if sinTwoAlpha > 1e-5 {
+                        mk = (sin((1 - u) * twoAlpha) * e.normalA + sin(u * twoAlpha) * e.normalB) / sinTwoAlpha
+                    } else {
+                        mk = simd_normalize((1 - u) * e.normalA + u * e.normalB)
+                    }
+                    section.append((centerOffset - mk * (s * size), mk))
+                    surfaceNormals.append(mk)
+                }
+            }
+
+            let axis = e.end - e.start
+            let axisLen = simd_length(axis)
+            let along = axisLen > 1e-9 ? axis / axisLen : .zero
+            let a0 = e.start - along * abs(padding)
+            let a1 = e.end + along * abs(padding)
+            let ring = section.map { entry -> SIMD3<Float> in
+                entry.offset + (padding == 0 ? .zero : entry.out * padding)
+            }
+
+            // Orient by the signed volume of this edge's prism (divergence
+            // theorem over its triangles) so every wedge is outward-wound
+            // whichever side of the edge its section falls.
+            struct Tri { var a, b, c: SIMD3<Float>; var shading: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)? }
+            var tris: [Tri] = []
+            let m = ring.count
+            // Caps, fanned from the edge point.
+            for k in 1..<(m - 1) {
+                tris.append(Tri(a: a0 + ring[0], b: a0 + ring[k], c: a0 + ring[k + 1], shading: nil))
+                tris.append(Tri(a: a1 + ring[0], b: a1 + ring[k + 1], c: a1 + ring[k], shading: nil))
+            }
+            // Sides between consecutive section points; the closing side
+            // (last point back to the edge point) and the first are the two
+            // face contacts, the rest is the blend surface.
+            for k in 0..<m {
+                let j = (k + 1) % m
+                var shade: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)?
+                if k >= 1 && k < m - 1 {
+                    let nk = surfaceNormals[k - 1], nj = surfaceNormals[k]
+                    shade = (nk, nk, nj)
+                }
+                tris.append(Tri(a: a0 + ring[k], b: a1 + ring[k], c: a1 + ring[j], shading: shade))
+                var shade2: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)?
+                if let shade { shade2 = (shade.0, shade.2, surfaceNormals[k]) }
+                tris.append(Tri(a: a0 + ring[k], b: a1 + ring[j], c: a0 + ring[j], shading: shade2))
+            }
+            var volume: Float = 0
+            for t in tris { volume += simd_dot(t.a, simd_cross(t.b, t.c)) }
+            let flip = volume < 0
+
+            for t in tris {
+                let p0 = t.a, p1 = flip ? t.c : t.b, p2 = flip ? t.b : t.c
+                let cross = simd_cross(p1 - p0, p2 - p0)
+                let len = simd_length(cross)
+                let flat = len > 1e-12 ? cross / len : SIMD3<Float>(0, 0, 1)
+                let base = UInt32(positions.count)
+                positions.append(contentsOf: [p0, p1, p2])
+                if let shading = t.shading {
+                    // The blend surface keeps its analytic normals, signed to
+                    // agree with the winding.
+                    var triNormals = flip ? [shading.0, shading.2, shading.1] : [shading.0, shading.1, shading.2]
+                    for i in 0..<3 where simd_dot(triNormals[i], flat) < 0 { triNormals[i] = -triNormals[i] }
+                    normals.append(contentsOf: triNormals)
+                } else {
+                    normals.append(contentsOf: [flat, flat, flat])
+                }
+                indices.append(contentsOf: [base, base + 1, base + 2])
             }
         }
 

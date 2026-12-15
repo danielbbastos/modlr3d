@@ -56,7 +56,7 @@ extension BodyMaterial {
 
 /// Everything the renderer needs to draw one body.
 struct BodyDrawable: Identifiable {
-    let id: BodyID
+    var id: BodyID
     var renderMesh: RenderMesh
     var edges: FeatureEdgeSet?
     /// Cache key: buffers are rebuilt only when (id, meshRevision) changes.
@@ -70,9 +70,6 @@ struct BodyDrawable: Identifiable {
     /// sticks out of the preview (the corner a fillet removes), never
     /// flickering across the faces the two share.
     var isGhost: Bool = false
-    /// An interactive face-drag mesh approximation: drawn at fixed alpha
-    /// with its tint color, no material, and no depth bias.
-    var isApproximate: Bool = false
     /// Optional appearance override; when set its baseColor/metallic/roughness
     /// replace `baseColor` and the default shading response.
     var material: BodyMaterial?
@@ -82,6 +79,12 @@ struct BodyDrawable: Identifiable {
     var drawnIndices: [UInt32]?
     /// The GPU cache key for `drawnIndices`.
     var drawnRevision: UInt64?
+    /// An approximate drag preview that REMOVES material (face push/pull in,
+    /// convex blend): the id of the slab drawable (a ghost, in the same scene)
+    /// whose closed mesh is carved out of this body when it is drawn, so the
+    /// body reads as the result and the slab as the grey ghost of what went.
+    /// Drawing only; picking and section caps use `renderMesh` whole.
+    var carvedBy: BodyID?
 
     /// What the GPU buffers are cached on: the drawn triangles' revision.
     var gpuRevision: UInt64 { drawnRevision ?? meshRevision }
