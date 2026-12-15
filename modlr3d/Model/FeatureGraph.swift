@@ -398,6 +398,18 @@ nonisolated struct FeatureGraph: Codable, Sendable {
     func index(of id: FeatureID) -> Int? {
         nodes.firstIndex { $0.id == id }
     }
+
+    /// True when both graphs have the same `rollbackIndex`, node count, and CoW
+    /// `nodes` buffer (O(1), avoiding JSON encoding on the main actor).
+    func sharesStorage(with other: FeatureGraph) -> Bool {
+        guard rollbackIndex == other.rollbackIndex,
+              nodes.count == other.nodes.count else { return false }
+        return nodes.withUnsafeBufferPointer { lhs in
+            other.nodes.withUnsafeBufferPointer { rhs in
+                lhs.baseAddress == rhs.baseAddress
+            }
+        }
+    }
 }
 
 // MARK: - Evaluation result
@@ -425,19 +437,22 @@ nonisolated struct EvalResult: Sendable {
     /// only `performRebuild` acts on them, inside its own undo step.
     var proposedUpgrades: [FeatureID: FeatureKind]
     var errors: [FeatureID: FeatureError]
+    var wasCancelled: Bool
 
     init(
         bodies: [Body] = [],
         faceTables: [BodyID: FaceTable] = [:],
         kernelNames: [BodyID: [Int: ElementName]] = [:],
         proposedUpgrades: [FeatureID: FeatureKind] = [:],
-        errors: [FeatureID: FeatureError] = [:]
+        errors: [FeatureID: FeatureError] = [:],
+        wasCancelled: Bool = false
     ) {
         self.bodies = bodies
         self.faceTables = faceTables
         self.kernelNames = kernelNames
         self.proposedUpgrades = proposedUpgrades
         self.errors = errors
+        self.wasCancelled = wasCancelled
     }
 }
 
@@ -498,7 +513,8 @@ nonisolated extension FeatureGraph {
         planes: [ConstructionPlane],
         naming: TopoNaming,
         nextRevision: () -> UInt64,
-        cache: inout EvalCache
+        cache: inout EvalCache,
+        isCancelled: () -> Bool = { false }
     ) -> EvalResult {
         var state = EvalState(sketches: sketches, planes: planes, naming: naming)
         // Input hashes once per replay, not once per node.
@@ -507,12 +523,17 @@ nonisolated extension FeatureGraph {
         let planeHash = Dictionary(planes.map { ($0.id, EvalFingerprint.hash($0)) },
                                    uniquingKeysWith: { first, _ in first })
         var next = EvalCache()
+        var cancelled = false
 
         // Replay only the active prefix: nodes at/after the rollback marker are not
         // evaluated (their bodies never enter the live set). `prefix` clamps to the
         // node count, so an out-of-range marker is safe. `nil` = all nodes active.
         let activeCount = min(rollbackIndex ?? nodes.count, nodes.count)
         for (index, node) in nodes.enumerated() {
+            if isCancelled() {
+                cancelled = true
+                break
+            }
             let previous = (cache.entries[node.id].map { [$0] } ?? []) + (cache.alternates[node.id] ?? [])
             guard index < activeCount, !node.suppressed else {
                 // Inactive (suppressed or past the rollback marker): not
@@ -556,6 +577,22 @@ nonisolated extension FeatureGraph {
                 }
             }
         }
+        if cancelled {
+            // Preserve untouched downstream entries when stopping early; only
+            // merge nodes that finished before cancellation.
+            for (id, entry) in next.entries { cache.entries[id] = entry }
+            for (id, alts) in next.alternates { cache.alternates[id] = alts }
+            cache.lastRan = next.lastRan
+            cache.lastSkipped = next.lastSkipped
+            return EvalResult(
+                bodies: [],
+                faceTables: [:],
+                kernelNames: [:],
+                proposedUpgrades: [:],
+                errors: [:],
+                wasCancelled: true
+            )
+        }
         cache = next
 
         return EvalResult(
@@ -563,7 +600,8 @@ nonisolated extension FeatureGraph {
             faceTables: state.faceTables,
             kernelNames: state.kernelNames,
             proposedUpgrades: state.proposedUpgrades,
-            errors: state.errors
+            errors: state.errors,
+            wasCancelled: false
         )
     }
 

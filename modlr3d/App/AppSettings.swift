@@ -687,4 +687,48 @@ final class AppSettings {
     // was not allocated"). There's no teardown work to do here, so opt the
     // deinit out of actor isolation to skip the executor hop entirely.
     nonisolated deinit {}
+
+    #if DEBUG
+    /// Reset every stored preference back to its shipped default without
+    /// replacing the singleton (test-host hygiene).
+    func resetToDefaults() {
+        circularAnnotations = .radiusAndDiameter
+        snapToGrid = true
+        snapToSketchGuidelines = true
+        snapToSketchGuidepoints = true
+        snapToFaceGuidepoints = true
+        snapToDistantEdges = true
+        showSnapHints = true
+        flatSketchView = true
+        sketchHidesFront = false
+        measureDeltas = false
+        hasSeenWelcome = false
+        unit = .millimeters
+        footInchFormat = .decimal
+        degreeFormat = .decimal
+        reverseZoom = false
+        navigationPreset = .modlr
+        toolPreviewOpacity = Self.defaultToolPreviewOpacity
+        tessellationQuality = .high
+        showTouches = false
+        showKeyPresses = false
+        theme = .system
+        paletteOnRight = false
+        antiAliasing = 4
+        singleKeyAction = .hotkeys
+        alwaysShowDimensions = false
+        alwaysShowConstraints = false
+        anchoredSketchEntity = .firstSelected
+        selectionExtension = .shiftClick
+        fingerTapSelection = .automatic
+        applePencilSeen = false
+        menuButtonLabels = false
+        startWith = .gallery
+        lastOpenedDesign = nil
+        defaultSplineType = .fit
+        shortcuts = ShortcutCustomization()
+        spaceMouse = SpaceMouseSettings()
+        drawingTitleTemplate = nil
+    }
+    #endif
 }

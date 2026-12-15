@@ -9,6 +9,11 @@ import SwiftData
 @main
 struct modlr3dApp: App {
     init() {
+        #if DEBUG
+        if NSClassFromString("XCTestCase") != nil {
+            AppSettings.shared.resetToDefaults()
+        }
+        #endif
         // The AI-assistant control channel: listens only if the person switched
         // it on in Settings ▸ AI Assistant (or, in DEBUG, a developer launched
         // with M3D_AGENT=1). Off by default — see `AgentServer`.
