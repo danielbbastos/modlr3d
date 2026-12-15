@@ -30,7 +30,10 @@ struct RebuildRequest {
     var sketches: [Sketch]? = nil
     /// When set and `resetGeneration == undoResetGeneration`, non-empty diff
     /// commands fold into the already-performed undo step at
-    /// `undoCommands.count - 1 - (undoAppendCount - appendCount)`.
+    /// `undoCommands.count - 1 - (undoAppendCount - appendCount)` (eviction
+    /// from `UndoStack.limit` shifts remaining indices left in lockstep with
+    /// `undoAppendCount`, preserving the top-relative offset until evicted
+    /// at `targetIndex < 0`).
     var amendUndoStep: (command: DocumentCommand, appendCount: Int, resetGeneration: Int)? = nil
 }
 
@@ -921,14 +924,14 @@ final class DocumentSession {
         let trackCommute = inFlightRebuild != nil && slotDepth == 0
             && inFlightSnapshotSketches != nil
             && changeCount == inFlightExpectedChangeCount
-        let featuresBefore = trackCommute ? EvalFingerprint.json(document.features) : nil
+        let featuresBefore: FeatureGraph? = trackCommute ? document.features : nil
         perform(command)
         let appendCount = undoAppendCount
         let resetGen = undoResetGeneration
         let sketchesSnapshot = document.sketches
         if trackCommute,
            let featuresBefore,
-           EvalFingerprint.json(document.features) == featuresBefore,
+           document.features.sharesStorage(with: featuresBefore),
            changeCount == inFlightExpectedChangeCount + 1 {
             inFlightExpectedChangeCount = changeCount
             pendingSketchEditsDuringInFlight += 1

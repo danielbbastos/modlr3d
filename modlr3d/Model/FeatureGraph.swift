@@ -398,6 +398,18 @@ nonisolated struct FeatureGraph: Codable, Sendable {
     func index(of id: FeatureID) -> Int? {
         nodes.firstIndex { $0.id == id }
     }
+
+    /// True when both graphs have the same `rollbackIndex`, node count, and CoW
+    /// `nodes` buffer (O(1), avoiding JSON encoding on the main actor).
+    func sharesStorage(with other: FeatureGraph) -> Bool {
+        guard rollbackIndex == other.rollbackIndex,
+              nodes.count == other.nodes.count else { return false }
+        return nodes.withUnsafeBufferPointer { lhs in
+            other.nodes.withUnsafeBufferPointer { rhs in
+                lhs.baseAddress == rhs.baseAddress
+            }
+        }
+    }
 }
 
 // MARK: - Evaluation result
