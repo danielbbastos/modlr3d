@@ -234,11 +234,51 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertEqual(approx.isAdditive, false)
         XCTAssertEqual(approx.distance, -2)
 
-        let ghost = vm.scene.bodies.first { $0.id != body.id && $0.isGhost }
-        let approxDrawable = vm.scene.bodies.first { $0.isApproximate }
-        XCTAssertNotNil(ghost)
-        XCTAssertNotNil(approxDrawable)
-        XCTAssertFalse(vm.scene.bodies.contains { $0.id == body.id && !$0.isGhost })
+        // The source stays, in its own look and carrying the carve; the
+        // removed slab is the grey ghost - never a red or green tint.
+        let source = try XCTUnwrap(vm.scene.bodies.first { $0.id == body.id })
+        let slab = try XCTUnwrap(vm.scene.bodies.first { $0.id != body.id })
+        XCTAssertEqual(source.carvedBy, slab.id)
+        XCTAssertEqual(source.selectionState, SelectionStateNone.rawValue)
+        XCTAssertFalse(source.isGhost)
+        XCTAssertFalse(source.isTranslucent)
+        XCTAssertTrue(slab.isGhost)
+        XCTAssertTrue(slab.isTranslucent)
+        XCTAssertEqual(slab.baseColor, source.baseColor)
+        XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
+        XCTAssertEqual(vm.scene.bodies.filter { $0.isGhost }.count, 1)
+        // The ghost slab carries the result's edges (its new rim, at least);
+        // the source keeps its own, to be masked by the carve in the renderer.
+        XCTAssertTrue(slab.isApproxSlab)
+        XCTAssertGreaterThan(slab.edges?.segmentCount ?? 0, 0)
+        XCTAssertEqual(source.edges?.segmentCount, body.edges.segmentCount)
+    }
+
+    func testAdditiveDragDrawsOpaqueSlabInSourceLookWithoutSelectionTint() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(2)
+        XCTAssertEqual(vm.approximateFacePreview?.isAdditive, true)
+
+        let source = try XCTUnwrap(vm.scene.bodies.first { $0.id == body.id })
+        let slab = try XCTUnwrap(vm.scene.bodies.first { $0.id != body.id })
+        XCTAssertEqual(source.selectionState, SelectionStateNone.rawValue)
+        XCTAssertNil(source.carvedBy)
+        XCTAssertFalse(slab.isTranslucent)
+        XCTAssertFalse(slab.isGhost)
+        XCTAssertFalse(slab.isSeeThrough)
+        XCTAssertEqual(slab.selectionState, SelectionStateNone.rawValue)
+        XCTAssertEqual(slab.baseColor, source.baseColor)
+        XCTAssertEqual(slab.material?.baseColor, source.material?.baseColor)
+        XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
+        XCTAssertTrue(slab.isApproxSlab)
+        XCTAssertGreaterThan(slab.edges?.segmentCount ?? 0, 0)
+        XCTAssertGreaterThan(source.edges?.segmentCount ?? 0, 0)
+        // The face's flush old rim is gone from the source's edges while it grows.
+        XCTAssertLessThan(source.edges?.segmentCount ?? .max, body.edges.segmentCount)
     }
 
     func testFacePrismDragTicksNeverReachKernel() throws {
