@@ -420,6 +420,30 @@ nonisolated extension OCCTKernel {
         return .success((pushed, ShapeAncestry(rows: [])))
     }
 
+    static func checkedOffsetFacesResult(
+        with plan: OffsetFacePlan, source: BRepHandle, distance: Double,
+        flat: PlanarFace?, render: RenderMesh, cachingRoundStrip: Bool,
+        capturingFailure: Bool = true, deadlineSeconds: Double = 0
+    ) -> Result<BRepHandle, OCCTOpError> {
+        let offset = offsetFacesResult(
+            with: plan, source: source, distance: distance,
+            capturingFailure: capturingFailure, deadlineSeconds: deadlineSeconds)
+        guard let flat else { return offset }
+        if case let .success(built) = offset,
+           offsetMovedOnlyTheFace(before: source, after: built, face: flat,
+                                  render: render, distance: distance) {
+            return offset
+        }
+        guard case let .success(pushed) = pushPullResult(source, face: flat, render: render,
+                                                         distance: distance,
+                                                         cachingRoundStrip: cachingRoundStrip),
+              volume(pushed) > 0,
+              offsetMovedOnlyTheFace(before: source, after: pushed, face: flat,
+                                     render: render, distance: distance)
+        else { return offset }
+        return .success(pushed)
+    }
+
     /// True when `after` differs from `before` by what moving `face`
     /// `distance` along its normal can account for: the right sign, and
     /// between a quarter and four times area × |distance|.
