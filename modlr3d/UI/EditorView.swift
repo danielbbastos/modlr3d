@@ -914,7 +914,7 @@ struct EditorView: View {
                 .accessibilityIdentifier("AxisLengthField")
             Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
         } actions: {
-            Button("Cancel") { viewModel.cancelAxisTool() }
+            Button("Cancel") { viewModel.cancelAxisTool(); viewModel.finishToolCancel() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .keyboardShortcut(.cancelAction)
@@ -998,7 +998,7 @@ struct EditorView: View {
                     .controlSize(.small)
                     .accessibilityIdentifier("PlaneClear")
             }
-            Button("Cancel") { viewModel.cancelPlaneTool() }
+            Button("Cancel") { viewModel.cancelPlaneTool(); viewModel.finishToolCancel() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .keyboardShortcut(.cancelAction)
@@ -2029,7 +2029,7 @@ struct EditorView: View {
                         icon: "cube",
                         text: L("Tap a sketch region to \(LKey(tool.rawValue.capitalized))")
                     ) {
-                        Button("Cancel") { viewModel.cancelCreate() }
+                        Button("Cancel") { viewModel.cancelCreate(); viewModel.finishToolCancel() }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
                             .keyboardShortcut(.cancelAction)
@@ -2072,6 +2072,7 @@ struct EditorView: View {
                     statusPill(icon: prompt.icon, text: prompt.text) {
                         Button("Cancel") {
                             viewModel.cancelPlanePickPrompt()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2094,6 +2095,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelBooleanPicking()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2105,6 +2107,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelFeatureBodyPick()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2116,6 +2119,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelFeatureFacePick()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2127,6 +2131,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelFeatureProfilePick()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2190,6 +2195,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelSplitCutterPick()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2201,6 +2207,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelPattern()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2225,6 +2232,7 @@ struct EditorView: View {
                         }
                         Button("Cancel") {
                             viewModel.cancelRotateAxis()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2238,6 +2246,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelTranslate()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
@@ -2251,6 +2260,7 @@ struct EditorView: View {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelAlign()
+                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)

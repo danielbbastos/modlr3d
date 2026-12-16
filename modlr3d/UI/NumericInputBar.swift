@@ -190,6 +190,7 @@ struct NumericInputBar: View {
         } actions: {
             Button("Cancel") {
                 viewModel.cancelScaleEntry()
+                viewModel.finishToolCancel()
             }
             Button("Apply") {
                 viewModel.commitScale(factor: viewModel.scalePendingFactor)
@@ -231,6 +232,7 @@ struct NumericInputBar: View {
         } actions: {
             Button("Cancel") {
                 viewModel.cancelRotateAxis()
+                viewModel.finishToolCancel()
             }
             Button("Apply") {
                 viewModel.commitRotateAxis()
@@ -325,6 +327,7 @@ struct NumericInputBar: View {
         } actions: {
             Button("Cancel") {
                 viewModel.cancelPattern()
+                viewModel.finishToolCancel()
             }
             Button("Apply") {
                 viewModel.commitPattern()
@@ -556,7 +559,7 @@ struct NumericInputBar: View {
             }
             Spacer()
         } actions: {
-            Button("Cancel") { viewModel.cancelTool() }
+            Button("Cancel") { viewModel.cancelTool(); viewModel.finishToolCancel() }
             Button("Apply") { viewModel.commitTool() }
                 .buttonStyle(.borderedProminent)
         }
@@ -660,6 +663,7 @@ struct NumericInputBar: View {
             }
             Button("Cancel") {
                 viewModel.cancelTool()
+                viewModel.finishToolCancel()
             }
             Button("Extrude") {
                 // Whatever is in the field is what the person means, even
@@ -775,6 +779,7 @@ struct NumericInputBar: View {
             }
             Button("Cancel") {
                 viewModel.cancelTool()
+                viewModel.finishToolCancel()
             }
             Button("Apply") {
                 viewModel.commitTool()
@@ -870,6 +875,7 @@ struct NumericInputBar: View {
         } actions: {
             Button("Cancel") {
                 viewModel.cancelTool()
+                viewModel.finishToolCancel()
             }
             Button("Add Plane") {
                 viewModel.commitTool()
@@ -902,6 +908,7 @@ struct NumericInputBar: View {
         } actions: {
             Button("Cancel") {
                 viewModel.cancelTool()
+                viewModel.finishToolCancel()
             }
             Button("Revolve") {
                 viewModel.commitTool()
