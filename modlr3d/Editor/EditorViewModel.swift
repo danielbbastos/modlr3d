@@ -11659,7 +11659,11 @@ final class EditorViewModel {
         case .revolveAxisPick: cancelRevolveAxisPick()
         case .sweepPathPick: cancelSweepPathPick()
         case .loftProfilePick: cancelLoftProfilePick()
-        case .tool: cancelTool()
+        case .tool:
+            // Closing the tool leaves nothing selected; the pick sub-steps
+            // above only step back inside the tool.
+            cancelTool()
+            finishToolCancel()
         }
     }
 
