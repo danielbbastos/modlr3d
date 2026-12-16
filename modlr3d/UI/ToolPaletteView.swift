@@ -124,6 +124,11 @@ struct ToolPaletteView: View {
     /// above Construct, 9 + 10pt of spacing each), less the spacing a column
     /// of rows never has after its last row.
     private static let sketchFixedHeight: CGFloat = 40
+    /// Body mode: rail padding (12) less the spacing after the last row.
+    private static let bodyFixedHeight: CGFloat = 2
+    /// The Modify submenu's pinned rows: Cancel selection (a row pitch) and
+    /// the divider under it (9 + 10pt of spacing).
+    private static let submenuPinnedHeight: CGFloat = rowPitch + 19
 
     var body: some View {
         Group {
@@ -132,22 +137,14 @@ struct ToolPaletteView: View {
             } else {
                 // The rail itself swaps to the Modify submenu while a tool
                 // is armed: `.id` makes it a new view, `.transition` fades.
-                ViewThatFits(in: .vertical) {
-                    paletteColumn(spacing: 10, verticalPadding: 6)
-                    // Compact height (an iPhone in portrait under the extrude bar):
-                    // a tighter column keeps every entry on screen — with the wide
-                    // spacing the last one scrolled off and was untappable.
-                    paletteColumn(spacing: 4, verticalPadding: 4)
-                    // The identifier lives on the scroll view only: on the plain
-                    // column it would make the VStack one accessibility element and
-                    // hide every tool button from the UI tests.
-                    ScrollView(.vertical, showsIndicators: false) {
-                        paletteColumn(spacing: 10, verticalPadding: 6)
-                    }
+                // Rows that do not fit go into the More column
+                // (`ModifyRailLayout`); the rail never scrolls.
+                paletteColumn(spacing: 10, verticalPadding: 6)
+                    // `.contain` keeps every tool button its own element.
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("ToolPalette")
-                }
-                .id(showsSubmenu)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .id(showsSubmenu)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .animation(.snappy(duration: 0.2), value: showsSubmenu)
@@ -275,19 +272,37 @@ struct ToolPaletteView: View {
     // MARK: - Entries by context
 
     private var entries: [PaletteEntry] {
-        viewModel.mode.isSketching ? sketchLayout.shown : bodyEntries
+        viewModel.mode.isSketching ? sketchLayout.shown : bodyLayout.shown
     }
 
-    /// A tool is armed on a face or profile: the rail is the Modify submenu.
+    /// A tool is armed on a face or profile, or a Modify-group tool (Chamfer
+    /// … Imprint Edge) is picking: the rail is the Modify submenu.
     private var showsSubmenu: Bool {
-        !viewModel.mode.isSketching && viewModel.toolOutline != nil
+        !viewModel.mode.isSketching && (viewModel.toolOutline != nil || viewModel.modifyBodyToolArmed)
     }
 
-    private var bodyEntries: [PaletteEntry] {
-        if showsSubmenu { return submenuEntries }
+    /// The main body rail's rows, in priority order.
+    private var mainRows: [PaletteEntry] {
         // Delete sits in the bottom-left cluster beside Undo/Redo, as in sketch mode.
-        return [.item(sketchItem), .group(modifyGroup), .group(transformGroup),
-                .group(constructGroup), .item(measureItem)]
+        [.item(sketchItem), .group(modifyGroup), .group(transformGroup),
+         .group(constructGroup), .item(measureItem)]
+    }
+
+    /// The body rail (main or Modify submenu): pinned rows, the rows that
+    /// fit, then More when some do not; the rest go in the More column. The
+    /// lit row always stays on the rail.
+    private var bodyLayout: (shown: [PaletteEntry], hidden: [PaletteEntry]) {
+        let submenu = showsSubmenu
+        let pinned = submenu ? submenuPinned : []
+        let rows = submenu ? submenuEntries : mainRows
+        let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let split = ModifyRailLayout.split(
+            rows: rows.map(\.id), available: availableHeight,
+            active: rows.first(where: Self.isActive)?.id, rowPitch: Self.rowPitch,
+            fixedHeight: Self.bodyFixedHeight + (submenu ? Self.submenuPinnedHeight : 0))
+        let shown = pinned + split.rail.compactMap { byID[$0] }
+            + (split.showsMore ? [.item(moreItem)] : [])
+        return (shown, split.more.compactMap { byID[$0] })
     }
 
     // MARK: - Modify submenu (a tool is armed)
@@ -306,35 +321,40 @@ struct ToolPaletteView: View {
             isLoft: outline.kind == .loft || isPickingLoftProfiles)
     }
 
-    /// While a tool is armed on a pick, the rail is the Modify tools
-    /// themselves, led by Cancel selection: switching tool is one tap, and
-    /// the main rail comes back with the pick gone.
-    private var submenuEntries: [PaletteEntry] {
-        guard let outline = viewModel.toolOutline else { return [] }
-        let picking = isPickingRevolveAxis || isPickingSweepPath || isPickingLoftProfiles
-        // Revolve, Sweep, Loft and Helix start from a plain profile extrude.
-        let canSwitch = ToolRailRules.canSwitchProfileTool(
-            hasSketch: outline.hasSketch, isExtrudeKind: outline.kind == .extrude,
-            extruding: viewModel.mode == .extruding, picking: picking)
-        /// Back to the plain extrude first when another pick is armed.
-        func returnToExtrude() {
-            if isPickingRevolveAxis { viewModel.cancelRevolveAxisPick() }
-            else if isPickingSweepPath { viewModel.cancelSweepPathPick() }
-            else if isPickingLoftProfiles { viewModel.cancelLoftProfilePick() }
-        }
-
+    /// Cancel selection (with the pick count under it) and its divider: the
+    /// Modify submenu's pinned rows.
+    private var submenuPinned: [PaletteEntry] {
+        let count = viewModel.toolOutline.flatMap(pickCountText)
+            ?? viewModel.bodyToolPillTool.flatMap { ToolPillContent.bodyStatus($0, viewModel)?.text }
         let cancel = ToolItem(
             id: "CancelSelection", label: L("Cancel selection"), icon: "xmark",
             accessibilityID: "CancelSelectionButton",
             run: { viewModel.cancelToolSelection() },
-            caption: (L("Cancel selection"), pickCountText(outline)), grayCell: true)
+            caption: (L("Cancel selection"), count), grayCell: true)
+        return [.item(cancel), .divider("cancel")]
+    }
+
+    /// While a tool is armed on a pick, the rail is the Modify tools
+    /// themselves, led by Cancel selection (`submenuPinned`): switching tool
+    /// is one tap, and the main rail comes back with the pick gone. These
+    /// are the movable rows, in priority order.
+    private var submenuEntries: [PaletteEntry] {
+        guard let outline = viewModel.toolOutline else { return bodyToolSubmenuEntries }
+        let picking = isPickingRevolveAxis || isPickingSweepPath || isPickingLoftProfiles
+        // Revolve, Sweep, Loft and Helix start from a plain profile extrude;
+        // a built Revolve / Sweep / Loft first returns to it.
+        let isProfileKind = outline.kind != .offsetPlane
+        let canSwitch = ToolRailRules.canSwitchProfileTool(
+            hasSketch: outline.hasSketch, isProfileKind: isProfileKind,
+            extruding: viewModel.mode == .extruding, picking: picking)
+        let back = { viewModel.returnToProfileExtrude() }
 
         let extrudeActive = ToolRailRules.extrudeActive(
             isExtrudeKind: outline.kind == .extrude, offsetFace: outline.offsetFace, picking: picking)
         let extrude = ToolItem(
             id: "Extrude", label: L("Extrude"), icon: "arrow.up.to.line",
             active: extrudeActive, accessibilityID: "ExtrudeButton",
-            run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { returnToExtrude() } })
+            run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { back() } })
         let offsetFace = ToolItem(
             id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
             enabled: ToolRailRules.offsetFaceEnabled(offsetFace: outline.offsetFace,
@@ -343,34 +363,36 @@ struct ToolPaletteView: View {
             run: { if !outline.offsetFace { viewModel.setFaceExtrudes(false) } },
             iconKind: .offsetFace)
 
+        // Tapping the lit row goes back to the plain extrude (from its pick
+        // or from the built tool); another row switches through it.
         let revolveActive = outline.kind == .revolve || isPickingRevolveAxis
         let revolve = ToolItem(
             id: "Revolve", label: L("Revolve"), icon: "arrow.trianglehead.2.clockwise.rotate.90",
             enabled: canSwitch || revolveActive, active: revolveActive, accessibilityID: "RevolveButton",
             run: {
-                if isPickingRevolveAxis { viewModel.cancelRevolveAxisPick() }
-                else if canSwitch { returnToExtrude(); viewModel.beginRevolveAxisPick() }
+                if revolveActive { back() }
+                else if canSwitch { back(); viewModel.beginRevolveAxisPick() }
             })
         let sweepActive = outline.kind == .sweep || isPickingSweepPath
         let sweep = ToolItem(
             id: "Sweep", label: L("Sweep"), icon: "scribble.variable",
             enabled: canSwitch || sweepActive, active: sweepActive, accessibilityID: "SweepButton",
             run: {
-                if isPickingSweepPath { viewModel.cancelSweepPathPick() }
-                else if canSwitch { returnToExtrude(); viewModel.beginSweepPathPick() }
+                if sweepActive { back() }
+                else if canSwitch { back(); viewModel.beginSweepPathPick() }
             })
         let loftActive = outline.kind == .loft || isPickingLoftProfiles
         let loft = ToolItem(
             id: "Loft", label: L("Loft"), icon: "square.stack.3d.up",
             enabled: canSwitch || loftActive, active: loftActive, accessibilityID: "LoftButton",
             run: {
-                if isPickingLoftProfiles { viewModel.cancelLoftProfilePick() }
-                else if canSwitch { returnToExtrude(); viewModel.beginLoftProfilePick() }
+                if loftActive { back() }
+                else if canSwitch { back(); viewModel.beginLoftProfilePick() }
             })
         let helix = ToolItem(
             id: "Helix", label: L("Helix"), icon: "tornado",
             enabled: canSwitch, active: viewModel.showHelixOptions, accessibilityID: "HelixButton",
-            run: { returnToExtrude(); viewModel.showHelixOptions = true })
+            run: { back(); viewModel.showHelixOptions = true })
 
         // Chamfer … Intersect: end the armed tool, then begin theirs exactly
         // as the main flyout does.
@@ -381,8 +403,34 @@ struct ToolPaletteView: View {
             return .item(item)
         }
 
-        return [.item(cancel), .divider("cancel"), .item(extrude), .item(offsetFace),
-                .item(revolve), .item(sweep), .item(loft), .item(helix)] + rest
+        return [.item(extrude), .item(offsetFace), .item(revolve), .item(sweep),
+                .item(loft), .item(helix)] + rest
+    }
+
+    /// The submenu while a Modify-group body tool (Chamfer … Imprint Edge)
+    /// is picking: the profile tools as the main flyout has them, then the
+    /// edit tools with the armed one lit (tapping it cancels it).
+    private var bodyToolSubmenuEntries: [PaletteEntry] {
+        let profileTools = [
+            modifyItem(L("Extrude"), "arrow.up.to.line", .extrude, "ExtrudeButton"),
+            modifyItem(L("Revolve"), "arrow.trianglehead.2.clockwise.rotate.90", .revolve, "RevolveButton"),
+            modifyItem(L("Sweep"), "scribble.variable", .sweep, "SweepButton"),
+            modifyItem(L("Loft"), "square.stack.3d.up", .loft, "LoftButton"),
+            modifyItem(L("Helix"), "tornado", .helix, "HelixButton"),
+        ]
+        let offsetFace = ToolItem(
+            id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
+            enabled: false, accessibilityID: "OffsetFaceButton", iconKind: .offsetFace)
+        // Leave the armed tool before beginning another one.
+        let switched = (profileTools + modifyEditItems).map { item -> ToolItem in
+            guard !item.active else { return item }
+            var item = item
+            let begin = item.run
+            item.run = { viewModel.cancelBodyTool(); begin() }
+            return item
+        }
+        return [.item(switched[0]), .item(offsetFace)]
+            + switched.dropFirst().map(PaletteEntry.item)
     }
 
     /// The options button beside the lit row's label (Settings: Beside the
@@ -391,7 +439,7 @@ struct ToolPaletteView: View {
     @ViewBuilder
     private var optionsButtonOverlay: some View {
         if showsSubmenu, viewModel.toolHasOptions, viewModel.toolOptionsLocation == .railLabel,
-           let row = submenuEntries.first(where: { entry in
+           let row = entries.first(where: { entry in
                if case .item(let i) = entry, i.id != "CancelSelection" { return i.active }
                return false
            }),
@@ -595,16 +643,16 @@ struct ToolPaletteView: View {
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginReplaceFace() },
                        cancel: { viewModel.cancelReplaceFace() }),
-            toggleItem(L("Imprint Edge"), "square.dashed.inset.filled", "ImprintButton",
-                       active: isMode { if case .pickingImprintSketch = $0 { return true }; return false },
-                       enabled: viewModel.selection.count == 1,
-                       begin: { viewModel.beginImprint() },
-                       cancel: { viewModel.cancelImprint() }),
             toggleItem(L("Delete Face"), "square.slash", "DeleteFaceButton",
                        active: isMode { if case .pickingDeleteFaces = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginDeleteFace() },
                        cancel: { viewModel.cancelDeleteFace() }),
+            toggleItem(L("Imprint Edge"), "square.dashed.inset.filled", "ImprintButton",
+                       active: isMode { if case .pickingImprintSketch = $0 { return true }; return false },
+                       enabled: viewModel.selection.count == 1,
+                       begin: { viewModel.beginImprint() },
+                       cancel: { viewModel.cancelImprint() }),
             booleanItem(L("Union"), "plus.square.on.square", .union),
             booleanItem(L("Subtract"), "minus.square", .subtract),
             booleanItem(L("Intersect"), "square.on.square.intersection.dashed", .intersect),
@@ -845,7 +893,8 @@ struct ToolPaletteView: View {
                                   content: AnyView(toolView(item, inFlyout: true)))
             }
         case .more:
-            return flattenedItems(sketchLayout.hidden).map { item in
+            let hidden = viewModel.mode.isSketching ? sketchLayout.hidden : bodyLayout.hidden
+            return flattenedItems(hidden).map { item in
                 let label = rowLabel(.item(item))
                 return ColumnCell(id: item.id, title: label.title, mode: label.mode,
                                   content: AnyView(toolView(item, inFlyout: true)))

@@ -86,7 +86,7 @@ final class ParityWalkthroughUITests: XCTestCase {
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.30)))
         snap("06-extrude-pull-preview")
 
-        app.buttons["Extrude"].firstMatch.tap()
+        app.buttons["ToolApplyButton"].firstMatch.tap()
         sleep(1)
         snap("07-committed-body-info-bar")
     }

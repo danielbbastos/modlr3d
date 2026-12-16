@@ -126,11 +126,14 @@ final class ToolOptionsModelTests: XCTestCase {
 
     func testCanSwitchProfileTool() {
         typealias R = ToolRailRules
-        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isExtrudeKind: true, extruding: true, picking: false))
-        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isExtrudeKind: false, extruding: false, picking: true))
-        // Past its pick (revolve built): no way back.
-        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: true, isExtrudeKind: false, extruding: true, picking: false))
-        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: false, isExtrudeKind: true, extruding: true, picking: false))
+        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isProfileKind: true, extruding: true, picking: false))
+        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isProfileKind: false, extruding: false, picking: true))
+        // A built revolve / sweep / loft is a profile kind: it can switch
+        // (back through the plain extrude).
+        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isProfileKind: true, extruding: true, picking: false))
+        // Offset Plane is not.
+        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: true, isProfileKind: false, extruding: true, picking: false))
+        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: false, isProfileKind: true, extruding: true, picking: false))
     }
 
     func testShowsExtrudeDistanceOnlyForPlainExtrude() {
@@ -165,5 +168,97 @@ final class ToolOptionsModelTests: XCTestCase {
     func testOffsetFaceGlyphHasATitleAndNoModeLine() {
         XCTAssertEqual(SketchToolIconKind.offsetFace.railTitle, L("Offset Face"))
         XCTAssertNil(SketchToolIconKind.offsetFace.modeTitle)
+    }
+}
+
+/// The body tools that moved off the bottom bars into the top tool pill and
+/// the options popover.
+@MainActor
+final class BodyToolModelTests: XCTestCase {
+    func testActiveToolFollowsTheMode() {
+        XCTAssertEqual(BodyTool.active(mode: .pickingBlendEdges(.chamfer), scaleEntryActive: false,
+                                       editingPrimitive: false), .chamfer)
+        XCTAssertEqual(BodyTool.active(mode: .pickingBlendEdges(.fillet), scaleEntryActive: false,
+                                       editingPrimitive: false), .fillet)
+        XCTAssertEqual(BodyTool.active(mode: .pickingShellFaces, scaleEntryActive: false,
+                                       editingPrimitive: false), .shell)
+        XCTAssertEqual(BodyTool.active(mode: .pickingReplaceFace, scaleEntryActive: false,
+                                       editingPrimitive: false), .replaceFace)
+        XCTAssertEqual(BodyTool.active(mode: .pickingDeleteFaces, scaleEntryActive: false,
+                                       editingPrimitive: false), .deleteFace)
+        XCTAssertEqual(BodyTool.active(mode: .pickingAxisReferences, scaleEntryActive: false,
+                                       editingPrimitive: false), .axis)
+        XCTAssertEqual(BodyTool.active(mode: .pickingPlaneReferences, scaleEntryActive: false,
+                                       editingPrimitive: false), .plane)
+        XCTAssertEqual(BodyTool.active(mode: .rotatingAroundAxis, scaleEntryActive: false,
+                                       editingPrimitive: false), .rotate)
+        XCTAssertEqual(BodyTool.active(mode: .patterning, scaleEntryActive: false,
+                                       editingPrimitive: false), .pattern)
+        XCTAssertNil(BodyTool.active(mode: .idle, scaleEntryActive: false, editingPrimitive: false))
+        XCTAssertNil(BodyTool.active(mode: .extruding, scaleEntryActive: false, editingPrimitive: false))
+    }
+
+    func testScaleEntryWinsAndPrimitiveNeedsAPrimitive() {
+        let id = BodyID()
+        XCTAssertEqual(BodyTool.active(mode: .selected(id), scaleEntryActive: true, editingPrimitive: false), .scale)
+        XCTAssertEqual(BodyTool.active(mode: .editingPrimitive(id), scaleEntryActive: false,
+                                       editingPrimitive: true), .primitive)
+        XCTAssertNil(BodyTool.active(mode: .editingPrimitive(id), scaleEntryActive: false, editingPrimitive: false))
+    }
+
+    func testModifyGroupSwapsTheRail() {
+        for tool: BodyTool in [.chamfer, .fillet, .shell, .replaceFace, .deleteFace, .imprint] {
+            XCTAssertTrue(tool.isModifyGroup, "\(tool)")
+        }
+        for tool: BodyTool in [.axis, .plane, .scale, .rotate, .pattern, .primitive] {
+            XCTAssertFalse(tool.isModifyGroup, "\(tool)")
+        }
+        XCTAssertFalse(BodyTool.imprint.usesToolPill)
+        XCTAssertTrue(BodyTool.chamfer.usesToolPill)
+    }
+
+    func testOptions() {
+        XCTAssertTrue(BodyTool.fillet.hasOptions(rotateHasAxis: false))
+        XCTAssertFalse(BodyTool.deleteFace.hasOptions(rotateHasAxis: true))
+        XCTAssertFalse(BodyTool.replaceFace.hasOptions(rotateHasAxis: true))
+        XCTAssertFalse(BodyTool.rotate.hasOptions(rotateHasAxis: false))
+        XCTAssertTrue(BodyTool.rotate.hasOptions(rotateHasAxis: true))
+    }
+
+    func testOptionsLocationFallsBackToTheTopPill() {
+        // Never a value pill for these tools.
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill), .topPill)
+        // The rail label only where a rail row is lit (Modify group).
+        XCTAssertEqual(BodyTool.chamfer.optionsLocation(.railLabel), .railLabel)
+        XCTAssertEqual(BodyTool.scale.optionsLocation(.railLabel), .topPill)
+        XCTAssertEqual(BodyTool.plane.optionsLocation(.topPill), .topPill)
+    }
+
+    func testBlendStatus() {
+        XCTAssertNil(BodyToolText.blendStatus(edgeCount: 0, failure: "x"))
+        XCTAssertEqual(BodyToolText.blendStatus(edgeCount: 3, failure: nil),
+                       .init(text: "3 edges selected", isFailure: false))
+        XCTAssertEqual(BodyToolText.blendStatus(edgeCount: 1, failure: nil)?.text, "1 edge selected")
+        XCTAssertEqual(BodyToolText.blendStatus(edgeCount: 2, failure: "Too big"),
+                       .init(text: "Too big", isFailure: true))
+    }
+
+    func testShellAndDeleteFaceStatus() {
+        XCTAssertNil(BodyToolText.shellStatus(hasBody: false, openFaces: 2))
+        XCTAssertEqual(BodyToolText.shellStatus(hasBody: true, openFaces: 2)?.text, "2 faces open")
+        XCTAssertNil(BodyToolText.deleteFaceStatus(hasBody: true, count: 0, hasPreview: false))
+        XCTAssertEqual(BodyToolText.deleteFaceStatus(hasBody: true, count: 2, hasPreview: true)?.text,
+                       "2 faces to delete")
+        XCTAssertEqual(BodyToolText.deleteFaceStatus(hasBody: true, count: 1, hasPreview: false)?.isFailure, true)
+    }
+
+    func testReplaceFaceStages() {
+        XCTAssertEqual(BodyToolText.replaceFaceInstruction(hasSource: false, hasTarget: false),
+                       "Tap the face to replace")
+        XCTAssertEqual(BodyToolText.replaceFaceInstruction(hasSource: true, hasTarget: false),
+                       "Now tap the face to move it to")
+        XCTAssertEqual(BodyToolText.replaceFaceStatus(refusal: "not parallel"),
+                       .init(text: "Not parallel", isFailure: true))
+        XCTAssertNil(BodyToolText.replaceFaceStatus(refusal: nil))
     }
 }

@@ -192,8 +192,19 @@ final class BlendUITests: XCTestCase {
         // Pick one edge → the drag arrow appears on it.
         p(0.42, 0.34).tap(); sleep(1)
         XCTAssertTrue(app.staticTexts["1 edge selected"].waitForExistence(timeout: 3))
+        // The size field lives in the tool options popover: open it to read
+        // the value, then close it so the arrow can be dragged.
+        let options = app.buttons["ToolOptionsButton"].firstMatch
         let field = app.textFields["BlendValueField"]
-        let before = (field.value as? String) ?? ""
+        func readSize() -> String {
+            options.tap()
+            _ = field.waitForExistence(timeout: 3)
+            let value = (field.value as? String) ?? ""
+            options.tap()
+            _ = field.waitForNonExistence(timeout: 3)
+            return value
+        }
+        let before = readSize()
         XCTAssertTrue(app.pullArrowHandle.waitForExistence(timeout: 3),
                       "the size arrow rides the picked edge")
         shot("drag-armed")
@@ -209,7 +220,7 @@ final class BlendUITests: XCTestCase {
         let handleCenter = app.pullArrowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         dragPullArrow(app, to: handleCenter.withOffset(CGVector(dx: 24, dy: 48)), duration: 0.3)
         sleep(1)
-        let after = (field.value as? String) ?? ""
+        let after = readSize()
         NSLog("M3D_BUG blendDrag before=\(before) after=\(after)")
         XCTAssertNotEqual(before, after, "dragging the arrow must scrub the size")
         XCTAssertGreaterThan(Double(after.replacingOccurrences(of: ",", with: ".")) ?? 0, 0,

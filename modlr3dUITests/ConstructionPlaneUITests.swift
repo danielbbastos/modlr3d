@@ -39,7 +39,11 @@ final class ConstructionPlaneUITests: XCTestCase {
         armPlane(app, "offset")
         XCTAssertTrue(app.staticTexts["Tap a flat face or plane"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["PlaneApply"].isEnabled)
-        XCTAssertTrue(app.textFields["PlaneOffsetField"].exists, "Offset shows its distance")
+        // The distance lives in the tool options popover.
+        app.buttons["ToolOptionsButton"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["PlaneOffsetField"].waitForExistence(timeout: 3),
+                      "Offset shows its distance")
+        app.buttons["ToolOptionsButton"].firstMatch.tap()
 
         // The flat top cap.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
@@ -68,8 +72,12 @@ final class ConstructionPlaneUITests: XCTestCase {
         XCTAssertFalse(app.buttons["PlaneApply"].isEnabled)
 
         // Another construction from the bar's menu starts its picks over.
+        app.buttons["ToolOptionsButton"].firstMatch.tap()
         app.buttons["PlaneConstructionMenu"].tap()
         app.buttons["Plane Parallel to Face at Point"].tap()
+        if app.buttons["PlaneConstructionMenu"].exists {
+            app.buttons["ToolOptionsButton"].firstMatch.tap()
+        }
         XCTAssertTrue(app.staticTexts["Tap a flat face or plane (1 of 2)"].waitForExistence(timeout: 3))
 
         app.buttons["PlaneCancel"].tap()

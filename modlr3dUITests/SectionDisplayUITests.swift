@@ -65,7 +65,7 @@ final class SectionDisplayUITests: XCTestCase {
         )
 
         // Back to Shaded for good measure — the label follows.
-        app.buttons["Done"].firstMatch.tap() // commit-free exit of face mode
+        app.buttons["ToolCancelButton"].firstMatch.tap() // commit-free exit of face mode
         viewsButton.tap()
         XCTAssertTrue(app.buttons["Display: X-Ray"].waitForExistence(timeout: 3))
         app.buttons["Display: X-Ray"].tap()

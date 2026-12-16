@@ -721,6 +721,8 @@ struct ProjectGalleryView: View {
         // Save before navigating so the model ID is permanent — navigating on
         // a temporary ID crashes once autosave swaps it out.
         try? modelContext.save()
+        // A new design starts with the grid locked at 1 mm.
+        NewDocumentDefaults.markNew(project.persistentModelID)
         path.append(project.persistentModelID)
     }
 

@@ -20,6 +20,203 @@ struct ToolPillWidths: Equatable {
     var isMeasured: Bool { head > 0 && actions > 0 }
 }
 
+/// One extra button in the pill's actions (Plane's Clear, Rotate's world
+/// axes, Replace Face's Flip).
+struct ToolPillExtra: Identifiable {
+    let id: String
+    let title: String
+    /// Drawn selected (a toggle that is on).
+    var isOn = false
+    let action: () -> Void
+}
+
+/// Everything the pill shows for the armed tool, decided in one place
+/// (`make`): the Extrude family from `ToolPillState`, the body tools
+/// (`BodyTool`) from their own state.
+struct ToolPillContent {
+    enum Glyph { case system(String), offsetFace }
+
+    var glyph: Glyph
+    var title: String
+    /// A count or a stage, beside the title; `statusIsFailure` draws it in
+    /// orange (a refusal).
+    var status: String?
+    var statusIsFailure = false
+    var statusID: String?
+    /// A short live note after the status (the blend drag's ceiling), shown
+    /// with the popover closed.
+    var note: String?
+    var noteID: String?
+    var description: String
+    var descriptionID = "ToolPillDescription"
+    var showsOptions: Bool
+    var showsCancel = true
+    /// With no Cancel button, Escape still runs `cancel` (primitive editing).
+    var escapeEnds = false
+    var applyTitle = L("Apply")
+    var applyEnabled: Bool
+    /// Return applies (the body tools; the Extrude family's Distance field
+    /// keeps Return for itself).
+    var applyIsDefaultAction = false
+    var cancelID = "ToolCancelButton"
+    var applyID = "ToolApplyButton"
+    var extras: [ToolPillExtra] = []
+    var cancel: () -> Void
+    var apply: () -> Void
+
+    @MainActor
+    static func make(_ vm: EditorViewModel) -> ToolPillContent {
+        let options = vm.toolOptionsLocation == .topPill && vm.toolHasOptions
+        if vm.toolOutline == nil, let tool = vm.bodyToolPillTool {
+            return body(tool, vm, showsOptions: options)
+        }
+        return ToolPillContent(
+            glyph: ToolPillState.systemImage(vm).map(Glyph.system) ?? .offsetFace,
+            title: ToolPillState.title(vm),
+            status: ToolPillState.pickCount(vm),
+            description: ToolPillState.description(vm),
+            showsOptions: options,
+            applyEnabled: ToolPillState.canApply(vm),
+            cancel: { vm.cancelToolFromPill() },
+            apply: { vm.applyToolSettled() })
+    }
+
+    /// The body tool's status (count, stage or refusal) alone, without
+    /// building the rest of the pill: what the rail's Cancel selection row
+    /// shows under its title.
+    @MainActor
+    static func bodyStatus(_ tool: BodyTool, _ vm: EditorViewModel) -> BodyToolText.Status? {
+        switch tool {
+        case .chamfer, .fillet:
+            let count = vm.blendSelectedEdges.isEmpty ? 0 : vm.blendSelectedEdgeCount
+            return BodyToolText.blendStatus(edgeCount: count, failure: vm.blendPreviewFailure)
+        case .shell:
+            return BodyToolText.shellStatus(hasBody: vm.shellBodyID != nil,
+                                            openFaces: vm.shellSelectedFaces.count)
+        case .replaceFace:
+            return BodyToolText.replaceFaceStatus(refusal: vm.replaceFaceRefusal)
+        case .deleteFace:
+            return BodyToolText.deleteFaceStatus(
+                hasBody: vm.deleteFaceBodyID != nil, count: vm.deleteFaceTargets.count,
+                hasPreview: vm.deleteFacePreview != nil)
+        default:
+            return nil
+        }
+    }
+
+    @MainActor
+    private static func body(_ tool: BodyTool, _ vm: EditorViewModel, showsOptions: Bool) -> ToolPillContent {
+        var content = ToolPillContent(
+            glyph: .system("cube"), title: "", description: "", showsOptions: showsOptions,
+            applyEnabled: vm.canApplyBodyTool, applyIsDefaultAction: true,
+            cancel: { vm.cancelBodyTool() }, apply: { vm.applyBodyTool() })
+        func setStatus(_ status: BodyToolText.Status?) {
+            content.status = status?.text
+            content.statusIsFailure = status?.isFailure ?? false
+        }
+        switch tool {
+        case .chamfer, .fillet:
+            let kind: BlendKind = tool == .chamfer ? .chamfer : .fillet
+            let count = vm.blendSelectedEdges.isEmpty ? 0 : vm.blendSelectedEdgeCount
+            content.glyph = .system(kind == .chamfer ? "square.on.circle" : "circle.circle")
+            content.title = kind.title
+            setStatus(bodyStatus(tool, vm))
+            if content.statusIsFailure { content.statusID = "BlendFailureHint" }
+            content.description = BodyToolText.blendInstruction(kindTitle: kind.title, edgeCount: count)
+            // The ceiling a drag is clamped to: in the pill, not only the
+            // popover, so a stop at it never reads as a stuck gesture.
+            if let cap = vm.blendDragMax {
+                let shown = AppSettings.shared.unit.display(fromMM: cap)
+                content.note = L("max \(shown.formatted(.number.precision(.fractionLength(0...1))))")
+                content.noteID = "BlendMaxHint"
+            }
+            content.cancelID = "BlendCancel"
+            content.applyID = "BlendApply"
+        case .shell:
+            content.glyph = .system("cube.transparent")
+            content.title = L("Shell")
+            setStatus(bodyStatus(tool, vm))
+            content.description = BodyToolText.shellInstruction(hasBody: vm.shellBodyID != nil)
+            content.cancelID = "ShellCancel"
+            content.applyID = "ShellApply"
+        case .replaceFace:
+            content.glyph = .system("arrow.up.and.down.square")
+            content.title = L("Replace Face")
+            setStatus(bodyStatus(tool, vm))
+            content.description = BodyToolText.replaceFaceInstruction(
+                hasSource: vm.replaceSourceFace != nil, hasTarget: vm.replaceTargetPlane != nil)
+            content.cancelID = "ReplaceFaceCancel"
+            content.applyID = "ReplaceFaceApply"
+            if vm.replaceSourceFace != nil {
+                content.extras = [ToolPillExtra(id: "ReplaceFaceFlip", title: L("Flip"),
+                                                isOn: vm.replaceFaceFlip,
+                                                action: { vm.replaceFaceFlip.toggle() })]
+            }
+        case .deleteFace:
+            content.glyph = .system("square.slash")
+            content.title = L("Delete Face")
+            setStatus(bodyStatus(tool, vm))
+            content.description = BodyToolText.deleteFaceInstruction(hasBody: vm.deleteFaceBodyID != nil)
+            content.cancelID = "DeleteFaceCancel"
+            content.applyID = "DeleteFaceApply"
+        case .axis:
+            content.glyph = .system(vm.axisConstruction.symbol)
+            content.title = L("Axis")
+            content.status = vm.axisConstructionLabel
+            content.cancelID = "AxisCancel"
+            content.applyID = "AxisApply"
+        case .plane:
+            content.glyph = .system(vm.planeConstruction.symbol)
+            content.title = L("Plane")
+            content.description = vm.planeToolPrompt
+            content.descriptionID = "PlaneToolPrompt"
+            content.cancelID = "PlaneCancel"
+            content.applyID = "PlaneApply"
+            if !vm.planePicks.isEmpty {
+                content.extras = [ToolPillExtra(id: "PlaneClear", title: L("Clear"),
+                                                action: { vm.clearPlanePicks() })]
+            }
+        case .scale:
+            content.glyph = .system("arrow.down.left.and.arrow.up.right")
+            content.title = L("Scale")
+            content.description = L("Uniform, about the body pivot")
+            content.cancelID = "ScaleCancel"
+            content.applyID = "ScaleApply"
+        case .rotate:
+            let hasAxis = vm.rotateAxisState?.hasAxis == true
+            content.glyph = .system("arrow.clockwise")
+            content.title = L("Rotate")
+            content.description = BodyToolText.rotateInstruction(hasAxis: hasAxis)
+            content.cancelID = "RotateAxisCancel"
+            content.applyID = "RotateAxisApply"
+            if !hasAxis {
+                content.extras = [
+                    ToolPillExtra(id: "RotateAxisX", title: "X", action: { vm.setRotateWorldAxis(.x) }),
+                    ToolPillExtra(id: "RotateAxisY", title: "Y", action: { vm.setRotateWorldAxis(.y) }),
+                    ToolPillExtra(id: "RotateAxisZ", title: "Z", action: { vm.setRotateWorldAxis(.z) }),
+                ]
+            }
+        case .pattern:
+            content.glyph = .system("square.grid.3x3")
+            content.title = L("Pattern")
+            content.description = L("Set the pattern in the options, then Apply")
+            content.cancelID = "PatternCancel"
+            content.applyID = "PatternApply"
+        case .primitive:
+            content.glyph = .system("cube")
+            content.title = vm.editingPrimitiveBody?.primitive?.displayName ?? ""
+            // Done is the only button; Escape still ends the edit.
+            content.showsCancel = false
+            content.escapeEnds = true
+            content.applyTitle = L("Done")
+            content.applyID = "PrimitiveDone"
+        case .imprint:
+            break
+        }
+        return content
+    }
+}
+
 struct ToolPill: View {
     @Bindable var viewModel: EditorViewModel
     var arrangement: ToolPillLayout.Arrangement = .twoLines
@@ -29,7 +226,10 @@ struct ToolPill: View {
     static let segmentSpacing: CGFloat = 12
     static let horizontalPadding: CGFloat = 18
 
+    private var content: ToolPillContent { ToolPillContent.make(viewModel) }
+
     var body: some View {
+        let content = content
         Group {
             switch arrangement {
             case .oneLine:
@@ -43,13 +243,13 @@ struct ToolPill: View {
                         head
                         actions(measuring: false)
                     }
-                    ToolPillDescription(viewModel: viewModel)
+                    ToolPillDescription(text: content.description, identifier: content.descriptionID)
                 }
             case .threeLines:
                 VStack(spacing: 6) {
                     head
                     actions(measuring: false)
-                    ToolPillDescription(viewModel: viewModel)
+                    ToolPillDescription(text: content.description, identifier: content.descriptionID)
                 }
             }
         }
@@ -63,29 +263,54 @@ struct ToolPill: View {
 
     // MARK: Segments
 
-    var head: some View { ToolPillHead(viewModel: viewModel) }
+    var head: some View { ToolPillHead(content: content) }
 
     /// `measuring`: the hidden copy that takes the actions' width has no
-    /// live options button (two popover anchors would fight over the flag).
+    /// live options button (two popover anchors would fight over the flag)
+    /// and no keyboard shortcuts.
     func actions(measuring: Bool) -> some View {
-        HStack(spacing: 8) {
-            if viewModel.toolOptionsLocation == .topPill, viewModel.toolHasOptions {
+        let content = content
+        return HStack(spacing: 8) {
+            ForEach(content.extras) { extra in
+                Button(extra.title, action: extra.action)
+                    .buttonStyle(.bordered)
+                    .tint(extra.isOn ? Color.accentColor : nil)
+                    .controlSize(.small)
+                    .accessibilityAddTraits(extra.isOn ? .isSelected : [])
+                    .accessibilityIdentifier(measuring ? "" : extra.id)
+            }
+            if content.showsOptions {
                 if measuring {
                     Color.clear.frame(width: 28, height: 28)
                 } else {
                     ToolOptionsButton(viewModel: viewModel)
                 }
             }
-            Button("Cancel") { viewModel.cancelToolFromPill() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("ToolCancelButton")
-            Button("Apply") { viewModel.applyToolSettled() }
+            if content.showsCancel {
+                Button(L("Cancel"), action: content.cancel)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .keyboardShortcut(measuring ? nil : .cancelAction)
+                    .accessibilityIdentifier(measuring ? "" : content.cancelID)
+            }
+            Button(content.applyTitle, action: content.apply)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(!ToolPillState.canApply(viewModel))
-                .accessibilityIdentifier("ToolApplyButton")
+                .disabled(!content.applyEnabled)
+                // Return applies only with the options popover closed: its
+                // fields are where typing happens, and there Return must
+                // only commit the typed value, never Apply a stale one.
+                .keyboardShortcut(!measuring && content.applyIsDefaultAction && !viewModel.showToolOptions
+                                  ? .defaultAction : nil)
+                .accessibilityIdentifier(measuring ? "" : content.applyID)
+            if !measuring, !content.showsCancel, content.escapeEnds {
+                // Hidden: Escape ends the edit with no Cancel button drawn.
+                Button("", action: content.cancel)
+                    .keyboardShortcut(.cancelAction)
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
         }
         .fixedSize()
     }
@@ -207,25 +432,35 @@ enum ToolPillState {
 }
 
 private struct ToolPillHead: View {
-    let viewModel: EditorViewModel
+    let content: ToolPillContent
 
     var body: some View {
         HStack(spacing: 6) {
-            if let symbol = ToolPillState.systemImage(viewModel) {
+            switch content.glyph {
+            case .system(let symbol):
                 Image(systemName: symbol)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(SelectedToolStyle.amber)
                     .frame(width: 20, height: 20)
-            } else {
+            case .offsetFace:
                 SketchToolIcon(kind: .offsetFace, selected: true, color: SelectedToolStyle.amber)
                     .frame(width: 20, height: 20)
             }
-            Text(ToolPillState.title(viewModel))
+            Text(content.title)
                 .font(.subheadline.weight(.semibold))
-            if let count = ToolPillState.pickCount(viewModel) {
-                Text(count)
+            if let status = content.status {
+                // Concrete colour for a refusal, not hierarchical (gotcha 10).
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(content.statusIsFailure ? AnyShapeStyle(Color.orange)
+                                                             : AnyShapeStyle(.secondary))
+                    .accessibilityIdentifier(content.statusID ?? "ToolPillStatus")
+            }
+            if let note = content.note {
+                Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(content.noteID ?? "ToolPillNote")
             }
         }
         .lineLimit(1)
@@ -235,15 +470,18 @@ private struct ToolPillHead: View {
 
 /// The instruction line. Wraps (centred) to whatever width the pill has.
 struct ToolPillDescription: View {
-    let viewModel: EditorViewModel
+    let text: String
+    var identifier = "ToolPillDescription"
 
     var body: some View {
-        Text(ToolPillState.description(viewModel))
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("ToolPillDescription")
+        if !text.isEmpty {
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(identifier)
+        }
     }
 }
 
@@ -259,7 +497,7 @@ struct ToolPillMeasure: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.head = $0 }
             pill.actions(measuring: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.actions = $0 }
-            Text(ToolPillState.description(viewModel))
+            Text(ToolPillContent.make(viewModel).description)
                 .font(.subheadline)
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.description = $0 }

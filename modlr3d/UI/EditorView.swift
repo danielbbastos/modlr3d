@@ -422,6 +422,9 @@ struct EditorView: View {
             #endif
             if viewModel == nil {
                 viewModel = EditorViewModel(project: project, modelContext: modelContext)
+                if let viewModel, NewDocumentDefaults.takeNew(project.persistentModelID) {
+                    NewDocumentDefaults.apply(to: viewModel)
+                }
                 viewModel?.debugSeedIfRequested()
                 #if DEBUG
                 OpenTiming.mark("view model built")
@@ -611,7 +614,10 @@ struct EditorView: View {
     /// The tool pill (Extrude, Offset Face, Revolve, Sweep, Loft…) is up:
     /// a tool is armed on a pick and the mode is one of the tool's own.
     private func toolPillShowing(_ viewModel: EditorViewModel) -> Bool {
-        guard viewModel.toolOutline != nil, !viewModel.visualizeActive else { return false }
+        guard !viewModel.visualizeActive else { return false }
+        // Chamfer, Fillet, Shell, Replace / Delete Face, Plane, Axis, Scale,
+        // Rotate, Pattern and the primitive edit share the pill.
+        if viewModel.toolOutline == nil { return viewModel.bodyToolPillTool != nil }
         switch viewModel.mode {
         case .faceSelected, .extruding, .pickingRevolveAxis, .pickingSweepPath, .pickingLoftProfiles:
             return true
@@ -767,309 +773,6 @@ struct EditorView: View {
         .background(.regularMaterial, in: Capsule())
         .shadow(color: .black.opacity(0.15), radius: 8, y: 2)
         .padding(.top, 8)
-    }
-
-    /// Measure tool pill: prompts for picks, then shows distance + deltas.
-    /// Chamfer/Fillet bar (Phase E, spec §4.3): shows the pick prompt, the
-    /// size field (setback/radius), and Apply/Cancel.
-    private func blendBar(_ kind: BlendKind, _ viewModel: EditorViewModel) -> some View {
-        let value = Binding(
-            get: { viewModel.blendValue },
-            set: { viewModel.blendValue = max(0, $0) })
-        return AdaptiveBar(style: .capsule, spacing: 12) {
-            Image(systemName: kind == .chamfer ? "square.on.circle" : "circle.circle")
-            // When the kernel refused the current size/pick, say WHY — the
-            // typed diagnostic replaces the count until the preview is valid
-            // again. Concrete color, not hierarchical .secondary (gotcha 10).
-            if let failure = viewModel.blendPreviewFailure,
-               !viewModel.blendSelectedEdges.isEmpty {
-                Text(failure)
-                    .font(.subheadline)
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
-                    .accessibilityIdentifier("BlendFailureHint")
-            } else {
-                Text(viewModel.blendSelectedEdges.isEmpty
-                     ? L("Tap edges to \(Localization.midSentence(kind.title))")
-                     : LCount(viewModel.blendSelectedEdgeCount,
-                              one: "\(viewModel.blendSelectedEdgeCount) edge selected",
-                              other: "\(viewModel.blendSelectedEdgeCount) edges selected"))
-                    .font(.subheadline)
-                    .fixedSize()
-            }
-            Divider().frame(height: 20)
-            Text(kind.valueLabel).font(.caption).foregroundStyle(.barLabel).fixedSize()
-            // Text, applied live, arithmetic allowed — see ExpressionValueField.
-            ExpressionValueField(placeholder: settings.unit.symbol, value: value,
-                                 clamp: nil, identifier: "BlendValueField")
-            Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
-            // While dragging, show the kernel-derived ceiling the drag is
-            // clamped to, so the stop doesn't read as a stuck gesture.
-            if let cap = viewModel.blendDragMax {
-                Text("max \(settings.unit.display(fromMM: cap), format: .number.precision(.fractionLength(0...1)))")
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-                    .accessibilityIdentifier("BlendMaxHint")
-            }
-        } actions: {
-            Button("Cancel") { viewModel.cancelBlend() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("BlendCancel")
-            Button("Apply") { viewModel.commitBlend() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.canCommitBlend)
-                .accessibilityIdentifier("BlendApply")
-        }
-    }
-
-    /// Shell bar (Phase E, spec §4.4): pick prompt, wall-thickness field,
-    /// Apply/Cancel. Zero picked faces is valid (enclosed hollow).
-    /// Replace Face bar (spec §4.12): a two-stage pick, so the bar's job is to
-    /// say which stage you are in and — when the kit refuses — why.
-    private func replaceFaceBar(_ viewModel: EditorViewModel) -> some View {
-        AdaptiveBar(style: .capsule, spacing: 12) {
-            Image(systemName: "arrow.up.and.down.square")
-            Text(replaceFaceHint(viewModel))
-                .font(.subheadline)
-                .fixedSize()
-            if viewModel.replaceSourceFace != nil {
-                Divider().frame(height: 20)
-                Toggle("Flip", isOn: Binding(
-                    get: { viewModel.replaceFaceFlip },
-                    set: { viewModel.replaceFaceFlip = $0 }))
-                    .toggleStyle(.button)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("ReplaceFaceFlip")
-            }
-        } actions: {
-            Button("Cancel") { viewModel.cancelReplaceFace() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("ReplaceFaceCancel")
-            Button("Apply") { viewModel.commitReplaceFace() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.canCommitReplaceFace)
-                .accessibilityIdentifier("ReplaceFaceApply")
-        }
-    }
-
-    /// Stage prompt, or the kit's refusal. A refusal is the interesting case:
-    /// "not parallel" is a real geometric answer, not a glitch, and saying it
-    /// beats a disabled Apply with no explanation.
-    private func replaceFaceHint(_ viewModel: EditorViewModel) -> String {
-        if let refusal = viewModel.replaceFaceRefusal {
-            return refusal.prefix(1).uppercased() + refusal.dropFirst()
-        }
-        if viewModel.replaceSourceFace == nil { return L("Tap the face to replace") }
-        if viewModel.replaceTargetPlane == nil { return L("Now tap the face to move it to") }
-        return L("Ready — Apply to replace")
-    }
-
-    /// Delete Face bar (spec §4.16). No parameter to set — the whole control
-    /// is "which faces", so the bar reports the pick and why Apply is off.
-    private func deleteFaceBar(_ viewModel: EditorViewModel) -> some View {
-        AdaptiveBar(style: .capsule, spacing: 12) {
-            Image(systemName: "square.slash")
-            Text(deleteFaceHint(viewModel))
-                .font(.subheadline)
-                .fixedSize()
-        } actions: {
-            Button("Cancel") { viewModel.cancelDeleteFace() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("DeleteFaceCancel")
-            Button("Apply") { viewModel.commitDeleteFace() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.canCommitDeleteFace)
-                .accessibilityIdentifier("DeleteFaceApply")
-        }
-    }
-
-    /// The bar's text. A picked face with NO preview means OCCT could not
-    /// close the gap — say that, rather than leaving a disabled Apply with no
-    /// explanation (§4.16: some deletions legitimately leave a sheet body).
-    private func deleteFaceHint(_ viewModel: EditorViewModel) -> String {
-        if viewModel.deleteFaceBodyID == nil { return L("Tap a body to edit") }
-        let count = viewModel.deleteFaceTargets.count
-        if count == 0 { return L("Tap the faces to delete") }
-        if viewModel.deleteFacePreview == nil {
-            return L("The surrounding faces can't heal that")
-        }
-        return LCount(count, one: "\(count) face to delete", other: "\(count) faces to delete")
-    }
-
-    private func shellBar(_ viewModel: EditorViewModel) -> some View {
-        let value = Binding(
-            get: { viewModel.shellThickness },
-            set: { viewModel.shellThickness = max(0, $0) })
-        return AdaptiveBar(style: .capsule, spacing: 12) {
-            Image(systemName: "cube.transparent")
-            Text(viewModel.shellBodyID == nil
-                 ? L("Tap a body to shell")
-                 : viewModel.shellSelectedFaces.isEmpty
-                    ? L("Tap faces to open (or Apply for a closed hollow)")
-                    : LCount(viewModel.shellSelectedFaces.count,
-                             one: "\(viewModel.shellSelectedFaces.count) face open",
-                             other: "\(viewModel.shellSelectedFaces.count) faces open"))
-                .font(.subheadline)
-                .fixedSize()
-            Divider().frame(height: 20)
-            Text("Thickness").font(.caption).foregroundStyle(.barLabel).fixedSize()
-            ExpressionValueField(placeholder: settings.unit.symbol, value: value,
-                                 clamp: nil, identifier: "ShellThicknessField")
-            Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
-        } actions: {
-            Button("Cancel") { viewModel.cancelShell() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("ShellCancel")
-            Button("Apply") { viewModel.commitShell() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.canCommitShell)
-                .accessibilityIdentifier("ShellApply")
-        }
-    }
-
-    /// Add Axis bar (spec §6.2). The construction is derived from the picks
-    /// rather than chosen up front, so the bar's job is to NAME what the
-    /// current picks resolve to — otherwise "tap two flat faces" and "tap one"
-    /// would look identical right up until Apply.
-    private func axisBar(_ viewModel: EditorViewModel) -> some View {
-        let value = settings.unit.binding(Binding(
-            get: { viewModel.axisLength },
-            set: { viewModel.axisLength = max(0.001, $0) }))
-        return AdaptiveBar(style: .capsule, spacing: 12) {
-            Menu {
-                ForEach(AxisConstruction.allCases, id: \.self) { construction in
-                    Button {
-                        viewModel.axisConstruction = construction
-                    } label: {
-                        Label(construction.menuTitle, systemImage: construction.symbol)
-                    }
-                }
-            } label: {
-                Image(systemName: viewModel.axisConstruction.symbol)
-            }
-            .accessibilityIdentifier("AxisConstructionMenu")
-            Text(viewModel.axisConstructionLabel)
-                .font(.subheadline)
-                .fixedSize()
-            Divider().frame(height: 20)
-            Text("Length").font(.caption).foregroundStyle(.barLabel).fixedSize()
-            TextField(settings.unit.symbol, value: value,
-                      format: .number.precision(.fractionLength(0...3)))
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 64)
-                .multilineTextAlignment(.trailing)
-                .keyboardType(.decimalPad)
-                .accessibilityIdentifier("AxisLengthField")
-            Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
-        } actions: {
-            Button("Cancel") { viewModel.cancelAxisTool() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("AxisCancel")
-            Button("Apply") { viewModel.commitAxis() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.canCommitAxis)
-                .accessibilityIdentifier("AxisApply")
-        }
-    }
-
-    /// Construct ▸ Plane bar (spec §6.1): the construction (switchable), what
-    /// to tap next, the one parameter the construction has — Offset's
-    /// distance, Through Edge's angle, On Curve's position — and Apply.
-    private func planeBar(_ viewModel: EditorViewModel) -> some View {
-        let construction = viewModel.planeConstruction
-        return AdaptiveBar(style: .capsule, spacing: 12) {
-            Menu {
-                ForEach(PlaneConstruction.allCases, id: \.self) { option in
-                    Button {
-                        viewModel.planeConstruction = option
-                    } label: {
-                        Label(option.title, systemImage: option.symbol)
-                    }
-                }
-            } label: {
-                Image(systemName: construction.symbol)
-            }
-            .accessibilityIdentifier("PlaneConstructionMenu")
-            Text(viewModel.planeToolPrompt)
-                .font(.subheadline)
-                .fixedSize()
-                .accessibilityIdentifier("PlaneToolPrompt")
-            if construction.usesOffset {
-                Divider().frame(height: 20)
-                Text("Offset").font(.caption).foregroundStyle(.barLabel).fixedSize()
-                TextField(settings.unit.symbol, value: settings.unit.binding(Binding(
-                    get: { viewModel.planeOffsetDistance },
-                    set: { viewModel.planeOffsetDistance = $0 })),
-                          format: .number.precision(.fractionLength(0...3)))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 64)
-                    .multilineTextAlignment(.trailing)
-                    .keyboardType(.numbersAndPunctuation)
-                    .accessibilityIdentifier("PlaneOffsetField")
-                Text(settings.unit.symbol).font(.caption).foregroundStyle(.barLabel).fixedSize()
-            }
-            if construction.usesAngle {
-                Divider().frame(height: 20)
-                Text("Angle").font(.caption).foregroundStyle(.barLabel).fixedSize()
-                TextField("°", value: Binding(
-                    get: { viewModel.planeAngleDegrees },
-                    set: { viewModel.planeAngleDegrees = $0 }),
-                          format: .number.precision(.fractionLength(0...2)))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 56)
-                    .multilineTextAlignment(.trailing)
-                    .keyboardType(.numbersAndPunctuation)
-                    .accessibilityIdentifier("PlaneAngleField")
-                Text("°").font(.caption).foregroundStyle(.barLabel).fixedSize()
-            }
-            if construction.usesCurvePosition {
-                Divider().frame(height: 20)
-                Text("Position").font(.caption).foregroundStyle(.barLabel).fixedSize()
-                TextField("%", value: Binding(
-                    get: { viewModel.planeCurveFraction * 100 },
-                    set: { viewModel.planeCurveFraction = min(max($0, 0), 100) / 100 }),
-                          format: .number.precision(.fractionLength(0...1)))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 56)
-                    .multilineTextAlignment(.trailing)
-                    .keyboardType(.decimalPad)
-                    .accessibilityIdentifier("PlaneCurvePositionField")
-                Text("%").font(.caption).foregroundStyle(.barLabel).fixedSize()
-            }
-        } actions: {
-            if !viewModel.planePicks.isEmpty {
-                Button("Clear") { viewModel.clearPlanePicks() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("PlaneClear")
-            }
-            Button("Cancel") { viewModel.cancelPlaneTool() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("PlaneCancel")
-            Button("Apply") { viewModel.commitPlane() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!viewModel.canCommitPlane)
-                .accessibilityIdentifier("PlaneApply")
-        }
     }
 
     /// Offset Edge bar (spec §1.9): Single/Chain type, the signed distance,
@@ -1639,21 +1342,10 @@ struct EditorView: View {
                     // Selection info strip sits above the numeric bar when
                     // both are visible (spec §16.3).
                     SelectionInfoBar(viewModel: viewModel)
-                    // Chamfer/Fillet pick replaces the numeric bar with the
-                    // blend bar (both bottom-anchored; never stacked).
-                    if case .pickingBlendEdges(let kind) = viewModel.mode {
-                        blendBar(kind, viewModel)
-                    } else if case .pickingShellFaces = viewModel.mode {
-                        shellBar(viewModel)
-                    } else if case .pickingDeleteFaces = viewModel.mode {
-                        deleteFaceBar(viewModel)
-                    } else if case .pickingReplaceFace = viewModel.mode {
-                        replaceFaceBar(viewModel)
-                    } else if case .pickingAxisReferences = viewModel.mode {
-                        axisBar(viewModel)
-                    } else if case .pickingPlaneReferences = viewModel.mode {
-                        planeBar(viewModel)
-                    } else if viewModel.mode.sketchTool == .offset {
+                    // (Chamfer, Fillet, Shell, Replace / Delete Face, Plane,
+                    // Axis, Scale, Rotate, Pattern and the primitive edit draw
+                    // no bar: the top tool pill and the options popover.)
+                    if viewModel.mode.sketchTool == .offset {
                         sketchOffsetBar(viewModel)
                     } else {
                         NumericInputBar(viewModel: viewModel)
@@ -2285,41 +1977,6 @@ struct EditorView: View {
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
                     }
-                } else if case .patterning = viewModel.mode {
-                    statusPill(
-                        icon: "square.grid.3x3",
-                        text: L("Set pattern options below, then Apply")
-                    ) {
-                        Button("Cancel") {
-                            viewModel.cancelPattern()
-                        }
-                        .controlSize(.small)
-                        .keyboardShortcut(.cancelAction)
-                    }
-                } else if case .rotatingAroundAxis = viewModel.mode {
-                    statusPill(
-                        icon: "arrow.clockwise",
-                        text: viewModel.rotateAxisState?.hasAxis == true
-                            ? L("Drag to rotate, or type an angle")
-                            : L("Tap a sketch line, or pick a world axis")
-                    ) {
-                        if viewModel.rotateAxisState?.hasAxis != true {
-                            Button("X") { viewModel.setRotateWorldAxis(.x) }
-                                .controlSize(.small)
-                                .accessibilityIdentifier("RotateAxisX")
-                            Button("Y") { viewModel.setRotateWorldAxis(.y) }
-                                .controlSize(.small)
-                                .accessibilityIdentifier("RotateAxisY")
-                            Button("Z") { viewModel.setRotateWorldAxis(.z) }
-                                .controlSize(.small)
-                                .accessibilityIdentifier("RotateAxisZ")
-                        }
-                        Button("Cancel") {
-                            viewModel.cancelRotateAxis()
-                        }
-                        .controlSize(.small)
-                        .keyboardShortcut(.cancelAction)
-                    }
                 } else if case .translating = viewModel.mode {
                     statusPill(
                         icon: "arrow.right.to.line",
@@ -2524,6 +2181,14 @@ struct EditorView: View {
             // The sketch hint hangs from the top edge, in the top bar's row.
             .overlay(alignment: .top) { topBarSketchHint(viewModel) }
             .overlay(alignment: .top) { topBarToolPill(viewModel) }
+            // A body tool's popover belongs to that tool.
+            .onChange(of: viewModel.activeBodyTool) { _, _ in viewModel.showToolOptions = false }
+            // The draft follows the edited body and its size (another body,
+            // an undo, a drag), so a stale draft is never pushed back.
+            .onChange(of: viewModel.editingPrimitiveBody?.primitive, initial: true) { _, _ in
+                viewModel.primitiveDraft = viewModel.editingPrimitiveBody?.primitive
+                    .map(PrimitiveFields.values(for:)) ?? []
+            }
             .dismissibleSheet(isPresented: Bindable(viewModel).showHelixOptions) {
                 HelixOptionsSheet { radius, pitch, turns in
                     viewModel.commitHelixSweep(radius: radius, pitch: pitch, turns: turns)

@@ -64,6 +64,8 @@ struct ToolOptionsForm: View {
         VStack(alignment: .leading, spacing: 12) {
             if let outline = viewModel.toolOutline {
                 content(outline)
+            } else if let tool = viewModel.activeBodyTool {
+                BodyToolOptionsForm(viewModel: viewModel, tool: tool)
             }
         }
         .padding(16)
@@ -350,7 +352,7 @@ struct ToolOptionsForm: View {
 // MARK: - Inset-list pieces
 
 /// Rows on one rounded background, a hairline between them.
-private struct OptionGroup<Content: View>: View {
+struct OptionGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -368,7 +370,7 @@ private struct OptionGroup<Content: View>: View {
 }
 
 /// A title on the left, its control on the right.
-private struct OptionRow<Trailing: View>: View {
+struct OptionRow<Trailing: View>: View {
     let title: String
     @ViewBuilder var trailing: Trailing
 

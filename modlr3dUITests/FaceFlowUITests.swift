@@ -44,7 +44,7 @@ final class FaceFlowUITests: XCTestCase {
         dragPullArrow(app, to: pullEnd)
 
         // Complete the tool.
-        app.buttons["Extrude"].firstMatch.tap()
+        app.buttons["ToolApplyButton"].firstMatch.tap()
 
         // Seed add + face extrude = two undoable commands.
         let undo = app.buttons["UndoButton"]
@@ -81,7 +81,7 @@ final class FaceFlowUITests: XCTestCase {
         // Push the top face DOWN (inward) via its arrow handle — the failure case.
         let pushEnd = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.58))
         dragPullArrow(app, to: pushEnd)
-        app.buttons["Extrude"].firstMatch.tap()
+        app.buttons["ToolApplyButton"].firstMatch.tap()
 
         // Exactly one body remains: the truncated box. It is selected on commit.
         let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch

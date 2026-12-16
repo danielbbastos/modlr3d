@@ -121,34 +121,22 @@ final class CompactWidthBarUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5),
                       "Tapping the top face should arm the extrude bar")
 
-        // The two controls called out in the bug report, plus the widest label
-        // in the bar, which is the first to be squeezed.
-        assertReadsHorizontally(app.buttons["Extrude"], minimumWidth: 50, "Extrude button")
-        assertReadsHorizontally(app.buttons["Cancel"], minimumWidth: 44, "Cancel button")
-        assertReadsHorizontally(app.buttons["Offset Plane"], minimumWidth: 70, "Offset Plane button")
+        // The top tool pill's Apply and Cancel must read horizontally.
+        assertReadsHorizontally(app.buttons["ToolApplyButton"], minimumWidth: 44, "Apply button")
+        assertReadsHorizontally(app.buttons["ToolCancelButton"], minimumWidth: 44, "Cancel button")
 
-        // The bar must leave the tool palette usable: Delete is its last entry
-        // and was unreachable under the old layout.
+        // The Modify submenu never scrolls: rows that do not fit move into
+        // More, so Cancel selection and Delete stay reachable.
+        XCTAssertTrue(app.buttons["CancelSelectionButton"].isHittable)
         let delete = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 3))
-        // Nine entries do not fit an iPhone portrait screen above the info
-        // strip and the bar, so the palette scrolls there (ViewThatFits); the
-        // requirement is that Delete is reachable — directly or by scrolling
-        // the palette — rather than sitting under the bar where no scroll
-        // could reveal it (the original defect).
-        if !delete.isHittable {
-            let palette = app.scrollViews["ToolPalette"]
-            XCTAssertTrue(palette.exists, "A palette that does not fit should scroll")
-            palette.swipeUp()
-        }
-        XCTAssertTrue(delete.isHittable,
-                      "The extrude bar is covering the tool palette's last entry")
+        XCTAssertTrue(delete.isHittable, "Delete must stay reachable while extruding")
 
-        // …and it must not swallow the viewport. The old bar reached ~40%.
-        let barTop = app.buttons["Extrude"].frame.minY
+        // …and the pill must not swallow the viewport: it hangs from the top.
+        let pillBottom = app.buttons["ToolApplyButton"].frame.maxY
         let screenHeight = window.frame.height
-        XCTAssertGreaterThan(barTop, screenHeight * 0.6,
-                             "The extrude bar starts \(barTop)pt down a \(screenHeight)pt screen — too tall")
+        XCTAssertLessThan(pillBottom, screenHeight * 0.4,
+                          "The tool pill reaches \(pillBottom)pt down a \(screenHeight)pt screen — too tall")
     }
 
     /// Landscape is the tightest case: on every iPhone but the Max/Plus the
@@ -168,28 +156,29 @@ final class CompactWidthBarUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5),
                       "Tapping the top face should arm the extrude bar in landscape")
 
-        assertReadsHorizontally(app.buttons["Extrude"], minimumWidth: 50, "Extrude button")
-        assertReadsHorizontally(app.buttons["Cancel"], minimumWidth: 44, "Cancel button")
+        assertReadsHorizontally(app.buttons["ToolApplyButton"], minimumWidth: 44, "Apply button")
+        assertReadsHorizontally(app.buttons["ToolCancelButton"], minimumWidth: 44, "Cancel button")
 
-        // The palette cannot show all eight tools in ~390pt on any layout, so
-        // the requirement here is that Delete is *reachable* by scrolling —
-        // not that it is on screen already. What must not happen is the bar
-        // growing until the palette has no usable scroll region left.
+        // In ~390pt the Modify submenu cannot show every tool: the rest move
+        // into More (no scrolling), and the lit Extrude row stays on the rail.
+        XCTAssertTrue(app.buttons["CancelSelectionButton"].isHittable)
+        XCTAssertTrue(app.buttons["ExtrudeButton"].isHittable)
+        if app.buttons["RailMoreButton"].exists {
+            app.buttons["RailMoreButton"].tap()
+            XCTAssertTrue(app.buttons["IntersectButton"].firstMatch.waitForExistence(timeout: 3)
+                          || app.buttons["Intersect"].firstMatch.waitForExistence(timeout: 3),
+                          "The overflowing tools sit in the More column")
+            app.buttons["RailMoreButton"].tap()
+        }
         let delete = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 3))
-        if !delete.isHittable {
-            let palette = app.scrollViews.containing(.staticText, identifier: "Sketch").firstMatch
-            XCTAssertTrue(palette.exists, "Tool palette should be a scrollable column")
-            palette.swipeUp()
-        }
-        XCTAssertTrue(delete.isHittable,
-                      "The tool palette's last entry is unreachable even after scrolling")
+        XCTAssertTrue(delete.isHittable, "Delete must stay reachable in landscape")
 
-        // The bar must still leave the model visible to work on.
-        let barTop = app.buttons["Extrude"].frame.minY
+        // The pill hangs from the top and leaves the model visible.
+        let pillBottom = app.buttons["ToolApplyButton"].frame.maxY
         let screenHeight = window.frame.height
-        XCTAssertGreaterThan(barTop, screenHeight * 0.5,
-                             "The bar starts \(barTop)pt down a \(screenHeight)pt landscape screen — it covers over half the viewport")
+        XCTAssertLessThan(pillBottom, screenHeight * 0.5,
+                          "The pill reaches \(pillBottom)pt down a \(screenHeight)pt landscape screen")
     }
 
     /// The primitive dimension bar, which showed "B/o/x" stacked vertically.
@@ -203,9 +192,11 @@ final class CompactWidthBarUITests: XCTestCase {
         XCTAssertGreaterThan(title.frame.width, title.frame.height,
                              "The 'Box' title is wrapping one character per line")
 
-        assertReadsHorizontally(app.buttons["Done"], minimumWidth: 44, "Done button")
+        assertReadsHorizontally(app.buttons["PrimitiveDone"], minimumWidth: 44, "Done button")
 
-        // Every dimension field must be reachable, not squeezed off the bar.
+        // The dimension fields live in the tool options popover.
+        app.buttons["ToolOptionsButton"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["PrimitiveField-0"].waitForExistence(timeout: 3))
         let fields = app.textFields
         XCTAssertEqual(fields.count, 3, "A box should offer width/depth/height fields")
         for index in 0..<3 {

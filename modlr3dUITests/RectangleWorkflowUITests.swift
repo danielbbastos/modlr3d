@@ -157,11 +157,11 @@ final class RectangleWorkflowUITests: XCTestCase {
         attach(app, "gallery-undo-before-profile-check")
         app.buttons["ExitSketchButton"].tap()
         p(app, 0.5, 0.74).tap()
-        XCTAssertFalse(app.buttons["Extrude"].exists,
+        XCTAssertFalse(app.buttons["ToolApplyButton"].exists,
                        "Undo must remove the profile, not only clear selection")
         app.buttons["RedoButton"].tap()
         p(app, 0.5, 0.74).tap()
-        XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 3),
                       "Redo must restore the usable profile; selection badges need not return")
         attach(app, "gallery-redo-restored-profile")
     }
@@ -295,7 +295,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         // Inside the resized rectangle near the left side. Center-based or
         // first-corner/right-anchored shrinking leaves this point outside.
         p(app, 0.39, 0.47).tap()
-        XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 3),
                       "Reverse-drag width editing must preserve the left side")
     }
 
@@ -403,7 +403,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         // This is inside the reflected quadrant, not a diagonal rectangle
         // starting at (.52, .48).
         p(app, 0.45, 0.42).tap()
-        XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 3))
     }
 
     func testThreePointRectangleDragCreatesRotatedExtrudableProfile() {
@@ -419,7 +419,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         attach(app, "three-point-rectangle")
         app.buttons["ExitSketchButton"].tap()
         p(app, 0.46, 0.515).tap()
-        XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 3))
     }
 
     func testThreePointHeightCanBeEditedWithoutLosingBaselineBadge() {
@@ -645,10 +645,10 @@ final class RectangleWorkflowUITests: XCTestCase {
         app.buttons["ExitSketchButton"].tap()
         app.buttons["UndoButton"].tap()
         p(app, 0.46, 0.515).tap()
-        XCTAssertFalse(app.buttons["Extrude"].exists, "One undo removes the whole rectangle")
+        XCTAssertFalse(app.buttons["ToolApplyButton"].exists, "One undo removes the whole rectangle")
         app.buttons["RedoButton"].tap()
         p(app, 0.46, 0.515).tap()
-        XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 3))
     }
 
     func testArmedCircleDrawsAtExistingRectangleCornerInsteadOfMovingIt() {

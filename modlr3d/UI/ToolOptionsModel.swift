@@ -113,11 +113,14 @@ nonisolated enum ToolRailRules {
     }
 
     /// Revolve, Sweep, Loft and Helix start from a plain profile extrude:
-    /// reachable from it, or from another of their picks (which first
-    /// returns to it). A tool already past its pick has no way back.
-    static func canSwitchProfileTool(hasSketch: Bool, isExtrudeKind: Bool,
+    /// reachable from it, from another of their picks, or from a built
+    /// Revolve / Sweep / Loft on the same profile (each first returns to the
+    /// plain extrude, `EditorViewModel.returnToProfileExtrude`).
+    /// `isProfileKind`: the tool is an extrude, revolve, sweep or loft (not
+    /// an Offset Plane).
+    static func canSwitchProfileTool(hasSketch: Bool, isProfileKind: Bool,
                                      extruding: Bool, picking: Bool) -> Bool {
-        hasSketch && ((isExtrudeKind && extruding) || picking)
+        hasSketch && ((isProfileKind && extruding) || picking)
     }
 
     /// The armed tool shows the Extrude Distance field (a plain extrude, not
@@ -148,5 +151,128 @@ nonisolated enum ToolRailRules {
     /// rotate, and not a curved region that cannot be pulled.
     static func hasOptions(faceTransformActive: Bool, curvedRegion: Bool, offsetFace: Bool) -> Bool {
         !faceTransformActive && (!curvedRegion || offsetFace)
+    }
+}
+
+/// The body-mode tools that share the top tool pill and the options popover
+/// with the Extrude family (no bottom bar): the Modify edits that pick on a
+/// body, Reference ▸ Plane / Axis, and Scale, Rotate, Pattern and the
+/// primitive edit.
+nonisolated enum BodyTool: Equatable, Sendable {
+    case chamfer, fillet, shell, replaceFace, deleteFace, imprint
+    case axis, plane
+    case scale, rotate, pattern
+    case primitive
+
+    /// The tool the editor is in, if it is one of these. Scale's numeric
+    /// entry rides on top of whatever mode it was opened from, so it wins.
+    @MainActor
+    static func active(mode: EditorMode, scaleEntryActive: Bool, editingPrimitive: Bool) -> BodyTool? {
+        if scaleEntryActive { return .scale }
+        switch mode {
+        case .pickingBlendEdges(let kind): return kind == .chamfer ? .chamfer : .fillet
+        case .pickingShellFaces: return .shell
+        case .pickingReplaceFace: return .replaceFace
+        case .pickingDeleteFaces: return .deleteFace
+        case .pickingImprintSketch: return .imprint
+        case .pickingAxisReferences: return .axis
+        case .pickingPlaneReferences: return .plane
+        case .rotatingAroundAxis: return .rotate
+        case .patterning: return .pattern
+        case .editingPrimitive: return editingPrimitive ? .primitive : nil
+        default: return nil
+        }
+    }
+
+    /// A Modify-group tool: the rail swaps to the Modify submenu with its
+    /// row lit, as for the Extrude family.
+    var isModifyGroup: Bool {
+        switch self {
+        case .chamfer, .fillet, .shell, .replaceFace, .deleteFace, .imprint: true
+        default: false
+        }
+    }
+
+    /// The tool draws the top tool pill (Imprint keeps its own prompt pill).
+    var usesToolPill: Bool { self != .imprint }
+
+    /// The tool has something for the options popover. Delete Face and
+    /// Replace Face have no parameter (Replace Face's Flip sits in the pill);
+    /// Rotate has its angle once the axis is set.
+    func hasOptions(rotateHasAxis: Bool) -> Bool {
+        switch self {
+        case .deleteFace, .replaceFace, .imprint: false
+        case .rotate: rotateHasAxis
+        default: true
+        }
+    }
+
+    /// Where the options button goes for these tools: there is never a value
+    /// pill, and the rail label needs a lit rail row (Modify-group tools).
+    func optionsLocation(_ setting: ModifyToolOptionsLocation) -> ModifyToolOptionsLocation {
+        setting.effective(hasValuePill: false, hasActiveRailRow: isModifyGroup)
+    }
+}
+
+/// What the pill says for the body tools: a short status beside the title
+/// (a count, or a refusal shown in orange) and the instruction beneath.
+nonisolated enum BodyToolText {
+    struct Status: Equatable {
+        var text: String
+        var isFailure: Bool
+    }
+
+    /// Chamfer / Fillet: the kernel's refusal while edges are picked, else
+    /// the edge count.
+    static func blendStatus(edgeCount: Int, failure: String?) -> Status? {
+        guard edgeCount > 0 else { return nil }
+        if let failure { return Status(text: failure, isFailure: true) }
+        return Status(text: LCount(edgeCount, one: "\(edgeCount) edge selected",
+                                   other: "\(edgeCount) edges selected"), isFailure: false)
+    }
+
+    static func blendInstruction(kindTitle: String, edgeCount: Int) -> String {
+        edgeCount == 0
+            ? L("Tap edges to \(Localization.midSentence(kindTitle))")
+            : L("Drag to resize, or set the size in the options")
+    }
+
+    static func shellStatus(hasBody: Bool, openFaces: Int) -> Status? {
+        guard hasBody, openFaces > 0 else { return nil }
+        return Status(text: LCount(openFaces, one: "\(openFaces) face open", other: "\(openFaces) faces open"),
+                      isFailure: false)
+    }
+
+    static func shellInstruction(hasBody: Bool) -> String {
+        hasBody ? L("Tap faces to open (or Apply for a closed hollow)") : L("Tap a body to shell")
+    }
+
+    /// Replace Face is a two-stage pick: say which stage, or why the kit
+    /// refused.
+    static func replaceFaceStatus(refusal: String?) -> Status? {
+        guard let refusal, !refusal.isEmpty else { return nil }
+        return Status(text: refusal.prefix(1).uppercased() + refusal.dropFirst(), isFailure: true)
+    }
+
+    static func replaceFaceInstruction(hasSource: Bool, hasTarget: Bool) -> String {
+        if !hasSource { return L("Tap the face to replace") }
+        if !hasTarget { return L("Now tap the face to move it to") }
+        return L("Ready — Apply to replace")
+    }
+
+    /// A picked face with no preview: the neighbours cannot close the gap.
+    static func deleteFaceStatus(hasBody: Bool, count: Int, hasPreview: Bool) -> Status? {
+        guard hasBody, count > 0 else { return nil }
+        if !hasPreview { return Status(text: L("The surrounding faces can't heal that"), isFailure: true) }
+        return Status(text: LCount(count, one: "\(count) face to delete", other: "\(count) faces to delete"),
+                      isFailure: false)
+    }
+
+    static func deleteFaceInstruction(hasBody: Bool) -> String {
+        hasBody ? L("Tap the faces to delete") : L("Tap a body to edit")
+    }
+
+    static func rotateInstruction(hasAxis: Bool) -> String {
+        hasAxis ? L("Drag to rotate (5° steps), or type an angle") : L("Tap a sketch line, or pick a world axis")
     }
 }

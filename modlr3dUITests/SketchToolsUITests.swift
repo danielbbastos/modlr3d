@@ -84,7 +84,7 @@ final class SketchToolsUITests: XCTestCase {
 
         // Tap inside the polygon: profile detection should open Extrude.
         polygonCenter.tap()
-        XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 3),
                       "Tapping inside the polygon should start the Extrude tool")
     }
 }

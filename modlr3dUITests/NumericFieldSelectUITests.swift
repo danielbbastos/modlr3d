@@ -65,6 +65,8 @@ final class NumericFieldSelectUITests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 3))
         entry.tap()
 
+        // The offset field lives in the tool options popover.
+        app.buttons["ToolOptionsButton"].firstMatch.tap()
         let field = app.textFields["PlaneOffsetField"]
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         let seeded = (field.value as? String) ?? ""

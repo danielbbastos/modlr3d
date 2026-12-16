@@ -71,7 +71,7 @@ final class SweepLoftUITests: XCTestCase {
                       "The second tapped line should chain onto the path")
 
         // Commit: the swept body is created and selected.
-        app.buttons["SweepCommit"].tap()
+        app.buttons["ToolApplyButton"].tap()
         let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
         XCTAssertTrue(deleteButton.isEnabled, "Swept body should be selected")

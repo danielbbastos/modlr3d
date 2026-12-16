@@ -38,8 +38,11 @@ final class SketchTransformUITests: XCTestCase {
             "Rotate Axis should prompt for an axis"
         )
 
-        // World X axis → the angle bar appears.
+        // World X axis → the angle field (in the options popover).
         app.buttons["RotateAxisX"].tap()
+        // The angle lives in the tool options popover.
+        XCTAssertTrue(app.buttons["ToolOptionsButton"].firstMatch.waitForExistence(timeout: 3))
+        app.buttons["ToolOptionsButton"].firstMatch.tap()
         let angleField = app.textFields["RotateAxisAngle"]
         XCTAssertTrue(angleField.waitForExistence(timeout: 3),
                       "Choosing an axis should open the angle field")
@@ -48,11 +51,13 @@ final class SketchTransformUITests: XCTestCase {
         // not the keyboard; `replaceText` drives whichever is in front.
         replaceText(angleField, with: "45")
         let apply = app.buttons["RotateAxisApply"]
-        if apply.exists {
+        // The first tap may only close the popover.
+        for _ in 0..<2 where apply.exists {
             apply.tap()
+            sleep(1)
         }
         XCTAssertFalse(angleField.waitForExistence(timeout: 2),
-                       "Committing should dismiss the rotate bar")
+                       "Committing should dismiss the rotate tool")
 
         // Two undoable commands: seed Add and the rotation.
         let undo = app.buttons["UndoButton"]
