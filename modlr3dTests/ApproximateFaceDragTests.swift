@@ -16,12 +16,22 @@ final class ApproximateFaceDragTests: XCTestCase {
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/STEP/armrest-base-plate.step")
 
+    override func setUp() {
+        super.setUp()
+        #if DEBUG
+        // These tests cover the approximate (slow-body) path; the fast exact
+        // per-tick path forces itself back on with a positive budget.
+        EditorViewModel.exactFaceDragBudget = 0
+        #endif
+    }
+
     override func tearDown() {
         #if DEBUG
         waitUntil("in-flight jobs finish") {
             EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
         }
         EditorViewModel.approxPauseDelay = 0.2
+        EditorViewModel.exactFaceDragBudget = 0.12
         EditorViewModel.FacePreviewDebug.reset()
         ApproximatePreview.Debug.reset()
         #endif
@@ -91,7 +101,164 @@ final class ApproximateFaceDragTests: XCTestCase {
         wait(for: [landed], timeout: timeout)
     }
 
+    /// Enclosed volume of a closed triangle mesh (divergence theorem).
+    private func meshVolume(_ mesh: RenderMesh) -> Double {
+        var total = 0.0
+        for t in 0..<mesh.triangleCount {
+            let a = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3])])
+            let b = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 1])])
+            let c = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 2])])
+            total += simd_dot(a, simd_cross(b, c)) / 6
+        }
+        return abs(total)
+    }
+
     #if DEBUG
+    func testFastOffsetFaceDragShowsExactPreviewEachTick() throws {
+        try assertFastDragShowsExactEachTick(pushPull: false)
+    }
+
+    func testFastPushPullDragShowsExactPreviewEachTick() throws {
+        try assertFastDragShowsExactEachTick(pushPull: true)
+    }
+
+    private func assertFastDragShowsExactEachTick(pushPull: Bool) throws {
+        EditorViewModel.exactFaceDragBudget = 60
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: pushPull)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+
+        vm.setExtrudeDistance(1.0)
+        // The stopgap shows until the first exact result lands.
+        XCTAssertNotNil(vm.approximateFacePreview)
+        waitUntil("first exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 1.0) < 1e-9 } == true
+        }
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertNotNil(vm.toolContext?.preview)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+        XCTAssertFalse(vm.faceDragExactTooSlow)
+        let first = try XCTUnwrap(vm.toolContext?.preview?.meshRevision)
+
+        vm.setExtrudeDistance(2.0)
+        // No stopgap once an exact result showed; the old one stays meanwhile.
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertNotNil(vm.toolContext?.preview)
+        waitUntil("second exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 2.0) < 1e-9 } == true
+        }
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertNotEqual(vm.toolContext?.preview?.meshRevision, first)
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+        XCTAssertNotNil(vm.toolContext?.preview?.brep)
+    }
+
+    func testFastFacePrismDragSkipsMainActorPrismAfterFirstExact() throws {
+        EditorViewModel.exactFaceDragBudget = 60
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+
+        vm.setExtrudeDistance(1.0)
+        waitUntil("first exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 1.0) < 1e-9 } == true
+        }
+        XCTAssertFalse(vm.faceDragExactTooSlow)
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        let first = try XCTUnwrap(vm.toolContext?.preview?.meshRevision)
+
+        vm.setExtrudeDistance(2.0)
+        // No Euclid prism this tick: the held exact result shows meanwhile.
+        XCTAssertNil(vm.toolContext?.prismTool)
+        XCTAssertEqual(vm.toolContext?.preview?.meshRevision, first)
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        XCTAssertNil(vm.approximateFacePreview)
+        waitUntil("second exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 2.0) < 1e-9 } == true
+        }
+        XCTAssertNotEqual(vm.toolContext?.preview?.meshRevision, first)
+        XCTAssertEqual(vm.toolContext?.isPendingValid, true)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+        XCTAssertNotNil(vm.toolContext?.preview?.brep)
+    }
+
+    /// Crossing zero never holds the other side's result: a grown prism
+    /// result is not shown while the drag now cuts.
+    func testFastFacePrismDragNeverHoldsAResultAcrossZero() throws {
+        EditorViewModel.exactFaceDragBudget = 60
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+
+        vm.setExtrudeDistance(2.0)
+        waitUntil("grown exact result lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 2.0) < 1e-9 } == true
+        }
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        let grown = try XCTUnwrap(vm.toolContext?.preview?.meshRevision)
+
+        vm.setExtrudeDistance(-2.0)
+        XCTAssertNotEqual(vm.toolContext?.preview?.meshRevision, grown)
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, false)
+        waitUntil("cut exact result lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 + 2.0) < 1e-9 } == true
+        }
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+    }
+
+    func testSameSideNeedsABuiltDistanceOnTheSameSideOfZero() {
+        XCTAssertTrue(EditorViewModel.sameSide(2, 1))
+        XCTAssertTrue(EditorViewModel.sameSide(-2, -0.5))
+        XCTAssertFalse(EditorViewModel.sameSide(2, -1))
+        XCTAssertFalse(EditorViewModel.sameSide(-1, 3))
+        XCTAssertFalse(EditorViewModel.sameSide(nil, 1))
+    }
+
+    func testSlowOffsetFaceDragStaysOnApproximation() throws {
+        EditorViewModel.exactFaceDragBudget = 0.05
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0.2
+
+        vm.setExtrudeDistance(1.0)
+        waitUntil("slow exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 1.0) < 1e-9 } == true
+        }
+        XCTAssertTrue(vm.faceDragExactTooSlow)
+        XCTAssertNotNil(vm.approximateFacePreview, "slow body keeps the approximation")
+        let before = EditorViewModel.FacePreviewDebug.counts.all
+        vm.setExtrudeDistance(1.5)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, before, "no exact job per tick")
+        XCTAssertEqual(try XCTUnwrap(vm.approximateFacePreview).distance, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.previewJobsInFlight, 0)
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+        XCTAssertNil(vm.approximateFacePreview)
+    }
+
     func testOffsetFaceDragTicksNeverReachKernel() throws {
         try assertDragTicksNeverReachKernel(pushPull: false)
     }
@@ -119,11 +286,11 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertNil(vm.toolContext?.lastBuiltDistance)
     }
 
-    func testOffsetFacePauseBuildsOnceAndClearsApproximation() throws {
+    func testOffsetFacePauseBuildsOnceAndKeepsMeshResultMidDrag() throws {
         try assertPauseBuildsOnce(pushPull: false)
     }
 
-    func testPushPullPauseBuildsOnceAndClearsApproximation() throws {
+    func testPushPullPauseBuildsOnceAndKeepsMeshResultMidDrag() throws {
         try assertPauseBuildsOnce(pushPull: true)
     }
 
@@ -136,12 +303,23 @@ final class ApproximateFaceDragTests: XCTestCase {
 
         vm.setExtrudeDistance(2)
         XCTAssertNotNil(vm.approximateFacePreview)
-        waitUntil("pause exact preview lands") {
-            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFacePreview == nil
+        waitUntil("pause exact preview and mesh result land") {
+            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFaceResult != nil
         }
         XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
         XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1)
         XCTAssertNotNil(vm.toolContext?.preview?.brep)
+        // The exact preview feeds validation only: while the pen is down the
+        // scene keeps the mesh result.
+        XCTAssertNotNil(vm.approximateFacePreview)
+        XCTAssertNotNil(vm.approximateFaceResult)
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == vm.toolContext?.preview?.id })
+
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertNil(vm.approximateFaceResult)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == vm.toolContext?.preview?.id })
     }
 
     func testOffsetFaceReleaseLandsExactAndClearsApproximation() throws {
@@ -224,7 +402,7 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0)
     }
 
-    func testSubtractiveDragMarksApproximatePreviewNotAdditive() throws {
+    func testSubtractiveDragShowsMeshResultWithOldBodyGhost() throws {
         let (vm, body) = try editor()
         try tapCap(vm, body, pushPull: false)
         EditorViewModel.approxPauseDelay = 10
@@ -234,27 +412,60 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertEqual(approx.isAdditive, false)
         XCTAssertEqual(approx.distance, -2)
 
-        // The source stays, in its own look and carrying the carve; the
-        // removed slab is the grey ghost - never a red or green tint.
-        let source = try XCTUnwrap(vm.scene.bodies.first { $0.id == body.id })
-        let slab = try XCTUnwrap(vm.scene.bodies.first { $0.id != body.id })
-        XCTAssertEqual(source.carvedBy, slab.id)
-        XCTAssertEqual(source.selectionState, SelectionStateNone.rawValue)
-        XCTAssertFalse(source.isGhost)
-        XCTAssertFalse(source.isTranslucent)
-        XCTAssertTrue(slab.isGhost)
-        XCTAssertTrue(slab.isTranslucent)
-        XCTAssertEqual(slab.baseColor, source.baseColor)
-        XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
-        XCTAssertEqual(vm.scene.bodies.filter { $0.isGhost }.count, 1)
-        // The ghost slab carries the result's edges (its new rim, at least);
-        // the source keeps its own, to be masked by the carve in the renderer.
-        XCTAssertTrue(slab.isApproxSlab)
-        XCTAssertGreaterThan(slab.edges?.segmentCount ?? 0, 0)
-        XCTAssertEqual(source.edges?.segmentCount, body.edges.segmentCount)
+        // Until the first result lands the source shows unchanged, no slab.
+        if vm.approximateFaceResult == nil {
+            let before = vm.scene.bodies.filter { !$0.isGhost && !$0.isTranslucent }
+            XCTAssertEqual(before.map(\.id), [body.id])
+        }
+        waitUntil("mesh result lands") { vm.approximateFaceResult?.distance == -2 }
+
+        // The result stands in for the source in its own look, and the old
+        // body is the one ghost - never a red or green tint.
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == body.id })
+        let solids = vm.scene.bodies.filter { !$0.isGhost && !$0.isTranslucent }
+        XCTAssertEqual(solids.count, 1)
+        let result = try XCTUnwrap(solids.first)
+        XCTAssertGreaterThan(result.renderMesh.triangleCount, 0)
+        XCTAssertEqual(result.selectionState, SelectionStateNone.rawValue)
+        XCTAssertGreaterThan(result.edges?.segmentCount ?? 0, 0)
+        let ghosts = vm.scene.bodies.filter { $0.isGhost }
+        XCTAssertEqual(ghosts.count, 1)
+        let ghost = try XCTUnwrap(ghosts.first)
+        XCTAssertNotEqual(ghost.id, result.id)
+        XCTAssertTrue(ghost.isTranslucent)
+        XCTAssertEqual(ghost.renderMesh.triangleCount, body.render.triangleCount)
+        XCTAssertEqual(ghost.edges?.segmentCount, body.edges.segmentCount)
+        // The cut: material went (the cap's extent is checked on a plain
+        // block in `ApproximateMeshResultTests`).
+        XCTAssertLessThan(meshVolume(result.renderMesh), meshVolume(body.render) - 1)
     }
 
-    func testAdditiveDragDrawsOpaqueSlabInSourceLookWithoutSelectionTint() throws {
+    func testSignFlipNeverDrawsTheOldSignsResult() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(-2)
+        waitUntil("cut result lands") { vm.approximateFaceResult?.distance == -2 }
+        let cutVolume = meshVolume(try XCTUnwrap(vm.approximateFaceResult).mesh)
+
+        // Crossing zero: until the +2 result lands the source shows
+        // unchanged, never the cut result (as a ghost or solid).
+        vm.setExtrudeDistance(2)
+        XCTAssertEqual(vm.approximateFacePreview?.isAdditive, true)
+        // Results land asynchronously, so the cut one is still the latest.
+        XCTAssertEqual(vm.approximateFaceResult?.distance, -2)
+        XCTAssertFalse(vm.scene.bodies.contains {
+            $0.id != body.id && abs(meshVolume($0.renderMesh) - cutVolume) < 1e-3
+        }, "the cut result must not show for a growing drag")
+        let source = try XCTUnwrap(vm.scene.bodies.first { $0.id == body.id })
+        XCTAssertFalse(source.isGhost)
+        XCTAssertTrue(vm.scene.bodies.filter { $0.isGhost }.isEmpty)
+        waitUntil("grow result lands") { vm.approximateFaceResult?.distance == 2 }
+        try assertGrowResultIsGhostOverUntouchedSource(vm, body)
+    }
+
+    func testFacePrismGrowDrawsResultAsGhostOverUntouchedSource() throws {
         let (vm, body) = try editor()
         try tapCap(vm, body, pushPull: false)
         vm.setFaceExtrudes(true)
@@ -262,23 +473,68 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
         vm.setExtrudeDistance(2)
         XCTAssertEqual(vm.approximateFacePreview?.isAdditive, true)
+        waitUntil("mesh result lands") { vm.approximateFaceResult?.distance == 2 }
+        try assertGrowResultIsGhostOverUntouchedSource(vm, body)
+    }
 
+    func testPushPullGrowDrawsResultAsGhostOverUntouchedSource() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: true)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(2)
+        XCTAssertEqual(vm.approximateFacePreview?.isAdditive, true)
+        waitUntil("mesh result lands") { vm.approximateFaceResult?.distance == 2 }
+        try assertGrowResultIsGhostOverUntouchedSource(vm, body)
+    }
+
+    /// The exact preview draws a grown push/pull result as the ghost over the
+    /// untouched body; the drag does the same with the mesh result.
+    private func assertGrowResultIsGhostOverUntouchedSource(_ vm: EditorViewModel, _ body: Body) throws {
         let source = try XCTUnwrap(vm.scene.bodies.first { $0.id == body.id })
-        let slab = try XCTUnwrap(vm.scene.bodies.first { $0.id != body.id })
         XCTAssertEqual(source.selectionState, SelectionStateNone.rawValue)
-        XCTAssertNil(source.carvedBy)
-        XCTAssertFalse(slab.isTranslucent)
-        XCTAssertFalse(slab.isGhost)
-        XCTAssertFalse(slab.isSeeThrough)
-        XCTAssertEqual(slab.selectionState, SelectionStateNone.rawValue)
-        XCTAssertEqual(slab.baseColor, source.baseColor)
-        XCTAssertEqual(slab.material?.baseColor, source.material?.baseColor)
-        XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
-        XCTAssertTrue(slab.isApproxSlab)
-        XCTAssertGreaterThan(slab.edges?.segmentCount ?? 0, 0)
-        XCTAssertGreaterThan(source.edges?.segmentCount ?? 0, 0)
-        // The face's flush old rim is gone from the source's edges while it grows.
-        XCTAssertLessThan(source.edges?.segmentCount ?? .max, body.edges.segmentCount)
+        XCTAssertFalse(source.isGhost)
+        XCTAssertEqual(source.edges?.segmentCount, body.edges.segmentCount)
+        let ghosts = vm.scene.bodies.filter { $0.isGhost }
+        XCTAssertEqual(ghosts.count, 1)
+        let result = try XCTUnwrap(ghosts.first)
+        XCTAssertNotEqual(result.id, source.id)
+        XCTAssertTrue(result.isTranslucent)
+        XCTAssertNil(result.material)
+        XCTAssertGreaterThan(result.renderMesh.triangleCount, 0)
+        XCTAssertGreaterThan(result.edges?.segmentCount ?? 0, 0)
+        XCTAssertGreaterThan(meshVolume(result.renderMesh), meshVolume(body.render) + 1)
+    }
+
+    func testOffsetFaceGrowDrawsResultAsGhostOverUntouchedSource() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(2)
+        XCTAssertEqual(vm.approximateFacePreview?.isAdditive, true)
+        waitUntil("mesh result lands") { vm.approximateFaceResult?.distance == 2 }
+        try assertGrowResultIsGhostOverUntouchedSource(vm, body)
+    }
+
+    func testOffsetFaceApproximateDragHighlightsTheOriginalFaceOnly() throws {
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(-2)
+        XCTAssertNotNil(vm.approximateFacePreview)
+        waitUntil("mesh result lands") { vm.approximateFaceResult?.distance == -2 }
+
+        let fill = try XCTUnwrap(vm.scene.profileFills.first {
+            $0.color == SIMD4<Float>(0.50, 0.74, 1.0, 0.62)
+        })
+        XCTAssertFalse(fill.triangles.isEmpty)
+        XCTAssertEqual(fill.triangles.count % 3, 0)
+        // The blue stays on the original cap (z = 17), never moved with the result.
+        for p in fill.triangles {
+            XCTAssertEqual(Double(p.z), 17, accuracy: 1e-3)
+        }
     }
 
     func testFacePrismDragTicksNeverReachKernel() throws {
@@ -301,7 +557,7 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertNil(vm.toolContext?.lastBuiltDistance)
     }
 
-    func testFacePrismPauseBuildsOnceAndClearsApproximation() throws {
+    func testFacePrismPauseBuildsOnceAndKeepsMeshResultMidDrag() throws {
         let (vm, body) = try editor()
         try tapCap(vm, body, pushPull: false)
         vm.setFaceExtrudes(true)
@@ -312,8 +568,9 @@ final class ApproximateFaceDragTests: XCTestCase {
         vm.setExtrudeDistance(2)
         XCTAssertNotNil(vm.approximateFacePreview)
         waitUntil("pause exact prism preview lands") {
-            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFacePreview == nil
+            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFaceResult != nil
         }
+        XCTAssertNotNil(vm.approximateFacePreview)
         XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
         XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1)
         XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
@@ -329,7 +586,7 @@ final class ApproximateFaceDragTests: XCTestCase {
 
         vm.setExtrudeDistance(2)
         waitUntil("2 mm pause lands") {
-            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFacePreview == nil
+            vm.toolContext?.lastBuiltDistance == 2 && vm.approximateFaceResult != nil
         }
         let pausedBrep = try XCTUnwrap(vm.toolContext?.preview?.brep)
         XCTAssertFalse(OCCTKernel.isKnownValid(pausedBrep))

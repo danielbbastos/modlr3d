@@ -1369,12 +1369,26 @@ final class EditorViewModel {
                   let source = session.document.body(with: sourceID) else { return nil }
             return (approx, source)
         }()
+        // A face drag that grows the body (push/pull, Offset Face or the
+        // face's own prism) draws its mesh result as the ghost over the
+        // untouched source, so the added material shows faint (the exact
+        // preview draws its result that way); a drag that removes material
+        // shows the result solid in the source's place, with the old body as
+        // the ghost.
+        let slabIsGhost = approxSource?.approx.isAdditive ?? false
+        // A result built for the other sign (the drag crossed zero) is not
+        // shown: the source stays unchanged until the matching one lands.
+        let approxFaceResultShown = approximateFaceResult.flatMap { result in
+            approxSource.map { $0.approx.isAdditive == result.isAdditive } == true ? result : nil
+        }
         let facePreviewSource: BodyID? = {
-            // An approximate drag keeps its source body in the scene (carved
-            // by the removed slab, or grown by the added one).
-            if approxSource != nil { return nil }
+            // An approximate drag keeps its source body until its mesh result
+            // lands, then the result stands in for it (unless it is the ghost).
+            if let approxSource {
+                return approxFaceResultShown != nil && !slabIsGhost ? approxSource.source.id : nil
+            }
             return (toolContext?.previewReplacesSource == true && toolContext?.preview != nil
-                    && (!facePullGrows || toolContext?.isOffsetFace == true))
+                    && !facePullGrows)
                 ? toolContext?.sourceBody : nil
         }()
         let approxBlendSource: (approx: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?), source: Body)? = {
@@ -1383,14 +1397,19 @@ final class EditorViewModel {
                   let source = blendSource else { return nil }
             return (approx, source)
         }()
+        // A new chamfer/fillet on concave edges only adds material: like a
+        // growing face drag, the body stays and the result is the ghost.
+        let blendGrows = blendEditingFeature == nil && !blendSelectedEdges.isEmpty
+            && blendSelectedEdges.allSatisfy { !$0.isConvex }
         // A live chamfer/fillet preview also replaces its source body (or ghosts
         // it during a subtractive approximate drag).
         let blendPreviewSource: BodyID? = {
+            if blendGrows { return nil }
             if approxBlendSource != nil {
                 // Editing an existing feature swaps the (already blended)
-                // document body for the unblended source; otherwise the body
-                // itself stays, carved or grown by the slab.
-                return blendEditingFeature != nil ? blendBodyID : nil
+                // document body for the unblended source until the mesh
+                // result lands; the result then stands in for the body.
+                return blendEditingFeature != nil || approximateBlendResult != nil ? blendBodyID : nil
             }
             return blendPreview != nil ? blendBodyID : nil
         }()
@@ -1415,30 +1434,6 @@ final class EditorViewModel {
         // selection tint, so the preview reads as the result.
         let approxNeutralBodyID: BodyID? = approxSource?.source.id
             ?? (blendEditingFeature == nil ? approxBlendSource?.source.id : nil)
-        // The slab that carves a subtractive approximate drag's source body.
-        let approxCarveSlab: (target: BodyID, slab: BodyID)? = {
-            if let approxSource, !approxSource.approx.isAdditive {
-                return (approxSource.source.id, approxFacePreviewID)
-            }
-            if let approxBlendSource, !approxBlendSource.approx.isAdditive {
-                return (approxBlendSource.source.id, approxBlendPreviewID)
-            }
-            return nil
-        }()
-
-        // An additive approximate drag draws its source body's edges without
-        // the old rim the result no longer has (cached once per drag).
-        let approxSourceEdges: (target: BodyID, edges: FeatureEdgeSet)? = {
-            if let approxSource, approxSource.approx.isAdditive, let edges = approxFaceSourceEdges {
-                return (approxSource.source.id, edges)
-            }
-            if let approxBlendSource, approxBlendSource.approx.isAdditive,
-               let edges = approxBlendSourceEdges {
-                return (approxBlendSource.source.id, edges)
-            }
-            return nil
-        }()
-
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
@@ -1476,17 +1471,6 @@ final class EditorViewModel {
             if let drawn = faceMaterialDrawnIndices(body) {
                 drawable.drawnIndices = drawn.indices
                 drawable.drawnRevision = drawn.revision
-            }
-            if let carve = approxCarveSlab, carve.target == body.id {
-                drawable.carvedBy = carve.slab
-            }
-            if let filtered = approxSourceEdges, filtered.target == body.id {
-                // Different edges than the document's: its own cache entry.
-                drawable.edges = filtered.edges
-                drawable.meshRevision |= Self.approxFilteredEdgesRevisionBit
-                if let drawn = drawable.drawnRevision {
-                    drawable.drawnRevision = drawn | Self.approxFilteredEdgesRevisionBit
-                }
             }
             if let preview = deviationPreview, preview.reference == body.id,
                preview.meshRevision == body.meshRevision, preview.texcoords.count == body.render.positions.count {
@@ -1526,43 +1510,41 @@ final class EditorViewModel {
 
         // Tool preview (extrude/revolve): translucent accent body — except a
         // face push/pull preview replaces the source body, so it renders as a
-        // solid selected body (the real edited result). Offset Face always
-        // shows its result solid with the old shape as the ghost: where the result covers the old shape, the ghost's
-        // edges still show faintly through it.
-        if let (approx, source) = approxSource {
-            // The result reads like the exact preview: the source in its own
-            // look, an added slab opaque in the same material, a removed one
-            // carved out of the source and shown as the grey ghost.
-            let slabRevision = (1 << 60) | approx.revision
-            if approx.isAdditive {
+        // solid selected body (the real edited result), with the old shape as
+        // the ghost — unless the drag grows the body: then the body stays and
+        // the result is the ghost, so the added material shows faint.
+        if let (_, source) = approxSource {
+            // Until the first mesh result lands the source shows unchanged.
+            if let result = approxFaceResultShown {
+                // Bit 60 is reserved for approximate drag previews (distinct from
+                // blends 62, shell 61, delete-face 57, and replace-face 56).
                 scene.bodies.append(BodyDrawable(
                     id: approxFacePreviewID,
-                    renderMesh: approx.mesh,
-                    edges: approx.edges,
-                    // Bit 60 is reserved for approximate drag previews (distinct from
-                    // blends 62, shell 61, delete-face 57, and replace-face 56).
-                    meshRevision: slabRevision,
+                    renderMesh: result.mesh,
+                    edges: result.edges,
+                    meshRevision: (1 << 60) | result.revision,
                     modelMatrix: source.transform.matrixFloat,
                     baseColor: SIMD4(0.72, 0.74, 0.78, 1),
                     selectionState: SelectionStateNone.rawValue,
-                    material: sourceMaterial(source.id, on: source),
-                    isApproxSlab: true
+                    isTranslucent: slabIsGhost,
+                    isGhost: slabIsGhost,
+                    material: slabIsGhost ? nil : sourceMaterial(source.id, on: source)
                 ))
-            } else {
-                scene.bodies.append(BodyDrawable(
-                    id: approxFacePreviewID,
-                    renderMesh: approx.mesh,
-                    edges: approx.edges,
-                    meshRevision: slabRevision,
-                    modelMatrix: source.transform.matrixFloat,
-                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                    selectionState: SelectionStateNone.rawValue,
-                    isTranslucent: true,
-                    isGhost: true,
-                    isApproxSlab: true
-                ))
+                if !slabIsGhost {
+                    scene.bodies.append(BodyDrawable(
+                        id: facePullGhostID,
+                        renderMesh: source.render,
+                        edges: source.edges,
+                        meshRevision: source.meshRevision,
+                        modelMatrix: source.transform.matrixFloat,
+                        baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                        selectionState: SelectionStateNone.rawValue,
+                        isTranslucent: true,
+                        isGhost: true
+                    ))
+                }
             }
-        } else if let preview = toolContext?.preview, facePullGrows, toolContext?.isOffsetFace != true {
+        } else if let preview = toolContext?.preview, facePullGrows {
             scene.bodies.append(BodyDrawable(
                 id: preview.id,
                 renderMesh: preview.render,
@@ -1728,53 +1710,49 @@ final class EditorViewModel {
         // Live chamfer/fillet preview: either the approximate drag strip over a
         // ghosted source body, or the exact blended source body rendered
         // neutrally in place of the original (spec §4.3 live feedback).
-        if let (approx, source) = approxBlendSource {
-            if blendEditingFeature != nil {
+        if let (_, source) = approxBlendSource {
+            if let result = approximateBlendResult {
+                // Bit 59 is reserved for approximate blend results (distinct from
+                // blends 62, shell 61, approximate face 60, delete-face 57, and replace-face 56).
+                scene.bodies.append(BodyDrawable(
+                    id: approxBlendPreviewID,
+                    renderMesh: result.mesh,
+                    edges: result.edges,
+                    meshRevision: (1 << 59) | result.revision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    isTranslucent: blendGrows,
+                    isGhost: blendGrows,
+                    material: blendGrows ? nil : sourceMaterial(blendBodyID, on: source)
+                ))
+                if !blendGrows, let bodyID = blendBodyID, let before = session.document.body(with: bodyID) {
+                    scene.bodies.append(BodyDrawable(
+                        id: blendGhostID,
+                        renderMesh: before.render,
+                        edges: before.edges,
+                        meshRevision: before.meshRevision,
+                        modelMatrix: before.transform.matrixFloat,
+                        baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                        selectionState: SelectionStateNone.rawValue,
+                        isTranslucent: true,
+                        isGhost: true
+                    ))
+                }
+            } else if blendEditingFeature != nil {
                 // The document body is already blended; stand the unblended
-                // source in for it, carved when the slab removes material.
+                // source in for it until the result lands.
                 scene.bodies.append(BodyDrawable(
                     id: source.id,
                     renderMesh: source.render,
-                    edges: approx.isAdditive ? (approxBlendSourceEdges ?? source.edges) : source.edges,
+                    edges: source.edges,
                     // Bit 58 keeps the unblended edit source distinct from the
-                    // live document body's low revision in GPUResourceCache;
-                    // bit 55 the filtered edges.
-                    meshRevision: (1 << 58) | source.meshRevision
-                        | (approx.isAdditive && approxBlendSourceEdges != nil ? Self.approxFilteredEdgesRevisionBit : 0),
+                    // live document body's low revision in GPUResourceCache.
+                    meshRevision: (1 << 58) | source.meshRevision,
                     modelMatrix: source.transform.matrixFloat,
                     baseColor: SIMD4(0.72, 0.74, 0.78, 1),
                     selectionState: SelectionStateNone.rawValue,
-                    material: sourceMaterial(blendBodyID, on: source),
-                    carvedBy: approx.isAdditive ? nil : approxBlendPreviewID
-                ))
-            }
-            // Bit 59 is reserved for approximate blend strips (distinct from
-            // blends 62, shell 61, approximate face 60, delete-face 57, and replace-face 56).
-            let slabRevision = (1 << 59) | approx.revision
-            if approx.isAdditive {
-                scene.bodies.append(BodyDrawable(
-                    id: approxBlendPreviewID,
-                    renderMesh: approx.mesh,
-                    edges: approx.edges,
-                    meshRevision: slabRevision,
-                    modelMatrix: source.transform.matrixFloat,
-                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                    selectionState: SelectionStateNone.rawValue,
-                    material: sourceMaterial(blendBodyID, on: source),
-                    isApproxSlab: true
-                ))
-            } else {
-                scene.bodies.append(BodyDrawable(
-                    id: approxBlendPreviewID,
-                    renderMesh: approx.mesh,
-                    edges: approx.edges,
-                    meshRevision: slabRevision,
-                    modelMatrix: source.transform.matrixFloat,
-                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                    selectionState: SelectionStateNone.rawValue,
-                    isTranslucent: true,
-                    isGhost: true,
-                    isApproxSlab: true
+                    material: sourceMaterial(blendBodyID, on: source)
                 ))
             }
         } else if let preview = blendPreview {
@@ -1786,12 +1764,14 @@ final class EditorViewModel {
                 modelMatrix: preview.transform.matrixFloat,
                 baseColor: SIMD4(0.72, 0.74, 0.78, 1),
                 selectionState: SelectionStateNone.rawValue,
-                material: sourceMaterial(blendBodyID, on: preview)
+                isTranslucent: blendGrows,
+                isGhost: blendGrows,
+                material: blendGrows ? nil : sourceMaterial(blendBodyID, on: preview)
             ))
             // The shape as it was before this edit, faded, to compare
             // against; gone once the blend is applied or cancelled.
             // Translucent bodies are never picked.
-            if let bodyID = blendBodyID, let before = session.document.body(with: bodyID) {
+            if !blendGrows, let bodyID = blendBodyID, let before = session.document.body(with: bodyID) {
                 scene.bodies.append(BodyDrawable(
                     id: blendGhostID,
                     renderMesh: before.render,
@@ -1806,43 +1786,21 @@ final class EditorViewModel {
             }
         }
 
-        // Selected-face highlight. While a flat
-        // face is pushed/pulled, the highlight RIDES the cap along the pull
-        // normal so the selected face stays coloured through the whole drag.
-        // Radial cylinder-wall pushes reshape the wall,
-        // so those keep the highlight only at rest.
+        // Selected-face highlight: the picked face where it IS in the document
+        // body, never moved with a preview. It stays as a reference, so where
+        // material is removed it shows in front of the result, and where
+        // material is added it sits inside the result, hidden by depth.
         if case .faceSelected(let bodyID) = mode,
            let context = toolContext,
            let body = session.document.body(with: bodyID) {
-            var offset = SIMD3<Float>(repeating: 0)
-            var showHighlight = true
-            // Offset Face highlights the face where the preview has it (moved,
-            // extended or re-rounded), drawn from the preview's own mesh.
-            var highlightMesh = body.render
-            var highlightMatrix = body.transform.matrixFloat
-            var highlightTriangles = context.faceTriangles
-            if context.isOffsetFace, approxSource != nil {
-                // Mid-drag the exact preview is stale; its face would paint
-                // over the carved or grown slab. Back once the exact lands.
-                showHighlight = false
-            } else if context.isOffsetFace, let preview = context.preview {
-                highlightMesh = preview.render
-                highlightMatrix = preview.transform.matrixFloat
-                highlightTriangles = context.previewFaceTriangles
-            } else if case .extrude(let distance) = context.kind, context.cylinderFace == nil {
-                let n = context.plane.normal
-                offset = SIMD3(Float(n.x * distance), Float(n.y * distance), Float(n.z * distance))
-            } else {
-                showHighlight = facePreviewSource == nil && approxSource == nil
-            }
+            let mesh = body.render
+            let matrix = body.transform.matrixFloat
             var triangles: [SIMD3<Float>] = []
-            if showHighlight {
-                for t in highlightTriangles where t < highlightMesh.triangleCount {
-                    for k in 0..<3 {
-                        let index = Int(highlightMesh.indices[t * 3 + k])
-                        let world = highlightMatrix * SIMD4(highlightMesh.positions[index], 1)
-                        triangles.append(SIMD3(world.x, world.y, world.z) + offset)
-                    }
+            for t in context.faceTriangles where t < mesh.triangleCount {
+                for k in 0..<3 {
+                    let index = Int(mesh.indices[t * 3 + k])
+                    let world = matrix * SIMD4(mesh.positions[index], 1)
+                    triangles.append(SIMD3(world.x, world.y, world.z))
                 }
             }
             if !triangles.isEmpty {
@@ -5349,7 +5307,7 @@ final class EditorViewModel {
     /// arrow is red) and `blendLastBuilt` is that size. Release goes back
     /// to it. False whenever the preview matches `blendValue`.
     private(set) var blendPreviewHeld = false
-    private var blendLastBuilt: (kind: BlendKind, value: Double)?
+    private(set) var blendLastBuilt: (kind: BlendKind, value: Double)?
     private var blendPreviewSourceRevision: UInt64?
     private var blendPreviewRefused: (kind: BlendKind, value: Double, edgeKey: [SIMD3<Float>],
                                       sourceRevision: UInt64, message: String)?
@@ -5570,17 +5528,11 @@ final class EditorViewModel {
         }
     }
 
-    /// User-facing Cancel: drop the pick and restore the body selection.
+    /// User-facing Cancel: drop the pick and leave nothing selected.
     func cancelBlend() {
         guard case .pickingBlendEdges = mode else { return }
-        let body = blendBodyID
         resetBlendState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset (delete / undo / arming another tool): clears the blend
@@ -5877,7 +5829,7 @@ final class EditorViewModel {
 
     /// True only between `beginBlendDrag` and `endBlendDrag`: a refusal
     /// holds the last size that built.
-    private var isDraggingBlendSize = false
+    private(set) var isDraggingBlendSize = false
     /// A size drag is on: its previews run in the background, latest wins
     /// (`blendPreviewJobs`). Cleared first at the drag's end, which settles
     /// the size in the background.
@@ -5888,11 +5840,16 @@ final class EditorViewModel {
     private var blendLatestRequestSkippedValidation = false
     /// Cached per-drag edge frames for `ApproximatePreview.blendStrip`.
     private var approxBlendEdges: [ApproximatePreview.BlendEdge]? {
-        didSet { if approxBlendEdges == nil { approxBlendSourceEdges = nil } }
+        didSet { if approxBlendEdges == nil { approxBlendSourceCache = ApproximateResult.SourceCache() } }
     }
-    /// The source body's edges without the selected (concave) edges the fill
-    /// replaces, built with the frames (nil when none match).
-    private var approxBlendSourceEdges: FeatureEdgeSet?
+    /// The drag's mesh-result jobs (latest wins, one running, off the main
+    /// actor) and the source body's Euclid mesh they share.
+    private var approxBlendResultJobs = PreviewJobQueue<ApproximateResult.Request>()
+    private var approxBlendSourceCache = ApproximateResult.SourceCache()
+    private var approxBlendResultRevision: UInt64 = 0
+    /// The newest landed mesh result of the approximate blend drag
+    /// (body-local); what the scene draws. `value` is the size it was built for.
+    internal(set) var approximateBlendResult: (mesh: RenderMesh, edges: FeatureEdgeSet, value: Double, revision: UInt64)?
     /// Monotonic revision for the approximate blend drawable in `GPUResourceCache`.
     private var approxBlendRevision: UInt64 = 0
     /// Current approximate blend drag preview (kept separate from `blendPreview`
@@ -5900,6 +5857,20 @@ final class EditorViewModel {
     internal(set) var approximateBlendPreview: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?)?
     /// Generation counter cancelling superseded blend pause-debounce tasks.
     private var approxBlendPauseGeneration: UInt64 = 0
+    /// This size drag found the exact preview too slow (a job took longer
+    /// than `exactBlendDragBudget`): it falls back to the approximate mesh per
+    /// tick with the exact preview on pause. Reset per drag.
+    private(set) var blendDragExactTooSlow = false
+    /// This size drag has shown an exact preview, so the approximate stopgap
+    /// is no longer built per tick (fast mode). Reset per drag.
+    private var blendDragShownExact = false
+    #if DEBUG
+    /// Longest an exact blend preview job may take before a size drag falls
+    /// back to the approximate mesh preview for the rest of the drag.
+    static var exactBlendDragBudget: TimeInterval = 0.12
+    #else
+    private static let exactBlendDragBudget: TimeInterval = 0.12
+    #endif
     var isSettlingBlendDrag: Bool { blendPreviewSession.isSettlingDrag }
     var isComputingBlendCommit: Bool { blendPreviewSession.isComputingCommit }
 
@@ -5910,7 +5881,31 @@ final class EditorViewModel {
     private func clearApproximateBlendPreview(dropEdges: Bool = false) {
         cancelApproxBlendPauseTimer()
         approximateBlendPreview = nil
+        approximateBlendResult = nil
+        approxBlendResultJobs.discardAll()
         if dropEdges { approxBlendEdges = nil }
+    }
+
+    private func startApproximateBlendResultJob(_ job: PreviewJobQueue<ApproximateResult.Request>.Job) {
+        let request = job.request
+        Task { [weak self] in
+            let output = await Task.detached(priority: .userInitiated) {
+                ApproximateResult.compute(request)
+            }.value
+            self?.finishApproximateBlendResultJob(job, output: output)
+        }
+    }
+
+    private func finishApproximateBlendResultJob(_ job: PreviewJobQueue<ApproximateResult.Request>.Job,
+                                                 output: ApproximateResult.Output?) {
+        let (show, next) = approxBlendResultJobs.finish(job.id)
+        if let next { startApproximateBlendResultJob(next) }
+        // Late for a drag that ended, or a failed CSG: keep what shows.
+        guard show, let output, approximateBlendPreview != nil,
+              case .pickingBlendEdges = mode, blendBodyID == job.request.source.id else { return }
+        approxBlendResultRevision &+= 1
+        approximateBlendResult = (mesh: output.mesh, edges: output.edges,
+                                  value: job.request.value, revision: approxBlendResultRevision)
     }
 
     /// How far an approximate slab is padded off the source body's faces
@@ -5922,7 +5917,8 @@ final class EditorViewModel {
         return min(max(2e-3 * extent, 1e-4), 0.25)
     }
 
-    private func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double) -> Bool {
+    private func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double,
+                                              armPauseTimer: Bool = true) -> Bool {
         let edges: [ApproximatePreview.BlendEdge]
         if let cached = approxBlendEdges {
             edges = cached
@@ -5930,10 +5926,6 @@ final class EditorViewModel {
             let built = ApproximatePreview.blendEdges(from: blendSelectedEdges)
             guard !built.isEmpty else { return false }
             approxBlendEdges = built
-            let longest = built.map { simd_length($0.end - $0.start) }.max() ?? 0
-            approxBlendSourceEdges = ApproximatePreview.removing(
-                ApproximatePreview.blendLines(built.filter { !$0.isConvex }), from: source.edges,
-                tolerance: max(5e-4 * longest, 1e-5))
             edges = built
         }
 
@@ -5952,8 +5944,13 @@ final class EditorViewModel {
         approximateBlendPreview = (mesh: mesh, kind: kind, value: value,
                                    isAdditive: isAdditive, revision: approxBlendRevision,
                                    edges: tangentEdges)
+        let request = ApproximateResult.Request(source: source, slab: mesh, isAdditive: isAdditive,
+                                                value: value, cache: approxBlendSourceCache,
+                                                slabEdges: tangentEdges, pad: pad)
+        if let job = approxBlendResultJobs.submit(request) { startApproximateBlendResultJob(job) }
 
         approxBlendPauseGeneration &+= 1
+        guard armPauseTimer else { return true }
         let gen = approxBlendPauseGeneration
         let expectedKind = kind
         let expectedValue = value
@@ -5998,16 +5995,29 @@ final class EditorViewModel {
         let ticket = PreviewKernelGate.ticket()
         let cache = blendPreviewSourceCopy
         Task { [weak self] in
-            let built = await Task.detached(priority: .userInitiated) {
-                Self.buildBlendResult(request, revision: 0, ticket: ticket, sourceCopy: cache)
+            // The budget times the build only: not the task hop, nor the
+            // per-drag source copy a job may make first.
+            let (built, elapsed) = await Task.detached(priority: .userInitiated) {
+                () -> ((body: Body?, failure: String?, isFinal: Bool), TimeInterval) in
+                let copied = cache.copySeconds
+                let started = Date()
+                let built = Self.buildBlendResult(request, revision: 0, ticket: ticket, sourceCopy: cache)
+                let spent = Date().timeIntervalSince(started) - (cache.copySeconds - copied)
+                return (built, max(0, spent))
             }.value
-            self?.finishBlendPreviewJob(job, built: built)
+            self?.finishBlendPreviewJob(job, built: built, elapsed: elapsed)
         }
     }
 
     private func finishBlendPreviewJob(_ job: PreviewJobQueue<BlendPreviewInputs>.Job,
-                                       built: (body: Body?, failure: String?, isFinal: Bool)) {
+                                       built: (body: Body?, failure: String?, isFinal: Bool),
+                                       elapsed: TimeInterval = 0) {
         let (show, next) = blendPreviewJobs.finish(job.id)
+        // A slow exact preview turns the rest of this drag back to the
+        // approximate mesh per tick (exact on pause).
+        if isDraggingBlendSize, blendDragInBackground, elapsed > Self.exactBlendDragBudget {
+            blendDragExactTooSlow = true
+        }
         if let next { startBlendPreviewJob(next) }
         defer {
             if blendPreviewJobs.isIdle {
@@ -6040,10 +6050,21 @@ final class EditorViewModel {
                 : nil
         }
         showBlendBuilt(body, kind: job.request.kind, value: job.request.value)
+        // A fast drag swaps its stopgap mesh for the first exact result and
+        // keeps the latest exact one from then on.
+        if isDraggingBlendSize, blendDragInBackground, !blendDragExactTooSlow, body != nil {
+            blendDragShownExact = true
+            clearApproximateBlendPreview()
+            return
+        }
+        // A slow drag keeps showing its mesh result until it settles
+        // (`finishBlendDragSettle`); a refusal drops it so the held last
+        // valid preview shows.
         if case .pickingBlendEdges(let currentKind) = mode,
            currentKind == job.request.kind,
-           abs(job.request.value - blendValue) < 1e-6 {
-            approximateBlendPreview = nil
+           abs(job.request.value - blendValue) < 1e-6,
+           !isDraggingBlendSize || body == nil {
+            clearApproximateBlendPreview()
         }
     }
 
@@ -6112,6 +6133,17 @@ final class EditorViewModel {
         // exact kernel preview on pause or release (latest wins). Not while
         // editing a blend later features build on: that preview replays the
         // history, on the main actor.
+        if blendDragInBackground, !wholeHistory, isDraggingBlendSize, !blendDragExactTooSlow {
+            // Fast body: the exact preview every tick (latest wins); the mesh
+            // approximation only until the drag's first exact result shows.
+            if !blendDragShownExact,
+               !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue,
+                                             armPauseTimer: false) {
+                clearApproximateBlendPreview()
+            }
+            submitBlendPreview(blendInputs(kind, source: source, skipValidation: true))
+            return
+        }
         if blendDragInBackground, !wholeHistory {
             if !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue) {
                 clearApproximateBlendPreview()
@@ -6170,6 +6202,9 @@ final class EditorViewModel {
         blendDragStartValue = blendValue
         isDraggingBlendSize = true
         blendDragInBackground = true
+        // A zero budget means no exact preview per tick at all.
+        blendDragExactTooSlow = Self.exactBlendDragBudget <= 0
+        blendDragShownExact = false
         // Computed off the main actor once per drag (a handful of fillet
         // builds), never blocking touch-down or ticks.
         blendDragCapGeneration &+= 1
@@ -6316,7 +6351,7 @@ final class EditorViewModel {
     }
 
     private func finishBlendDragSettle() {
-        approximateBlendPreview = nil
+        clearApproximateBlendPreview()
         // Let go past the limit: back to the last size that built, which
         // is already held in `blendPreview` (promote off-main if pause-skipped).
         if blendPreviewHeld, let last = blendLastBuilt, let preview = blendPreview,
@@ -6946,17 +6981,11 @@ final class EditorViewModel {
         return max(0.1, (fitted * 10).rounded() / 10)
     }
 
-    /// User-facing Cancel: drop the pick and restore the body selection.
+    /// User-facing Cancel: drop the pick and leave nothing selected.
     func cancelShell() {
         guard case .pickingShellFaces = mode else { return }
-        let body = shellBodyID
         resetShellState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset (delete / undo / arming another tool): clears the shell
@@ -7377,7 +7406,14 @@ final class EditorViewModel {
             after = computed
         } else {
             reportFailure(L("The shell produced no geometry — try a thinner wall."))
-            cancelShell()
+            // A failed commit is not a Cancel: the body stays selected.
+            resetShellState()
+            if session.document.body(with: bodyID) != nil {
+                mode = .selected(bodyID)
+                selection = [bodyID]
+            } else {
+                mode = .idle
+            }
             return
         }
         performShellCommit(bodyID: bodyID, thickness: shellThickness, source: source, after: after)
@@ -7484,17 +7520,11 @@ final class EditorViewModel {
         return true
     }
 
-    /// User-facing Cancel: drop the pick and restore the body selection.
+    /// User-facing Cancel: drop the pick and leave nothing selected.
     func cancelDeleteFace() {
         guard case .pickingDeleteFaces = mode else { return }
-        let body = deleteFaceBodyID
         resetDeleteFaceState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset (delete / undo / arming another tool): clears the pick
@@ -7704,14 +7734,8 @@ final class EditorViewModel {
 
     func cancelReplaceFace() {
         guard case .pickingReplaceFace = mode else { return }
-        let body = replaceFaceBodyID
         resetReplaceFaceState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset — never touches `selection` (same contract as the other
@@ -8027,8 +8051,8 @@ final class EditorViewModel {
     }
 
     func cancelImprint() {
-        if case let .pickingImprintSketch(target) = mode {
-            mode = .selected(target)
+        if case .pickingImprintSketch = mode {
+            finishToolCancel()
         }
     }
 
@@ -11349,9 +11373,6 @@ final class EditorViewModel {
         /// otherwise): drawn through the round while the tool is on it, as
         /// a mark of the centre of the radius.
         var roundAxis: [SIMD3<Double>] = []
-        /// The picked faces in the live preview's mesh (`preview`), so the
-        /// highlight follows them as they move or change radius.
-        var previewFaceTriangles: [Int] = []
         /// A face push/pull's last distance whose result built. A drag past
         /// it keeps that preview on screen with the arrow red, and
         /// letting go returns to it.
@@ -11805,11 +11826,16 @@ final class EditorViewModel {
                     // the result lands in `finishFacePreviewJob`.
                     if faceDragInBackground, case let .success(inputs) = inputs {
                         if !suppressApproximatePreview, !context.reblendsFace {
-                            if buildApproximateFacePreview(context, source: inputs.source,
-                                                           distance: distance, isAdditive: distance > 0) {
-                                return
+                            if isFastFaceDragTick {
+                                fastFaceDragStopgap(context, source: inputs.source,
+                                                    distance: distance, isAdditive: distance > 0)
+                            } else {
+                                if buildApproximateFacePreview(context, source: inputs.source,
+                                                               distance: distance, isAdditive: distance > 0) {
+                                    return
+                                }
+                                clearApproximateFacePreview()
                             }
-                            clearApproximateFacePreview()
                         }
                         submitFacePreview(inputs)
                         return
@@ -11851,11 +11877,16 @@ final class EditorViewModel {
                                                 skipValidation: skipValidation)
                     if faceDragInBackground, let inputs {
                         if !suppressApproximatePreview {
-                            if buildApproximateFacePreview(context, source: source,
-                                                           distance: distance, isAdditive: distance > 0) {
-                                return
+                            if isFastFaceDragTick {
+                                fastFaceDragStopgap(context, source: source,
+                                                    distance: distance, isAdditive: distance > 0)
+                            } else {
+                                if buildApproximateFacePreview(context, source: source,
+                                                               distance: distance, isAdditive: distance > 0) {
+                                    return
+                                }
+                                clearApproximateFacePreview()
                             }
-                            clearApproximateFacePreview()
                         }
                         submitFacePreview(inputs)
                         return
@@ -11890,12 +11921,30 @@ final class EditorViewModel {
                                                        skipValidation: skipValidation),
                           case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op {
                     let isAdditive = op != OCCTKernel.booleanOp(.subtract)
-                    if buildApproximateFacePreview(context, source: inputs.source,
+                    if isFastFaceDragTick, faceDragShownExact,
+                       let shown = toolContext, shown.extrudesFacePrism,
+                       shown.previewReplacesSource, let held = shown.preview,
+                       Self.sameSide(shown.lastBuiltDistance, distance) {
+                        // Fast mode after the first exact result: no main-actor
+                        // prism mesh per tick. Hold the last exact result and
+                        // submit the exact job; its outcome sets validity.
+                        context.preview = held
+                        context.previewReplacesSource = true
+                        context.prismTool = nil
+                        context.isPendingValid = true
+                        submitFacePreview(inputs)
+                        return
+                    } else if isFastFaceDragTick {
+                        // Falls through to the exact submission below.
+                        fastFaceDragStopgap(context, source: inputs.source,
+                                            distance: distance, isAdditive: isAdditive)
+                    } else if buildApproximateFacePreview(context, source: inputs.source,
                                                    distance: distance, isAdditive: isAdditive) {
                         context.prismTool = nil
                         return
+                    } else {
+                        clearApproximateFacePreview()
                     }
-                    clearApproximateFacePreview()
                 }
             }
             context.previewReplacesSource = false
@@ -11954,8 +12003,11 @@ final class EditorViewModel {
             if let inputs = facePrismInputs(context, distance: distance, skipValidation: skipValidation) {
                 if faceDragInBackground {
                     // Hold the last result (or the prism) until this lands.
+                    // Never across zero: a cut held while the drag now grows
+                    // (or the reverse) would show the wrong result.
                     if let shown = toolContext, shown.extrudesFacePrism,
-                       shown.previewReplacesSource, let held = shown.preview {
+                       shown.previewReplacesSource, let held = shown.preview,
+                       Self.sameSide(shown.lastBuiltDistance, distance) {
                         context.preview = held
                         context.previewReplacesSource = true
                     } else {
@@ -11981,6 +12033,13 @@ final class EditorViewModel {
                 context.facePrismRefused = nil
             }
         }
+    }
+
+    /// A held face-prism result built at `built` may stand in for `distance`
+    /// only on the same side of zero (both cut or both grow).
+    nonisolated static func sameSide(_ built: Double?, _ distance: Double) -> Bool {
+        guard let built else { return false }
+        return (built > 0) == (distance > 0)
     }
 
     /// The Euclid extrude solid for `context` at `distance`.
@@ -12682,7 +12741,14 @@ final class EditorViewModel {
         private var offsetFacePlanEntry: (source: BRepHandle, points: [SIMD3<Double>], plan: OCCTKernel.OffsetFacePlan)?
         private var reblendPlanEntry: (source: BRepHandle, points: [SIMD3<Double>], plan: OCCTKernel.ReblendPlan)?
         private var placedCopyEntry: (source: BRepHandle, transform: Transform3D, placed: BRepHandle)?
+        private var copySecondsTotal: TimeInterval = 0
         init() {}
+        /// Total time spent making deep copies, so a preview job's budget
+        /// can leave out the per-drag copy it may have made.
+        var copySeconds: TimeInterval {
+            lock.lock(); defer { lock.unlock() }
+            return copySecondsTotal
+        }
         /// The cached copy of `source`, or `make`'s, cached when it succeeds.
         /// One lock around lookup and copy, so two callers could never make
         /// two copies (the main actor never takes this lock).
@@ -12690,7 +12756,9 @@ final class EditorViewModel {
                   orMake make: () -> Result<BRepHandle, OCCTOpError>) -> Result<BRepHandle, OCCTOpError> {
             lock.lock(); defer { lock.unlock() }
             if let entry, entry.source === source { return .success(entry.copy) }
+            let started = Date()
             let made = make()
+            copySecondsTotal += Date().timeIntervalSince(started)
             if case let .success(copy) = made { entry = (source, copy) }
             return made
         }
@@ -13037,15 +13105,6 @@ final class EditorViewModel {
             context.previewSourceRevision = sourceRevision
             context.offsetFaceRefused = nil
             offsetFaceRefusal = nil
-            // Where each face should now be: moved by the offset,
-            // or where it was for a re-made round.
-            let local = context.reblendsFace
-                ? 0 : distance / max(sourceScale(context), 1e-6)
-            context.previewFaceTriangles = context.offsetTargets.flatMap {
-                OffsetFaceKit.faceTriangles(
-                    in: body.render, near: $0.samplePoint + $0.normal * local,
-                    normal: $0.normal)
-            }
         case let .failure(reason):
             context.isPendingValid = false
             offsetFaceRefusal = reason.message
@@ -13061,7 +13120,6 @@ final class EditorViewModel {
             // built instead of dropping back to the bare body.
             if !(isDraggingFace && context.preview != nil && context.lastBuiltDistance != nil) {
                 context.preview = nil
-                context.previewFaceTriangles = []
                 context.lastBuiltDistance = nil
             }
         }
@@ -13122,14 +13180,19 @@ final class EditorViewModel {
     private var faceLatestRequestSkippedValidation = false
     /// Cached per-drag face loop for `ApproximatePreview.prism`.
     private var approxFaceLoop: ApproximatePreview.FaceLoop? {
-        didSet { if approxFaceLoop == nil { approxFaceSourceEdges = nil } }
+        didSet { if approxFaceLoop == nil { approxFaceSourceCache = ApproximateResult.SourceCache() } }
     }
-    /// The source body's edges without the face's vanishing old rim, built
-    /// with the loop (nil when none vanish): drawn while the slab grows.
-    private var approxFaceSourceEdges: FeatureEdgeSet?
-    /// Set on a drawable's revision when its edges are the filtered ones, so
-    /// the GPU cache never mixes them with the document body's.
-    private static let approxFilteredEdgesRevisionBit: UInt64 = 1 << 55
+    /// The drag's mesh-result jobs (latest wins, one running, off the main
+    /// actor) and the source body's Euclid mesh they share.
+    private var approxFaceResultJobs = PreviewJobQueue<ApproximateResult.Request>()
+    private var approxFaceSourceCache = ApproximateResult.SourceCache()
+    private var approxFaceResultRevision: UInt64 = 0
+    /// The newest landed mesh result of the approximate drag (body-local,
+    /// the slab cut from or fused to the source); what the scene draws.
+    /// `distance` is the drag distance it was built for.
+    /// `isAdditive` is the sign it was built for: the scene ignores a result
+    /// whose sign no longer matches the current drag.
+    internal(set) var approximateFaceResult: (mesh: RenderMesh, edges: FeatureEdgeSet, distance: Double, isAdditive: Bool, revision: UInt64)?
     /// Monotonic revision for the approximate drawable in `GPUResourceCache`.
     private var approxFaceRevision: UInt64 = 0
     /// Current approximate drag preview (kept separate from `toolContext.preview`
@@ -13152,11 +13215,74 @@ final class EditorViewModel {
     private func clearApproximateFacePreview(dropLoop: Bool = false) {
         cancelApproxPauseTimer()
         approximateFacePreview = nil
+        approximateFaceResult = nil
+        approxFaceResultJobs.discardAll()
         if dropLoop { approxFaceLoop = nil }
     }
 
+    private func submitApproximateFaceResult(_ request: ApproximateResult.Request) {
+        if let job = approxFaceResultJobs.submit(request) { startApproximateFaceResultJob(job) }
+    }
+
+    private func startApproximateFaceResultJob(_ job: PreviewJobQueue<ApproximateResult.Request>.Job) {
+        let request = job.request
+        Task { [weak self] in
+            let output = await Task.detached(priority: .userInitiated) {
+                ApproximateResult.compute(request)
+            }.value
+            self?.finishApproximateFaceResultJob(job, output: output)
+        }
+    }
+
+    private func finishApproximateFaceResultJob(_ job: PreviewJobQueue<ApproximateResult.Request>.Job,
+                                                output: ApproximateResult.Output?) {
+        let (show, next) = approxFaceResultJobs.finish(job.id)
+        if let next { startApproximateFaceResultJob(next) }
+        // Late for a drag that ended, or a failed CSG: keep what shows.
+        guard show, let output, approximateFacePreview != nil,
+              toolContext?.sourceBody == job.request.source.id else { return }
+        approxFaceResultRevision &+= 1
+        approximateFaceResult = (mesh: output.mesh, edges: output.edges,
+                                 distance: job.request.value, isAdditive: job.request.isAdditive,
+                                 revision: approxFaceResultRevision)
+    }
+
+    /// This face drag found the exact preview too slow (a job took longer
+    /// than `exactFaceDragBudget`): it falls back to the approximate mesh per
+    /// tick with the exact preview on pause. Reset per drag.
+    private(set) var faceDragExactTooSlow = false
+    /// This face drag has shown an exact preview, so the approximate stopgap
+    /// is no longer built per tick (fast mode). Reset per drag.
+    private var faceDragShownExact = false
+    #if DEBUG
+    /// Longest an exact face preview job may take before a face drag falls
+    /// back to the approximate mesh preview for the rest of the drag.
+    static var exactFaceDragBudget: TimeInterval = 0.12
+    #else
+    private static let exactFaceDragBudget: TimeInterval = 0.12
+    #endif
+
+    /// A background face drag tick on a fast body: the exact preview is
+    /// submitted every tick (latest wins).
+    private var isFastFaceDragTick: Bool {
+        faceDragInBackground && isDraggingFace && !suppressApproximatePreview && !faceDragExactTooSlow
+    }
+
+    /// Fast mode's mesh approximation: only until the drag's first exact
+    /// result shows, and never arming the pause timer (every tick already
+    /// submits the exact preview).
+    private func fastFaceDragStopgap(_ context: ToolContext, source: Body,
+                                     distance: Double, isAdditive: Bool) {
+        guard !faceDragShownExact else { return }
+        if !buildApproximateFacePreview(context, source: source, distance: distance,
+                                        isAdditive: isAdditive, armPauseTimer: false) {
+            clearApproximateFacePreview()
+        }
+    }
+
     private func buildApproximateFacePreview(_ context: ToolContext, source: Body,
-                                             distance: Double, isAdditive: Bool) -> Bool {
+                                             distance: Double, isAdditive: Bool,
+                                             armPauseTimer: Bool = true) -> Bool {
         let loop: ApproximatePreview.FaceLoop
         if let cached = approxFaceLoop {
             loop = cached
@@ -13178,19 +13304,17 @@ final class EditorViewModel {
                 planarNormal = face.normal
             }
             guard let built = ApproximatePreview.faceLoop(
-                in: source.render, triangles: triangles, planarNormal: planarNormal) else {
+                in: source.render, triangles: triangles, planarNormal: planarNormal,
+                sourceEdges: source.edges) else {
                 return false
             }
             approxFaceLoop = built
-            approxFaceSourceEdges = ApproximatePreview.removing(
-                ApproximatePreview.vanishingRim(built), from: source.edges,
-                tolerance: max(5e-4 * built.extent, 1e-5))
             loop = built
         }
 
         let local = Float(distance / max(source.transform.scale, 1e-6))
         // Padded so the slab never shares a plane with the source body: the
-        // renderer carves with it (removed) or fuses it opaque (added).
+        // result's CSG cuts with it (removed) or fuses it (added).
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
         for p in loop.positions { low = simd_min(low, p); high = simd_max(high, p) }
         let pad = Self.approxSlabPad(extent: simd_length(high - low))
@@ -13199,7 +13323,13 @@ final class EditorViewModel {
         approxFaceRevision &+= 1
         approximateFacePreview = (mesh: mesh, distance: distance,
                                   isAdditive: isAdditive, revision: approxFaceRevision, edges: edges)
+        submitApproximateFaceResult(.init(
+            source: source, slab: mesh, isAdditive: isAdditive, value: distance,
+            cache: approxFaceSourceCache,
+            planarCut: isAdditive ? nil : .init(loop: loop, distance: local),
+            slabEdges: edges, sourceEdges: loop.sourceEdges, pad: pad))
 
+        guard armPauseTimer else { return true }
         approxPauseGeneration &+= 1
         let gen = approxPauseGeneration
         let expectedDistance = distance
@@ -13257,16 +13387,29 @@ final class EditorViewModel {
         let ticket = PreviewKernelGate.ticket()
         let cache = facePreviewSourceCopy
         Task { [weak self] in
-            let outcome = await Task.detached(priority: .userInitiated) {
-                Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
-                                      ticket: ticket, sourceCopy: cache)
+            // The budget times the build only: not the task hop, nor the
+            // per-drag source copy a job may make first.
+            let (outcome, elapsed) = await Task.detached(priority: .userInitiated) {
+                () -> (Result<Body, OCCTOpError>, TimeInterval) in
+                let copied = cache.copySeconds
+                let started = Date()
+                let outcome = Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
+                                                    ticket: ticket, sourceCopy: cache)
+                let spent = Date().timeIntervalSince(started) - (cache.copySeconds - copied)
+                return (outcome, max(0, spent))
             }.value
-            self?.finishFacePreviewJob(job, outcome: outcome)
+            self?.finishFacePreviewJob(job, outcome: outcome, elapsed: elapsed)
         }
     }
 
     private func finishFacePreviewJob(_ job: PreviewJobQueue<FacePreviewInputs>.Job,
-                                      outcome: Result<Body, OCCTOpError>) {
+                                      outcome: Result<Body, OCCTOpError>,
+                                      elapsed: TimeInterval = 0) {
+        // A slow exact preview turns the rest of this drag back to the
+        // approximate mesh per tick (exact on pause).
+        if isDraggingFace, faceDragInBackground, elapsed > Self.exactFaceDragBudget {
+            faceDragExactTooSlow = true
+        }
         let (show, next) = facePreviewJobs.finish(job.id)
         if let next { startFacePreviewJob(next) }
         // Whatever the result, an idle queue ends a release that waited for
@@ -13300,6 +13443,11 @@ final class EditorViewModel {
         if request.isPrism {
             applyFacePrismOutcome(stamped, distance: request.distance,
                                   sourceRevision: request.source.meshRevision, to: &context)
+            // A fast drag tick skips the main-actor prism (and its validity
+            // check): a final refusal is what marks it invalid.
+            if request.skipValidation, case let .failure(error) = stamped, error.isFinal {
+                context.isPendingValid = false
+            }
         } else if request.isOffsetFace {
             applyOffsetFaceOutcome(stamped, distance: request.distance,
                                    sourceRevision: request.source.meshRevision, to: &context)
@@ -13311,8 +13459,20 @@ final class EditorViewModel {
         } else {
             meshFacePreview(&context, distance: request.distance)
         }
-        if abs(request.distance - current) < 1e-6 {
-            approximateFacePreview = nil
+        // A fast drag swaps its stopgap mesh for the first exact result and
+        // keeps the latest exact one from then on (a refusal below as before).
+        if isDraggingFace, faceDragInBackground, !faceDragExactTooSlow,
+           case .success = stamped, context.isPendingValid {
+            faceDragShownExact = true
+            clearApproximateFacePreview()
+            toolContext = context
+            return
+        }
+        // A slow drag keeps showing its mesh result: the exact one takes over when
+        // the drag settles (`finishFaceDragSettle`). A refusal drops the
+        // approximation so the held last valid preview and the red arrow show.
+        if abs(request.distance - current) < 1e-6, !isDraggingFace || !context.isPendingValid {
+            clearApproximateFacePreview()
         }
         toolContext = context
     }
@@ -13323,7 +13483,7 @@ final class EditorViewModel {
     private func finishFaceDragSettle() {
         faceLatestRequestSkippedValidation = false
         facePreviewIsStale = false
-        approximateFacePreview = nil
+        clearApproximateFacePreview()
         guard var context = toolContext, context.isFaceOperation, !context.isPendingValid,
               let last = context.lastBuiltDistance, case .extrude(let current) = context.kind,
               abs(current - last) > 1e-6 else {
@@ -14625,6 +14785,20 @@ final class EditorViewModel {
         mode = .idle
     }
 
+    /// A tool closed by its Cancel leaves nothing selected (2026-12-16), like
+    /// a finished modification: handing back the whole body only made the
+    /// person tap again to drop it. Only for the user-facing Cancel that
+    /// closes a tool — the internal `reset…State` helpers never touch
+    /// `selection` (gotcha 7), and sub-step cancels stay in the tool.
+    func finishToolCancel() {
+        toolContext = nil
+        faceMoveActive = false
+        faceScaleActive = false
+        faceRotateActive = false
+        selectedImageID = nil
+        deselectAfterModification()
+    }
+
     /// New stand-alone body from the preview, pivot at the profile centroid.
     private func addStandaloneToolBody(preview: Body, title: String, context: ToolContext) {
         let centroidWorld = context.plane.toWorld(context.profile.centroid)
@@ -15213,6 +15387,9 @@ final class EditorViewModel {
         cachedPullWorldBody = nil
         isDraggingFace = context.isFaceOperation
         faceDragInBackground = context.isFaceOperation
+        // A zero budget means no exact preview per tick at all.
+        faceDragExactTooSlow = Self.exactFaceDragBudget <= 0
+        faceDragShownExact = false
         // Only this drag's skipped frames count: a face tool cancelled while
         // its preview lagged must not make the next drag rebuild on release.
         facePreviewIsStale = false

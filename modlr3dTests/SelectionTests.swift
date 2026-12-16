@@ -192,7 +192,8 @@ final class SelectionTests: XCTestCase {
 
         // Well inside the face: the face, as before.
         vm.cancelBlend()
-        XCTAssertEqual(vm.mode, .selected(box.id), "leaving the blend keeps the body selected")
+        XCTAssertEqual(vm.mode, .idle, "cancelling the blend leaves nothing selected")
+        XCTAssertTrue(vm.selection.isEmpty)
         vm.handle(.tap(ray: Ray(origin: SIMD3(0.5, 10, 0.3), direction: SIMD3(0, -1, 0))))
         XCTAssertEqual(vm.mode, .faceSelected(box.id))
     }

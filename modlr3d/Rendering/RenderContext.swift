@@ -15,9 +15,8 @@ final class RenderContext {
     let pipelines: PipelineStore
 
     static let colorPixelFormat: MTLPixelFormat = .bgra8Unorm
-    /// Depth and stencil share one texture: the stencil drives the carve of an
-    /// approximate drag preview (`Renderer.drawCarvedBody`). Every pipeline and
-    /// render pass that attaches depth attaches the stencil too.
+    /// Depth and stencil share one texture. Every pipeline and render pass
+    /// that attaches depth attaches the stencil too.
     static let depthPixelFormat: MTLPixelFormat = .depth32Float_stencil8
 
     /// Attach `texture` (a `depthPixelFormat` texture) as a pass's depth and
