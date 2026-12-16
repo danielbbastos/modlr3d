@@ -334,7 +334,7 @@ struct ToolPaletteView: View {
         let extrude = ToolItem(
             id: "Extrude", label: L("Extrude"), icon: "arrow.up.to.line",
             active: extrudeActive, accessibilityID: "ExtrudeButton",
-            run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } })
+            run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { returnToExtrude() } })
         let offsetFace = ToolItem(
             id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
             enabled: ToolRailRules.offsetFaceEnabled(offsetFace: outline.offsetFace,

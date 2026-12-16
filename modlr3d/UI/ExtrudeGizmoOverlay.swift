@@ -109,10 +109,15 @@ struct ExtrudeGizmoOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
+        // Projected once per pass: it is read for drawing and for
+        // `valuePillDrawn` below.
+        let currentAnchor = arrowAnchor
+        let valuePillDrawn = currentAnchor != nil && viewModel.extrudeArrowLabel != nil
+            && !viewModel.editingExtrudeArrow
         GeometryReader { geo in
         ZStack {
             roundAxisLine
-            if let anchor = arrowAnchor {
+            if let anchor = currentAnchor {
                 axisLine(anchor)
                 if !viewModel.editingExtrudeArrow {
                     pullSymbol(anchor)
@@ -139,15 +144,21 @@ struct ExtrudeGizmoOverlay: View {
         .ignoresSafeArea()
         // Tells the options button whether the value pill is really up (it
         // is not without an arrow, nor while the arrow's field is open).
-        // A Bool, so a drag writes nothing.
+        // A Bool, so a drag writes nothing. Held while the options popover
+        // is open, so its button does not jump to the top pill mid-edit;
+        // caught up when the popover closes.
         .onChange(of: valuePillDrawn, initial: true) { _, drawn in
-            if viewModel.valuePillOnScreen != drawn { viewModel.valuePillOnScreen = drawn }
+            syncValuePill(drawn)
+        }
+        .onChange(of: viewModel.showToolOptions) { _, _ in
+            syncValuePill(valuePillDrawn)
         }
         .onDisappear { if viewModel.valuePillOnScreen { viewModel.valuePillOnScreen = false } }
     }
 
-    private var valuePillDrawn: Bool {
-        arrowAnchor != nil && viewModel.extrudeArrowLabel != nil && !viewModel.editingExtrudeArrow
+    private func syncValuePill(_ drawn: Bool) {
+        guard !viewModel.showToolOptions, viewModel.valuePillOnScreen != drawn else { return }
+        viewModel.valuePillOnScreen = drawn
     }
 
     /// The faint dotted line along the drag's axis, from the face or edge
