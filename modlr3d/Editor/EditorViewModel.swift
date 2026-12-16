@@ -15627,15 +15627,28 @@ final class EditorViewModel {
         if !isFaceSource, let preview = context.preview {
             let toolBounds = Self.worldBounds(of: preview)
             let sign: Double = distance >= 0 ? 1 : -1
-            let sample = context.plane.toWorld(context.profile.centroid) + context.plane.normal * sign * 0.01
-            let sampleVector = Vector(sample.x, sample.y, sample.z)
+            let start = context.plane.toWorld(context.profile.centroid)
+            let n = context.plane.normal
+            // Just past the start (pushes in), just behind it (a sketch on a
+            // body's face, pulled out of it) and just short of the far end
+            // (reaches into a body). Bounds alone would count a body that
+            // only shares a box with the tool, or sits flush against it.
+            let ahead = start + n * sign * 0.01
+            let behind = start - n * sign * 0.01
+            let far = start + n * (distance - sign * 0.01)
+            func inside(_ point: SIMD3<Double>, _ target: Body, _ bounds: Euclid.Bounds) -> Bool {
+                bounds.intersects(Vector(point.x, point.y, point.z))
+                    && ExtrudeEndKit.contains(point, body: target)
+            }
             for target in booleanCandidates(for: context) {
                 let bounds = Self.worldBounds(of: target)
                 guard toolBounds.intersects(bounds) else { continue }
-                touchesBody = true
-                if bounds.intersects(sampleVector), ExtrudeEndKit.contains(sample, body: target) {
+                if inside(ahead, target, bounds) {
                     pushesIn = true
                     break
+                }
+                if inside(behind, target, bounds) || inside(far, target, bounds) {
+                    touchesBody = true
                 }
             }
         }
