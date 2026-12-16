@@ -3,8 +3,9 @@
 //  modlr3d
 //
 //  A picked picture made ready to be a title block's logo (spec §15): laid
-//  on white (the sheet is white paper), at most `DrawingTitleLogo.maxPixels`
-//  on a side, as JPEG — which a PDF embeds as it is.
+//  on white (the printed sheet is white paper; the dark-mode preview frames
+//  that white tile), at most `DrawingTitleLogo.maxPixels` on a side, as
+//  JPEG — which a PDF embeds as it is.
 //
 
 import UIKit
