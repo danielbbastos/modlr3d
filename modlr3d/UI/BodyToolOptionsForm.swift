@@ -44,6 +44,7 @@ struct BodyToolOptionsForm: View {
                         set: { viewModel.blendValue = max(0, $0) }),
                                          clamp: nil, width: 90, identifier: "BlendValueField",
                                          onSubmit: { viewModel.applyBodyTool() })
+                        .disabled(viewModel.isComputingBlendCommit)
                 }
             }
             // (The drag's ceiling, "max N", shows in the tool pill, which
@@ -59,6 +60,7 @@ struct BodyToolOptionsForm: View {
                     set: { viewModel.shellThickness = max(0, $0) }),
                                      clamp: nil, width: 90, identifier: "ShellThicknessField",
                                      onSubmit: { viewModel.applyBodyTool() })
+                    .disabled(viewModel.isComputingShellCommit)
             }
         }
     }

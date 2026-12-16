@@ -56,7 +56,7 @@ extension BodyMaterial {
 
 /// Everything the renderer needs to draw one body.
 struct BodyDrawable: Identifiable {
-    let id: BodyID
+    var id: BodyID
     var renderMesh: RenderMesh
     var edges: FeatureEdgeSet?
     /// Cache key: buffers are rebuilt only when (id, meshRevision) changes.

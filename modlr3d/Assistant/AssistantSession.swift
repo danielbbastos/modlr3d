@@ -252,7 +252,7 @@ final class AssistantSession {
                                           + "so it was not run. Send the call again.")], true)
                     } else {
                         await Task.yield()   // let the row appear before a long operation holds the main thread
-                        outcome = AssistantTools.run(call)
+                        outcome = await AssistantTools.run(call)
                     }
                     entries[row].kind = .activity(label, outcome.isError ? .failed(Self.firstText(outcome.content)) : .done)
                     results.append((call, outcome.content, outcome.isError))

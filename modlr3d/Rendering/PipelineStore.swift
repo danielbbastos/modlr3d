@@ -57,6 +57,7 @@ final class PipelineStore {
             descriptor.fragmentFunction = fragmentFn
             descriptor.rasterSampleCount = RenderContext.sampleCount
             descriptor.depthAttachmentPixelFormat = RenderContext.depthPixelFormat
+            descriptor.stencilAttachmentPixelFormat = RenderContext.depthPixelFormat
             let color = descriptor.colorAttachments[0]!
             color.pixelFormat = RenderContext.colorPixelFormat
             if !writesColor {

@@ -141,6 +141,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         descriptor.colorAttachments[0].resolveTexture = nil
         descriptor.colorAttachments[0].storeAction = .store
         descriptor.depthAttachment.storeAction = .dontCare
+        descriptor.stencilAttachment.storeAction = .dontCare
 
         cache.sync(with: scene, device: context.device)
         quadTextures.sync(quads: scene.imageQuads, device: context.device)
@@ -181,10 +182,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             } else {
                 overlay.colorAttachments[0].storeAction = .store
             }
-            overlay.depthAttachment.texture = descriptor.depthAttachment.texture
-            overlay.depthAttachment.loadAction = .clear
-            overlay.depthAttachment.storeAction = .dontCare
-            overlay.depthAttachment.clearDepth = 1
+            RenderContext.attachDepthStencil(overlay, texture: descriptor.depthAttachment.texture,
+                                             storeDepth: .dontCare)
 
             if let overlayEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: overlay) {
                 gizmoRenderer.prepare(device: context.device)
@@ -314,12 +313,14 @@ final class Renderer: NSObject, MTKViewDelegate {
         if mode != .shadedNoEdges, scene.visualization == nil {
             encoder.setRenderPipelineState(pipelines.edge)
             encoder.setDepthStencilState(pipelines.depthReadOnly)
-            for drawable in scene.bodies where !drawable.isTranslucent {
+            func edged(_ drawable: BodyDrawable) -> Bool { !drawable.isTranslucent }
+            for drawable in scene.bodies where edged(drawable) {
+                encoder.setDepthStencilState(pipelines.depthReadOnly)
                 drawEdges(drawable, encoder: encoder)
             }
             if scene.showHiddenEdges {
-                encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                for drawable in scene.bodies where !drawable.isTranslucent {
+                for drawable in scene.bodies where edged(drawable) {
+                    encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
                     drawEdges(drawable, encoder: encoder, alphaScale: 0.25)
                 }
             }
@@ -428,16 +429,19 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
 
         // 7. A ghost's edges, in the dark edge tint: firm where the old shape
-        // stands outside the result, faint where the result now covers it,
-        // so the outline of what the edit changed stays readable.
+        // stands outside the result; with hidden edges on, also faint where
+        // the result now covers it (otherwise they would show through the
+        // opaque result).
         if mode != .shadedNoEdges, scene.visualization == nil,
-           scene.bodies.contains(where: \.isGhost) {
+           scene.bodies.contains(where: { $0.isGhost }) {
             encoder.setRenderPipelineState(pipelines.edge)
             for drawable in scene.bodies where drawable.isGhost {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
                 drawEdges(drawable, encoder: encoder, alphaScale: 0.85)
-                encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                drawEdges(drawable, encoder: encoder, alphaScale: 0.3)
+                if scene.showHiddenEdges {
+                    encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
+                    drawEdges(drawable, encoder: encoder, alphaScale: 0.3)
+                }
             }
         }
     }
@@ -445,7 +449,6 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// The fill of a ghost (`BodyDrawable.isGhost`): a mid grey, darker than
     /// a body, so the removed part reads as a shadow of the old shape.
     static let ghostColor = SIMD4<Float>(0.42, 0.44, 0.48, 1)
-
     /// Insert-Image reference quads: textured, blended, both windings so the
     /// image reads from either side (mirrored from the back, like paper).
     private func drawImageQuads(encoder: MTLRenderCommandEncoder) {
@@ -619,10 +622,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = clearColor
         pass.colorAttachments[0].storeAction = targets.resolved != nil ? .multisampleResolve : .store
-        pass.depthAttachment.texture = targets.depth
-        pass.depthAttachment.loadAction = .clear
-        pass.depthAttachment.storeAction = .store
-        pass.depthAttachment.clearDepth = 1
+        RenderContext.attachDepthStencil(pass, texture: targets.depth, storeDepth: .store)
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encodeScene(encoder: encoder, frame: &frame, drawBackground: drawBackground, drawGrid: drawGrid)
         encoder.endEncoding()
@@ -694,10 +694,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         pass.colorAttachments[0].clearColor = transparentBackground
             ? MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             : MTLClearColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1)
-        pass.depthAttachment.texture = depthTexture
-        pass.depthAttachment.loadAction = .clear
-        pass.depthAttachment.storeAction = .dontCare
-        pass.depthAttachment.clearDepth = 1
+        RenderContext.attachDepthStencil(pass, texture: depthTexture, storeDepth: .dontCare)
 
         cache.sync(with: scene, device: context.device)
         quadTextures.sync(quads: scene.imageQuads, device: context.device)
@@ -766,7 +763,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         _ drawable: BodyDrawable,
         encoder: MTLRenderCommandEncoder,
         pipeline: MTLRenderPipelineState,
-        alphaOverride: Float? = nil
+        alphaOverride: Float? = nil,
+        flipNormals: Bool = false
     ) {
         guard let resources = cache.resources(for: drawable.id), resources.indexCount > 0 else { return }
         // An imported body with a texture and texcoords shades through the
@@ -800,6 +798,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let alphaOverride {
             body.baseColor.w = alphaOverride
         }
+        if flipNormals { body.flipNormal = 1 }
         encoder.setVertexBuffer(resources.positionBuffer, offset: 0,
                                 index: Int(BufferIndexPositions.rawValue))
         encoder.setVertexBuffer(resources.normalBuffer, offset: 0,

@@ -1,0 +1,71 @@
+modlr3d patch to OCCT 8.0.1, under OCCT's licence:
+SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+
+Standard_ErrorHandler: use _setjmp/_longjmp on Apple platforms so every
+OCC_CATCH_SIGNALS scope (e.g. inside PSO_Perform during BRepOffset) avoids
+saving/restoring the signal mask via sigprocmask. Standard_ErrorHandler::Abort
+explicitly unblocks the fatal signals before calling _longjmp.
+
+diff --git a/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx b/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx
+index b2b85efd..add1f583 100644
+--- a/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx
++++ b/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx
+@@ -20,6 +20,9 @@
+ #include <Standard.hxx>
+ 
+ #include <setjmp.h>
++#if defined(__APPLE__) && defined(OCC_CONVERT_SIGNALS)
++  #include <signal.h>
++#endif
+ #include <variant>
+ #include <iostream>
+ 
+@@ -71,12 +74,21 @@
+ 
+   // Exceptions are raised as usual, signal cause jumps in the nearest
+   // OCC_CATCH_SIGNALS and then thrown as exceptions.
+-  #define OCC_CATCH_SIGNALS                                                                        \
+-    Standard_ErrorHandler _aHandler;                                                               \
+-    if (setjmp(_aHandler.Label()))                                                                 \
+-    {                                                                                              \
+-      _aHandler.Raise();                                                                           \
+-    }
++  #if defined(__APPLE__)
++    #define OCC_CATCH_SIGNALS                                                                      \
++      Standard_ErrorHandler _aHandler;                                                             \
++      if (_setjmp(_aHandler.Label()))                                                              \
++      {                                                                                            \
++        _aHandler.Raise();                                                                         \
++      }
++  #else
++    #define OCC_CATCH_SIGNALS                                                                      \
++      Standard_ErrorHandler _aHandler;                                                             \
++      if (setjmp(_aHandler.Label()))                                                               \
++      {                                                                                            \
++        _aHandler.Raise();                                                                         \
++      }
++  #endif
+ 
+   // Suppress GCC warning "variable ...  might be clobbered by 'longjmp' or 'vfork'"
+   #if defined(__GNUC__) && !defined(__INTEL_COMPILER) && !defined(__clang__)
+@@ -252,7 +264,20 @@ void Standard_ErrorHandler::Abort(const T& theError)
+     exit(1);
+   }
+   anActive->myCaughtError = theError;
++  #if defined(__APPLE__)
++  sigset_t aSet;
++  sigemptyset(&aSet);
++  sigaddset(&aSet, SIGSEGV);
++  sigaddset(&aSet, SIGBUS);
++  sigaddset(&aSet, SIGFPE);
++  sigaddset(&aSet, SIGILL);
++  sigaddset(&aSet, SIGSYS);
++  sigaddset(&aSet, SIGABRT);
++  sigprocmask(SIG_UNBLOCK, &aSet, nullptr);
++  _longjmp(anActive->myLabel, 1);
++  #else
+   longjmp(anActive->myLabel, true);
++  #endif
+ #endif
+ }
+ 

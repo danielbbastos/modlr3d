@@ -7,7 +7,11 @@ planner extracted from `performRebuild` as a pure function
 adds, unchanged rebuild → no commands, edit → one replace, removed node →
 delete, consumed tool never reaches the document, metadata preserved,
 leading commands first. Verbatim extraction, zero behaviour change; suite
-1146/1146. Slices 1–3 below are not started.
+1146/1146.
+
+**Slice 1 + 2 LANDED across "6b-1" and "6b-2" (2026-12-14)** — see "Rebuild queue
+(6b-1)" and "Remaining entry points + cancellation (6b-2)" at the end. Still
+open: `sample` timing on the 20-feature model.
 
 ## Why now
 
@@ -178,3 +182,107 @@ S1a after the memo's UI-suite gate is green. It touches `performRebuild`
 (snapshot / detached evaluate / reserve revisions / apply), the replay
 loop's cancellation hook, and `isRebuilding` becoming an async gate. No
 kernel changes, no caller changes.
+
+## Rebuild queue (6b-1, 2026-12-14)
+
+What landed differs from the S1b sketch above in one way: instead of making
+every caller `async`, every rebuild entry point goes through one serial
+queue in `DocumentSession` (`enqueueRebuild(_:then:_:)`) and returns a
+`RebuildTicket` that callers may `await`.
+
+- **Lazy requests.** Each entry point's body is a builder that runs on main
+  when the request STARTS, not when it is called, so its guards, indices and
+  `before` values read the document as it is then. nil = no-op.
+- **Serial, with slots.** Requests run one at a time in call order. A
+  request's optional `then` runs right after it lands, inside its slot,
+  before the next request starts; a call made from inside a slot (e.g. a
+  tool commit's `then` undoing a failed replay) runs synchronously.
+- **`.detached`** (tool commits via `recordAndRebuild`, `editFeature`,
+  `editPatternFeature`, `rebuildFrom`): snapshot on main → `warmRebuild`
+  (pure, `Task.detached`, scratch revision block) warms a copy of the memo
+  → on main, `evalCache = warmed` and the ordinary synchronous
+  `performRebuild`, in which every node is a cache hit. If the document
+  changed meanwhile the builder re-runs; if its inputs key no longer equals
+  the evaluated one the warm runs again, at most 3 times, after which it
+  applies on main as before (`rebuildLandingDecision`, unit-tested).
+- **`.inline`** (History panel toggles, delete, reorder, rollback, sketch
+  rebuilds, variables, `deleteBodies`): synchronous exactly as before when
+  the queue is idle; queued behind pending work otherwise.
+- **Undo/redo** take a slot at the tail while anything is queued or in
+  flight, so they undo what the person perceives as the last action.
+- **Sketch edits while busy** (`performWithSketchRebuild` outside a slot):
+  the sketch command applies at once as its own undo step and the dependent
+  rebuild queues. Known residual (pinned in `RebuildQueueTests`): the
+  in-flight request sees the document move, re-evaluates against the edited
+  sketch and carries the dependent bodies' rebuild in its own undo step, so
+  undoing that step alone leaves those bodies out of step with the sketch
+  until the sketch edit is undone too or anything rebuilds.
+- **Memo merge.** A landing warm merges into the live memo
+  (`mergedMemo`: warmed entries win, live-only nodes and displaced entries
+  are kept as alternates) rather than overwriting what a load warm-up or a
+  badge replay adopted meanwhile.
+- **Agent.** `AgentBridge.handle` is `async`, serialised (one request at a
+  time), waits for `rebuildsSettled()` before routing and before every exec
+  reply, so `/v1/exec` keeps returning the post-op state.
+- **Editor.** Code that read the rebuilt document right after a detached
+  call (eval errors, produced-body selection, the tool commit's mesh
+  fallback, `sanitizeAfterHistoryChange`, `save`) moved into `then`. A
+  second tool commit while one is outstanding is ignored.
+- `load()` drops pending requests (their tickets complete) and any warm
+  still running.
+
+Verification: `AsyncRebuildTests` (warmed plan == cold plan body for body
+with 0 nodes run, for a new feature and for an edit; warm does not mutate
+its input; landing-decision table; concurrent warms use disjoint revision
+blocks; memo merge). `RebuildQueueTests` drive a real session: call order
+and `then` order, undo behind a detached commit, sketch edit while busy,
+idle inline stays synchronous. VM tests that assert right after a commit
+or edit now await `rebuildsSettled()`. Not yet measured with `sample` on the 20-feature model.
+
+## Remaining entry points + cancellation (6b-2, 2026-12-14)
+
+- **All graph rebuild entry points `.detached` by default:** `setSuppressed`,
+  `setRollback`, `deleteFeature`, `moveFeature`, `deleteBodies`,
+  `rebuildForSketchChange`, `performWithSketchRebuild`, and `variablesDidChange`
+  all default to `.detached` (passing `mode: .inline` keeps synchronous
+  behaviour where needed). In `EditorViewModel`, trailing `session.save()` calls
+  moved into `then:`.
+- **Atomic sketch edits + busy-queue commute:** `performWithSketchRebuild`
+  applies the sketch command at once via `perform(command)` (so drawing
+  feedback and immediate sketch reads never wait), records its undo append
+  position (`undoAppendCount`, `undoResetGeneration`) and touched sketch
+  snapshots, and enqueues the dependent rebuild with `amendUndoStep`. When it
+  lands, `performRebuild` applies the body diff directly to `document` and folds
+  it into its original undo entry by offset from top
+  (`UndoStack.replaceWithoutApplying(at:with:)`), even when a second sketch
+  edit landed while warming or queued back-to-back. If pure sketch edits arrive
+  while an earlier detached request (`sketches == nil`) is warming, `landWarm`
+  applies that request against its snapshotted sketches and inserts its
+  `CompositeCommand` below those top sketch edits (`UndoStack.insertBeforeTop`),
+  so each sketch edit's subsequent rebuild still amends its own step
+  atomically and one undo reverts both the sketch edit and its rebuilt bodies. `deleteBodiesRequest` builds a pure `RebuildRequest` for dependent
+  sketch deletions too, and `variablesDidChange` defers variable resolution,
+  2D sketch dimension re-solve, and dependent feature/sketch rebuilds through
+  the rebuild queue.
+- **Between-node cancellation:** `FeatureGraph.evaluate(..., cache:isCancelled:)`
+  checks `isCancelled()` before each node; on cancellation it merges only the
+  nodes that finished into `cache` (preserving untouched downstream entries) and
+  sets `EvalResult.wasCancelled = true`. `DocumentSession` tracks and cancels
+  `inFlightWarmTask` on `load()` (`resetRebuildQueue`) and passes
+  `isCancelled: { Task.isCancelled }` from `launchWarm` and `refreshEvalErrors`
+  (`badgeReplay` returns `nil` when cancelled).
+- **Tool commit fallback fix:** `commitToolResult`'s `meshFallback()` re-fetches
+  each target body from `session.document` (recomputing `worldTarget` if
+  `meshRevision` moved) so `ReplaceBodyCommand.before` stays current after an
+  async replay + undo.
+- **Agent `evalErrors` sync after undo:** `DocumentSession.evalErrorsSettled()`
+  awaits any in-flight `badgeReplayTask`; `AgentBridge` calls it right after
+  `rebuildsSettled()` in `handle`, `handleNow(.runCommand)`, and `execOK` so
+  `/v1/state` and exec replies never lag an undo's badge replay.
+- **Live-session race/retry, test hygiene & responsiveness UI tests:**
+  `RebuildQueueTests` verifies `mergedMemo` preserving live-only/adopted memo
+  entries while warming, `.reevaluate` → `.applyInline` after
+  `maxDetachedRebuildAttempts`, and `evalErrorsSettled()`. `AppSettings.resetToDefaults()`
+  resets `AppSettings.shared` on test-host launch (`modlr3dApp.init()`).
+  `RebuildResponsivenessUITests` verifies `ViewsMenu` opens while a 5.0 s
+  `warmRebuild` (`M3D_DEBUG_REBUILD_WARM_DELAY_MS`) runs off-main.

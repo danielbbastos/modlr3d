@@ -348,7 +348,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
         }
 
         Task { @MainActor [weak self] in
-            let response = AgentBridge.shared.handle(route)
+            let response = await AgentBridge.shared.handle(route)
             self?.send(response, on: connection)
         }
     }
@@ -376,7 +376,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
                 return
             }
             Task { @MainActor [weak self] in
-                let answer = AgentBridge.shared.handle(tool.route)
+                let answer = await AgentBridge.shared.handle(tool.route)
                 var saved: URL?
                 var problem: String?
                 if case .export = tool.route, answer.status < 400, !answer.contentType.contains("json") {

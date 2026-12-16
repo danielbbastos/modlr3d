@@ -192,7 +192,8 @@ final class SelectionTests: XCTestCase {
 
         // Well inside the face: the face, as before.
         vm.cancelBlend()
-        XCTAssertEqual(vm.mode, .selected(box.id), "leaving the blend keeps the body selected")
+        XCTAssertEqual(vm.mode, .idle, "cancelling the blend leaves nothing selected")
+        XCTAssertTrue(vm.selection.isEmpty)
         vm.handle(.tap(ray: Ray(origin: SIMD3(0.5, 10, 0.3), direction: SIMD3(0, -1, 0))))
         XCTAssertEqual(vm.mode, .faceSelected(box.id))
     }
@@ -382,5 +383,96 @@ final class SelectionTests: XCTestCase {
 
         // Consistency with the single-hit picker: same nearest body.
         XCTAssertEqual(HitTester.pickBody(ray: ray, in: scene)?.bodyID, boxB.id)
+    }
+
+    // MARK: - Non-blocking measurement cache & deferred save (Step 1 Slice 5)
+
+    func testMeasureKitCachedOrMeshMetricsWarmOffMain() throws {
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let body = try XCTUnwrap(STEPKit.body(from: brep, name: "WarmBox", revision: 1))
+
+        let coldVol = MeasureKit.cachedOrMeshVolume(of: body)
+        XCTAssertTrue(coldVol.needsExact)
+        XCTAssertEqual(coldVol.volume, 1000, accuracy: 0.1)
+
+        let coldBox = MeasureKit.cachedOrMeshBoundingBox(bodies: [body])
+        XCTAssertEqual(coldBox.needsExact.map(\.id), [body.id])
+        XCTAssertNotNil(coldBox.box)
+
+        let copy = try XCTUnwrap(OCCTKernel.deepCopy(brep))
+        MeasureKit.warmExactMetrics(for: body, brepCopy: copy)
+
+        let warmVol = MeasureKit.cachedOrMeshVolume(of: body)
+        XCTAssertFalse(warmVol.needsExact)
+        XCTAssertEqual(warmVol.volume, 1000, accuracy: 1e-6)
+
+        let warmBox = MeasureKit.cachedOrMeshBoundingBox(bodies: [body])
+        XCTAssertTrue(warmBox.needsExact.isEmpty)
+        XCTAssertEqual(warmBox.box?.min.x ?? 0, -5, accuracy: 1e-6)
+        XCTAssertEqual(warmBox.box?.max.y ?? 0, 10, accuracy: 1e-6)
+    }
+
+    private static var retainedSessions: [DocumentSession] = []
+
+    func testDocumentSessionScheduleSaveWritesAndSaveFlushesImmediately() throws {
+        let schema = Schema([
+            Project.self, PersistedBody.self, PersistedSketch.self,
+            PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
+        ])
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "ScheduleSave Test")
+        context.insert(project)
+        let session = DocumentSession(project: project, modelContext: context)
+        Self.retainedSessions.append(session)
+
+        let b1 = Body(name: "One", euclidMesh: .primitive(.box(width: 2, depth: 2, height: 2)), revision: 1)
+        session.perform(AddBodyCommand(body: b1))
+        session.scheduleSave(delay: .milliseconds(50))
+        XCTAssertEqual(project.bodies.count, 0, "not flushed synchronously on the UI frame")
+
+        let saved = expectation(description: "debounced save writes")
+        func poll() {
+            if project.bodies.count == 1 { saved.fulfill() } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [saved], timeout: 5)
+
+        let b2 = Body(name: "Two", euclidMesh: .primitive(.box(width: 2, depth: 2, height: 2)), revision: 2)
+        session.perform(AddBodyCommand(body: b2))
+        session.scheduleSave(delay: .seconds(5))
+        session.save()
+        XCTAssertEqual(project.bodies.count, 2, "explicit save flushes immediately")
+    }
+
+    func testSelectionMeasurementsOnAnalyticBodyReturnsImmediatelyAndWarmsExactMetrics() throws {
+        let vm = try makeViewModel()
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        let box = try XCTUnwrap(STEPKit.body(from: brep, name: "SelectedAnalytic", revision: 1))
+        vm.session.perform(AddBodyCommand(body: box))
+        vm.toggleSelection(of: box.id)
+
+        XCTAssertTrue(MeasureKit.cachedOrMeshVolume(of: box).needsExact)
+        let rows = vm.selectionMeasurements
+        XCTAssertEqual(rows.first { $0.label == "Volume" }?.value, "1000.00 mm³")
+        XCTAssertNotNil(rows.first { $0.label == "Bounds" })
+
+        let warmed = expectation(description: "exact metrics warmed off-main")
+        func poll() {
+            if !MeasureKit.cachedOrMeshVolume(of: box).needsExact
+                && MeasureKit.cachedOrMeshBoundingBox(bodies: [box]).needsExact.isEmpty {
+                warmed.fulfill()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [warmed], timeout: 5)
     }
 }

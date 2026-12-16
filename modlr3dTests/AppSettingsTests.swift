@@ -256,4 +256,35 @@ final class AppSettingsTests: XCTestCase {
         AppSettings.shared.unit = .millimeters
         XCTAssertEqual(EditorViewModel.formattedLength(25.4), "25.40 mm")
     }
+
+    #if DEBUG
+    @MainActor
+    func testResetToDefaultsRestoresMutatedSettings() {
+        let defaults = freshDefaults()
+        let settings = AppSettings(defaults: defaults)
+        settings.unit = .inches
+        settings.snapToGrid = false
+        settings.alwaysShowConstraints = true
+        settings.alwaysShowDimensions = true
+        settings.circularAnnotations = .alwaysRadius
+        settings.reverseZoom = true
+        settings.paletteOnRight = true
+        settings.defaultSplineType = .control
+
+        settings.resetToDefaults()
+
+        XCTAssertEqual(settings.unit, .millimeters)
+        XCTAssertTrue(settings.snapToGrid)
+        XCTAssertFalse(settings.alwaysShowConstraints)
+        XCTAssertFalse(settings.alwaysShowDimensions)
+        XCTAssertEqual(settings.circularAnnotations, .radiusAndDiameter)
+        XCTAssertFalse(settings.reverseZoom)
+        XCTAssertFalse(settings.paletteOnRight)
+        XCTAssertEqual(settings.defaultSplineType, .fit)
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.unit, .millimeters)
+        XCTAssertTrue(reloaded.snapToGrid)
+    }
+    #endif
 }

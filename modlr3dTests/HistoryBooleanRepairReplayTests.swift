@@ -53,21 +53,26 @@ final class HistoryBooleanRepairReplayTests: XCTestCase {
         return abs(six) / 6
     }
 
-    func testRepickingTheToolAfterItsNodeWasDeletedStartsFromTheTargetsOwnGeometry() throws {
+    func testRepickingTheToolAfterItsNodeWasDeletedStartsFromTheTargetsOwnGeometry() async throws {
         let vm = try makeViewModel()
         let plate = ownedBox(vm, "Plate", size: 20, x: 0)   // 8000, x −10…10
+        await vm.session.rebuildsSettled()
         let peg = ownedBox(vm, "Peg", size: 4, x: 8)        // 64, x 6…10 — inside the plate
+        await vm.session.rebuildsSettled()
         let spare = ownedBox(vm, "Spare", size: 4, x: 10)   // 64, x 8…12 — half in, half out: tappable from above
+        await vm.session.rebuildsSettled()
         let cut = FeatureNode(name: "Cut", kind: .boolean(
             kind: .subtract,
             target: BodyRef(producer: plate.node, bodyID: plate.body),
             tools: [BodyRef(producer: peg.node, bodyID: peg.body)]), outputBodyIDs: [plate.body])
         vm.session.recordAndRebuild([cut], title: "Cut")
+        await vm.session.rebuildsSettled()
         XCTAssertEqual(volume(try XCTUnwrap(vm.session.document.body(with: plate.body))), 8000 - 64, accuracy: 1)
         XCTAssertNil(vm.session.document.body(with: peg.body), "the peg was consumed")
 
         // Delete the peg's node: the cut's tool reference goes stale.
         vm.deleteFeature(peg.node)
+        await vm.session.rebuildsSettled()
         XCTAssertNotNil(vm.session.lastEvalErrors[cut.id], "the cut reports its broken tool")
         let afterDelete = try XCTUnwrap(vm.session.document.body(with: plate.body))
         XCTAssertEqual(volume(afterDelete), 8000, accuracy: 1,
@@ -76,6 +81,7 @@ final class HistoryBooleanRepairReplayTests: XCTestCase {
         // Repair: re-pick the spare as the tool (as the History row's Edit Tool does).
         XCTAssertTrue(vm.beginReferenceEdit(cut.id))
         vm.handle(.tap(ray: Ray(origin: SIMD3(11, 30, 0), direction: SIMD3(0, -1, 0)))) // outside the plate's footprint
+        await vm.session.rebuildsSettled()
         XCTAssertNil(vm.session.lastEvalErrors[cut.id], "repaired")
         XCTAssertNil(vm.session.document.body(with: spare.body), "the spare is consumed now")
         let repaired = try XCTUnwrap(vm.session.document.body(with: plate.body))

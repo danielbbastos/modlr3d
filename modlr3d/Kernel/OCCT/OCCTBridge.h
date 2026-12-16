@@ -28,6 +28,18 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSInteger other;
 @end
 
+/// Per-face slice inside `OCCTRenderMesh`, allowing `GPUResourceCache` to
+/// reuse unchanged faces' vertex/normal slots in existing Metal buffers.
+typedef struct {
+    uint32_t faceIndex;
+    uint32_t vertexOffset;
+    uint32_t vertexCount;
+    uint32_t indexOffset;
+    uint32_t indexCount;
+    uint32_t _pad;
+    uint64_t contentKey;
+} OCCTFaceMeshRange;
+
 /// A tessellated triangle mesh with SMOOTH per-vertex normals evaluated from the
 /// analytic surface (not per-facet). Buffers are tightly packed:
 ///   positions/normals: `vertexCount` × 3 floats (x,y,z), plane-local
@@ -45,6 +57,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// (docs/TOPO_NAMING_HISTORY_DESIGN.md step 1): a mesh face claims an OCCT
 /// face by majority vote over its triangles' entries here.
 @property (nonatomic, readonly) NSData *faceIndices;
+/// Packed `OCCTFaceMeshRange` array, one entry per tessellated face.
+@property (nonatomic, readonly) NSData *faceRanges;
 @end
 
 /// The B-rep's edges as line-list segments on the face triangulation, paired
@@ -71,6 +85,28 @@ NS_ASSUME_NONNULL_BEGIN
 /// the underlying B-rep is freed on dealloc and is immutable after creation, so
 /// it is safe to pass across the kernel/render boundary.
 @interface OCCTShape : NSObject
+@end
+
+/// Prepared per-drag plans: immutable after creation, caching selection-specific
+/// edge/face resolution, adjacency maps, and (for Reblend) the defeatured body
+/// across consecutive drag frames.
+@interface OCCTBlendPlan : NSObject
+@end
+
+@interface OCCTShellPlan : NSObject
+@end
+
+@interface OCCTOffsetFacePlan : NSObject
+@end
+
+@interface OCCTReblendPlan : NSObject
+@end
+
+/// Cooperative cancellation handle checked alongside the kernel deadline inside
+/// `M3DDeadlineProgress` (lock-free atomic read, safe under `SetRunParallel`).
+@interface OCCTCancelToken : NSObject
+- (void)cancel;
+@property (nonatomic, readonly) BOOL isCancelled;
 @end
 
 /// Why a kernel op ended the way it did. Every mutating op used to collapse
@@ -149,6 +185,27 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 
 /// OCCT version string (e.g. "7.8.1") — proves the library linked and runs.
 + (NSString *)occtVersion;
+
+/// Run `block` on the current thread with `token` bound to thread-local kernel
+/// progress indicators (`M3DDeadlineProgress`), restoring the prior token on exit.
++ (void)runWithCancelToken:(nullable OCCTCancelToken *)token
+                     block:(void (NS_NOESCAPE ^)(void))block;
+
+/// Whether `shape` has already passed `BRepCheck_Analyzer` (or was healed and
+/// validated). Shapes produced while preview validation is skipped report `NO`
+/// until promoted by `ensureValidShape:status:`.
++ (BOOL)isKnownValidShape:(OCCTShape *)shape;
+
+/// Validate `shape` (healing once with `ShapeFix_Shape` if needed) unless it is
+/// already known-valid. Returns `shape` itself if already valid, a new healed
+/// shape if repaired, or `nil` with `OCCTOpCodeInvalidResult` /
+/// `OCCTOpCodeKernelRefused`.
++ (nullable OCCTShape *)ensureValidShape:(OCCTShape *)shape
+                                  status:(nullable OCCTOpStatus *)status;
+
+/// Run `block` on the current thread with post-op `BRepCheck_Analyzer` /
+/// `ShapeFix_Shape` skipped in blends, booleans, and `offsetFacesOfShape:`.
++ (void)runWithPreviewValidationSkipped:(void (NS_NOESCAPE ^)(void))block;
 
 /// Build a box of the given edge length, tessellate it, and report triangle
 /// count + exact volume. Volume should be size³.
@@ -234,6 +291,17 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                               zMax:(double)zMax
                                              basis:(OCCTPlaneBasis *)basis
                                            history:(nullable OCCTShapeHistory *)history;
+
+/// Extrude a planar face of `shape` (picked near `x,y,z`) directly along
+/// `nx,ny,nz` from `zMin` to `zMax`, preserving exact analytic boundaries
+/// (arcs, circles, ellipses, splines) instead of re-building from a tessellated
+/// polyline. Returns nil when the face is not planar or fails to extrude.
++ (nullable OCCTShape *)extrudedPlanarFaceOfShape:(OCCTShape *)shape
+                                         atPointX:(double)x y:(double)y z:(double)z
+                                        tolerance:(double)tolerance
+                                          normalX:(double)nx y:(double)ny z:(double)nz
+                                             zMin:(double)zMin
+                                             zMax:(double)zMax;
 
 /// Revolve a profile about a WORLD-space axis.
 ///
@@ -622,6 +690,52 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                 status:(nullable OCCTOpStatus *)status
                                history:(nullable OCCTShapeHistory *)history;
 
+/// Prepared per-drag plan entry points (TOOL_SPEED_PLAN Step 4): resolve the
+/// selection and drag-invariant topology/defeaturing once per drag so each
+/// preview frame redoes only the distance/radius/thickness-dependent op.
++ (nullable OCCTBlendPlan *)prepareBlendPlanForShape:(OCCTShape *)shape
+                                         edgeIndices:(NSData *)edgeIndices
+                                              status:(nullable OCCTOpStatus *)status;
++ (nullable OCCTBlendPlan *)prepareBlendPlanForShape:(OCCTShape *)shape
+                                       atWorldPoints:(NSData *)worldPoints
+                                           tolerance:(double)tolerance
+                                              status:(nullable OCCTOpStatus *)status;
++ (nullable OCCTShape *)blendedShapeWithPlan:(OCCTBlendPlan *)plan
+                                      amount:(double)amount
+                                    isFillet:(BOOL)isFillet
+                                      status:(nullable OCCTOpStatus *)status
+                                     history:(nullable OCCTShapeHistory *)history;
+
++ (nullable OCCTShellPlan *)prepareShellPlanForShape:(OCCTShape *)shape
+                                       atWorldPoints:(NSData *)worldPoints
+                                           tolerance:(double)tolerance
+                                              status:(nullable OCCTOpStatus *)status;
++ (nullable OCCTShape *)shelledShapeWithPlan:(OCCTShellPlan *)plan
+                                   thickness:(double)thickness
+                                      status:(nullable OCCTOpStatus *)status
+                                     history:(nullable OCCTShapeHistory *)history;
+
++ (nullable OCCTOffsetFacePlan *)prepareOffsetFacePlanForShape:(OCCTShape *)shape
+                                                 atWorldPoints:(NSData *)worldPoints
+                                                     tolerance:(double)tolerance
+                                                includeTangent:(BOOL)includeTangent
+                                                        status:(nullable OCCTOpStatus *)status;
++ (nullable OCCTShape *)offsetFacesWithPlan:(OCCTOffsetFacePlan *)plan
+                                   distance:(double)distance
+                            deadlineSeconds:(double)deadlineSeconds
+                                     status:(nullable OCCTOpStatus *)status
+                                    history:(nullable OCCTShapeHistory *)history;
+
++ (nullable OCCTReblendPlan *)prepareReblendPlanForShape:(OCCTShape *)shape
+                                           atWorldPoints:(NSData *)worldPoints
+                                               tolerance:(double)tolerance
+                                         deadlineSeconds:(double)deadlineSeconds
+                                                  status:(nullable OCCTOpStatus *)status;
++ (nullable OCCTShape *)reblendedShapeWithPlan:(OCCTReblendPlan *)plan
+                                        radius:(double)radius
+                               deadlineSeconds:(double)deadlineSeconds
+                                        status:(nullable OCCTOpStatus *)status;
+
 /// Modifier-op ancestry (step 5): shell and delete-face with the same
 /// fill-only `history` the boolean carries — untouched faces report `same`,
 /// offset/healed faces `modified`, new faces `generated` — so these ops
@@ -911,6 +1025,12 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastHits;
 @property (class, nonatomic, readonly) NSInteger debugFaceMeshCacheLastMisses;
 + (void)debugClearFaceMeshCache;
+/// Faces whose triangulation the calling thread's most recent tessellation
+/// built or rebuilt; -1 when it returned before meshing. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugLastTessellatedFaceCount;
+/// Runs the post-op heal pass (`ShapeFix_Shape`, then dropping the shape's
+/// triangulations) on `shape` in place, whether or not it is valid. DEBUG only.
++ (nullable OCCTShape *)debugHealedShape:(OCCTShape *)shape;
 /// Number of `nearestEdgeIndexOfShape:` calls performed since the last
 /// `debugResetNearestEdgeIndexCallCount`. DEBUG only.
 @property (class, nonatomic, readonly) NSInteger debugNearestEdgeIndexCallCount;
@@ -929,6 +1049,19 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 + (NSString *)debugMeasureTessellationBreakdownOfShape:(OCCTShape *)shape
                                       linearDeflection:(double)linearDeflection
                                      angularDeflection:(double)angularDeflection;
+/// Toggle `GeomAbs_Intersection` with `complete = false` before `complete = true`
+/// in `offsetFacesOfShape:` (on by default), for side-by-side comparison. DEBUG only.
++ (void)debugSetOffsetPreferLocalIntersection:(BOOL)enabled;
+/// Toggle skipping post-op `BRepCheck_Analyzer` / `ShapeFix` inside
+/// `runWithPreviewValidationSkipped:` (on by default). DEBUG only.
++ (void)debugSetSkipPreviewValidation:(BOOL)enabled;
+/// Number of `M3DIsValid` calls executed since the last reset. DEBUG only.
+@property (class, nonatomic, readonly) NSInteger debugValidationCallCount;
++ (void)debugResetValidationCallCount;
+/// Per-drag cache build counters (`boundsBuilds`, `volumeBuilds`,
+/// `edgeFacesBuilds`, `dragPlanBuilds`). DEBUG only.
++ (NSDictionary<NSString *, NSNumber *> *)debugDragCacheStats;
++ (void)debugResetDragCacheStats;
 #endif
 
 /// Serialize a solid to OCCT's BRep text format, so the analytic geometry can be

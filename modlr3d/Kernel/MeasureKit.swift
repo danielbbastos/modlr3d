@@ -45,15 +45,38 @@ nonisolated enum MeasureKit {
     static func volume(of body: Body) -> Double {
         let s = body.transform.scale
         if let brep = body.brep {
+            if let cached = exactVolume.cachedValue(for: body, brep: brep) {
+                return cached > 0 ? cached * s * s * s : 0
+            }
             // A sheet body — an open shell kept at STEP import — encloses
             // nothing. The integral over its faces is a number, not a
             // volume, and the render mesh's would be another; neither is
             // worth showing.
-            guard OCCTKernel.solidCount(brep) > 0 else { return 0 }
+            guard OCCTKernel.solidCount(brep) > 0 else {
+                exactVolume.store(0, for: body, brep: brep)
+                return 0
+            }
             let exact = OCCTKernel.volume(brep)
-            if exact > 0 { return exact * s * s * s }
+            if exact > 0 {
+                exactVolume.store(exact, for: body, brep: brep)
+                return exact * s * s * s
+            }
         }
         return bodyVolume(body.render, scale: s)
+    }
+
+    /// Non-blocking volume read for UI chrome: returns the cached exact B-rep
+    /// volume when available, or falls back to the render mesh volume and
+    /// flags `needsExact` so the caller can warm exact metrics off-main.
+    static func cachedOrMeshVolume(of body: Body) -> (volume: Double, needsExact: Bool) {
+        let s = body.transform.scale
+        if let brep = body.brep {
+            if let cached = exactVolume.cachedValue(for: body, brep: brep) {
+                return (cached > 0 ? cached * s * s * s : 0, false)
+            }
+            return (bodyVolume(body.render, scale: s), true)
+        }
+        return (bodyVolume(body.render, scale: s), false)
     }
 
     /// Total surface area of the mesh (× scale²).
@@ -96,7 +119,8 @@ nonisolated enum MeasureKit {
         var result: (min: SIMD3<Double>, max: SIMD3<Double>)?
         for body in bodies where !body.render.positions.isEmpty || body.brep != nil {
             let local: (min: SIMD3<Double>, max: SIMD3<Double>)
-            if let brep = body.brep, let exact = exactBounds.bounds(for: body, compute: { OCCTKernel.bounds(brep) }) {
+            if let brep = body.brep,
+               let exact = exactBounds.value(for: body, brep: brep, compute: { OCCTKernel.bounds(brep) }) {
                 local = exact
             } else if !body.render.positions.isEmpty {
                 let aabb = body.render.localAABB
@@ -104,54 +128,129 @@ nonisolated enum MeasureKit {
             } else {
                 continue
             }
-            for i in 0..<8 {
-                let corner = SIMD3<Double>(
-                    (i & 1) == 0 ? local.min.x : local.max.x,
-                    (i & 2) == 0 ? local.min.y : local.max.y,
-                    (i & 4) == 0 ? local.min.z : local.max.z
-                )
-                let world = body.transform.applying(to: corner)
-                if let current = result {
-                    result = (simd_min(current.min, world), simd_max(current.max, world))
-                } else {
-                    result = (world, world)
-                }
-            }
+            expandWorldBounds(local: local, transform: body.transform, into: &result)
         }
         return result
     }
 
-    /// Exact bounds per (body, mesh revision). `BRepBndLib::AddOptimal`
-    /// walks the exact surfaces, and `/v1/state` asks for every body on
-    /// every call — an agent loop over a dense STEP import would pay it
-    /// each time. The key moves with the geometry (`meshRevision` bumps on
-    /// every rebuild), so a stale entry is never served; the transform is
-    /// applied after, so a moved body needs no new entry.
-    private final class ExactBoundsCache: @unchecked Sendable {
+    /// Non-blocking bounds read for UI chrome: uses cached exact B-rep bounds
+    /// when warm, or the render mesh AABB while returning `needsExact` bodies
+    /// whose exact bounds should be warmed off-main.
+    static func cachedOrMeshBoundingBox(
+        bodies: [Body]
+    ) -> (box: (min: SIMD3<Double>, max: SIMD3<Double>)?, needsExact: [Body]) {
+        var result: (min: SIMD3<Double>, max: SIMD3<Double>)?
+        var needsExact: [Body] = []
+        for body in bodies where !body.render.positions.isEmpty || body.brep != nil {
+            let local: (min: SIMD3<Double>, max: SIMD3<Double>)
+            if let brep = body.brep {
+                if let cached = exactBounds.cachedValue(for: body, brep: brep) {
+                    local = cached
+                } else {
+                    needsExact.append(body)
+                    guard !body.render.positions.isEmpty else { continue }
+                    let aabb = body.render.localAABB
+                    local = (SIMD3<Double>(aabb.min), SIMD3<Double>(aabb.max))
+                }
+            } else if !body.render.positions.isEmpty {
+                let aabb = body.render.localAABB
+                local = (SIMD3<Double>(aabb.min), SIMD3<Double>(aabb.max))
+            } else {
+                continue
+            }
+            expandWorldBounds(local: local, transform: body.transform, into: &result)
+        }
+        return (result, needsExact)
+    }
+
+    /// Compute exact OCCT bounds and volume on a private copy `brepCopy` (off
+    /// the main actor) and store them under `body`'s live identity/revision.
+    @discardableResult
+    static func warmExactMetrics(for body: Body, brepCopy: BRepHandle) -> Bool {
+        guard let liveBrep = body.brep else { return false }
+        var stored = false
+        if exactBounds.cachedValue(for: body, brep: liveBrep) == nil,
+           let bounds = OCCTKernel.bounds(brepCopy) {
+            exactBounds.store(bounds, for: body, brep: liveBrep)
+            stored = true
+        }
+        if exactVolume.cachedValue(for: body, brep: liveBrep) == nil {
+            if OCCTKernel.solidCount(brepCopy) == 0 {
+                exactVolume.store(0, for: body, brep: liveBrep)
+                stored = true
+            } else {
+                let v = OCCTKernel.volume(brepCopy)
+                if v > 0 {
+                    exactVolume.store(v, for: body, brep: liveBrep)
+                    stored = true
+                }
+            }
+        }
+        return stored
+    }
+
+    private static func expandWorldBounds(
+        local: (min: SIMD3<Double>, max: SIMD3<Double>),
+        transform: Transform3D,
+        into result: inout (min: SIMD3<Double>, max: SIMD3<Double>)?
+    ) {
+        for i in 0..<8 {
+            let corner = SIMD3<Double>(
+                (i & 1) == 0 ? local.min.x : local.max.x,
+                (i & 2) == 0 ? local.min.y : local.max.y,
+                (i & 4) == 0 ? local.min.z : local.max.z
+            )
+            let world = transform.applying(to: corner)
+            if let current = result {
+                result = (simd_min(current.min, world), simd_max(current.max, world))
+            } else {
+                result = (world, world)
+            }
+        }
+    }
+
+    /// Exact bounds / volume per (body, mesh revision, brep identity).
+    /// `BRepBndLib::AddOptimal` walks the exact surfaces, and `/v1/state` asks
+    /// for every body on every call — an agent loop over a dense STEP import
+    /// would pay it each time. The key moves with the geometry (`meshRevision`
+    /// bumps on every rebuild), so a stale entry is never served; the
+    /// transform is applied after, so a moved body needs no new entry.
+    private final class ExactMetricCache<Value>: @unchecked Sendable {
         private struct Key: Hashable {
             let id: UUID
             let revision: UInt64
+            let brepID: ObjectIdentifier
         }
         private let lock = NSLock()
-        private var entries: [Key: (min: SIMD3<Double>, max: SIMD3<Double>)] = [:]
+        private var entries: [Key: Value] = [:]
 
-        func bounds(for body: Body,
-                    compute: () -> (min: SIMD3<Double>, max: SIMD3<Double>)?) -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
-            let key = Key(id: body.id.raw, revision: body.meshRevision)
+        func cachedValue(for body: Body, brep: BRepHandle) -> Value? {
+            let key = Key(id: body.id.raw, revision: body.meshRevision, brepID: ObjectIdentifier(brep))
             lock.lock()
-            let hit = entries[key]
-            lock.unlock()
-            if let hit { return hit }
-            guard let value = compute() else { return nil }
+            defer { lock.unlock() }
+            return entries[key]
+        }
+
+        func store(_ value: Value, for body: Body, brep: BRepHandle) {
+            let key = Key(id: body.id.raw, revision: body.meshRevision, brepID: ObjectIdentifier(brep))
             lock.lock()
             if entries.count >= 512 { entries.removeAll(keepingCapacity: true) }
             entries[key] = value
             lock.unlock()
-            return value
+        }
+
+        func value(
+            for body: Body, brep: BRepHandle, compute: () -> Value?
+        ) -> Value? {
+            if let hit = cachedValue(for: body, brep: brep) { return hit }
+            guard let computed = compute() else { return nil }
+            store(computed, for: body, brep: brep)
+            return computed
         }
     }
 
-    private static let exactBounds = ExactBoundsCache()
+    private static let exactBounds = ExactMetricCache<(min: SIMD3<Double>, max: SIMD3<Double>)>()
+    private static let exactVolume = ExactMetricCache<Double>()
 
     /// Perimeter of a closed 2D loop (last point connects back to the first).
     static func perimeter(of loop: [SIMD2<Double>]) -> Double {

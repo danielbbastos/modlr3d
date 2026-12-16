@@ -418,3 +418,4 @@
 3382-bop-seam-edge-along-a-tools-face-within-tolerance.patch
 3500-chfi3d-variable-radius-walk-on-a-short-wall-past-a-reflex-vertex.patch
 9001-blendfunc-constrad-legacy-fallback.patch
+9002-standard-errorhandler-apple-use-_setjmp.patch

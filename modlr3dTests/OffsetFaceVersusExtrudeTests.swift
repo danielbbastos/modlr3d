@@ -143,6 +143,7 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         let c = KernelOps.faceCentroidPoint(try endCap(of: body))
         XCTAssertTrue(vm.beginToolDrag(ray: Ray(
             origin: SIMD3(Float(c.x) - 40, Float(c.y), Float(c.z)), direction: SIMD3(1, 0, 0))))
+        EditorViewModel.FacePreviewDebug.reset()
         vm.setExtrudeDistance(-1)
         // The Boolean lands from the background job, not on this call.
         let landed = expectation(description: "the cut body lands")
@@ -158,9 +159,14 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         wait(for: [landed], timeout: 10)
         vm.setExtrudeDistance(-2)
         vm.endToolDrag()
+        XCTAssertTrue(vm.isSettlingFaceDrag, "the release settles in the background")
+        waitUntil("the settled cut lands") {
+            !vm.isSettlingFaceDrag && vm.toolContext?.lastBuiltDistance == -2
+        }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0, "no kernel build on main")
         let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
         XCTAssertEqual(before - OCCTKernel.volume(shown), 6.29 * 2, accuracy: 0.2,
-                       "letting go settles the value on the spot")
+                       "letting go settles the value in the background")
     }
 
     /// The slot's back wall under the boss (8 × 1.9 mm, z = 5, facing −z),
@@ -464,10 +470,25 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
         vm.setExtrudeDistance(2)
         waitUntil("2 mm lands") { vm.toolContext?.lastBuiltDistance == 2 }
+        vm.endToolDrag()
+        waitUntil("2 mm settles") { !vm.isSettlingFaceDrag }
         let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
-        vm.setExtrudeDistance(5)   // runs on the kernel
-        vm.setExtrudeDistance(2)   // back; the 2 mm result is still the one shown
+        #if DEBUG
+        defer {
+            EditorViewModel.approxPauseDelay = 0.2
+            EditorViewModel.FacePreviewDebug.previewBuildDelay = 0
+        }
+        EditorViewModel.approxPauseDelay = 0.05
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0.3
+        #endif
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
         EditorViewModel.FacePreviewDebug.reset()
+        vm.setExtrudeDistance(5)   // pause fires and starts the 5 mm kernel job
+        #if DEBUG
+        waitUntil("the 5 mm job is running") { EditorViewModel.FacePreviewDebug.previewJobsInFlight > 0 }
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0
+        #endif
+        vm.setExtrudeDistance(2)   // back; the 2 mm result is still the one shown
         vm.commitTool()
         XCTAssertTrue(vm.isComputingFaceCommit, "the card shows while the older job runs")
         XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9, "document untouched until idle")
@@ -475,7 +496,7 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertFalse(vm.isComputingFaceCommit)
         let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
         XCTAssertTrue(committed.brep === shown, "the 2 mm preview's own B-rep")
-        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0, "no further build")
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1, "only the older 5 mm job, no further build")
     }
 
     func testCommitTappedDuringARefusedSettleReportsTheRefusalAndStaysArmed() throws {
@@ -512,4 +533,227 @@ final class OffsetFaceVersusExtrudeTests: XCTestCase {
         XCTAssertNotNil(vm.toolContext)
         XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
     }
+
+    // MARK: Face-Prism Extrude background drag, reuse, and detached commit
+
+    #if DEBUG
+    func testFacePrismCommitReusesPreviewWithoutSecondKernelBuild() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        vm.setExtrudeDistance(-2)
+        let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        EditorViewModel.FacePreviewDebug.reset()
+        vm.commitTool()
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0, "no second kernel boolean")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown, "the preview's own B-rep is kept")
+        XCTAssertEqual(before - OCCTKernel.volume(try XCTUnwrap(committed.brep)),
+                       6.29 * 2, accuracy: 0.2)
+        XCTAssertNil(vm.toolContext)
+    }
+
+    func testFacePrismReleaseNeverBuildsOnMainAndCopiesSourceOnce() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+        for d in [-1.0, -1.5, -2.0] {
+            vm.setExtrudeDistance(d)
+            waitUntil("\(d) lands") { vm.toolContext?.lastBuiltDistance == d }
+        }
+        vm.endToolDrag()
+        waitUntil("settled") { !vm.isSettlingFaceDrag }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.previewCopies, 1)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+        let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        let kernelBuilds = EditorViewModel.FacePreviewDebug.counts.all
+        vm.commitTool()
+        waitUntil("committed") { vm.toolContext == nil }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, kernelBuilds, "reused on commit")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown)
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
+    func testFacePrismCommitDuringSettleWaitsAndCanBeCancelled() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        vm.setExtrudeDistance(-2)
+        vm.endToolDrag()
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit, "the card shows, nothing blocks")
+        vm.cancelFaceCommit()
+        XCTAssertFalse(vm.isComputingFaceCommit)
+        XCTAssertNotNil(vm.toolContext, "Cancel keeps the tool armed")
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+        waitUntil("settle") { !vm.isSettlingFaceDrag && vm.toolContext?.lastBuiltDistance == -2 }
+        vm.commitTool()
+        waitUntil("committed") { vm.toolContext == nil }
+        XCTAssertFalse(vm.isComputingFaceCommit)
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
+    func testFacePrismClosingAfterCancellingCommitBuildNeverWaits() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        vm.setExtrudeDistance(-2)
+        vm.toolContext?.previewSourceRevision = nil
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.commitBuildDelay = 2
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit)
+        waitUntil("the build has its private copy") { EditorViewModel.FacePreviewDebug.counts.all >= 1 }
+        vm.cancelFaceCommit()
+        let started = Date()
+        vm.cancelTool()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
+
+    func testFacePrismKnownSubtractRefusalReportsAtOnceWithoutKernel() throws {
+        let (vm, _) = try editor()
+        let placement = Transform3D(translation: SIMD3(1000, 0, 0))
+        let boxBrep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 10, depth: 10, height: 10), placement: .identity))
+        var box = try XCTUnwrap(STEPKit.body(from: boxBrep, name: "Box", revision: 1))
+        box.transform = placement
+        vm.session.perform(AddBodyCommand(body: box))
+        let before = try bodyVolume(vm, box.id)
+        vm.mode = .idle
+        vm.handle(.tap(ray: Ray(origin: SIMD3(1000, 30, 0), direction: SIMD3(0, -1, 0))))
+        guard case .faceSelected = vm.mode else { return XCTFail("got \(vm.mode)") }
+        vm.setFaceExtrudes(true)
+        vm.setExtrudeDistance(-100)
+        XCTAssertNotNil(vm.toolContext?.facePrismRefused)
+        EditorViewModel.FacePreviewDebug.reset()
+        vm.commitTool()
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0, "no kernel run")
+        XCTAssertFalse(vm.isComputingFaceCommit)
+        XCTAssertTrue(vm.errorMessage?.hasPrefix("The cut in") == true,
+                      "\(vm.errorMessage ?? "nil")")
+        XCTAssertNotNil(vm.toolContext)
+        XCTAssertEqual(try bodyVolume(vm, box.id), before, accuracy: 1e-9)
+    }
+
+    func testFaceOptionEditsAreIgnoredDuringInFlightCommit() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCap(vm, body)
+        vm.setFaceExtrudes(true)
+        vm.setExtrudeDistance(-2)
+        vm.toolContext?.previewSourceRevision = nil
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.commitBuildDelay = 0.25
+        defer { EditorViewModel.FacePreviewDebug.reset() }
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit)
+        vm.setExtrudeSymmetric(true)
+        vm.setBooleanOverride(.newBody)
+        vm.setFaceExtrudes(false)
+        let context = try XCTUnwrap(vm.toolContext)
+        XCTAssertFalse(context.symmetric)
+        XCTAssertEqual(context.booleanOverride, .auto)
+        XCTAssertTrue(context.faceExtrudes)
+        waitUntil("commit completes") { !vm.isComputingFaceCommit && vm.toolContext == nil }
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 1)
+    }
+
+    // MARK: Analytic Planar Push/Pull background drag, reuse, and detached commit
+
+    private func tapCapForPlanarPushPull(_ vm: EditorViewModel, _ body: Body) throws {
+        try tapCap(vm, body)
+        vm.toolContext?.offsetTargets = []
+    }
+
+    func testPlanarPushPullCommitReusesPreviewWithoutSecondKernelBuild() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCapForPlanarPushPull(vm, body)
+        vm.setExtrudeDistance(2)
+        let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        EditorViewModel.FacePreviewDebug.reset()
+        vm.commitTool()
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, 0, "no second kernel push/pull")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown, "the preview's own B-rep is kept")
+        XCTAssertGreaterThan(try bodyVolume(vm, body.id), before)
+        XCTAssertNil(vm.toolContext)
+    }
+
+    func testPlanarPushPullReleaseNeverBuildsOnMainAndCopiesSourceOnce() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCapForPlanarPushPull(vm, body)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+        for d in [1.0, 1.5, 2.0] {
+            vm.setExtrudeDistance(d)
+            waitUntil("\(d) lands") { vm.toolContext?.lastBuiltDistance == d }
+        }
+        vm.endToolDrag()
+        waitUntil("settled") { !vm.isSettlingFaceDrag }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.previewCopies, 1)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+        let shown = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        let kernelBuilds = EditorViewModel.FacePreviewDebug.counts.all
+        vm.commitTool()
+        waitUntil("committed") { vm.toolContext == nil }
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, kernelBuilds, "reused on commit")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === shown)
+        XCTAssertGreaterThan(try bodyVolume(vm, body.id), before)
+    }
+
+    func testPlanarPushPullCommitDuringSettleWaitsAndCanBeCancelled() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCapForPlanarPushPull(vm, body)
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0.2
+        vm.setExtrudeDistance(2)
+        vm.endToolDrag()
+        vm.commitTool()
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0
+        XCTAssertTrue(vm.isComputingFaceCommit, "the card shows, nothing blocks")
+        vm.cancelFaceCommit()
+        XCTAssertFalse(vm.isComputingFaceCommit)
+        XCTAssertNotNil(vm.toolContext, "Cancel keeps the tool armed")
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+        waitUntil("settle") { !vm.isSettlingFaceDrag && vm.toolContext?.lastBuiltDistance == 2 }
+        vm.commitTool()
+        waitUntil("committed") { vm.toolContext == nil }
+        XCTAssertFalse(vm.isComputingFaceCommit)
+        XCTAssertGreaterThan(try bodyVolume(vm, body.id), before)
+    }
+
+    func testPlanarPushPullClosingAfterCancellingCommitBuildNeverWaits() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try tapCapForPlanarPushPull(vm, body)
+        vm.setExtrudeDistance(2)
+        vm.toolContext?.previewSourceRevision = nil
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.commitBuildDelay = 2
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingFaceCommit)
+        waitUntil("the build has its private copy") { EditorViewModel.FacePreviewDebug.counts.all >= 1 }
+        vm.cancelFaceCommit()
+        let started = Date()
+        vm.cancelTool()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
+    }
+    #endif
 }

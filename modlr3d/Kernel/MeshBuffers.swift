@@ -9,16 +9,44 @@
 import Foundation
 import simd
 
+/// Per-face slice inside a `RenderMesh` tessellated from OCCT, allowing
+/// `GPUResourceCache` to reuse unchanged faces' vertex/normal slots in
+/// existing Metal buffers.
+nonisolated struct FaceMeshRange: Sendable, Equatable {
+    var faceIndex: UInt32
+    var vertexOffset: UInt32
+    var vertexCount: UInt32
+    var indexOffset: UInt32
+    var indexCount: UInt32
+    var contentKey: UInt64
+}
+
 /// Indexed triangle mesh in body-local coordinates, ready for GPU upload.
 /// Vertices are welded by (position, normal) so hard edges are preserved.
 nonisolated struct RenderMesh: Sendable, Equatable {
     var positions: [SIMD3<Float>] {
         // A new box for the new positions; copies keep theirs. Kernel edges
         // were read off the old positions, so they go too (back to creases).
-        didSet { aabbMemo = AABBMemo(); kernelEdgeSegments = nil; kernelEdgeIDs = nil; derivedMemo = DerivedMemo() }
+        didSet {
+            aabbMemo = AABBMemo()
+            kernelEdgeSegments = nil
+            kernelEdgeIDs = nil
+            faceRanges = nil
+            derivedMemo = DerivedMemo()
+        }
     }
-    var normals: [SIMD3<Float>]
-    var indices: [UInt32] { didSet { derivedMemo = DerivedMemo() } }
+    var normals: [SIMD3<Float>] {
+        didSet {
+            faceRanges = nil
+            derivedMemo = DerivedMemo()
+        }
+    }
+    var indices: [UInt32] {
+        didSet {
+            faceRanges = nil
+            derivedMemo = DerivedMemo()
+        }
+    }
     /// Per-vertex texture coordinates (Metal convention: (0,0) is the image's
     /// top-left), present only on meshes that arrived with a texture — an
     /// imported OBJ/glTF/USDZ. Modelled bodies have none; every geometry op
@@ -47,6 +75,9 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     /// segment pair, so `kernelEdgeIDs.count * 2 == kernelEdgeSegments.count`).
     /// Derived from the B-rep, so not part of `==` and not persisted.
     var kernelEdgeIDs: [UInt32]? = nil { didSet { derivedMemo = DerivedMemo() } }
+    /// Per-face vertex/index ranges for partial GPU buffer updates. Derived from
+    /// the B-rep tessellation, so not part of `==` and not persisted.
+    var faceRanges: [FaceMeshRange]? = nil
 
     var triangleCount: Int { indices.count / 3 }
 

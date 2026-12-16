@@ -45,8 +45,23 @@ nonisolated struct EvalCacheEntry: Sendable {
 /// the session owns one and threads it through each live rebuild; anything
 /// that must not disturb the live memo evaluates against a copy and drops it.
 /// Rebuilt on every replay, so nodes that left the graph are pruned for free.
+///
+/// `alternates` keep up to `maxAlternatesPerNode` PREVIOUS results per node
+/// (most recent first), so undo, redo and re-editing back to an earlier value
+/// splice the restored node and everything downstream instead of re-running
+/// k..n (undo of a feature edit used to cost a full re-run). They are kept
+/// for every node still in the graph, including suppressed nodes and nodes
+/// at/after the rollback marker, so un-suppress and roll-forward splice too.
+/// Memory: only `entries`' last-putter bodies adopt document storage
+/// (`adopt`); intermediate puts and alternates keep their OWN Body (mesh +
+/// B-rep). The cap is 2 extra per node, but those extras are not shared, so
+/// on long in-place chains the memo can hold up to ~3x its previous size for
+/// the document's lifetime.
 nonisolated struct EvalCache: Sendable {
     var entries: [FeatureID: EvalCacheEntry] = [:]
+    /// Older results per node, most recent first, at most `maxAlternatesPerNode`.
+    var alternates: [FeatureID: [EvalCacheEntry]] = [:]
+    static let maxAlternatesPerNode = 2
     /// Diagnostics from the last replay: nodes spliced from the memo vs run.
     var lastSkipped = 0
     var lastRan = 0
@@ -69,6 +84,9 @@ nonisolated struct EvalCache: Sendable {
     /// whose tool went stale left the old pocket in place, and re-picking
     /// the tool cut the pocketed body again (found live, 2026-09-02).
     mutating func adopt(_ live: [BodyID: Body], order: [FeatureID]) {
+        // Only `entries` adopt: they describe the live document. Alternates
+        // are older states whose bodies are not in the document, so there is
+        // nothing to share; a splice of one keeps its own revisions.
         var lastPutter: [BodyID: FeatureID] = [:]
         for id in order {
             guard let entry = entries[id] else { continue }
