@@ -212,6 +212,8 @@ struct EditorView: View {
     @State private var toolbarTrailingReach: CGFloat = 0
     /// The sketch hint's one-line width, to tell whether it fits centred.
     @State private var sketchHintIdealWidth: CGFloat = 0
+    /// The top tool pill's three segments, one line wide each.
+    @State private var toolPillWidths = ToolPillWidths()
     @State private var exportDocument: ExportDocument?
     @State private var showItemsPanel = false
     /// The built-in assistant (#119): its conversation, and whether its
@@ -313,6 +315,10 @@ struct EditorView: View {
     }
     /// Height of the taller corner cluster (History over Undo|Redo).
     private static let cornerClusterHeight: CGFloat = 96
+    /// The tool palette's clear space under the top bar and above the
+    /// corner cluster.
+    private static let paletteTopMargin: CGFloat = 24
+    private static let paletteBottomMargin: CGFloat = 16
     /// Bottom inset for chrome that must clear a corner cluster.
     private var aboveCornerCluster: CGFloat { cornerClusterBottom + Self.cornerClusterHeight + 8 }
     /// One motion for a side panel and everything it pushes.
@@ -599,6 +605,61 @@ struct EditorView: View {
                     }
             }
             .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    /// The tool pill (Extrude, Offset Face, Revolve, Sweep, Loft…) is up:
+    /// a tool is armed on a pick and the mode is one of the tool's own.
+    private func toolPillShowing(_ viewModel: EditorViewModel) -> Bool {
+        guard viewModel.toolOutline != nil, !viewModel.visualizeActive else { return false }
+        switch viewModel.mode {
+        case .faceSelected, .extruding, .pickingRevolveAxis, .pickingSweepPath, .pickingLoftProfiles:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The tool pill hung from the top edge in the top bar's row, placed the
+    /// way the sketch hint is: centred on one line when that clears both
+    /// groups of buttons, else as wide as the free middle with its segments
+    /// wrapped (`ToolPillLayout`). Before the bar is measured it is centred
+    /// at the top.
+    @ViewBuilder
+    private func topBarToolPill(_ viewModel: EditorViewModel) -> some View {
+        if toolPillShowing(viewModel) {
+            let measured = sketchHintInTopBar
+            GeometryReader { proxy in
+                let frame = proxy.frame(in: .global)
+                // The glass capsules reach ~12 pt past their content.
+                let inset: CGFloat = 24
+                let gapMin = measured ? toolbarLeadingFrame.maxX - frame.minX + inset : 16
+                let gapMax = measured ? frame.width - toolbarTrailingReach - inset : frame.width - 16
+                let mid = frame.width / 2
+                let half = min(mid - gapMin, gapMax - mid)
+                let w = toolPillWidths
+                let padding = 2 * ToolPill.horizontalPadding
+                let spacing = ToolPill.segmentSpacing
+                // The description always sits under the head and actions.
+                let idealWidth = max(w.head + w.actions + spacing, w.description) + padding
+                let centred = w.isMeasured && idealWidth <= half * 2
+                let width = centred ? idealWidth : max(0, gapMax - gapMin)
+                let arrangement: ToolPillLayout.Arrangement = w.isMeasured
+                    ? ToolPillLayout.arrangement(available: width - padding, head: w.head,
+                                                 actions: w.actions, description: w.description,
+                                                 spacing: spacing)
+                    : .twoLines
+                let centerX = centred ? mid : (gapMin + gapMax) / 2
+                ToolPill(viewModel: viewModel, arrangement: arrangement, width: width)
+                    .offset(x: centerX - width / 2)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    // Level with the top bar's 44 pt glass capsules.
+                    .padding(.top, measured ? max(0, toolbarLeadingFrame.midY - frame.minY - 22) : 8)
+                    .background(alignment: .topLeading) {
+                        ToolPillMeasure(viewModel: viewModel, widths: $toolPillWidths)
+                    }
+            }
+            .ignoresSafeArea(edges: measured ? .top : [])
         }
     }
 
@@ -1733,7 +1794,8 @@ struct EditorView: View {
                 // Visualization is a space of its own: no modelling tools.
                 if !viewModel.visualizeActive {
                 ToolPaletteView(viewModel: viewModel,
-                                availableHeight: max(viewportHeight - 8 - aboveCornerCluster, 0))
+                                availableHeight: max(viewportHeight - Self.paletteTopMargin
+                                                     - aboveCornerCluster - Self.paletteBottomMargin, 0))
                     // The column itself (flyouts are overlays, outside it).
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         paletteFrame = $0
@@ -1746,9 +1808,12 @@ struct EditorView: View {
                     // the bottom info/input bars, which span the full width:
                     // without the inset the last tools (Measure) can sit under
                     // the numeric bar and become untappable in portrait.
-                    .padding(.top, 8)
+                    // A tall rail (the Modify submenu in landscape) keeps a
+                    // clear margin above and below instead of running edge
+                    // to edge.
+                    .padding(.top, Self.paletteTopMargin)
                     // ...and clear of the corner cluster on its side.
-                    .padding(.bottom, aboveCornerCluster)
+                    .padding(.bottom, aboveCornerCluster + Self.paletteBottomMargin)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -2281,7 +2346,8 @@ struct EditorView: View {
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
                     }
-                } else if case .faceSelected = viewModel.mode {
+                } else if case .faceSelected = viewModel.mode, viewModel.toolOutline == nil {
+                    // (With a tool armed the top tool pill takes over.)
                     statusPill(
                         icon: viewModel.notice != nil
                             ? "exclamationmark.circle.fill"
@@ -2457,6 +2523,12 @@ struct EditorView: View {
             }
             // The sketch hint hangs from the top edge, in the top bar's row.
             .overlay(alignment: .top) { topBarSketchHint(viewModel) }
+            .overlay(alignment: .top) { topBarToolPill(viewModel) }
+            .dismissibleSheet(isPresented: Bindable(viewModel).showHelixOptions) {
+                HelixOptionsSheet { radius, pitch, turns in
+                    viewModel.commitHelixSweep(radius: radius, pitch: pitch, turns: turns)
+                }
+            }
             .dismissibleSheet(isPresented: $showSettings) {
                 SettingsView(settings: AppSettings.shared)
             }

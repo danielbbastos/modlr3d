@@ -248,6 +248,16 @@ struct ExtrudeGizmoOverlay: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ExtrudeArrowValue")
+                // Options (Distance, End, Result…) in a popover, when the
+                // setting puts the button beside the value. An overlay past
+                // the trailing edge, so the value stays centred on the arrow.
+                .overlay(alignment: .trailing) {
+                    if viewModel.toolOptionsLocation == .valuePill, viewModel.toolHasOptions {
+                        ToolOptionsButton(viewModel: viewModel)
+                            .fixedSize()
+                            .offset(x: 28 + 6)
+                    }
+                }
             }
         }
     }

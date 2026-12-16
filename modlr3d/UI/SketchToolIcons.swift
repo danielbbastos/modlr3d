@@ -15,6 +15,8 @@ enum SketchToolIconKind: Equatable {
     /// Body-mode left rail: Sketch, the Modify / Transform / Reference
     /// groups and Measure.
     case railSketch, railModify, railTransform, railReference, railMeasure
+    /// The Modify submenu's Offset Face (a face and its offset copy).
+    case offsetFace
 
     /// The tool's name in the rail label beside the bar.
     var railTitle: String {
@@ -47,6 +49,7 @@ enum SketchToolIconKind: Equatable {
         case .railTransform: L("Transform")
         case .railReference: L("Reference")
         case .railMeasure: L("Measure")
+        case .offsetFace: L("Offset Face")
         }
     }
 
@@ -335,7 +338,7 @@ struct SketchToolIcon: View {
                         local([(33, 4), (33, 14)]), local([(28, 9), (38, 9)])]
         case .constraint(let kind):
             constraintParts(kind, g, &r)
-        case .railSketch, .railModify, .railTransform, .railReference, .railMeasure:
+        case .railSketch, .railModify, .railTransform, .railReference, .railMeasure, .offsetFace:
             railParts(kind, g, &r)
         }
         return r
@@ -383,6 +386,16 @@ struct SketchToolIcon: View {
             r.thin = [g.poly([(14, 31), (14, 22), (23, 31)], closed: true)]
                 + ([14, 20, 26, 32] as [CGFloat]).map { x in g.poly([(x, 37), (x, 34)]) }
             r.dots = [(8, 37)]
+            r.dotRadius = 2
+        case .offsetFace:
+            // A flat face drawn in perspective, a dashed copy of its outline
+            // offset above it, and a short arrow rising from the face
+            // through the copy.
+            r.shapes = [g.poly([(8, 37), (30, 37), (37, 28), (15, 28)], closed: true),
+                        g.poly([(23, 32), (23, 8)])]
+            r.shapes.append(arrowHead(g, at: (23, 8), from: (23, 32), length: 5))
+            r.fixed = [g.poly([(8, 23), (30, 23), (37, 14), (15, 14)], closed: true)]
+            r.dots = [(23, 32)]
             r.dotRadius = 2
         default:
             break
