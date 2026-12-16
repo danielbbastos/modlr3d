@@ -12105,10 +12105,10 @@ final class EditorViewModel {
               let sourceID = context.sourceBody,
               let source = session.document.body(with: sourceID), source.brep != nil
         else { return nil }
-        // Intersect keeps what the prism shares with the body: start it just
-        // outside the face like a cut, so the face itself is not a seam.
+        // Only a cut backs off the face: an Intersect started inside the body
+        // would keep a 1 µm slab of it when the prism points away.
         let z = OCCTKernel.extrudeZRange(distance: distance, symmetric: context.symmetric,
-                                         cut: kind != .union)
+                                         cut: kind == .subtract)
         return FacePreviewInputs(
             source: source, distance: distance, isOffsetFace: false,
             op: .prism(outer: context.profile.loop, conic: OCCTKernel.ConicSpec(context.profile.kind),
@@ -14512,7 +14512,8 @@ final class EditorViewModel {
         sample: Vector?,
         title: String,
         context: ToolContext,
-        presetTouched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)]? = nil
+        presetTouched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)]? = nil,
+        kernelIntersectScan: Bool = true
     ) {
         // A commit whose replay is still queued or in flight owns the tool
         // until its `then` lands; a second commit meanwhile is ignored.
@@ -14524,7 +14525,7 @@ final class EditorViewModel {
         // Intersect asks the kernel, in the background, which body the tool
         // really meets; the scan below would run a mesh intersection per
         // body on the main actor.
-        if presetTouched == nil, context.booleanOverride == .intersect,
+        if presetTouched == nil, kernelIntersectScan, context.booleanOverride == .intersect,
            beginIntersectScan(preview: preview, mergeTool: mergeTool, sample: sample,
                               title: title, context: context) {
             return
@@ -14801,9 +14802,10 @@ final class EditorViewModel {
 
     /// An Extrude Intersect's scan, off the main actor: the first body near
     /// the tool whose kernel intersection with it is not empty, then the
-    /// usual commit with that body (none: the usual "empty" refusal). False
-    /// when the kernel cannot answer (a mesh-only body near the tool, no
-    /// OCCT): the mesh scan keeps those.
+    /// usual commit with that body (none near: the usual "empty" refusal).
+    /// A body the kernel declines (an empty or multi-solid result, a failure)
+    /// goes to the mesh scan, which tells those apart. False when the kernel
+    /// cannot answer at all (a mesh-only body near the tool, no OCCT).
     private func beginIntersectScan(preview: Body, mergeTool: Euclid.Mesh, sample: Vector?,
                                     title: String, context: ToolContext) -> Bool {
         guard OCCTKernel.useOCCTAsSourceOfTruth,
@@ -14822,16 +14824,19 @@ final class EditorViewModel {
         let token = facePreviewSession.beginDetachedCommit()
         let dispatchedChangeCount = session.changeCount
         Task { [weak self] in
-            let hit: BodyID? = await Task.detached(priority: .userInitiated) {
-                OCCTKernel.withCancelToken(token.occtToken) {
+            // `.none`: bodies near the tool, but the kernel built none.
+            let scan: BodyID?? = await Task.detached(priority: .userInitiated) {
+                OCCTKernel.withCancelToken(token.occtToken) { () -> BodyID?? in
                     for target in candidates {
                         if case .cut = ExtrudeCutKit.cut(
                             target, outer: outer, holes: holes, extras: extras, plane: plane,
                             distance: distance, symmetric: symmetric, kind: .intersect) {
-                            return target.id
+                            return .some(target.id)
                         }
                     }
-                    return nil
+                    // Bodies near the tool, none built: let the mesh scan
+                    // say whether they miss it or the kernel gave up.
+                    return candidates.isEmpty ? .some(nil) : .none
                 }
             }.value
             guard let self, self.facePreviewSession.finishDetachedCommit(token) else { return }
@@ -14839,8 +14844,13 @@ final class EditorViewModel {
                   current.booleanOverride == .intersect, current.symmetric == symmetric,
                   case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
                   self.session.changeCount == dispatchedChangeCount else { return }
+            guard let found = scan else {
+                self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: sample,
+                                      title: title, context: current, kernelIntersectScan: false)
+                return
+            }
             var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
-            if let hit, let live = self.session.document.body(with: hit) {
+            if let hit = found, let live = self.session.document.body(with: hit) {
                 touched = [(live, live.euclidMesh().transformed(by: live.transform.euclid), false)]
             }
             self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: sample,
