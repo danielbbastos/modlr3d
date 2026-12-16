@@ -2,9 +2,8 @@
 
 A panel beside the viewport where you type what you want ("a 40 × 30 × 10 mm
 block with rounded edges", "add a 6 mm hole through the top") and an AI model
-builds it in the open design. It is on iPad, iPhone and Mac, and on the web
-at modlr.tachyon.pt. Open it with the **Assistant** button (the
-sparkles) in the top bar.
+builds it in the open design. It is on iPad, iPhone and Mac. Open it with
+the **Assistant** button (the sparkles) in the top bar.
 
 There are two ways to give it a model, and the panel offers both:
 
