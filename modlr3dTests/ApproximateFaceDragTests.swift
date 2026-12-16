@@ -194,6 +194,45 @@ final class ApproximateFaceDragTests: XCTestCase {
         XCTAssertNotNil(vm.toolContext?.preview?.brep)
     }
 
+    /// Crossing zero never holds the other side's result: a grown prism
+    /// result is not shown while the drag now cuts.
+    func testFastFacePrismDragNeverHoldsAResultAcrossZero() throws {
+        EditorViewModel.exactFaceDragBudget = 60
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        vm.setFaceExtrudes(true)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+
+        vm.setExtrudeDistance(2.0)
+        waitUntil("grown exact result lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 2.0) < 1e-9 } == true
+        }
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        let grown = try XCTUnwrap(vm.toolContext?.preview?.meshRevision)
+
+        vm.setExtrudeDistance(-2.0)
+        XCTAssertNotEqual(vm.toolContext?.preview?.meshRevision, grown)
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, false)
+        waitUntil("cut exact result lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 + 2.0) < 1e-9 } == true
+        }
+        XCTAssertEqual(vm.toolContext?.previewReplacesSource, true)
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+    }
+
+    func testSameSideNeedsABuiltDistanceOnTheSameSideOfZero() {
+        XCTAssertTrue(EditorViewModel.sameSide(2, 1))
+        XCTAssertTrue(EditorViewModel.sameSide(-2, -0.5))
+        XCTAssertFalse(EditorViewModel.sameSide(2, -1))
+        XCTAssertFalse(EditorViewModel.sameSide(-1, 3))
+        XCTAssertFalse(EditorViewModel.sameSide(nil, 1))
+    }
+
     func testSlowOffsetFaceDragStaysOnApproximation() throws {
         EditorViewModel.exactFaceDragBudget = 0.05
         let (vm, body) = try editor()
