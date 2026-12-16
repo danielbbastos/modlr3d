@@ -282,7 +282,7 @@ struct DrawingSheetView: View {
                     }
                     for text in layout.texts {
                         let size = max(4, text.height * 1.4 * k)
-                        let resolved = context.resolve(Text(text.string).font(.system(size: size)).foregroundColor(inkColor))
+                        let resolved = context.resolve(Text(text.string).font(.system(size: size)).foregroundStyle(inkColor))
                         let anchor: UnitPoint = text.anchor == .start ? .bottomLeading
                             : text.anchor == .middle ? .bottom : .bottomTrailing
                         var c = context
