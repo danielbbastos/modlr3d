@@ -2055,8 +2055,10 @@ and Axis, Scale, Rotate Around Axis, Pattern and primitive editing, are gone:
 each shows the top tool pill (glyph, name, pick count or stage prompt, a
 failure in orange, options button, Cancel, Apply, extras such as Plane's
 Clear and Replace Face's Flip; `ToolPillContent`) and puts its parameters in
-the options popover (`BodyToolOptionsForm`); Escape cancels and Return
-applies. A built Revolve, Sweep or Loft can switch to the others (or back to
+the options popover (`BodyToolOptionsForm`); Escape cancels (it ends a
+primitive edit, whose pill has Done only) and Return applies while the
+popover is closed. A blend drag's ceiling ("max N", `BlendMaxHint`) shows in
+the pill. A built Revolve, Sweep or Loft can switch to the others (or back to
 Extrude) on the same profile without cancelling the selection
 (`returnToProfileExtrude`). A new design starts with the grid locked at 1 mm
 (`NewDocumentDefaults`); reopened designs are unchanged.

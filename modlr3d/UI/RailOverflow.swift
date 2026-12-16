@@ -140,7 +140,8 @@ enum ModifyRailLayout {
         guard available > 0, !rows.isEmpty else { return Split(rail: rows, more: []) }
         let usable = available - 2 * margin
         let fit = RailOverflow.fitCount(available: usable, rowPitch: rowPitch, fixedHeight: fixedHeight)
-        if fit >= rows.count { return Split(rail: rows, more: []) }
+        // A single row never moves: More in its place would leave no tool.
+        if fit >= rows.count || rows.count == 1 { return Split(rail: rows, more: []) }
         let visible = min(max(fit - 1, 1), rows.count - 1)
         var rail = Array(rows.prefix(visible))
         var more = Array(rows.dropFirst(visible))

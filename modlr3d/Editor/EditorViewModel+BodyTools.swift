@@ -82,12 +82,16 @@ extension EditorViewModel {
     }
 
     /// The primitive edit's fields (W/D/H, R/H or R), as typed in the options
-    /// popover, pushed as one undoable resize.
+    /// popover, pushed as one undoable resize when they differ from the body.
     func commitPrimitiveDraft() {
         guard let spec = editingPrimitiveBody?.primitive,
               let newSpec = PrimitiveFields.spec(from: primitiveDraft, like: spec)
         else { return }
-        commitPrimitiveSpec(newSpec)
+        // Nothing typed (or a stale draft equal to the body): no resize, so
+        // opening and closing the popover never adds an undo step.
+        if newSpec != spec { commitPrimitiveSpec(newSpec) }
+        // The draft follows what the body now is (a clamp to 0.01, say).
+        primitiveDraft = PrimitiveFields.values(for: editingPrimitiveBody?.primitive ?? newSpec)
     }
 }
 

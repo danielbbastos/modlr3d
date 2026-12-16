@@ -185,4 +185,11 @@ final class ModifyRailLayoutTests: XCTestCase {
         XCTAssertEqual(s.rail, ["Union"])
         XCTAssertEqual(s.more.count, rows.count - 1)
     }
+
+    func testSingleRowNeverMovesIntoMore() {
+        let s = ModifyRailLayout.split(rows: ["Extrude"], available: 40, active: nil,
+                                       rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertEqual(s.rail, ["Extrude"])
+        XCTAssertFalse(s.showsMore)
+    }
 }

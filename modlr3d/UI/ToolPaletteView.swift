@@ -325,7 +325,7 @@ struct ToolPaletteView: View {
     /// Modify submenu's pinned rows.
     private var submenuPinned: [PaletteEntry] {
         let count = viewModel.toolOutline.flatMap(pickCountText)
-            ?? viewModel.bodyToolPillTool.flatMap { _ in ToolPillContent.make(viewModel).status }
+            ?? viewModel.bodyToolPillTool.flatMap { ToolPillContent.bodyStatus($0, viewModel)?.text }
         let cancel = ToolItem(
             id: "CancelSelection", label: L("Cancel selection"), icon: "xmark",
             accessibilityID: "CancelSelectionButton",

@@ -46,15 +46,8 @@ struct BodyToolOptionsForm: View {
                                          onSubmit: { viewModel.applyBodyTool() })
                 }
             }
-            // While dragging, the kernel-derived ceiling the drag is clamped
-            // to, so the stop doesn't read as a stuck gesture.
-            if let cap = viewModel.blendDragMax {
-                Text("max \(unit.display(fromMM: cap), format: .number.precision(.fractionLength(0...1)))")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-                    .accessibilityIdentifier("BlendMaxHint")
-            }
+            // (The drag's ceiling, "max N", shows in the tool pill, which
+            // stays visible while the popover is closed for a drag.)
         }
     }
 

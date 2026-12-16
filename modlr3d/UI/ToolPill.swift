@@ -43,10 +43,16 @@ struct ToolPillContent {
     var status: String?
     var statusIsFailure = false
     var statusID: String?
+    /// A short live note after the status (the blend drag's ceiling), shown
+    /// with the popover closed.
+    var note: String?
+    var noteID: String?
     var description: String
     var descriptionID = "ToolPillDescription"
     var showsOptions: Bool
     var showsCancel = true
+    /// With no Cancel button, Escape still runs `cancel` (primitive editing).
+    var escapeEnds = false
     var applyTitle = L("Apply")
     var applyEnabled: Bool
     /// Return applies (the body tools; the Extrude family's Distance field
@@ -75,6 +81,29 @@ struct ToolPillContent {
             apply: { vm.applyToolSettled() })
     }
 
+    /// The body tool's status (count, stage or refusal) alone, without
+    /// building the rest of the pill: what the rail's Cancel selection row
+    /// shows under its title.
+    @MainActor
+    static func bodyStatus(_ tool: BodyTool, _ vm: EditorViewModel) -> BodyToolText.Status? {
+        switch tool {
+        case .chamfer, .fillet:
+            let count = vm.blendSelectedEdges.isEmpty ? 0 : vm.blendSelectedEdgeCount
+            return BodyToolText.blendStatus(edgeCount: count, failure: vm.blendPreviewFailure)
+        case .shell:
+            return BodyToolText.shellStatus(hasBody: vm.shellBodyID != nil,
+                                            openFaces: vm.shellSelectedFaces.count)
+        case .replaceFace:
+            return BodyToolText.replaceFaceStatus(refusal: vm.replaceFaceRefusal)
+        case .deleteFace:
+            return BodyToolText.deleteFaceStatus(
+                hasBody: vm.deleteFaceBodyID != nil, count: vm.deleteFaceTargets.count,
+                hasPreview: vm.deleteFacePreview != nil)
+        default:
+            return nil
+        }
+    }
+
     @MainActor
     private static func body(_ tool: BodyTool, _ vm: EditorViewModel, showsOptions: Bool) -> ToolPillContent {
         var content = ToolPillContent(
@@ -91,23 +120,29 @@ struct ToolPillContent {
             let count = vm.blendSelectedEdges.isEmpty ? 0 : vm.blendSelectedEdgeCount
             content.glyph = .system(kind == .chamfer ? "square.on.circle" : "circle.circle")
             content.title = kind.title
-            setStatus(BodyToolText.blendStatus(edgeCount: count, failure: vm.blendPreviewFailure))
+            setStatus(bodyStatus(tool, vm))
             if content.statusIsFailure { content.statusID = "BlendFailureHint" }
             content.description = BodyToolText.blendInstruction(kindTitle: kind.title, edgeCount: count)
+            // The ceiling a drag is clamped to: in the pill, not only the
+            // popover, so a stop at it never reads as a stuck gesture.
+            if let cap = vm.blendDragMax {
+                let shown = AppSettings.shared.unit.display(fromMM: cap)
+                content.note = L("max \(shown.formatted(.number.precision(.fractionLength(0...1))))")
+                content.noteID = "BlendMaxHint"
+            }
             content.cancelID = "BlendCancel"
             content.applyID = "BlendApply"
         case .shell:
             content.glyph = .system("cube.transparent")
             content.title = L("Shell")
-            setStatus(BodyToolText.shellStatus(hasBody: vm.shellBodyID != nil,
-                                               openFaces: vm.shellSelectedFaces.count))
+            setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.shellInstruction(hasBody: vm.shellBodyID != nil)
             content.cancelID = "ShellCancel"
             content.applyID = "ShellApply"
         case .replaceFace:
             content.glyph = .system("arrow.up.and.down.square")
             content.title = L("Replace Face")
-            setStatus(BodyToolText.replaceFaceStatus(refusal: vm.replaceFaceRefusal))
+            setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.replaceFaceInstruction(
                 hasSource: vm.replaceSourceFace != nil, hasTarget: vm.replaceTargetPlane != nil)
             content.cancelID = "ReplaceFaceCancel"
@@ -120,9 +155,7 @@ struct ToolPillContent {
         case .deleteFace:
             content.glyph = .system("square.slash")
             content.title = L("Delete Face")
-            setStatus(BodyToolText.deleteFaceStatus(
-                hasBody: vm.deleteFaceBodyID != nil, count: vm.deleteFaceTargets.count,
-                hasPreview: vm.deleteFacePreview != nil))
+            setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.deleteFaceInstruction(hasBody: vm.deleteFaceBodyID != nil)
             content.cancelID = "DeleteFaceCancel"
             content.applyID = "DeleteFaceApply"
@@ -172,7 +205,9 @@ struct ToolPillContent {
         case .primitive:
             content.glyph = .system("cube")
             content.title = vm.editingPrimitiveBody?.primitive?.displayName ?? ""
+            // Done is the only button; Escape still ends the edit.
             content.showsCancel = false
+            content.escapeEnds = true
             content.applyTitle = L("Done")
             content.applyID = "PrimitiveDone"
         case .imprint:
@@ -262,8 +297,20 @@ struct ToolPill: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .disabled(!content.applyEnabled)
-                .keyboardShortcut(!measuring && content.applyIsDefaultAction ? .defaultAction : nil)
+                // Return applies only with the options popover closed: its
+                // fields are where typing happens, and there Return must
+                // only commit the typed value, never Apply a stale one.
+                .keyboardShortcut(!measuring && content.applyIsDefaultAction && !viewModel.showToolOptions
+                                  ? .defaultAction : nil)
                 .accessibilityIdentifier(measuring ? "" : content.applyID)
+            if !measuring, !content.showsCancel, content.escapeEnds {
+                // Hidden: Escape ends the edit with no Cancel button drawn.
+                Button("", action: content.cancel)
+                    .keyboardShortcut(.cancelAction)
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
         }
         .fixedSize()
     }
@@ -408,6 +455,12 @@ private struct ToolPillHead: View {
                     .foregroundStyle(content.statusIsFailure ? AnyShapeStyle(Color.orange)
                                                              : AnyShapeStyle(.secondary))
                     .accessibilityIdentifier(content.statusID ?? "ToolPillStatus")
+            }
+            if let note = content.note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(content.noteID ?? "ToolPillNote")
             }
         }
         .lineLimit(1)

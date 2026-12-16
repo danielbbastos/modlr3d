@@ -2183,7 +2183,9 @@ struct EditorView: View {
             .overlay(alignment: .top) { topBarToolPill(viewModel) }
             // A body tool's popover belongs to that tool.
             .onChange(of: viewModel.activeBodyTool) { _, _ in viewModel.showToolOptions = false }
-            .onChange(of: viewModel.editingPrimitiveBody?.id, initial: true) { _, _ in
+            // The draft follows the edited body and its size (another body,
+            // an undo, a drag), so a stale draft is never pushed back.
+            .onChange(of: viewModel.editingPrimitiveBody?.primitive, initial: true) { _, _ in
                 viewModel.primitiveDraft = viewModel.editingPrimitiveBody?.primitive
                     .map(PrimitiveFields.values(for:)) ?? []
             }
