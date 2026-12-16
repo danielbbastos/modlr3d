@@ -93,7 +93,7 @@ final class SketchOffsetUITests: XCTestCase {
         // two rectangles is its own closed region and can be extruded.
         app.buttons["ExitSketchButton"].tap()
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.34)).tap()
-        XCTAssertTrue(app.buttons["Extrude"].waitForExistence(timeout: 5),
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 5),
                       "The offset should produce a profile the extrude bar recognises")
     }
 

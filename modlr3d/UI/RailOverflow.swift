@@ -109,3 +109,50 @@ enum SketchRailLayout {
         return Split(rail: rail, more: column)
     }
 }
+
+/// The body-mode rails' split (the main rail and the Modify submenu): rows
+/// in priority order stay on the rail while they fit, the rest move into the
+/// More column, opened by a More row at the rail's foot. Pinned rows (the
+/// Modify submenu's Cancel selection and its divider) are counted in
+/// `fixedHeight` and never move. While the active tool would fall into More
+/// it takes the last rail slot instead (`SketchRailLayout.split`'s swap).
+enum ModifyRailLayout {
+    /// Clear space kept above and below the rail inside the region it is
+    /// given, so it never runs up against the top bar or the corner clusters.
+    static let verticalMargin: CGFloat = 32
+
+    struct Split: Equatable {
+        /// Row ids on the rail, in order.
+        var rail: [String]
+        /// Row ids in the More column, in order. Empty: no More row.
+        var more: [String]
+
+        var showsMore: Bool { !more.isEmpty }
+    }
+
+    /// `available` <= 0 means unknown: every row shows. `fixedHeight` is
+    /// everything that is not a movable row (padding, pinned rows, dividers);
+    /// `margin` is held back at both the top and the bottom first. With
+    /// overflow one slot goes to More, and at least one tool row always stays.
+    static func split(rows: [String], available: CGFloat, active: String?,
+                      rowPitch: CGFloat, fixedHeight: CGFloat,
+                      margin: CGFloat = verticalMargin) -> Split {
+        guard available > 0, !rows.isEmpty else { return Split(rail: rows, more: []) }
+        let usable = available - 2 * margin
+        let fit = RailOverflow.fitCount(available: usable, rowPitch: rowPitch, fixedHeight: fixedHeight)
+        if fit >= rows.count { return Split(rail: rows, more: []) }
+        let visible = min(max(fit - 1, 1), rows.count - 1)
+        var rail = Array(rows.prefix(visible))
+        var more = Array(rows.dropFirst(visible))
+        if let active, let i = more.firstIndex(of: active), let last = rail.last {
+            rail[rail.count - 1] = active
+            more[i] = last
+        }
+        return Split(rail: rail, more: more)
+    }
+
+    /// The rail's height for a split (More row included when shown).
+    static func railHeight(_ split: Split, rowPitch: CGFloat, fixedHeight: CGFloat) -> CGFloat {
+        CGFloat(split.rail.count + (split.showsMore ? 1 : 0)) * rowPitch + fixedHeight
+    }
+}

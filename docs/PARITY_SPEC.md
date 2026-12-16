@@ -2042,6 +2042,24 @@ its right; Normal to Sketch is its own button under it (plane-with-normal
 glyph, `LookAtSketch`). While sketching, Delete sits right of Undo|Redo
 (`DeleteButton`). The gizmo/sketch/section badges and the bottom bars inset
 past open side panels so they no longer overlap the Items panel.
+**Rail More column, body-tool pills, profile switching (2026-12-16):** the
+body-mode rails (main rail and Modify submenu) no longer scroll. Rows stay on
+the rail in priority order while they fit in the region left after a 32 pt
+margin above and below (`ModifyRailLayout.verticalMargin`); the rest move into
+a More column beside the rail (`RailMoreButton`), as on the sketch rail, and
+an active row that would fall into More swaps into the last rail slot
+(`ModifyRailLayout`, `ModifyRailLayoutTests`). Chamfer, Fillet, Shell,
+Replace Face, Delete Face and Imprint Edge also swap the rail to the Modify
+submenu with their row lit. Their bottom bars, and those of Reference ▸ Plane
+and Axis, Scale, Rotate Around Axis, Pattern and primitive editing, are gone:
+each shows the top tool pill (glyph, name, pick count or stage prompt, a
+failure in orange, options button, Cancel, Apply, extras such as Plane's
+Clear and Replace Face's Flip; `ToolPillContent`) and puts its parameters in
+the options popover (`BodyToolOptionsForm`); Escape cancels and Return
+applies. A built Revolve, Sweep or Loft can switch to the others (or back to
+Extrude) on the same profile without cancelling the selection
+(`returnToProfileExtrude`). A new design starts with the grid locked at 1 mm
+(`NewDocumentDefaults`); reopened designs are unchanged.
 **Modify rail and tool options (2026-12-16):** with a tool armed on a pick
 (a profile fill, a face of a body; `toolOutline` set), the body rail itself
 becomes the Modify submenu: Cancel selection (an xmark in a gray tinted cell
@@ -2049,9 +2067,7 @@ that follows light and dark, the pick count on its second line;
 `CancelSelectionButton`, which cancels the tool and deselects), a divider,
 then Extrude, Offset Face (new, `OffsetFaceButton`, glyph
 `SketchToolIconKind.offsetFace`), Revolve, Sweep, Loft, Helix and Chamfer …
-Intersect. The main rail returns when the tool ends. A tall rail keeps 24 pt
-under the top bar and 16 pt above the corner cluster and scrolls inside
-that space, labelling only the rows in view. The Extrude-family tools
+Intersect. The main rail returns when the tool ends. The Extrude-family tools
 (Extrude, Offset Face, Diameter, Revolve, Offset Plane, Sweep, Loft) no
 longer show a bottom bar, so nothing lifts: their controls are a grouped form
 (`ToolOptionsForm`) in a popover opened from a sliders button
@@ -2062,8 +2078,7 @@ fallback when there is no value pill). The top tool pill (`ToolPill`) hangs
 in the top bar's row like the sketch hint: tool, pick count, Cancel and
 Apply on the first line, the instruction always on the second; when the
 first line does not fit between the corner buttons the head and buttons split
-onto two lines (`ToolPillLayout`, `ToolOptionsModelTests`). Other tools'
-bottom bars (blend, shell, pattern, scale, …) are unchanged for now.
+onto two lines (`ToolPillLayout`, `ToolOptionsModelTests`).
 **Body rail reorganized (2026-12-15):** the body-mode rail is Sketch,
 Modify, Transform, Reference and Measure, each with its own line glyph in the
 sketch-tool style (`SketchToolIconKind.railSketch` … `.railMeasure`). Union,

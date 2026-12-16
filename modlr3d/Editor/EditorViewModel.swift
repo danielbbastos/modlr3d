@@ -10392,6 +10392,10 @@ final class EditorViewModel {
     /// whenever the armed tool goes away (`toolContext`'s didSet).
     var showToolOptions = false
 
+    /// The primitive edit's field values while the options popover edits
+    /// them (`commitPrimitiveDraft`); reset whenever the edited body changes.
+    var primitiveDraft: [Double] = []
+
     /// What is typed in the Extrude Distance field. Held here, not in the
     /// popover, so the top pill's Apply can settle typed text before it
     /// commits (gotcha 37), whether or not the popover is still open.
@@ -10402,6 +10406,9 @@ final class EditorViewModel {
 
     /// The armed tool has options to show (the sliders button, the popover).
     var toolHasOptions: Bool {
+        if let tool = bodyToolPillTool {
+            return tool.hasOptions(rotateHasAxis: rotateAxisState?.hasAxis == true)
+        }
         guard let outline = toolOutline else { return false }
         return ToolRailRules.hasOptions(faceTransformActive: faceTransformActive,
                                         curvedRegion: outline.curvedRegion, offsetFace: outline.offsetFace)
@@ -10433,7 +10440,10 @@ final class EditorViewModel {
 
     /// Where the options button is, after the fallbacks.
     var toolOptionsLocation: ModifyToolOptionsLocation {
-        AppSettings.shared.modifyToolOptionsLocation.effective(
+        if toolOutline == nil, let tool = activeBodyTool {
+            return tool.optionsLocation(AppSettings.shared.modifyToolOptionsLocation)
+        }
+        return AppSettings.shared.modifyToolOptionsLocation.effective(
             hasValuePill: toolHasValuePill, hasActiveRailRow: toolHasActiveRailRow)
     }
 
@@ -10483,6 +10493,10 @@ final class EditorViewModel {
     /// The rail's "Cancel selection": drop the tool and what is picked.
     func cancelToolSelection() {
         showToolOptions = false
+        if toolOutline == nil, modifyBodyToolArmed {
+            cancelBodyTool()
+            return
+        }
         cancelTool()
         deselectAfterModification()
     }
@@ -13155,6 +13169,32 @@ final class EditorViewModel {
             return
         }
         context.kind = .extrude(distance: 2)
+        context.loftProfiles = []
+        rebuildToolPreview(&context)
+        toolContext = context
+        mode = .extruding
+    }
+
+    /// Back to the plain extrude on the same sketch profile: from a revolve
+    /// axis / sweep path / loft pick, or from a Revolve, Sweep or Loft that
+    /// is already built (its preview is dropped; nothing was committed, so
+    /// there is no undo entry). The selection stays.
+    func returnToProfileExtrude() {
+        switch mode {
+        case .pickingRevolveAxis: cancelRevolveAxisPick(); return
+        case .pickingSweepPath: cancelSweepPathPick(); return
+        case .pickingLoftProfiles: cancelLoftProfilePick(); return
+        case .extruding: break
+        default: return
+        }
+        guard var context = toolContext, context.sketchID != nil else { return }
+        switch context.kind {
+        case .revolve, .sweep, .loft: break
+        default: return
+        }
+        resetExtrudeEntryClaim()
+        context.kind = .extrude(distance: 2)
+        context.sweepPathEntityIDs = []
         context.loftProfiles = []
         rebuildToolPreview(&context)
         toolContext = context

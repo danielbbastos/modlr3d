@@ -117,3 +117,72 @@ final class SketchRailLayoutTests: XCTestCase {
         XCTAssertEqual(SketchRailLayout.visibleDrawCount(drawCount: 5, available: 60, rowPitch: 50, fixedHeight: 40), 1)
     }
 }
+
+final class ModifyRailLayoutTests: XCTestCase {
+    private let rows = ["Extrude", "OffsetFace", "Revolve", "Sweep", "Loft", "Helix",
+                        "Chamfer", "Fillet", "Shell", "ReplaceFace", "DeleteFace", "Imprint",
+                        "Union", "Subtract", "Intersect"]
+    private let pitch: CGFloat = 50
+    private let fixed: CGFloat = 71
+
+    private func height(rows n: Int) -> CGFloat {
+        CGFloat(n) * pitch + fixed + 2 * ModifyRailLayout.verticalMargin
+    }
+
+    func testUnknownHeightShowsAll() {
+        let s = ModifyRailLayout.split(rows: rows, available: 0, active: nil, rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertEqual(s.rail, rows)
+        XCTAssertFalse(s.showsMore)
+    }
+
+    func testEverythingFitsHasNoMore() {
+        let s = ModifyRailLayout.split(rows: rows, available: height(rows: 15), active: "Chamfer",
+                                       rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertEqual(s.rail, rows)
+        XCTAssertEqual(s.more, [])
+    }
+
+    func testOverflowReservesTheMoreSlot() {
+        // Ten slots: nine tools and More.
+        let s = ModifyRailLayout.split(rows: rows, available: height(rows: 10), active: nil,
+                                       rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertEqual(s.rail, Array(rows.prefix(9)))
+        XCTAssertEqual(s.more, Array(rows.dropFirst(9)))
+        XCTAssertTrue(s.showsMore)
+        XCTAssertLessThanOrEqual(ModifyRailLayout.railHeight(s, rowPitch: pitch, fixedHeight: fixed),
+                                 height(rows: 10) - 2 * ModifyRailLayout.verticalMargin)
+    }
+
+    func testMarginsAreHeldBack() {
+        // Without the margins all fifteen rows would fit.
+        let tight = CGFloat(15) * pitch + fixed
+        let s = ModifyRailLayout.split(rows: rows, available: tight, active: nil,
+                                       rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertTrue(s.showsMore)
+        XCTAssertLessThanOrEqual(ModifyRailLayout.railHeight(s, rowPitch: pitch, fixedHeight: fixed),
+                                 tight - 2 * ModifyRailLayout.verticalMargin)
+    }
+
+    func testActiveToolSwapsIntoTheLastRailSlot() {
+        let s = ModifyRailLayout.split(rows: rows, available: height(rows: 10), active: "Subtract",
+                                       rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertEqual(s.rail.last, "Subtract")
+        XCTAssertEqual(s.rail.count, 9)
+        XCTAssertTrue(s.more.contains("Shell"))
+        XCTAssertFalse(s.more.contains("Subtract"))
+        XCTAssertEqual(Set(s.rail + s.more), Set(rows))
+    }
+
+    func testActiveOnTheRailStaysPut() {
+        let s = ModifyRailLayout.split(rows: rows, available: height(rows: 10), active: "Revolve",
+                                       rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertEqual(s.rail, Array(rows.prefix(9)))
+    }
+
+    func testTinyHeightKeepsOneToolRow() {
+        let s = ModifyRailLayout.split(rows: rows, available: 40, active: "Union",
+                                       rowPitch: pitch, fixedHeight: fixed)
+        XCTAssertEqual(s.rail, ["Union"])
+        XCTAssertEqual(s.more.count, rows.count - 1)
+    }
+}
