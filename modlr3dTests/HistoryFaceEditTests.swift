@@ -376,6 +376,28 @@ final class HistoryFaceEditTests: XCTestCase {
                        before, accuracy: 1e-9)
     }
 
+    func testFailedMeshShellCommitKeepsTheBodySelected() throws {
+        let vm = try makeViewModel()
+        // A mesh-only body (no B-rep): the commit builds the shell itself.
+        var document = vm.session.document
+        let body = Body(name: "Box", transform: .identity,
+                        euclidMesh: .primitive(.box(width: 10, depth: 10, height: 10)),
+                        revision: document.nextRevision())
+        vm.session.perform(AddBodyCommand(body: body))
+        XCTAssertNil(body.brep)
+        vm.toggleSelection(of: body.id)
+        vm.beginShell()
+        XCTAssertEqual(vm.mode, .pickingShellFaces)
+        vm.shellThickness = 50
+        waitUntil("preview settles") { !vm.isSettlingShellPreview }
+        try XCTSkipIf(vm.shellPreview != nil, "a 50 mm wall built on a 10 mm box")
+        vm.commitShell()
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertEqual(vm.mode, .selected(body.id))
+        XCTAssertEqual(vm.selection, [body.id])
+        XCTAssertNil(vm.shellBodyID)
+    }
+
     func testAnalyticShellKnownRefusalReportsAtOnceWithoutKernel() throws {
         let vm = try makeViewModel()
         let box = try analyticBox(vm)
