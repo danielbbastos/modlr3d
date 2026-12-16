@@ -422,9 +422,6 @@ struct EditorView: View {
             #endif
             if viewModel == nil {
                 viewModel = EditorViewModel(project: project, modelContext: modelContext)
-                if let viewModel, NewDocumentDefaults.takeNew(project.persistentModelID) {
-                    NewDocumentDefaults.apply(to: viewModel)
-                }
                 viewModel?.debugSeedIfRequested()
                 #if DEBUG
                 OpenTiming.mark("view model built")

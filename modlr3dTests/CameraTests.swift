@@ -17,6 +17,11 @@ final class CameraTests: XCTestCase {
 
     // MARK: - Zoom
 
+    /// A design opens on a 1 mm grid that still follows the zoom.
+    func testTheDefaultViewShowsAOneMillimetreGrid() {
+        XCTAssertEqual(TurntableCamera().gridMinorSpacing(), 1)
+    }
+
     /// `fit` sets distance directly, so a metre-scale model fits from beyond
     /// the old 2000 mm pinch cap — and a pinch-OUT then snapped the camera IN
     /// (a 1 m wheel jumped 1.29× closer on every zoom-out).
@@ -401,6 +406,8 @@ final class CameraTests: XCTestCase {
     /// screen-right ends up at screen-top after 90°.
     func testPositiveRollTurnsThePictureCounterClockwise() {
         var camera = TurntableCamera()
+        // Close enough that a 2 mm offset sits well off the centre.
+        camera.distance = 12
         camera.azimuth = 0; camera.elevation = 0; camera.projection = .orthographic
         let point = SIMD3<Float>(2, 0, 0)
         let before = screen(camera, point)

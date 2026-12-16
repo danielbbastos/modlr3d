@@ -28,7 +28,7 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
     }
 
     var target: SIMD3<Float> = .zero
-    var distance: Float = 12
+    var distance: Float = TurntableCamera.defaultDistance
     var azimuth: Float = .pi / 5      // radians around +Y, 0 looks down -Z
     var elevation: Float = .pi / 7    // radians above the ground plane
     var projection: CameraProjection = .perspective(fovY: TurntableCamera.defaultFovY)
@@ -38,6 +38,10 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
     var roll: Float = 0
 
     static let defaultFovY: Float = 40 * .pi / 180
+    /// Where a design opens: far enough that the grid following the zoom
+    /// reads 1 mm (a view `2 × GridScale.cellsPerView` = 100 mm tall at the
+    /// target), with the grid size left unlocked.
+    static let defaultDistance: Float = Float(2 * GridScale.cellsPerView) / (2 * tan(defaultFovY * 0.5))
     /// A true plan view: the view matrix takes its up vector from the
     /// orbit angles (`up`), so ±90° no longer degenerates the way a fixed
     /// Y-up look-at did — and Top / Bottom / a horizontal face read as flat.

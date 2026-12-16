@@ -2071,8 +2071,8 @@ primitive edit, whose pill has Done only) and Return applies while the
 popover is closed. A blend drag's ceiling ("max N", `BlendMaxHint`) shows in
 the pill. A built Revolve, Sweep or Loft can switch to the others (or back to
 Extrude) on the same profile without cancelling the selection
-(`returnToProfileExtrude`). A new design starts with the grid locked at 1 mm
-(`NewDocumentDefaults`); reopened designs are unchanged.
+(`returnToProfileExtrude`). A design opens zoomed to a 1 mm grid that still follows the zoom
+(`TurntableCamera.defaultDistance`); the grid size is not locked.
 **Modify rail and tool options (2026-12-16):** with a tool armed on a pick
 (a profile fill, a face of a body; `toolOutline` set), the body rail itself
 becomes the Modify submenu: Cancel selection (an xmark in a gray tinted cell
