@@ -227,8 +227,6 @@ struct EditorView: View {
     /// Rename from the title beside the Home button.
     @State private var showRenameDesign = false
     @State private var renameDesignDraft = ""
-    /// Export ▸ Open on the Web… (WebHandoffSheet).
-    @State private var showWebHandoff = false
     /// Export to Slicer on iPad: the 3MF waiting in the share sheet.
     @State private var slicerShare: SlicerShare?
     @State private var pendingMeshImport: MeshImportProbe?
@@ -1072,14 +1070,6 @@ struct EditorView: View {
     /// screenshot, and — where ModelIO can write USDZ — USDZ + AR Preview.
     @ViewBuilder
     private func exportMenuItems(_ viewModel: EditorViewModel) -> some View {
-        // Send the design to modlr.tachyon.pt and get a link / QR code
-        // (WebHandoff.swift). Uploads only after the sheet's Send.
-        Button {
-            showWebHandoff = true
-        } label: {
-            Label("Open on the Web…", systemImage: "globe")
-        }
-        .accessibilityIdentifier("OpenOnWebButton")
         // Export to Slicer: a print-ready 3MF (Z-up, on the bed). The Mac
         // opens it in the app that handles .3mf — the slicer; the iPad
         // hands it to the share sheet, where slicer apps pick it up.
@@ -2224,12 +2214,6 @@ struct EditorView: View {
                         project.name = trimmed
                         project.modifiedAt = Date()
                     }
-                }
-            }
-            .dismissibleSheet(isPresented: $showWebHandoff) {
-                WebHandoffSheet(designName: project.name) {
-                    viewModel.session.save()   // rows must reflect live edits
-                    return ProjectArchive.archive(from: viewModel.session.project).encoded()
                 }
             }
     }

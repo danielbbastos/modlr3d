@@ -2454,7 +2454,7 @@ offers **Name…** / **Rename…** (blank takes the name off). Names are
 trimmed to 80 characters; named versions are milestones — the 50-version
 limit counts and drops only unnamed ones. Missing: edited-by / client
 metadata and syncing (no accounts). Also fixed with it: the .mdlr archive now carries construction
-axes (`ProjectArchive.axes`) — export, Duplicate, Open on the Web and every
+axes (`ProjectArchive.axes`) — export, Duplicate and every
 web save used to drop them.
 **Feasibility:** [platform/service] (local snapshots feasible without cloud)
 

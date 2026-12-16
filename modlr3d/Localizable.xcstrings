@@ -6871,46 +6871,6 @@
         }
       }
     },
-    "Anyone with the link can open the design for 24 hours; then it's deleted. Nothing else is sent, and your design stays on this device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cualquiera que tenga el enlace puede abrir el diseño durante 24 horas; después se elimina. No se envía nada más, y tu diseño permanece en este dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toute personne disposant du lien peut ouvrir la conception pendant 24 heures ; elle est ensuite supprimée. Rien d’autre n’est envoyé, et votre conception reste sur cet appareil."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リンクを知っている人は誰でも、24時間デザインを開くことができます。その後、アップロードされたデザインは削除されます。ほかの情報が送信されることはなく、デザインはこのデバイスに残ります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "링크가 있는 사람은 누구나 24시간 동안 디자인을 열 수 있으며, 그 후에는 삭제됩니다. 그 밖에는 아무것도 전송되지 않으며 디자인은 이 기기에 그대로 남습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "任何拥有该链接的人都可在 24 小时内打开此设计，之后它会被删除。不会发送其他任何内容，你的设计仍保留在此设备上。"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jeder mit dem Link kann den Entwurf 24 Stunden lang öffnen; danach wird er gelöscht. Sonst wird nichts gesendet, und der Entwurf bleibt auf diesem Gerät."
-          }
-        }
-      }
-    },
     "Appearance" : {
       "localizations" : {
         "es" : {
@@ -12940,46 +12900,6 @@
         }
       }
     },
-    "Copy Link" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar enlace"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copier le lien"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リンクをコピー"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "링크 복사"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷贝链接"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Link kopieren"
-          }
-        }
-      }
-    },
     "Copy Summary" : {
       "localizations" : {
         "es" : {
@@ -13795,47 +13715,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die AR-Vorschau konnte nicht vorbereitet werden – bitte erneut versuchen."
-          }
-        }
-      }
-    },
-    "Couldn't reach modlr.tachyon.pt (%@). Check the connection and try again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "modlr.tachyon.pt (%@) konnte nicht erreicht werden. Überprüfe die Verbindung und versuche es erneut."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo conectar con modlr.tachyon.pt (%@). Comprueba la conexión e inténtalo de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de joindre modlr.tachyon.pt (%@). Vérifiez la connexion et réessayez."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "modlr.tachyon.pt（%@）に接続できませんでした。接続を確認してもう一度お試しください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "modlr.tachyon.pt(%@)에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法连接到 modlr.tachyon.pt（%@）。请检查网络连接后重试。"
           }
         }
       }
@@ -36908,46 +36787,6 @@
         }
       }
     },
-    "Open in Browser" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir en el navegador"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir dans le navigateur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ブラウザで開く"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "브라우저에서 열기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在浏览器中打开"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Browser öffnen"
-          }
-        }
-      }
-    },
     "open mesh" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37030,86 +36869,6 @@
         }
       }
     },
-    "Open on the Web" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir en la web"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir sur le Web"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Webで開く"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹에서 열기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在网页上打开"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Web öffnen"
-          }
-        }
-      }
-    },
-    "Open on the Web…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir en la web…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir sur le Web…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Webで開く…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹에서 열기…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在网页上打开…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Web öffnen …"
-          }
-        }
-      }
-    },
     "Open one to see how a part is built. They go into a “%@” folder in your gallery." : {
       "localizations" : {
         "es" : {
@@ -37146,46 +36905,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Einen öffnen, um zu sehen, wie ein Teil aufgebaut ist. Sie werden in der Galerie im Ordner „%@“ abgelegt."
-          }
-        }
-      }
-    },
-    "Open “%@” in a web browser — on a computer, or anyone you share the link with." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre “%@” en un navegador web: tú en otro equipo, o cualquier persona con quien compartas el enlace."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrez « %@ » dans un navigateur web — sur un ordinateur, ou par toute personne avec qui vous partagez le lien."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「%@」をWebブラウザで開きます。コンピュータで開くことも、リンクを共有した相手が開くこともできます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%@”을(를) 웹 브라우저에서 엽니다. 컴퓨터에서 직접 열 수도 있고, 링크를 공유받은 사람 누구나 열 수 있습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在网页浏览器中打开“%@”——可在电脑上打开，也可由你共享链接的任何人打开。"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%@“ in einem Webbrowser öffnen – auf einem Computer oder durch alle, mit denen der Link geteilt wird."
           }
         }
       }
@@ -40485,46 +40204,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Werkzeugpalette für das Skizzieren mit der linken Hand rechts anordnen."
-          }
-        }
-      }
-    },
-    "QR code for the link" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Código QR del enlace"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Code QR du lien"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リンクのQRコード"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "링크 QR 코드"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "链接的二维码"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "QR-Code für den Link"
           }
         }
       }
@@ -45487,46 +45166,6 @@
         }
       }
     },
-    "Scan with a phone, or open the link on any computer." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escanéalo con un teléfono o abre el enlace en cualquier equipo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scannez avec un téléphone ou ouvrez le lien sur n’importe quel ordinateur."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スマートフォンで読み取るか、コンピュータでリンクを開きます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "휴대전화로 스캔하거나, 아무 컴퓨터에서나 링크를 여세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "用手机扫描，或在任意电脑上打开链接。"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit einem Telefon scannen oder den Link auf einem beliebigen Computer öffnen."
-          }
-        }
-      }
-    },
     "Screenshot" : {
       "localizations" : {
         "es" : {
@@ -47196,87 +46835,6 @@
         }
       }
     },
-    "Send uploads this design (.mdlr) to modlr.tachyon.pt and gives you a link." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enviar sube este diseño (.mdlr) a modlr.tachyon.pt y te da un enlace."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoyer téléverse cette conception (.mdlr) sur modlr.tachyon.pt et vous fournit un lien."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「送信」を選ぶと、このデザイン（.mdlr）がmodlr.tachyon.ptにアップロードされ、リンクが発行されます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "보내기를 누르면 이 디자인(.mdlr)이 modlr.tachyon.pt에 업로드되고 링크가 제공됩니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“发送”会将此设计（.mdlr）上传到 modlr.tachyon.pt，并为你提供一个链接。"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„Senden“ lädt diesen Entwurf (.mdlr) auf modlr.tachyon.pt hoch und liefert einen Link."
-          }
-        }
-      },
-      "extractionState" : "manual"
-    },
-    "Sending…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enviando…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoi…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信中…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "보내는 중…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在发送…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wird gesendet …"
-          }
-        }
-      }
-    },
     "Separate File per Body" : {
       "localizations" : {
         "es" : {
@@ -47598,46 +47156,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Teilen"
-          }
-        }
-      }
-    },
-    "Share Link" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compartir enlace"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Partager le lien"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リンクを共有"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "링크 공유"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "共享链接"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Link teilen"
           }
         }
       }
@@ -56695,46 +56213,6 @@
         }
       }
     },
-    "The link works until %@. Your design stays on this device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El enlace funciona hasta %@. Tu diseño permanece en este dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le lien fonctionne jusqu’au %@. Votre conception reste sur cet appareil."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リンクは%@まで有効です。デザインはこのデバイスに残ります。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "링크는 %@까지 사용할 수 있습니다. 디자인은 이 기기에 그대로 남습니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "链接有效期至 %@。你的设计仍保留在此设备上。"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Link funktioniert bis %@. Der Entwurf bleibt auf diesem Gerät."
-          }
-        }
-      }
-    },
     "The loft produced no geometry." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -58619,47 +58097,6 @@
         }
       }
     },
-    "This design is too large to open on the web (the limit is 25 MB). Use Export ▸ Project Archive (.mdlr) and open the file at modlr.tachyon.pt instead." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieses Design ist zu groß, um es im Web zu öffnen (das Limit beträgt 25 MB). Verwende stattdessen Exportieren ▸ Projektarchiv (.mdlr) und öffne die Datei unter modlr.tachyon.pt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este diseño es demasiado grande para abrirlo en la web (el límite es de 25 MB). Usa Exportar ▸ Archivo de proyecto (.mdlr) y abre el archivo en modlr.tachyon.pt."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce modèle est trop volumineux pour être ouvert sur le Web (la limite est de 25 Mo). Utilisez Exporter ▸ Archive du projet (.mdlr) et ouvrez le fichier sur modlr.tachyon.pt."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このデザインは大きすぎて Web で開けません（上限は 25 MB です）。代わりに「書き出し ▸ プロジェクトアーカイブ（.mdlr）」を使って、modlr.tachyon.pt でファイルを開いてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 디자인은 너무 커서 웹에서 열 수 없습니다(제한: 25 MB). 대신 내보내기 ▸ 프로젝트 아카이브(.mdlr)를 사용하여 modlr.tachyon.pt에서 파일을 여세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此设计过大，无法在网页中打开（上限为 25 MB）。请改用“导出 ▸ 项目归档 (.mdlr)”并在 modlr.tachyon.pt 打开该文件。"
-          }
-        }
-      }
-    },
     "This device is offline. The assistant needs an internet connection." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -60203,46 +59640,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stutzen"
-          }
-        }
-      }
-    },
-    "Try Again" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reintentar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réessayer"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再試行"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다시 시도"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再试一次"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erneut versuchen"
           }
         }
       }
