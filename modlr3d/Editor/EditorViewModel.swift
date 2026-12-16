@@ -11833,11 +11833,16 @@ final class EditorViewModel {
                     // the result lands in `finishFacePreviewJob`.
                     if faceDragInBackground, case let .success(inputs) = inputs {
                         if !suppressApproximatePreview, !context.reblendsFace {
-                            if buildApproximateFacePreview(context, source: inputs.source,
-                                                           distance: distance, isAdditive: distance > 0) {
-                                return
+                            if isFastFaceDragTick {
+                                fastFaceDragStopgap(context, source: inputs.source,
+                                                    distance: distance, isAdditive: distance > 0)
+                            } else {
+                                if buildApproximateFacePreview(context, source: inputs.source,
+                                                               distance: distance, isAdditive: distance > 0) {
+                                    return
+                                }
+                                clearApproximateFacePreview()
                             }
-                            clearApproximateFacePreview()
                         }
                         submitFacePreview(inputs)
                         return
@@ -11879,11 +11884,16 @@ final class EditorViewModel {
                                                 skipValidation: skipValidation)
                     if faceDragInBackground, let inputs {
                         if !suppressApproximatePreview {
-                            if buildApproximateFacePreview(context, source: source,
-                                                           distance: distance, isAdditive: distance > 0) {
-                                return
+                            if isFastFaceDragTick {
+                                fastFaceDragStopgap(context, source: source,
+                                                    distance: distance, isAdditive: distance > 0)
+                            } else {
+                                if buildApproximateFacePreview(context, source: source,
+                                                               distance: distance, isAdditive: distance > 0) {
+                                    return
+                                }
+                                clearApproximateFacePreview()
                             }
-                            clearApproximateFacePreview()
                         }
                         submitFacePreview(inputs)
                         return
@@ -11918,12 +11928,17 @@ final class EditorViewModel {
                                                        skipValidation: skipValidation),
                           case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op {
                     let isAdditive = op != OCCTKernel.booleanOp(.subtract)
-                    if buildApproximateFacePreview(context, source: inputs.source,
+                    if isFastFaceDragTick {
+                        // Falls through to the exact submission below.
+                        fastFaceDragStopgap(context, source: inputs.source,
+                                            distance: distance, isAdditive: isAdditive)
+                    } else if buildApproximateFacePreview(context, source: inputs.source,
                                                    distance: distance, isAdditive: isAdditive) {
                         context.prismTool = nil
                         return
+                    } else {
+                        clearApproximateFacePreview()
                     }
-                    clearApproximateFacePreview()
                 }
             }
             context.previewReplacesSource = false
@@ -13204,8 +13219,42 @@ final class EditorViewModel {
                                  distance: job.request.value, revision: approxFaceResultRevision)
     }
 
+    /// This face drag found the exact preview too slow (a job took longer
+    /// than `exactFaceDragBudget`): it falls back to the approximate mesh per
+    /// tick with the exact preview on pause. Reset per drag.
+    private(set) var faceDragExactTooSlow = false
+    /// This face drag has shown an exact preview, so the approximate stopgap
+    /// is no longer built per tick (fast mode). Reset per drag.
+    private var faceDragShownExact = false
+    #if DEBUG
+    /// Longest an exact face preview job may take before a face drag falls
+    /// back to the approximate mesh preview for the rest of the drag.
+    static var exactFaceDragBudget: TimeInterval = 0.12
+    #else
+    private static let exactFaceDragBudget: TimeInterval = 0.12
+    #endif
+
+    /// A background face drag tick on a fast body: the exact preview is
+    /// submitted every tick (latest wins).
+    private var isFastFaceDragTick: Bool {
+        faceDragInBackground && isDraggingFace && !suppressApproximatePreview && !faceDragExactTooSlow
+    }
+
+    /// Fast mode's mesh approximation: only until the drag's first exact
+    /// result shows, and never arming the pause timer (every tick already
+    /// submits the exact preview).
+    private func fastFaceDragStopgap(_ context: ToolContext, source: Body,
+                                     distance: Double, isAdditive: Bool) {
+        guard !faceDragShownExact else { return }
+        if !buildApproximateFacePreview(context, source: source, distance: distance,
+                                        isAdditive: isAdditive, armPauseTimer: false) {
+            clearApproximateFacePreview()
+        }
+    }
+
     private func buildApproximateFacePreview(_ context: ToolContext, source: Body,
-                                             distance: Double, isAdditive: Bool) -> Bool {
+                                             distance: Double, isAdditive: Bool,
+                                             armPauseTimer: Bool = true) -> Bool {
         let loop: ApproximatePreview.FaceLoop
         if let cached = approxFaceLoop {
             loop = cached
@@ -13252,6 +13301,7 @@ final class EditorViewModel {
             planarCut: isAdditive ? nil : .init(loop: loop, distance: local),
             slabEdges: edges, sourceEdges: loop.sourceEdges, pad: pad))
 
+        guard armPauseTimer else { return true }
         approxPauseGeneration &+= 1
         let gen = approxPauseGeneration
         let expectedDistance = distance
@@ -13308,17 +13358,24 @@ final class EditorViewModel {
         let request = job.request
         let ticket = PreviewKernelGate.ticket()
         let cache = facePreviewSourceCopy
+        let started = Date()
         Task { [weak self] in
             let outcome = await Task.detached(priority: .userInitiated) {
                 Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
                                       ticket: ticket, sourceCopy: cache)
             }.value
-            self?.finishFacePreviewJob(job, outcome: outcome)
+            self?.finishFacePreviewJob(job, outcome: outcome, elapsed: Date().timeIntervalSince(started))
         }
     }
 
     private func finishFacePreviewJob(_ job: PreviewJobQueue<FacePreviewInputs>.Job,
-                                      outcome: Result<Body, OCCTOpError>) {
+                                      outcome: Result<Body, OCCTOpError>,
+                                      elapsed: TimeInterval = 0) {
+        // A slow exact preview turns the rest of this drag back to the
+        // approximate mesh per tick (exact on pause).
+        if isDraggingFace, faceDragInBackground, elapsed > Self.exactFaceDragBudget {
+            faceDragExactTooSlow = true
+        }
         let (show, next) = facePreviewJobs.finish(job.id)
         if let next { startFacePreviewJob(next) }
         // Whatever the result, an idle queue ends a release that waited for
@@ -13363,7 +13420,16 @@ final class EditorViewModel {
         } else {
             meshFacePreview(&context, distance: request.distance)
         }
-        // A drag keeps showing its mesh result: the exact one takes over when
+        // A fast drag swaps its stopgap mesh for the first exact result and
+        // keeps the latest exact one from then on (a refusal below as before).
+        if isDraggingFace, faceDragInBackground, !faceDragExactTooSlow,
+           case .success = stamped, context.isPendingValid {
+            faceDragShownExact = true
+            clearApproximateFacePreview()
+            toolContext = context
+            return
+        }
+        // A slow drag keeps showing its mesh result: the exact one takes over when
         // the drag settles (`finishFaceDragSettle`). A refusal drops the
         // approximation so the held last valid preview and the red arrow show.
         if abs(request.distance - current) < 1e-6, !isDraggingFace || !context.isPendingValid {
@@ -15268,6 +15334,9 @@ final class EditorViewModel {
         cachedPullWorldBody = nil
         isDraggingFace = context.isFaceOperation
         faceDragInBackground = context.isFaceOperation
+        // A zero budget means no exact preview per tick at all.
+        faceDragExactTooSlow = Self.exactFaceDragBudget <= 0
+        faceDragShownExact = false
         // Only this drag's skipped frames count: a face tool cancelled while
         // its preview lagged must not make the next drag rebuild on release.
         facePreviewIsStale = false
