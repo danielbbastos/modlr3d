@@ -345,7 +345,6 @@ final class BlendBackgroundTests: XCTestCase {
         waitUntil("2.0 pause lands") {
             vm.blendPreview?.brep != nil
                 && vm.blendPreview?.brep !== initialBrep
-                && vm.approximateBlendPreview == nil
                 && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
         }
         let heldPreview = try XCTUnwrap(vm.blendPreview?.brep)

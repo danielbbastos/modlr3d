@@ -101,11 +101,11 @@ final class ApproximateBlendDragTests: XCTestCase {
         XCTAssertFalse(approx.isAdditive)
     }
 
-    func testFilletPauseBuildsOnceOffMainAndClearsApproximation() throws {
+    func testFilletPauseBuildsOnceOffMainAndKeepsMeshResultMidDrag() throws {
         try assertPauseBuildsOnce(kind: .fillet)
     }
 
-    func testChamferPauseBuildsOnceOffMainAndClearsApproximation() throws {
+    func testChamferPauseBuildsOnceOffMainAndKeepsMeshResultMidDrag() throws {
         try assertPauseBuildsOnce(kind: .chamfer)
     }
 
@@ -121,10 +121,19 @@ final class ApproximateBlendDragTests: XCTestCase {
         waitUntil("pause exact blend lands") {
             EditorViewModel.BlendPreviewDebug.counts.all == 1
                 && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
-                && vm.approximateBlendPreview == nil
+                && vm.approximateBlendResult != nil
         }
         XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.main, 0)
         XCTAssertNotNil(vm.blendPreview?.brep)
+        // The exact preview only validates: the pen is down, so the mesh
+        // result stays on screen until the drag settles.
+        XCTAssertNotNil(vm.approximateBlendPreview)
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == vm.blendPreview?.id })
+        vm.endBlendDrag()
+        waitUntil("release settles") { !vm.isSettlingBlendDrag }
+        XCTAssertNil(vm.approximateBlendPreview)
+        XCTAssertNil(vm.approximateBlendResult)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == vm.blendPreview?.id })
     }
 
     func testReleaseLandsExactAndClearsApproximation() throws {
@@ -229,7 +238,7 @@ final class ApproximateBlendDragTests: XCTestCase {
 
         vm.blendValue = 2.0
         waitUntil("2.0 pause lands") {
-            vm.blendPreview != nil && !vm.blendPreviewHeld && vm.approximateBlendPreview == nil
+            vm.blendPreview != nil && !vm.blendPreviewHeld
         }
 
         vm.blendValue = 100.0
@@ -248,7 +257,7 @@ final class ApproximateBlendDragTests: XCTestCase {
         XCTAssertNotNil(vm.blendPreview?.brep)
     }
 
-    func testSceneDrawablesForConvexApproximateBlendGhostSourceAndShowStrip() throws {
+    func testSceneDrawablesForConvexApproximateBlendHideSourceAndShowMeshResult() throws {
         let (vm, body) = try editor()
         try pickTopFrontEdge(vm, body: body, kind: .fillet)
         EditorViewModel.approxPauseDelay = 10
@@ -256,20 +265,34 @@ final class ApproximateBlendDragTests: XCTestCase {
 
         vm.blendValue = 2.0
         XCTAssertNotNil(vm.approximateBlendPreview)
+        waitUntil("mesh result lands") { vm.approximateBlendResult?.value == 2.0 }
 
-        let source = try XCTUnwrap(vm.scene.bodies.first { $0.id == body.id })
-        let slab = try XCTUnwrap(vm.scene.bodies.first { $0.id != body.id })
-        XCTAssertEqual(source.carvedBy, slab.id)
-        XCTAssertEqual(source.selectionState, SelectionStateNone.rawValue)
-        XCTAssertFalse(source.isGhost)
-        XCTAssertTrue(slab.isGhost)
-        XCTAssertTrue(slab.isTranslucent)
-        XCTAssertEqual(slab.baseColor, source.baseColor)
-        XCTAssertGreaterThan(slab.renderMesh.triangleCount, 0)
-        // The two tangent lines of the blend; the source keeps its edges.
-        XCTAssertTrue(slab.isApproxSlab)
-        XCTAssertEqual(slab.edges?.segmentCount, 2)
-        XCTAssertEqual(source.edges?.segmentCount, body.edges.segmentCount)
+        // The result stands in for the body, opaque; the document body is
+        // the one ghost.
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == body.id })
+        let solids = vm.scene.bodies.filter { !$0.isGhost && !$0.isTranslucent }
+        XCTAssertEqual(solids.count, 1)
+        let result = try XCTUnwrap(solids.first)
+        XCTAssertEqual(result.selectionState, SelectionStateNone.rawValue)
+        XCTAssertGreaterThan(result.renderMesh.triangleCount, 0)
+        XCTAssertGreaterThan(result.edges?.segmentCount ?? 0, 0)
+        let ghosts = vm.scene.bodies.filter { $0.isGhost }
+        XCTAssertEqual(ghosts.count, 1)
+        XCTAssertNotEqual(ghosts[0].id, result.id)
+        XCTAssertEqual(ghosts[0].renderMesh.triangleCount, body.render.triangleCount)
+        // The wedge the round removes shrinks the 30 x 12 x 30 block's mesh volume.
+        XCTAssertLessThan(meshVolume(result.renderMesh), meshVolume(body.render))
+    }
+
+    private func meshVolume(_ mesh: RenderMesh) -> Double {
+        var volume = 0.0
+        for t in 0..<mesh.triangleCount {
+            let a = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3])])
+            let b = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 1])])
+            let c = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 2])])
+            volume += simd_dot(a, simd_cross(b, c)) / 6
+        }
+        return abs(volume)
     }
     #endif
 }
