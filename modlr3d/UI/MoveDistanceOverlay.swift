@@ -140,7 +140,7 @@ private struct MoveDistanceField: View {
             TextField(AppSettings.shared.unit.symbol, text: $text)
                 .keyboardType(.numbersAndPunctuation)
                 .autocorrectionDisabled()
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.trailing)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
                 .frame(width: 74)

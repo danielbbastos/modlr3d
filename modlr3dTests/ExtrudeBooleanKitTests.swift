@@ -11,6 +11,7 @@
 
 import XCTest
 import simd
+import Euclid
 @testable import modlr3d
 
 final class ExtrudeBooleanKitTests: XCTestCase {
@@ -90,5 +91,34 @@ final class ExtrudeBooleanKitTests: XCTestCase {
         case .failed, .declined: break
         case .cut: XCTFail("cutting the whole part away is not a result")
         }
+    }
+
+    /// Extrude ▸ Intersect's commit scan now asks the kernel (off the main
+    /// actor) instead of a mesh intersection per body on it. Both agree on
+    /// meeting / missing; the timings are logged for comparison.
+    func testIntersectScanAgreesWithTheMeshScanAndLogsTimings() throws {
+        let target = try part()
+        let plane = SketchPlane(origin: SIMD3(0, 2, 0), xAxis: SIMD3(1, 0, 0),
+                                yAxis: SIMD3(0, 0, -1))
+        let circle = Profile(loop: (0..<96).map { i in
+            let a = Double(i) / 96 * 2 * .pi
+            return SIMD2(3 * cos(a), 3 * sin(a))
+        }, kind: .polygonal, sourceEntityIDs: [])
+        let toolMesh = KernelOps.extrude(profile: circle, holes: [], in: plane,
+                                         distance: 4, symmetric: false)
+        let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
+
+        var start = Date()
+        let meshMeets = !worldTarget.intersection(toolMesh).polygons.isEmpty
+        let meshTime = Date().timeIntervalSince(start)
+        start = Date()
+        let kernel = ExtrudeCutKit.cut(target, outer: circle, holes: [], extras: [],
+                                       plane: plane, distance: 4, symmetric: false,
+                                       kind: .intersect)
+        let kernelTime = Date().timeIntervalSince(start)
+        guard case .cut = kernel else { return XCTFail("the prism lies inside the box") }
+        XCTAssertTrue(meshMeets)
+        print(String(format: "M3D_INTERSECT_TIMING mesh %.1f ms, kernel %.1f ms",
+                     meshTime * 1000, kernelTime * 1000))
     }
 }

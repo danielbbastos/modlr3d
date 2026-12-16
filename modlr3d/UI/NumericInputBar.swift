@@ -275,7 +275,9 @@ struct ExtrudeDistanceField: View {
             .keyboardType(.numbersAndPunctuation)
             .autocorrectionDisabled()
             .textFieldStyle(.roundedBorder)
-            .frame(width: 90)
+            // No wider than the Symmetric switch under it in the options form.
+            .frame(width: 62)
+            .multilineTextAlignment(.trailing)
             .focused($focused)
             .onAppear { entry.text = NumericInputBar.extrudeDistanceDisplay(viewModel.toolContext?.distance) }
             .onChange(of: focused) { _, now in entry.isFocused = now }

@@ -969,6 +969,17 @@ touching nothing stays a separate body. Missing: draft angle, extents
 `OCCTKernel.cutStartOvershoot` (1e-3 mm), so a cut from a sketch lying on a
 face cannot leave a membrane skin at that face; the requested depth is
 unchanged (`SketchOnFaceThroughCutTests`).
+**Extrude options fixes (2026-12-16):** the extent menu above the on-arrow
+value reads One-sided | Symmetric; the End menu greys out Up To Next and
+Through All when nothing lies ahead (`extrudeEndAvailable`; Through All no
+longer falls back to a 1 mm margin with every body behind the sketch). Auto
+settles once, on the first arrow release, to the Result it stands for
+(`BooleanOverride.autoResolved`: a face's prism by drag sign, a sketch
+profile Subtract when it pushes in, Union when it meets a body, else New
+Body); a Result picked by hand is never replaced. Intersect previews and
+commits through the OCCT background route like Union / Subtract, and its
+validity check is bounds-only, so it no longer blocks the main actor. The
+Distance field is narrower and numeric inputs are right-aligned.
 **Feasibility:** [mesh-kernel OK] (draft + extents included); parametric
 history card [needs history engine]
 
@@ -2081,6 +2092,11 @@ in the top bar's row like the sketch hint: tool, pick count, Cancel and
 Apply on the first line, the instruction always on the second; when the
 first line does not fit between the corner buttons the head and buttons split
 onto two lines (`ToolPillLayout`, `ToolOptionsModelTests`).
+The pill and the sketch hint sit under the UIKit navigation bar, which took
+every tap in its frame; `NavigationBarTouchPassthrough` hands taps over the
+pill back to it, so Cancel and Apply work (2026-12-16). Offset Face's value
+pill carries a menu of its distance types (Offset / Total, or Offset /
+Radius / Diameter) when the face has more than one (`OffsetFaceTypeMenu`).
 **Body rail reorganized (2026-12-15):** the body-mode rail is Sketch,
 Modify, Transform, Reference and Measure, each with its own line glyph in the
 sketch-tool style (`SketchToolIconKind.railSketch` … `.railMeasure`). Union,

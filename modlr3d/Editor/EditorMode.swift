@@ -181,4 +181,18 @@ enum BooleanOverride: String, CaseIterable {
     case union = "Union"
     case subtract = "Subtract"
     case intersect = "Intersect"
+
+    /// The concrete Result an Extrude's Auto settles on when the first drag
+    /// of its arrow is let go of: what Auto would build at that moment, made
+    /// explicit so the options show it. A face's own prism follows the
+    /// drag's direction (out of the face joins, into it cuts); a sketch
+    /// profile cuts when it pushes into a body, joins one it meets, and
+    /// stands alone when it touches none. Cheap inputs only (a sample point
+    /// and bounds), never CSG.
+    static func autoResolved(isFaceSource: Bool, distance: Double,
+                             pushesIn: Bool, touchesBody: Bool) -> BooleanOverride {
+        if isFaceSource { return distance < 0 ? .subtract : .union }
+        if pushesIn { return .subtract }
+        return touchesBody ? .union : .newBody
+    }
 }

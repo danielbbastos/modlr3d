@@ -11402,6 +11402,10 @@ final class EditorViewModel {
         var loftProfiles: [(profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID)] = []
         /// Boolean badge: manual result override (auto = sample-point rules).
         var booleanOverride: BooleanOverride = .auto
+        /// The Result is settled for this tool: picked by the person, or
+        /// Auto made concrete when the first arrow drag was let go of
+        /// (`settleAutoResultOnRelease`). Never re-decided after that.
+        var resultSettled = false
         /// Symmetric sides: solid centered on the plane, total depth 2×.
         var symmetric = false
         /// False when committing now would fail (arrow renders red).
@@ -11923,7 +11927,10 @@ final class EditorViewModel {
                           context.extraProfiles.isEmpty, !context.symmetric,
                           let inputs = facePrismInputs(context, distance: distance,
                                                        skipValidation: skipValidation),
-                          case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op {
+                          case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op,
+                          // No mesh stand-in shows an intersection: the exact
+                          // job below holds the last result until it lands.
+                          op != OCCTKernel.booleanOp(.intersect) {
                     let isAdditive = op != OCCTKernel.booleanOp(.subtract)
                     if isFastFaceDragTick, faceDragShownExact,
                        let shown = toolContext, shown.extrudesFacePrism,
@@ -12082,8 +12089,8 @@ final class EditorViewModel {
     }
 
     /// The kernel inputs of a face-prism Extrude preview; nil when the body
-    /// has no B-rep or the Result is New Body or Intersect (the plain prism
-    /// preview then stays).
+    /// has no B-rep or the Result is New Body (the plain prism preview then
+    /// stays). Intersect runs here too, off the main actor like the others.
     private func facePrismInputs(_ context: ToolContext, distance: Double,
                                  skipValidation: Bool = false) -> FacePreviewInputs? {
         let kind: BooleanKind
@@ -12091,14 +12098,17 @@ final class EditorViewModel {
         case .auto: kind = distance > 0 ? .union : .subtract
         case .union: kind = .union
         case .subtract: kind = .subtract
-        case .newBody, .intersect: return nil
+        case .intersect: kind = .intersect
+        case .newBody: return nil
         }
         guard OCCTKernel.useOCCTAsSourceOfTruth, abs(distance) > 1e-4,
               let sourceID = context.sourceBody,
               let source = session.document.body(with: sourceID), source.brep != nil
         else { return nil }
+        // Intersect keeps what the prism shares with the body: start it just
+        // outside the face like a cut, so the face itself is not a seam.
         let z = OCCTKernel.extrudeZRange(distance: distance, symmetric: context.symmetric,
-                                         cut: kind == .subtract)
+                                         cut: kind != .union)
         return FacePreviewInputs(
             source: source, distance: distance, isOffsetFace: false,
             op: .prism(outer: context.profile.loop, conic: OCCTKernel.ConicSpec(context.profile.kind),
@@ -12136,8 +12146,8 @@ final class EditorViewModel {
     }
 
     /// Operation-validity feedback (spec §18), throttled to preview rebuilds.
-    /// Cheap: bounds prefilters; real CSG runs only when a wipeout cut or an
-    /// empty intersection is plausible.
+    /// Cheap: bounds prefilters; real CSG runs only when a wipeout cut is
+    /// plausible. Intersect reads bounds alone.
     private func updatePendingValidity(_ context: inout ToolContext, toolMesh: Euclid.Mesh) {
         context.isPendingValid = true
         guard case .extrude(let distance) = context.kind,
@@ -12158,10 +12168,11 @@ final class EditorViewModel {
             guard toolBounds.intersects(bounds) else { continue }
             switch context.booleanOverride {
             case .intersect:
-                if !intersectHasOverlap {
-                    let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
-                    intersectHasOverlap = !worldTarget.intersection(toolMesh).polygons.isEmpty
-                }
+                // Bounds only: a CSG intersection here ran on the main actor
+                // on every preview rebuild. The kernel's result (the face's
+                // prism in the background, the commit's scan) refuses an
+                // empty one.
+                intersectHasOverlap = true
             case .subtract, .auto:
                 // Cut wipeout only possible when the tool encloses the body.
                 let mayCut = context.booleanOverride == .subtract || bounds.intersects(sample)
@@ -12254,9 +12265,14 @@ final class EditorViewModel {
         var text: String           // "12.0 mm" or "⌀ 24.0 mm"
         var isDiameter: Bool
         var symmetric: Bool
-        /// Offers the Total / Symmetric extent menu (Extrude only: an offset
-        /// has no symmetric reading).
+        /// Offers the One-sided / Symmetric extent menu (Extrude only: an
+        /// offset has no symmetric reading).
         var hasExtent = true
+        /// Offset Face: the ways its value can read (Offset / Total, or
+        /// Offset / Radius / Diameter), and the current one. The pill offers
+        /// a menu of them when there is more than one.
+        var offsetTypes: [OffsetFaceKit.DistanceType] = []
+        var offsetType: OffsetFaceKit.DistanceType = .offset
     }
 
     /// True while the on-arrow value pill is being typed into.
@@ -12289,7 +12305,8 @@ final class EditorViewModel {
             }
             return ExtrudeArrowLabel(
                 world: mid, text: prefix + unit.compactLengthString(fromMM: value),
-                isDiameter: false, symmetric: false, hasExtent: false)
+                isDiameter: false, symmetric: false, hasExtent: false,
+                offsetTypes: context.offsetDistanceTypes, offsetType: context.offsetDistanceType)
         }
         let shown = context.symmetric ? abs(distance) * 2 : abs(distance)
         return ExtrudeArrowLabel(
@@ -12338,6 +12355,19 @@ final class EditorViewModel {
 
     func cancelExtrudeArrowEdit() { editingExtrudeArrow = false }
 
+    /// Whether `end` would resolve for the armed extrude: something lies
+    /// ahead along the current direction (Blind always does). The same
+    /// query `resolveExtrudeEnd` makes, without applying it or reporting.
+    func extrudeEndAvailable(_ end: ExtrudeEnd) -> Bool {
+        if end == .blind { return true }
+        guard let context = toolContext, case .extrude(let current) = context.kind else { return false }
+        let sign: Double = current < 0 ? -1 : 1
+        return ExtrudeEndKit.resolve(end, plane: context.plane, seed: context.profile.centroid,
+                                     direction: sign * context.plane.normal,
+                                     symmetric: context.symmetric,
+                                     bodies: session.document.bodies) != nil
+    }
+
     /// Extrude end condition (Through All / Up To Next): resolve it against
     /// the document's bodies from the profile's centroid along the current
     /// direction, apply it as the tool's distance and return the value in
@@ -12375,6 +12405,7 @@ final class EditorViewModel {
         guard !isComputingFaceCommit else { return }
         guard var context = toolContext, context.booleanOverride != result else { return }
         context.booleanOverride = result
+        context.resultSettled = true
         // Validity depends on the pending result kind.
         rebuildToolPreview(&context)
         toolContext = context
@@ -13049,11 +13080,14 @@ final class EditorViewModel {
                            outerLoop: outer, outerConic: conic, holes: holes, zMin: zMin, zMax: zMax,
                            origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis,
                            normal: plane.normal, outerSegments: segments) {
-                        let isSubtract = op == OCCTKernel.booleanOp(.subtract)
+                        let isUnion = op == OCCTKernel.booleanOp(.union)
+                        let isIntersect = op == OCCTKernel.booleanOp(.intersect)
                         switch OCCTKernel.booleanResult(placed, prism, op: op) {
                         case let .success(result):
-                            if !isSubtract, result.solidCount > 1 {
+                            if isUnion, result.solidCount > 1 {
                                 return .failure(.kernelRefused(L("the prism does not join the body")))
+                            } else if isIntersect, result.solidCount == 0 {
+                                return .failure(.kernelRefused(L("the prism does not meet the body")))
                             } else if pivot == .zero {
                                 return .success(result.handle)
                             } else {
@@ -13879,6 +13913,12 @@ final class EditorViewModel {
             return false
         }
         let isSubtract = op == OCCTKernel.booleanOp(.subtract)
+        if op == OCCTKernel.booleanOp(.intersect), let refused = context.facePrismRefused,
+           abs(refused.distance - distance) < 1e-9,
+           refused.sourceRevision == source.meshRevision {
+            errorMessage = L("The Intersect in “\(source.name)” failed: \(refused.message)")
+            return true
+        }
         if isSubtract, let refused = context.facePrismRefused,
            abs(refused.distance - distance) < 1e-9,
            refused.sourceRevision == source.meshRevision {
@@ -13929,6 +13969,8 @@ final class EditorViewModel {
             case let .failure(error):
                 if isSubtract {
                     self.errorMessage = L("The cut in “\(live.name)” failed: \(error.message)")
+                } else if op == OCCTKernel.booleanOp(.intersect) {
+                    self.errorMessage = L("The Intersect in “\(live.name)” failed: \(error.message)")
                 } else if let prism = current.prismTool
                     ?? self.facePrismToolBody(current, distance: distance,
                                               revision: current.previewRevision) {
@@ -14469,13 +14511,22 @@ final class EditorViewModel {
         mergeTool: Euclid.Mesh,
         sample: Vector?,
         title: String,
-        context: ToolContext
+        context: ToolContext,
+        presetTouched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)]? = nil
     ) {
         // A commit whose replay is still queued or in flight owns the tool
         // until its `then` lands; a second commit meanwhile is ignored.
         guard !(toolCommitOutstanding && session.isRebuildPending) else { return }
         if context.booleanOverride == .newBody {
             addStandaloneToolBody(preview: preview, title: title, context: context)
+            return
+        }
+        // Intersect asks the kernel, in the background, which body the tool
+        // really meets; the scan below would run a mesh intersection per
+        // body on the main actor.
+        if presetTouched == nil, context.booleanOverride == .intersect,
+           beginIntersectScan(preview: preview, mergeTool: mergeTool, sample: sample,
+                              title: title, context: context) {
             return
         }
 
@@ -14498,8 +14549,8 @@ final class EditorViewModel {
         let gate = Euclid.Bounds(
             min: toolBounds.min - Vector(1e-3, 1e-3, 1e-3),
             max: toolBounds.max + Vector(1e-3, 1e-3, 1e-3))
-        var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
-        for target in booleanCandidates(for: context) {
+        var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = presetTouched ?? []
+        for target in presetTouched == nil ? booleanCandidates(for: context) : [] {
             guard context.sourceBody == target.id
                     || gate.intersects(Self.worldBounds(of: target)) else { continue }
             let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
@@ -14746,6 +14797,56 @@ final class EditorViewModel {
             }
             finishToolCommitIfCurrent(ui)
         }
+    }
+
+    /// An Extrude Intersect's scan, off the main actor: the first body near
+    /// the tool whose kernel intersection with it is not empty, then the
+    /// usual commit with that body (none: the usual "empty" refusal). False
+    /// when the kernel cannot answer (a mesh-only body near the tool, no
+    /// OCCT): the mesh scan keeps those.
+    private func beginIntersectScan(preview: Body, mergeTool: Euclid.Mesh, sample: Vector?,
+                                    title: String, context: ToolContext) -> Bool {
+        guard OCCTKernel.useOCCTAsSourceOfTruth,
+              case .extrude(let distance) = context.kind, abs(distance) > 1e-4 else { return false }
+        let toolBounds = mergeTool.bounds
+        let gate = Euclid.Bounds(
+            min: toolBounds.min - Vector(1e-3, 1e-3, 1e-3),
+            max: toolBounds.max + Vector(1e-3, 1e-3, 1e-3))
+        let candidates = booleanCandidates(for: context).filter {
+            context.sourceBody == $0.id || gate.intersects(Self.worldBounds(of: $0))
+        }
+        guard candidates.allSatisfy({ $0.brep != nil }) else { return false }
+        let outer = context.profile, holes = context.holes, plane = context.plane
+        let extras = context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) }
+        let symmetric = context.symmetric
+        let token = facePreviewSession.beginDetachedCommit()
+        let dispatchedChangeCount = session.changeCount
+        Task { [weak self] in
+            let hit: BodyID? = await Task.detached(priority: .userInitiated) {
+                OCCTKernel.withCancelToken(token.occtToken) {
+                    for target in candidates {
+                        if case .cut = ExtrudeCutKit.cut(
+                            target, outer: outer, holes: holes, extras: extras, plane: plane,
+                            distance: distance, symmetric: symmetric, kind: .intersect) {
+                            return target.id
+                        }
+                    }
+                    return nil
+                }
+            }.value
+            guard let self, self.facePreviewSession.finishDetachedCommit(token) else { return }
+            guard let current = self.toolContext, current.instance == context.instance,
+                  current.booleanOverride == .intersect, current.symmetric == symmetric,
+                  case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
+                  self.session.changeCount == dispatchedChangeCount else { return }
+            var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
+            if let hit, let live = self.session.document.body(with: hit) {
+                touched = [(live, live.euclidMesh().transformed(by: live.transform.euclid), false)]
+            }
+            self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: sample,
+                                  title: title, context: current, presetTouched: touched)
+        }
+        return true
     }
 
     /// A replayed cut left its body whole: a solid, or a mesh that wasn't
@@ -15462,6 +15563,7 @@ final class EditorViewModel {
         // Releasing the drag keeps the dynamic preview so you can
         // refine the value; commit by tapping empty space or the tool button
         // ("select an empty area of the grid to complete the tool").
+        settleAutoResultOnRelease()
         cancelApproxPauseTimer()
         approxFaceLoop = nil
         extrudeDragAnchor = nil
@@ -15489,6 +15591,52 @@ final class EditorViewModel {
            abs(current - last) > 1e-6 {
             setExtrudeDistance(last)
         }
+    }
+
+    /// The first arrow drag let go of: an Extrude still on Auto takes the
+    /// Result Auto stands for at this distance, so the options show it
+    /// (`BooleanOverride.autoResolved`). Once per tool; a Result the person
+    /// picked is never replaced. Only where the concrete Result builds what
+    /// Auto builds: a sketch profile, or a face's own prism (a mesh
+    /// push/pull and Offset Face have no Boolean to show).
+    private func settleAutoResultOnRelease() {
+        guard var context = toolContext, !context.resultSettled,
+              case .extrude(let distance) = context.kind, abs(distance) > 1e-4 else { return }
+        context.resultSettled = true
+        guard context.booleanOverride == .auto else {
+            toolContext = context
+            return
+        }
+        let isFaceSource = context.sourceBody != nil
+        if isFaceSource, !context.extrudesFacePrism || context.isOffsetFace {
+            toolContext = context
+            return
+        }
+        var pushesIn = false
+        var touchesBody = false
+        if !isFaceSource, let preview = context.preview {
+            let toolBounds = Self.worldBounds(of: preview)
+            let sign: Double = distance >= 0 ? 1 : -1
+            let sample = context.plane.toWorld(context.profile.centroid) + context.plane.normal * sign * 0.01
+            let sampleVector = Vector(sample.x, sample.y, sample.z)
+            for target in booleanCandidates(for: context) {
+                let bounds = Self.worldBounds(of: target)
+                guard toolBounds.intersects(bounds) else { continue }
+                touchesBody = true
+                if bounds.intersects(sampleVector), ExtrudeEndKit.contains(sample, body: target) {
+                    pushesIn = true
+                    break
+                }
+            }
+        }
+        let resolved = BooleanOverride.autoResolved(
+            isFaceSource: isFaceSource, distance: distance,
+            pushesIn: pushesIn, touchesBody: touchesBody)
+        context.booleanOverride = resolved
+        // A face's prism already previews this Boolean (Auto follows the
+        // drag's sign); a sketch profile's validity depends on it.
+        if !isFaceSource { rebuildToolPreview(&context) }
+        toolContext = context
     }
 
     // MARK: - Sketch mode

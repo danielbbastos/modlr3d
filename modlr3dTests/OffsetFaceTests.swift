@@ -105,6 +105,23 @@ final class OffsetFaceTests: XCTestCase {
                        "no Boolean: the same six faces, moved and extended")
     }
 
+    /// Every face of a plain box offers Offset and Total, wherever on the
+    /// face it is tapped (any of its triangles).
+    func testEveryFaceOfABoxOffersTotal() throws {
+        let square = Profile(loop: [SIMD2(0, 0), SIMD2(20, 0), SIMD2(20, 12), SIMD2(0, 12)],
+                             kind: .polygonal, sourceEntityIDs: [])
+        let box = try XCTUnwrap(OCCTKernel.extrudeSolid(
+            outer: square, holes: [], extras: [], zMin: 0, zMax: 8,
+            origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0),
+            normal: SIMD3(0, 0, 1)))
+        let part = try body(box)
+        for t in 0..<part.render.triangleCount {
+            let target = try XCTUnwrap(OffsetFaceKit.target(in: part.render, seedTriangle: t))
+            XCTAssertEqual(target.surface, .planar, "triangle \(t)")
+            XCTAssertEqual(target.distanceTypes, [.offset, .total], "triangle \(t)")
+        }
+    }
+
     /// Total reads the thickness UNDER the face: on a T whose top overhangs a
     /// ledge 2 below it at one end, the top's thickness is still the stem's 10.
     func testTotalThicknessIsMeasuredUnderTheFace() throws {

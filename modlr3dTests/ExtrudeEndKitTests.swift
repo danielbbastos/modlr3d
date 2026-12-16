@@ -115,4 +115,30 @@ final class ExtrudeEndKitTests: XCTestCase {
         XCTAssertNil(ExtrudeEndKit.resolve(.blind, plane: .ground, seed: .zero, direction: SIMD3(0, 1, 0),
                                            symmetric: false, bodies: [body]))
     }
+
+    /// What the End menu greys out (`extrudeEndAvailable`): with nothing
+    /// ahead — no bodies, or the only body behind the sketch — neither Up To
+    /// Next nor Through All resolves; with a body ahead both do.
+    func testEndsDoNotResolveWithNothingAhead() throws {
+        let body = try box(10, 10, 10, at: SIMD3(0, 20, 0))
+        for end in [ExtrudeEnd.upToNext, .throughAll] {
+            XCTAssertNil(ExtrudeEndKit.resolve(end, plane: .ground, seed: SIMD2(2, -2), direction: SIMD3(0, 1, 0),
+                                               symmetric: false, bodies: []), "\(end): no bodies")
+            XCTAssertNil(ExtrudeEndKit.resolve(end, plane: .ground, seed: SIMD2(2, -2), direction: SIMD3(0, -1, 0),
+                                               symmetric: false, bodies: [body]), "\(end): body behind")
+            XCTAssertNotNil(ExtrudeEndKit.resolve(end, plane: .ground, seed: SIMD2(2, -2), direction: SIMD3(0, 1, 0),
+                                                  symmetric: false, bodies: [body]), "\(end): body ahead")
+        }
+    }
+
+    /// Auto's "pushes into a body" test, by ray parity on the render mesh.
+    func testContainsIsInsideTheClosedMeshOnly() throws {
+        let body = try box(10, 10, 10, at: .zero)
+        let b = worldBounds(body)
+        let centre = (b.min + b.max) / 2
+        XCTAssertTrue(ExtrudeEndKit.contains(centre, body: body))
+        XCTAssertTrue(ExtrudeEndKit.contains(SIMD3(centre.x, b.max.y - 0.01, centre.z), body: body))
+        XCTAssertFalse(ExtrudeEndKit.contains(SIMD3(centre.x, b.max.y + 0.01, centre.z), body: body))
+        XCTAssertFalse(ExtrudeEndKit.contains(b.max + SIMD3(5, 5, 5), body: body))
+    }
 }

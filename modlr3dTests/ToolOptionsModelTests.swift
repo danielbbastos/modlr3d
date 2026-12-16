@@ -169,6 +169,24 @@ final class ToolOptionsModelTests: XCTestCase {
         XCTAssertEqual(SketchToolIconKind.offsetFace.railTitle, L("Offset Face"))
         XCTAssertNil(SketchToolIconKind.offsetFace.modeTitle)
     }
+
+    // MARK: Auto Result settled on the first release
+
+    func testAFacesPrismFollowsTheDragDirection() {
+        XCTAssertEqual(BooleanOverride.autoResolved(isFaceSource: true, distance: 5,
+                                                    pushesIn: false, touchesBody: true), .union)
+        XCTAssertEqual(BooleanOverride.autoResolved(isFaceSource: true, distance: -5,
+                                                    pushesIn: false, touchesBody: true), .subtract)
+    }
+
+    func testASketchProfileCutsJoinsOrStandsAlone() {
+        XCTAssertEqual(BooleanOverride.autoResolved(isFaceSource: false, distance: -3,
+                                                    pushesIn: true, touchesBody: true), .subtract)
+        XCTAssertEqual(BooleanOverride.autoResolved(isFaceSource: false, distance: 3,
+                                                    pushesIn: false, touchesBody: true), .union)
+        XCTAssertEqual(BooleanOverride.autoResolved(isFaceSource: false, distance: 3,
+                                                    pushesIn: false, touchesBody: false), .newBody)
+    }
 }
 
 /// The body tools that moved off the bottom bars into the top tool pill and
