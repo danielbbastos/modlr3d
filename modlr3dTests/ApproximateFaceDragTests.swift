@@ -16,12 +16,22 @@ final class ApproximateFaceDragTests: XCTestCase {
         .deletingLastPathComponent()
         .appendingPathComponent("Fixtures/STEP/armrest-base-plate.step")
 
+    override func setUp() {
+        super.setUp()
+        #if DEBUG
+        // These tests cover the approximate (slow-body) path; the fast exact
+        // per-tick path forces itself back on with a positive budget.
+        EditorViewModel.exactFaceDragBudget = 0
+        #endif
+    }
+
     override func tearDown() {
         #if DEBUG
         waitUntil("in-flight jobs finish") {
             EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
         }
         EditorViewModel.approxPauseDelay = 0.2
+        EditorViewModel.exactFaceDragBudget = 0.12
         EditorViewModel.FacePreviewDebug.reset()
         ApproximatePreview.Debug.reset()
         #endif
@@ -104,6 +114,76 @@ final class ApproximateFaceDragTests: XCTestCase {
     }
 
     #if DEBUG
+    func testFastOffsetFaceDragShowsExactPreviewEachTick() throws {
+        try assertFastDragShowsExactEachTick(pushPull: false)
+    }
+
+    func testFastPushPullDragShowsExactPreviewEachTick() throws {
+        try assertFastDragShowsExactEachTick(pushPull: true)
+    }
+
+    private func assertFastDragShowsExactEachTick(pushPull: Bool) throws {
+        EditorViewModel.exactFaceDragBudget = 60
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: pushPull)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+
+        vm.setExtrudeDistance(1.0)
+        // The stopgap shows until the first exact result lands.
+        XCTAssertNotNil(vm.approximateFacePreview)
+        waitUntil("first exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 1.0) < 1e-9 } == true
+        }
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertNotNil(vm.toolContext?.preview)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.main, 0)
+        XCTAssertFalse(vm.faceDragExactTooSlow)
+        let first = try XCTUnwrap(vm.toolContext?.preview?.meshRevision)
+
+        vm.setExtrudeDistance(2.0)
+        // No stopgap once an exact result showed; the old one stays meanwhile.
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertNotNil(vm.toolContext?.preview)
+        waitUntil("second exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 2.0) < 1e-9 } == true
+        }
+        XCTAssertNil(vm.approximateFacePreview)
+        XCTAssertNotEqual(vm.toolContext?.preview?.meshRevision, first)
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+        XCTAssertNotNil(vm.toolContext?.preview?.brep)
+    }
+
+    func testSlowOffsetFaceDragStaysOnApproximation() throws {
+        EditorViewModel.exactFaceDragBudget = 0.05
+        let (vm, body) = try editor()
+        try tapCap(vm, body, pushPull: false)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginToolDrag(ray: try capDragRay(body)))
+        EditorViewModel.FacePreviewDebug.reset()
+        EditorViewModel.FacePreviewDebug.previewBuildDelay = 0.2
+
+        vm.setExtrudeDistance(1.0)
+        waitUntil("slow exact tick lands") {
+            EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
+                && vm.toolContext?.lastBuiltDistance.map { abs($0 - 1.0) < 1e-9 } == true
+        }
+        XCTAssertTrue(vm.faceDragExactTooSlow)
+        XCTAssertNotNil(vm.approximateFacePreview, "slow body keeps the approximation")
+        let before = EditorViewModel.FacePreviewDebug.counts.all
+        vm.setExtrudeDistance(1.5)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.counts.all, before, "no exact job per tick")
+        XCTAssertEqual(try XCTUnwrap(vm.approximateFacePreview).distance, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(EditorViewModel.FacePreviewDebug.previewJobsInFlight, 0)
+        vm.endToolDrag()
+        waitUntil("release settles") { !vm.isSettlingFaceDrag }
+        XCTAssertNil(vm.approximateFacePreview)
+    }
+
     func testOffsetFaceDragTicksNeverReachKernel() throws {
         try assertDragTicksNeverReachKernel(pushPull: false)
     }
