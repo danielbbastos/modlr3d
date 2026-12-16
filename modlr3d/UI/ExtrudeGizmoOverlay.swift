@@ -109,10 +109,15 @@ struct ExtrudeGizmoOverlay: View {
 
     var body: some View {
         let _ = viewModel.cameraEpoch
+        // Projected once per pass: it is read for drawing and for
+        // `valuePillDrawn` below.
+        let currentAnchor = arrowAnchor
+        let valuePillDrawn = currentAnchor != nil && viewModel.extrudeArrowLabel != nil
+            && !viewModel.editingExtrudeArrow
         GeometryReader { geo in
         ZStack {
             roundAxisLine
-            if let anchor = arrowAnchor {
+            if let anchor = currentAnchor {
                 axisLine(anchor)
                 if !viewModel.editingExtrudeArrow {
                     pullSymbol(anchor)
@@ -137,6 +142,23 @@ struct ExtrudeGizmoOverlay: View {
         // shifts every `.position` down and the handle/pill miss the geometry.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        // Tells the options button whether the value pill is really up (it
+        // is not without an arrow, nor while the arrow's field is open).
+        // A Bool, so a drag writes nothing. Held while the options popover
+        // is open, so its button does not jump to the top pill mid-edit;
+        // caught up when the popover closes.
+        .onChange(of: valuePillDrawn, initial: true) { _, drawn in
+            syncValuePill(drawn)
+        }
+        .onChange(of: viewModel.showToolOptions) { _, _ in
+            syncValuePill(valuePillDrawn)
+        }
+        .onDisappear { if viewModel.valuePillOnScreen { viewModel.valuePillOnScreen = false } }
+    }
+
+    private func syncValuePill(_ drawn: Bool) {
+        guard !viewModel.showToolOptions, viewModel.valuePillOnScreen != drawn else { return }
+        viewModel.valuePillOnScreen = drawn
     }
 
     /// The faint dotted line along the drag's axis, from the face or edge
@@ -248,6 +270,16 @@ struct ExtrudeGizmoOverlay: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ExtrudeArrowValue")
+                // Options (Distance, End, Result…) in a popover, when the
+                // setting puts the button beside the value. An overlay past
+                // the trailing edge, so the value stays centred on the arrow.
+                .overlay(alignment: .trailing) {
+                    if viewModel.toolOptionsLocation == .valuePill, viewModel.toolHasOptions {
+                        ToolOptionsButton(viewModel: viewModel)
+                            .fixedSize()
+                            .offset(x: 28 + 6)
+                    }
+                }
             }
         }
     }

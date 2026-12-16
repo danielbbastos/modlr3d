@@ -15,42 +15,15 @@ struct NumericInputBar: View {
     @State private var values: [Double] = []
     @FocusState private var focusedField: Int?
 
-    /// The extrude bar's Distance field holds TEXT, not a formatted number:
-    /// it takes the evaluator's arithmetic like every other numeric field
-    /// (the arrow pill, the dimension field, the History rows), and the
-    /// Extrude button applies whatever is typed before committing — a
-    /// formatted field only flushed on Return, so a tap on Extrude used to
-    /// commit the stale value silently (gotcha 37).
-    ///
-    /// The text lives in `extrudeEntry`, which the field (a view of its own,
-    /// `ExtrudeDistanceField`) shows and the bar's buttons read when tapped.
-    /// The bar itself never reads it while building its body: the text
-    /// changes on every step of an arrow drag, and only the field should be
-    /// evaluated again for that (#139).
-    @State private var extrudeEntry = ExtrudeDistanceEntry()
+    // (The Extrude-family tools' controls — Distance, End, Result, Revolve's
+    // angle, Offset Face's type — live in `ToolOptionsForm`, opened from the
+    // sliders button; no bar is drawn for them. The Distance field's text is
+    // `EditorViewModel.extrudeEntry`, see there.)
 
-    private func submitExtrudeDistance() {
-        if applyExtrudeDistanceText() {
-            viewModel.commitTool()
-        } else {
-            viewModel.errorMessage =
-                L("Couldn't read \"\(extrudeEntry.text)\" as a distance.")
-        }
-    }
-
-    fileprivate static func extrudeDistanceDisplay(_ mm: Double?) -> String {
+    static func extrudeDistanceDisplay(_ mm: Double?) -> String {
         let shown = AppSettings.shared.unit.display(fromMM: mm ?? 0)
         if abs(shown - shown.rounded()) < 1e-6 { return String(Int(shown.rounded())) }
         return String(format: "%g", (shown * 100).rounded() / 100)
-    }
-
-    /// Parse the field (arithmetic allowed) into the tool's distance.
-    /// Returns false when the text is not a number, leaving the tool alone.
-    @discardableResult
-    private func applyExtrudeDistanceText() -> Bool {
-        guard let typed = ExpressionEvaluator.evaluate(extrudeEntry.text) else { return false }
-        viewModel.setExtrudeDistance(AppSettings.shared.unit.mm(fromDisplay: typed))
-        return true
     }
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -72,33 +45,12 @@ struct NumericInputBar: View {
             patternBar(state)
         } else if let image = viewModel.selectedImage {
             imageBar(image)
-        } else if let outline = viewModel.toolOutline, viewModel.mode != .pickingRevolveAxis,
-                  !outline.curvedRegion || outline.offsetFace,
-                  !viewModel.faceMoveActive, !viewModel.faceScaleActive, !viewModel.faceRotateActive {
-            // The tool in outline, not `toolContext`: that one changes on
-            // every step of an arrow drag, and reading it here rebuilt the
-            // whole bar each time (#139). The fields read their own numbers.
-            //
-            // While a face Move/Scale/Rotate tool is armed, the extrude bar is
-            // hidden — only that gizmo (which deforms the solid) is shown.
-            switch outline.kind {
-            case .extrude:
-                // While the sweep path pick is armed but empty, the sweep bar
-                // carries the prompt/cancel instead of the extrude controls.
-                if viewModel.mode == .pickingSweepPath {
-                    sweepBar(outline)
-                } else {
-                    extrudeBar(outline)
-                }
-            case .revolve:
-                revolveBar
-            case .offsetPlane:
-                offsetPlaneBar
-            case .sweep:
-                sweepBar(outline)
-            case .loft:
-                loftBar(outline)
-            }
+        } else if viewModel.toolOutline != nil {
+            // Extrude, Offset Face, Diameter, Revolve, Offset Plane, Sweep and
+            // Loft draw no bar: their controls are the options popover
+            // (`ToolOptionsForm`) and the top tool pill, so nothing here lifts
+            // the palette or the corner clusters.
+            EmptyView()
         } else if case .sketching(_, .some(.polygon)) = viewModel.mode {
             polygonBar
         } else if let body = viewModel.editingPrimitiveBody, let spec = body.primitive {
@@ -537,371 +489,6 @@ struct NumericInputBar: View {
     }
 
     /// Radial push/pull on a cylinder edits the diameter.
-    private func diameterBar(radius: Double) -> some View {
-        AdaptiveBar {
-            Text("Diameter")
-                .font(.headline)
-                .fixedSize()
-            HStack(spacing: 6) {
-                Text("⌀")
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-                ToolNumberField(
-                    placeholder: L("Diameter"), kind: .length, width: 100, identifier: "RadialDiameterField",
-                    get: { 2 * (radius + (viewModel.toolContext?.distance ?? 0)) },
-                    set: { viewModel.setExtrudeDistance($0 / 2 - radius) },
-                    onSubmit: { viewModel.commitTool() }
-                )
-            }
-            Spacer()
-        } actions: {
-            Button("Cancel") { viewModel.cancelTool() }
-            Button("Apply") { viewModel.commitTool() }
-                .buttonStyle(.borderedProminent)
-        }
-    }
-
-    private func extrudeBar(_ outline: EditorViewModel.ToolOutline) -> some View {
-        if outline.offsetFace {
-            return AnyView(offsetFaceBar(outline))
-        }
-        if let radius = outline.cylinderRadius {
-            return AnyView(diameterBar(radius: radius))
-        }
-        return AnyView(extrudeBarBody(outline))
-    }
-
-    /// The tool's distance as it stands, for a button that has just been
-    /// tapped (never read while building the bar).
-    private var currentExtrudeDistance: Double? { viewModel.toolContext?.distance }
-
-    private func extrudeBarBody(_ outline: EditorViewModel.ToolOutline) -> some View {
-        AdaptiveBar {
-            Text("Extrude")
-                .font(.headline)
-                .fixedSize()
-
-            HStack(spacing: 6) {
-                Text("Distance")
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-                ExtrudeDistanceField(viewModel: viewModel, entry: extrudeEntry) {
-                    submitExtrudeDistance()
-                }
-            }
-
-            // End condition: Through All / Up To Next resolve to a distance
-            // from the bodies in the document and land in the field, where
-            // the person can still change it (spec: end conditions).
-            Menu {
-                ForEach(ExtrudeEnd.allCases, id: \.self) { end in
-                    Button(end.title) {
-                        if end == .blind { return }
-                        extrudeEntry.settle(Self.extrudeDistanceDisplay(currentExtrudeDistance))
-                        // Text typed but not yet submitted still decides the
-                        // direction (its sign), so apply it first.
-                        if extrudeEntry.text != Self.extrudeDistanceDisplay(currentExtrudeDistance) {
-                            _ = applyExtrudeDistanceText()
-                        }
-                        if let mm = viewModel.resolveExtrudeEnd(end) {
-                            extrudeEntry.text = Self.extrudeDistanceDisplay(mm)
-                        }
-                    }
-                }
-            } label: {
-                Label("End", systemImage: "arrow.down.to.line")
-                    .labelStyle(.titleOnly)
-            }
-            .accessibilityIdentifier("ExtrudeEndMenu")
-
-            // Symmetric sides: distance is per-side, total depth 2×.
-            Button("Symmetric") {
-                viewModel.setExtrudeSymmetric(!outline.symmetric)
-            }
-            .buttonStyle(.bordered)
-            // Concrete grey, not hierarchical `.secondary` — see `.barLabel`.
-            .tint(outline.symmetric ? Color.accentColor : .barLabel)
-
-            Spacer()
-        } actions: {
-            // Sketch profiles can revolve about one of their lines, sweep
-            // along a path, loft to more profiles, or coil into a helix.
-            if outline.hasSketch {
-                Button("Revolve") {
-                    viewModel.beginRevolveAxisPick()
-                }
-                Button("Sweep") {
-                    viewModel.beginSweepPathPick()
-                }
-                Button("Loft") {
-                    viewModel.beginLoftProfilePick()
-                }
-                Button("Helix") {
-                    viewModel.showHelixOptions = true
-                }
-            }
-            // A face Offset Face was switched off on can switch back.
-            if outline.canOffsetFace {
-                Button("Offset Face") {
-                    viewModel.setFaceExtrudes(false)
-                }
-                .accessibilityIdentifier("FaceOffsetSwitch")
-            }
-            // Face pulls can become an offset construction plane instead.
-            if outline.hasSourceBody {
-                Button("Offset Plane") {
-                    viewModel.beginOffsetPlane()
-                }
-            }
-            Button("Cancel") {
-                viewModel.cancelTool()
-            }
-            Button("Extrude") {
-                // Whatever is in the field is what the person means, even
-                // without a Return first.
-                extrudeEntry.settle(Self.extrudeDistanceDisplay(currentExtrudeDistance))
-                if extrudeEntry.isFocused
-                    || extrudeEntry.text != Self.extrudeDistanceDisplay(currentExtrudeDistance) {
-                    guard applyExtrudeDistanceText() else {
-                        viewModel.errorMessage = L("Couldn't read \"\(extrudeEntry.text)\" as a distance.")
-                        return
-                    }
-                }
-                viewModel.commitTool()
-            }
-            .buttonStyle(.borderedProminent)
-        } footer: {
-            // Boolean badge: manual result override (spec §4.1).
-            HStack(spacing: 8) {
-                Text("Result")
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-                Picker("Result", selection: Binding(
-                    // (Making a Binding reads its value there and then, so
-                    // this must not be `toolContext` either.)
-                    get: { viewModel.toolOutline?.booleanOverride ?? .auto },
-                    set: { viewModel.setBooleanOverride($0) }
-                )) {
-                    ForEach(BooleanOverride.allCases, id: \.self) { kind in
-                        Text(LKey(kind.rawValue)).tag(kind)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-        }
-        .dismissibleSheet(isPresented: $viewModel.showHelixOptions) {
-            HelixOptionsSheet { radius, pitch, turns in
-                viewModel.commitHelixSweep(radius: radius, pitch: pitch, turns: turns)
-            }
-        }
-    }
-
-    /// Offset Face (spec §4.2) — what a tapped face opens: the arrow, or the
-    /// number here, moves the face; the neighbours extend or trim and there
-    /// is no Boolean. Type picks how the number reads (an offset, the total
-    /// thickness, a radius or diameter). Extrude switches the arrow to the
-    /// face's own prism, which can make a new body or cut through.
-    private func offsetFaceBar(_ outline: EditorViewModel.ToolOutline) -> some View {
-        let type = outline.offsetDistanceType
-        // The reason a value cannot be built sits on its own row: inline it
-        // pushed Apply off the end of the bar.
-        let refusal = viewModel.offsetFaceRefusal
-        return AdaptiveBar(showsFooter: refusal != nil) {
-            Text("Offset Face")
-                .font(.headline)
-                .fixedSize()
-            if outline.offsetFaceCount > 1 {
-                Text(L("\(outline.offsetFaceCount) faces"))
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-            }
-            if outline.offsetDistanceTypes.count > 1 {
-                Picker("Type", selection: Binding(
-                    get: { viewModel.toolOutline?.offsetDistanceType ?? .offset },
-                    set: { viewModel.setOffsetDistanceType($0) }
-                )) {
-                    ForEach(outline.offsetDistanceTypes, id: \.self) { kind in
-                        Text(LKey(kind.rawValue)).tag(kind)
-                    }
-                }
-                .pickerStyle(.menu)
-                .fixedSize()
-                .accessibilityIdentifier("OffsetFaceTypePicker")
-            }
-            HStack(spacing: 6) {
-                Text(type == .offset ? L("Distance") : LKey(type.rawValue))
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-                ToolNumberField(
-                    placeholder: L("Distance"), kind: .length, width: 90,
-                    identifier: "OffsetFaceDistanceField",
-                    get: { viewModel.offsetFaceDisplayValue ?? 0 },
-                    set: {
-                        if !viewModel.setOffsetFaceDisplayValue($0) {
-                            viewModel.showNotice(L("That value can't be reached by offsetting this face."))
-                        }
-                    },
-                    onSubmit: { viewModel.commitTool() }
-                )
-            }
-            Spacer()
-        } actions: {
-            // The fillet or chamfer that made this face, reopened whole.
-            if let blend = outline.blendFeatureKind {
-                Button(blend == .fillet ? L("Edit Fillet") : L("Edit Chamfer")) {
-                    viewModel.editPickedFaceBlend()
-                }
-                .accessibilityIdentifier("OffsetFaceEditBlend")
-            }
-            if !outline.curvedRegion && outline.offsetFaceCount == 1 {
-                Button("Extrude") {
-                    viewModel.setFaceExtrudes(true)
-                }
-                .accessibilityIdentifier("FaceExtrudeSwitch")
-            }
-            Button("Cancel") {
-                viewModel.cancelTool()
-            }
-            Button("Apply") {
-                viewModel.commitTool()
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("OffsetFaceApply")
-        } footer: {
-            Text(refusal ?? "")
-                .font(.caption)
-                .foregroundStyle(.red)
-                .lineLimit(2)
-                .accessibilityIdentifier("OffsetFaceRefusal")
-        }
-    }
-
-    /// Sweep path builder (plan §B1): taps chain sketch lines/arcs into the
-    /// spine; commit sweeps the armed profile along it.
-    private func sweepBar(_ outline: EditorViewModel.ToolOutline) -> some View {
-        let count = outline.sweepPathCount
-        return AdaptiveBar {
-            Text("Sweep")
-                .font(.headline)
-                .fixedSize()
-            Text(count == 0
-                ? L("Tap sketch lines or arcs to build the path")
-                : LCount(count, one: "\(count) path segment", other: "\(count) path segments"))
-                .font(.caption)
-                .foregroundStyle(.barLabel)
-                .fixedSize()
-
-            Spacer()
-        } actions: {
-            Button("Cancel") {
-                viewModel.cancelSweepPathPick()
-            }
-            Button("Sweep") {
-                viewModel.commitTool()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(count == 0)
-            .accessibilityIdentifier("SweepCommit")
-        }
-    }
-
-    /// Loft section collector (plan §B2): taps append profile fills in order;
-    /// commit lofts through them.
-    private func loftBar(_ outline: EditorViewModel.ToolOutline) -> some View {
-        let count = outline.loftProfileCount
-        return AdaptiveBar {
-            Text("Loft")
-                .font(.headline)
-                .fixedSize()
-            Text(LCount(count, one: "\(count) section — tap more profile fills", other: "\(count) sections — tap more profile fills"))
-                .font(.caption)
-                .foregroundStyle(.barLabel)
-                .fixedSize()
-
-            Spacer()
-        } actions: {
-            Button("Cancel") {
-                viewModel.cancelLoftProfilePick()
-            }
-            Button("Loft") {
-                viewModel.commitTool()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(count < 2)
-            .accessibilityIdentifier("LoftCommit")
-        }
-    }
-
-    private var offsetPlaneBar: some View {
-        AdaptiveBar {
-            Text("Offset Plane")
-                .font(.headline)
-                .fixedSize()
-            BarHint(L("Drag the arrow, or type a distance"))
-
-            HStack(spacing: 6) {
-                Text("Distance")
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-                ToolNumberField(
-                    placeholder: L("Distance"), kind: .length, width: 90, identifier: "OffsetPlaneDistanceField",
-                    get: { viewModel.toolContext?.distance ?? 0 },
-                    set: { viewModel.setOffsetPlaneDistance($0) },
-                    onSubmit: { viewModel.commitTool() }
-                )
-            }
-
-            Spacer()
-        } actions: {
-            Button("Cancel") {
-                viewModel.cancelTool()
-            }
-            Button("Add Plane") {
-                viewModel.commitTool()
-            }
-            .buttonStyle(.borderedProminent)
-        }
-    }
-
-    private var revolveBar: some View {
-        AdaptiveBar {
-            Text("Revolve")
-                .font(.headline)
-                .fixedSize()
-            BarHint(L("Drag to sweep, or type an angle"))
-
-            HStack(spacing: 6) {
-                Text("Angle")
-                    .font(.caption)
-                    .foregroundStyle(.barLabel)
-                    .fixedSize()
-                ToolNumberField(
-                    placeholder: L("Angle"), kind: .plain, width: 90, identifier: "RevolveAngleField",
-                    get: { viewModel.toolContext?.angle ?? 360 },
-                    set: { viewModel.setRevolveAngle($0) },
-                    onSubmit: { viewModel.commitTool() }
-                )
-            }
-
-            Spacer()
-        } actions: {
-            Button("Cancel") {
-                viewModel.cancelTool()
-            }
-            Button("Revolve") {
-                viewModel.commitTool()
-            }
-            .buttonStyle(.borderedProminent)
-        }
-    }
-
     private func binding(at index: Int) -> Binding<Double> {
         Binding(
             get: { index < values.count ? values[index] : 0 },
@@ -956,7 +543,7 @@ struct NumericInputBar: View {
 /// value there and then: built in the bar's body, the binding made the whole
 /// bar depend on `toolContext`, and the bar was rebuilt on every step of the
 /// drag (#139). Built here, only this field is.
-private struct ToolNumberField: View {
+struct ToolNumberField: View {
     let placeholder: String
     let kind: ExpressionValueField.Kind
     let width: CGFloat
@@ -979,7 +566,7 @@ private struct ToolNumberField: View {
 }
 
 /// What is typed in the extrude bar's Distance field, kept where both the
-/// field and the bar's buttons reach it (see `NumericInputBar.extrudeEntry`).
+/// field and the bar's buttons reach it (see `EditorViewModel.extrudeEntry`).
 @MainActor
 @Observable
 final class ExtrudeDistanceEntry {
@@ -1043,7 +630,7 @@ final class ExtrudeDistanceEntry {
 ///
 /// A view of its own so that an arrow drag, which changes the distance on
 /// every step, evaluates this one field again and nothing around it (#139).
-private struct ExtrudeDistanceField: View {
+struct ExtrudeDistanceField: View {
     let viewModel: EditorViewModel
     @Bindable var entry: ExtrudeDistanceEntry
     /// Return in the field, or Done on the keypad.
@@ -1060,6 +647,13 @@ private struct ExtrudeDistanceField: View {
             .focused($focused)
             .onAppear { entry.text = NumericInputBar.extrudeDistanceDisplay(viewModel.toolContext?.distance) }
             .onChange(of: focused) { _, now in entry.isFocused = now }
+            // Applied live, like every other bar field: the preview follows
+            // the typing and Apply can never commit a stale number.
+            .onChange(of: entry.text) { _, new in
+                if entry.isFocused || entry.padOpen, let typed = ExpressionEvaluator.evaluate(new) {
+                    viewModel.setExtrudeDistance(AppSettings.shared.unit.mm(fromDisplay: typed))
+                }
+            }
             // The distance is watched from behind the field, not from this
             // body: reading it here would rebuild the text field on every
             // step of a drag, whether or not its text is about to change.

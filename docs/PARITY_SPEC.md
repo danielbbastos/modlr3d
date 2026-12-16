@@ -987,7 +987,7 @@ results"). Workflow: select face(s) → gizmo or numeric → Done / tap empty
 grid.
 **Status:** ✅ done on analytic (B-rep) bodies, 2026-12-02. A tapped face
 opens Offset Face (`selectFaceOrBody` → `offsetFaceContext`):
-the arrow or the bar's number moves the face along its outward normal, and
+the arrow or the options popover's number moves the face along its outward normal, and
 `OCCTBridge offsetFacesOfShape:` re-makes the solid with
 `BRepOffset_MakeOffset` (zero global offset, `SetOffsetOnFace` on the picks,
 intersection joins, arc joins and a C0 split as fallbacks), so slanted
@@ -1988,8 +1988,8 @@ which are the same behaviors already counted under §4.1, §5.1, and §8.1): no
 suggestion menu or "More" overflow exists anywhere, and the item's core
 deliverable — a menu recommending valid tools — is 0% present. The credited
 conventions: selecting a profile fill jumps into Extrude, a selected face
-opens Offset Face (2026-12-02; Extrude is a switch in its
-bar), a selected body immediately shows the move gizmo, tapping the grid
+opens Offset Face (2026-12-02; Extrude and Offset Face are rail tools in the
+Modify submenu since 2026-12-16), a selected body immediately shows the move gizmo, tapping the grid
 commits a profile extrude or a face offset (see §4.1, §4.2). The only genuinely selection-adaptive
 UI is the contextual `NumericInputBar`, the mode-dependent status pill
 (`EditorView`), and selection-conditional button disabling in
@@ -2042,6 +2042,28 @@ its right; Normal to Sketch is its own button under it (plane-with-normal
 glyph, `LookAtSketch`). While sketching, Delete sits right of Undo|Redo
 (`DeleteButton`). The gizmo/sketch/section badges and the bottom bars inset
 past open side panels so they no longer overlap the Items panel.
+**Modify rail and tool options (2026-12-16):** with a tool armed on a pick
+(a profile fill, a face of a body; `toolOutline` set), the body rail itself
+becomes the Modify submenu: Cancel selection (an xmark in a gray tinted cell
+that follows light and dark, the pick count on its second line;
+`CancelSelectionButton`, which cancels the tool and deselects), a divider,
+then Extrude, Offset Face (new, `OffsetFaceButton`, glyph
+`SketchToolIconKind.offsetFace`), Revolve, Sweep, Loft, Helix and Chamfer …
+Intersect. The main rail returns when the tool ends. A tall rail keeps 24 pt
+under the top bar and 16 pt above the corner cluster and scrolls inside
+that space, labelling only the rows in view. The Extrude-family tools
+(Extrude, Offset Face, Diameter, Revolve, Offset Plane, Sweep, Loft) no
+longer show a bottom bar, so nothing lifts: their controls are a grouped form
+(`ToolOptionsForm`) in a popover opened from a sliders button
+(`ToolOptionsButton`) that sits, per Settings ▸ Interface ▸ Modify Tool
+Settings Location (`ModifyToolOptionsLocation`), beside the on-arrow value
+pill (default), after the lit rail row's label, or in the top tool pill (the
+fallback when there is no value pill). The top tool pill (`ToolPill`) hangs
+in the top bar's row like the sketch hint: tool, pick count, Cancel and
+Apply on the first line, the instruction always on the second; when the
+first line does not fit between the corner buttons the head and buttons split
+onto two lines (`ToolPillLayout`, `ToolOptionsModelTests`). Other tools'
+bottom bars (blend, shell, pattern, scale, …) are unchanged for now.
 **Body rail reorganized (2026-12-15):** the body-mode rail is Sketch,
 Modify, Transform, Reference and Measure, each with its own line glyph in the
 sketch-tool style (`SketchToolIconKind.railSketch` … `.railMeasure`). Union,

@@ -87,6 +87,14 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
+                    Picker("Modify Tool Settings Location", selection: $settings.modifyToolOptionsLocation) {
+                        ForEach(ModifyToolOptionsLocation.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("SettingsModifyToolOptionsLocation")
+                    Text("Where the options button for Extrude, Revolve and the other Modify tools sits.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
                     Picker("Single Key Action", selection: $settings.singleKeyAction) {
                         Text("Hotkeys").tag(SingleKeyAction.hotkeys)
                         Text("Command Search").tag(SingleKeyAction.commandSearch)

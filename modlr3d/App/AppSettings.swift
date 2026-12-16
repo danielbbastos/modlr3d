@@ -383,6 +383,7 @@ final class AppSettings {
         static let circularAnnotations = "mdlr.circularAnnotations"
         static let theme = "mdlr.theme"
         static let paletteOnRight = "mdlr.paletteOnRight"
+        static let modifyToolOptionsLocation = "mdlr.modifyToolOptionsLocation"
         static let antiAliasing = "mdlr.antiAliasing"
         static let singleKeyAction = "mdlr.singleKeyAction"
         static let alwaysShowDimensions = "mdlr.alwaysShowDimensions"
@@ -527,6 +528,10 @@ final class AppSettings {
     var paletteOnRight: Bool {
         didSet { defaults.set(paletteOnRight, forKey: Key.paletteOnRight) }
     }
+    /// Where the Extrude-family tools' options button sits.
+    var modifyToolOptionsLocation: ModifyToolOptionsLocation {
+        didSet { defaults.set(modifyToolOptionsLocation.rawValue, forKey: Key.modifyToolOptionsLocation) }
+    }
     /// MSAA sample count (1 = off, 2, 4). Pipelines bake the sample count at
     /// startup, so this takes effect on the next launch (the sheet says so).
     var antiAliasing: Int {
@@ -644,6 +649,8 @@ final class AppSettings {
         showKeyPresses = Self.storedBool(defaults, Key.showKeyPresses) ?? false
         theme = defaults.string(forKey: Key.theme).flatMap(AppTheme.init) ?? .system
         paletteOnRight = defaults.bool(forKey: Key.paletteOnRight)
+        modifyToolOptionsLocation = defaults.string(forKey: Key.modifyToolOptionsLocation)
+            .flatMap(ModifyToolOptionsLocation.init) ?? .default
         antiAliasing = Self.launchSampleCount(defaults: defaults)
         singleKeyAction = defaults.string(forKey: Key.singleKeyAction)
             .flatMap(SingleKeyAction.init) ?? .hotkeys
