@@ -5932,7 +5932,8 @@ final class EditorViewModel {
                                    isAdditive: isAdditive, revision: approxBlendRevision,
                                    edges: tangentEdges)
         let request = ApproximateResult.Request(source: source, slab: mesh, isAdditive: isAdditive,
-                                                value: value, cache: approxBlendSourceCache)
+                                                value: value, cache: approxBlendSourceCache,
+                                                slabEdges: tangentEdges, pad: pad)
         if let job = approxBlendResultJobs.submit(request) { startApproximateBlendResultJob(job) }
 
         approxBlendPauseGeneration &+= 1
@@ -13182,7 +13183,8 @@ final class EditorViewModel {
                 planarNormal = face.normal
             }
             guard let built = ApproximatePreview.faceLoop(
-                in: source.render, triangles: triangles, planarNormal: planarNormal) else {
+                in: source.render, triangles: triangles, planarNormal: planarNormal,
+                sourceEdges: source.edges) else {
                 return false
             }
             approxFaceLoop = built
@@ -13203,7 +13205,8 @@ final class EditorViewModel {
         submitApproximateFaceResult(.init(
             source: source, slab: mesh, isAdditive: isAdditive, value: distance,
             cache: approxFaceSourceCache,
-            planarCut: isAdditive ? nil : .init(loop: loop, distance: local)))
+            planarCut: isAdditive ? nil : .init(loop: loop, distance: local),
+            slabEdges: edges, sourceEdges: loop.sourceEdges, pad: pad))
 
         approxPauseGeneration &+= 1
         let gen = approxPauseGeneration

@@ -33,6 +33,10 @@ nonisolated enum ApproximatePreview {
         var corners: [(vertex: UInt32, inBody: Bool, rising: Bool)] = []
         /// Diagonal of the face's bounding box (body-local mm).
         var extent: Float = 0
+        /// The source body's own edges without the face's vanishing rim (old
+        /// rim stretches the move just extends or trims), for the mesh
+        /// result's edges. Nil unless `faceLoop` was given the body's edges.
+        var sourceEdges: FeatureEdgeSet?
     }
 
     /// The rim turn (degrees) past which a boundary vertex has a wall seam.
@@ -67,7 +71,11 @@ nonisolated enum ApproximatePreview {
 
     /// `triangles`: triangle indices into `mesh`. `planarNormal` non-nil → every vertex
     /// moves along it (push/pull, planar offset); nil → along the mesh vertex normals (curved offset).
-    static func faceLoop(in mesh: RenderMesh, triangles: [Int], planarNormal: SIMD3<Float>?) -> FaceLoop? {
+    /// `sourceEdges` (the body's B-rep edges) adds a wall seam where a
+    /// neighbouring edge arrives at a smooth turn of the rim (a round's
+    /// tangent line meeting the face), and fills `FaceLoop.sourceEdges`.
+    static func faceLoop(in mesh: RenderMesh, triangles: [Int], planarNormal: SIMD3<Float>?,
+                         sourceEdges: FeatureEdgeSet? = nil) -> FaceLoop? {
         guard !triangles.isEmpty else { return nil }
 
         let fixedNormal: SIMD3<Float>?
@@ -173,7 +181,11 @@ nonisolated enum ApproximatePreview {
             normals: normals,
             boundary: boundary
         )
-        classifyRim(&loop, in: mesh, faceTriangles: triangles)
+        classifyRim(&loop, in: mesh, faceTriangles: triangles, sourceEdges: sourceEdges)
+        if let sourceEdges {
+            loop.sourceEdges = removing(vanishingRim(loop), from: sourceEdges,
+                                        tolerance: max(1e-4 * loop.extent, 1e-5)) ?? sourceEdges
+        }
         return loop
     }
 
@@ -207,6 +219,10 @@ nonisolated enum ApproximatePreview {
             z = MeshQuantize.key64(p.z, inverseQuantum: inv)
         }
         var order: (Int64, Int64, Int64) { (x, y, z) }
+        private init(x: Int64, y: Int64, z: Int64) { self.x = x; self.y = y; self.z = z }
+        func offset(_ dx: Int64, _ dy: Int64, _ dz: Int64) -> QuantKey {
+            QuantKey(x: x &+ dx, y: y &+ dy, z: z &+ dz)
+        }
     }
 
     private struct QuantEdge: Hashable {
@@ -224,7 +240,7 @@ nonisolated enum ApproximatePreview {
     /// the old rim goes; anything else (a coplanar surrounding face, a slope,
     /// a chamfer) keeps it, as does no neighbour at all.
     private static func classifyRim(_ loop: inout FaceLoop, in mesh: RenderMesh,
-                                    faceTriangles: [Int]) {
+                                    faceTriangles: [Int], sourceEdges: FeatureEdgeSet? = nil) {
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
         for p in loop.positions { low = simd_min(low, p); high = simd_max(high, p) }
         loop.extent = simd_length(high - low)
@@ -299,14 +315,56 @@ nonisolated enum ApproximatePreview {
             }
             return -simd_dot(away(edges[0]), away(edges[1])) < cosLimit
         }
+        let tangent = sourceEdges.map { tangentSeamVertices(loop, incident: incident, edges: $0) } ?? []
         // A seam survives a carve where the rim on both sides stays, or where
         // a rising wall the carve extends meets the corner.
         loop.corners = incident.keys.sorted().compactMap { v -> (vertex: UInt32, inBody: Bool, rising: Bool)? in
             let edges = incident[v] ?? []
-            guard isCorner(v, edges) else { return nil }
+            guard tangent.contains(v) || isCorner(v, edges) else { return nil }
             return (v, edges.allSatisfy { loop.oldRimStays[$0] },
                     edges.contains { !loop.oldRimStays[$0] && rises[$0] })
         }
+    }
+
+    /// Rim vertices where another of the body's edges arrives (an endpoint of
+    /// a source segment that does not run along the rim): a round's tangent
+    /// line meeting the face, whose wall seam continues it along the move.
+    private static func tangentSeamVertices(_ loop: FaceLoop, incident: [UInt32: [Int]],
+                                            edges: FeatureEdgeSet) -> Set<UInt32> {
+        let q = max(1e-4 * loop.extent, 1e-5)
+        let inv = 1 / q
+        var byKey: [QuantKey: [UInt32]] = [:]
+        for v in incident.keys { byKey[QuantKey(loop.positions[Int(v)], inv), default: []].append(v) }
+        let alongLimit = cos(cornerAngle * .pi / 180)
+        var found = Set<UInt32>()
+        func check(_ p: SIMD3<Float>, _ other: SIMD3<Float>) {
+            let d = other - p
+            let len = simd_length(d)
+            guard len > 1e-9 else { return }
+            let dir = d / len
+            let key = QuantKey(p, inv)
+            for dx: Int64 in -1...1 { for dy: Int64 in -1...1 { for dz: Int64 in -1...1 {
+                guard let vs = byKey[key.offset(dx, dy, dz)] else { continue }
+                for v in vs where !found.contains(v) && simd_distance(loop.positions[Int(v)], p) <= q {
+                    // Along the rim: parallel to one of its edges at v.
+                    let along = (incident[v] ?? []).contains { i in
+                        let e = loop.boundary[i]
+                        let w = loop.positions[Int(e.a == v ? e.b : e.a)] - loop.positions[Int(v)]
+                        let wl = simd_length(w)
+                        return wl > 1e-9 && simd_dot(w / wl, dir) > alongLimit
+                    }
+                    if !along { found.insert(v) }
+                }
+            } } }
+        }
+        let s = edges.segments
+        var i = 0
+        while i + 1 < s.count {
+            check(s[i], s[i + 1])
+            check(s[i + 1], s[i])
+            i += 2
+        }
+        return found
     }
 
     /// Closed prism between the face and the face moved `distance` (body-local mm):
