@@ -67,14 +67,16 @@ final class ApproximateMeshResultTests: XCTestCase {
             triangles = try XCTUnwrap(FaceTopology.planarFace(in: mesh, seedTriangle: try XCTUnwrap(seed))).triangles
         }
         let loop = try XCTUnwrap(ApproximatePreview.faceLoop(
-            in: mesh, triangles: triangles, planarNormal: smooth ? nil : normal))
+            in: mesh, triangles: triangles, planarNormal: smooth ? nil : normal, sourceEdges: body.edges))
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
         for p in loop.positions { low = simd_min(low, p); high = simd_max(high, p) }
         let pad = EditorViewModel.approxSlabPad(extent: simd_length(high - low))
         let slab = ApproximatePreview.prism(loop, distance: distance, pad: pad, carves: distance < 0)
         return ApproximateResult.Request(
             source: body, slab: slab, isAdditive: distance > 0, value: Double(distance), cache: cache,
-            planarCut: smooth ? nil : .init(loop: loop, distance: distance))
+            planarCut: smooth ? nil : .init(loop: loop, distance: distance),
+            slabEdges: ApproximatePreview.prismEdges(loop, distance: distance, pad: pad, carves: distance < 0),
+            sourceEdges: loop.sourceEdges, pad: pad)
     }
 
     /// The cut crosses all four through-holes: the result keeps them (the
@@ -134,6 +136,106 @@ final class ApproximateMeshResultTests: XCTestCase {
             XCTAssertTrue(onRim, "stray edge \(a) -> \(b) inside the flat top")
         }
         XCTAssertGreaterThan(inTop, 8, "the outline and the rims still draw")
+    }
+
+    // MARK: Real edges (tangent lines)
+
+    /// 40 x 30 x 20 block (base on y = 0) with a r = 5 round on the vertical
+    /// edge at x = 20, z = 15: tangent lines at x = 20, z = 10 and at
+    /// x = 15, z = 15, both running from the bottom to the top face.
+    private func filletedBlock() throws -> Body {
+        var brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 40, depth: 30, height: 20), placement: .identity))
+        brep = try XCTUnwrap(OCCTKernel.fillet(brep, at: [SIMD3(20, 10, 15)], radius: 5, tolerance: 0.5))
+        return try XCTUnwrap(STEPKit.body(from: brep, name: "Block", revision: 1))
+    }
+
+    private func segmentPairs(_ edges: FeatureEdgeSet) -> [(SIMD3<Float>, SIMD3<Float>)] {
+        stride(from: 0, to: edges.segments.count - 1, by: 2).map { (edges.segments[$0], edges.segments[$0 + 1]) }
+    }
+
+    private func distance(_ p: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+        let d = b - a
+        let len2 = simd_length_squared(d)
+        guard len2 > 1e-12 else { return simd_distance(p, a) }
+        let t = min(max(simd_dot(p - a, d) / len2, 0), 1)
+        return simd_distance(p, a + d * t)
+    }
+
+    /// The fraction of samples along `a`-`b` that some output segment running
+    /// the same way passes within `within`.
+    private func coverage(of a: SIMD3<Float>, _ b: SIMD3<Float>, by edges: FeatureEdgeSet,
+                          within: Float = 0.05) -> Double {
+        let segments = segmentPairs(edges)
+        let dir = simd_normalize(b - a)
+        let samples = 40
+        var hit = 0
+        for k in 0..<samples {
+            let p = a + (b - a) * ((Float(k) + 0.5) / Float(samples))
+            if segments.contains(where: { s in
+                let len = simd_distance(s.0, s.1)
+                return len > 1e-6 && abs(simd_dot((s.1 - s.0) / len, dir)) > 0.99 && distance(p, s.0, s.1) < within
+            }) { hit += 1 }
+        }
+        return Double(hit) / Double(samples)
+    }
+
+    /// No two segments draw the same stretch twice (a segment's midpoint
+    /// never lies inside another one running the same way).
+    private func assertNoDoubledLines(_ edges: FeatureEdgeSet, file: StaticString = #filePath, line: UInt = #line) {
+        let segments = segmentPairs(edges)
+        for (i, s) in segments.enumerated() {
+            let len = simd_distance(s.0, s.1)
+            guard len > 1e-3 else { continue }
+            let dir = (s.1 - s.0) / len
+            let m = (s.0 + s.1) / 2
+            for (j, o) in segments.enumerated() where j != i {
+                let olen = simd_distance(o.0, o.1)
+                guard olen > 1e-3, abs(simd_dot((o.1 - o.0) / olen, dir)) > 0.99 else { continue }
+                // Abutting ends are fine: the midpoint must lie well inside.
+                let along = simd_dot(m - o.0, (o.1 - o.0) / olen)
+                if along > 0.02, along < olen - 0.02, distance(m, o.0, o.1) < 0.02 {
+                    XCTFail("\(s.0) -> \(s.1) doubled by \(o.0) -> \(o.1)", file: file, line: line)
+                    return
+                }
+            }
+        }
+    }
+
+    /// The top face (which the round runs into) pulled up 2 mm: the round's
+    /// tangent lines still draw on the body, and a wall seam continues each
+    /// of them up to the moved top; the old top rim on the flush walls goes.
+    func testGrowingAFaceKeepsTangentLinesAndContinuesThem() throws {
+        let body = try filletedBlock()
+        let top = try request(for: body, faceNear: SIMD3(0, 20, 0), normal: SIMD3(0, 1, 0),
+                              smooth: false, distance: 2, cache: .init())
+        let output = try XCTUnwrap(ApproximateResult.compute(top))
+        for (x, z) in [(Float(20), Float(10)), (15, 15)] {
+            XCTAssertGreaterThan(coverage(of: SIMD3(x, 0.5, z), SIMD3(x, 19.5, z), by: output.edges), 0.95,
+                                 "tangent line at \(x), \(z) on the body")
+            XCTAssertGreaterThan(coverage(of: SIMD3(x, 20.2, z), SIMD3(x, 21.8, z), by: output.edges), 0.95,
+                                 "tangent seam at \(x), \(z) along the grown part")
+        }
+        XCTAssertLessThan(coverage(of: SIMD3(-15, 20, 15), SIMD3(5, 20, 15), by: output.edges), 0.05,
+                          "the old top rim on a flush wall is gone")
+        XCTAssertGreaterThan(coverage(of: SIMD3(-15, 22, 15), SIMD3(5, 22, 15), by: output.edges), 0.95)
+        assertNoDoubledLines(output.edges)
+    }
+
+    /// The top face pushed down 2 mm: the tangent lines draw up to the new
+    /// top and not along the removed stretch above it.
+    func testCarvingAFaceTrimsTangentLinesToTheResult() throws {
+        let body = try filletedBlock()
+        let top = try request(for: body, faceNear: SIMD3(0, 20, 0), normal: SIMD3(0, 1, 0),
+                              smooth: false, distance: -2, cache: .init())
+        let output = try XCTUnwrap(ApproximateResult.compute(top))
+        for (x, z) in [(Float(20), Float(10)), (15, 15)] {
+            XCTAssertGreaterThan(coverage(of: SIMD3(x, 0.5, z), SIMD3(x, 17.5, z), by: output.edges), 0.95,
+                                 "tangent line at \(x), \(z) on the body")
+            XCTAssertEqual(coverage(of: SIMD3(x, 18.5, z), SIMD3(x, 19.9, z), by: output.edges), 0,
+                           "removed stretch at \(x), \(z)")
+        }
+        assertNoDoubledLines(output.edges)
     }
 
     // MARK: Planar cut

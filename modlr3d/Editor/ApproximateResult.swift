@@ -78,6 +78,14 @@ nonisolated enum ApproximateResult {
         let value: Double
         let cache: SourceCache
         var planarCut: PlanarCut?
+        /// The slab's own edges (moved rim, wall seams, a blend's tangent
+        /// lines), drawn where they lie on the result.
+        var slabEdges: FeatureEdgeSet?
+        /// The source body's edges to draw where they survive; nil means
+        /// `source.edges` (a face drag passes them without its vanishing rim).
+        var sourceEdges: FeatureEdgeSet?
+        /// The slab's pad off the source's faces (body-local mm).
+        var pad: Float = 0
     }
 
     /// Nil when the slab is empty or the CSG leaves nothing (the caller keeps
@@ -100,7 +108,10 @@ nonisolated enum ApproximateResult {
         else { return nil }
         let render = EuclidBridge.renderMesh(from: merged)
         guard render.triangleCount > 0 else { return nil }
-        return Output(mesh: render, edges: FeatureEdgeExtractor.previewEdges(from: render))
+        let edges = resultEdges(
+            render: render, sourceEdges: (request.sourceEdges ?? request.source.edges).segments,
+            slabEdges: request.slabEdges?.segments ?? [], pad: request.pad)
+        return Output(mesh: render, edges: edges)
     }
 
     private struct PointKey: Hashable {
