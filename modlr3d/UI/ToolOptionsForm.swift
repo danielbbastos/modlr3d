@@ -364,16 +364,25 @@ struct OptionGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        Group(subviews: content) { subviews in
-            VStack(spacing: 0) {
-                ForEach(subviews.indices, id: \.self) { index in
-                    if index > 0 { Divider().padding(.leading, 14) }
-                    subviews[index]
+        rows
+            .background(Color(uiColor: .secondarySystemFill),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    // Group(subviews:) is iOS 18+; the app supports iOS 17, where rows stack without the hairlines.
+    @ViewBuilder private var rows: some View {
+        if #available(iOS 18.0, *) {
+            Group(subviews: content) { subviews in
+                VStack(spacing: 0) {
+                    ForEach(subviews.indices, id: \.self) { index in
+                        if index > 0 { Divider().padding(.leading, 14) }
+                        subviews[index]
+                    }
                 }
             }
+        } else {
+            VStack(spacing: 0) { content }
         }
-        .background(Color(uiColor: .secondarySystemFill),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
