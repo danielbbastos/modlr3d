@@ -5303,7 +5303,7 @@ final class EditorViewModel {
     /// arrow is red) and `blendLastBuilt` is that size. Release goes back
     /// to it. False whenever the preview matches `blendValue`.
     private(set) var blendPreviewHeld = false
-    private var blendLastBuilt: (kind: BlendKind, value: Double)?
+    private(set) var blendLastBuilt: (kind: BlendKind, value: Double)?
     private var blendPreviewSourceRevision: UInt64?
     private var blendPreviewRefused: (kind: BlendKind, value: Double, edgeKey: [SIMD3<Float>],
                                       sourceRevision: UInt64, message: String)?
@@ -5831,7 +5831,7 @@ final class EditorViewModel {
 
     /// True only between `beginBlendDrag` and `endBlendDrag`: a refusal
     /// holds the last size that built.
-    private var isDraggingBlendSize = false
+    private(set) var isDraggingBlendSize = false
     /// A size drag is on: its previews run in the background, latest wins
     /// (`blendPreviewJobs`). Cleared first at the drag's end, which settles
     /// the size in the background.
@@ -5859,6 +5859,20 @@ final class EditorViewModel {
     internal(set) var approximateBlendPreview: (mesh: RenderMesh, kind: BlendKind, value: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?)?
     /// Generation counter cancelling superseded blend pause-debounce tasks.
     private var approxBlendPauseGeneration: UInt64 = 0
+    /// This size drag found the exact preview too slow (a job took longer
+    /// than `exactBlendDragBudget`): it falls back to the approximate mesh per
+    /// tick with the exact preview on pause. Reset per drag.
+    private(set) var blendDragExactTooSlow = false
+    /// This size drag has shown an exact preview, so the approximate stopgap
+    /// is no longer built per tick (fast mode). Reset per drag.
+    private var blendDragShownExact = false
+    #if DEBUG
+    /// Longest an exact blend preview job may take before a size drag falls
+    /// back to the approximate mesh preview for the rest of the drag.
+    static var exactBlendDragBudget: TimeInterval = 0.12
+    #else
+    private static let exactBlendDragBudget: TimeInterval = 0.12
+    #endif
     var isSettlingBlendDrag: Bool { blendPreviewSession.isSettlingDrag }
     var isComputingBlendCommit: Bool { blendPreviewSession.isComputingCommit }
 
@@ -5905,7 +5919,8 @@ final class EditorViewModel {
         return min(max(2e-3 * extent, 1e-4), 0.25)
     }
 
-    private func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double) -> Bool {
+    private func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double,
+                                              armPauseTimer: Bool = true) -> Bool {
         let edges: [ApproximatePreview.BlendEdge]
         if let cached = approxBlendEdges {
             edges = cached
@@ -5937,6 +5952,7 @@ final class EditorViewModel {
         if let job = approxBlendResultJobs.submit(request) { startApproximateBlendResultJob(job) }
 
         approxBlendPauseGeneration &+= 1
+        guard armPauseTimer else { return true }
         let gen = approxBlendPauseGeneration
         let expectedKind = kind
         let expectedValue = value
@@ -5980,17 +5996,24 @@ final class EditorViewModel {
         let request = job.request
         let ticket = PreviewKernelGate.ticket()
         let cache = blendPreviewSourceCopy
+        let started = Date()
         Task { [weak self] in
             let built = await Task.detached(priority: .userInitiated) {
                 Self.buildBlendResult(request, revision: 0, ticket: ticket, sourceCopy: cache)
             }.value
-            self?.finishBlendPreviewJob(job, built: built)
+            self?.finishBlendPreviewJob(job, built: built, elapsed: Date().timeIntervalSince(started))
         }
     }
 
     private func finishBlendPreviewJob(_ job: PreviewJobQueue<BlendPreviewInputs>.Job,
-                                       built: (body: Body?, failure: String?, isFinal: Bool)) {
+                                       built: (body: Body?, failure: String?, isFinal: Bool),
+                                       elapsed: TimeInterval = 0) {
         let (show, next) = blendPreviewJobs.finish(job.id)
+        // A slow exact preview turns the rest of this drag back to the
+        // approximate mesh per tick (exact on pause).
+        if isDraggingBlendSize, blendDragInBackground, elapsed > Self.exactBlendDragBudget {
+            blendDragExactTooSlow = true
+        }
         if let next { startBlendPreviewJob(next) }
         defer {
             if blendPreviewJobs.isIdle {
@@ -6023,7 +6046,14 @@ final class EditorViewModel {
                 : nil
         }
         showBlendBuilt(body, kind: job.request.kind, value: job.request.value)
-        // A drag keeps showing its mesh result until it settles
+        // A fast drag swaps its stopgap mesh for the first exact result and
+        // keeps the latest exact one from then on.
+        if isDraggingBlendSize, blendDragInBackground, !blendDragExactTooSlow, body != nil {
+            blendDragShownExact = true
+            clearApproximateBlendPreview()
+            return
+        }
+        // A slow drag keeps showing its mesh result until it settles
         // (`finishBlendDragSettle`); a refusal drops it so the held last
         // valid preview shows.
         if case .pickingBlendEdges(let currentKind) = mode,
@@ -6099,6 +6129,17 @@ final class EditorViewModel {
         // exact kernel preview on pause or release (latest wins). Not while
         // editing a blend later features build on: that preview replays the
         // history, on the main actor.
+        if blendDragInBackground, !wholeHistory, isDraggingBlendSize, !blendDragExactTooSlow {
+            // Fast body: the exact preview every tick (latest wins); the mesh
+            // approximation only until the drag's first exact result shows.
+            if !blendDragShownExact,
+               !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue,
+                                             armPauseTimer: false) {
+                clearApproximateBlendPreview()
+            }
+            submitBlendPreview(blendInputs(kind, source: source, skipValidation: true))
+            return
+        }
         if blendDragInBackground, !wholeHistory {
             if !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue) {
                 clearApproximateBlendPreview()
@@ -6157,6 +6198,9 @@ final class EditorViewModel {
         blendDragStartValue = blendValue
         isDraggingBlendSize = true
         blendDragInBackground = true
+        // A zero budget means no exact preview per tick at all.
+        blendDragExactTooSlow = Self.exactBlendDragBudget <= 0
+        blendDragShownExact = false
         // Computed off the main actor once per drag (a handful of fillet
         // builds), never blocking touch-down or ticks.
         blendDragCapGeneration &+= 1

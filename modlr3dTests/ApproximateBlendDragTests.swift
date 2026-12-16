@@ -23,10 +23,20 @@ final class ApproximateBlendDragTests: XCTestCase {
             EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
         }
         EditorViewModel.approxPauseDelay = 0.2
+        EditorViewModel.exactBlendDragBudget = 0.12
         EditorViewModel.BlendPreviewDebug.reset()
         ApproximatePreview.Debug.reset()
         #endif
         super.tearDown()
+    }
+
+    override func setUp() {
+        super.setUp()
+        #if DEBUG
+        // These tests cover the approximate (slow-body) path; the fast exact
+        // per-tick path forces itself back on with a positive budget.
+        EditorViewModel.exactBlendDragBudget = 0
+        #endif
     }
 
     private func editor() throws -> (EditorViewModel, Body) {
@@ -282,6 +292,72 @@ final class ApproximateBlendDragTests: XCTestCase {
         XCTAssertEqual(ghosts[0].renderMesh.triangleCount, body.render.triangleCount)
         // The wedge the round removes shrinks the 30 x 12 x 30 block's mesh volume.
         XCTAssertLessThan(meshVolume(result.renderMesh), meshVolume(body.render))
+    }
+
+    func testFastBodyDragShowsExactPreviewEachTick() throws {
+        EditorViewModel.exactBlendDragBudget = 60
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginBlendDrag())
+        EditorViewModel.BlendPreviewDebug.reset()
+
+        vm.blendValue = 2.0
+        // The stopgap shows until the first exact result lands.
+        XCTAssertNotNil(vm.approximateBlendPreview)
+        waitUntil("first exact tick lands") {
+            EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
+                && vm.blendLastBuilt.map { abs($0.value - 2.0) < 1e-9 } == true
+        }
+        XCTAssertTrue(vm.isDraggingBlendSize)
+        XCTAssertNil(vm.approximateBlendPreview)
+        XCTAssertEqual(vm.blendLastBuilt?.value ?? -1, 2.0, accuracy: 1e-9)
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.main, 0)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == vm.blendPreview?.id })
+        let first = try XCTUnwrap(vm.blendPreview?.meshRevision)
+
+        vm.blendValue = 3.0
+        // No stopgap once an exact result showed; the old one stays meanwhile.
+        XCTAssertNil(vm.approximateBlendPreview)
+        XCTAssertNotNil(vm.blendPreview)
+        waitUntil("second exact tick lands") {
+            EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
+                && vm.blendLastBuilt.map { abs($0.value - 3.0) < 1e-9 } == true
+        }
+        XCTAssertTrue(vm.isDraggingBlendSize)
+        XCTAssertNil(vm.approximateBlendPreview)
+        XCTAssertNotEqual(vm.blendPreview?.meshRevision, first)
+        vm.endBlendDrag()
+        waitUntil("release settles") { !vm.isSettlingBlendDrag }
+        XCTAssertNotNil(vm.blendPreview?.brep)
+    }
+
+    func testSlowBodyDragStaysOnApproximation() throws {
+        EditorViewModel.exactBlendDragBudget = 0.05
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.2
+        defer { EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0 }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginBlendDrag())
+        EditorViewModel.BlendPreviewDebug.reset()
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.2
+
+        vm.blendValue = 2.0
+        waitUntil("slow exact tick lands") {
+            EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
+                && vm.blendLastBuilt.map { abs($0.value - 2.0) < 1e-9 } == true
+        }
+        XCTAssertTrue(vm.blendDragExactTooSlow)
+        XCTAssertNotNil(vm.approximateBlendPreview, "slow body keeps the approximation")
+        let before = EditorViewModel.BlendPreviewDebug.counts.all
+        vm.blendValue = 2.5
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, before, "no exact job per tick")
+        XCTAssertEqual(try XCTUnwrap(vm.approximateBlendPreview).value, 2.5, accuracy: 1e-9)
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.previewJobsInFlight, 0)
+        vm.endBlendDrag()
+        waitUntil("release settles") { !vm.isSettlingBlendDrag }
+        XCTAssertNil(vm.approximateBlendPreview)
     }
 
     private func meshVolume(_ mesh: RenderMesh) -> Double {
