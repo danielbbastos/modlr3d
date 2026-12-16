@@ -76,7 +76,7 @@ struct ToolPill: View {
                     ToolOptionsButton(viewModel: viewModel)
                 }
             }
-            Button("Cancel") { viewModel.cancelTool() }
+            Button("Cancel") { viewModel.cancelToolFromPill() }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .keyboardShortcut(.cancelAction)

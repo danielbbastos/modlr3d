@@ -313,7 +313,15 @@ struct ToolPaletteView: View {
         guard let outline = viewModel.toolOutline else { return [] }
         let picking = isPickingRevolveAxis || isPickingSweepPath || isPickingLoftProfiles
         // Revolve, Sweep, Loft and Helix start from a plain profile extrude.
-        let canSwitch = outline.hasSketch && outline.kind == .extrude && viewModel.mode == .extruding
+        let canSwitch = ToolRailRules.canSwitchProfileTool(
+            hasSketch: outline.hasSketch, isExtrudeKind: outline.kind == .extrude,
+            extruding: viewModel.mode == .extruding, picking: picking)
+        /// Back to the plain extrude first when another pick is armed.
+        func returnToExtrude() {
+            if isPickingRevolveAxis { viewModel.cancelRevolveAxisPick() }
+            else if isPickingSweepPath { viewModel.cancelSweepPathPick() }
+            else if isPickingLoftProfiles { viewModel.cancelLoftProfilePick() }
+        }
 
         let cancel = ToolItem(
             id: "CancelSelection", label: L("Cancel selection"), icon: "xmark",
@@ -326,12 +334,7 @@ struct ToolPaletteView: View {
         let extrude = ToolItem(
             id: "Extrude", label: L("Extrude"), icon: "arrow.up.to.line",
             active: extrudeActive, accessibilityID: "ExtrudeButton",
-            run: {
-                if ToolRailRules.extrudeTap(offsetFace: outline.offsetFace, curvedRegion: outline.curvedRegion,
-                                            offsetFaceCount: outline.offsetFaceCount) == .switchToExtrude {
-                    viewModel.setFaceExtrudes(true)
-                }
-            })
+            run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } })
         let offsetFace = ToolItem(
             id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
             enabled: ToolRailRules.offsetFaceEnabled(offsetFace: outline.offsetFace,
@@ -346,7 +349,7 @@ struct ToolPaletteView: View {
             enabled: canSwitch || revolveActive, active: revolveActive, accessibilityID: "RevolveButton",
             run: {
                 if isPickingRevolveAxis { viewModel.cancelRevolveAxisPick() }
-                else if canSwitch { viewModel.beginRevolveAxisPick() }
+                else if canSwitch { returnToExtrude(); viewModel.beginRevolveAxisPick() }
             })
         let sweepActive = outline.kind == .sweep || isPickingSweepPath
         let sweep = ToolItem(
@@ -354,7 +357,7 @@ struct ToolPaletteView: View {
             enabled: canSwitch || sweepActive, active: sweepActive, accessibilityID: "SweepButton",
             run: {
                 if isPickingSweepPath { viewModel.cancelSweepPathPick() }
-                else if canSwitch { viewModel.beginSweepPathPick() }
+                else if canSwitch { returnToExtrude(); viewModel.beginSweepPathPick() }
             })
         let loftActive = outline.kind == .loft || isPickingLoftProfiles
         let loft = ToolItem(
@@ -362,12 +365,12 @@ struct ToolPaletteView: View {
             enabled: canSwitch || loftActive, active: loftActive, accessibilityID: "LoftButton",
             run: {
                 if isPickingLoftProfiles { viewModel.cancelLoftProfilePick() }
-                else if canSwitch { viewModel.beginLoftProfilePick() }
+                else if canSwitch { returnToExtrude(); viewModel.beginLoftProfilePick() }
             })
         let helix = ToolItem(
             id: "Helix", label: L("Helix"), icon: "tornado",
             enabled: canSwitch, active: viewModel.showHelixOptions, accessibilityID: "HelixButton",
-            run: { viewModel.showHelixOptions = true })
+            run: { returnToExtrude(); viewModel.showHelixOptions = true })
 
         // Chamfer … Intersect: end the armed tool, then begin theirs exactly
         // as the main flyout does.
@@ -562,13 +565,8 @@ struct ToolPaletteView: View {
     private var modifyGroup: ToolGroup {
         ToolGroup(id: "Modify", label: L("Modify"), icon: "cube", items: [
             modifyItem(L("Extrude"), "arrow.up.to.line", .extrude, "ExtrudeButton"),
-            // Needs an offsettable face picked: with none, it is off.
-            ToolItem(id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
-                     enabled: viewModel.toolOutline.map { ToolRailRules.offsetFaceEnabled(
-                         offsetFace: $0.offsetFace, canOffsetFace: $0.canOffsetFace) } ?? false,
-                     active: viewModel.toolOutline?.offsetFace == true,
-                     accessibilityID: "OffsetFaceButton",
-                     run: { viewModel.setFaceExtrudes(false) }, iconKind: .offsetFace),
+            // Offset Face lives in the Modify submenu only: it needs a face
+            // already picked, which this flyout never has.
             modifyItem(L("Revolve"), "arrow.trianglehead.2.clockwise.rotate.90", .revolve, "RevolveButton"),
             modifyItem(L("Sweep"), "scribble.variable", .sweep, "SweepButton"),
             modifyItem(L("Loft"), "square.stack.3d.up", .loft, "LoftButton"),

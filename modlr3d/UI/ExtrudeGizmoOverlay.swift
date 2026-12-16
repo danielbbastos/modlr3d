@@ -137,6 +137,17 @@ struct ExtrudeGizmoOverlay: View {
         // shifts every `.position` down and the handle/pill miss the geometry.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
+        // Tells the options button whether the value pill is really up (it
+        // is not without an arrow, nor while the arrow's field is open).
+        // A Bool, so a drag writes nothing.
+        .onChange(of: valuePillDrawn, initial: true) { _, drawn in
+            if viewModel.valuePillOnScreen != drawn { viewModel.valuePillOnScreen = drawn }
+        }
+        .onDisappear { if viewModel.valuePillOnScreen { viewModel.valuePillOnScreen = false } }
+    }
+
+    private var valuePillDrawn: Bool {
+        arrowAnchor != nil && viewModel.extrudeArrowLabel != nil && !viewModel.editingExtrudeArrow
     }
 
     /// The faint dotted line along the drag's axis, from the face or edge

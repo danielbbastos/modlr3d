@@ -98,21 +98,45 @@ nonisolated enum ToolPillText {
 /// Which Modify-submenu rows are lit or allowed (the rail that replaces the
 /// main one while a tool is armed).
 nonisolated enum ToolRailRules {
-    enum ExtrudeTap: Equatable, Sendable {
-        /// Offset Face is on and the face can extrude: switch back.
-        case switchToExtrude
-        /// Already active (or not allowed): nothing happens.
-        case nothing
+    /// Where the pill's Cancel goes: back to the plain extrude from a
+    /// revolve-axis / sweep-path / loft-profile pick, else the tool closes.
+    enum CancelRoute: Equatable, Sendable {
+        case revolveAxisPick, sweepPathPick, loftProfilePick, tool
+    }
+
+    static func cancelRoute(pickingRevolveAxis: Bool, pickingSweepPath: Bool,
+                            pickingLoftProfiles: Bool) -> CancelRoute {
+        if pickingRevolveAxis { return .revolveAxisPick }
+        if pickingSweepPath { return .sweepPathPick }
+        if pickingLoftProfiles { return .loftProfilePick }
+        return .tool
+    }
+
+    /// Revolve, Sweep, Loft and Helix start from a plain profile extrude:
+    /// reachable from it, or from another of their picks (which first
+    /// returns to it). A tool already past its pick has no way back.
+    static func canSwitchProfileTool(hasSketch: Bool, isExtrudeKind: Bool,
+                                     extruding: Bool, picking: Bool) -> Bool {
+        hasSketch && ((isExtrudeKind && extruding) || picking)
+    }
+
+    /// The armed tool shows the Extrude Distance field (a plain extrude, not
+    /// Offset Face, Diameter, a face transform or another tool's pick).
+    static func showsExtrudeDistance(isExtrudeKind: Bool, offsetFace: Bool, isDiameter: Bool,
+                                     faceTransformActive: Bool, picking: Bool) -> Bool {
+        isExtrudeKind && !offsetFace && !isDiameter && !faceTransformActive && !picking
+    }
+
+    /// The options button's place when the on-arrow value pill is the
+    /// choice: it needs the pill to be drawn right now.
+    static func valuePillUsable(toolHasValuePill: Bool, onScreen: Bool) -> Bool {
+        toolHasValuePill && onScreen
     }
 
     /// Extrude is lit for the plain pull, not while Offset Face is on or a
     /// revolve axis / sweep path / loft pick has taken over.
     static func extrudeActive(isExtrudeKind: Bool, offsetFace: Bool, picking: Bool) -> Bool {
         isExtrudeKind && !offsetFace && !picking
-    }
-
-    static func extrudeTap(offsetFace: Bool, curvedRegion: Bool, offsetFaceCount: Int) -> ExtrudeTap {
-        offsetFace && !curvedRegion && offsetFaceCount == 1 ? .switchToExtrude : .nothing
     }
 
     /// Offset Face needs an offsettable face picked (or to be on already).

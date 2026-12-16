@@ -2222,7 +2222,7 @@ struct EditorView: View {
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
                     }
-                } else if case .pickingRevolveAxis = viewModel.mode {
+                } else if viewModel.toolOutline == nil, case .pickingRevolveAxis = viewModel.mode {
                     statusPill(
                         icon: "arrow.triangle.2.circlepath",
                         text: L("Tap a sketch line to set the revolve axis")
@@ -2233,7 +2233,7 @@ struct EditorView: View {
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
                     }
-                } else if case .pickingSweepPath = viewModel.mode {
+                } else if viewModel.toolOutline == nil, case .pickingSweepPath = viewModel.mode {
                     // Pill mirrors the sweep bar's segment count (plan §B1).
                     let count = viewModel.toolOutline?.sweepPathCount ?? 0
                     statusPill(
@@ -2248,7 +2248,7 @@ struct EditorView: View {
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)
                     }
-                } else if case .pickingLoftProfiles = viewModel.mode {
+                } else if viewModel.toolOutline == nil, case .pickingLoftProfiles = viewModel.mode {
                     // Pill mirrors the loft bar's section count (plan §B2).
                     let count = viewModel.toolOutline?.loftProfileCount ?? 0
                     statusPill(

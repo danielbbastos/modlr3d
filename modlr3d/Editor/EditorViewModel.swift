@@ -10296,6 +10296,8 @@ final class EditorViewModel {
             // there would hit a skipped frame with no drag end to catch up.
             if toolContext == nil {
                 showToolOptions = false
+                valuePillOnScreen = false
+                resetExtrudeEntryClaim()
                 offsetFaceRefusal = nil
                 isDraggingFace = false
                 faceDragInBackground = false
@@ -10409,6 +10411,14 @@ final class EditorViewModel {
     /// face pull, Offset Face, diameter). Read from the outline, never from
     /// `toolContext`, so a drag does not re-evaluate whoever asks.
     var toolHasValuePill: Bool {
+        ToolRailRules.valuePillUsable(toolHasValuePill: toolWantsValuePill, onScreen: valuePillOnScreen)
+    }
+
+    /// Set by `ExtrudeGizmoOverlay` when the pill is drawn (arrow on screen,
+    /// not being edited); written only on change.
+    var valuePillOnScreen = false
+
+    private var toolWantsValuePill: Bool {
         guard let outline = toolOutline, outline.kind == .extrude, !faceTransformActive else { return false }
         switch mode {
         case .pickingSweepPath, .pickingRevolveAxis, .pickingLoftProfiles: return false
@@ -10430,12 +10440,44 @@ final class EditorViewModel {
     /// The top pill's Apply: whatever is typed in the Distance field is
     /// what the person means, even without a Return first.
     func applyToolSettled() {
-        if extrudeEntry.isFocused || extrudeEntry.padOpen,
-           let typed = ExpressionEvaluator.evaluate(extrudeEntry.text) {
+        if extrudeEntry.isFocused || extrudeEntry.padOpen, let outline = toolOutline,
+           ToolRailRules.showsExtrudeDistance(
+               isExtrudeKind: outline.kind == .extrude, offsetFace: outline.offsetFace,
+               isDiameter: outline.cylinderRadius != nil, faceTransformActive: faceTransformActive,
+               picking: isPickingProfileTool) {
+            guard let typed = ExpressionEvaluator.evaluate(extrudeEntry.text) else {
+                errorMessage = L("Couldn't read \"\(extrudeEntry.text)\" as a distance.")
+                return
+            }
             setExtrudeDistance(AppSettings.shared.unit.mm(fromDisplay: typed))
         }
         showToolOptions = false
         commitTool()
+    }
+
+    private var isPickingProfileTool: Bool {
+        switch mode {
+        case .pickingRevolveAxis, .pickingSweepPath, .pickingLoftProfiles: return true
+        default: return false
+        }
+    }
+
+    /// Typed text belongs to the tool it was typed in.
+    private func resetExtrudeEntryClaim() {
+        extrudeEntry.isFocused = false
+        extrudeEntry.padOpen = false
+    }
+
+    /// The tool pill's Cancel: back to the extrude from a pick, else close.
+    func cancelToolFromPill() {
+        switch ToolRailRules.cancelRoute(
+            pickingRevolveAxis: mode == .pickingRevolveAxis, pickingSweepPath: mode == .pickingSweepPath,
+            pickingLoftProfiles: mode == .pickingLoftProfiles) {
+        case .revolveAxisPick: cancelRevolveAxisPick()
+        case .sweepPathPick: cancelSweepPathPick()
+        case .loftProfilePick: cancelLoftProfilePick()
+        case .tool: cancelTool()
+        }
     }
 
     /// The rail's "Cancel selection": drop the tool and what is picked.
@@ -12062,6 +12104,7 @@ final class EditorViewModel {
             showNotice(L("Only a single flat face can be extruded."))
             return
         }
+        resetExtrudeEntryClaim()
         context.faceExtrudes = extrudes
         context.preview = nil
         offsetFaceRefusal = nil
@@ -12814,11 +12857,13 @@ final class EditorViewModel {
         guard case .extruding = mode, let context = toolContext,
               context.sketchID != nil
         else { return }
+        resetExtrudeEntryClaim()
         mode = .pickingRevolveAxis
     }
 
     func cancelRevolveAxisPick() {
         if case .pickingRevolveAxis = mode {
+            resetExtrudeEntryClaim()
             mode = .extruding
         }
     }
@@ -12941,12 +12986,14 @@ final class EditorViewModel {
         guard case .extruding = mode, let context = toolContext,
               context.sketchID != nil
         else { return }
+        resetExtrudeEntryClaim()
         mode = .pickingSweepPath
     }
 
     /// Cancel returns to the plain extrude tool (like the revolve axis pick).
     func cancelSweepPathPick() {
         guard case .pickingSweepPath = mode else { return }
+        resetExtrudeEntryClaim()
         guard var context = toolContext else {
             mode = .idle
             return
@@ -13091,6 +13138,7 @@ final class EditorViewModel {
         guard case .extruding = mode, var context = toolContext,
               let sketchID = context.sketchID
         else { return }
+        resetExtrudeEntryClaim()
         context.loftProfiles = [(context.profile, context.holes, context.plane, sketchID)]
         context.kind = .loft
         rebuildToolPreview(&context)
@@ -13101,6 +13149,7 @@ final class EditorViewModel {
     /// Cancel returns to the plain extrude tool.
     func cancelLoftProfilePick() {
         guard case .pickingLoftProfiles = mode else { return }
+        resetExtrudeEntryClaim()
         guard var context = toolContext else {
             mode = .idle
             return

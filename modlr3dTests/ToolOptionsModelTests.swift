@@ -116,12 +116,37 @@ final class ToolOptionsModelTests: XCTestCase {
         XCTAssertFalse(ToolRailRules.extrudeActive(isExtrudeKind: false, offsetFace: false, picking: false))
     }
 
-    func testExtrudeTapSwitchesOnlyFromOffsetFaceOnOneFlatFace() {
-        XCTAssertEqual(ToolRailRules.extrudeTap(offsetFace: true, curvedRegion: false, offsetFaceCount: 1),
-                       .switchToExtrude)
-        XCTAssertEqual(ToolRailRules.extrudeTap(offsetFace: true, curvedRegion: true, offsetFaceCount: 1), .nothing)
-        XCTAssertEqual(ToolRailRules.extrudeTap(offsetFace: true, curvedRegion: false, offsetFaceCount: 2), .nothing)
-        XCTAssertEqual(ToolRailRules.extrudeTap(offsetFace: false, curvedRegion: false, offsetFaceCount: 1), .nothing)
+    func testCancelRouteReturnsToExtrudeFromPicks() {
+        typealias R = ToolRailRules
+        XCTAssertEqual(R.cancelRoute(pickingRevolveAxis: true, pickingSweepPath: false, pickingLoftProfiles: false), .revolveAxisPick)
+        XCTAssertEqual(R.cancelRoute(pickingRevolveAxis: false, pickingSweepPath: true, pickingLoftProfiles: false), .sweepPathPick)
+        XCTAssertEqual(R.cancelRoute(pickingRevolveAxis: false, pickingSweepPath: false, pickingLoftProfiles: true), .loftProfilePick)
+        XCTAssertEqual(R.cancelRoute(pickingRevolveAxis: false, pickingSweepPath: false, pickingLoftProfiles: false), .tool)
+    }
+
+    func testCanSwitchProfileTool() {
+        typealias R = ToolRailRules
+        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isExtrudeKind: true, extruding: true, picking: false))
+        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isExtrudeKind: false, extruding: false, picking: true))
+        // Past its pick (revolve built): no way back.
+        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: true, isExtrudeKind: false, extruding: true, picking: false))
+        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: false, isExtrudeKind: true, extruding: true, picking: false))
+    }
+
+    func testShowsExtrudeDistanceOnlyForPlainExtrude() {
+        typealias R = ToolRailRules
+        XCTAssertTrue(R.showsExtrudeDistance(isExtrudeKind: true, offsetFace: false, isDiameter: false, faceTransformActive: false, picking: false))
+        XCTAssertFalse(R.showsExtrudeDistance(isExtrudeKind: true, offsetFace: true, isDiameter: false, faceTransformActive: false, picking: false))
+        XCTAssertFalse(R.showsExtrudeDistance(isExtrudeKind: true, offsetFace: false, isDiameter: true, faceTransformActive: false, picking: false))
+        XCTAssertFalse(R.showsExtrudeDistance(isExtrudeKind: true, offsetFace: false, isDiameter: false, faceTransformActive: true, picking: false))
+        XCTAssertFalse(R.showsExtrudeDistance(isExtrudeKind: true, offsetFace: false, isDiameter: false, faceTransformActive: false, picking: true))
+        XCTAssertFalse(R.showsExtrudeDistance(isExtrudeKind: false, offsetFace: false, isDiameter: false, faceTransformActive: false, picking: false))
+    }
+
+    func testValuePillUsableNeedsItOnScreen() {
+        XCTAssertTrue(ToolRailRules.valuePillUsable(toolHasValuePill: true, onScreen: true))
+        XCTAssertFalse(ToolRailRules.valuePillUsable(toolHasValuePill: true, onScreen: false))
+        XCTAssertFalse(ToolRailRules.valuePillUsable(toolHasValuePill: false, onScreen: true))
     }
 
     func testOffsetFaceEnabled() {
