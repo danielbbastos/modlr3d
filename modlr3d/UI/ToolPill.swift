@@ -109,7 +109,16 @@ struct ToolPillContent {
         var content = ToolPillContent(
             glyph: .system("cube"), title: "", description: "", showsOptions: showsOptions,
             applyEnabled: vm.canApplyBodyTool, applyIsDefaultAction: true,
-            cancel: { vm.cancelBodyTool() }, apply: { vm.applyBodyTool() })
+            cancel: {
+                vm.cancelBodyTool()
+                // A tool closed by its Cancel leaves nothing selected. Blend,
+                // Shell, Replace/Delete Face and Imprint already do this in
+                // their own cancel; these five reset without it.
+                switch tool {
+                case .axis, .plane, .scale, .rotate, .pattern: vm.finishToolCancel()
+                default: break
+                }
+            }, apply: { vm.applyBodyTool() })
         func setStatus(_ status: BodyToolText.Status?) {
             content.status = status?.text
             content.statusIsFailure = status?.isFailure ?? false

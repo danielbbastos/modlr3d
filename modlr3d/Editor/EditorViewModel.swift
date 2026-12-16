@@ -5524,17 +5524,11 @@ final class EditorViewModel {
         }
     }
 
-    /// User-facing Cancel: drop the pick and restore the body selection.
+    /// User-facing Cancel: drop the pick and leave nothing selected.
     func cancelBlend() {
         guard case .pickingBlendEdges = mode else { return }
-        let body = blendBodyID
         resetBlendState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset (delete / undo / arming another tool): clears the blend
@@ -6977,17 +6971,11 @@ final class EditorViewModel {
         return max(0.1, (fitted * 10).rounded() / 10)
     }
 
-    /// User-facing Cancel: drop the pick and restore the body selection.
+    /// User-facing Cancel: drop the pick and leave nothing selected.
     func cancelShell() {
         guard case .pickingShellFaces = mode else { return }
-        let body = shellBodyID
         resetShellState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset (delete / undo / arming another tool): clears the shell
@@ -7515,17 +7503,11 @@ final class EditorViewModel {
         return true
     }
 
-    /// User-facing Cancel: drop the pick and restore the body selection.
+    /// User-facing Cancel: drop the pick and leave nothing selected.
     func cancelDeleteFace() {
         guard case .pickingDeleteFaces = mode else { return }
-        let body = deleteFaceBodyID
         resetDeleteFaceState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset (delete / undo / arming another tool): clears the pick
@@ -7735,14 +7717,8 @@ final class EditorViewModel {
 
     func cancelReplaceFace() {
         guard case .pickingReplaceFace = mode else { return }
-        let body = replaceFaceBodyID
         resetReplaceFaceState()
-        if let body, session.document.body(with: body) != nil {
-            mode = .selected(body)
-            selection = [body]
-        } else {
-            mode = .idle
-        }
+        finishToolCancel()
     }
 
     /// Internal reset — never touches `selection` (same contract as the other
@@ -8058,8 +8034,8 @@ final class EditorViewModel {
     }
 
     func cancelImprint() {
-        if case let .pickingImprintSketch(target) = mode {
-            mode = .selected(target)
+        if case .pickingImprintSketch = mode {
+            finishToolCancel()
         }
     }
 
@@ -14744,6 +14720,20 @@ final class EditorViewModel {
     func deselectAfterModification() {
         selection = []
         mode = .idle
+    }
+
+    /// A tool closed by its Cancel leaves nothing selected (2026-12-16), like
+    /// a finished modification: handing back the whole body only made the
+    /// person tap again to drop it. Only for the user-facing Cancel that
+    /// closes a tool — the internal `reset…State` helpers never touch
+    /// `selection` (gotcha 7), and sub-step cancels stay in the tool.
+    func finishToolCancel() {
+        toolContext = nil
+        faceMoveActive = false
+        faceScaleActive = false
+        faceRotateActive = false
+        selectedImageID = nil
+        deselectAfterModification()
     }
 
     /// New stand-alone body from the preview, pivot at the profile centroid.
