@@ -594,6 +594,9 @@ struct EditorView: View {
                 let centerX = centred ? mid : (gapMin + gapMax) / 2
                 sketchHintPill(viewModel, width: centred ? nil : width)
                     .frame(width: width)
+                    // Under the navigation bar too: its cancel buttons need
+                    // the same hand-back as the tool pill's.
+                    .background(NavigationBarTouchPassthrough())
                     .offset(x: centerX - width / 2)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     // Level with the top bar's 44 pt glass capsules.
@@ -657,6 +660,9 @@ struct EditorView: View {
                     : .twoLines
                 let centerX = centred ? mid : (gapMin + gapMax) / 2
                 ToolPill(viewModel: viewModel, arrangement: arrangement, width: width)
+                    // The pill lies under the navigation bar, which would
+                    // take every tap on Cancel and Apply.
+                    .background(NavigationBarTouchPassthrough())
                     .offset(x: centerX - width / 2)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     // Level with the top bar's 44 pt glass capsules.

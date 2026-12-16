@@ -517,3 +517,97 @@ struct ToolPillMeasure: View {
         .accessibilityHidden(true)
     }
 }
+
+/// Hands taps on the pill back to it while it sits in the navigation bar's
+/// row. The pill is drawn by the page, UNDER the bar (a UIKit view above
+/// the page that claims every touch inside its frame, empty glass
+/// included), so Cancel and Apply never saw a tap. Placed behind the pill,
+/// this puts a touch-forwarding view in the bar over the pill's frame: a
+/// tap there is hit-tested in the page instead, where the pill's buttons
+/// are.
+struct NavigationBarTouchPassthrough: UIViewRepresentable {
+    func makeUIView(context: Context) -> Anchor { Anchor() }
+
+    func updateUIView(_ view: Anchor, context: Context) { view.setNeedsLayout() }
+
+    static func dismantleUIView(_ view: Anchor, coordinator: ()) { view.detach() }
+
+    final class Anchor: UIView {
+        private let forwarder = Forwarder()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { detach() } else { setNeedsLayout() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // After SwiftUI and the bar have placed themselves.
+            DispatchQueue.main.async { [weak self] in self?.place() }
+        }
+
+        // SwiftUI moves the pill (`.offset`) without resizing it.
+        override var center: CGPoint { didSet { setNeedsLayout() } }
+
+        func detach() { forwarder.removeFromSuperview() }
+
+        private func place() {
+            guard window != nil, let page = pageView,
+                  let bar = page.next.flatMap(Self.navigationController)?.navigationBar
+                      ?? Self.navigationBar(in: window)
+            else { return detach() }
+            let frame = bar.convert(bounds, from: self).intersection(bar.bounds)
+            guard !frame.isNull, !frame.isEmpty else { return detach() }
+            forwarder.target = page
+            forwarder.frame = frame
+            if forwarder.superview !== bar { bar.addSubview(forwarder) } else { bar.bringSubviewToFront(forwarder) }
+        }
+
+        /// The root view of the page's view controller: what the pill is
+        /// drawn in.
+        private var pageView: UIView? {
+            var responder: UIResponder? = self
+            while let current = responder {
+                if let controller = current as? UIViewController { return controller.view }
+                responder = current.next
+            }
+            return nil
+        }
+
+        private static func navigationController(_ responder: UIResponder) -> UINavigationController? {
+            var current: UIResponder? = responder
+            while let r = current {
+                if let nav = r as? UINavigationController { return nav }
+                if let vc = r as? UIViewController, let nav = vc.navigationController { return nav }
+                current = r.next
+            }
+            return nil
+        }
+
+        private static func navigationBar(in view: UIView?) -> UINavigationBar? {
+            guard let view else { return nil }
+            if let bar = view as? UINavigationBar { return bar }
+            for sub in view.subviews {
+                if let bar = navigationBar(in: sub) { return bar }
+            }
+            return nil
+        }
+    }
+
+    /// The view in the bar: its touches are hit-tested in `target`.
+    final class Forwarder: UIView {
+        weak var target: UIView?
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            guard let target, self.point(inside: point, with: event) else { return nil }
+            return target.hitTest(convert(point, to: target), with: event)
+        }
+    }
+}

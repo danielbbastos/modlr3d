@@ -7,7 +7,9 @@
 //  extrude / face push-pull / cylinder
 //  diameter. Rides the pull arrow tip (projected from world each camera move
 //  via `cameraEpoch`); tap the pill to type a value inline (Enter commits, like
-//  the bottom bar), with a "Total / Symmetric" extent menu for axial extrudes.
+//  the bottom bar), with a "One-sided / Symmetric" extent menu for axial
+//  extrudes and, for Offset Face, a menu of how its value reads (Offset /
+//  Total, or Offset / Radius / Diameter).
 //
 
 import SwiftUI
@@ -239,21 +241,28 @@ struct ExtrudeGizmoOverlay: View {
                 if !label.isDiameter && label.hasExtent {
                     Menu {
                         Button { viewModel.setExtrudeSymmetric(false) } label: {
-                            Label("Total", systemImage: label.symmetric ? "" : "checkmark")
+                            Label(L("One-sided"), systemImage: label.symmetric ? "" : "checkmark")
                         }
                         Button { viewModel.setExtrudeSymmetric(true) } label: {
-                            Label("Symmetric", systemImage: label.symmetric ? "checkmark" : "")
+                            Label(L("Symmetric"), systemImage: label.symmetric ? "checkmark" : "")
                         }
                     } label: {
-                        HStack(spacing: 2) {
-                            Text(label.symmetric ? "Symmetric" : "Total").font(.caption2)
-                            Image(systemName: "chevron.down").font(.system(size: 8))
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(.regularMaterial, in: Capsule())
+                        capsuleMenuLabel(label.symmetric ? L("Symmetric") : L("One-sided"))
                     }
                     .accessibilityIdentifier("ExtrudeExtentMenu")
+                } else if label.offsetTypes.count > 1 {
+                    Menu {
+                        ForEach(label.offsetTypes, id: \.self) { kind in
+                            Button { viewModel.setOffsetDistanceType(kind) } label: {
+                                Label(LKey(kind.rawValue),
+                                      systemImage: kind == label.offsetType ? "checkmark" : "")
+                            }
+                        }
+                    } label: {
+                        capsuleMenuLabel(LKey(label.offsetType.rawValue))
+                    }
+                    .disabled(viewModel.isComputingFaceCommit)
+                    .accessibilityIdentifier("OffsetFaceTypeMenu")
                 }
 
                 Button {
@@ -283,6 +292,17 @@ struct ExtrudeGizmoOverlay: View {
             }
         }
     }
+}
+
+/// The small capsule label of a menu stacked above the value pill.
+private func capsuleMenuLabel(_ title: String) -> some View {
+    HStack(spacing: 2) {
+        Text(title).font(.caption2)
+        Image(systemName: "chevron.down").font(.system(size: 8))
+    }
+    .padding(.horizontal, 7)
+    .padding(.vertical, 3)
+    .background(.regularMaterial, in: Capsule())
 }
 
 private struct ExtrudeArrowField: View {
@@ -323,7 +343,7 @@ private struct ExtrudeArrowField: View {
         TextField("", text: $text)
             .keyboardType(.numbersAndPunctuation)
             .autocorrectionDisabled()
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(.trailing)
             .font(.caption.weight(.semibold))
             .monospacedDigit()
             .frame(width: 84)

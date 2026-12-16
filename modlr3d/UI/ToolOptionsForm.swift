@@ -137,6 +137,9 @@ struct ToolOptionsForm: View {
                     Menu {
                         ForEach(ExtrudeEnd.allCases, id: \.self) { end in
                             Button(end.title) { chooseEnd(end) }
+                                // Nothing ahead: Up To Next / Through All
+                                // would have nothing to reach.
+                                .disabled(!viewModel.extrudeEndAvailable(end))
                         }
                     } label: {
                         HStack(spacing: 4) {

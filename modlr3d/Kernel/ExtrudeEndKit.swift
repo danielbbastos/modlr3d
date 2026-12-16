@@ -93,6 +93,20 @@ nonisolated enum ExtrudeEndKit {
         return best
     }
 
+    /// Whether `point` (world) lies inside `body`'s closed render mesh:
+    /// the parity of a ray's crossings, along a slanted direction so it
+    /// does not graze axis-aligned edges. Cheap (no CSG), for Auto's
+    /// "pushes into a body" test.
+    static func contains(_ point: SIMD3<Double>, body: Body) -> Bool {
+        let d = simd_normalize(SIMD3<Double>(0.5773, 0.6124, 0.5402))
+        var crossings = 0
+        for (a, b, c) in worldTriangles(of: body)
+        where rayTriangle(origin: point, direction: d, a: a, b: b, c: c) != nil {
+            crossings += 1
+        }
+        return crossings % 2 == 1
+    }
+
     /// How far the bodies reach along `direction` from `origin` (the
     /// farthest vertex projection); nil when there are no bodies.
     static func extent(bodies: [Body], origin: SIMD3<Double>, direction: SIMD3<Double>) -> Double? {
@@ -124,10 +138,13 @@ nonisolated enum ExtrudeEndKit {
         case .throughAll:
             guard let ahead = extent(bodies: bodies, origin: start, direction: d) else { return nil }
             if symmetric {
-                guard let behind = extent(bodies: bodies, origin: start, direction: -d) else { return nil }
+                guard let behind = extent(bodies: bodies, origin: start, direction: -d),
+                      max(ahead, behind) > 0 else { return nil }
                 return max(ahead, behind) + throughAllMargin
             }
-            return max(ahead, 0) + throughAllMargin
+            // Every body behind the sketch: nothing to go through.
+            guard ahead > 0 else { return nil }
+            return ahead + throughAllMargin
         case .upToNext:
             return firstHit(bodies: bodies, origin: start, direction: d)
         }

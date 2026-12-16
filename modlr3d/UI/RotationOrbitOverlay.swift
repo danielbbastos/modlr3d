@@ -207,7 +207,7 @@ private struct RotationAngleField: View {
             TextField("°", text: $text)
                 .keyboardType(.numbersAndPunctuation)
                 .autocorrectionDisabled()
-                .multilineTextAlignment(.center)
+                .multilineTextAlignment(.trailing)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
                 .frame(width: 66)

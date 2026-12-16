@@ -339,6 +339,7 @@ private struct HistoryRowView: View {
                                 .autocorrectionDisabled()
                                 .submitLabel(.done)
                                 .frame(width: 64)
+                                .multilineTextAlignment(.trailing)
                                 .onSubmit { commitScalar(scalar.key) }
                                 .accessibilityIdentifier(
                                     primary ? "HistoryDistanceField"
@@ -430,6 +431,7 @@ private struct HistoryRowView: View {
                             .autocorrectionDisabled()
                             .submitLabel(.done)
                             .frame(width: 44)
+                            .multilineTextAlignment(.trailing)
                             .onSubmit(commitCount)
                             .accessibilityIdentifier("PatternCountField-\(row.name)")
                             .allowsHitTesting(false)
@@ -471,6 +473,7 @@ private struct HistoryRowView: View {
                                 .autocorrectionDisabled()
                                 .submitLabel(.done)
                                 .frame(width: 60)
+                                .multilineTextAlignment(.trailing)
                                 .onSubmit(commitAngle)
                                 .accessibilityIdentifier("PatternAngleField-\(row.name)")
                                 .allowsHitTesting(false)
@@ -504,6 +507,7 @@ private struct HistoryRowView: View {
                                 .autocorrectionDisabled()
                                 .submitLabel(.done)
                                 .frame(width: 60)
+                                .multilineTextAlignment(.trailing)
                                 .onSubmit(commitSpacing)
                                 .accessibilityIdentifier("PatternSpacingField-\(row.name)")
                                 .allowsHitTesting(false)
