@@ -11923,7 +11923,8 @@ final class EditorViewModel {
                     let isAdditive = op != OCCTKernel.booleanOp(.subtract)
                     if isFastFaceDragTick, faceDragShownExact,
                        let shown = toolContext, shown.extrudesFacePrism,
-                       shown.previewReplacesSource, let held = shown.preview {
+                       shown.previewReplacesSource, let held = shown.preview,
+                       Self.sameSide(shown.lastBuiltDistance, distance) {
                         // Fast mode after the first exact result: no main-actor
                         // prism mesh per tick. Hold the last exact result and
                         // submit the exact job; its outcome sets validity.
@@ -12002,8 +12003,11 @@ final class EditorViewModel {
             if let inputs = facePrismInputs(context, distance: distance, skipValidation: skipValidation) {
                 if faceDragInBackground {
                     // Hold the last result (or the prism) until this lands.
+                    // Never across zero: a cut held while the drag now grows
+                    // (or the reverse) would show the wrong result.
                     if let shown = toolContext, shown.extrudesFacePrism,
-                       shown.previewReplacesSource, let held = shown.preview {
+                       shown.previewReplacesSource, let held = shown.preview,
+                       Self.sameSide(shown.lastBuiltDistance, distance) {
                         context.preview = held
                         context.previewReplacesSource = true
                     } else {
@@ -12029,6 +12033,13 @@ final class EditorViewModel {
                 context.facePrismRefused = nil
             }
         }
+    }
+
+    /// A held face-prism result built at `built` may stand in for `distance`
+    /// only on the same side of zero (both cut or both grow).
+    nonisolated static func sameSide(_ built: Double?, _ distance: Double) -> Bool {
+        guard let built else { return false }
+        return (built > 0) == (distance > 0)
     }
 
     /// The Euclid extrude solid for `context` at `distance`.
