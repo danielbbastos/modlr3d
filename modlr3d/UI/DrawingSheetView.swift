@@ -27,6 +27,13 @@ struct DrawingSheetView: View {
     @State private var showLogoPhotos = false
     @State private var logoPhotoItem: PhotosPickerItem?
     @State private var showLogoFiles = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// The preview's sheet and ink: white paper with black lines in light
+    /// mode, dark paper with light lines in dark mode. Only the preview —
+    /// PDF, SVG and DXF exports always come out black on white.
+    private var paperColor: Color { colorScheme == .dark ? Color(white: 0.1) : .white }
+    private var inkColor: Color { colorScheme == .dark ? Color(white: 0.92) : .black }
 
     var body: some View {
         NavigationStack {
@@ -180,7 +187,7 @@ struct DrawingSheetView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(white: 0.9))
+            .background(Color(.systemGray5))
             preview(layout)
             sheetTabs
         }
@@ -199,7 +206,7 @@ struct DrawingSheetView: View {
                             .font(.subheadline.weight(selected ? .semibold : .regular))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(selected ? Color.white : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                            .background(selected ? Color(.systemBackground) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
                             .foregroundStyle(Color.primary)
                     }
                     .buttonStyle(.plain)
@@ -221,7 +228,7 @@ struct DrawingSheetView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .background(Color(white: 0.84))
+        .background(Color(.systemGray4))
     }
 
     private var toolHint: String { viewModel.drawingToolHint }
@@ -230,12 +237,17 @@ struct DrawingSheetView: View {
         GeometryReader { geo in
             let paper = Paper(canvas: geo.size, sheet: layout.size)
             ZStack {
-                Color(white: 0.9)
+                // The desk around the sheet; the sheet itself is `paperColor`.
+                Color(.systemGray5)
                 Canvas { context, _ in
                     let k = paper.k
-                    context.fill(Path(CGRect(origin: paper.origin,
-                                             size: CGSize(width: layout.size.x * k, height: paper.height))),
-                                 with: .color(.white))
+                    let sheetRect = CGRect(origin: paper.origin,
+                                           size: CGSize(width: layout.size.x * k, height: paper.height))
+                    context.fill(Path(sheetRect), with: .color(paperColor))
+                    // Dark paper is close to the desk's grey: an edge keeps the sheet readable.
+                    if colorScheme == .dark {
+                        context.stroke(Path(sheetRect), with: .color(Color(white: 0.4)), lineWidth: 1)
+                    }
                     if let key = drag?.key, let frame = layout.placedViews[key] {
                         let a = paper.point(frame.min - 2), b = paper.point(frame.max + 2)
                         context.fill(Path(CGRect(x: a.x, y: b.y, width: b.x - a.x, height: a.y - b.y)),
@@ -244,8 +256,18 @@ struct DrawingSheetView: View {
                     for image in layout.images {
                         guard let picture = UIImage(data: image.logo.jpeg) else { continue }
                         let a = paper.point(image.origin), b = paper.point(image.origin + image.size)
-                        context.draw(Image(uiImage: picture),
-                                     in: CGRect(x: a.x, y: b.y, width: b.x - a.x, height: a.y - b.y))
+                        let rect = CGRect(x: a.x, y: b.y, width: b.x - a.x, height: a.y - b.y)
+                        // Logos are flattened onto white for the printed sheet; on dark
+                        // paper, round and frame that white tile so it reads as a label.
+                        if colorScheme == .dark {
+                            let tile = Path(roundedRect: rect, cornerRadius: min(4, rect.width / 8))
+                            var c = context
+                            c.clip(to: tile)
+                            c.draw(Image(uiImage: picture), in: rect)
+                            context.stroke(tile, with: .color(Color(white: 0.4)), lineWidth: 1)
+                        } else {
+                            context.draw(Image(uiImage: picture), in: rect)
+                        }
                     }
                     for style in DrawingLineStyle.drawOrder {
                         var path = Path()
@@ -255,12 +277,12 @@ struct DrawingSheetView: View {
                         }
                         let width = max(0.5, DrawingExport.width(style) * k)
                         let dash = DrawingExport.dash(style).map { CGFloat($0 * k) }
-                        context.stroke(path, with: .color(.black),
+                        context.stroke(path, with: .color(inkColor),
                                        style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dash))
                     }
                     for text in layout.texts {
                         let size = max(4, text.height * 1.4 * k)
-                        let resolved = context.resolve(Text(text.string).font(.system(size: size)))
+                        let resolved = context.resolve(Text(text.string).font(.system(size: size)).foregroundStyle(inkColor))
                         let anchor: UnitPoint = text.anchor == .start ? .bottomLeading
                             : text.anchor == .middle ? .bottom : .bottomTrailing
                         var c = context
