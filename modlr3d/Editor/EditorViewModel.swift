@@ -1376,7 +1376,11 @@ final class EditorViewModel {
         // shows the result solid in the source's place, with the old body as
         // the ghost.
         let slabIsGhost = approxSource?.approx.isAdditive ?? false
-        let approxFaceResultShown = approxSource != nil ? approximateFaceResult : nil
+        // A result built for the other sign (the drag crossed zero) is not
+        // shown: the source stays unchanged until the matching one lands.
+        let approxFaceResultShown = approximateFaceResult.flatMap { result in
+            approxSource.map { $0.approx.isAdditive == result.isAdditive } == true ? result : nil
+        }
         let facePreviewSource: BodyID? = {
             // An approximate drag keeps its source body until its mesh result
             // lands, then the result stands in for it (unless it is the ghost).
@@ -5990,12 +5994,18 @@ final class EditorViewModel {
         let request = job.request
         let ticket = PreviewKernelGate.ticket()
         let cache = blendPreviewSourceCopy
-        let started = Date()
         Task { [weak self] in
-            let built = await Task.detached(priority: .userInitiated) {
-                Self.buildBlendResult(request, revision: 0, ticket: ticket, sourceCopy: cache)
+            // The budget times the build only: not the task hop, nor the
+            // per-drag source copy a job may make first.
+            let (built, elapsed) = await Task.detached(priority: .userInitiated) {
+                () -> ((body: Body?, failure: String?, isFinal: Bool), TimeInterval) in
+                let copied = cache.copySeconds
+                let started = Date()
+                let built = Self.buildBlendResult(request, revision: 0, ticket: ticket, sourceCopy: cache)
+                let spent = Date().timeIntervalSince(started) - (cache.copySeconds - copied)
+                return (built, max(0, spent))
             }.value
-            self?.finishBlendPreviewJob(job, built: built, elapsed: Date().timeIntervalSince(started))
+            self?.finishBlendPreviewJob(job, built: built, elapsed: elapsed)
         }
     }
 
@@ -7396,7 +7406,14 @@ final class EditorViewModel {
             after = computed
         } else {
             reportFailure(L("The shell produced no geometry — try a thinner wall."))
-            cancelShell()
+            // A failed commit is not a Cancel: the body stays selected.
+            resetShellState()
+            if session.document.body(with: bodyID) != nil {
+                mode = .selected(bodyID)
+                selection = [bodyID]
+            } else {
+                mode = .idle
+            }
             return
         }
         performShellCommit(bodyID: bodyID, thickness: shellThickness, source: source, after: after)
@@ -11791,7 +11808,19 @@ final class EditorViewModel {
                                                        skipValidation: skipValidation),
                           case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op {
                     let isAdditive = op != OCCTKernel.booleanOp(.subtract)
-                    if isFastFaceDragTick {
+                    if isFastFaceDragTick, faceDragShownExact,
+                       let shown = toolContext, shown.extrudesFacePrism,
+                       shown.previewReplacesSource, let held = shown.preview {
+                        // Fast mode after the first exact result: no main-actor
+                        // prism mesh per tick. Hold the last exact result and
+                        // submit the exact job; its outcome sets validity.
+                        context.preview = held
+                        context.previewReplacesSource = true
+                        context.prismTool = nil
+                        context.isPendingValid = true
+                        submitFacePreview(inputs)
+                        return
+                    } else if isFastFaceDragTick {
                         // Falls through to the exact submission below.
                         fastFaceDragStopgap(context, source: inputs.source,
                                             distance: distance, isAdditive: isAdditive)
@@ -12588,7 +12617,14 @@ final class EditorViewModel {
         private var offsetFacePlanEntry: (source: BRepHandle, points: [SIMD3<Double>], plan: OCCTKernel.OffsetFacePlan)?
         private var reblendPlanEntry: (source: BRepHandle, points: [SIMD3<Double>], plan: OCCTKernel.ReblendPlan)?
         private var placedCopyEntry: (source: BRepHandle, transform: Transform3D, placed: BRepHandle)?
+        private var copySecondsTotal: TimeInterval = 0
         init() {}
+        /// Total time spent making deep copies, so a preview job's budget
+        /// can leave out the per-drag copy it may have made.
+        var copySeconds: TimeInterval {
+            lock.lock(); defer { lock.unlock() }
+            return copySecondsTotal
+        }
         /// The cached copy of `source`, or `make`'s, cached when it succeeds.
         /// One lock around lookup and copy, so two callers could never make
         /// two copies (the main actor never takes this lock).
@@ -12596,7 +12632,9 @@ final class EditorViewModel {
                   orMake make: () -> Result<BRepHandle, OCCTOpError>) -> Result<BRepHandle, OCCTOpError> {
             lock.lock(); defer { lock.unlock() }
             if let entry, entry.source === source { return .success(entry.copy) }
+            let started = Date()
             let made = make()
+            copySecondsTotal += Date().timeIntervalSince(started)
             if case let .success(copy) = made { entry = (source, copy) }
             return made
         }
@@ -13028,7 +13066,9 @@ final class EditorViewModel {
     /// The newest landed mesh result of the approximate drag (body-local,
     /// the slab cut from or fused to the source); what the scene draws.
     /// `distance` is the drag distance it was built for.
-    internal(set) var approximateFaceResult: (mesh: RenderMesh, edges: FeatureEdgeSet, distance: Double, revision: UInt64)?
+    /// `isAdditive` is the sign it was built for: the scene ignores a result
+    /// whose sign no longer matches the current drag.
+    internal(set) var approximateFaceResult: (mesh: RenderMesh, edges: FeatureEdgeSet, distance: Double, isAdditive: Bool, revision: UInt64)?
     /// Monotonic revision for the approximate drawable in `GPUResourceCache`.
     private var approxFaceRevision: UInt64 = 0
     /// Current approximate drag preview (kept separate from `toolContext.preview`
@@ -13079,7 +13119,8 @@ final class EditorViewModel {
               toolContext?.sourceBody == job.request.source.id else { return }
         approxFaceResultRevision &+= 1
         approximateFaceResult = (mesh: output.mesh, edges: output.edges,
-                                 distance: job.request.value, revision: approxFaceResultRevision)
+                                 distance: job.request.value, isAdditive: job.request.isAdditive,
+                                 revision: approxFaceResultRevision)
     }
 
     /// This face drag found the exact preview too slow (a job took longer
@@ -13221,13 +13262,19 @@ final class EditorViewModel {
         let request = job.request
         let ticket = PreviewKernelGate.ticket()
         let cache = facePreviewSourceCopy
-        let started = Date()
         Task { [weak self] in
-            let outcome = await Task.detached(priority: .userInitiated) {
-                Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
-                                      ticket: ticket, sourceCopy: cache)
+            // The budget times the build only: not the task hop, nor the
+            // per-drag source copy a job may make first.
+            let (outcome, elapsed) = await Task.detached(priority: .userInitiated) {
+                () -> (Result<Body, OCCTOpError>, TimeInterval) in
+                let copied = cache.copySeconds
+                let started = Date()
+                let outcome = Self.buildFacePreview(request, id: id, revision: 0, forCommit: false,
+                                                    ticket: ticket, sourceCopy: cache)
+                let spent = Date().timeIntervalSince(started) - (cache.copySeconds - copied)
+                return (outcome, max(0, spent))
             }.value
-            self?.finishFacePreviewJob(job, outcome: outcome, elapsed: Date().timeIntervalSince(started))
+            self?.finishFacePreviewJob(job, outcome: outcome, elapsed: elapsed)
         }
     }
 
@@ -13272,6 +13319,11 @@ final class EditorViewModel {
         if request.isPrism {
             applyFacePrismOutcome(stamped, distance: request.distance,
                                   sourceRevision: request.source.meshRevision, to: &context)
+            // A fast drag tick skips the main-actor prism (and its validity
+            // check): a final refusal is what marks it invalid.
+            if request.skipValidation, case let .failure(error) = stamped, error.isFinal {
+                context.isPendingValid = false
+            }
         } else if request.isOffsetFace {
             applyOffsetFaceOutcome(stamped, distance: request.distance,
                                    sourceRevision: request.source.meshRevision, to: &context)
