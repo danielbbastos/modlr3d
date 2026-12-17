@@ -22013,11 +22013,11 @@ final class EditorViewModel {
     }
 
     /// Items-panel rows for the active sketch's constraints.
-    var activeSketchConstraintRows: [(id: UUID, code: String, title: String)] {
+    var activeSketchConstraintRows: [(id: UUID, kind: SketchConstraintKind, code: String, title: String)] {
         _ = session.changeCount
         guard let sketch = activeSketch else { return [] }
         return sketch.constraints.map {
-            (id: $0.id, code: Self.constraintCode($0.kind), title: Self.constraintTitle($0.kind))
+            (id: $0.id, kind: $0.kind, code: Self.constraintCode($0.kind), title: Self.constraintTitle($0.kind))
         }
     }
 
