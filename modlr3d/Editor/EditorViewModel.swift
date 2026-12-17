@@ -20939,9 +20939,10 @@ final class EditorViewModel {
         switch kind {
         case .coincident:
             // A point can lie on the infinite extension of a distinct line.
-            // Keep two-point and approximate shared-corner behavior unchanged.
+            // Two whole lines only enable Coincident when an endpoint of one
+            // already lies on the other line segment.
             return points >= 2 || pointAndDistinctLineRefs != nil ||
-                (lines == 2 && nearestEndpointPair(selectedLineEntities) != nil)
+                (points == 0 && lines == 2 && meetingLineCoincidentRefs(selectedLineEntities) != nil)
         case .horizontal, .vertical:
             return lines >= 1 || points == 2
         // Spec §3.2: Parallel takes "2+ lines" — parallelism is transitive, so a
@@ -21161,13 +21162,25 @@ final class EditorViewModel {
                   simd_length(b - a) > 1e-9 else {
                 return SketchSolverBridge.solveOutcome(candidate, movingEntity: nil, dragTarget: nil)
             }
+            let circleCenter: SIMD2<Double>? = newConstraints.flatMap(\.refs).compactMap { ref -> SIMD2<Double>? in
+                guard ref.entityID != lineID,
+                      let entity = sketch.entities.first(where: { $0.id == ref.entityID }) else { return nil }
+                switch entity {
+                case let .circle(_, center, _), let .arc(_, center, _, _, _): return center
+                default: return nil
+                }
+            }.first
+            let farRole: PointRole = {
+                guard let center = circleCenter else { return .endpointB }
+                return simd_distance(a, center) > simd_distance(b, center) + 1e-9 ? .endpointA : .endpointB
+            }()
             var lengthPreferred = candidate
             lengthPreferred.dimensions.append(SketchDimension(kind: .distance, refs: [
                 .init(entityID: lineID, role: .endpointA), .init(entityID: lineID, role: .endpointB)
             ], value: simd_length(b - a)))
             var endpointPreferred = lengthPreferred
             endpointPreferred.constraints.append(.init(kind: .fixed,
-                refs: [.init(entityID: lineID, role: .endpointB)]))
+                refs: [.init(entityID: lineID, role: farRole)]))
             for preferred in [endpointPreferred, lengthPreferred] {
                 let outcome = SketchSolverBridge.solveOutcome(preferred, movingEntity: nil, dragTarget: nil)
                 if outcome.converged && outcome.structuralResidual <= Self.overConstraintTolerance {
@@ -21258,17 +21271,20 @@ final class EditorViewModel {
             if !isWholeLocked(anchorIndex), isWholeLocked(1 - anchorIndex) {
                 anchorIndex = 1 - anchorIndex
             }
-            let movingIndex = 1 - anchorIndex
-            guard case let .line(id, a, b)? = sketch.entities.first(where: { $0.id == orderedOperands[movingIndex] }),
-                  case let .line(anchorID, anchorA, anchorB)? = sketch.entities.first(where: { $0.id == orderedOperands[anchorIndex] }),
-                  simd_length(b - a) > 1e-9, simd_length(anchorB - anchorA) > 1e-9
-            else { return nil }
-            var direction = simd_normalize(anchorB - anchorA)
-            if simd_dot(direction, b - a) < 0 { direction = -direction }
-            return SketchSolverBridge.solvePointTransform(proposed, targets: [
-                .line(id: id, a: a, b: a + direction * simd_length(b - a)),
-                .line(id: anchorID, a: anchorA, b: anchorB)
-            ], preservingLineID: anchorID)
+            func tryAnchor(_ idx: Int) -> [SketchEntity]? {
+                let movingIndex = 1 - idx
+                guard case let .line(id, a, b)? = sketch.entities.first(where: { $0.id == orderedOperands[movingIndex] }),
+                      case let .line(anchorID, anchorA, anchorB)? = sketch.entities.first(where: { $0.id == orderedOperands[idx] }),
+                      simd_length(b - a) > 1e-9, simd_length(anchorB - anchorA) > 1e-9
+                else { return nil }
+                var direction = simd_normalize(anchorB - anchorA)
+                if simd_dot(direction, b - a) < 0 { direction = -direction }
+                return SketchSolverBridge.solvePointTransform(proposed, targets: [
+                    .line(id: id, a: a, b: a + direction * simd_length(b - a)),
+                    .line(id: anchorID, a: anchorA, b: anchorB)
+                ], preservingLineID: anchorID)
+            }
+            return tryAnchor(anchorIndex) ?? tryAnchor(1 - anchorIndex)
         }()
 
         // For the paired nonparallel free-line case, native Perpendicular
@@ -21345,61 +21361,82 @@ final class EditorViewModel {
         } else if let midpointPlacement {
             solvedEntities = midpointPlacement
         } else if kind != .fixed, let preferredAnchor {
-            var anchored = proposed
-            anchored.constraints.append(.init(kind: .fixed,
-                refs: [.init(entityID: preferredAnchor, role: .whole)]))
-            if let axisAnchor {
+            func solveAnchored(_ anchor: UUID) -> SketchSolverBridge.Outcome {
+                var anchored = proposed
                 anchored.constraints.append(.init(kind: .fixed,
-                    refs: [.init(entityID: axisAnchor, role: .whole)]))
-            }
-            // Equal changes size, not a free line's direction. The preferred
-            // operand is already fixed; preserve the other line's direction
-            // transiently, just as for a numeric length edit. Never save an
-            // angle constraint, and let existing relationships override this.
-            let directionID = kind == .equalLength ? orderedOperands.first { id in
-                id != preferredAnchor && sketch.entities.contains {
-                    if case .line = $0 { return $0.id == id }
-                    return false
+                    refs: [.init(entityID: anchor, role: .whole)]))
+                if let axisAnchor {
+                    anchored.constraints.append(.init(kind: .fixed,
+                        refs: [.init(entityID: axisAnchor, role: .whole)]))
                 }
-            } : nil
-            // Native Perpendicular rotates a free line without resizing it.
-            // This is a solve preference only, never a persisted dimension;
-            // existing point/geometry constraints still take precedence.
-            let anchoredWithoutLengthPreference = anchored
-            if kind == .perpendicular {
-                for id in orderedOperands where id != preferredAnchor {
-                    guard let entity = sketch.entities.first(where: { $0.id == id }),
-                          case let .line(_, a, b) = entity,
-                          simd_length(b - a) > 1e-9 else { continue }
-                    anchored.dimensions.append(SketchDimension(kind: .distance, refs: [
-                        .init(entityID: id, role: .endpointA),
-                        .init(entityID: id, role: .endpointB)
-                    ], value: simd_length(b - a)))
+                // Equal changes size, not a free line's direction. The preferred
+                // operand is already fixed; preserve the other line's direction
+                // transiently, just as for a numeric length edit. Never save an
+                // angle constraint, and let existing relationships override this.
+                let directionID = kind == .equalLength ? orderedOperands.first { id in
+                    id != anchor && sketch.entities.contains {
+                        if case .line = $0 { return $0.id == id }
+                        return false
+                    }
+                } : nil
+                // Native Perpendicular rotates a free line without resizing it.
+                // This is a solve preference only, never a persisted dimension;
+                // existing point/geometry constraints still take precedence.
+                let anchoredWithoutLengthPreference = anchored
+                if kind == .perpendicular {
+                    for id in orderedOperands where id != anchor {
+                        guard let entity = sketch.entities.first(where: { $0.id == id }),
+                              case let .line(_, a, b) = entity,
+                              simd_length(b - a) > 1e-9 else { continue }
+                        anchored.dimensions.append(SketchDimension(kind: .distance, refs: [
+                            .init(entityID: id, role: .endpointA),
+                            .init(entityID: id, role: .endpointB)
+                        ], value: simd_length(b - a)))
+                    }
                 }
-            }
-            let tangentCircle: (circle: UUID, line: UUID)? = {
-                guard kind == .tangent,
-                      sketch.entities.contains(where: { entity in
-                          if case .line = entity { return entity.id == preferredAnchor }
-                          return false
-                      }),
-                      let circle = orderedOperands.first(where: { id in
-                          sketch.entities.contains { entity in
-                              if case .circle = entity { return entity.id == id }
+                let tangentCircle: (circle: UUID, line: UUID)? = {
+                    guard kind == .tangent,
+                          sketch.entities.contains(where: { entity in
+                              if case .line = entity { return entity.id == anchor }
                               return false
-                          }
-                      }) else { return nil }
-                return (circle, preferredAnchor)
-            }()
-            var outcome = kind == .tangent && tangentCircle == nil
-                ? solveWithTangentLinePreferences(anchored)
-                : SketchSolverBridge.solveOutcome(
-                    anchored, movingEntity: nil, dragTarget: nil,
-                    preservingLineDirection: directionID, preservingTangentCircle: tangentCircle)
-            if directionID != nil || tangentCircle != nil || anchored.dimensions.count != anchoredWithoutLengthPreference.dimensions.count,
-               !outcome.converged || outcome.structuralResidual > Self.overConstraintTolerance {
-                outcome = SketchSolverBridge.solveOutcome(
-                    anchoredWithoutLengthPreference, movingEntity: nil, dragTarget: nil)
+                          }),
+                          let circle = orderedOperands.first(where: { id in
+                              sketch.entities.contains { entity in
+                                  if case .circle = entity { return entity.id == id }
+                                  return false
+                              }
+                          }) else { return nil }
+                    return (circle, anchor)
+                }()
+                var outcome = kind == .tangent && tangentCircle == nil
+                    ? solveWithTangentLinePreferences(anchored)
+                    : SketchSolverBridge.solveOutcome(
+                        anchored, movingEntity: nil, dragTarget: nil,
+                        preservingLineDirection: directionID, preservingTangentCircle: tangentCircle)
+                if let pair = tangentCircle,
+                   !outcome.converged || outcome.structuralResidual > Self.overConstraintTolerance,
+                   case let .circle(_, _, radius)? = sketch.entities.first(where: { $0.id == pair.circle }) {
+                    var radiusPreferred = anchoredWithoutLengthPreference
+                    radiusPreferred.dimensions.append(SketchDimension(
+                        kind: .radius,
+                        refs: [.init(entityID: pair.circle, role: .center)],
+                        value: radius))
+                    outcome = SketchSolverBridge.solveOutcome(
+                        radiusPreferred, movingEntity: nil, dragTarget: nil)
+                }
+                if directionID != nil || tangentCircle != nil || anchored.dimensions.count != anchoredWithoutLengthPreference.dimensions.count,
+                   !outcome.converged || outcome.structuralResidual > Self.overConstraintTolerance {
+                    outcome = SketchSolverBridge.solveOutcome(
+                        anchoredWithoutLengthPreference, movingEntity: nil, dragTarget: nil)
+                }
+                return outcome
+            }
+
+            var outcome = solveAnchored(preferredAnchor)
+            if (!outcome.converged || outcome.structuralResidual > Self.overConstraintTolerance),
+               orderedOperands.count == 2,
+               let alternateAnchor = orderedOperands.first(where: { $0 != preferredAnchor }) {
+                outcome = solveAnchored(alternateAnchor)
             }
             if outcome.converged && outcome.structuralResidual <= Self.overConstraintTolerance {
                 solvedEntities = outcome.entities
@@ -21554,7 +21591,7 @@ final class EditorViewModel {
         case .coincident:
             if pts.count >= 2 { return [ref(pts[0]), ref(pts[1])] }
             if let refs = pointAndDistinctLineRefs { return refs }
-            return nearestEndpointPair(lines)
+            return pts.isEmpty ? meetingLineCoincidentRefs(lines) : nil
         case .horizontal, .vertical:
             if let line = lines.first { return [whole(line)] }
             if pts.count == 2 { return [ref(pts[0]), ref(pts[1])] }
@@ -21593,24 +21630,47 @@ final class EditorViewModel {
         }
     }
 
-    /// The closest endpoint pair between two lines, as coincident refs — lets
-    /// Coincident weld a shared corner when whole lines are selected.
-    private func nearestEndpointPair(_ lines: [SketchEntity]) -> [ConstraintRef]? {
+    /// Coincident refs when two whole lines already meet within `tolerance`:
+    /// either an endpoint-to-endpoint corner (welds the two endpoints) or an
+    /// endpoint resting on the other line segment (point-on-line coincident).
+    private func meetingLineCoincidentRefs(_ lines: [SketchEntity]) -> [ConstraintRef]? {
         guard lines.count == 2,
               case let .line(id0, a0, b0) = lines[0],
               case let .line(id1, a1, b1) = lines[1]
         else { return nil }
-        let candidates: [(PointRole, PointRole, Double)] = [
+        let tolerance = 1e-3
+        let endpointCandidates: [(PointRole, PointRole, Double)] = [
             (.endpointA, .endpointA, simd_distance(a0, a1)),
             (.endpointA, .endpointB, simd_distance(a0, b1)),
             (.endpointB, .endpointA, simd_distance(b0, a1)),
             (.endpointB, .endpointB, simd_distance(b0, b1)),
         ]
-        guard let best = candidates.min(by: { $0.2 < $1.2 }) else { return nil }
-        return [
-            ConstraintRef(entityID: id0, role: best.0),
-            ConstraintRef(entityID: id1, role: best.1),
+        if let best = endpointCandidates.min(by: { $0.2 < $1.2 }), best.2 <= tolerance {
+            return [
+                ConstraintRef(entityID: id0, role: best.0),
+                ConstraintRef(entityID: id1, role: best.1),
+            ]
+        }
+        func distanceToSegment(_ p: SIMD2<Double>, _ s0: SIMD2<Double>, _ s1: SIMD2<Double>) -> Double {
+            let d = s1 - s0
+            let len2 = simd_length_squared(d)
+            guard len2 > 1e-12 else { return simd_distance(p, s0) }
+            let t = max(0.0, min(1.0, simd_dot(p - s0, d) / len2))
+            return simd_distance(p, s0 + t * d)
+        }
+        let segmentCandidates: [(pointEntity: UUID, role: PointRole, lineEntity: UUID, distance: Double)] = [
+            (id0, .endpointA, id1, distanceToSegment(a0, a1, b1)),
+            (id0, .endpointB, id1, distanceToSegment(b0, a1, b1)),
+            (id1, .endpointA, id0, distanceToSegment(a1, a0, b0)),
+            (id1, .endpointB, id0, distanceToSegment(b1, a0, b0)),
         ]
+        if let best = segmentCandidates.min(by: { $0.distance < $1.distance }), best.distance <= tolerance {
+            return [
+                ConstraintRef(entityID: best.pointEntity, role: best.role),
+                ConstraintRef(entityID: best.lineEntity, role: .whole),
+            ]
+        }
+        return nil
     }
 
     // MARK: - Constraint glyphs + delete (plan §C3)
