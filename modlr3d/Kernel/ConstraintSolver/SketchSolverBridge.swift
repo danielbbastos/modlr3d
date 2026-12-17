@@ -152,9 +152,11 @@ nonisolated enum SketchSolverBridge {
         }
         let dof = knownDOF ?? nullSpaceAnalysis(sys, at: solved).dof
         let newEntities = writeBack(sketch.entities, sys: sys, vars: solved)
+        let collapsed = hasCollapsedLine(before: sketch.entities, after: newEntities)
+        let residual = structuralResidual(solved)
         return Outcome(entities: newEntities, dof: dof,
-                       converged: converged,
-                       structuralResidual: structuralResidual(solved))
+                       converged: converged && !collapsed,
+                       structuralResidual: collapsed ? max(residual, 1.0) : residual)
     }
 
     /// Move/Rotate line targets are transient pointer intent. Build from the
@@ -194,7 +196,9 @@ nonisolated enum SketchSolverBridge {
         let residual = sys.structural.flatMap { $0.residuals(projected.variables) }
             .reduce(0.0) { $0 + $1 * $1 }.squareRoot()
         guard projected.converged, residual <= 1e-5 else { return nil }
-        return writeBack(sketch.entities, sys: sys, vars: projected.variables)
+        let written = writeBack(sketch.entities, sys: sys, vars: projected.variables)
+        guard !hasCollapsedLine(before: sketch.entities, after: written) else { return nil }
+        return written
     }
 
     /// A rectangle center drag is rigid translation, including for an
@@ -256,7 +260,9 @@ nonisolated enum SketchSolverBridge {
         let residual = sys.structural.flatMap { $0.residuals(projected.variables) }
             .reduce(0.0) { $0 + $1 * $1 }.squareRoot()
         guard projected.converged, residual <= 1e-5 else { return nil }
-        return writeBack(sketch.entities, sys: sys, vars: projected.variables)
+        let written = writeBack(sketch.entities, sys: sys, vars: projected.variables)
+        guard !hasCollapsedLine(before: sketch.entities, after: written) else { return nil }
+        return written
     }
 
     /// Prefer the normalized lower-left corner for diagonal width/height edits.
@@ -431,6 +437,10 @@ nonisolated enum SketchSolverBridge {
             fixed: sys.fixed,
             constraints: sys.structural
         )
+        let written = writeBack(sketch.entities, sys: sys, vars: result.variables)
+        if hasCollapsedLine(before: sketch.entities, after: written) {
+            return max(result.residualNorm, 1.0)
+        }
         return result.residualNorm
     }
 
@@ -1046,6 +1056,24 @@ nonisolated enum SketchSolverBridge {
     }
 
     // MARK: - Write back
+
+    /// True if any non-degenerate line shrank to zero length (or <= `minLength`)
+    /// during a solve. Direction constraints return zero residual at zero length,
+    /// so we explicitly reject collapsed solutions.
+    private static func hasCollapsedLine(
+        before: [SketchEntity],
+        after: [SketchEntity],
+        minLength: Double = 1e-3
+    ) -> Bool {
+        for (b, a) in zip(before, after) {
+            guard case let .line(_, ba, bb) = b,
+                  case let .line(_, aa, ab) = a else { continue }
+            if simd_length(bb - ba) > minLength && simd_length(ab - aa) <= minLength {
+                return true
+            }
+        }
+        return false
+    }
 
     private static func writeBack(
         _ entities: [SketchEntity],

@@ -686,15 +686,23 @@ final class ConstraintApplyTests: XCTestCase {
 
     // MARK: - Coincident welds a shared corner
 
-    func testCoincidentOnTwoLinesWeldsCorner() throws {
+    func testCoincidentOnTwoPointsWeldsCorner() throws {
         let vm = try makeViewModel()
         let l0 = line(SIMD2(0, 0), SIMD2(10, 0))
         let l1 = line(SIMD2(10.1, 0.1), SIMD2(20, 5))
         let sketch = openSketch(vm, entities: [l0, l1])
         vm.selectedSketchEntityIDs = [l0.id, l1.id]
+        XCTAssertFalse(vm.canApplyConstraint(.coincident),
+                       "Separated whole lines must not enable Coincident")
+
+        vm.selectedSketchEntityIDs = []
+        vm.selectedSketchPoints = [
+            .init(entityID: l0.id, role: .endpointB),
+            .init(entityID: l1.id, role: .endpointA),
+        ]
 
         XCTAssertTrue(vm.canApplyConstraint(.coincident),
-                      "Two lines sharing a near corner should enable Coincident")
+                      "Two selected endpoints should enable Coincident")
         vm.applyConstraint(.coincident)
 
         // The constraint is recorded on the sketch.
@@ -721,7 +729,10 @@ final class ConstraintApplyTests: XCTestCase {
         let l0 = line(SIMD2(0, 0), SIMD2(10, 0))
         let l1 = line(SIMD2(10.2, 0.2), SIMD2(20, 5))
         _ = openSketch(vm, entities: [l0, l1])
-        vm.selectedSketchEntityIDs = [l0.id, l1.id]
+        vm.selectedSketchPoints = [
+            .init(entityID: l0.id, role: .endpointB),
+            .init(entityID: l1.id, role: .endpointA),
+        ]
 
         XCTAssertTrue(vm.session.undoStack.canUndo, "Adding the sketch is undoable")
         let sketchesBefore = vm.session.document.sketches.count
@@ -735,6 +746,68 @@ final class ConstraintApplyTests: XCTestCase {
         // Geometry restored to the pre-solve corner gap.
         guard let a = currentLine(vm, id: l0.id) else { return XCTFail("line gone") }
         XCTAssertEqual(a.b, SIMD2(10, 0), "Undo restores the original endpoint")
+    }
+
+    func testTwoLineCoincidentRequiresEndpointOnOtherSegment() throws {
+        // Separated lines -> false
+        do {
+            let vm = try makeViewModel()
+            let l0 = line(SIMD2(0, 0), SIMD2(0, 10))
+            let l1 = line(SIMD2(5, 0), SIMD2(7, 10))
+            _ = openSketch(vm, entities: [l0, l1])
+            vm.selectSketchEntitiesInOrder([l0.id, l1.id])
+            XCTAssertFalse(vm.canApplyConstraint(.coincident))
+        }
+        // Crossing X lines (no endpoint on the other line) -> false
+        do {
+            let vm = try makeViewModel()
+            let l0 = line(SIMD2(-5, 0), SIMD2(5, 0))
+            let l1 = line(SIMD2(0, -5), SIMD2(0, 5))
+            _ = openSketch(vm, entities: [l0, l1])
+            vm.selectSketchEntitiesInOrder([l0.id, l1.id])
+            XCTAssertFalse(vm.canApplyConstraint(.coincident))
+        }
+        // Endpoint on infinite extension off segment -> false
+        do {
+            let vm = try makeViewModel()
+            let l0 = line(SIMD2(0, 0), SIMD2(5, 0))
+            let l1 = line(SIMD2(8, 0), SIMD2(8, 5))
+            _ = openSketch(vm, entities: [l0, l1])
+            vm.selectSketchEntitiesInOrder([l0.id, l1.id])
+            XCTAssertFalse(vm.canApplyConstraint(.coincident))
+        }
+        // Touching corner (endpoint-to-endpoint within tolerance) -> true & welds endpoints
+        do {
+            let vm = try makeViewModel()
+            let l0 = line(SIMD2(0, 0), SIMD2(10, 0))
+            let l1 = line(SIMD2(10, 5e-4), SIMD2(10, 8))
+            _ = openSketch(vm, entities: [l0, l1])
+            vm.selectSketchEntitiesInOrder([l0.id, l1.id])
+            XCTAssertTrue(vm.canApplyConstraint(.coincident))
+            vm.applyConstraint(.coincident)
+            let c = try XCTUnwrap(vm.activeSketch?.constraints.first)
+            XCTAssertEqual(c.kind, .coincident)
+            XCTAssertEqual(c.refs, [
+                ConstraintRef(entityID: l0.id, role: .endpointB),
+                ConstraintRef(entityID: l1.id, role: .endpointA),
+            ])
+        }
+        // T-junction (endpoint on interior of other line segment) -> true & point-on-line coincident
+        do {
+            let vm = try makeViewModel()
+            let l0 = line(SIMD2(0, 0), SIMD2(10, 0))
+            let l1 = line(SIMD2(4, 0), SIMD2(4, 6))
+            _ = openSketch(vm, entities: [l0, l1])
+            vm.selectSketchEntitiesInOrder([l0.id, l1.id])
+            XCTAssertTrue(vm.canApplyConstraint(.coincident))
+            vm.applyConstraint(.coincident)
+            let c = try XCTUnwrap(vm.activeSketch?.constraints.first)
+            XCTAssertEqual(c.kind, .coincident)
+            XCTAssertEqual(c.refs, [
+                ConstraintRef(entityID: l1.id, role: .endpointA),
+                ConstraintRef(entityID: l0.id, role: .whole),
+            ])
+        }
     }
 
     // MARK: - Horizontal levels a near-horizontal line
@@ -2757,6 +2830,264 @@ final class ConstraintApplyTests: XCTestCase {
                 vm.redo()
                 XCTAssertEqual(vm.activeSketch, constrained)
             }
+        }
+    }
+
+    func testParallelAndPerpendicularNeverCollapseAxisConstrainedLine() throws {
+        let prior = AppSettings.shared.anchoredSketchEntity
+        defer { AppSettings.shared.anchoredSketchEntity = prior }
+
+        for axisKind: SketchConstraintKind in [.vertical, .horizontal] {
+            for relation: SketchConstraintKind in [.parallel, .perpendicular] {
+                for preference: AnchoredSketchEntity in [.firstSelected, .lastSelected] {
+                    for tiltedFirst in [true, false] {
+                        let vm = try makeViewModel()
+                        let axisLine = axisKind == .vertical
+                            ? line(SIMD2(0, 0), SIMD2(0, 20))
+                            : line(SIMD2(0, 0), SIMD2(20, 0))
+                        let tilted = line(SIMD2(10, 0), SIMD2(15, 25))
+                        let original = Sketch(
+                            plane: .ground,
+                            entities: [axisLine, tilted],
+                            constraints: [SketchConstraint(
+                                kind: axisKind,
+                                refs: [ConstraintRef(entityID: axisLine.id, role: .whole)]
+                            )]
+                        )
+                        vm.session.perform(AddSketchCommand(sketch: original))
+                        vm.mode = .sketching(original.id, tool: nil)
+                        AppSettings.shared.anchoredSketchEntity = preference
+                        vm.selectSketchEntitiesInOrder(tiltedFirst
+                            ? [tilted.id, axisLine.id]
+                            : [axisLine.id, tilted.id])
+                        vm.applyConstraint(relation)
+
+                        let constrained = try XCTUnwrap(vm.activeSketch)
+                        XCTAssertTrue(constrained.constraints.contains { $0.kind == relation })
+                        guard let solvedAxis = currentLine(vm, id: axisLine.id),
+                              let solvedTilted = currentLine(vm, id: tilted.id) else {
+                            return XCTFail("Expected both lines")
+                        }
+                        XCTAssertEqual(simd_length(solvedAxis.b - solvedAxis.a), 20, accuracy: 1e-6,
+                                       "Axis-constrained line must not collapse (\(axisKind), \(relation), \(preference), tiltedFirst=\(tiltedFirst))")
+                        XCTAssertEqual(simd_length(solvedTilted.b - solvedTilted.a),
+                                       simd_length(SIMD2(5, 25)), accuracy: 1e-6,
+                                       "Tilted line must preserve its length")
+                        let axisDir = simd_normalize(solvedAxis.b - solvedAxis.a)
+                        let tiltedDir = simd_normalize(solvedTilted.b - solvedTilted.a)
+                        if axisKind == .vertical {
+                            XCTAssertEqual(abs(axisDir.x), 0, accuracy: 1e-6)
+                        } else {
+                            XCTAssertEqual(abs(axisDir.y), 0, accuracy: 1e-6)
+                        }
+                        if relation == .parallel {
+                            XCTAssertEqual(abs(axisDir.x * tiltedDir.y - axisDir.y * tiltedDir.x), 0, accuracy: 1e-6)
+                        } else {
+                            XCTAssertEqual(abs(simd_dot(axisDir, tiltedDir)), 0, accuracy: 1e-6)
+                        }
+                        XCTAssertLessThanOrEqual(SketchSolverBridge.residualNorm(constrained),
+                                                 EditorViewModel.overConstraintTolerance)
+                    }
+                }
+            }
+        }
+    }
+
+    func testLockedTiltedAndVerticalLineRefusesParallelAndPerpendicularWithoutCollapse() throws {
+        for relation: SketchConstraintKind in [.parallel, .perpendicular] {
+            let vm = try makeViewModel()
+            let verticalLine = line(SIMD2(0, 0), SIMD2(0, 20))
+            let lockedTilted = line(SIMD2(10, 0), SIMD2(15, 25))
+            let original = Sketch(
+                plane: .ground,
+                entities: [verticalLine, lockedTilted],
+                constraints: [
+                    SketchConstraint(kind: .vertical, refs: [ConstraintRef(entityID: verticalLine.id, role: .whole)]),
+                    SketchConstraint(kind: .fixed, refs: [ConstraintRef(entityID: lockedTilted.id, role: .whole)]),
+                ]
+            )
+            vm.session.perform(AddSketchCommand(sketch: original))
+            vm.mode = .sketching(original.id, tool: nil)
+            vm.selectSketchEntitiesInOrder([lockedTilted.id, verticalLine.id])
+            vm.applyConstraint(relation)
+
+            let after = try XCTUnwrap(vm.activeSketch)
+            XCTAssertEqual(after.constraints.count, 2,
+                           "Conflicting \(relation) must be refused instead of collapsing the vertical line")
+            XCTAssertEqual(after.entities, original.entities)
+        }
+    }
+
+    func testLineCircleTangentSelectionOrderAxisTranslationFarPivotAndConstrainedCircle() throws {
+        let prior = AppSettings.shared.anchoredSketchEntity
+        AppSettings.shared.anchoredSketchEntity = .firstSelected
+        defer { AppSettings.shared.anchoredSketchEntity = prior }
+
+        // 1. Circle 1st + Vertical-constrained line 2nd: Circle unchanged; Vertical line translates horizontally.
+        do {
+            let vm = try makeViewModel()
+            let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 5), radius: 3)
+            let vLine = line(SIMD2(10, -2), SIMD2(10, 12))
+            let original = Sketch(
+                plane: .ground,
+                entities: [circle, vLine],
+                constraints: [.init(kind: .vertical, refs: [.init(entityID: vLine.id, role: .whole)])]
+            )
+            vm.session.perform(AddSketchCommand(sketch: original))
+            vm.mode = .sketching(original.id, tool: nil)
+            vm.selectSketchEntitiesInOrder([circle.id, vLine.id])
+            vm.applyConstraint(.tangent)
+            let result = try XCTUnwrap(vm.activeSketch)
+            XCTAssertEqual(result.entities[0], circle)
+            guard let moved = currentLine(vm, id: vLine.id) else { return XCTFail("Line missing") }
+            XCTAssertEqual(moved.a.x, 3, accuracy: 1e-6)
+            XCTAssertEqual(moved.b.x, 3, accuracy: 1e-6)
+            XCTAssertEqual(moved.a.y, -2, accuracy: 1e-6)
+            XCTAssertEqual(moved.b.y, 12, accuracy: 1e-6)
+            XCTAssertLessThan(SketchSolverBridge.residualNorm(result), EditorViewModel.overConstraintTolerance)
+        }
+
+        // 2. Vertical-constrained line 1st + Circle 2nd: Vertical line unchanged; Circle translates horizontally.
+        do {
+            let vm = try makeViewModel()
+            let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 5), radius: 3)
+            let vLine = line(SIMD2(10, -2), SIMD2(10, 12))
+            let original = Sketch(
+                plane: .ground,
+                entities: [circle, vLine],
+                constraints: [.init(kind: .vertical, refs: [.init(entityID: vLine.id, role: .whole)])]
+            )
+            vm.session.perform(AddSketchCommand(sketch: original))
+            vm.mode = .sketching(original.id, tool: nil)
+            vm.selectSketchEntitiesInOrder([vLine.id, circle.id])
+            vm.applyConstraint(.tangent)
+            let result = try XCTUnwrap(vm.activeSketch)
+            XCTAssertEqual(result.entities[1], vLine)
+            guard case let .circle(_, c, r) = result.entities[0] else { return XCTFail("Circle missing") }
+            XCTAssertEqual(c.x, 7, accuracy: 1e-6)
+            XCTAssertEqual(c.y, 5, accuracy: 1e-6)
+            XCTAssertEqual(r, 3, accuracy: 1e-6)
+            XCTAssertLessThan(SketchSolverBridge.residualNorm(result), EditorViewModel.overConstraintTolerance)
+        }
+
+        // 3. Circle 1st + Horizontal-constrained line 2nd: Circle unchanged; Horizontal line translates vertically.
+        do {
+            let vm = try makeViewModel()
+            let circle = SketchEntity.circle(id: UUID(), center: SIMD2(5, 0), radius: 3)
+            let hLine = line(SIMD2(-2, 10), SIMD2(12, 10))
+            let original = Sketch(
+                plane: .ground,
+                entities: [circle, hLine],
+                constraints: [.init(kind: .horizontal, refs: [.init(entityID: hLine.id, role: .whole)])]
+            )
+            vm.session.perform(AddSketchCommand(sketch: original))
+            vm.mode = .sketching(original.id, tool: nil)
+            vm.selectSketchEntitiesInOrder([circle.id, hLine.id])
+            vm.applyConstraint(.tangent)
+            let result = try XCTUnwrap(vm.activeSketch)
+            XCTAssertEqual(result.entities[0], circle)
+            guard let moved = currentLine(vm, id: hLine.id) else { return XCTFail("Line missing") }
+            XCTAssertEqual(moved.a.x, -2, accuracy: 1e-6)
+            XCTAssertEqual(moved.b.x, 12, accuracy: 1e-6)
+            XCTAssertEqual(moved.a.y, 3, accuracy: 1e-6)
+            XCTAssertEqual(moved.b.y, 3, accuracy: 1e-6)
+            XCTAssertLessThan(SketchSolverBridge.residualNorm(result), EditorViewModel.overConstraintTolerance)
+        }
+
+        // 4. Horizontal-constrained line 1st + Circle 2nd: Horizontal line unchanged; Circle translates vertically.
+        do {
+            let vm = try makeViewModel()
+            let circle = SketchEntity.circle(id: UUID(), center: SIMD2(5, 0), radius: 3)
+            let hLine = line(SIMD2(-2, 10), SIMD2(12, 10))
+            let original = Sketch(
+                plane: .ground,
+                entities: [circle, hLine],
+                constraints: [.init(kind: .horizontal, refs: [.init(entityID: hLine.id, role: .whole)])]
+            )
+            vm.session.perform(AddSketchCommand(sketch: original))
+            vm.mode = .sketching(original.id, tool: nil)
+            vm.selectSketchEntitiesInOrder([hLine.id, circle.id])
+            vm.applyConstraint(.tangent)
+            let result = try XCTUnwrap(vm.activeSketch)
+            XCTAssertEqual(result.entities[1], hLine)
+            guard case let .circle(_, c, r) = result.entities[0] else { return XCTFail("Circle missing") }
+            XCTAssertEqual(c.x, 5, accuracy: 1e-6)
+            XCTAssertEqual(c.y, 7, accuracy: 1e-6)
+            XCTAssertEqual(r, 3, accuracy: 1e-6)
+            XCTAssertLessThan(SketchSolverBridge.residualNorm(result), EditorViewModel.overConstraintTolerance)
+        }
+
+        // 5. Circle 1st + Tilted free line 2nd: pivots around far endpoint regardless of draw direction or intersection.
+        for reverse in [false, true] {
+            for intersecting in [false, true] {
+                let vm = try makeViewModel()
+                let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 0), radius: 4)
+                let near = intersecting ? SIMD2<Double>(-1, -1) : SIMD2<Double>(4, -5)
+                let far = SIMD2<Double>(12, 8)
+                let tilted = reverse ? line(far, near) : line(near, far)
+                let original = openSketch(vm, entities: [circle, tilted])
+                vm.mode = .sketching(original.id, tool: nil)
+                vm.selectSketchEntitiesInOrder([circle.id, tilted.id])
+                vm.applyConstraint(.tangent)
+                let result = try XCTUnwrap(vm.activeSketch)
+                XCTAssertEqual(result.entities[0], circle)
+                guard let moved = currentLine(vm, id: tilted.id) else { return XCTFail("Line missing") }
+                let solvedFar = reverse ? moved.a : moved.b
+                XCTAssertLessThan(simd_distance(solvedFar, far), 1e-6,
+                                  "Far endpoint must stay pinned (reverse=\(reverse), intersecting=\(intersecting))")
+                XCTAssertEqual(simd_length(moved.b - moved.a), simd_length(far - near), accuracy: 1e-6)
+                XCTAssertLessThan(SketchSolverBridge.residualNorm(result), EditorViewModel.overConstraintTolerance)
+            }
+        }
+
+        // 6. Tilted free line 1st + Circle 2nd: Line unchanged; Circle translates along line normal keeping radius.
+        do {
+            let vm = try makeViewModel()
+            let a = SIMD2<Double>(4, -5)
+            let b = SIMD2<Double>(12, 8)
+            let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 0), radius: 4)
+            let tilted = line(a, b)
+            let original = openSketch(vm, entities: [circle, tilted])
+            vm.mode = .sketching(original.id, tool: nil)
+            vm.selectSketchEntitiesInOrder([tilted.id, circle.id])
+            vm.applyConstraint(.tangent)
+            let result = try XCTUnwrap(vm.activeSketch)
+            XCTAssertEqual(result.entities[1], tilted)
+            guard case let .circle(_, c, r) = result.entities[0] else { return XCTFail("Circle missing") }
+            XCTAssertEqual(r, 4, accuracy: 1e-6)
+            let dir = simd_normalize(b - a)
+            XCTAssertEqual(simd_dot(c - SIMD2(0, 0), dir), 0, accuracy: 1e-6,
+                           "Free circle must approach line along its normal")
+            XCTAssertLessThan(SketchSolverBridge.residualNorm(result), EditorViewModel.overConstraintTolerance)
+        }
+
+        // 7. Tilted free line 1st + Axis-constrained Circle 2nd: Circle slides along axis keeping original radius.
+        do {
+            let vm = try makeViewModel()
+            let axis = line(SIMD2(-20, 0), SIMD2(20, 0))
+            let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 0), radius: 4)
+            let tilted = line(SIMD2(10, -5), SIMD2(16, 10))
+            let original = Sketch(
+                plane: .ground,
+                entities: [axis, circle, tilted],
+                constraints: [
+                    .init(kind: .fixed, refs: [.init(entityID: axis.id, role: .whole)]),
+                    .init(kind: .coincident, refs: [
+                        .init(entityID: circle.id, role: .center),
+                        .init(entityID: axis.id, role: .whole),
+                    ]),
+                ]
+            )
+            vm.session.perform(AddSketchCommand(sketch: original))
+            vm.mode = .sketching(original.id, tool: nil)
+            vm.selectSketchEntitiesInOrder([tilted.id, circle.id])
+            vm.applyConstraint(.tangent)
+            let result = try XCTUnwrap(vm.activeSketch)
+            XCTAssertEqual(result.entities[2], tilted)
+            guard case let .circle(_, c, r) = result.entities[1] else { return XCTFail("Circle missing") }
+            XCTAssertEqual(c.y, 0, accuracy: 1e-6, "Circle center stays on the horizontal axis")
+            XCTAssertEqual(r, 4, accuracy: 1e-6, "Constrained circle must preserve its radius while sliding")
+            XCTAssertLessThan(SketchSolverBridge.residualNorm(result), EditorViewModel.overConstraintTolerance)
         }
     }
 
