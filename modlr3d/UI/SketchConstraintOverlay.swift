@@ -86,10 +86,12 @@ struct SketchConstraintOverlay: View {
                         .background(selected ? Color.blue.opacity(0.2) : Color.clear)
                         .contentShape(Rectangle())
                 } else {
-                Text(glyph.code)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(selected ? Color.white : tint)
-                    .frame(minWidth: 18, minHeight: 18)
+                    SketchToolIcon(
+                        kind: .constraint(glyph.kind),
+                        selected: selected,
+                        color: selected ? Color.white : tint
+                    )
+                    .frame(width: 18, height: 18)
                     .padding(2)
                     .background(
                         selected ? tint : Color(.systemBackground).opacity(0.9),

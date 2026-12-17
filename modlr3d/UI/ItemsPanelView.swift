@@ -71,6 +71,7 @@ struct ItemsPanelView: View {
                     }
                     ForEach(constraints, id: \.id) { row in
                         ConstraintRowView(
+                            constraintKind: row.kind,
                             code: row.code,
                             title: row.title,
                             isSelected: viewModel.selectedConstraintID == row.id,
@@ -544,6 +545,7 @@ private struct FolderRowView: View {
 /// One constraint/dimension row: a code badge, its title, tap-to-select, and a
 /// trailing trash button that deletes it (undoable, re-solves).
 private struct ConstraintRowView: View {
+    var constraintKind: SketchConstraintKind? = nil
     let code: String
     let title: String
     let isSelected: Bool
@@ -552,10 +554,16 @@ private struct ConstraintRowView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(code)
-                .font(.caption.weight(.bold))
-                .frame(width: 24)
-                .foregroundStyle(Color.blue)
+            if let constraintKind {
+                SketchToolIcon(kind: .constraint(constraintKind), selected: false, color: Color.blue)
+                    .frame(width: 18, height: 18)
+                    .frame(width: 24)
+            } else {
+                Text(code)
+                    .font(.caption.weight(.bold))
+                    .frame(width: 24)
+                    .foregroundStyle(Color.blue)
+            }
             Text(title)
                 .font(.footnote)
                 .foregroundStyle(isSelected ? Color.blue : Color.primary)
