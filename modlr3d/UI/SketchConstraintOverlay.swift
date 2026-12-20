@@ -141,7 +141,7 @@ struct SketchConstraintOverlay: View {
                 Label(L("Delete Constraint"), systemImage: "trash")
             }
         }
-        .allowsHitTesting(true)
+        .allowsHitTesting(viewModel.mode.sketchTool == nil)
         .position(position)
         .accessibilityIdentifier(
             conflicting ? "ConstraintGlyphConflict" : "ConstraintGlyph")

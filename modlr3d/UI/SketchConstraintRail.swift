@@ -68,7 +68,7 @@ struct SketchConstraintRail: View {
         let extra = viewModel.selectedConstraintID != nil
             ? (ConstraintRailLayout.rowPitch + ConstraintRailLayout.middleDivider)
             : 0
-        let remaining = availableHeight > 0 ? max(availableHeight - extra, 0) : availableHeight
+        let remaining = availableHeight > 0 ? max(availableHeight - extra, 1) : availableHeight
         return ConstraintRailLayout.split(rowCount: rows.count, available: remaining)
     }
 

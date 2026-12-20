@@ -829,8 +829,9 @@ extensions, and bisector anchor in sketch-plane coordinates
 (`SketchAngleDimensionLayout.makePlane`, `SketchAngleDimensionLayoutTests`) and
 project them through the camera so the arc and extensions stay coplanar across
 camera orbits. When the intersection falls outside the viewport or behind the
-camera, the arc is omitted (never clamped into a screen corner), extensions are
-Liang-Barsky clipped to the viewport, and the value badge stays clamped inside
+camera, both the arc and extensions are omitted (never clamped into a screen
+corner), and when the intersection is in view extensions are Liang-Barsky
+clipped to the viewport; the value badge stays clamped inside
 `safeBounds`. The arc always spans the acute angle, while the stored value is
 the angle between the lines' drawn directions (0–180°), so an obtuse value
 shows its supplement's arc.
