@@ -174,7 +174,7 @@ struct SketchDimensionOverlay: View {
     private func labelLeaders(
         _ label: EditorViewModel.SketchDimensionLabel, start: CGPoint, end: CGPoint,
         arc: (points: [CGPoint], anchor: CGPoint, rotation: Double)?,
-        lineAngle: SketchAngleDimensionLayout.Layout?,
+        lineAngle: ProjectedLineAngle?,
         radial: (tail: CGPoint, anchor: CGPoint, rotation: Double)?,
         diameter: SketchDiameterDimensionLayout?,
         linear: SketchLinearDimensionLayout.Layout?
@@ -190,11 +190,13 @@ struct SketchDimensionOverlay: View {
                 .stroke(ink.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                 .allowsHitTesting(false)
             }
-            Path { path in
-                path.addLines(lineAngle.arcPoints)
+            if lineAngle.arcPoints.count >= 2 {
+                Path { path in
+                    path.addLines(lineAngle.arcPoints)
+                }
+                .stroke(Color.blue.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                .allowsHitTesting(false)
             }
-            .stroke(Color.blue.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-            .allowsHitTesting(false)
         } else if let arc {
             Path { path in
                 path.addLines(arc.points)
@@ -273,7 +275,7 @@ struct SketchDimensionOverlay: View {
         _ label: EditorViewModel.SketchDimensionLabel, in size: CGSize,
         anchor: CGPoint, start: CGPoint, end: CGPoint,
         arc: (points: [CGPoint], anchor: CGPoint, rotation: Double)?,
-        lineAngle: SketchAngleDimensionLayout.Layout?,
+        lineAngle: ProjectedLineAngle?,
         radial: (tail: CGPoint, anchor: CGPoint, rotation: Double)?,
         diameter: SketchDiameterDimensionLayout?,
         linear: SketchLinearDimensionLayout.Layout?
@@ -347,7 +349,7 @@ struct SketchDimensionOverlay: View {
         _ label: EditorViewModel.SketchDimensionLabel, in size: CGSize,
         anchor: CGPoint, start: CGPoint, end: CGPoint,
         arc: (points: [CGPoint], anchor: CGPoint, rotation: Double)?,
-        lineAngle: SketchAngleDimensionLayout.Layout?,
+        lineAngle: ProjectedLineAngle?,
         radial: (tail: CGPoint, anchor: CGPoint, rotation: Double)?,
         diameter: SketchDiameterDimensionLayout?,
         linear: SketchLinearDimensionLayout.Layout?, conflicting: Bool
@@ -661,13 +663,18 @@ struct SketchDimensionOverlay: View {
         path.closeSubpath()
     }
 
+    private struct ProjectedLineAngle {
+        let arcPoints: [CGPoint]
+        let extensions: [SketchAngleDimensionLayout.ScreenSegment]
+        let labelAnchor: CGPoint
+    }
+
     private func lineAngleLayout(_ label: EditorViewModel.SketchDimensionLabel, in size: CGSize)
-        -> SketchAngleDimensionLayout.Layout? {
+        -> ProjectedLineAngle? {
         guard label.kind == .angle,
-              let wa1 = label.worldAngleLine1Start, let wb1 = label.worldAngleLine1End,
-              let wa2 = label.worldAngleLine2Start, let wb2 = label.worldAngleLine2End,
-              let a1 = project(wa1), let b1 = project(wb1),
-              let a2 = project(wa2), let b2 = project(wb2) else { return nil }
+              let plane = label.sketchPlane,
+              let line1 = label.angleLine1,
+              let line2 = label.angleLine2 else { return nil }
         let palette: CGFloat = 96
         let rail = railInset
         let left = AppSettings.shared.paletteOnRight ? rail : palette
@@ -678,10 +685,74 @@ struct SketchDimensionOverlay: View {
             width: max(1, size.width - left - right),
             height: max(1, size.height - 250)
         )
-        return SketchAngleDimensionLayout.make(
-            line1: (start: a1, end: b1),
-            line2: (start: a2, end: b2),
-            safeBounds: safeBounds
+        let viewportBounds = CGRect(origin: .zero, size: size)
+
+        // Compute a stable world-space arc radius (~40pt on screen) from the
+        // midpoint between the two line segments so zooming/orbiting near the
+        // intersection never explodes the radius.
+        let refLocal = ((line1.start + line1.end) + (line2.start + line2.end)) * 0.25
+        let arcRadiusWorld: Double
+        if let p0 = project(plane.toWorld(refLocal)),
+           let px = project(plane.toWorld(refLocal + SIMD2<Double>(1, 0))),
+           let py = project(plane.toWorld(refLocal + SIMD2<Double>(0, 1))) {
+            let sx = hypot(px.x - p0.x, px.y - p0.y)
+            let sy = hypot(py.x - p0.x, py.y - p0.y)
+            let pxPerUnit = Double(max(sx, sy))
+            if pxPerUnit > 1e-4 {
+                arcRadiusWorld = 40.0 / pxPerUnit
+            } else {
+                arcRadiusWorld = max(simd_distance(line1.start, line1.end), simd_distance(line2.start, line2.end)) * 0.25
+            }
+        } else {
+            arcRadiusWorld = max(simd_distance(line1.start, line1.end), simd_distance(line2.start, line2.end)) * 0.25
+        }
+
+        guard let planeLayout = SketchAngleDimensionLayout.makePlane(
+            line1: line1,
+            line2: line2,
+            arcRadius: max(arcRadiusWorld, 1e-4)
+        ) else { return nil }
+
+        // Only draw the coplanar dashed arc when the true intersection projects
+        // in front of the camera and within the viewport bounds — never clamp a
+        // screen-space circle into a corner away from the lines.
+        let worldIntersection = plane.toWorld(planeLayout.intersection)
+        let projectedIntersection = project(worldIntersection)
+        let intersectionInView = projectedIntersection.map { viewportBounds.contains($0) } ?? false
+
+        let arcPoints: [CGPoint]
+        if intersectionInView {
+            let projected = planeLayout.arcPoints.compactMap { project(plane.toWorld($0)) }
+            arcPoints = projected.count == planeLayout.arcPoints.count ? projected : []
+        } else {
+            arcPoints = []
+        }
+
+        // Clip dashed extension lines to the viewport so off-screen extensions
+        // never jump or produce extreme coordinates. Only emit extensions when
+        // both endpoints project cleanly in front of the camera.
+        let extensions: [SketchAngleDimensionLayout.ScreenSegment] = planeLayout.extensions.compactMap { seg in
+            guard intersectionInView,
+                  let s = project(plane.toWorld(seg.start)),
+                  let e = project(plane.toWorld(seg.end)) else { return nil }
+            return SketchAngleDimensionLayout.clipSegment(start: s, end: e, to: viewportBounds)
+        }
+
+        let rawBadge: CGPoint
+        if intersectionInView, let p = project(plane.toWorld(planeLayout.labelAnchor)) {
+            rawBadge = p
+        } else if let fallback = project(plane.toWorld(planeLayout.fallbackLabelAnchor)) {
+            rawBadge = fallback
+        } else if let p = project(label.worldAnchor) {
+            rawBadge = p
+        } else {
+            return nil
+        }
+        let labelAnchor = SketchAngleDimensionLayout.clamp(rawBadge, to: safeBounds, inset: 24)
+        return ProjectedLineAngle(
+            arcPoints: arcPoints,
+            extensions: extensions,
+            labelAnchor: labelAnchor
         )
     }
 

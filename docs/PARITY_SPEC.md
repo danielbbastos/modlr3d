@@ -814,16 +814,26 @@ row (still `ConstraintRail-horizontal`), so six common relations come first.
 The row names and applies whichever axis the selected line or point pair is
 nearer (`preferredOrientationConstraint`; a 45° line picks Horizontal). A
 second Horizontal/Vertical on the same operands is refused, duplicate or
-conflicting (`hasOrientationConstraint`). On-canvas H/V badges sit 22 pt off
-the line midpoint so they clear midpoint snaps and length labels; badges show
-hover/selected states and a context menu with Delete Constraint, and stay
-non-interactive while a drawing tool is armed. A two-line angle dimension
-draws a dashed arc at the lines' intersection with dashed extensions for
-segments that stop short of it, clamped inside the visible canvas when the
-intersection is off-screen (`SketchAngleDimensionLayout`,
-`SketchAngleDimensionLayoutTests`). The arc always spans the acute angle,
-while the stored value is the angle between the lines' drawn directions
-(0–180°), so an obtuse value shows its supplement's arc.
+conflicting (`hasOrientationConstraint`). On-canvas H/V badges sit off the line so they clear midpoint snaps and length
+labels; badges show hover/selected states and a context menu with Delete
+Constraint, and stay non-interactive while a drawing tool is armed. **Follow-up
+(2026-12-20):** constraint glyphs use `worldLineStart`/`worldLineEnd` to offset
+perpendicularly off lines (diagonally off points) and avoid overlapping
+dimension value labels, rectangle center controls, and other glyphs
+(`SketchConstraintOverlay.resolvePositions`). Glyph tap targets are 40×40 pt
+with the `.isSelected` accessibility trait, and when a constraint is selected
+**Delete Constraint** is pinned at the top of both the expanded rail (with a
+red trash glyph and divider) and the compact menu. Two-line angle dimensions
+compute their intersection, smallest-angle rays, dashed arc samples, dashed
+extensions, and bisector anchor in sketch-plane coordinates
+(`SketchAngleDimensionLayout.makePlane`, `SketchAngleDimensionLayoutTests`) and
+project them through the camera so the arc and extensions stay coplanar across
+camera orbits. When the intersection falls outside the viewport or behind the
+camera, the arc is omitted (never clamped into a screen corner), extensions are
+Liang-Barsky clipped to the viewport, and the value badge stays clamped inside
+`safeBounds`. The arc always spans the acute angle, while the stored value is
+the angle between the lines' drawn directions (0–180°), so an obtuse value
+shows its supplement's arc.
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 

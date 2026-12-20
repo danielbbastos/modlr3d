@@ -21588,7 +21588,8 @@ final class EditorViewModel {
         return sketch.constraints.contains { constraint in
             guard constraint.kind == .horizontal || constraint.kind == .vertical,
                   constraint.refs.count == refs.count else { return false }
-            return refs.allSatisfy { constraint.refs.contains($0) }
+            return refs.allSatisfy { ref in constraint.refs.contains(ref) }
+                && constraint.refs.allSatisfy { ref in refs.contains(ref) }
         }
     }
 
@@ -21733,6 +21734,11 @@ final class EditorViewModel {
         let slot: Int
         var isRectangleCenterLock = false
         var isCircleCenterConnection = false
+        /// World-space endpoints of the primary operand line when this constraint
+        /// applies to a line (or a 2-point H/V pair), so the overlay offsets the
+        /// badge cleanly perpendicular to the line rather than sitting on it.
+        var worldLineStart: SIMD3<Double>? = nil
+        var worldLineEnd: SIMD3<Double>? = nil
     }
 
     /// Compact badge text per constraint kind.
@@ -21805,6 +21811,20 @@ final class EditorViewModel {
                 let key = "\(sketch.id)-\((local.x * 100).rounded())-\((local.y * 100).rounded())"
                 let slot = slotAt[key, default: 0]
                 slotAt[key] = slot + 1
+                var worldLineStart: SIMD3<Double>? = nil
+                var worldLineEnd: SIMD3<Double>? = nil
+                if c.refs.count == 2,
+                   (c.kind == .horizontal || c.kind == .vertical),
+                   let p0 = localPoint(c.refs[0], in: sketch),
+                   let p1 = localPoint(c.refs[1], in: sketch),
+                   simd_distance(p0, p1) > 1e-6 {
+                    worldLineStart = sketch.plane.toWorld(p0)
+                    worldLineEnd = sketch.plane.toWorld(p1)
+                } else if let lineRef = c.refs.first(where: { $0.role == .whole }),
+                          let (a, b) = lineEndpoints(lineRef.entityID, in: sketch) {
+                    worldLineStart = sketch.plane.toWorld(a)
+                    worldLineEnd = sketch.plane.toWorld(b)
+                }
                 out.append(SketchConstraintGlyph(
                     id: c.id, sketchID: sketch.id, kind: c.kind,
                     code: Self.constraintCode(c.kind),
@@ -21823,7 +21843,9 @@ final class EditorViewModel {
                                 if case .circle = $0 { return $0.id == ref.entityID }
                                 return false
                             }
-                        }
+                        },
+                    worldLineStart: worldLineStart,
+                    worldLineEnd: worldLineEnd
                 ))
             }
         }
@@ -22147,10 +22169,9 @@ final class EditorViewModel {
         var hasCircleRadiusDirection = false
         var worldArcCenter: SIMD3<Double>? = nil
         var worldArcPoints: [SIMD3<Double>] = []
-        var worldAngleLine1Start: SIMD3<Double>? = nil
-        var worldAngleLine1End: SIMD3<Double>? = nil
-        var worldAngleLine2Start: SIMD3<Double>? = nil
-        var worldAngleLine2End: SIMD3<Double>? = nil
+        var sketchPlane: SketchPlane? = nil
+        var angleLine1: (start: SIMD2<Double>, end: SIMD2<Double>)? = nil
+        var angleLine2: (start: SIMD2<Double>, end: SIMD2<Double>)? = nil
     }
 
     /// In-flight inline edit of a dimension field (the candidate or an existing
@@ -22766,10 +22787,9 @@ final class EditorViewModel {
             if kind == .angle, refs.count == 2,
                let (a1, b1) = lineEndpoints(refs[0].entityID, in: sketch),
                let (a2, b2) = lineEndpoints(refs[1].entityID, in: sketch) {
-                label.worldAngleLine1Start = sketch.plane.toWorld(a1)
-                label.worldAngleLine1End = sketch.plane.toWorld(b1)
-                label.worldAngleLine2Start = sketch.plane.toWorld(a2)
-                label.worldAngleLine2End = sketch.plane.toWorld(b2)
+                label.sketchPlane = sketch.plane
+                label.angleLine1 = (start: a1, end: b1)
+                label.angleLine2 = (start: a2, end: b2)
             }
             if let (a, b) = projectedLine {
                 label.isStandaloneLineLength = true

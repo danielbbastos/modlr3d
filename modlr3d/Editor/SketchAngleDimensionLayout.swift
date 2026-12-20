@@ -1,165 +1,172 @@
 import Foundation
 import CoreGraphics
+import simd
 
-/// Screen-space dashed arc layout for an angle dimension between two lines.
-/// Draws the smallest (acute/right) angle near their infinite-line
-/// intersection, adds extension previews when the segments do not reach that
-/// intersection, and clamps the arc + label inside `safeBounds` when the
-/// intersection lies outside the visible canvas.
+/// Plane-space dashed arc layout for an angle dimension between two lines.
+/// All geometry (intersection, rays, arc samples, extension segments, and label
+/// anchor) is computed in the sketch's own 2D plane so projecting through the
+/// camera keeps the indicator and dashed arc coplanar with the two lines
+/// across every camera orbit.
 enum SketchAngleDimensionLayout {
-    struct Segment: Equatable {
+    struct PlaneSegment: Equatable {
+        let start: SIMD2<Double>
+        let end: SIMD2<Double>
+    }
+
+    struct PlaneLayout: Equatable {
+        /// Exact intersection of the two infinite lines in sketch-plane coords.
+        let intersection: SIMD2<Double>
+        /// Sampled polyline along the smallest angle arc in sketch-plane coords.
+        let arcPoints: [SIMD2<Double>]
+        /// Preferred angle value badge anchor along the bisector in sketch-plane coords.
+        let labelAnchor: SIMD2<Double>
+        /// Midpoint between the two line segments, used as a stable anchor when
+        /// the intersection is outside the visible viewport or behind the camera.
+        let fallbackLabelAnchor: SIMD2<Double>
+        /// Angle in radians (0...π/2).
+        let angleRadians: Double
+        /// Preview extensions for segments that do not reach `intersection`.
+        let extensions: [PlaneSegment]
+    }
+
+    struct ScreenSegment: Equatable {
         let start: CGPoint
         let end: CGPoint
     }
 
-    struct Layout: Equatable {
-        /// True intersection of the two infinite lines in screen space.
-        let intersection: CGPoint
-        /// Center used to draw the arc (`intersection`, or clamped inside `safeBounds`).
-        let arcCenter: CGPoint
-        /// Sampled polyline along the smallest angle arc.
-        let arcPoints: [CGPoint]
-        /// Position for the angle value badge.
-        let labelAnchor: CGPoint
-        /// Angle in radians (0...π/2).
-        let angleRadians: Double
-        /// Preview extensions for segments that do not reach `intersection`.
-        let extensions: [Segment]
-        /// True when `intersection` fell outside `safeBounds` and the arc was clamped.
-        let isClamped: Bool
-    }
-
-    static func make(
-        line1: (start: CGPoint, end: CGPoint),
-        line2: (start: CGPoint, end: CGPoint),
-        safeBounds: CGRect,
-        arcRadius: CGFloat = 40,
-        extensionBeyond: CGFloat = 20,
-        labelOffset: CGFloat = 20,
+    /// Compute the exact coplanar angle geometry in sketch-plane coordinates.
+    static func makePlane(
+        line1: (start: SIMD2<Double>, end: SIMD2<Double>),
+        line2: (start: SIMD2<Double>, end: SIMD2<Double>),
+        arcRadius: Double,
+        extensionBeyond: Double? = nil,
+        labelOffset: Double? = nil,
         sampleCount: Int = 24
-    ) -> Layout? {
-        let d1 = CGPoint(x: line1.end.x - line1.start.x, y: line1.end.y - line1.start.y)
-        let d2 = CGPoint(x: line2.end.x - line2.start.x, y: line2.end.y - line2.start.y)
-        let len1 = hypot(d1.x, d1.y)
-        let len2 = hypot(d2.x, d2.y)
-        guard len1 > 1, len2 > 1 else { return nil }
+    ) -> PlaneLayout? {
+        guard arcRadius > 1e-6 else { return nil }
+        let d1 = line1.end - line1.start
+        let d2 = line2.end - line2.start
+        let len1 = simd_length(d1)
+        let len2 = simd_length(d2)
+        guard len1 > 1e-6, len2 > 1e-6 else { return nil }
 
         let denom = d1.x * d2.y - d1.y * d2.x
         // Parallel or nearly parallel lines have no usable intersection.
         guard abs(denom) > len1 * len2 * 1e-4 else { return nil }
 
-        let diff = CGPoint(x: line2.start.x - line1.start.x, y: line2.start.y - line1.start.y)
+        let diff = line2.start - line1.start
         let t1 = (diff.x * d2.y - diff.y * d2.x) / denom
         let t2 = (diff.x * d1.y - diff.y * d1.x) / denom
-        let intersection = CGPoint(
-            x: line1.start.x + t1 * d1.x,
-            y: line1.start.y + t1 * d1.y
-        )
+        let intersection = line1.start + t1 * d1
 
-        func normalized(_ v: CGPoint) -> CGPoint {
-            let l = hypot(v.x, v.y)
-            guard l > 1e-6 else { return CGPoint(x: 1, y: 0) }
-            return CGPoint(x: v.x / l, y: v.y / l)
+        func normalized(_ v: SIMD2<Double>) -> SIMD2<Double> {
+            let l = simd_length(v)
+            guard l > 1e-9 else { return SIMD2<Double>(1, 0) }
+            return v / l
         }
 
-        func dot(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
-            a.x * b.x + a.y * b.y
-        }
+        let mid1 = (line1.start + line1.end) * 0.5
+        let mid2 = (line2.start + line2.end) * 0.5
+        let toMid1 = mid1 - intersection
+        let toMid2 = mid2 - intersection
+        var u1 = simd_length(toMid1) > 1e-6 ? normalized(toMid1) : normalized(d1)
+        var u2 = simd_length(toMid2) > 1e-6 ? normalized(toMid2) : normalized(d2)
 
-        // Initial ray directions point from the intersection toward each segment's midpoint.
-        let mid1 = CGPoint(x: (line1.start.x + line1.end.x) / 2, y: (line1.start.y + line1.end.y) / 2)
-        let mid2 = CGPoint(x: (line2.start.x + line2.end.x) / 2, y: (line2.start.y + line2.end.y) / 2)
-        let toMid1 = CGPoint(x: mid1.x - intersection.x, y: mid1.y - intersection.y)
-        let toMid2 = CGPoint(x: mid2.x - intersection.x, y: mid2.y - intersection.y)
-        var u1 = hypot(toMid1.x, toMid1.y) > 1e-3 ? normalized(toMid1) : normalized(d1)
-        var u2 = hypot(toMid2.x, toMid2.y) > 1e-3 ? normalized(toMid2) : normalized(d2)
-
-        // Ensure the smallest angle (≤ 90°). If obtuse, flip one ray while preferring
-        // to keep the ray aligned with the drawn segment that is closest to the intersection.
-        if dot(u1, u2) < 0 {
-            let dist1 = hypot(toMid1.x, toMid1.y)
-            let dist2 = hypot(toMid2.x, toMid2.y)
-            if dist1 < dist2 {
-                u2 = CGPoint(x: -u2.x, y: -u2.y)
+        // Always measure the smallest angle (≤ 90°). If obtuse, flip one ray
+        // while keeping the ray on the segment closest to the intersection.
+        if simd_dot(u1, u2) < 0 {
+            if simd_length(toMid1) < simd_length(toMid2) {
+                u2 = -u2
             } else {
-                u1 = CGPoint(x: -u1.x, y: -u1.y)
+                u1 = -u1
             }
         }
 
-        // Build extension preview segments when the intersection lies outside a drawn segment.
-        var extensions: [Segment] = []
-        func appendExtension(start: CGPoint, end: CGPoint, t: CGFloat) {
+        let extBeyond = extensionBeyond ?? (arcRadius * 0.5)
+        let lblOffset = labelOffset ?? (arcRadius * 0.55)
+
+        var extensions: [PlaneSegment] = []
+        func appendExtension(start: SIMD2<Double>, end: SIMD2<Double>, t: Double) {
             if t < 0 {
-                let dir = normalized(CGPoint(x: intersection.x - start.x, y: intersection.y - start.y))
-                let beyond = CGPoint(
-                    x: intersection.x + dir.x * extensionBeyond,
-                    y: intersection.y + dir.y * extensionBeyond
-                )
-                extensions.append(Segment(start: start, end: beyond))
+                let dir = normalized(intersection - start)
+                extensions.append(PlaneSegment(start: start, end: intersection + dir * extBeyond))
             } else if t > 1 {
-                let dir = normalized(CGPoint(x: intersection.x - end.x, y: intersection.y - end.y))
-                let beyond = CGPoint(
-                    x: intersection.x + dir.x * extensionBeyond,
-                    y: intersection.y + dir.y * extensionBeyond
-                )
-                extensions.append(Segment(start: end, end: beyond))
+                let dir = normalized(intersection - end)
+                extensions.append(PlaneSegment(start: end, end: intersection + dir * extBeyond))
             }
         }
         appendExtension(start: line1.start, end: line1.end, t: t1)
         appendExtension(start: line2.start, end: line2.end, t: t2)
 
-        // Clamp the arc center inside `safeBounds` when the intersection is off-screen
-        // or under surrounding chrome, keeping the arc and badge visible near the edge.
-        let margin = arcRadius + labelOffset
-        let arcBounds = insetBounds(safeBounds, by: margin)
-        let isClamped = !arcBounds.contains(intersection)
-        let arcCenter = clamp(intersection, to: arcBounds)
-
-        let angle1 = atan2(Double(u1.y), Double(u1.x))
-        let angle2 = atan2(Double(u2.y), Double(u2.x))
+        let angle1 = atan2(u1.y, u1.x)
+        let angle2 = atan2(u2.y, u2.x)
         var sweep = angle2 - angle1
         while sweep > .pi { sweep -= 2 * .pi }
         while sweep < -.pi { sweep += 2 * .pi }
 
         let count = max(sampleCount, 4)
-        let arcPoints: [CGPoint] = (0...count).map { i in
+        let arcPoints: [SIMD2<Double>] = (0...count).map { i in
             let theta = angle1 + sweep * (Double(i) / Double(count))
-            return CGPoint(
-                x: arcCenter.x + CGFloat(cos(theta)) * arcRadius,
-                y: arcCenter.y + CGFloat(sin(theta)) * arcRadius
-            )
+            return intersection + SIMD2<Double>(cos(theta), sin(theta)) * arcRadius
         }
 
-        let bisector = angle1 + sweep / 2
-        let rawLabel = CGPoint(
-            x: arcCenter.x + CGFloat(cos(bisector)) * (arcRadius + labelOffset),
-            y: arcCenter.y + CGFloat(sin(bisector)) * (arcRadius + labelOffset)
-        )
-        let labelBounds = insetBounds(safeBounds, by: 24)
-        let labelAnchor = clamp(rawLabel, to: labelBounds)
+        let bisector = angle1 + sweep * 0.5
+        let labelAnchor = intersection + SIMD2<Double>(cos(bisector), sin(bisector)) * (arcRadius + lblOffset)
+        let fallbackLabelAnchor = (mid1 + mid2) * 0.5
 
-        return Layout(
+        return PlaneLayout(
             intersection: intersection,
-            arcCenter: arcCenter,
             arcPoints: arcPoints,
             labelAnchor: labelAnchor,
+            fallbackLabelAnchor: fallbackLabelAnchor,
             angleRadians: abs(sweep),
-            extensions: extensions,
-            isClamped: isClamped
+            extensions: extensions
         )
     }
 
-    private static func insetBounds(_ rect: CGRect, by inset: CGFloat) -> CGRect {
-        let clampedX = min(inset, max(0, rect.width / 2))
-        let clampedY = min(inset, max(0, rect.height / 2))
-        return rect.insetBy(dx: clampedX, dy: clampedY)
+    /// Liang-Barsky segment clip to `rect`. Returns `nil` when the segment lies
+    /// completely outside `rect`. Prevents off-screen extension lines from
+    /// producing extreme coordinates in SwiftUI paths.
+    static func clipSegment(start: CGPoint, end: CGPoint, to rect: CGRect) -> ScreenSegment? {
+        guard !rect.isEmpty, rect.width > 0, rect.height > 0 else { return nil }
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        var t0: CGFloat = 0
+        var t1: CGFloat = 1
+
+        func clip(_ p: CGFloat, _ q: CGFloat) -> Bool {
+            if abs(p) < 1e-9 { return q >= 0 }
+            let r = q / p
+            if p < 0 {
+                if r > t1 { return false }
+                if r > t0 { t0 = r }
+            } else {
+                if r < t0 { return false }
+                if r < t1 { t1 = r }
+            }
+            return true
+        }
+
+        guard clip(-dx, start.x - rect.minX),
+              clip(dx, rect.maxX - start.x),
+              clip(-dy, start.y - rect.minY),
+              clip(dy, rect.maxY - start.y) else { return nil }
+
+        return ScreenSegment(
+            start: CGPoint(x: start.x + t0 * dx, y: start.y + t0 * dy),
+            end: CGPoint(x: start.x + t1 * dx, y: start.y + t1 * dy)
+        )
     }
 
-    private static func clamp(_ point: CGPoint, to rect: CGRect) -> CGPoint {
-        guard rect.width >= 0, rect.height >= 0 else { return point }
+    /// Clamp a badge anchor strictly inside `safeBounds`.
+    static func clamp(_ point: CGPoint, to rect: CGRect, inset: CGFloat = 24) -> CGPoint {
+        let clampedX = min(inset, max(0, rect.width / 2))
+        let clampedY = min(inset, max(0, rect.height / 2))
+        let inner = rect.insetBy(dx: clampedX, dy: clampedY)
+        guard inner.width >= 0, inner.height >= 0 else { return point }
         return CGPoint(
-            x: min(max(point.x, rect.minX), rect.maxX),
-            y: min(max(point.y, rect.minY), rect.maxY)
+            x: min(max(point.x, inner.minX), inner.maxX),
+            y: min(max(point.y, inner.minY), inner.maxY)
         )
     }
 }
