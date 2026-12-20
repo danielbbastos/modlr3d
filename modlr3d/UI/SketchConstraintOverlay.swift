@@ -21,7 +21,7 @@ struct SketchConstraintOverlay: View {
     private var ink: Color { colorScheme == .dark ? .white : .black }
 
     private static let badgeHitSize: CGFloat = 40
-    private static let badgeFootprint = CGSize(width: 34, height: 34)
+    static let badgeFootprint = CGSize(width: 34, height: 34)
     private static let lineClearance: CGFloat = 36
     private static let stackSpacing: CGFloat = 36
 
@@ -159,8 +159,8 @@ struct SketchConstraintOverlay: View {
         // Reserve space around rectangle center lock controls too.
         for marker in viewModel.sketchRectangleCenterMarkers {
             if let center = camera.worldToScreenPoint(SIMD3<Double>(marker.world)) {
-                avoidRects.append(rectCentered(at: CGPoint(x: center.x, y: center.y + EditorViewModel.rectangleCenterLockOffset),
-                                               size: CGSize(width: 36, height: 36)))
+                avoidRects.append(Self.rectCentered(at: CGPoint(x: center.x, y: center.y + EditorViewModel.rectangleCenterLockOffset),
+                                                    size: CGSize(width: 36, height: 36)))
             }
         }
 
@@ -173,7 +173,7 @@ struct SketchConstraintOverlay: View {
 
             let position: CGPoint
             if glyph.isCircleCenterConnection {
-                position = pickFreePosition(
+                position = Self.pickFreePosition(
                     candidates: [
                         CGPoint(x: anchor.x - 36, y: anchor.y + 42 + slotOffset),
                         CGPoint(x: anchor.x + 36, y: anchor.y + 42 + slotOffset),
@@ -185,20 +185,20 @@ struct SketchConstraintOverlay: View {
             } else if let ws = glyph.worldLineStart, let we = glyph.worldLineEnd,
                       let ls = camera.worldToScreenPoint(ws), let le = camera.worldToScreenPoint(we),
                       hypot(le.x - ls.x, le.y - ls.y) > 4 {
-                position = lineOffsetPosition(
+                position = Self.lineOffsetPosition(
                     anchor: anchor, lineStart: ls, lineEnd: le,
                     kind: glyph.kind, slotOffset: slotOffset,
                     avoid: avoidRects + placedRects
                 )
             } else {
-                position = pointOffsetPosition(
+                position = Self.pointOffsetPosition(
                     anchor: anchor, slotOffset: slotOffset,
                     avoid: avoidRects + placedRects
                 )
             }
 
             result[glyph.id] = position
-            placedRects.append(rectCentered(at: position, size: Self.badgeFootprint))
+            placedRects.append(Self.rectCentered(at: position, size: Self.badgeFootprint))
         }
         return result
     }
@@ -207,7 +207,7 @@ struct SketchConstraintOverlay: View {
     /// segment so it never overlaps the line stroke, then step to the opposite
     /// side or along the tangent if it would collide with a dimension label or
     /// another constraint badge.
-    private func lineOffsetPosition(
+    static func lineOffsetPosition(
         anchor: CGPoint,
         lineStart: CGPoint,
         lineEnd: CGPoint,
@@ -255,7 +255,7 @@ struct SketchConstraintOverlay: View {
 
     /// Place a point or multi-entity constraint badge diagonally off the anchor
     /// so it never covers the vertex or intersecting lines.
-    private func pointOffsetPosition(
+    static func pointOffsetPosition(
         anchor: CGPoint,
         slotOffset: CGFloat,
         avoid: [CGRect]
@@ -274,7 +274,7 @@ struct SketchConstraintOverlay: View {
         return pickFreePosition(candidates: candidates, avoid: avoid)
     }
 
-    private func pickFreePosition(candidates: [CGPoint], avoid: [CGRect]) -> CGPoint {
+    static func pickFreePosition(candidates: [CGPoint], avoid: [CGRect]) -> CGPoint {
         for candidate in candidates {
             let box = rectCentered(at: candidate, size: Self.badgeFootprint)
             if !avoid.contains(where: { $0.intersects(box) }) {
@@ -320,12 +320,12 @@ struct SketchConstraintOverlay: View {
             // Generous width/height covering the text + 44pt tap target padding.
             let width = max(68, CGFloat(label.text.count) * 11 + 24)
             let height: CGFloat = 48
-            rects.append(rectCentered(at: badgeCenter, size: CGSize(width: width, height: height)))
+            rects.append(Self.rectCentered(at: badgeCenter, size: CGSize(width: width, height: height)))
         }
         return rects
     }
 
-    private func rectCentered(at center: CGPoint, size: CGSize) -> CGRect {
+    private static func rectCentered(at center: CGPoint, size: CGSize) -> CGRect {
         CGRect(x: center.x - size.width / 2,
                y: center.y - size.height / 2,
                width: size.width,

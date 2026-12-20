@@ -732,8 +732,7 @@ struct SketchDimensionOverlay: View {
         // never jump or produce extreme coordinates. Only emit extensions when
         // both endpoints project cleanly in front of the camera.
         let extensions: [SketchAngleDimensionLayout.ScreenSegment] = planeLayout.extensions.compactMap { seg in
-            guard intersectionInView,
-                  let s = project(plane.toWorld(seg.start)),
+            guard let s = project(plane.toWorld(seg.start)),
                   let e = project(plane.toWorld(seg.end)) else { return nil }
             return SketchAngleDimensionLayout.clipSegment(start: s, end: e, to: viewportBounds)
         }

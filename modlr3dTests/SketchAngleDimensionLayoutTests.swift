@@ -97,4 +97,80 @@ final class SketchAngleDimensionLayoutTests: XCTestCase {
         XCTAssertEqual(clamped.x, safeBounds.maxX - 24, accuracy: 1e-4)
         XCTAssertEqual(clamped.y, safeBounds.minY + 24, accuracy: 1e-4)
     }
+
+    func testLineOffsetPositionOffsetsPerpendicularlyAndClearsAvoidRect() {
+        let anchor = CGPoint(x: 100, y: 100)
+        let lineStart = CGPoint(x: 0, y: 100)
+        let lineEnd = CGPoint(x: 200, y: 100)
+
+        let unblocked = SketchConstraintOverlay.lineOffsetPosition(
+            anchor: anchor,
+            lineStart: lineStart,
+            lineEnd: lineEnd,
+            kind: .horizontal,
+            slotOffset: 0,
+            avoid: []
+        )
+        XCTAssertEqual(unblocked.x, anchor.x, accuracy: 1e-4)
+        XCTAssertEqual(unblocked.y, 64, accuracy: 1e-4)
+
+        // Blocking the preferred side flips the badge to the opposite side of the line.
+        let preferredSideRect = CGRect(x: 75, y: 45, width: 50, height: 40)
+        let flipped = SketchConstraintOverlay.lineOffsetPosition(
+            anchor: anchor,
+            lineStart: lineStart,
+            lineEnd: lineEnd,
+            kind: .horizontal,
+            slotOffset: 0,
+            avoid: [preferredSideRect]
+        )
+        XCTAssertEqual(flipped.x, anchor.x, accuracy: 1e-4)
+        XCTAssertEqual(flipped.y, 136, accuracy: 1e-4)
+        let flippedBox = CGRect(
+            x: flipped.x - SketchConstraintOverlay.badgeFootprint.width / 2,
+            y: flipped.y - SketchConstraintOverlay.badgeFootprint.height / 2,
+            width: SketchConstraintOverlay.badgeFootprint.width,
+            height: SketchConstraintOverlay.badgeFootprint.height
+        )
+        XCTAssertFalse(preferredSideRect.intersects(flippedBox))
+
+        // Blocking both sides at the anchor shifts the badge along the line tangent.
+        let bothSidesRect = CGRect(x: 75, y: 45, width: 50, height: 115)
+        let shifted = SketchConstraintOverlay.lineOffsetPosition(
+            anchor: anchor,
+            lineStart: lineStart,
+            lineEnd: lineEnd,
+            kind: .horizontal,
+            slotOffset: 0,
+            avoid: [bothSidesRect]
+        )
+        XCTAssertEqual(shifted.x, 144, accuracy: 1e-4)
+        XCTAssertEqual(shifted.y, 64, accuracy: 1e-4)
+        let shiftedBox = CGRect(
+            x: shifted.x - SketchConstraintOverlay.badgeFootprint.width / 2,
+            y: shifted.y - SketchConstraintOverlay.badgeFootprint.height / 2,
+            width: SketchConstraintOverlay.badgeFootprint.width,
+            height: SketchConstraintOverlay.badgeFootprint.height
+        )
+        XCTAssertFalse(bothSidesRect.intersects(shiftedBox))
+    }
+
+    func testPickFreePositionSkipsIntersectingCandidates() {
+        let first = CGPoint(x: 100, y: 100)
+        let second = CGPoint(x: 200, y: 100)
+        let avoid = [CGRect(x: 80, y: 80, width: 40, height: 40)]
+
+        let chosen = SketchConstraintOverlay.pickFreePosition(
+            candidates: [first, second],
+            avoid: avoid
+        )
+        XCTAssertEqual(chosen, second)
+
+        // When every candidate intersects an avoid rect, falls back to the first candidate.
+        let fallback = SketchConstraintOverlay.pickFreePosition(
+            candidates: [first, second],
+            avoid: [CGRect(x: 0, y: 0, width: 300, height: 300)]
+        )
+        XCTAssertEqual(fallback, first)
+    }
 }

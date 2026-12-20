@@ -865,6 +865,36 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(vm.preferredOrientationConstraint, .horizontal)
     }
 
+    func testHasOrientationConstraintDoesNotMatchSupersetOrMismatchedCounts() throws {
+        let vm = try makeViewModel()
+        let lineA = line(SIMD2(0, 0), SIMD2(10, 0))
+        let lineB = line(SIMD2(0, 5), SIMD2(10, 5))
+        let refA = ConstraintRef(entityID: lineA.id, role: .endpointA)
+        let refB = ConstraintRef(entityID: lineB.id, role: .endpointB)
+        let refExtra = ConstraintRef(entityID: lineA.id, role: .endpointB)
+
+        let twoPointSketch = Sketch(
+            plane: .ground,
+            entities: [lineA, lineB],
+            constraints: [.init(kind: .horizontal, refs: [refA, refB])]
+        )
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refA], in: twoPointSketch),
+                       "2-point orientation constraint must not match a 1-point subset")
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refB], in: twoPointSketch))
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refA, refB, refExtra], in: twoPointSketch),
+                       "2-point orientation constraint must not match a 3-point superset")
+        XCTAssertTrue(vm.hasOrientationConstraint(on: [refB, refA], in: twoPointSketch),
+                      "Exact operand set should match regardless of order")
+
+        let onePointSketch = Sketch(
+            plane: .ground,
+            entities: [lineA, lineB],
+            constraints: [.init(kind: .vertical, refs: [refA])]
+        )
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refA, refB], in: onePointSketch),
+                       "1-point orientation constraint must not match a 2-point superset")
+    }
+
     func testLineHoverNamesSnapsBeforePlacementWithoutEditingGeometry() throws {
         let vm = try makeViewModel()
         let settings = AppSettings.shared
