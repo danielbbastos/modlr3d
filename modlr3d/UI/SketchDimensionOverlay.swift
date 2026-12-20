@@ -133,6 +133,7 @@ struct SketchDimensionOverlay: View {
            let start = project(label.worldStart),
            let end = project(label.worldEnd) {
             let arc = arcLeader(label)
+            let lineAngle = lineAngleLayout(label, in: size)
             let isLinear = label.isStandaloneLineLength || label.isRectangleSize
             let interior = label.worldRectangleCenter.flatMap(project)
             // A dragged label (live preview, or a saved/selection-lived
@@ -162,9 +163,9 @@ struct SketchDimensionOverlay: View {
                 manualAnchor: diameterDragPreviews[label.id] ?? label.worldDiameterLabelAnchor.flatMap(project), in: size) : nil
             // Leaders and the value badge are separate builders: as one
             // expression this view was too large for older Swift compilers.
-            labelLeaders(label, start: start, end: end, arc: arc, radial: radial, diameter: diameter, linear: linear)
+            labelLeaders(label, start: start, end: end, arc: arc, lineAngle: lineAngle, radial: radial, diameter: diameter, linear: linear)
             labelBadge(label, in: size, anchor: anchor, start: start, end: end,
-                       arc: arc, radial: radial, diameter: diameter, linear: linear)
+                       arc: arc, lineAngle: lineAngle, radial: radial, diameter: diameter, linear: linear)
         }
     }
 
@@ -173,11 +174,28 @@ struct SketchDimensionOverlay: View {
     private func labelLeaders(
         _ label: EditorViewModel.SketchDimensionLabel, start: CGPoint, end: CGPoint,
         arc: (points: [CGPoint], anchor: CGPoint, rotation: Double)?,
+        lineAngle: SketchAngleDimensionLayout.Layout?,
         radial: (tail: CGPoint, anchor: CGPoint, rotation: Double)?,
         diameter: SketchDiameterDimensionLayout?,
         linear: SketchLinearDimensionLayout.Layout?
     ) -> some View {
-        if let arc {
+        if let lineAngle {
+            if !lineAngle.extensions.isEmpty {
+                Path { path in
+                    for segment in lineAngle.extensions {
+                        path.move(to: segment.start)
+                        path.addLine(to: segment.end)
+                    }
+                }
+                .stroke(ink.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .allowsHitTesting(false)
+            }
+            Path { path in
+                path.addLines(lineAngle.arcPoints)
+            }
+            .stroke(Color.blue.opacity(0.75), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            .allowsHitTesting(false)
+        } else if let arc {
             Path { path in
                 path.addLines(arc.points)
                 path.move(to: start)
@@ -255,6 +273,7 @@ struct SketchDimensionOverlay: View {
         _ label: EditorViewModel.SketchDimensionLabel, in size: CGSize,
         anchor: CGPoint, start: CGPoint, end: CGPoint,
         arc: (points: [CGPoint], anchor: CGPoint, rotation: Double)?,
+        lineAngle: SketchAngleDimensionLayout.Layout?,
         radial: (tail: CGPoint, anchor: CGPoint, rotation: Double)?,
         diameter: SketchDiameterDimensionLayout?,
         linear: SketchLinearDimensionLayout.Layout?
@@ -277,7 +296,7 @@ struct SketchDimensionOverlay: View {
             // sketch conflict, and the value badge is where the user
             // looks first.
             valueButton(label, in: size, anchor: anchor, start: start, end: end,
-                        arc: arc, radial: radial, diameter: diameter, linear: linear, conflicting: conflicting)
+                        arc: arc, lineAngle: lineAngle, radial: radial, diameter: diameter, linear: linear, conflicting: conflicting)
             if let linear, viewModel.canChooseLineDimensionKind(label) {
                 distanceTypeMenu(label, linear: linear)
             }
@@ -328,6 +347,7 @@ struct SketchDimensionOverlay: View {
         _ label: EditorViewModel.SketchDimensionLabel, in size: CGSize,
         anchor: CGPoint, start: CGPoint, end: CGPoint,
         arc: (points: [CGPoint], anchor: CGPoint, rotation: Double)?,
+        lineAngle: SketchAngleDimensionLayout.Layout?,
         radial: (tail: CGPoint, anchor: CGPoint, rotation: Double)?,
         diameter: SketchDiameterDimensionLayout?,
         linear: SketchLinearDimensionLayout.Layout?, conflicting: Bool
@@ -336,7 +356,7 @@ struct SketchDimensionOverlay: View {
         let dragMask: GestureMask = diameter != nil || linear != nil ? .all : .none
         let fallback: CGPoint = linear.map { badgeWithinCanvas($0.anchor, in: size) }
             ?? anchor
-        let placed: CGPoint = arc?.anchor ?? radial?.anchor ?? diameter?.anchor ?? fallback
+        let placed: CGPoint = arc?.anchor ?? lineAngle?.labelAnchor ?? radial?.anchor ?? diameter?.anchor ?? fallback
         let position: CGPoint = label.isPolygonSideCount
             ? polygonCountAnchor(start: start, end: end, in: size) : placed
         return Button {
@@ -639,6 +659,30 @@ struct SketchDimensionOverlay: View {
         path.addLine(to: CGPoint(x: tip.x + x * 12 + y * 3,
                                 y: tip.y + y * 12 - x * 3))
         path.closeSubpath()
+    }
+
+    private func lineAngleLayout(_ label: EditorViewModel.SketchDimensionLabel, in size: CGSize)
+        -> SketchAngleDimensionLayout.Layout? {
+        guard label.kind == .angle,
+              let wa1 = label.worldAngleLine1Start, let wb1 = label.worldAngleLine1End,
+              let wa2 = label.worldAngleLine2Start, let wb2 = label.worldAngleLine2End,
+              let a1 = project(wa1), let b1 = project(wb1),
+              let a2 = project(wa2), let b2 = project(wb2) else { return nil }
+        let palette: CGFloat = 96
+        let rail = railInset
+        let left = AppSettings.shared.paletteOnRight ? rail : palette
+        let right = AppSettings.shared.paletteOnRight ? palette : rail
+        let safeBounds = CGRect(
+            x: left,
+            y: 140,
+            width: max(1, size.width - left - right),
+            height: max(1, size.height - 250)
+        )
+        return SketchAngleDimensionLayout.make(
+            line1: (start: a1, end: b1),
+            line2: (start: a2, end: b2),
+            safeBounds: safeBounds
+        )
     }
 
     private func project(_ world: SIMD3<Double>) -> CGPoint? {

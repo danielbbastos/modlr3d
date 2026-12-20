@@ -24,7 +24,7 @@ enum RailOverflow {
 /// More column. More and Settings are pinned below a divider.
 enum ConstraintRailLayout {
     /// Rows before the divider that follows Lock.
-    static let commonCount = 7
+    static let commonCount = 6
     /// Compact cells so the rail clears the view cube on iPad: a 36×32 cell
     /// with a 22pt glyph, rows `spacing` apart.
     static let cellWidth: CGFloat = 36
