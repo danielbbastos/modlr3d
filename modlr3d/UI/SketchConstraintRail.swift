@@ -220,7 +220,7 @@ struct SketchConstraintRail: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(title(action))
                     .accessibilityHint(action.prerequisite)
-                    .accessibilityIdentifier("Constraint_" + action.title.replacingOccurrences(of: " ", with: ""))
+                    .accessibilityIdentifier(menuIdentifier(action))
                 }
             }
             .padding(.vertical, 6)
@@ -280,6 +280,16 @@ struct SketchConstraintRail: View {
         return action.kind == .fixed && viewModel.canUnlockSketchSelection ? L("Unlock") : action.title
     }
 
+    /// `Constraint_<Title>` from the fixed title (so Lock keeps its id while
+    /// it reads Unlock); the H/V row uses the axis it applies, keeping the
+    /// `Constraint_Horizontal` / `Constraint_Vertical` ids of the old rows.
+    private func menuIdentifier(_ action: Action) -> String {
+        let name = action.isOrientationToggle
+            ? (resolvedKind(action) == .vertical ? "Vertical" : "Horizontal")
+            : action.title.replacingOccurrences(of: " ", with: "")
+        return "Constraint_" + name
+    }
+
     private func perform(_ action: Action) {
         let kind = resolvedKind(action)
         if kind == .fixed { viewModel.toggleSketchSelectionLock() }
@@ -290,7 +300,7 @@ struct SketchConstraintRail: View {
         Button(title(action)) { perform(action) }
             .disabled(!viewModel.canApplyConstraint(resolvedKind(action)))
             .accessibilityHint(action.prerequisite)
-            .accessibilityIdentifier("Constraint_" + action.title.replacingOccurrences(of: " ", with: ""))
+            .accessibilityIdentifier(menuIdentifier(action))
     }
 
     private var deleteConstraintButton: some View {
