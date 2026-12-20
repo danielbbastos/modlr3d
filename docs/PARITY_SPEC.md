@@ -799,7 +799,8 @@ whenever sketching (C/H/V/P/E/Q/R/O/M/Y/T/L/K), independent of the panel.
 **Constraints rail (2026-12-08, round 4):** the panel is now an icon rail on
 the right edge mirroring the sketch rail: line-and-dot constraint glyphs
 (`SketchToolIconKind.constraint`), labels outside the bar on the left, and a
-disabled row shows what it needs ("Select two lines"). The seven common
+disabled row shows what it needs ("Select two lines"). The seven (six since
+2026-12-20) common
 relations come first, then Disconnect, Dimension and Delete Constraint; More
 (`ConstraintRailMore`) and Settings (`ConstraintRailSettings`) stay pinned at
 the bottom. When the rail is taller than the room between the top hint and
@@ -808,6 +809,21 @@ the corner cluster, the rows that do not fit move into the More column
 past an open Items/Assistant panel instead of sitting under it. Any tap in
 the rail or its More column closes the column; a column taller than the room
 scrolls instead of running off-screen (the sketch rail's columns too).
+**Constraint UX pass (2026-12-20):** Horizontal and Vertical share one rail
+row (still `ConstraintRail-horizontal`), so six common relations come first.
+The row names and applies whichever axis the selected line or point pair is
+nearer (`preferredOrientationConstraint`; a 45° line picks Horizontal). A
+second Horizontal/Vertical on the same operands is refused, duplicate or
+conflicting (`hasOrientationConstraint`). On-canvas H/V badges sit 22 pt off
+the line midpoint so they clear midpoint snaps and length labels; badges show
+hover/selected states and a context menu with Delete Constraint, and stay
+non-interactive while a drawing tool is armed. A two-line angle dimension
+draws a dashed arc at the lines' intersection with dashed extensions for
+segments that stop short of it, clamped inside the visible canvas when the
+intersection is off-screen (`SketchAngleDimensionLayout`,
+`SketchAngleDimensionLayoutTests`). The arc always spans the acute angle,
+while the stored value is the angle between the lines' drawn directions
+(0–180°), so an obtuse value shows its supplement's arc.
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 

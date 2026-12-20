@@ -20944,7 +20944,10 @@ final class EditorViewModel {
             return points >= 2 || pointAndDistinctLineRefs != nil ||
                 (points == 0 && lines == 2 && meetingLineCoincidentRefs(selectedLineEntities) != nil)
         case .horizontal, .vertical:
-            return lines >= 1 || points == 2
+            guard lines >= 1 || points == 2,
+                  let sketch = activeSketch,
+                  let refs = constraintRefs(for: kind, in: sketch) else { return false }
+            return !hasOrientationConstraint(on: refs, in: sketch)
         // Spec §3.2: Parallel takes "2+ lines" — parallelism is transitive, so a
         // run of lines chains pairwise. Perpendicular stays strictly 2 (three
         // mutually perpendicular lines are impossible in 2D), and Equal Length
@@ -21099,6 +21102,12 @@ final class EditorViewModel {
     ) -> Bool {
         guard case .sketching(let sketchID, _) = mode, let sketch = activeSketch,
               !newConstraints.isEmpty else { return false }
+
+        // Reject duplicate or conflicting H/V constraints on the same operands.
+        if kind == .horizontal || kind == .vertical,
+           newConstraints.contains(where: { hasOrientationConstraint(on: $0.refs, in: sketch) }) {
+            return false
+        }
 
         // Solve the sketch with the new constraint in place; the bridge welds
         // coincident points and pulls under-defined geometry to satisfy it.
@@ -21570,6 +21579,42 @@ final class EditorViewModel {
               point.entityID != line.id else { return nil }
         return [.init(entityID: point.entityID, role: point.role),
                 .init(entityID: line.id, role: .whole)]
+    }
+
+    /// Returns true when `sketch` already carries a `.horizontal` or `.vertical`
+    /// constraint on the exact same operand set (order-insensitive).
+    func hasOrientationConstraint(on refs: [ConstraintRef], in sketch: Sketch) -> Bool {
+        guard !refs.isEmpty else { return false }
+        return sketch.constraints.contains { constraint in
+            guard constraint.kind == .horizontal || constraint.kind == .vertical,
+                  constraint.refs.count == refs.count else { return false }
+            return refs.allSatisfy { constraint.refs.contains($0) }
+        }
+    }
+
+    /// Picks `.horizontal` when the selected line (or point pair) is closer to
+    /// horizontal (`|dx| >= |dy|`), otherwise `.vertical`. Returns nil when the
+    /// selection cannot accept an H/V constraint.
+    var preferredOrientationConstraint: SketchConstraintKind? {
+        guard mode.isSketching, !isPickingSymmetryAxis, let sketch = activeSketch else { return nil }
+        let dx: Double
+        let dy: Double
+        if let line = selectedLineEntities.first,
+           let (a, b) = lineEndpoints(line.id, in: sketch) {
+            dx = abs(b.x - a.x)
+            dy = abs(b.y - a.y)
+        } else if selectedSketchPoints.count == 2 {
+            let pts = Array(selectedSketchPoints)
+            guard let a = localPoint(ConstraintRef(entityID: pts[0].entityID, role: pts[0].role), in: sketch),
+                  let b = localPoint(ConstraintRef(entityID: pts[1].entityID, role: pts[1].role), in: sketch)
+            else { return nil }
+            dx = abs(b.x - a.x)
+            dy = abs(b.y - a.y)
+        } else {
+            return nil
+        }
+        guard max(dx, dy) > 1e-9 else { return nil }
+        return dx >= dy ? .horizontal : .vertical
     }
 
     /// Map the selection to the ref layout each constraint kind expects
@@ -22102,6 +22147,10 @@ final class EditorViewModel {
         var hasCircleRadiusDirection = false
         var worldArcCenter: SIMD3<Double>? = nil
         var worldArcPoints: [SIMD3<Double>] = []
+        var worldAngleLine1Start: SIMD3<Double>? = nil
+        var worldAngleLine1End: SIMD3<Double>? = nil
+        var worldAngleLine2Start: SIMD3<Double>? = nil
+        var worldAngleLine2End: SIMD3<Double>? = nil
     }
 
     /// In-flight inline edit of a dimension field (the candidate or an existing
@@ -22714,6 +22763,14 @@ final class EditorViewModel {
                 worldEnd: sketch.plane.toWorld(g.end)
             )
             label.axisRectangleEdge = axisEdgeIndex
+            if kind == .angle, refs.count == 2,
+               let (a1, b1) = lineEndpoints(refs[0].entityID, in: sketch),
+               let (a2, b2) = lineEndpoints(refs[1].entityID, in: sketch) {
+                label.worldAngleLine1Start = sketch.plane.toWorld(a1)
+                label.worldAngleLine1End = sketch.plane.toWorld(b1)
+                label.worldAngleLine2Start = sketch.plane.toWorld(a2)
+                label.worldAngleLine2End = sketch.plane.toWorld(b2)
+            }
             if let (a, b) = projectedLine {
                 label.isStandaloneLineLength = true
                 label.isProjectedLineLength = true

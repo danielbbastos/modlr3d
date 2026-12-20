@@ -827,6 +827,44 @@ final class ConstraintApplyTests: XCTestCase {
                           "Horizontal should level the line's endpoints")
     }
 
+    func testDuplicateHorizontalOrVerticalConstraintIsPrevented() throws {
+        let vm = try makeViewModel()
+        let vLine = line(SIMD2(0, 0), SIMD2(0.5, 10))
+        _ = openSketch(vm, entities: [vLine])
+        vm.selectedSketchEntityIDs = [vLine.id]
+
+        XCTAssertEqual(vm.preferredOrientationConstraint, .vertical)
+        XCTAssertTrue(vm.canApplyConstraint(.vertical))
+        vm.applyConstraint(.vertical)
+        let countAfterFirst = vm.activeSketch?.constraints.filter { $0.kind == .vertical }.count ?? 0
+        XCTAssertEqual(countAfterFirst, 1)
+
+        XCTAssertFalse(vm.canApplyConstraint(.vertical),
+                       "Already-vertical line must not allow a duplicate vertical constraint")
+        XCTAssertFalse(vm.canApplyConstraint(.horizontal),
+                       "Already-vertical line must not allow a conflicting horizontal constraint")
+        vm.applyConstraint(.vertical)
+        let countAfterSecond = vm.activeSketch?.constraints.filter { $0.kind == .vertical }.count ?? 0
+        XCTAssertEqual(countAfterSecond, 1)
+    }
+
+    func testPreferredOrientationConstraintFollowsLineAngle() throws {
+        let vm = try makeViewModel()
+        let shallow = line(SIMD2(0, 0), SIMD2(10, 4))
+        let steep = line(SIMD2(0, 0), SIMD2(4, 10))
+        let diagonal = line(SIMD2(0, 0), SIMD2(10, 10))
+        _ = openSketch(vm, entities: [shallow, steep, diagonal])
+
+        vm.selectedSketchEntityIDs = [shallow.id]
+        XCTAssertEqual(vm.preferredOrientationConstraint, .horizontal)
+
+        vm.selectedSketchEntityIDs = [steep.id]
+        XCTAssertEqual(vm.preferredOrientationConstraint, .vertical)
+
+        vm.selectedSketchEntityIDs = [diagonal.id]
+        XCTAssertEqual(vm.preferredOrientationConstraint, .horizontal)
+    }
+
     func testLineHoverNamesSnapsBeforePlacementWithoutEditingGeometry() throws {
         let vm = try makeViewModel()
         let settings = AppSettings.shared

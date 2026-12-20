@@ -13,12 +13,14 @@ struct SketchConstraintRail: View {
         var title: String
         var kind: SketchConstraintKind
         var prerequisite: String
+        var isOrientationToggle = false
+        /// The H/V toggle keeps `horizontal` as its id: Vertical no longer has
+        /// its own row, and the rail's accessibility identifier stays stable.
         var id: String { kind.rawValue }
     }
     private let common: [Action] = [
         .init(title: L("Coincident"), kind: .coincident, prerequisite: L("Select two points, a point and line, or meeting lines")),
-        .init(title: L("Horizontal"), kind: .horizontal, prerequisite: L("Select lines or two points")),
-        .init(title: L("Vertical"), kind: .vertical, prerequisite: L("Select lines or two points")),
+        .init(title: L("Horizontal / Vertical"), kind: .horizontal, prerequisite: L("Select lines or two points"), isOrientationToggle: true),
         .init(title: L("Parallel"), kind: .parallel, prerequisite: L("Select two or more lines")),
         .init(title: L("Perpendicular"), kind: .perpendicular, prerequisite: L("Select two lines")),
         .init(title: L("Tangent"), kind: .tangent, prerequisite: L("Select a line and circle/arc, or two circles")),
@@ -103,13 +105,14 @@ struct SketchConstraintRail: View {
     private func rowView(_ row: Row, inColumn: Bool) -> some View {
         switch row {
         case .constraint(let action):
-            let enabled = viewModel.canApplyConstraint(action.kind)
+            let kind = resolvedKind(action)
+            let enabled = viewModel.canApplyConstraint(kind)
             let name = title(action)
             Button {
                 perform(action)
                 moreOpen = false
             } label: {
-                railCell(glyphCell(.constraint(action.kind), dimmed: !enabled),
+                railCell(glyphCell(.constraint(kind), dimmed: !enabled),
                          title: name, secondary: enabled ? nil : action.prerequisite,
                          dimmed: !enabled, inColumn: inColumn)
             }
@@ -259,18 +262,33 @@ struct SketchConstraintRail: View {
         .accessibilityIdentifier("ConstraintRailMenu")
     }
 
+    private func resolvedKind(_ action: Action) -> SketchConstraintKind {
+        if action.isOrientationToggle {
+            return viewModel.preferredOrientationConstraint ?? .horizontal
+        }
+        return action.kind
+    }
+
     private func title(_ action: Action) -> String {
-        action.kind == .fixed && viewModel.canUnlockSketchSelection ? L("Unlock") : action.title
+        if action.isOrientationToggle {
+            switch viewModel.preferredOrientationConstraint {
+            case .horizontal: return L("Horizontal")
+            case .vertical: return L("Vertical")
+            default: return action.title
+            }
+        }
+        return action.kind == .fixed && viewModel.canUnlockSketchSelection ? L("Unlock") : action.title
     }
 
     private func perform(_ action: Action) {
-        if action.kind == .fixed { viewModel.toggleSketchSelectionLock() }
-        else { viewModel.applyConstraint(action.kind) }
+        let kind = resolvedKind(action)
+        if kind == .fixed { viewModel.toggleSketchSelectionLock() }
+        else { viewModel.applyConstraint(kind) }
     }
 
     private func menuAction(_ action: Action) -> some View {
         Button(title(action)) { perform(action) }
-            .disabled(!viewModel.canApplyConstraint(action.kind))
+            .disabled(!viewModel.canApplyConstraint(resolvedKind(action)))
             .accessibilityHint(action.prerequisite)
             .accessibilityIdentifier("Constraint_" + action.title.replacingOccurrences(of: " ", with: ""))
     }
