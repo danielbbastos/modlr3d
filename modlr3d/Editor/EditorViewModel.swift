@@ -21118,16 +21118,77 @@ final class EditorViewModel {
         // system unsatisfiable (conflicting), refuse it — never corrupt the
         // sketch. `.fixed` (Lock) only pins existing positions, so it can never
         // conflict and is exempt.
-        if kind != .fixed,
-           SketchSolverBridge.residualNorm(proposed) > Self.overConstraintTolerance {
-            // Stage 3: name the partners of the clash, not just the fact of it.
-            let partners = SketchSolverBridge.conflictPartners(
-                in: proposed,
-                excludingConstraints: Set(newConstraints.map(\.id)),
-                tolerance: Self.overConstraintTolerance)
-            errorMessage = Self.conflictRefusalMessage(
-                adding: Self.constraintTitle(kind), partners: partners, in: proposed)
-            return false
+        //
+        // When adding Perpendicular between two nearly parallel lines, Newton
+        // iteration can collapse the free line to zero length instead of
+        // rotating it 90°. Seed a rotated initial guess on the unconstrained
+        // (or non-anchor) line before judging over-constraint.
+        let seededPerpendicular: (sketch: Sketch, anchorID: UUID, movingID: UUID)? = {
+            guard kind == .perpendicular, newConstraints.count == 1,
+                  newConstraints[0].refs.count == 2 else { return nil }
+            let id0 = newConstraints[0].refs[0].entityID
+            let id1 = newConstraints[0].refs[1].entityID
+            guard let i0 = sketch.entities.firstIndex(where: { $0.id == id0 }),
+                  let i1 = sketch.entities.firstIndex(where: { $0.id == id1 }),
+                  case let .line(_, a0, b0) = sketch.entities[i0],
+                  case let .line(_, a1, b1) = sketch.entities[i1] else { return nil }
+            let d0 = b0 - a0, d1 = b1 - a1
+            let l0 = simd_length(d0), l1 = simd_length(d1)
+            guard l0 > 1e-9, l1 > 1e-9 else { return nil }
+            let cross = abs(d0.x * d1.y - d0.y * d1.x)
+            guard cross < 0.1 * l0 * l1 else { return nil }
+            func isOrientationOrFixedConstrained(_ id: UUID) -> Bool {
+                sketch.constraints.contains { c in
+                    (c.kind == .horizontal || c.kind == .vertical || c.kind == .fixed) &&
+                    c.refs.contains(where: { $0.entityID == id })
+                }
+            }
+            let c0 = isOrientationOrFixedConstrained(id0)
+            let c1 = isOrientationOrFixedConstrained(id1)
+            let anchorID: UUID
+            let movingID: UUID
+            let movingIdx: Int
+            let movingA: SIMD2<Double>
+            let movingB: SIMD2<Double>
+            if c0 && !c1 {
+                anchorID = id0; movingID = id1; movingIdx = i1; movingA = a1; movingB = b1
+            } else if c1 && !c0 {
+                anchorID = id1; movingID = id0; movingIdx = i0; movingA = a0; movingB = b0
+            } else if AppSettings.shared.anchoredSketchEntity == .firstSelected {
+                anchorID = id0; movingID = id1; movingIdx = i1; movingA = a1; movingB = b1
+            } else {
+                anchorID = id1; movingID = id0; movingIdx = i0; movingA = a0; movingB = b0
+            }
+            let mid = (movingA + movingB) * 0.5
+            let half = (movingB - movingA) * 0.5
+            let rotated = SIMD2<Double>(-half.y, half.x)
+            var seeded = proposed
+            seeded.entities[movingIdx] = .line(id: movingID, a: mid - rotated, b: mid + rotated)
+            return (seeded, anchorID, movingID)
+        }()
+
+        let usedSeededPerpendicular: Bool
+        if kind != .fixed {
+            if SketchSolverBridge.residualNorm(proposed) > Self.overConstraintTolerance {
+                if let seed = seededPerpendicular,
+                   SketchSolverBridge.residualNorm(seed.sketch) <= Self.overConstraintTolerance {
+                    proposed = seed.sketch
+                    usedSeededPerpendicular = true
+                } else {
+                    // Stage 3: name the partners of the clash, not just the fact of it.
+                    let partners = SketchSolverBridge.conflictPartners(
+                        in: proposed,
+                        excludingConstraints: Set(newConstraints.map(\.id)),
+                        tolerance: Self.overConstraintTolerance)
+                    errorMessage = Self.conflictRefusalMessage(
+                        adding: Self.constraintTitle(kind), partners: partners, in: proposed)
+                    return false
+                }
+            } else {
+                usedSeededPerpendicular = false
+            }
+        } else {
+            usedSeededPerpendicular = false
         }
 
         // Native fixed-circle Tangent keeps the free line's length and far
@@ -21359,7 +21420,19 @@ final class EditorViewModel {
             return result.entities
         }()
         var solvedEntities: [SketchEntity]
-        if let shapePointPlacement {
+        if usedSeededPerpendicular, let seed = seededPerpendicular {
+            // Anchor the constrained/preferred line so it stays put while the
+            // free line settles cleanly at 90° with its original length.
+            var anchored = seed.sketch
+            anchored.constraints.append(.init(kind: .fixed,
+                refs: [.init(entityID: seed.anchorID, role: .whole)]))
+            let outcome = SketchSolverBridge.solveOutcome(anchored, movingEntity: nil, dragTarget: nil)
+            if outcome.converged && outcome.structuralResidual <= Self.overConstraintTolerance {
+                solvedEntities = outcome.entities
+            } else {
+                solvedEntities = SketchSolverBridge.solveOutcome(seed.sketch, movingEntity: nil, dragTarget: nil).entities
+            }
+        } else if let shapePointPlacement {
             solvedEntities = shapePointPlacement
         } else if let perpendicularPlacement {
             solvedEntities = perpendicularPlacement
@@ -21475,10 +21548,8 @@ final class EditorViewModel {
         ) { [weak self] in
             self?.session.save()
         }
-        // Paired Perpendicular, Midpoint, Tangent and point-on-line Coincident clear
-        // operands/readouts. Keep this scoped to observed forms; refusal returns
-        // earlier and must retain the user's selection.
-        if newConstraints.contains(where: clearsSelectionAfterApplying) { clearAppliedRelationSelection() }
+        // Keep the user's selected shapes/points selected after applying a
+        // constraint so follow-up constraints can be applied immediately.
         return true
     }
 

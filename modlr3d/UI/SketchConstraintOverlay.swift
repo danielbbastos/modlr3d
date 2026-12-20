@@ -141,7 +141,9 @@ struct SketchConstraintOverlay: View {
                 Label(L("Delete Constraint"), systemImage: "trash")
             }
         }
-        .allowsHitTesting(viewModel.mode.sketchTool == nil)
+        // Keep constraint badges tappable immediately after drawing a line,
+        // even while a drawing tool remains armed.
+        .allowsHitTesting(true)
         .position(position)
         .accessibilityIdentifier(
             conflicting ? "ConstraintGlyphConflict" : "ConstraintGlyph")

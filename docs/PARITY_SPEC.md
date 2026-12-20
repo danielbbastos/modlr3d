@@ -816,8 +816,8 @@ nearer (`preferredOrientationConstraint`; a 45° line picks Horizontal). A
 second Horizontal/Vertical on the same operands is refused, duplicate or
 conflicting (`hasOrientationConstraint`). On-canvas H/V badges sit off the line so they clear midpoint snaps and length
 labels; badges show hover/selected states and a context menu with Delete
-Constraint, and stay non-interactive while a drawing tool is armed. **Follow-up
-(2026-12-20):** constraint glyphs use `worldLineStart`/`worldLineEnd` to offset
+Constraint, and stay tappable right after drawing even while a drawing tool
+remains armed. **Follow-up (2026-12-20):** constraint glyphs use `worldLineStart`/`worldLineEnd` to offset
 perpendicularly off lines (diagonally off points) and avoid overlapping
 dimension value labels, rectangle center controls, and other glyphs
 (`SketchConstraintOverlay.resolvePositions`). Glyph tap targets are 40×40 pt
@@ -834,7 +834,14 @@ Liang-Barsky clipped to the viewport whenever both endpoints project in front of
 the camera; the value badge stays clamped inside `safeBounds`. The arc always
 spans the acute angle, while the stored value is
 the angle between the lines' drawn directions (0–180°), so an obtuse value
-shows its supplement's arc.
+shows its supplement's arc. Applying a constraint keeps the selected
+shapes/points selected (`commitAppliedConstraints`); `AutoConstraintEngine`
+emits H/V when a point-snapped line is axis-aligned (within `1e-3` rad) and
+accepts either the screen-space guide tolerance or `angleToleranceDeg` (1°);
+and adding Perpendicular between nearly parallel lines seeds a 90° rotated
+initial guess on the unconstrained (or non-anchor) line before checking
+over-constraint so a free line rotates 90° against a constrained vertical line
+instead of collapsing and failing.
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 
