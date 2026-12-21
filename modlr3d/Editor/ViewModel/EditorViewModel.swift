@@ -16187,19 +16187,33 @@ final class EditorViewModel {
         let analysis = SketchSolverBridge.pointStateAnalysis(sketch)
         let states = analysis.points
         let migratedEdges = migratedRectangleEdgeIDs(in: sketch)
+        let arcIDs = Set(sketch.entities.compactMap { entity -> UUID? in
+            if case .arc(let id, _, _, _, _) = entity { return id }
+            return nil
+        })
         var out: [SketchPointMarker] = []
+        var deferredArcEnds: [SketchPointMarker] = []
         out.reserveCapacity(states.count)
         for (key, state) in states {
             guard let local = localPoint(
                 ConstraintRef(entityID: key.entityID, role: key.role), in: sketch
             ) else { continue }
             let w = sketch.plane.toWorld(local)
-            out.append(SketchPointMarker(
+            let marker = SketchPointMarker(
                 id: "\(key.entityID):\(key.role.rawValue)",
                 world: SIMD3<Float>(Float(w.x), Float(w.y), Float(w.z)),
                 state: state, isRectangleCorner: analysis.rectangleCorners[key.entityID] != nil ||
                     (migratedEdges.contains(key.entityID) && (key.role == .endpointA || key.role == .endpointB))
-            ))
+            )
+            if arcIDs.contains(key.entityID) && (key.role == .endpointA || key.role == .endpointB) {
+                deferredArcEnds.append(marker)
+            } else {
+                out.append(marker)
+            }
+        }
+        for marker in deferredArcEnds {
+            if out.contains(where: { simd_distance($0.world, marker.world) < 1e-4 }) { continue }
+            out.append(marker)
         }
         for case let .rect(id, lo, hi) in sketch.entities {
             guard let corners = analysis.rectangleCorners[id], corners.count == 4 else { continue }
