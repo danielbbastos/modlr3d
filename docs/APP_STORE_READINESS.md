@@ -157,7 +157,7 @@ Two more original findings are also closed:
   gives the bottom bars a compact-width layout (horizontally scrollable rows,
   labels at natural width); 18 call sites across `EditorView` and
   `NumericInputBar` cover every contextual bar. `CompactWidthBarUITests` guards
-  it, and `docs/screenshots/iphone-*.jpg` show the result. `TARGETED_DEVICE_FAMILY`
+  it. `TARGETED_DEVICE_FAMILY`
   stays `1,2` — the iPad-only fallback (option B) was not needed.
 
 The **DEBUG agent bridge does not ship.** `modlr3d/Agent/*.swift` are each
