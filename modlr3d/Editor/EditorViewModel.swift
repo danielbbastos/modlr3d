@@ -8644,7 +8644,6 @@ final class EditorViewModel {
             }
             self.clearCircleNumericSelection(for: self.session.undoStack.undoCommands.last)
             self.clearLineDimensionSelection(for: self.session.undoStack.undoCommands.last)
-            self.clearAppliedRelationSelection(for: self.session.undoStack.undoCommands.last)
             self.clearItemRenameSelection(for: self.session.undoStack.undoCommands.last)
             self.prepareForHistoryChange()
             self.session.undo()
@@ -8659,7 +8658,6 @@ final class EditorViewModel {
             guard let self else { return nil }
             self.clearCircleNumericSelection(for: self.session.undoStack.redoCommands.last)
             self.clearLineDimensionSelection(for: self.session.undoStack.redoCommands.last)
-            self.clearAppliedRelationSelection(for: self.session.undoStack.redoCommands.last)
             self.clearItemRenameSelection(for: self.session.undoStack.redoCommands.last)
             self.prepareForHistoryChange()
             self.session.redo()
@@ -8699,60 +8697,6 @@ final class EditorViewModel {
         selectedDimensionID = nil
         selectedConstraintID = nil
         editingDimension = nil
-    }
-
-    private func clearAppliedRelationSelection(for command: DocumentCommand?) {
-        guard mode.isSketching, let sketchID = activeSketch?.id else { return }
-        func addsDeselectingRelation(_ command: DocumentCommand) -> Bool {
-            if let group = command as? CompositeCommand {
-                return group.commands.contains(where: addsDeselectingRelation)
-            }
-            guard let addition = command as? AddSketchConstraintCommand else { return false }
-            return addition.sketchID == sketchID && clearsSelectionAfterApplying(addition.constraint)
-        }
-        guard let command, addsDeselectingRelation(command) else { return }
-        clearAppliedRelationSelection()
-    }
-
-    private func clearAppliedRelationSelection() {
-        selectedSketchEntityIDs.removeAll()
-        selectedSketchPoints.removeAll()
-        selectedDimensionID = nil
-        selectedConstraintID = nil
-        editingDimension = nil
-    }
-
-    private func clearsSelectionAfterApplying(_ constraint: SketchConstraint) -> Bool {
-        let ordinaryAxisAlignment = (constraint.kind == .horizontal || constraint.kind == .vertical) && constraint.refs.count == 1 &&
-            constraint.refs[0].role == .whole && activeSketch?.entities.contains(where: {
-                if case .line = $0 { return $0.id == constraint.refs[0].entityID }
-                return false
-            }) == true
-        let ordinaryParallelPair = constraint.kind == .parallel && constraint.refs.count == 2 &&
-            constraint.refs.allSatisfy { ref in
-                ref.role == .whole && activeSketch?.entities.contains(where: {
-                    if case .line = $0 { return $0.id == ref.entityID }
-                    return false
-                }) == true
-            }
-        let shapePointPair = constraint.kind == .coincident && constraint.refs.count == 2 &&
-            constraint.refs.allSatisfy { $0.role != .whole } &&
-            constraint.refs.contains { ref in
-                activeSketch?.entities.contains { entity in
-                    if case .line = entity { return entity.id == ref.entityID }
-                    return false
-                } == true
-            } &&
-            constraint.refs.contains { ref in
-                activeSketch?.entities.contains { entity in
-                    guard entity.id == ref.entityID else { return false }
-                    switch entity { case .circle, .rect: return true; default: return false }
-                } == true
-            }
-        return ordinaryAxisAlignment || ordinaryParallelPair || shapePointPair || constraint.kind == .perpendicular || constraint.kind == .midpoint ||
-            constraint.kind == .tangent || constraint.kind == .concentric ||
-            (constraint.kind == .coincident && constraint.refs.count == 2 &&
-             constraint.refs.filter { $0.role == .whole }.count == 1)
     }
 
     /// The paired disarmed-circle numeric workflow clears its rim/readout on
@@ -15927,7 +15871,6 @@ final class EditorViewModel {
         if mode.sketchTool == .rect {
             pendingEntity = nil
             sketchStrokeStart = nil
-            sketchStrokeStartRaw = nil
             sketchStrokeCurrent = nil
             activeSnap = nil
             activeGuides = []
@@ -18882,10 +18825,6 @@ final class EditorViewModel {
 
     /// Line chaining: the endpoint of the last committed line; the next line
     /// stroke starting within snap tolerance pre-anchors exactly there.
-    /// The stroke's start BEFORE snapping, so an H/V constraint can be judged
-    /// against where the user actually aimed rather than where the grid put it.
-    private var sketchStrokeStartRaw: SIMD2<Double>?
-
     private var chainAnchor: SIMD2<Double>?
     /// Creation-only sizing intent; Escape/tool changes clear it with the chain.
     private var freshLineSizingID: UUID?
@@ -19895,7 +19834,6 @@ final class EditorViewModel {
         }
         if tool == .spline { point = beginSplineStroke(at: point, raw: raw) }
         sketchStrokeStart = point
-        sketchStrokeStartRaw = strokeStartRaw
         sketchStrokeCurrent = point
         pendingEntity = nil
         if tool == .line || tool == .arc {
@@ -19933,8 +19871,12 @@ final class EditorViewModel {
         let devVertical: Double = atan2(abs(d.x), abs(d.y))
         return constraints.filter { inferred in
             switch inferred.kind {
-            case .horizontal: axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.y, tolerance: $0) } ?? (devHorizontal <= tol)
-            case .vertical: axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.x, tolerance: $0) } ?? (devVertical <= tol)
+            case .horizontal:
+                (axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.y, tolerance: $0) } ?? false)
+                    || (devHorizontal <= tol)
+            case .vertical:
+                (axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.x, tolerance: $0) } ?? false)
+                    || (devVertical <= tol)
             default: true
             }
         }
@@ -19994,16 +19936,13 @@ final class EditorViewModel {
             )
             current = result.snappedPoint
             activeGuides = result.guides
-            // Record an H/V constraint only if the stroke was AIMED within
-            // tolerance. Both ends arrive here already pulled onto the grid,
-            // and zoomed out one grid step swallows several degrees — so a line
-            // aimed 1.6° off reached the engine as exactly 0° and picked up a
-            // Horizontal nobody asked for. The snap can still flatten the
-            // geometry (that is the grid's job); it must not manufacture a
-            // constraint. Judged raw end to raw start, so neither is displaced.
+            // Judge aim against `start` (the actual snapped anchor/chain point
+            // the guideline emanates from) rather than `sketchStrokeStartRaw`:
+            // starting slightly off a vertex/grid point must not disqualify a
+            // line dragged straight along the vertical/horizontal guide.
             pendingInferredConstraints = Self.aimedConstraints(
                 result.constraints,
-                from: sketchStrokeStartRaw,
+                from: start,
                 to: rawSketchPoint(from: ray),
                 toleranceDeg: autoConstrainSettings.angleToleranceDeg,
                 axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && inferenceTool == .line
@@ -20175,12 +20114,10 @@ final class EditorViewModel {
                 existing: sketch.entities, settings: effectiveAutoConstrainSettings
             )
             end = result.snappedPoint
-            // Same aim gate as `updateSketchStroke` — this re-run happens at
-            // release and would otherwise overwrite the gated set with one
-            // derived from the grid-snapped point.
+            // Same aim gate as `updateSketchStroke`, measured from `start`.
             pendingInferredConstraints = Self.aimedConstraints(
                 result.constraints,
-                from: sketchStrokeStartRaw,
+                from: start,
                 to: rawSketchPoint(from: ray),
                 toleranceDeg: autoConstrainSettings.angleToleranceDeg,
                 axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && inferenceTool == .line
@@ -20936,39 +20873,53 @@ final class EditorViewModel {
         let points = selectedSketchPoints.count
         let lines = selectedLineEntities.count
         let circles = selectedRadiusEntities.count
+        let otherEntities = max(0, selectedSketchEntityIDs.count - lines - circles)
+        let eligible: Bool
         switch kind {
         case .coincident:
             // A point can lie on the infinite extension of a distinct line.
             // Two whole lines only enable Coincident when an endpoint of one
             // already lies on the other line segment.
-            return points >= 2 || pointAndDistinctLineRefs != nil ||
-                (points == 0 && lines == 2 && meetingLineCoincidentRefs(selectedLineEntities) != nil)
+            eligible = (points >= 2 && circles == 0 && otherEntities == 0) ||
+                (pointAndDistinctLineRefs != nil && circles == 0 && otherEntities == 0) ||
+                (points == 0 && lines == 2 && circles == 0 && otherEntities == 0 &&
+                 meetingLineCoincidentRefs(selectedLineEntities) != nil)
         case .horizontal, .vertical:
-            guard lines >= 1 || points == 2,
-                  let sketch = activeSketch,
-                  let refs = constraintRefs(for: kind, in: sketch) else { return false }
-            return !hasOrientationConstraint(on: refs, in: sketch)
+            eligible = (lines >= 1 && circles == 0 && otherEntities == 0) ||
+                (points == 2 && lines == 0 && circles == 0 && otherEntities == 0)
         // Spec §3.2: Parallel takes "2+ lines" — parallelism is transitive, so a
         // run of lines chains pairwise. Perpendicular stays strictly 2 (three
         // mutually perpendicular lines are impossible in 2D), and Equal Length
         // keeps its documented pair form.
         case .parallel:
-            return lines >= 2
+            eligible = lines >= 2 && circles == 0 && otherEntities == 0
         case .perpendicular, .equalLength:
-            return lines == 2
+            eligible = lines == 2 && circles == 0 && otherEntities == 0
         case .equalRadius, .concentric:
-            return circles == 2
+            eligible = circles == 2 && lines == 0 && otherEntities == 0
         case .tangent:
-            return (lines == 1 && circles == 1) || circleTangentOperands != nil
+            eligible = (lines == 1 && circles == 1 && otherEntities == 0) ||
+                (lines == 0 && otherEntities == 0 && circleTangentOperands != nil)
         case .midpoint:
-            return points == 1 && lines == 1
+            eligible = points == 1 && lines == 1 && circles == 0 && otherEntities == 0
         case .symmetric:
-            return (points == 2 && lines == 1) || selectedSymmetryEntities.count == 2
+            eligible = (points == 2 && lines == 1 && circles == 0 && otherEntities == 0) ||
+                selectedSymmetryEntities.count == 2
         case .fixed:
             return points >= 1 || !selectedSketchEntityIDs.isEmpty
         case .colinear:
-            return lines == 2
+            eligible = lines == 2 && circles == 0 && otherEntities == 0
         }
+        guard eligible, let sketch = activeSketch else { return false }
+        // Symmetric two-entity selection enters axis-picking mode first; its
+        // final constraints are checked after the user picks the axis line.
+        if kind == .symmetric, selectedSymmetryEntities.count == 2 { return true }
+        let candidates = constraintsToApply(kind, in: sketch)
+        guard !candidates.isEmpty else { return false }
+        if candidates.contains(where: { hasIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch) }) {
+            return false
+        }
+        return candidates.contains { !hasDuplicateOrIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch) }
     }
 
     /// Points explicitly addressable by the constraint model. Primitive
@@ -21103,10 +21054,23 @@ final class EditorViewModel {
         guard case .sketching(let sketchID, _) = mode, let sketch = activeSketch,
               !newConstraints.isEmpty else { return false }
 
-        // Reject duplicate or conflicting H/V constraints on the same operands.
-        if kind == .horizontal || kind == .vertical,
-           newConstraints.contains(where: { hasOrientationConstraint(on: $0.refs, in: sketch) }) {
-            return false
+        // Reject duplicate or mutually incompatible constraints on the same operands.
+        var newConstraints = newConstraints
+        if kind != .fixed {
+            if newConstraints.contains(where: {
+                hasIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch)
+            }) {
+                return false
+            }
+            newConstraints = newConstraints.filter {
+                !hasDuplicateOrIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch)
+            }
+            guard !newConstraints.isEmpty else { return false }
+        } else {
+            newConstraints = newConstraints.filter {
+                !hasDuplicateOrIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch)
+            }
+            guard !newConstraints.isEmpty else { return false }
         }
 
         // Solve the sketch with the new constraint in place; the bridge welds
@@ -21118,16 +21082,77 @@ final class EditorViewModel {
         // system unsatisfiable (conflicting), refuse it — never corrupt the
         // sketch. `.fixed` (Lock) only pins existing positions, so it can never
         // conflict and is exempt.
-        if kind != .fixed,
-           SketchSolverBridge.residualNorm(proposed) > Self.overConstraintTolerance {
-            // Stage 3: name the partners of the clash, not just the fact of it.
-            let partners = SketchSolverBridge.conflictPartners(
-                in: proposed,
-                excludingConstraints: Set(newConstraints.map(\.id)),
-                tolerance: Self.overConstraintTolerance)
-            errorMessage = Self.conflictRefusalMessage(
-                adding: Self.constraintTitle(kind), partners: partners, in: proposed)
-            return false
+        //
+        // When adding Perpendicular between two nearly parallel lines, Newton
+        // iteration can collapse the free line to zero length instead of
+        // rotating it 90°. Seed a rotated initial guess on the unconstrained
+        // (or non-anchor) line before judging over-constraint.
+        let seededPerpendicular: (sketch: Sketch, anchorID: UUID, movingID: UUID)? = {
+            guard kind == .perpendicular, newConstraints.count == 1,
+                  newConstraints[0].refs.count == 2 else { return nil }
+            let id0 = newConstraints[0].refs[0].entityID
+            let id1 = newConstraints[0].refs[1].entityID
+            guard let i0 = sketch.entities.firstIndex(where: { $0.id == id0 }),
+                  let i1 = sketch.entities.firstIndex(where: { $0.id == id1 }),
+                  case let .line(_, a0, b0) = sketch.entities[i0],
+                  case let .line(_, a1, b1) = sketch.entities[i1] else { return nil }
+            let d0 = b0 - a0, d1 = b1 - a1
+            let l0 = simd_length(d0), l1 = simd_length(d1)
+            guard l0 > 1e-9, l1 > 1e-9 else { return nil }
+            let cross = abs(d0.x * d1.y - d0.y * d1.x)
+            guard cross < 0.1 * l0 * l1 else { return nil }
+            func isOrientationOrFixedConstrained(_ id: UUID) -> Bool {
+                sketch.constraints.contains { c in
+                    (c.kind == .horizontal || c.kind == .vertical || c.kind == .fixed) &&
+                    c.refs.contains(where: { $0.entityID == id })
+                }
+            }
+            let c0 = isOrientationOrFixedConstrained(id0)
+            let c1 = isOrientationOrFixedConstrained(id1)
+            let anchorID: UUID
+            let movingID: UUID
+            let movingIdx: Int
+            let movingA: SIMD2<Double>
+            let movingB: SIMD2<Double>
+            if c0 && !c1 {
+                anchorID = id0; movingID = id1; movingIdx = i1; movingA = a1; movingB = b1
+            } else if c1 && !c0 {
+                anchorID = id1; movingID = id0; movingIdx = i0; movingA = a0; movingB = b0
+            } else if AppSettings.shared.anchoredSketchEntity == .firstSelected {
+                anchorID = id0; movingID = id1; movingIdx = i1; movingA = a1; movingB = b1
+            } else {
+                anchorID = id1; movingID = id0; movingIdx = i0; movingA = a0; movingB = b0
+            }
+            let mid = (movingA + movingB) * 0.5
+            let half = (movingB - movingA) * 0.5
+            let rotated = SIMD2<Double>(-half.y, half.x)
+            var seeded = proposed
+            seeded.entities[movingIdx] = .line(id: movingID, a: mid - rotated, b: mid + rotated)
+            return (seeded, anchorID, movingID)
+        }()
+
+        let usedSeededPerpendicular: Bool
+        if kind != .fixed {
+            if SketchSolverBridge.residualNorm(proposed) > Self.overConstraintTolerance {
+                if let seed = seededPerpendicular,
+                   SketchSolverBridge.residualNorm(seed.sketch) <= Self.overConstraintTolerance {
+                    proposed = seed.sketch
+                    usedSeededPerpendicular = true
+                } else {
+                    // Stage 3: name the partners of the clash, not just the fact of it.
+                    let partners = SketchSolverBridge.conflictPartners(
+                        in: proposed,
+                        excludingConstraints: Set(newConstraints.map(\.id)),
+                        tolerance: Self.overConstraintTolerance)
+                    errorMessage = Self.conflictRefusalMessage(
+                        adding: Self.constraintTitle(kind), partners: partners, in: proposed)
+                    return false
+                }
+            } else {
+                usedSeededPerpendicular = false
+            }
+        } else {
+            usedSeededPerpendicular = false
         }
 
         // Native fixed-circle Tangent keeps the free line's length and far
@@ -21274,11 +21299,23 @@ final class EditorViewModel {
                     }
                 }
             }
-            // A saved whole-line Lock outranks First/Last selection. Seed the
-            // other line's length-preserving rotation around that actual anchor;
-            // projecting the locked line toward the free one would shorten it.
-            if !isWholeLocked(anchorIndex), isWholeLocked(1 - anchorIndex) {
-                anchorIndex = 1 - anchorIndex
+            func isOrientationConstrained(_ index: Int) -> Bool {
+                sketch.constraints.contains { constraint in
+                    (constraint.kind == .horizontal || constraint.kind == .vertical) &&
+                    constraint.refs.count == 1 &&
+                    constraint.refs[0].role == .whole &&
+                    constraint.refs[0].entityID == orderedOperands[index]
+                }
+            }
+            // A saved whole-line Lock (then a whole-line H/V constraint)
+            // outranks First/Last selection so the constrained line stays put
+            // while the free line tilts to match it.
+            if !isWholeLocked(anchorIndex) {
+                if isWholeLocked(1 - anchorIndex) {
+                    anchorIndex = 1 - anchorIndex
+                } else if !isOrientationConstrained(anchorIndex), isOrientationConstrained(1 - anchorIndex) {
+                    anchorIndex = 1 - anchorIndex
+                }
             }
             func tryAnchor(_ idx: Int) -> [SketchEntity]? {
                 let movingIndex = 1 - idx
@@ -21288,10 +21325,87 @@ final class EditorViewModel {
                 else { return nil }
                 var direction = simd_normalize(anchorB - anchorA)
                 if simd_dot(direction, b - a) < 0 { direction = -direction }
-                return SketchSolverBridge.solvePointTransform(proposed, targets: [
-                    .line(id: id, a: a, b: a + direction * simd_length(b - a)),
+                let movingLen = simd_length(b - a)
+                let baseTargets: [SketchEntity] = [
+                    .line(id: id, a: a, b: a + direction * movingLen),
                     .line(id: anchorID, a: anchorA, b: anchorB)
-                ], preservingLineID: anchorID)
+                ]
+                // Preserve radii (and prefer keeping the center near home) for
+                // any circle/arc tangent to either line so making two tangent
+                // lines parallel never shrinks the circle to a point or flings
+                // it far away.
+                let lineIDs: Set<UUID> = [id, anchorID]
+                let tangentCircleIDs = Set(sketch.constraints.compactMap { c -> UUID? in
+                    guard c.kind == .tangent,
+                          c.refs.contains(where: { lineIDs.contains($0.entityID) }) else { return nil }
+                    return c.refs.first(where: { !lineIDs.contains($0.entityID) })?.entityID
+                })
+                let tangentCircles = sketch.entities.filter { entity in
+                    guard tangentCircleIDs.contains(entity.id) else { return false }
+                    switch entity {
+                    case .circle, .arc: return true
+                    default: return false
+                    }
+                }
+                if !tangentCircles.isEmpty {
+                    // When the moving line is tangent to a circle, compute its
+                    // exact tilted position around that circle's tangent point
+                    // so its length and horizontal position stay unchanged.
+                    let movingCircle: (center: SIMD2<Double>, radius: Double)? = sketch.constraints.compactMap { c -> (center: SIMD2<Double>, radius: Double)? in
+                        guard c.kind == .tangent,
+                              c.refs.contains(where: { $0.entityID == id }),
+                              let cid = c.refs.first(where: { $0.entityID != id })?.entityID,
+                              let entity = tangentCircles.first(where: { $0.id == cid }) else { return nil }
+                        switch entity {
+                        case let .circle(_, center, radius), let .arc(_, center, radius, _, _):
+                            return (center, radius)
+                        default:
+                            return nil
+                        }
+                    }.first
+                    var tiltedTargets = baseTargets
+                    if let mc = movingCircle {
+                        let d = b - a
+                        let tOrig = simd_dot(mc.center - a, d) / (movingLen * movingLen)
+                        let footOrig = a + d * tOrig
+                        var normal = SIMD2<Double>(-direction.y, direction.x)
+                        if simd_dot(footOrig - mc.center, normal) < 0 { normal = -normal }
+                        let newFoot = mc.center + normal * mc.radius
+                        let newA = newFoot - direction * (tOrig * movingLen)
+                        let newB = newA + direction * movingLen
+                        tiltedTargets = [
+                            .line(id: id, a: newA, b: newB),
+                            .line(id: anchorID, a: anchorA, b: anchorB)
+                        ]
+                    }
+                    var radiusPreferred = proposed
+                    for circle in tangentCircles {
+                        let radius: Double
+                        switch circle {
+                        case let .circle(_, _, r), let .arc(_, _, r, _, _): radius = r
+                        default: continue
+                        }
+                        radiusPreferred.dimensions.append(.init(
+                            kind: .radius,
+                            refs: [.init(entityID: circle.id, role: .center)],
+                            value: radius
+                        ))
+                    }
+                    var centerAndRadiusPreferred = radiusPreferred
+                    for circle in tangentCircles {
+                        centerAndRadiusPreferred.constraints.append(.init(
+                            kind: .fixed,
+                            refs: [.init(entityID: circle.id, role: .center)]
+                        ))
+                    }
+                    if let solved = SketchSolverBridge.solvePointTransform(
+                        centerAndRadiusPreferred, targets: tiltedTargets, preservingLineID: anchorID
+                    ) { return solved }
+                    if let solved = SketchSolverBridge.solvePointTransform(
+                        radiusPreferred, targets: tiltedTargets, preservingLineID: anchorID
+                    ) { return solved }
+                }
+                return SketchSolverBridge.solvePointTransform(proposed, targets: baseTargets, preservingLineID: anchorID)
             }
             return tryAnchor(anchorIndex) ?? tryAnchor(1 - anchorIndex)
         }()
@@ -21358,9 +21472,48 @@ final class EditorViewModel {
             guard result.converged, result.structuralResidual <= Self.overConstraintTolerance else { return nil }
             return result.entities
         }()
+        // When Coincident pairs a selected point (first) with a whole line
+        // (second), translate the line rigidly along its perpendicular so it
+        // passes through the point WITHOUT stretching/exploding its length.
+        let pointOnLinePlacement: [SketchEntity]? = {
+            guard kind == .coincident, newConstraints.count == 1,
+                  newConstraints[0].refs.count == 2,
+                  let preferredAnchor else { return nil }
+            let refs = newConstraints[0].refs
+            guard let pointRef = refs.first(where: { $0.role != .whole }),
+                  let lineRef = refs.first(where: { $0.role == .whole }),
+                  lineRef.entityID != preferredAnchor,
+                  let targetPoint = localPoint(pointRef, in: sketch),
+                  case let .line(lineID, la, lb)? = sketch.entities.first(where: { $0.id == lineRef.entityID })
+            else { return nil }
+            let dir = lb - la
+            let len = simd_length(dir)
+            guard len > 1e-9 else { return nil }
+            let unit = dir / len
+            let normal = SIMD2<Double>(-unit.y, unit.x)
+            let shift = normal * simd_dot(targetPoint - la, normal)
+            return SketchSolverBridge.solvePointTransform(
+                proposed,
+                targets: [.line(id: lineID, a: la + shift, b: lb + shift)]
+            )
+        }()
         var solvedEntities: [SketchEntity]
-        if let shapePointPlacement {
+        if usedSeededPerpendicular, let seed = seededPerpendicular {
+            // Anchor the constrained/preferred line so it stays put while the
+            // free line settles cleanly at 90° with its original length.
+            var anchored = seed.sketch
+            anchored.constraints.append(.init(kind: .fixed,
+                refs: [.init(entityID: seed.anchorID, role: .whole)]))
+            let outcome = SketchSolverBridge.solveOutcome(anchored, movingEntity: nil, dragTarget: nil)
+            if outcome.converged && outcome.structuralResidual <= Self.overConstraintTolerance {
+                solvedEntities = outcome.entities
+            } else {
+                solvedEntities = SketchSolverBridge.solveOutcome(seed.sketch, movingEntity: nil, dragTarget: nil).entities
+            }
+        } else if let shapePointPlacement {
             solvedEntities = shapePointPlacement
+        } else if let pointOnLinePlacement {
+            solvedEntities = pointOnLinePlacement
         } else if let perpendicularPlacement {
             solvedEntities = perpendicularPlacement
         } else if let parallelPlacement {
@@ -21475,10 +21628,8 @@ final class EditorViewModel {
         ) { [weak self] in
             self?.session.save()
         }
-        // Paired Perpendicular, Midpoint, Tangent and point-on-line Coincident clear
-        // operands/readouts. Keep this scoped to observed forms; refusal returns
-        // earlier and must retain the user's selection.
-        if newConstraints.contains(where: clearsSelectionAfterApplying) { clearAppliedRelationSelection() }
+        // Keep the user's selected shapes/points selected after applying a
+        // constraint so follow-up constraints can be applied immediately.
         return true
     }
 
@@ -21581,15 +21732,55 @@ final class EditorViewModel {
                 .init(entityID: line.id, role: .whole)]
     }
 
+    /// Order-insensitive equality between two constraint operand lists.
+    private func sameOperandSet(_ a: [ConstraintRef], _ b: [ConstraintRef]) -> Bool {
+        guard !a.isEmpty, a.count == b.count else { return false }
+        return a.allSatisfy { ref in b.contains(ref) }
+            && b.allSatisfy { ref in a.contains(ref) }
+    }
+
+    /// Constraint kinds that are mutually exclusive with `kind` on the exact
+    /// same operand set (duplicates of `kind` are always blocked too).
+    private static func incompatibleKinds(with kind: SketchConstraintKind) -> [SketchConstraintKind] {
+        switch kind {
+        case .horizontal: return [.vertical]
+        case .vertical: return [.horizontal]
+        case .parallel: return [.perpendicular, .colinear]
+        case .perpendicular: return [.parallel, .colinear]
+        case .colinear: return [.perpendicular, .parallel]
+        default: return []
+        }
+    }
+
+    /// Returns true when `sketch` already carries a mutually incompatible
+    /// constraint (excluding exact duplicates of `kind`) on the same operands.
+    private func hasIncompatibleConstraint(
+        kind: SketchConstraintKind, on refs: [ConstraintRef], in sketch: Sketch
+    ) -> Bool {
+        guard !refs.isEmpty else { return false }
+        let incompat = Self.incompatibleKinds(with: kind)
+        guard !incompat.isEmpty else { return false }
+        return sketch.constraints.contains { constraint in
+            incompat.contains(constraint.kind) && sameOperandSet(constraint.refs, refs)
+        }
+    }
+
+    /// Returns true when `sketch` already carries `kind` or a mutually
+    /// incompatible constraint on the exact same operand set (order-insensitive).
+    func hasDuplicateOrIncompatibleConstraint(
+        kind: SketchConstraintKind, on refs: [ConstraintRef], in sketch: Sketch
+    ) -> Bool {
+        guard !refs.isEmpty else { return false }
+        let blocked = [kind] + Self.incompatibleKinds(with: kind)
+        return sketch.constraints.contains { constraint in
+            blocked.contains(constraint.kind) && sameOperandSet(constraint.refs, refs)
+        }
+    }
+
     /// Returns true when `sketch` already carries a `.horizontal` or `.vertical`
     /// constraint on the exact same operand set (order-insensitive).
     func hasOrientationConstraint(on refs: [ConstraintRef], in sketch: Sketch) -> Bool {
-        guard !refs.isEmpty else { return false }
-        return sketch.constraints.contains { constraint in
-            guard constraint.kind == .horizontal || constraint.kind == .vertical,
-                  constraint.refs.count == refs.count else { return false }
-            return refs.allSatisfy { constraint.refs.contains($0) }
-        }
+        hasDuplicateOrIncompatibleConstraint(kind: .horizontal, on: refs, in: sketch)
     }
 
     /// Picks `.horizontal` when the selected line (or point pair) is closer to
@@ -21733,6 +21924,15 @@ final class EditorViewModel {
         let slot: Int
         var isRectangleCenterLock = false
         var isCircleCenterConnection = false
+        /// World-space endpoints of the primary operand line when this constraint
+        /// applies to a line (or a 2-point H/V pair), so the overlay offsets the
+        /// badge cleanly perpendicular to the line rather than sitting on it.
+        var worldLineStart: SIMD3<Double>? = nil
+        var worldLineEnd: SIMD3<Double>? = nil
+        /// Dashed extension segment connecting a tangent line endpoint to the
+        /// tangent contact point on its circle/arc when the segment stops short.
+        var worldTangentExtensionStart: SIMD3<Double>? = nil
+        var worldTangentExtensionEnd: SIMD3<Double>? = nil
     }
 
     /// Compact badge text per constraint kind.
@@ -21754,9 +21954,52 @@ final class EditorViewModel {
         }
     }
 
+    /// Tangent contact geometry for a line-to-circle/arc `.tangent` constraint.
+    /// Returns the perpendicular foot on the infinite line (the true tangent
+    /// contact point) and a dashed extension segment if the line segment stops
+    /// short of that point.
+    private func lineCircleTangentGeometry(
+        _ c: SketchConstraint, in sketch: Sketch
+    ) -> (foot: SIMD2<Double>, extension: (SIMD2<Double>, SIMD2<Double>)?, lineStart: SIMD2<Double>, lineEnd: SIMD2<Double>)? {
+        guard c.kind == .tangent, c.refs.count == 2 else { return nil }
+        var lineEndpointsPair: (SIMD2<Double>, SIMD2<Double>)?
+        var circleCenter: SIMD2<Double>?
+        for ref in c.refs {
+            if let entity = sketch.entities.first(where: { $0.id == ref.entityID }) {
+                switch entity {
+                case let .line(_, a, b):
+                    lineEndpointsPair = (a, b)
+                case let .circle(_, center, _), let .arc(_, center, _, _, _):
+                    circleCenter = center
+                default:
+                    break
+                }
+            }
+        }
+        guard let (la, lb) = lineEndpointsPair, let center = circleCenter else { return nil }
+        let d = lb - la
+        let lenSq = simd_dot(d, d)
+        guard lenSq > 1e-12 else { return nil }
+        let t = simd_dot(center - la, d) / lenSq
+        let foot = la + d * t
+        let ext: (SIMD2<Double>, SIMD2<Double>)?
+        if t < 0 {
+            ext = (la, foot)
+        } else if t > 1 {
+            ext = (lb, foot)
+        } else {
+            ext = nil
+        }
+        return (foot, ext, la, lb)
+    }
+
     /// Local-plane anchor of a constraint: the average of its operands' points
     /// (whole-line operands contribute their midpoint via `localPoint`).
+    /// For line-circle Tangent constraints, anchor at the exact tangent foot.
     private func constraintAnchorLocal(_ c: SketchConstraint, in sketch: Sketch) -> SIMD2<Double>? {
+        if let tangent = lineCircleTangentGeometry(c, in: sketch) {
+            return tangent.foot
+        }
         var sum = SIMD2<Double>(0, 0)
         var n = 0
         for ref in c.refs {
@@ -21805,6 +22048,29 @@ final class EditorViewModel {
                 let key = "\(sketch.id)-\((local.x * 100).rounded())-\((local.y * 100).rounded())"
                 let slot = slotAt[key, default: 0]
                 slotAt[key] = slot + 1
+                var worldLineStart: SIMD3<Double>? = nil
+                var worldLineEnd: SIMD3<Double>? = nil
+                var worldTangentExtensionStart: SIMD3<Double>? = nil
+                var worldTangentExtensionEnd: SIMD3<Double>? = nil
+                if let tangent = lineCircleTangentGeometry(c, in: sketch) {
+                    worldLineStart = sketch.plane.toWorld(tangent.lineStart)
+                    worldLineEnd = sketch.plane.toWorld(tangent.lineEnd)
+                    if let ext = tangent.extension {
+                        worldTangentExtensionStart = sketch.plane.toWorld(ext.0)
+                        worldTangentExtensionEnd = sketch.plane.toWorld(ext.1)
+                    }
+                } else if c.refs.count == 2,
+                   (c.kind == .horizontal || c.kind == .vertical),
+                   let p0 = localPoint(c.refs[0], in: sketch),
+                   let p1 = localPoint(c.refs[1], in: sketch),
+                   simd_distance(p0, p1) > 1e-6 {
+                    worldLineStart = sketch.plane.toWorld(p0)
+                    worldLineEnd = sketch.plane.toWorld(p1)
+                } else if let lineRef = c.refs.first(where: { $0.role == .whole }),
+                          let (a, b) = lineEndpoints(lineRef.entityID, in: sketch) {
+                    worldLineStart = sketch.plane.toWorld(a)
+                    worldLineEnd = sketch.plane.toWorld(b)
+                }
                 out.append(SketchConstraintGlyph(
                     id: c.id, sketchID: sketch.id, kind: c.kind,
                     code: Self.constraintCode(c.kind),
@@ -21823,7 +22089,11 @@ final class EditorViewModel {
                                 if case .circle = $0 { return $0.id == ref.entityID }
                                 return false
                             }
-                        }
+                        },
+                    worldLineStart: worldLineStart,
+                    worldLineEnd: worldLineEnd,
+                    worldTangentExtensionStart: worldTangentExtensionStart,
+                    worldTangentExtensionEnd: worldTangentExtensionEnd
                 ))
             }
         }
@@ -22147,10 +22417,9 @@ final class EditorViewModel {
         var hasCircleRadiusDirection = false
         var worldArcCenter: SIMD3<Double>? = nil
         var worldArcPoints: [SIMD3<Double>] = []
-        var worldAngleLine1Start: SIMD3<Double>? = nil
-        var worldAngleLine1End: SIMD3<Double>? = nil
-        var worldAngleLine2Start: SIMD3<Double>? = nil
-        var worldAngleLine2End: SIMD3<Double>? = nil
+        var sketchPlane: SketchPlane? = nil
+        var angleLine1: (start: SIMD2<Double>, end: SIMD2<Double>)? = nil
+        var angleLine2: (start: SIMD2<Double>, end: SIMD2<Double>)? = nil
     }
 
     /// In-flight inline edit of a dimension field (the candidate or an existing
@@ -22766,10 +23035,9 @@ final class EditorViewModel {
             if kind == .angle, refs.count == 2,
                let (a1, b1) = lineEndpoints(refs[0].entityID, in: sketch),
                let (a2, b2) = lineEndpoints(refs[1].entityID, in: sketch) {
-                label.worldAngleLine1Start = sketch.plane.toWorld(a1)
-                label.worldAngleLine1End = sketch.plane.toWorld(b1)
-                label.worldAngleLine2Start = sketch.plane.toWorld(a2)
-                label.worldAngleLine2End = sketch.plane.toWorld(b2)
+                label.sketchPlane = sketch.plane
+                label.angleLine1 = (start: a1, end: b1)
+                label.angleLine2 = (start: a2, end: b2)
             }
             if let (a, b) = projectedLine {
                 label.isStandaloneLineLength = true

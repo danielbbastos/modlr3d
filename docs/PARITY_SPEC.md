@@ -811,19 +811,45 @@ the rail or its More column closes the column; a column taller than the room
 scrolls instead of running off-screen (the sketch rail's columns too).
 **Constraint UX pass (2026-12-20):** Horizontal and Vertical share one rail
 row (still `ConstraintRail-horizontal`), so six common relations come first.
-The row names and applies whichever axis the selected line or point pair is
-nearer (`preferredOrientationConstraint`; a 45° line picks Horizontal). A
-second Horizontal/Vertical on the same operands is refused, duplicate or
-conflicting (`hasOrientationConstraint`). On-canvas H/V badges sit 22 pt off
-the line midpoint so they clear midpoint snaps and length labels; badges show
-hover/selected states and a context menu with Delete Constraint, and stay
-non-interactive while a drawing tool is armed. A two-line angle dimension
-draws a dashed arc at the lines' intersection with dashed extensions for
-segments that stop short of it, clamped inside the visible canvas when the
-intersection is off-screen (`SketchAngleDimensionLayout`,
-`SketchAngleDimensionLayoutTests`). The arc always spans the acute angle,
-while the stored value is the angle between the lines' drawn directions
-(0–180°), so an obtuse value shows its supplement's arc.
+The row always reads `Horizontal / Vertical` and applies whichever axis the
+selected line or point pair is nearer (`preferredOrientationConstraint`; a 45°
+line picks Horizontal). Duplicate and mutually incompatible constraints on the
+exact same operand set are blocked across all constraint kinds
+(`hasDuplicateOrIncompatibleConstraint`): buttons are disabled in
+`canApplyConstraint` and rejected in `commitAppliedConstraints` until the
+blocking constraint is removed (`horizontal`↔`vertical`,
+`parallel`↔`perpendicular`↔`colinear`). Selected shape points highlight in
+amber (`Color.orange`) matching selected shapes (`SketchPointStateOverlay`). On-canvas H/V badges sit off the line so they clear midpoint snaps and length
+labels; badges show hover/selected states and a context menu with Delete
+Constraint, and stay tappable right after drawing even while a drawing tool
+remains armed. **Follow-up (2026-12-20):** constraint glyphs use `worldLineStart`/`worldLineEnd` to offset
+perpendicularly off lines (diagonally off points) and avoid overlapping
+dimension value labels, rectangle center controls, and other glyphs
+(`SketchConstraintOverlay.resolvePositions`). Glyph tap targets are 40×40 pt
+with the `.isSelected` accessibility trait, and when a constraint is selected
+**Delete Constraint** is pinned at the top of both the expanded rail (with a
+red trash glyph and divider) and the compact menu. Two-line angle dimensions
+compute their intersection, smallest-angle rays, dashed arc samples, dashed
+extensions, and bisector anchor in sketch-plane coordinates
+(`SketchAngleDimensionLayout.makePlane`, `SketchAngleDimensionLayoutTests`) and
+project them through the camera so the arc and extensions stay coplanar across
+camera orbits. When the intersection falls outside the viewport or behind the
+camera, the arc is omitted (never clamped into a screen corner); extensions are
+Liang-Barsky clipped to the viewport whenever both endpoints project in front of
+the camera; the value badge stays clamped inside `safeBounds`. The arc always spans the real wedge angle between the two segments (0–180°)
+and switches to a coplanar dashed L-shape at 90°. Applying a constraint keeps
+the selected shapes/points selected (`commitAppliedConstraints`);
+`AutoConstraintEngine` emits H/V when a point-snapped line is axis-aligned
+(within `1e-3` rad) and accepts either the screen-space guide tolerance or
+`angleToleranceDeg` (1°); and adding Perpendicular between nearly parallel lines
+seeds a 90° rotated initial guess on the unconstrained (or non-anchor) line
+before checking over-constraint so a free line rotates 90° against a constrained
+vertical line instead of collapsing and failing. Point-first, line-second
+Coincident translates the moving line rigidly without stretching it. Line-circle
+Tangent glyphs anchor at the perpendicular foot on the infinite line and draw
+a dashed extension when the segment stops short; mixed selections (e.g., two
+lines plus a circle) disable incompatible constraints in `canApplyConstraint`;
+and making two tangent lines Parallel preserves each tangent circle's radius.
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 

@@ -51,11 +51,15 @@ final class LineGuideWorkflowTests: XCTestCase {
         let settings = AppSettings.shared
         let old = (settings.snapToGrid, settings.snapToSketchGuidepoints,
                    settings.snapToFaceGuidepoints, settings.snapToSketchGuidelines)
+        let oldAuto = (try? makeViewModel())?.autoConstrainSettings
         defer {
             settings.snapToGrid = old.0
             settings.snapToSketchGuidepoints = old.1
             settings.snapToFaceGuidepoints = old.2
             settings.snapToSketchGuidelines = old.3
+            if let oldAuto, let resetVM = try? makeViewModel() {
+                resetVM.autoConstrainSettings = oldAuto
+            }
         }
         settings.snapToGrid = false
         settings.snapToSketchGuidepoints = false
@@ -106,11 +110,15 @@ final class LineGuideWorkflowTests: XCTestCase {
         let settings = AppSettings.shared
         let old = (settings.snapToGrid, settings.snapToSketchGuidepoints,
                    settings.snapToFaceGuidepoints, settings.snapToSketchGuidelines)
+        let oldAuto = (try? makeViewModel())?.autoConstrainSettings
         defer {
             settings.snapToGrid = old.0
             settings.snapToSketchGuidepoints = old.1
             settings.snapToFaceGuidepoints = old.2
             settings.snapToSketchGuidelines = old.3
+            if let oldAuto, let resetVM = try? makeViewModel() {
+                resetVM.autoConstrainSettings = oldAuto
+            }
         }
         settings.snapToGrid = false
         settings.snapToSketchGuidepoints = false
@@ -155,6 +163,55 @@ final class LineGuideWorkflowTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testVerticalLineFromSlightlyOffVertexStartStillEmitsConstraintAndGlyph() throws {
+        let settings = AppSettings.shared
+        let old = (settings.snapToGrid, settings.snapToSketchGuidepoints,
+                   settings.snapToFaceGuidepoints, settings.snapToSketchGuidelines,
+                   settings.alwaysShowConstraints)
+        let oldAuto = (try? makeViewModel())?.autoConstrainSettings
+        defer {
+            settings.snapToGrid = old.0
+            settings.snapToSketchGuidepoints = old.1
+            settings.snapToFaceGuidepoints = old.2
+            settings.snapToSketchGuidelines = old.3
+            settings.alwaysShowConstraints = old.4
+            if let oldAuto, let resetVM = try? makeViewModel() {
+                resetVM.autoConstrainSettings = oldAuto
+            }
+        }
+        settings.snapToGrid = true
+        settings.snapToSketchGuidepoints = true
+        settings.snapToFaceGuidepoints = true
+        settings.snapToSketchGuidelines = true
+        settings.alwaysShowConstraints = false
+
+        let vm = try makeViewModel()
+        (vm.cameraControl as? GuideCamera)?.worldUnitsPerPoint = 0.05
+        startLine(vm)
+        vm.autoConstrainSettings.enabled = true
+        vm.autoConstrainSettings.horizontalVertical = true
+
+        let plane = try XCTUnwrap(vm.activeSketch).plane
+        func ray(_ p: SIMD2<Double>) -> Ray {
+            Ray(origin: SIMD3<Float>(plane.toWorld(p) + plane.normal * 10),
+                direction: SIMD3<Float>(-plane.normal))
+        }
+        // Start slightly off grid (0.45 mm in X = 9 pt at 0.05 mm/pt) and drag
+        // straight down along the vertical axis from the snapped start (10, 10).
+        let rawStart = SIMD2<Double>(10.45, 10.0)
+        let rawEnd = SIMD2<Double>(10.0, 30.0)
+        XCTAssertTrue(vm.beginSketchStroke(ray: ray(rawStart)))
+        vm.updateSketchStroke(ray: ray(rawEnd))
+        vm.endSketchStroke(ray: ray(rawEnd))
+
+        let sketch = try XCTUnwrap(vm.activeSketch)
+        XCTAssertEqual(sketch.entities.count, 1)
+        XCTAssertEqual(sketch.constraints.filter { $0.kind == .vertical }.count, 1,
+                       "Line dragged straight vertically from snapped start must emit .vertical")
+        XCTAssertTrue(vm.sketchConstraintGlyphs.contains { $0.kind == .vertical },
+                      "The new line's .vertical glyph must be visible right after drawing")
     }
 
 }

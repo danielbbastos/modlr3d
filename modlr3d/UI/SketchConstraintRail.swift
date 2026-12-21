@@ -58,13 +58,18 @@ struct SketchConstraintRail: View {
     }
 
     /// Priority order; the overflow goes to the top of the More column.
+    /// Delete Constraint is pinned at the very top of the rail/menu when a
+    /// constraint is selected (rather than trailing at the bottom).
     private var rows: [Row] {
         common.map(Row.constraint) + [.disconnect, .dimension]
-            + (viewModel.selectedConstraintID != nil ? [.deleteConstraint] : [])
     }
 
     private var split: ConstraintRailLayout.Split {
-        ConstraintRailLayout.split(rowCount: rows.count, available: availableHeight)
+        let extra = viewModel.selectedConstraintID != nil
+            ? (ConstraintRailLayout.rowPitch + ConstraintRailLayout.middleDivider)
+            : 0
+        let remaining = availableHeight > 0 ? max(availableHeight - extra, 1) : availableHeight
+        return ConstraintRailLayout.split(rowCount: rows.count, available: remaining)
     }
 
     /// The rail sits on the right unless the palette does (then it mirrors).
@@ -144,7 +149,12 @@ struct SketchConstraintRail: View {
                 viewModel.deleteSelectedConstraint()
                 moreOpen = false
             } label: {
-                railCell(glyphCell(.delete), title: L("Delete Constraint"), inColumn: inColumn)
+                railCell(
+                    SketchToolIcon(kind: .delete, selected: false, color: Color.red)
+                        .frame(width: ConstraintRailLayout.glyphSize, height: ConstraintRailLayout.glyphSize),
+                    title: L("Delete Constraint"),
+                    inColumn: inColumn
+                )
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete Constraint")
@@ -156,6 +166,10 @@ struct SketchConstraintRail: View {
         let layout = split
         let shown = Array(rows.prefix(layout.visible))
         return VStack(spacing: ConstraintRailLayout.spacing) {
+            if viewModel.selectedConstraintID != nil {
+                rowView(.deleteConstraint, inColumn: false)
+                railDivider
+            }
             ForEach(shown.prefix(ConstraintRailLayout.commonCount)) { rowView($0, inColumn: false) }
             if layout.showsMiddleDivider { railDivider }
             ForEach(shown.dropFirst(ConstraintRailLayout.commonCount)) { rowView($0, inColumn: false) }
@@ -246,11 +260,14 @@ struct SketchConstraintRail: View {
 
     private var compactMenu: some View {
         Menu {
+            if viewModel.selectedConstraintID != nil {
+                deleteConstraintButton
+                Divider()
+            }
             ForEach(common + more) { menuAction($0) }
             Button("Disconnect") { viewModel.disconnectSketchSelection() }
                 .disabled(!viewModel.canDisconnectSketchSelection)
                 .accessibilityIdentifier("ConstraintRailDisconnect")
-            deleteConstraintButton
             dimensionControl
             Divider()
             Button("Constraint Settings") { viewModel.showConstraintSettings = true }
@@ -271,11 +288,7 @@ struct SketchConstraintRail: View {
 
     private func title(_ action: Action) -> String {
         if action.isOrientationToggle {
-            switch viewModel.preferredOrientationConstraint {
-            case .horizontal: return L("Horizontal")
-            case .vertical: return L("Vertical")
-            default: return action.title
-            }
+            return action.title
         }
         return action.kind == .fixed && viewModel.canUnlockSketchSelection ? L("Unlock") : action.title
     }
