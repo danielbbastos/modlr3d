@@ -15,7 +15,7 @@ Built with SwiftUI, a custom Metal renderer, and [OpenCASCADE](https://github.co
 - **Exact solid modeling:** extrude, revolve, sweep, loft, helix, fillet, chamfer, shell, draft, offset/replace/delete face, imprint, wrap, booleans, patterns, mirror, and split.
 - **2D drawings:** standard, section, and detail views with dimensions, tolerances, annotations, title blocks, and logos — exported to PDF, SVG, or DXF.
 - **Visualization & inspection:** PBR-style materials, textures, decals, environment/lighting controls, ground shadows, AR Quick Look, section views, curvature/zebra analysis, and scan-to-CAD Accuracy Reports.
-- **Broad file exchange:** exact B-rep import/export for STEP, IGES, and FreeCAD (`.FCStd`), plus STL, 3MF, OBJ, GLB, USDZ, DXF, SVG, and Blender (`.blend`) import.
+- **Broad file exchange:** exact B-rep import/export for STEP, IGES, and FreeCAD (`.FCStd`); mesh and 2D formats including STL, 3MF, OBJ, DXF, plus GLB, USDZ, and SVG export and Blender (`.blend`) import.
 - **AI assistant & Mac MCP server:** an in-app assistant (bring your own Claude, OpenAI, or Gemini key) plus an opt-in local MCP server on Mac so Claude Desktop and other MCP clients can build parts directly in the open design.
 - **Free & open source:** no subscription, no account, no in-app purchases.
 
@@ -23,15 +23,15 @@ Not yet: cloud sync, collaboration, assemblies, and ray-traced rendering.
 
 ## Screenshots
 
-Captured on iPad from the current `main` build.
+Captured on iPad from the current `main` build (adapts automatically to light and dark mode).
 
 | Viewport & direct modeling | Sketching | Visualization & materials |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/ipad-hero.jpg" width="280" alt="Multi-material flanged bearing housing in the iPad viewport"> | <img src="docs/screenshots/ipad-sketch.jpg" width="280" alt="Top-down flange layout sketch with bolt circle and construction geometry"> | <img src="docs/screenshots/ipad-visualization.jpg" width="280" alt="Visualization panel and materials on the bearing housing"> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-hero.jpg"><img src="docs/screenshots/ipad-hero.jpg" width="280" alt="Multi-material flanged bearing housing in the iPad viewport"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-sketch.jpg"><img src="docs/screenshots/ipad-sketch.jpg" width="280" alt="Top-down flange layout sketch with bolt circle and construction geometry"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-visualization.jpg"><img src="docs/screenshots/ipad-visualization.jpg" width="280" alt="Visualization panel and materials on the bearing housing"></picture> |
 
 | Live section view | Project gallery |
 | :---: | :---: |
-| <img src="docs/screenshots/ipad-section.jpg" width="280" alt="Live section view clipping a solid"> | <img src="docs/screenshots/ipad-gallery.jpg" width="280" alt="Project gallery with thumbnails and folders"> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-section.jpg"><img src="docs/screenshots/ipad-section.jpg" width="280" alt="Live section view clipping a solid"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-gallery.jpg"><img src="docs/screenshots/ipad-gallery.jpg" width="280" alt="Project gallery with thumbnails and folders"></picture> |
 
 ## What You Can Do
 
@@ -77,7 +77,7 @@ Captured on iPad from the current `main` build.
 
 - **Touch & pointer:** direct orbit, pan, and zoom, orientation cube, six standard views + isometric, orthographic toggle, field-of-view control, and SpaceMouse support.
 - **Productivity:** **Command Search** palette, customizable keyboard shortcuts, Items panel with nested folders, visibility toggles, and inline rename.
-- **Onboarding:** Welcome screen with sample designs (`Demos/`) and an interactive tutorial.
+- **Onboarding:** Welcome screen with sample designs (`modlr3d/Demos/`) and an interactive tutorial.
 
 ## Import & Export
 
@@ -144,7 +144,7 @@ Unit tests (`modlr3dTests/`) and UI tests (`modlr3dUITests/`) are organized by d
 
 ### Rebuilding OCCT from Source (Optional)
 
-You only need this to modify or relink OCCT. `scripts/build_occt_ios.sh` compiles OCCT 8.0.1 (`V8_0_1`) with the patch series in `ThirdParty/occt-patches/series` (419 MitCAD geometry patches + 1 local fallback patch):
+You only need this to modify or relink OCCT. `scripts/build_occt_ios.sh` compiles OCCT 8.0.1 (`V8_0_1`) with the patch series in `ThirdParty/occt-patches/series` (419 MitCAD geometry patches + 2 local patches):
 
 ```sh
 brew install cmake
