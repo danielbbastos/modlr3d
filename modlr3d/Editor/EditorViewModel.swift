@@ -8644,7 +8644,6 @@ final class EditorViewModel {
             }
             self.clearCircleNumericSelection(for: self.session.undoStack.undoCommands.last)
             self.clearLineDimensionSelection(for: self.session.undoStack.undoCommands.last)
-            self.clearAppliedRelationSelection(for: self.session.undoStack.undoCommands.last)
             self.clearItemRenameSelection(for: self.session.undoStack.undoCommands.last)
             self.prepareForHistoryChange()
             self.session.undo()
@@ -8659,7 +8658,6 @@ final class EditorViewModel {
             guard let self else { return nil }
             self.clearCircleNumericSelection(for: self.session.undoStack.redoCommands.last)
             self.clearLineDimensionSelection(for: self.session.undoStack.redoCommands.last)
-            self.clearAppliedRelationSelection(for: self.session.undoStack.redoCommands.last)
             self.clearItemRenameSelection(for: self.session.undoStack.redoCommands.last)
             self.prepareForHistoryChange()
             self.session.redo()

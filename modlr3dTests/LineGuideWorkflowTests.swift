@@ -51,11 +51,15 @@ final class LineGuideWorkflowTests: XCTestCase {
         let settings = AppSettings.shared
         let old = (settings.snapToGrid, settings.snapToSketchGuidepoints,
                    settings.snapToFaceGuidepoints, settings.snapToSketchGuidelines)
+        let oldAuto = (try? makeViewModel())?.autoConstrainSettings
         defer {
             settings.snapToGrid = old.0
             settings.snapToSketchGuidepoints = old.1
             settings.snapToFaceGuidepoints = old.2
             settings.snapToSketchGuidelines = old.3
+            if let oldAuto, let resetVM = try? makeViewModel() {
+                resetVM.autoConstrainSettings = oldAuto
+            }
         }
         settings.snapToGrid = false
         settings.snapToSketchGuidepoints = false
@@ -106,11 +110,15 @@ final class LineGuideWorkflowTests: XCTestCase {
         let settings = AppSettings.shared
         let old = (settings.snapToGrid, settings.snapToSketchGuidepoints,
                    settings.snapToFaceGuidepoints, settings.snapToSketchGuidelines)
+        let oldAuto = (try? makeViewModel())?.autoConstrainSettings
         defer {
             settings.snapToGrid = old.0
             settings.snapToSketchGuidepoints = old.1
             settings.snapToFaceGuidepoints = old.2
             settings.snapToSketchGuidelines = old.3
+            if let oldAuto, let resetVM = try? makeViewModel() {
+                resetVM.autoConstrainSettings = oldAuto
+            }
         }
         settings.snapToGrid = false
         settings.snapToSketchGuidepoints = false
