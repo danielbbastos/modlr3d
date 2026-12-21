@@ -1,0 +1,592 @@
+//
+//  EditorViewModel+SolidPickers.swift
+//  modlr3d
+//
+//  Extracted from EditorViewModel.swift: Revolve axis, sweep path, loft, helix, tool drag.
+//
+
+import Foundation
+import SwiftData
+import Observation
+import os
+import simd
+import Euclid
+import ImageIO
+
+extension EditorViewModel {
+    /// "Revolve" in the extrude bar: the next tap must land on a sketch line,
+    /// which becomes the axis of revolution.
+    func beginRevolveAxisPick() {
+        guard case .extruding = mode, let context = toolContext,
+              context.sketchID != nil
+        else { return }
+        resetExtrudeEntryClaim()
+        mode = .pickingRevolveAxis
+    }
+
+    func cancelRevolveAxisPick() {
+        if case .pickingRevolveAxis = mode {
+            resetExtrudeEntryClaim()
+            mode = .extruding
+        }
+    }
+
+    func pickRevolveAxis(ray: Ray) {
+        guard let context = toolContext,
+              let sketchID = context.sketchID,
+              let sketch = session.document.sketches.first(where: { $0.id == sketchID })
+        else {
+            cancelTool()
+            return
+        }
+        let plane = context.plane
+        let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
+        let n = plane.normal
+        let planeNormal = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
+        guard let t = ray.intersect(planePoint: planePoint, planeNormal: planeNormal) else { return }
+        let world = ray.point(at: t)
+        let local = plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
+
+        let tolerance = SnapEngine.pointTolerance * 2
+
+        // A construction axis lying in the sketch plane is a first-class
+        // revolve axis (spec §6.2 — "creating an axis for a revolved body" is
+        // one of the manual's own stated reasons to make one). Checked before
+        // sketch lines because an axis is the more deliberate choice: you had
+        // to build it.
+        if let axis = nearestUsableRevolveAxis(to: world, plane: plane, tolerance: tolerance) {
+            applyRevolveAxis(axis, context: context)
+            return
+        }
+
+        // Otherwise the nearest line entity within a forgiving tap tolerance;
+        // taps that miss everything keep the picking mode armed. Construction
+        // lines are preferred axis candidates (spec §3.3): any construction hit
+        // beats any regular hit; ties within a class break by distance.
+        var best: (a: SIMD2<Double>, b: SIMD2<Double>, distance: Double, isConstruction: Bool)?
+        for entity in sketch.entities {
+            guard case .line(let id, let a, let b) = entity else { continue }
+            let d = Self.distanceToSegment(local, a: a, b: b)
+            guard d <= tolerance else { continue }
+            let isConstruction = sketch.isConstruction(id)
+            let better: Bool = if let current = best {
+                isConstruction != current.isConstruction
+                    ? isConstruction
+                    : d < current.distance
+            } else {
+                true
+            }
+            if better {
+                best = (a, b, d, isConstruction)
+            }
+        }
+        guard let line = best else { return }
+        applyRevolveAxis(
+            RevolveAxis(point: line.a, direction: line.b - line.a), context: context)
+    }
+
+    /// Commit a chosen revolve axis into the live tool context, or report the
+    /// one failure.
+    func applyRevolveAxis(_ axis: RevolveAxis, context: ToolContext) {
+        var candidate = context
+        candidate.kind = .revolve(axis: axis, angle: 360)
+        rebuildToolPreview(&candidate)
+        guard candidate.preview != nil else {
+            // Profile crosses (or collapses onto) the axis, which is an error.
+            errorMessage = L("The profile crosses the axis line. Pick a line beside the profile.")
+            mode = .extruding
+            return
+        }
+        toolContext = candidate
+        mode = .extruding
+    }
+
+    /// The nearest visible construction axis to a tapped world point that can
+    /// actually serve as a revolve axis for `plane`.
+    ///
+    /// "Can serve" means it LIES IN the plane: revolving a profile about an
+    /// axis skew to its own plane is not defined, so an axis that merely
+    /// passes nearby is rejected rather than silently projected onto the plane
+    /// (which would revolve about a line the user never drew).
+    func nearestUsableRevolveAxis(
+        to world: SIMD3<Float>, plane: SketchPlane, tolerance: Double
+    ) -> RevolveAxis? {
+        let p = SIMD3<Double>(Double(world.x), Double(world.y), Double(world.z))
+        var best: (axis: RevolveAxis, distance: Double)?
+        for axis in session.document.axes where !axis.isHidden {
+            let distance = axis.distance(to: p)
+            guard distance <= tolerance else { continue }
+            let (start, end) = axis.endpoints
+            // Both ends on the plane ⇒ the whole (infinite) line is on it.
+            guard abs(simd_dot(start - plane.origin, plane.normal)) <= tolerance,
+                  abs(simd_dot(end - plane.origin, plane.normal)) <= tolerance
+            else { continue }
+            let a = plane.toLocal(start)
+            let b = plane.toLocal(end)
+            guard simd_length(b - a) > 1e-9 else { continue }
+            if best == nil || distance < best!.distance {
+                best = (RevolveAxis(point: a, direction: b - a), distance)
+            }
+        }
+        return best?.axis
+    }
+
+    static func distanceToSegment(
+        _ p: SIMD2<Double>, a: SIMD2<Double>, b: SIMD2<Double>
+    ) -> Double {
+        let ab = b - a
+        let lengthSquared = simd_length_squared(ab)
+        guard lengthSquared > 1e-18 else { return simd_length(p - a) }
+        let t = min(max(simd_dot(p - a, ab) / lengthSquared, 0), 1)
+        return simd_length(p - (a + ab * t))
+    }
+
+    /// "Sweep" in the extrude bar: subsequent taps on open sketch entities
+    /// (lines/arcs, any visible sketch) chain into the sweep spine.
+    func beginSweepPathPick() {
+        guard case .extruding = mode, let context = toolContext,
+              context.sketchID != nil
+        else { return }
+        resetExtrudeEntryClaim()
+        mode = .pickingSweepPath
+    }
+
+    /// Cancel returns to the plain extrude tool (like the revolve axis pick).
+    func cancelSweepPathPick() {
+        guard case .pickingSweepPath = mode else { return }
+        resetExtrudeEntryClaim()
+        guard var context = toolContext else {
+            mode = .idle
+            return
+        }
+        context.kind = .extrude(distance: 2)
+        context.sweepPathEntityIDs = []
+        rebuildToolPreview(&context)
+        toolContext = context
+        mode = .extruding
+    }
+
+    /// Tap while picking the sweep path: the nearest open entity chains onto
+    /// the spine; tapping empty space commits a nonempty path (extrude's rule).
+    func pickSweepPathEntity(ray: Ray) {
+        guard var context = toolContext else {
+            cancelTool()
+            return
+        }
+        let tolerance = SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
+        var best: (entity: SketchEntity, plane: SketchPlane, distance: Double)?
+        for sketch in session.document.sketches where !sketch.isHidden {
+            guard let local = localPoint(of: ray, on: sketch.plane) else { continue }
+            for entity in sketch.entities {
+                guard let points = Self.sweepPathPolyline(of: entity) else { continue }
+                var distance = Double.infinity
+                for i in 1..<points.count {
+                    distance = min(
+                        distance,
+                        Self.distanceToSegment(local, a: points[i - 1], b: points[i])
+                    )
+                }
+                if distance <= tolerance, best == nil || distance < best!.distance {
+                    best = (entity, sketch.plane, distance)
+                }
+            }
+        }
+        guard let hit = best else {
+            if case .sweep = context.kind { commitTool() }
+            return
+        }
+        guard !context.sweepPathEntityIDs.contains(hit.entity.id),
+              let localPolyline = Self.sweepPathPolyline(of: hit.entity)
+        else { return }
+
+        let segment = localPolyline.map { hit.plane.toWorld($0) }
+        let spine: [SIMD3<Double>]
+        if case .sweep(let existing) = context.kind, existing.count >= 2 {
+            guard let joined = Self.chainedSpine(existing, adding: segment) else {
+                errorMessage = L("That segment doesn't connect to the end of the path.")
+                return
+            }
+            spine = joined
+        } else {
+            // First segment: start at the endpoint nearest the profile.
+            let anchor = context.plane.toWorld(context.profile.centroid)
+            spine = simd_length(segment.last! - anchor) < simd_length(segment.first! - anchor)
+                ? segment.reversed()
+                : segment
+        }
+        context.sweepPathEntityIDs.append(hit.entity.id)
+        context.kind = .sweep(spine: spine)
+        rebuildToolPreview(&context)
+        toolContext = context
+    }
+
+    /// Plane-local polyline of an OPEN entity (lines/arcs); closed entities
+    /// can't chain into a spine.
+    nonisolated static func sweepPathPolyline(of entity: SketchEntity) -> [SIMD2<Double>]? {
+        switch entity {
+        case let .line(_, a, b):
+            return [a, b]
+        case let .arc(_, center, radius, startAngle, endAngle):
+            let points = SketchEntity.arcPoints(
+                center: center, radius: radius,
+                startAngle: startAngle, endAngle: endAngle,
+                segmentsPerTurn: SketchTessellator.circleSegments
+            )
+            return points.count >= 2 ? points : nil
+        case let .spline(_, points, closed):
+            // An open spline is a valid sweep spine — this is the main reason
+            // to have splines at all (spec §4.11 sweeps along a drawn curve).
+            guard !closed else { return nil }
+            let curve = SketchEntity.splinePoints(points, closed: false)
+            return curve.count >= 2 ? curve : nil
+        case .rect, .circle, .ellipse, .polygon:
+            return nil
+        }
+    }
+
+    /// Append `segment` to `spine`, reversed so its nearer endpoint meets the
+    /// spine's end; nil when neither endpoint is within `tolerance`. The
+    /// junction point is dropped so tiny gaps close onto the spine end.
+    nonisolated static func chainedSpine(
+        _ spine: [SIMD3<Double>],
+        adding segment: [SIMD3<Double>],
+        tolerance: Double = 0.75
+    ) -> [SIMD3<Double>]? {
+        guard let end = spine.last, let first = segment.first, let last = segment.last
+        else { return nil }
+        let dFirst = simd_length(first - end)
+        let dLast = simd_length(last - end)
+        guard min(dFirst, dLast) <= tolerance else { return nil }
+        let oriented: [SIMD3<Double>] = dLast < dFirst ? segment.reversed() : segment
+        return spine + oriented.dropFirst()
+    }
+
+    /// Ray → plane-local point on an arbitrary plane.
+    func localPoint(of ray: Ray, on plane: SketchPlane) -> SIMD2<Double>? {
+        let planePoint = SIMD3<Float>(
+            Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z)
+        )
+        let n = plane.normal
+        let planeNormal = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
+        guard let t = ray.intersect(planePoint: planePoint, planeNormal: planeNormal) else {
+            return nil
+        }
+        let world = ray.point(at: t)
+        return plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
+    }
+
+    func commitSweep(_ context: ToolContext, spine: [SIMD3<Double>]) {
+        guard spine.count >= 2, let preview = context.preview else {
+            cancelTool()
+            return
+        }
+        // Like revolve: no push/pull direction — union overlapping bodies,
+        // otherwise a new body.
+        commitToolResult(
+            preview: preview,
+            mergeTool: preview.euclidMesh(),
+            sample: nil,
+            title: L("Sweep"),
+            context: context
+        )
+    }
+
+    /// "Loft" in the extrude bar: the armed profile becomes section 1; taps
+    /// on more profile fills (any plane) append sections in tap order.
+    func beginLoftProfilePick() {
+        guard case .extruding = mode, var context = toolContext,
+              let sketchID = context.sketchID
+        else { return }
+        resetExtrudeEntryClaim()
+        context.loftProfiles = [(context.profile, context.holes, context.plane, sketchID)]
+        context.kind = .loft
+        rebuildToolPreview(&context)
+        toolContext = context
+        mode = .pickingLoftProfiles
+    }
+
+    /// Cancel returns to the plain extrude tool.
+    func cancelLoftProfilePick() {
+        guard case .pickingLoftProfiles = mode else { return }
+        resetExtrudeEntryClaim()
+        guard var context = toolContext else {
+            mode = .idle
+            return
+        }
+        context.kind = .extrude(distance: 2)
+        context.loftProfiles = []
+        rebuildToolPreview(&context)
+        toolContext = context
+        mode = .extruding
+    }
+
+    /// Back to the plain extrude on the same sketch profile: from a revolve
+    /// axis / sweep path / loft pick, or from a Revolve, Sweep or Loft that
+    /// is already built (its preview is dropped; nothing was committed, so
+    /// there is no undo entry). The selection stays.
+    func returnToProfileExtrude() {
+        switch mode {
+        case .pickingRevolveAxis: cancelRevolveAxisPick(); return
+        case .pickingSweepPath: cancelSweepPathPick(); return
+        case .pickingLoftProfiles: cancelLoftProfilePick(); return
+        case .extruding: break
+        default: return
+        }
+        guard var context = toolContext, context.sketchID != nil else { return }
+        switch context.kind {
+        case .revolve, .sweep, .loft: break
+        default: return
+        }
+        resetExtrudeEntryClaim()
+        context.kind = .extrude(distance: 2)
+        context.sweepPathEntityIDs = []
+        context.loftProfiles = []
+        rebuildToolPreview(&context)
+        toolContext = context
+        mode = .extruding
+    }
+
+    /// Tap while picking loft sections: any profile fill appends a section.
+    func pickLoftProfile(ray: Ray) {
+        guard var context = toolContext, case .loft = context.kind else {
+            cancelTool()
+            return
+        }
+        guard let hit = profileHit(ray: ray) else { return }
+        // The same fill can't be a section twice.
+        guard !context.loftProfiles.contains(where: {
+            $0.sketchID == hit.sketchID
+                && $0.profile.sourceEntityIDs == hit.profile.sourceEntityIDs
+        }) else { return }
+        context.loftProfiles.append((hit.profile, hit.holes, hit.plane, hit.sketchID))
+        rebuildToolPreview(&context)
+        toolContext = context
+    }
+
+    func commitLoft(_ context: ToolContext) {
+        guard context.loftProfiles.count >= 2 else {
+            cancelTool()
+            return
+        }
+        // Coplanar sections loft to a zero-thickness sheet — reject upfront
+        // and keep the tool armed so another section can be added.
+        let firstPlane = context.loftProfiles[0].plane
+        guard context.loftProfiles.contains(where: {
+            !$0.plane.isCoincident(with: firstPlane)
+        }) else {
+            errorMessage = L("Loft sections must lie on different planes — add a profile on another plane or face.")
+            return
+        }
+        guard let preview = context.preview else {
+            reportFailure(L("The loft produced no geometry."))
+            cancelTool()
+            return
+        }
+        commitToolResult(
+            preview: preview,
+            mergeTool: preview.euclidMesh(),
+            sample: nil,
+            title: L("Loft"),
+            context: context
+        )
+    }
+
+    /// "Helix" in the extrude bar: sweep the armed profile along a generated
+    /// helical spine (coiling up the sketch-plane normal, starting at the
+    /// profile centroid) and commit immediately.
+    func commitHelixSweep(radius: Double, pitch: Double, turns: Double) {
+        guard var context = toolContext, case .extrude = context.kind else { return }
+        guard radius > 1e-6, turns > 1e-3, abs(pitch) > 1e-9 else {
+            errorMessage = L("Helix needs a positive radius, pitch, and turns.")
+            return
+        }
+        // Center the coil so the spine STARTS at the profile centroid — the
+        // profile rides the helix.
+        let center = context.profile.centroid - SIMD2(radius, 0)
+        let spine = HelixKit.path(
+            radius: radius, pitch: pitch, turns: turns,
+            center: center, in: context.plane
+        )
+        guard spine.count >= 2 else {
+            errorMessage = L("The helix parameters produced no path.")
+            return
+        }
+        context.kind = .sweep(spine: spine)
+        context.sweepPathEntityIDs = []
+        rebuildToolPreview(&context)
+        guard context.preview != nil else {
+            reportFailure(L("The helix sweep produced no geometry."))
+            return
+        }
+        toolContext = context
+        commitTool()
+    }
+
+    func beginToolDrag(ray: Ray) -> Bool {
+        guard let context = toolContext, !isComputingFaceCommit else { return false }
+        facePreviewSession.endSettlingDrag()
+        // Start each drag with a clean cache so the first preview frame rebuilds
+        // from the current source (not a body memoised during a prior commit).
+        cachedPullWorldBody = nil
+        isDraggingFace = context.isFaceOperation
+        faceDragInBackground = context.isFaceOperation
+        // A zero budget means no exact preview per tick at all.
+        faceDragExactTooSlow = Self.exactFaceDragBudget <= 0
+        faceDragShownExact = false
+        // Only this drag's skipped frames count: a face tool cancelled while
+        // its preview lagged must not make the next drag rebuild on release.
+        facePreviewIsStale = false
+        switch context.kind {
+        case .extrude(let distance), .offsetPlane(let distance):
+            let centroid = context.profile.centroid
+            let world = context.plane.toWorld(centroid)
+            let n = context.plane.normal
+            let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
+            let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
+            if abs(simd_dot(ray.direction, axisDirection)) < 0.95 {
+                extrudeDragAnchor = LineMath.closestParamOnLine(
+                    origin: axisOrigin, direction: axisDirection, to: ray
+                )
+            } else {
+                extrudeDragAnchor = nil // head-on: screen-space fallback
+            }
+            toolDragStartValue = distance
+        case .revolve(_, let angle):
+            extrudeDragAnchor = nil // angle drags are always screen-space
+            toolDragStartValue = angle
+        case .sweep, .loft:
+            return false // no drag-editable parameter
+        }
+        return true
+    }
+
+    /// `screenDeltaWorld`: cumulative drag distance since `.began` converted
+    /// to world units by the viewport (positive = screen-up). Used when the
+    /// camera looks straight down the pull axis, and to scrub revolve angles.
+    func updateToolDrag(ray: Ray, screenDeltaWorld: Double) {
+        guard let context = toolContext else { return }
+        switch context.kind {
+        case .extrude, .offsetPlane:
+            let raw: Double
+            if let anchor = extrudeDragAnchor {
+                let centroid = context.profile.centroid
+                let world = context.plane.toWorld(centroid)
+                let n = context.plane.normal
+                let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
+                let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
+                guard let param = LineMath.closestParamOnLine(
+                    origin: axisOrigin, direction: axisDirection, to: ray
+                ) else { return }
+                raw = toolDragStartValue + Double(param - anchor)
+            } else {
+                raw = toolDragStartValue + screenDeltaWorld
+            }
+            // Whole steps of the grid size.
+            let value = gridSnappedLength(raw)
+            if case .offsetPlane = context.kind {
+                setOffsetPlaneDistance(value)
+            } else {
+                setExtrudeDistance(value)
+            }
+        case .revolve:
+            let raw = toolDragStartValue + screenDeltaWorld * Self.revolveDegreesPerWorldUnit
+            // Fixed 5° steps, like the rotate gizmo.
+            setRevolveAngle(GridScale.snapRotation(raw, snapToGrid: AppSettings.shared.snapToGrid))
+        case .sweep, .loft:
+            break // no drag-editable parameter
+        }
+    }
+
+    func endToolDrag() {
+        // Releasing the drag keeps the dynamic preview so you can
+        // refine the value; commit by tapping empty space or the tool button
+        // ("select an empty area of the grid to complete the tool").
+        settleAutoResultOnRelease()
+        cancelApproxPauseTimer()
+        approxFaceLoop = nil
+        extrudeDragAnchor = nil
+        cachedPullWorldBody = nil
+        // Background face previews: the request in flight lands in the
+        // background and the rest of the release follows it (`finishFaceDragSettle`).
+        let wasBackground = faceDragInBackground
+        faceDragInBackground = false
+        if wasBackground, beginSettlingFaceDrag() { return }
+        // The background preview, or a throttled mesh one, may lag the
+        // finger: drop what is in flight and settle the value let go at on
+        // the spot — still as a drag, so a refusal holds the last result.
+        let behind = facePreviewJobs.isBehind || facePreviewIsStale
+        settleFacePreviewJobs()
+        if behind, var context = toolContext, context.isFaceOperation {
+            rebuildToolPreview(&context)
+            toolContext = context
+        }
+        isDraggingFace = false
+        facePreviewIsStale = false
+        // Let go past the limit (red arrow): back to the last distance that
+        // built, which is what the part has been showing.
+        if let context = toolContext, context.isFaceOperation, !context.isPendingValid,
+           let last = context.lastBuiltDistance, case .extrude(let current) = context.kind,
+           abs(current - last) > 1e-6 {
+            setExtrudeDistance(last)
+        }
+    }
+
+    /// The first arrow drag let go of: an Extrude still on Auto takes the
+    /// Result Auto stands for at this distance, so the options show it
+    /// (`BooleanOverride.autoResolved`). Once per tool; a Result the person
+    /// picked is never replaced. Only where the concrete Result builds what
+    /// Auto builds: a sketch profile, or a face's own prism (a mesh
+    /// push/pull and Offset Face have no Boolean to show).
+    func settleAutoResultOnRelease() {
+        guard var context = toolContext, !context.resultSettled,
+              case .extrude(let distance) = context.kind, abs(distance) > 1e-4 else { return }
+        context.resultSettled = true
+        guard context.booleanOverride == .auto else {
+            toolContext = context
+            return
+        }
+        let isFaceSource = context.sourceBody != nil
+        if isFaceSource, !context.extrudesFacePrism || context.isOffsetFace {
+            toolContext = context
+            return
+        }
+        var pushesIn = false
+        var touchesBody = false
+        if !isFaceSource, let preview = context.preview {
+            let toolBounds = Self.worldBounds(of: preview)
+            let sign: Double = distance >= 0 ? 1 : -1
+            let start = context.plane.toWorld(context.profile.centroid)
+            let n = context.plane.normal
+            // Just past the start (pushes in), just behind it (a sketch on a
+            // body's face, pulled out of it) and just short of the far end
+            // (reaches into a body). Bounds alone would count a body that
+            // only shares a box with the tool, or sits flush against it.
+            let ahead = start + n * sign * 0.01
+            let behind = start - n * sign * 0.01
+            let far = start + n * (distance - sign * 0.01)
+            func inside(_ point: SIMD3<Double>, _ target: Body, _ bounds: Euclid.Bounds) -> Bool {
+                bounds.intersects(Vector(point.x, point.y, point.z))
+                    && ExtrudeEndKit.contains(point, body: target)
+            }
+            for target in booleanCandidates(for: context) {
+                let bounds = Self.worldBounds(of: target)
+                guard toolBounds.intersects(bounds) else { continue }
+                if inside(ahead, target, bounds) {
+                    pushesIn = true
+                    break
+                }
+                if inside(behind, target, bounds) || inside(far, target, bounds) {
+                    touchesBody = true
+                }
+            }
+        }
+        let resolved = BooleanOverride.autoResolved(
+            isFaceSource: isFaceSource, distance: distance,
+            pushesIn: pushesIn, touchesBody: touchesBody)
+        context.booleanOverride = resolved
+        // A face's prism already previews this Boolean (Auto follows the
+        // drag's sign); a sketch profile's validity depends on it.
+        if !isFaceSource { rebuildToolPreview(&context) }
+        toolContext = context
+    }
+}
