@@ -339,13 +339,13 @@ extern std::atomic<bool> gM3DBooleanOBB;
 extern std::atomic<bool> gM3DSkipPreviewValidation;
 extern std::atomic<int64_t> gM3DValidationCallCount;
 extern std::atomic<uint64_t> gM3DNearestEdgeIndexCalls;
+
+#if DEBUG
 extern std::atomic<bool> gM3DOffsetLocalPrismEnabled;
 extern std::atomic<int64_t> gM3DOffsetLocalPrismHits;
 extern std::atomic<bool> gM3DOffsetPreferLocalIntersection;
 extern bool gM3DBooleanUnmergedFallback;
 extern bool gM3DBooleanValidCache;
-
-#if DEBUG
 extern std::atomic<int64_t> gM3DDebugBoundsBuilds;
 extern std::atomic<int64_t> gM3DDebugVolumeBuilds;
 extern std::atomic<int64_t> gM3DDebugEdgeFacesBuilds;
