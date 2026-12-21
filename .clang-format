@@ -1,0 +1,18 @@
+# Formatting rules for C, C++, Objective-C++, and Metal files in modlr3d.
+# ThirdParty/OCCT.xcframework headers and patches are intentionally excluded.
+
+BasedOnStyle: LLVM
+Language: Cpp
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+PointerAlignment: Right
+BreakBeforeBraces: Attach
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: Empty
+SortIncludes: CaseSensitive
+FixNamespaceComments: true
+SpaceBeforeParens: ControlStatements
+Standard: Auto

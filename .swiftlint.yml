@@ -1,0 +1,81 @@
+# SwiftLint configuration for modlr3d
+#
+# Rollout policy (ratchet mode):
+#   Existing monoliths trigger warnings/errors today. Lint *changed* files when
+#   opening PRs or refactoring; do not do unrequested repo-wide rewrites.
+#   See docs/ARCHITECTURE.md for file-size targets and split conventions.
+
+included:
+  - modlr3d
+  - modlr3dTests
+  - modlr3dUITests
+
+excluded:
+  - ThirdParty
+  - build
+  - DerivedData
+  - .build
+  - .occt-build
+  - .plans
+  - .agents
+  - .claude
+  - scripts
+
+reporter: xcode
+
+# Keep formatting delegated to `xcrun swift-format` and avoid noisy rules
+# that conflict with mathematical/CAD identifiers (e.g. x, y, z, u, v, p0, n).
+disabled_rules:
+  - identifier_name
+  - trailing_comma
+  - inclusive_language
+  - multiple_closures_with_trailing_closure
+  - todo
+
+opt_in_rules:
+  - contains_over_first_not_nil
+  - empty_count
+  - fatal_error_message
+  - first_where
+  - sorted_first_last
+
+file_length:
+  warning: 400
+  error: 800
+  ignore_comment_only_lines: true
+
+type_body_length:
+  warning: 400
+  error: 800
+
+function_body_length:
+  warning: 80
+  error: 150
+
+function_parameter_count:
+  warning: 6
+  error: 10
+
+line_length:
+  warning: 140
+  error: 200
+  ignores_urls: true
+  ignores_comments: true
+  ignores_function_declarations: true
+  ignores_interpolated_strings: true
+
+cyclomatic_complexity:
+  warning: 15
+  error: 25
+  ignores_case_statements: true
+
+large_tuple:
+  warning: 4
+  error: 6
+
+nesting:
+  type_level: 3
+  function_level: 3
+
+force_cast: warning
+force_try: warning
