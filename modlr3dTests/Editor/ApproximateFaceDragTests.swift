@@ -13,7 +13,7 @@ final class ApproximateFaceDragTests: XCTestCase {
 
     private static var retained: [AnyObject] = []
     private static let plateURL = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/STEP/armrest-base-plate.step")
 
     override func setUp() {

@@ -18,7 +18,7 @@ import Euclid
 final class FacePushPullLocalityTests: XCTestCase {
 
     private static let plate = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/STEP/armrest-base-plate.step")
 
     private func plateBody() throws -> Body {

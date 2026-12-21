@@ -52,7 +52,7 @@ private func makeBoxCutFilletGraph() throws -> (graph: FeatureGraph, boxID: Body
 /// The bridge's per-face packed-mesh cache (docs/KERNEL_SPEED_PLAN.md step 1).
 final class FaceMeshCacheTests: XCTestCase {
     private func fixture() throws -> BRepHandle {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         return BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
     }
@@ -232,7 +232,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
         guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
             throw XCTSkip("set M3D_BENCH=1")
         }
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
@@ -254,7 +254,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
     }
 
     private func loadOrBuildReferenceHoledBlock() throws -> BRepHandle {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         if let raw = try? Data(contentsOf: url),
            let stored = OCCTBridge.rawShape(fromSerialized: raw),
@@ -349,7 +349,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
         defer { OCCTBridge.debugResetNearestEdgeIndexCallCount() }
         #endif
 
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
@@ -429,7 +429,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
         }
         #endif
 
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
@@ -520,7 +520,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
         guard ProcessInfo.processInfo.environment["M3D_BENCH"] == "1" else {
             throw XCTSkip("set M3D_BENCH=1")
         }
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))
@@ -728,7 +728,7 @@ final class KernelSpeedBenchmarks: XCTestCase {
         OCCTBridge.debugSetOffsetLocalPrismEnabled(true)
         defer { OCCTBridge.debugSetOffsetLocalPrismEnabled(true) }
 
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let block = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))

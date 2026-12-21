@@ -274,7 +274,7 @@ final class STEPKitTests: XCTestCase {
     /// Every placed solid arrives, named after its part and in its colour.
     /// (The fixture is described in Fixtures/STEP/README.md.)
     func testAnAssemblysPartsKeepTheirNamesAndColours() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/STEP/assembly-names-colours.step")
         let read = STEPKit.read(from: try Data(contentsOf: url))
         XCTAssertEqual(read.solids.count, 3)

@@ -6,7 +6,7 @@ import simd
 /// triangulations, so a kernel op re-meshes only the faces it created.
 final class FaceMeshReuseTests: XCTestCase {
     private func fixture() throws -> BRepHandle {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         return BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
     }

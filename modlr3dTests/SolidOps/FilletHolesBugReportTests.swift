@@ -26,7 +26,7 @@ import simd
 final class FilletHolesBugReportTests: XCTestCase {
 
     private static let fixture = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/bugreport-a6fea315-fillet.mdlr")
 
     private final class RevisionSource {

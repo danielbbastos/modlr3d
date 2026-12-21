@@ -13,7 +13,7 @@ import XCTest
 final class DismissibleSheetSourceTests: XCTestCase {
 
     private static let uiSources = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("modlr3d", isDirectory: true)
 
     func testNoPlainSheetModifierInTheApp() throws {

@@ -24,7 +24,7 @@ import XCTest
 final class KernelCaptureReplayTests: XCTestCase {
 
     private static let fixturesDir = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Captures", isDirectory: true)
 
     private func fixtureBundles() -> [URL] {

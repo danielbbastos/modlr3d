@@ -20,7 +20,7 @@ import Euclid
 final class ImportQATests: XCTestCase {
 
     private static let pack = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("docs/qa/cad-test-pack", isDirectory: true)
     private static let fixtures = pack.appendingPathComponent("fixtures", isDirectory: true)
 

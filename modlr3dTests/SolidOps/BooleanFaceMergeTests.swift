@@ -21,7 +21,7 @@ import simd
 final class BooleanFaceMergeTests: XCTestCase {
 
     private static let bundle = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Captures/coincident-boss-arc-window-cut", isDirectory: true)
 
     override func tearDown() {
@@ -33,7 +33,7 @@ final class BooleanFaceMergeTests: XCTestCase {
     }
 
     private static let boreBundle = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Captures/boss-bore-face-merge", isDirectory: true)
 
     private func load(_ bundle: URL, _ file: String) throws -> BRepHandle {

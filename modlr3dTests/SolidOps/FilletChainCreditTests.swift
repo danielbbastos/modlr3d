@@ -18,7 +18,7 @@ import simd
 final class FilletChainCreditTests: XCTestCase {
 
     private static let bundle = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Captures/port-junction-fillet-chain-credit", isDirectory: true)
 
     /// The +z port's junction with the body cylinder and the dome, in the

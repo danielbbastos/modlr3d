@@ -7,7 +7,7 @@ import simd
 #if DEBUG
 final class PartialGPUUploadTests: XCTestCase {
     private func holedBlock() throws -> BRepHandle {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         return BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
     }
