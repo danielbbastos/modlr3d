@@ -19,19 +19,21 @@ Built with SwiftUI, a custom Metal renderer, and [OpenCASCADE](https://github.co
 - **AI assistant & Mac MCP server:** an in-app assistant (bring your own Claude, OpenAI, or Gemini key) plus an opt-in local MCP server on Mac so Claude Desktop and other MCP clients can build parts directly in the open design.
 - **Free & open source:** no subscription, no account, no in-app purchases.
 
-Not yet: cloud sync, collaboration, assemblies, and ray-traced rendering.
-
 ## Screenshots
 
 Captured on iPad from the current `main` build (adapts automatically to light and dark mode).
 
-| Viewport & direct modeling | Sketching | Visualization & materials |
-| :---: | :---: | :---: |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-hero.jpg"><img src="docs/screenshots/ipad-hero.jpg" width="280" alt="Multi-material flanged bearing housing in the iPad viewport"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-sketch.jpg"><img src="docs/screenshots/ipad-sketch.jpg" width="280" alt="Top-down flange layout sketch with bolt circle and construction geometry"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-visualization.jpg"><img src="docs/screenshots/ipad-visualization.jpg" width="280" alt="Visualization panel and materials on the bearing housing"></picture> |
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-hero.jpg"><img src="docs/screenshots/ipad-hero.jpg" width="760" alt="Multi-material flanged bearing housing in the iPad viewport"></picture>
+</p>
+
+| Sketching | Visualization & materials |
+| :---: | :---: |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-sketch.jpg"><img src="docs/screenshots/ipad-sketch.jpg" width="380" alt="Top-down flange layout sketch with bolt circle and construction geometry"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-visualization.jpg"><img src="docs/screenshots/ipad-visualization.jpg" width="380" alt="Visualization panel and materials on the bearing housing"></picture> |
 
 | Live section view | Project gallery |
 | :---: | :---: |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-section.jpg"><img src="docs/screenshots/ipad-section.jpg" width="280" alt="Live section view clipping a solid"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-gallery.jpg"><img src="docs/screenshots/ipad-gallery.jpg" width="280" alt="Project gallery with thumbnails and folders"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-section.jpg"><img src="docs/screenshots/ipad-section.jpg" width="380" alt="Live section view clipping a solid"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark/ipad-gallery.jpg"><img src="docs/screenshots/ipad-gallery.jpg" width="380" alt="Project gallery with thumbnails and folders"></picture> |
 
 ## What You Can Do
 
@@ -40,7 +42,7 @@ Captured on iPad from the current `main` build (adapts automatically to light an
 - **Sketch planes:** world planes (XY/YZ/ZX), any planar body face, or offset construction planes.
 - **Tools:** Line (with chain continuation), Rectangle, Circle, Arc, Ellipse, Polygon, Spline, Text (extrudable glyph outlines), and Project (flatten body edges onto the active sketch plane).
 - **Editing:** drag endpoints or bodies with one coalesced undo step, Trim between intersections, Sketch Offset, Mirror, Pattern, move/rotate gizmo, construction geometry toggle, and reusable Symbols.
-- **Pure-Swift constraint solver:** Levenberg–Marquardt solver with numeric Jacobian and null-space DOF analysis (`ConstraintSolver`), no C++ dependency. Supports geometric constraints (coincident, horizontal/vertical, parallel, perpendicular, equal, concentric, midpoint, symmetric, tangent, colinear, lock), auto-constraints, driving dimensions with inline arithmetic (e.g. `25.4/2`), and live drag solving. Conflicting constraints are refused with a non-blocking message.
+- **Constraint solver:** pure-Swift 2D variational solver (no C++ dependency) with geometric constraints (coincident, horizontal/vertical, parallel, perpendicular, equal, concentric, midpoint, symmetric, tangent, colinear, lock), auto-constraints, driving dimensions with inline arithmetic (e.g. `25.4/2`), live drag solving, and conflict rejection.
 
 ### Solid Modeling & Direct Edits
 
@@ -77,7 +79,7 @@ Captured on iPad from the current `main` build (adapts automatically to light an
 
 - **Touch & pointer:** direct orbit, pan, and zoom, orientation cube, six standard views + isometric, orthographic toggle, field-of-view control, and SpaceMouse support.
 - **Productivity:** **Command Search** palette, customizable keyboard shortcuts, Items panel with nested folders, visibility toggles, and inline rename.
-- **Onboarding:** Welcome screen with sample designs (`modlr3d/Demos/`) and an interactive tutorial.
+- **Onboarding & languages:** Welcome screen with sample designs (`modlr3d/Demos/`) and an interactive tutorial. Localized into English, German, Spanish, French, Japanese, Korean, and Simplified Chinese (machine-translated; native-speaker corrections welcome — see [docs/LOCALIZATION.md](docs/LOCALIZATION.md)).
 
 ## Import & Export
 
@@ -104,11 +106,6 @@ Captured on iPad from the current `main` build (adapts automatically to light an
   - Step-by-step tutorial: [docs/CLAUDE_DESKTOP_TUTORIAL.md](docs/CLAUDE_DESKTOP_TUTORIAL.md)
   - Developers & other MCP clients: [docs/AI_MODELING_SETUP.md](docs/AI_MODELING_SETUP.md)
   - Scan-to-CAD workflow: [docs/SCAN_TO_CAD.md](docs/SCAN_TO_CAD.md)
-
-## Languages
-
-English, German, Spanish, French, Japanese, Korean, and Simplified Chinese.
-The app follows the system language (or the per-app language in Settings). Translations are machine-generated and have not yet been reviewed by native speakers; corrections via issues are welcome. See [docs/LOCALIZATION.md](docs/LOCALIZATION.md).
 
 ## Getting Started & Building
 
@@ -140,40 +137,14 @@ xcodebuild test -project modlr3d.xcodeproj -scheme modlr3d \
   -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)'
 ```
 
-Unit tests (`modlr3dTests/`) and UI tests (`modlr3dUITests/`) are organized by domain (`Agent/`, `Drawing/`, `Editor/`, `IO/`, `Kernel/`, `Model/`, `Sketch/`, `SolidOps/`, `Workspace/`).
+Unit tests (`modlr3dTests/`) and UI tests (`modlr3dUITests/`) are organized by domain.
 
-### Rebuilding OCCT from Source (Optional)
+## Architecture & Kernel
 
-You only need this to modify or relink OCCT. `scripts/build_occt_ios.sh` compiles OCCT 8.0.1 (`V8_0_1`) with the patch series in `ThirdParty/occt-patches/series` (419 MitCAD geometry patches + 2 local patches):
+Modlr 3D is layered into `App/`, `Agent/`, `Assistant/`, `Diagnostics/`, `Kernel/`, `Model/`, `Editor/`, `Interaction/`, `Rendering/`, `Shaders/`, and `UI/`. Full folder layout, file-size guardrails, and linting rules live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-```sh
-brew install cmake
-OCCT_SRC=/path/to/OCCT-8_0_1 \
-IOS_TOOLCHAIN=/path/to/ios.toolchain.cmake \
-scripts/build_occt_ios.sh
-```
-
-## Architecture & Geometry Kernel
-
-The repository is organized by architectural layer at the top and by domain inside each layer (full map and file-size/linting rules in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
-
-```text
-modlr3d/
-├── App/          Entrypoint, settings, version store, HID
-├── Agent/        Local HTTP / MCP bridge and execution
-├── Assistant/    In-app LLM providers and sessions
-├── Diagnostics/  Latency logging and capture replay
-├── Kernel/       Core, OCCT bridge, ConstraintSolver, Sketch, SolidOps, Construction, Drawing, IO, Appearance
-├── Model/        Document/SwiftData, FeatureGraph & commands, Naming, Workspace/Variables
-├── Editor/       EditorViewModel (+ domain extensions), Commands, Preview, Sketch, Tools
-├── Interaction/  Hit testing, gizmo controllers, gesture/touch/SpaceMouse trackers
-├── Rendering/    Custom Metal renderer (MTKView, MSAA 4x, display modes, shadows, section clip)
-├── Shaders/      Shaders.metal + shared ShaderTypes.h
-└── UI/           Workspace, Gallery, Panels, Sheets, Overlays, Forms, Drawing, Shared
-```
-
-- **Geometry kernel:** `OCCT` (8.0.1 + MitCAD patches) is the primary exact B-rep kernel behind `OCCTBridge` (the only Objective-C++ boundary including OCCT headers) and `OCCTKernel`. `Euclid` remains alongside it as the mesh CSG fallback and helper path. See [docs/OCCT_BREP_PORT_DESIGN.md](docs/OCCT_BREP_PORT_DESIGN.md) and [docs/PARITY_SPEC.md](docs/PARITY_SPEC.md).
-- **Licensing split:** Modlr 3D's own code is MIT. OCCT is LGPL 2.1 with the Open CASCADE exception (relinkable via `scripts/build_occt_ios.sh`). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full notices and patchset details.
+- **Geometry kernel:** `OCCT` (8.0.1 + 419 MitCAD geometry patches and 2 local patches) is the primary exact B-rep kernel behind `OCCTBridge` and `OCCTKernel`. `Euclid` remains alongside it as the mesh CSG fallback and helper path. See [docs/OCCT_BREP_PORT_DESIGN.md](docs/OCCT_BREP_PORT_DESIGN.md) and [docs/PARITY_SPEC.md](docs/PARITY_SPEC.md).
+- **Licensing & relinking:** Modlr 3D's own code is MIT. OCCT is LGPL 2.1 with the Open CASCADE exception and can be rebuilt/relinked from source via `scripts/build_occt_ios.sh`. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full notices and patchset details.
 
 ## Roadmap
 
