@@ -73,10 +73,13 @@ final class BlendDragCapTests: XCTestCase {
                 boxA, at: [SIMD3(0, 12, 0)], distance: 2, tolerance: tol).get()
         }
 
-        XCTAssertEqual(OCCTKernel.debugValidationCallCount, 0)
+        // BRepOffset intentionally forces validation even in preview mode
+        // (commit 51e60146) so invalid local-intersection solids trigger
+        // full-intersection fallback; fillet and boolean still skip it.
+        XCTAssertEqual(OCCTKernel.debugValidationCallCount, 1)
         XCTAssertFalse(OCCTKernel.isKnownValid(filletHandle))
         XCTAssertFalse(OCCTKernel.isKnownValid(boolHandle))
-        XCTAssertFalse(OCCTKernel.isKnownValid(offsetHandle))
+        XCTAssertTrue(OCCTKernel.isKnownValid(offsetHandle))
 
         let promoted = try OCCTKernel.ensureValid(filletHandle).get()
         XCTAssertTrue(promoted === filletHandle)
