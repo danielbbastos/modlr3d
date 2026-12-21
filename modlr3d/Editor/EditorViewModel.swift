@@ -21358,16 +21358,20 @@ final class EditorViewModel {
             func isOrientationConstrained(_ index: Int) -> Bool {
                 sketch.constraints.contains { constraint in
                     (constraint.kind == .horizontal || constraint.kind == .vertical) &&
-                    constraint.refs.contains { $0.entityID == orderedOperands[index] }
+                    constraint.refs.count == 1 &&
+                    constraint.refs[0].role == .whole &&
+                    constraint.refs[0].entityID == orderedOperands[index]
                 }
             }
-            // A saved whole-line Lock (or H/V orientation constraint) outranks
-            // First/Last selection so the constrained line stays put while the
-            // free line tilts to match it.
-            if !isWholeLocked(anchorIndex), isWholeLocked(1 - anchorIndex) {
-                anchorIndex = 1 - anchorIndex
-            } else if !isOrientationConstrained(anchorIndex), isOrientationConstrained(1 - anchorIndex) {
-                anchorIndex = 1 - anchorIndex
+            // A saved whole-line Lock (then a whole-line H/V constraint)
+            // outranks First/Last selection so the constrained line stays put
+            // while the free line tilts to match it.
+            if !isWholeLocked(anchorIndex) {
+                if isWholeLocked(1 - anchorIndex) {
+                    anchorIndex = 1 - anchorIndex
+                } else if !isOrientationConstrained(anchorIndex), isOrientationConstrained(1 - anchorIndex) {
+                    anchorIndex = 1 - anchorIndex
+                }
             }
             func tryAnchor(_ idx: Int) -> [SketchEntity]? {
                 let movingIndex = 1 - idx
