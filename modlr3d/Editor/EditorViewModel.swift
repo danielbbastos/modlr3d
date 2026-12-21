@@ -8699,60 +8699,6 @@ final class EditorViewModel {
         editingDimension = nil
     }
 
-    private func clearAppliedRelationSelection(for command: DocumentCommand?) {
-        guard mode.isSketching, let sketchID = activeSketch?.id else { return }
-        func addsDeselectingRelation(_ command: DocumentCommand) -> Bool {
-            if let group = command as? CompositeCommand {
-                return group.commands.contains(where: addsDeselectingRelation)
-            }
-            guard let addition = command as? AddSketchConstraintCommand else { return false }
-            return addition.sketchID == sketchID && clearsSelectionAfterApplying(addition.constraint)
-        }
-        guard let command, addsDeselectingRelation(command) else { return }
-        clearAppliedRelationSelection()
-    }
-
-    private func clearAppliedRelationSelection() {
-        selectedSketchEntityIDs.removeAll()
-        selectedSketchPoints.removeAll()
-        selectedDimensionID = nil
-        selectedConstraintID = nil
-        editingDimension = nil
-    }
-
-    private func clearsSelectionAfterApplying(_ constraint: SketchConstraint) -> Bool {
-        let ordinaryAxisAlignment = (constraint.kind == .horizontal || constraint.kind == .vertical) && constraint.refs.count == 1 &&
-            constraint.refs[0].role == .whole && activeSketch?.entities.contains(where: {
-                if case .line = $0 { return $0.id == constraint.refs[0].entityID }
-                return false
-            }) == true
-        let ordinaryParallelPair = constraint.kind == .parallel && constraint.refs.count == 2 &&
-            constraint.refs.allSatisfy { ref in
-                ref.role == .whole && activeSketch?.entities.contains(where: {
-                    if case .line = $0 { return $0.id == ref.entityID }
-                    return false
-                }) == true
-            }
-        let shapePointPair = constraint.kind == .coincident && constraint.refs.count == 2 &&
-            constraint.refs.allSatisfy { $0.role != .whole } &&
-            constraint.refs.contains { ref in
-                activeSketch?.entities.contains { entity in
-                    if case .line = entity { return entity.id == ref.entityID }
-                    return false
-                } == true
-            } &&
-            constraint.refs.contains { ref in
-                activeSketch?.entities.contains { entity in
-                    guard entity.id == ref.entityID else { return false }
-                    switch entity { case .circle, .rect: return true; default: return false }
-                } == true
-            }
-        return ordinaryAxisAlignment || ordinaryParallelPair || shapePointPair || constraint.kind == .perpendicular || constraint.kind == .midpoint ||
-            constraint.kind == .tangent || constraint.kind == .concentric ||
-            (constraint.kind == .coincident && constraint.refs.count == 2 &&
-             constraint.refs.filter { $0.role == .whole }.count == 1)
-    }
-
     /// The paired disarmed-circle numeric workflow clears its rim/readout on
     /// commit and history. Do not apply this to free radial drags or transforms.
     private func clearCircleNumericSelection(for command: DocumentCommand?) {

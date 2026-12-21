@@ -170,12 +170,16 @@ final class LineGuideWorkflowTests: XCTestCase {
         let old = (settings.snapToGrid, settings.snapToSketchGuidepoints,
                    settings.snapToFaceGuidepoints, settings.snapToSketchGuidelines,
                    settings.alwaysShowConstraints)
+        let oldAuto = (try? makeViewModel())?.autoConstrainSettings
         defer {
             settings.snapToGrid = old.0
             settings.snapToSketchGuidepoints = old.1
             settings.snapToFaceGuidepoints = old.2
             settings.snapToSketchGuidelines = old.3
             settings.alwaysShowConstraints = old.4
+            if let oldAuto, let resetVM = try? makeViewModel() {
+                resetVM.autoConstrainSettings = oldAuto
+            }
         }
         settings.snapToGrid = true
         settings.snapToSketchGuidepoints = true
@@ -189,7 +193,7 @@ final class LineGuideWorkflowTests: XCTestCase {
         vm.autoConstrainSettings.enabled = true
         vm.autoConstrainSettings.horizontalVertical = true
 
-        let plane = vm.activeSketch!.plane
+        let plane = try XCTUnwrap(vm.activeSketch).plane
         func ray(_ p: SIMD2<Double>) -> Ray {
             Ray(origin: SIMD3<Float>(plane.toWorld(p) + plane.normal * 10),
                 direction: SIMD3<Float>(-plane.normal))
