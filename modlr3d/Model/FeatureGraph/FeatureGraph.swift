@@ -730,63 +730,43 @@ nonisolated extension FeatureGraph {
 
     // MARK: Transform
 
-
     // MARK: Primitive
-
 
     // MARK: Extrude
 
-
     // MARK: Boolean
-
 
     // MARK: Opportunistic ref upgrade (step 5b)
 
-
     // MARK: Push/pull
-
 
     // MARK: Move face
 
-
     // MARK: Scale face
-
 
     // MARK: Rotate face
 
-
     // MARK: Chamfer / Fillet (edge blends)
-
 
     // MARK: Shell
 
-
     // MARK: Delete Face (direct modeling, spec §4.16)
-
 
     // MARK: Offset Face (spec §4.2)
 
-
     // MARK: Blend radius (Offset Face's Radius on a round)
-
 
     // MARK: Imprint Edge (spec §4.17)
 
-
     // MARK: Replace Face (direct modeling, spec §4.12)
-
 
     // MARK: Revolve / Sweep / Loft (full-solid ops)
 
-
     // MARK: Draft / taper extrude (playbook M1)
-
 
     // MARK: Mirror
 
-
     // MARK: Pattern
-
 
 }
 

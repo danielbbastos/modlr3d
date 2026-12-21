@@ -593,7 +593,6 @@ final class DocumentSession {
     /// Most detached warm attempts per request before it applies on main.
     nonisolated static let maxDetachedRebuildAttempts = 3
 
-
     #if DEBUG
     @ObservationIgnored var debugBeforeLandWarm: (@MainActor (_ attempt: Int) -> Void)?
 
@@ -617,15 +616,11 @@ final class DocumentSession {
     }()
     #endif
 
-
     enum RebuildLandingDecision: Equatable { case apply, reevaluate, applyInline, noop }
-
 
     // MARK: - Variables (Phase D, Task B1 / spec §6.6)
 
-
     // MARK: - Persistence
-
 
     /// Where a background replay's revisions start: far above anything the
     /// document's own counter reaches, so a memo body that is never handed
@@ -635,9 +630,7 @@ final class DocumentSession {
 
     nonisolated static let scratchRevisionNext = OSAllocatedUnfairLock(initialState: scratchRevisionBase)
 
-
     enum BadgeAdoptDecision: Equatable { case apply, rerun, drop }
-
 
     /// What an off-main badge replay hands back to the main actor.
     nonisolated struct BadgeReplayResult: Sendable {
@@ -652,7 +645,6 @@ final class DocumentSession {
         await saveTask?.value
     }
     #endif
-
 
     nonisolated struct SaveSnapshot: Sendable {
         let document: DesignDocument
@@ -721,7 +713,6 @@ final class DocumentSession {
         let visualizationData: Data??
         let encodedOffMain: Bool
     }
-
 
 }
 

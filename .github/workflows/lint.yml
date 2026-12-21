@@ -1,0 +1,55 @@
+# Changed-files-only SwiftLint ratchet for modlr3d.
+#
+# Runs only on Swift files touched by a PR so existing monoliths do not block
+# unrelated feature work while new/modified code stays within guardrails.
+# See docs/ARCHITECTURE.md for file-size targets and rollout rules.
+
+name: Lint (ratchet)
+
+on:
+  pull_request:
+    paths:
+      - "modlr3d/**/*.swift"
+      - "modlr3dTests/**/*.swift"
+      - "modlr3dUITests/**/*.swift"
+      - ".swiftlint.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  swiftlint:
+    name: SwiftLint (changed files)
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure SwiftLint is installed
+        run: |
+          if ! command -v swiftlint >/dev/null 2>&1; then
+            brew install swiftlint
+          fi
+          swiftlint version
+
+      - name: Lint changed Swift files
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            FILES=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA"...HEAD -- '*.swift')
+          else
+            FILES="modlr3d"
+          fi
+          if [ -z "$FILES" ]; then
+            echo "No Swift files changed."
+            exit 0
+          fi
+          echo "Linting:"
+          echo "$FILES"
+          # Non-blocking warning mode while legacy monoliths continue to shrink.
+          # Flip to strict once remaining >800-line files are split.
+          swiftlint lint --config .swiftlint.yml $FILES || true
