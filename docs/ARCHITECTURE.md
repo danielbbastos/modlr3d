@@ -52,9 +52,9 @@ modlr3d/
     └── Shared/           # Icons, DismissibleSheet, RailOverflow, ActivityShareSheet, MacWindowTitle
 ```
 
-Test targets (`modlr3dTests/` and `modlr3dUITests/`) mirror the same top-level
-domains (`Kernel/`, `Sketch/`, `SolidOps/`, `IO/`, `Drawing/`, `Model/`,
-`Editor/`, `Agent/`, `UI/`).
+Test targets mirror the same top-level domains:
+- `modlr3dTests/`: `Agent/`, `Drawing/`, `Editor/`, `Fixtures/` (kept in place for `project.pbxproj` exceptions), `IO/`, `Kernel/`, `Model/`, `Sketch/`, `SolidOps/`
+- `modlr3dUITests/`: `Gallery/`, `IO/`, `Sketch/`, `SolidOps/`, `Workspace/`
 
 ## 2. File-Size Guardrails
 
@@ -106,8 +106,10 @@ ruff check scripts/
 
 ## 5. Phased Cleanup Roadmap
 
-- **Phase 0 (current):** Baseline branch, lint/format configs, architecture rules.
-- **Phase 1:** Pure folder reorganization (`git mv`, zero logic changes) across `modlr3d/`.
-- **Phase 2:** Mechanical split of `EditorViewModel.swift`, `OCCTBridge.mm`, `FeatureGraph.swift`, `EditorView.swift`, and `DocumentSession.swift`.
-- **Phase 3:** Group `modlr3dTests/` and `modlr3dUITests/` by domain; split large `scripts/scan_to_cad/` files.
-- **Phase 4:** Ongoing extraction of domain controllers and CI lint ratchet on changed files.
+- **Phase 0 (done):** Baseline branch, lint/format configs, architecture rules.
+- **Phase 1 (done):** Pure folder reorganization (`git mv`, zero logic changes) across `modlr3d/` + 2 pre-existing test fixes.
+- **Phase 2a (done):** Split `EditorViewModel.swift` (26,475 → 7,145 lines) into 20 domain extension files.
+- **Phase 2b (done):** Split `OCCTBridge.mm` (9,890 → 8,061 lines) behind `OCCTBridgeInternal.h` into `+IO.mm`, `+Diagnostics.mm`, `+Measure.mm`.
+- **Phase 2c (done):** Split `FeatureGraph.swift` (3,203 → 976), `DocumentSession.swift` (2,433 → 745), and `EditorView.swift` (2,940 → 370).
+- **Phase 3 (done):** Grouped `modlr3dTests/` (300 files) and `modlr3dUITests/` (91 files) into domain subfolders; updated 24 `#filePath` fixture/source lookups.
+- **Phase 4 (in progress):** Whitespace cleanup on extracted files, CI changed-files SwiftLint ratchet (`.github/workflows/lint.yml`). Remaining follow-ups: split large `scripts/scan_to_cad/` modules when a `numpy` environment is available to run `test_scan_to_cad.py`, and gradually extract domain controllers from `EditorViewModel.swift`.

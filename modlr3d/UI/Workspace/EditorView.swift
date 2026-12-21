@@ -266,15 +266,12 @@ struct EditorView: View {
         }
     }
 
-
     /// The hint sits in the top bar's row once both groups are measured.
     var sketchHintInTopBar: Bool {
         toolbarLeadingFrame.width > 0 && toolbarTrailingReach > 0
     }
 
-
     static let panelFont: Font = .subheadline
-
 
 }
 

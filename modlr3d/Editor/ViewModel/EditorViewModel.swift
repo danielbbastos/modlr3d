@@ -309,7 +309,6 @@ final class EditorViewModel {
         set { shownDrawing?.options = newValue }
     }
 
-
     /// The active drawing's section views, detail views, chosen bodies and
     /// moved views (what the sheet's controls edit).
     var drawingSections: [DrawingSectionView] {
@@ -397,14 +396,11 @@ final class EditorViewModel {
         return (transform.sheet(edge.a), transform.sheet(edge.b))
     }
 
-
     @ObservationIgnored
     var drawingAnnotationGrab: (id: UUID, offset: SIMD2<Double>)?
 
-
     @ObservationIgnored
     var lastDrawingID: UUID?
-
 
     struct DrawingCacheKey: Equatable {
         let drawing: SavedDrawing
@@ -422,7 +418,6 @@ final class EditorViewModel {
     let drawingViews = DrawingViewCache()
     @ObservationIgnored
     var drawingProjectionKey: DrawingProjectionKey?
-
 
     /// The pull-arrow handle, computed WITHOUT assembling the full scene.
     /// `ExtrudeGizmoOverlay` re-reads it on every camera move (`cameraEpoch`)
@@ -1615,7 +1610,6 @@ final class EditorViewModel {
         return scene
     }
 
-
     /// Origin plane pickers resolved for hit-testing at the camera's current
     /// scale — the same `gizmoWorldScale(at:)` the renderer applies per frame
     /// (`Renderer.draw`), so what is tapped is what is drawn. Constant on
@@ -1741,14 +1735,12 @@ final class EditorViewModel {
     /// True when the gizmo has been dragged off its natural attach point.
     var gizmoPivotIsOffset: Bool { activeGizmoPivotOffset != .zero }
 
-
     // MARK: - Gizmo orientation (Auto-Orient, spec §5.1)
 
     /// Orient badge: line the gizmo's axes up with the selection — a body's
     /// own axes (so a turned part moves along its length), a face's edge and
     /// normal, an image's or a sketch's plane — instead of the world's.
     var gizmoAutoOrient = false
-
 
     /// The frame captured when a move began, so the handles hold still while
     /// the selection turns under them.
@@ -1787,7 +1779,6 @@ final class EditorViewModel {
         }
         return .world
     }
-
 
     // MARK: - Move drags (gizmo)
 
@@ -1857,7 +1848,6 @@ final class EditorViewModel {
     /// Bumped every preview frame so the GPU re-uploads the deforming mesh.
     var faceMovePreviewRevision: UInt64 = 0
 
-
     // MARK: - Face scale (Scale tool on a selected face → taper the solid)
 
     /// Live state for a gizmo drag that SCALES a selected face. Mirrors
@@ -1884,7 +1874,6 @@ final class EditorViewModel {
     /// Bumped every preview frame so the GPU re-uploads the deforming mesh.
     var faceScalePreviewRevision: UInt64 = 0
 
-
     // MARK: - Face rotate (Rotate tool on a selected face → tilt/twist the solid)
 
     /// Live state for a gizmo ring drag that ROTATES a selected face. Mirrors
@@ -1902,7 +1891,6 @@ final class EditorViewModel {
     var faceRotateLastAngle: Double = 0
     var faceRotateLastAxis = SIMD3<Double>(0, 0, 1)
     var faceRotatePreviewRevision: UInt64 = 0
-
 
     // MARK: - Rotation orbit + exact angle (spec §5.3)
 
@@ -1957,7 +1945,6 @@ final class EditorViewModel {
         return max(radius * 1.08, gizmoWorld * 1.35)
     }
 
-
     /// The pill riding the orbit: the live swept angle, or an empty editable
     /// field once a ring has been tapped.
     struct RotationAngleLabel: Equatable {
@@ -1978,13 +1965,11 @@ final class EditorViewModel {
         return RotationAngleLabel(part: orbit.part, text: text, isEditable: false)
     }
 
-
     // MARK: - Gizmo numeric entry (tap an arrow → exact axis distance)
 
     /// Arrow awaiting a typed distance (set by tapping, not dragging, a
     /// gizmo arrow; shows the distance field in NumericInputBar).
     var axisEntryPart: GizmoPart?
-
 
     /// The value pill riding the move gizmo: the live distance
     /// while a handle is dragged, or an empty editable field once an arrow has
@@ -2017,7 +2002,6 @@ final class EditorViewModel {
             text: AppSettings.shared.unit.compactLengthString(fromMM: abs(distance)),
             isEditable: false)
     }
-
 
     // MARK: - Model-mode sketch Move/Rotate (QA-24)
     //
@@ -2062,7 +2046,6 @@ final class EditorViewModel {
         return count > 0 ? sum / Double(count) : nil
     }
 
-
     /// A rigid motion in world: rotate about `pivot`, then translate.
     struct ModelSketchMotion {
         var translation: SIMD3<Double> = .zero
@@ -2084,7 +2067,6 @@ final class EditorViewModel {
         case refused(String)
     }
 
-
     /// Copies keep one id per source for the whole drag, like split sketches.
     var modelSketchCopyIDs: [UUID: UUID] = [:]
 
@@ -2093,7 +2075,6 @@ final class EditorViewModel {
     var modelSketchSplitIdentities: [SketchID: (id: SketchID, name: String)] = [:] {
         didSet { if modelSketchSplitIdentities.isEmpty { modelSketchCopyIDs.removeAll() } }
     }
-
 
     struct ModelSketchMove {
         var baselines: [(sketch: Sketch, ids: Set<UUID>)]
@@ -2105,7 +2086,6 @@ final class EditorViewModel {
         var noticeShown = false
     }
     var modelSketchMove: ModelSketchMove?
-
 
     // MARK: - Scale (uniform, about the body pivot — spec §5.4 v1)
 
@@ -2119,7 +2099,6 @@ final class EditorViewModel {
     /// Copy badge on the scale bar (spec §5.4): committing scales a
     /// duplicate, keeping the original.
     var scaleCopyOnCommit = false
-
 
     // MARK: - Rotate Around Axis (plan §B6, spec §5.3)
 
@@ -2146,14 +2125,12 @@ final class EditorViewModel {
     /// Angle when the current scrub drag began (5°-snapped drags, spec §5.3).
     var rotateDragStartDegrees: Double = 0
 
-
     // MARK: - Translate (spec §5.2) & Align (spec §5.5 v1)
 
     /// Source point picked so far for Translate/Align (marker + pill state).
     var transformPickPoints: [SIMD3<Double>] = []
     /// Body that moves in an Align (owner of the first tapped snap point).
     var alignSourceBody: BodyID?
-
 
     /// Sketch entities picked in model mode that Transform ▸ Move / Rotate can
     /// act on: the gizmo is up, or a sketch rotation is open on them.
@@ -2164,7 +2141,6 @@ final class EditorViewModel {
     /// Rotate Around Axis is open on sketch entities (the Copy badge applies).
     var isRotatingModelSketches: Bool { rotateAxisState?.sketchBaselines.isEmpty == false }
 
-
     /// True while the Move tool is armed (face-shear gizmo or body translate).
     var isMoveToolActive: Bool {
         if faceMoveActive { return true }
@@ -2173,10 +2149,8 @@ final class EditorViewModel {
         return false
     }
 
-
     /// True while the Scale tool is armed (face-taper gizmo or body scale entry).
     var isScaleToolActive: Bool { faceScaleActive || scaleEntryActive }
-
 
     /// True while the Rotate tool is armed (face-rotate rings or body axis rotate).
     var isRotateToolActive: Bool {
@@ -2184,7 +2158,6 @@ final class EditorViewModel {
         if case .rotatingAroundAxis = mode { return true }
         return false
     }
-
 
     // MARK: - Mirror (spec §5.6, Keep Original always on for v1)
 
@@ -2210,7 +2183,6 @@ final class EditorViewModel {
     /// the plane is being picked (the pick tap must not reselect them).
     var mirrorTargets: Set<BodyID> = []
 
-
     /// Mirror is waiting for a pick — what to mirror, or the plane.
     var isMirrorPickActive: Bool {
         switch mode {
@@ -2218,7 +2190,6 @@ final class EditorViewModel {
         default: return false
         }
     }
-
 
     /// The status pill while Section View or Mirror waits for its plane.
     var planePickPrompt: (icon: String, text: String)? {
@@ -2234,9 +2205,7 @@ final class EditorViewModel {
         }
     }
 
-
     // MARK: - Split Body (plan §B3, spec §4.9 v1: one plane or profile cutter)
-
 
     // MARK: - Chamfer / Fillet (Phase E, spec §4.3)
 
@@ -2288,7 +2257,6 @@ final class EditorViewModel {
     var suppressBlendPreviewUpdate = false
     var blendDragCapGeneration: UInt64 = 0
 
-
     /// An edge picked straight off the body (not from Tools or History):
     /// the arrow's drag sets a SIGNED size — toward the body a chamfer, away
     /// a fillet — and crossing zero switches between them, for as long as
@@ -2338,7 +2306,6 @@ final class EditorViewModel {
         return session.document.body(with: id)
     }
 
-
     /// A blend preview's inputs, snapshotted on the main actor so the
     /// kernel call can run anywhere (`buildBlend`).
     nonisolated struct BlendPreviewInputs: Sendable {
@@ -2361,7 +2328,6 @@ final class EditorViewModel {
         /// release settle and commit validate before replacing the body.
         var skipValidation: Bool = false
     }
-
 
     #if DEBUG
     /// Test hook: counts blend kernel builds, preview copies, main-thread cap
@@ -2594,7 +2560,6 @@ final class EditorViewModel {
     var isSettlingBlendDrag: Bool { blendPreviewSession.isSettlingDrag }
     var isComputingBlendCommit: Bool { blendPreviewSession.isComputingCommit }
 
-
     /// How far an approximate slab is padded off the source body's faces
     /// (body-local mm), from the size of the face or edges it starts on (never
     /// the drag length, which would widen the pocket): far above depth
@@ -2604,13 +2569,11 @@ final class EditorViewModel {
         return min(max(2e-3 * extent, 1e-4), 0.25)
     }
 
-
     /// Why the current blend preview failed to build, in user terms — the
     /// typed diagnostic from OCCT ("2 of 6 edges can't take this size…"),
     /// shown in the blend bar. Nil while the preview is valid or nothing is
     /// picked yet. Set by `blendedBody`.
     var blendPreviewFailure: String?
-
 
     /// Whether the blend can be committed (edges picked on one body, a positive
     /// size, and the result is non-empty — a too-big blend that ate the body
@@ -2634,7 +2597,6 @@ final class EditorViewModel {
     /// still cover those. Shown in the blend bar while dragging.
     var blendDragMax: Double?
 
-
     /// An open pick's kind and size for signed size `signed` (start of
     /// drag plus the drag's travel along the arrow, which points into the
     /// body): positive is a chamfer of that setback, negative a fillet of
@@ -2645,11 +2607,9 @@ final class EditorViewModel {
         return (nil, 0)
     }
 
-
     /// Screen distance (points) a tap must keep from every edge to count as a
     /// tap on the face rather than on the nearest edge.
     static let blendFaceTapClearancePoints: CGFloat = 18
-
 
     // MARK: - Shell (Phase E, spec §4.4)
 
@@ -2748,7 +2708,6 @@ final class EditorViewModel {
     var isComputingShellCommit: Bool { shellPreviewSession.isComputingCommit }
     var isSettlingShellPreview: Bool { !shellPreviewJobs.isIdle || shellPreviewSession.isSettlingDrag }
 
-
     /// The point each open face is handed to OCCT by: a point ON the face,
     /// from the same helper the evaluator uses, so the live preview and the
     /// feature it commits pick the same faces. It used to be the centroid of
@@ -2761,7 +2720,6 @@ final class EditorViewModel {
     ) -> [SIMD3<Double>] {
         faces.map { FeatureGraph.pointOnPlanarFace($0, mesh: mesh) }
     }
-
 
     nonisolated static func buildShell(
         _ inputs: ShellPreviewInputs, revision: UInt64,
@@ -2871,7 +2829,6 @@ final class EditorViewModel {
         return PreviewKernelGate.run(ticket, compute) ?? (nil, nil, false)
     }
 
-
     /// Whether the shell can be committed: a body picked, positive thickness,
     /// and a live (non-empty) result or a pending preview build.
     var canCommitShell: Bool {
@@ -2881,7 +2838,6 @@ final class EditorViewModel {
         }
         return false
     }
-
 
     // MARK: - Delete Face (direct modeling, spec §4.16)
 
@@ -2905,7 +2861,6 @@ final class EditorViewModel {
     var deleteFacePreview: Body?
     var deleteFacePreviewRevision: UInt64 = 0
 
-
     /// Whether the delete can be committed: a body, at least one face, and a
     /// live healed result.
     var canCommitDeleteFace: Bool {
@@ -2915,7 +2870,6 @@ final class EditorViewModel {
         }
         return false
     }
-
 
     // MARK: - Replace Face (direct modeling, spec §4.12)
 
@@ -2939,10 +2893,8 @@ final class EditorViewModel {
     var replaceFaceRefusal: String?
     var replaceFacePreviewRevision: UInt64 = 0
 
-
     /// Which stage the pick is in, for the bar.
     var replaceFaceStage: Int { replaceSourceFace == nil ? 1 : 2 }
-
 
     var canCommitReplaceFace: Bool {
         if case .pickingReplaceFace = mode {
@@ -2950,7 +2902,6 @@ final class EditorViewModel {
         }
         return false
     }
-
 
     /// Distance from a point to a segment (both body-local).
     /// Screen-sized edge target for a plain tap: within `edgeTapPoints` of
@@ -2961,9 +2912,7 @@ final class EditorViewModel {
     static let edgeTapPoints: Double = 5
     static let edgeTapMinimumDihedralDegrees: Float = 45
 
-
     // MARK: - Imprint Edge (spec §4.17)
-
 
     // MARK: - Pattern (plan §B5, spec §5.7 bodies / §1.11 sketch profiles, v1)
 
@@ -3021,7 +2970,6 @@ final class EditorViewModel {
         didSet { fitCameraToPatternGhosts() }
     }
 
-
     /// True when the palette Pattern action applies: one body selected, or a
     /// sketch profile armed in the extrude tool.
     var canBeginPattern: Bool {
@@ -3034,7 +2982,6 @@ final class EditorViewModel {
         return false
     }
 
-
     /// Pattern transform composed onto a body transform:
     /// world = q.act(base(x)) + t, so rotation/translation pre-compose.
     nonisolated static func composedPatternTransform(
@@ -3045,7 +2992,6 @@ final class EditorViewModel {
         result.translation = pattern.rotation.act(base.translation) + pattern.translation
         return result
     }
-
 
     // MARK: - Profile fills (cached per sketch content)
 
@@ -3060,17 +3006,13 @@ final class EditorViewModel {
     @ObservationIgnored
     var featureSeedIndex: (changeCount: Int, seeds: [SketchID: [SIMD2<Double>]])?
 
-
     // MARK: - Toolbar actions
 
-
     // MARK: - Viewport events
-
 
     /// Counts taps on empty canvas: no body, sketch line, point or filled
     /// region under the finger. Every open rail menu closes on one.
     var emptyCanvasTapCount = 0
-
 
     // MARK: - Views popover (standard views + projection, spec §7.3)
 
@@ -3088,7 +3030,6 @@ final class EditorViewModel {
     /// the viewport so the button's appearance and the angle it reports agree.
     static let lookAtSketchThresholdDegrees: Double = 10
 
-
     // MARK: - View menu (spec §7.3–7.4)
 
     /// Perspective field of view (View ▸ Field of View…); 0 is orthographic.
@@ -3100,7 +3041,6 @@ final class EditorViewModel {
     /// Set by `view.accuracyReport` over the bridge: the sheet runs this
     /// comparison as soon as it appears.
     var accuracyReportRequest: AccuracyReportRequest?
-
 
     /// View ▸ Grid Position: which world plane the grid lies in outside a
     /// sketch (a sketch always shows its own plane's grid).
@@ -3135,17 +3075,14 @@ final class EditorViewModel {
     /// clears it.
     var workPlane: SketchPlane?
 
-
     /// View ▸ Lock Grid Size: the spacing the grid froze at, nil = follows zoom.
     var lockedGridSpacing: Double?
-
 
     /// The grid size now on screen, mm: the locked size, or the round size
     /// the zoom gives (`GridScale`). Re-read on `cameraEpoch`.
     var gridSpacingMM: Double {
         lockedGridSpacing ?? cameraControl?.currentGridSpacing ?? 1
     }
-
 
     /// What a 3D tool drag (an arrow, the move gizmo) steps by: the power of
     /// ten at or below the grid size (`GridScale.toolStep`). Sketch moves
@@ -3166,7 +3103,6 @@ final class EditorViewModel {
     /// How close a sketch drag must come to a grid step to settle on it:
     /// 30 % of the step (0.15 mm on the old fixed 0.5 mm grid).
     var gridCaptureWindow: Double { gridSpacingMM * 0.3 }
-
 
     /// The menu label: "Lock Grid Size (5 mm)".
     var lockGridSizeTitle: String {
@@ -3190,12 +3126,10 @@ final class EditorViewModel {
     /// brings the flat view and its cut back.
     var sketchFlat = SketchPlaneNavigation.FlatTracker()
 
-
     /// Called whenever the editor enters, leaves or switches sketches.
     /// Set around a sketch entry that leaves the camera where it is.
     @ObservationIgnored
     var sketchEntryKeepsCamera = false
-
 
     // MARK: - Plane view (double-click a plane, a face or a cube face)
 
@@ -3222,11 +3156,9 @@ final class EditorViewModel {
 
     var planeView: PlaneView?
 
-
     /// A cube face or named view shows arrows under the cube that spin the
     /// plane in 90° steps (spec §7.2).
     var canSpinPlaneView: Bool { planeView?.isStandard == true }
-
 
     /// The cut the scene draws: the open sketch's, else the plane view's.
     private var flatViewCut: (plane: SketchPlane, keep: SIMD3<Double>)? {
@@ -3234,7 +3166,6 @@ final class EditorViewModel {
         if let view = planeView, let keep = view.keep { return (view.plane, keep) }
         return nil
     }
-
 
     /// Normal to Sketch is offered off head-on, and also head-on while the
     /// sketch is out of its flat view (entered from 3D, or orbited and back).
@@ -3289,7 +3220,6 @@ final class EditorViewModel {
     /// screenshot or a recording.
     var deviationPanelHidden = false
 
-
     var visualizationTab: VisualizationTab = .materials
     /// The environment while a slider is being dragged (committed — one undo
     /// step — when the drag ends).
@@ -3299,7 +3229,6 @@ final class EditorViewModel {
     var visualizationEnvironment: VisualizationEnvironment {
         environmentDraft ?? session.document.visualization
     }
-
 
     // MARK: Decals (spec §14) — state; the editing is in DecalEditing.swift.
 
@@ -3315,7 +3244,6 @@ final class EditorViewModel {
     /// Depth of field's Pick Focus Point: the next tap on the model sets
     /// where the camera focuses (and turns depth of field on).
     var visualizePicksFocus = false
-
 
     /// Materials on the design's bodies and faces, most used first, each once.
     var usedMaterials: [BodyMaterialSpec] {
@@ -3334,7 +3262,6 @@ final class EditorViewModel {
             .sorted { $0.element.count != $1.element.count ? $0.element.count > $1.element.count : $0.offset < $1.offset }
             .map(\.element.spec)
     }
-
 
     // MARK: - Face materials (spec §14)
 
@@ -3370,11 +3297,9 @@ final class EditorViewModel {
             : LCount(n, one: "\(n) body selected", other: "\(n) bodies selected")
     }
 
-
     @ObservationIgnored
     var faceMaterialCache: [BodyID: (revision: UInt64, faces: [FaceMaterial], triangles: [[Int]],
                                              drawn: (indices: [UInt32], revision: UInt64)?)] = [:]
-
 
     // MARK: - Materials (plan §B15)
 
@@ -3393,14 +3318,12 @@ final class EditorViewModel {
         return .default
     }
 
-
     /// Isolate (spec §16.2): while non-nil, only these bodies render; exit
     /// restores everything. A transient view-model override — persisted
     /// per-item visibility (SetItemVisibility) is untouched.
     var isolatedBodyIDs: Set<BodyID>?
 
     var isIsolateActive: Bool { isolatedBodyIDs != nil }
-
 
     // MARK: - Section View (spec §16.1, plan §B11)
 
@@ -3441,12 +3364,10 @@ final class EditorViewModel {
     var sectionDragAnchor: Float?
     var sectionDragStartOffset: Double = 0
 
-
     /// Cut faces for the current section, memoized on the plane and the
     /// bodies' mesh revisions and placements.
     @ObservationIgnored
     var sectionCapCache: (key: [String], caps: [(id: BodyID, cap: SectionCapKit.Cap)])?
-
 
     /// The bodies the section cuts interfere where: ids whose cut overlaps
     /// another body's (spec §16.1 interference highlighting).
@@ -3463,16 +3384,13 @@ final class EditorViewModel {
         scene.bodies.filter { !$0.isTranslucent && session.document.body(with: $0.id) != nil }
     }
 
-
     /// A finger tap in a selecting mode that Settings ▸ Finger Taps Select
     /// says to leave alone.
     var fingerTapIgnored: Bool {
         tapInput == .finger && !AppSettings.shared.fingerTapsSelect
     }
 
-
     // MARK: - Multi-select & area select (plan §B13, spec §8.1–8.2)
-
 
     // MARK: - Area select (plan §B13 UI, spec §8.2)
 
@@ -3502,7 +3420,6 @@ final class EditorViewModel {
         }
     }
 
-
     // MARK: - Select Through (plan §B13, spec §8.3)
 
     struct SelectThroughCandidate: Identifiable {
@@ -3520,7 +3437,6 @@ final class EditorViewModel {
     /// Long-press hit list (front→back); non-nil presents the popup menu.
     var selectThroughCandidates: [SelectThroughCandidate]?
 
-
     // MARK: - Primitive dimension editing
 
     /// The primitive being edited, if the mode says so.
@@ -3529,22 +3445,18 @@ final class EditorViewModel {
         return session.document.body(with: id)
     }
 
-
     // MARK: - Booleans
 
     /// True while a CSG operation runs off the main actor.
     var isComputingBoolean = false
     var booleanCancelToken: CancelToken?
 
-
     /// Editing an existing boolean node (History "Edit Tool"): the tool pick
     /// is re-entered on the node's own target, and the next tapped body
     /// becomes the node's tool — the rebuild does the CSG, no live compute.
     var booleanEditingFeature: FeatureID?
 
-
     // MARK: - Body operand re-pick (History "Edit Body" on mirror / pattern / transform)
-
 
     // MARK: - Face operand re-pick (History "Edit Face" on push/pull and the face tools)
 
@@ -3552,9 +3464,7 @@ final class EditorViewModel {
     /// replayed — the document's copy already carries the push / move.
     var featureFaceEditSource: Body?
 
-
     // MARK: - Profile re-pick (History "Edit Profile" on extrude / draft / revolve / sweep)
-
 
     /// The status pill's prompt while a profile is being re-picked.
     var featureProfilePickPrompt: String? {
@@ -3563,7 +3473,6 @@ final class EditorViewModel {
         return L("Tap the profile for \(node.name)")
     }
 
-
     /// The status pill's prompt while a face operand is being re-picked.
     var featureFacePickPrompt: String? {
         guard case let .pickingFeatureFace(id) = mode,
@@ -3571,14 +3480,12 @@ final class EditorViewModel {
         return L("Tap the face for \(node.name)")
     }
 
-
     /// The status pill's prompt while a body operand is being re-picked.
     var featureBodyPickPrompt: String? {
         guard case let .pickingFeatureBody(id) = mode,
               let node = session.document.features.node(id) else { return nil }
         return L("Tap the body for \(node.name)")
     }
-
 
     #if DEBUG
     /// Test hook: counts analytic vs Euclid fallback boolean runs.
@@ -3609,7 +3516,6 @@ final class EditorViewModel {
         case failed(String)
         case cancelled
     }
-
 
     // MARK: - Profile tools (Extrude / Revolve)
 
@@ -3916,14 +3822,12 @@ final class EditorViewModel {
             hasValuePill: toolHasValuePill, hasActiveRailRow: toolHasActiveRailRow)
     }
 
-
     var isPickingProfileTool: Bool {
         switch mode {
         case .pickingRevolveAxis, .pickingSweepPath, .pickingLoftProfiles: return true
         default: return false
         }
     }
-
 
     var extrudeDragAnchor: Float?
     /// The push/pull source body's world-space mesh, memoised for the duration
@@ -3936,7 +3840,6 @@ final class EditorViewModel {
     /// Stable identity for the preview drawable so GPU buffers cache by revision.
     let toolPreviewID = BodyID()
 
-
     /// True when at least one visible sketch has an extrudable profile, so the
     /// body-mode "Modify" group can offer to start a 3D-create operation.
     var hasExtrudableProfile: Bool {
@@ -3944,7 +3847,6 @@ final class EditorViewModel {
             !$0.isHidden && !ProfileDetector.detectProfiles(in: $0).isEmpty
         }
     }
-
 
     // MARK: - Extrude arrow value pill
 
@@ -4003,9 +3905,7 @@ final class EditorViewModel {
         )
     }
 
-
     // MARK: - Offset construction plane (spec §6.1, Offset)
-
 
     #if DEBUG
     /// Test hook: how many face-preview kernel builds ran, and how many of
@@ -4188,7 +4088,6 @@ final class EditorViewModel {
         var skipValidation = false
     }
 
-
     // MARK: Background face previews
 
     /// The face drag's kernel previews (latest wins, one running).
@@ -4235,7 +4134,6 @@ final class EditorViewModel {
     static let approxPauseDelay: Double = 0.2
     #endif
 
-
     /// This face drag found the exact preview too slow (a job took longer
     /// than `exactFaceDragBudget`): it falls back to the approximate mesh per
     /// tick with the exact preview on pause. Reset per drag.
@@ -4257,7 +4155,6 @@ final class EditorViewModel {
         faceDragInBackground && isDraggingFace && !suppressApproximatePreview && !faceDragExactTooSlow
     }
 
-
     /// The drag has ended and its last background request is still
     /// outstanding: the value let go at lands through `finishFacePreviewJob`,
     /// which then runs `finishFaceDragSettle`. The main actor never waits for it.
@@ -4267,13 +4164,11 @@ final class EditorViewModel {
     /// further commit / drag input is ignored.
     var isComputingFaceCommit: Bool { facePreviewSession.isComputingCommit }
 
-
     /// The picked planar face, found once per source mesh and seed: it
     /// does not change while the drag runs, and re-finding it was ≈11 ms a
     /// frame on the armrest plate.
     var cachedPreviewFace: (body: BodyID, revision: UInt64, seed: Int,
                                     face: FaceTopology.PlanarFace)?
-
 
     /// Mesh push/pull drag throttle: skip a frame while the last mesh
     /// preview is still "paying off", so a slow one never holds the main
@@ -4294,13 +4189,11 @@ final class EditorViewModel {
         return ProcessInfo.processInfo.systemUptime - facePreviewFinished < facePreviewDuration
     }
 
-
     // MARK: - Offset Face (spec §4.2)
 
     /// Why the pending Offset Face cannot be built (the arrow is red), for
     /// the bar. Nil = it builds, or nothing is pending.
     var offsetFaceRefusal: String?
-
 
     /// The picked round's centre line in world space while Offset Face is on
     /// a single round (it is drawn through the round).
@@ -4312,7 +4205,6 @@ final class EditorViewModel {
         return (body.transform.applying(to: context.roundAxis[0]),
                 body.transform.applying(to: context.roundAxis[1]))
     }
-
 
     /// The Offset Face bar's number, read as the chosen distance type (an
     /// offset, the total thickness, the new radius or diameter), in world
@@ -4328,7 +4220,6 @@ final class EditorViewModel {
                                    target: context.offsetTargets[0]).map { $0 * scale }
     }
 
-
     /// The tool is down. Nothing stays selected — the tap that ended it
     /// was on empty space, and a second tap to clear the body was a chore.
     /// A tool commit's replay has not landed yet (see `commitToolResult`).
@@ -4338,7 +4229,6 @@ final class EditorViewModel {
     /// replay lands under a different value the user cancelled or moved on,
     /// so the result is kept but the tool's UI follow-ups are skipped.
     var toolGeneration = 0
-
 
     /// True when `sketch` has a closed region outside `used`: a region whose
     /// inside point `used` does not contain. Holes inside `used` do not
@@ -4370,24 +4260,18 @@ final class EditorViewModel {
         }
     }
 
-
     // MARK: - Revolve axis picking
-
 
     // MARK: - Sweep path picking (plan §B1, spec §4.11)
 
-
     // MARK: - Loft (plan §B2, spec §4.5 profiles-only)
 
-
     // MARK: - Helix (plan §B16, spec §1.17 minimal: a helix drives a sweep)
-
 
     // MARK: - Tool drag (extrude: pull along the plane normal; revolve: angle)
 
     /// Degrees of revolve sweep per world unit of screen-space drag.
     static let revolveDegreesPerWorldUnit: Double = 30
-
 
     // MARK: - Sketch mode
 
@@ -4407,7 +4291,6 @@ final class EditorViewModel {
             ? L("Draw connecting lines. This creates a polyline that guides the shape of the curve.")
             : L("Draw a curve segment, then lift the pencil. Draw more connecting segments.")
     }
-
 
     // MARK: Spline strokes
 
@@ -4449,7 +4332,6 @@ final class EditorViewModel {
     /// preview's vertex dots and Control mode's dashed polygon.
     var splinePreviewPoints: [SIMD2<Double>] = []
 
-
     var rectangleType: RectangleType = .diagonal
     var rectangleBaseline: (a: SIMD2<Double>, b: SIMD2<Double>)?
     var rectangleIDs = (0..<4).map { _ in UUID() }
@@ -4463,9 +4345,7 @@ final class EditorViewModel {
         return rectangleType == .center ? L("Draw from center to corner") : L("Draw between opposite corners")
     }
 
-
     // MARK: Circle / Ellipse / Polygon
-
 
     /// In-progress entity during a sketch drag (rubber band).
     var pendingEntity: SketchEntity?
@@ -4564,7 +4444,6 @@ final class EditorViewModel {
         return settings
     }
 
-
     /// Presents the auto-constrain settings panel (sheet).
     var showConstraintSettings = false
 
@@ -4577,7 +4456,6 @@ final class EditorViewModel {
     var pendingInferredConstraints: [AutoConstraintEngine.Inferred] = []
 
     static let autoConstrainDefaultsKey = "autoConstrainSettings"
-
 
     /// A per-point DOF marker for the active sketch overlay (contract D): blue
     /// hollow = free, green = constrained, blue square = locked.
@@ -4596,7 +4474,6 @@ final class EditorViewModel {
     /// hits this cache instead of re-solving.
     @ObservationIgnored
     private var pointMarkerCache: (changeCount: Int, sketchID: SketchID?, markers: [SketchPointMarker])?
-
 
     var sketchPointMarkers: [SketchPointMarker] {
         let cc = session.changeCount
@@ -4649,7 +4526,6 @@ final class EditorViewModel {
         return out + arcEndMarkers(in: sketch, besides: out)
     }
 
-
     /// `arcEndMarkers`' positions for one document change and sketch.
     @ObservationIgnored
     var arcEndCache: (changeCount: Int, sketchID: SketchID,
@@ -4668,7 +4544,6 @@ final class EditorViewModel {
               editingDimension == nil else { return [] }
         return (sketchRectangleCenterMarkers + sketchCircleCenterMarkers).filter(\.isSelected)
     }
-
 
     /// Circle centers remain ordinary solver points. The selected release
     /// control uses the same local Lock action as a rectangle center.
@@ -4711,7 +4586,6 @@ final class EditorViewModel {
                 isSelected: selectedSketchPoints.contains(.init(entityID: id, role: .center)))
         }
     }
-
 
     // MARK: - Sketch element selection + drag-editing
 
@@ -4760,7 +4634,6 @@ final class EditorViewModel {
             retainedCircleCenterReadoutID = nil
         }
     }
-
 
     /// The constraint glyph currently selected (tap-select in the overlay or the
     /// Items panel). Palette/keyboard Delete removes it. Mutually exclusive with
@@ -4831,12 +4704,10 @@ final class EditorViewModel {
         selectedSplinePoints.count == 1 ? selectedSplinePoints.first : nil
     }
 
-
     /// Per-stroke heading (±1 per axis) and last raw point for the axis
     /// guides of a drawing stroke or a Three-Point height preview.
     var strokeGuideHeading = SIMD2<Double>(1, 1)
     var strokeGuideLastRaw: SIMD2<Double>?
-
 
     /// Picked design points.
     nonisolated static let splinePickColor = SIMD4<Float>(1.0, 0.60, 0.0, 1)
@@ -4846,7 +4717,6 @@ final class EditorViewModel {
     nonisolated static let splineHandleSetColor = SIMD4<Float>(0.30, 0.82, 0.30, 1)
     /// The soft disc behind picked points and tangent knobs.
     nonisolated static let splineHaloColor = SIMD4<Float>(1.0, 0.60, 0.0, 0.35)
-
 
     // MARK: Spline point badge
 
@@ -4882,7 +4752,6 @@ final class EditorViewModel {
             isSharp: context.design.tangents[context.index]?.isSharp ?? false)
     }
 
-
     // MARK: Spline design editing outside sketch mode
 
     /// The sketch holding a selected spline with a design while the editor
@@ -4895,7 +4764,6 @@ final class EditorViewModel {
             }
         }
     }
-
 
     /// Screen-sized acquisition targets at the current camera scale. Only a
     /// numerical epsilon floor remains; model-unit floors swallow short edges.
@@ -4929,7 +4797,6 @@ final class EditorViewModel {
     /// Meaningful only while nothing else is selected.
     var selectedRectangleCorner: (id: UUID, index: Int)?
 
-
     /// Orange marker for the selected `.rect` corner.
     var selectedRectangleCornerMarker: SketchPointMarker? {
         guard let sketch = activeSketch, let local = selectedRectangleCornerPoint(in: sketch)
@@ -4939,11 +4806,9 @@ final class EditorViewModel {
             isRectangleCorner: true, isSelected: true)
     }
 
-
     /// A Pen drag on the selected rectangle edge: resizes that side along its
     /// normal, the same as dragging the edge's arrow.
     var rectangleEdgeStroke: (grab: SIMD2<Double>, normal: SIMD2<Double>)?
-
 
     /// The current sketch selection was picked by a tap (or a drag on a
     /// pick), not left behind by drawing a shape. Picked geometry is
@@ -4964,7 +4829,6 @@ final class EditorViewModel {
         chainAnchor != nil
             || hasPendingRectangle
     }
-
 
     var rectangleHandleGeometry: (a: SIMD2<Double>, b: SIMD2<Double>, normal: SIMD2<Double>)? {
         guard mode.isSketching, sketchToolKeepsSelectionHandles, selectedSketchPoints.isEmpty,
@@ -5006,7 +4870,6 @@ final class EditorViewModel {
     }
     var rectangleEdgeDrag: RectangleEdgeDrag?
 
-
     var selectedSingleArc: SketchEntity? {
         guard case .arc? = selectedSingleRadialEntity else { return nil }
         return selectedSingleRadialEntity
@@ -5020,7 +4883,6 @@ final class EditorViewModel {
         var showedBlockedNotice = false
     }
     var sketchRadialDrag: SketchRadialDragState?
-
 
     enum SketchGizmoDragKind { case move, rotate }
 
@@ -5041,7 +4903,6 @@ final class EditorViewModel {
         var directRectangleCorner = false
     }
     var sketchGizmoDrag: SketchGizmoDrag?
-
 
     // MARK: - Construction axes (spec §6.2)
 
@@ -5116,12 +4977,10 @@ final class EditorViewModel {
 
     var canCommitAxis: Bool { pendingAxisPreview != nil }
 
-
     /// How close to an edge a tap must land to mean "that edge", as a fraction
     /// of the body's diagonal — proportional so it behaves the same on a 3 mm
     /// part and a 3 m one.
     static let axisEdgePickFraction = 0.04
-
 
     // MARK: - Construction planes (spec §6.1)
 
@@ -5179,7 +5038,6 @@ final class EditorViewModel {
     }
 
     var canCommitPlane: Bool { pendingPlanePreview != nil }
-
 
     /// World points the plane tool draws a marker at: point picks, and the
     /// tapped spot on faces, edges and curves.
@@ -5272,13 +5130,10 @@ final class EditorViewModel {
         return (tip, anchor, simd_normalize(direction), label, sketchOffsetFailed)
     }
 
-
     /// Sketch-local tolerance for grabbing the arrow (a generous control).
     var sketchOffsetHandleTolerance: Double { controlPointTolerance * 2 }
 
-
     var isDraggingSketchOffsetHandle: Bool { sketchOffsetDrag != nil }
-
 
     /// Polygon tool: number of sides for the next placement (NumericInputBar).
     var polygonSides: Int = 6
@@ -5292,7 +5147,6 @@ final class EditorViewModel {
     var strokeFrozenTangent: SIMD2<Double>?
     var automaticStrokeDrawsArc = false
     var lastShakeToggleSampleCount = 0
-
 
     /// Line chaining: the endpoint of the last committed line; the next line
     /// stroke starting within snap tolerance pre-anchors exactly there.
@@ -5311,7 +5165,6 @@ final class EditorViewModel {
     /// True while a hover shows the snap the next line would start on.
     var lineSnapHoverActive = false
 
-
     /// Hardware Return accepts the default/current third-point shape without
     /// requiring a canvas tap. Arc stays armed and chains from
     /// the accepted endpoint, so this is the same commit path as a third tap.
@@ -5325,14 +5178,12 @@ final class EditorViewModel {
         selectedConstraintID == nil && selectedDimensionID == nil
     }
 
-
     /// The viewport's last reported pointer/Pencil hover, nil once it leaves.
     var hoverRay: Ray?
 
     /// While the three origin rectangles are up: the one under the pointer.
     /// The grid follows it (spec §2.3, "grid auto-follows the hovered plane").
     var hoveredSketchTile: SketchPlane?
-
 
     /// The active sketch while in sketching mode.
     var activeSketch: Sketch? {
@@ -5370,7 +5221,6 @@ final class EditorViewModel {
     @ObservationIgnored var definitionInFlight: Sketch?
     @ObservationIgnored var definitionPending: Sketch?
 
-
     /// True while the active sketch's constraint system is CONFLICTING — the
     /// solver could not satisfy every constraint/dimension simultaneously, so
     /// drags spring back instead of writing the solver's compromise into the
@@ -5385,7 +5235,6 @@ final class EditorViewModel {
     /// overlays paint these red.
     var sketchConflictAttribution = SketchSolverBridge.ConflictAttribution()
 
-
     var isPickingSketchPlane: Bool {
         if case .pickingSketchPlane = mode { return true }
         return false
@@ -5399,10 +5248,8 @@ final class EditorViewModel {
         case nothing
     }
 
-
     /// Degrees off head-on past which a sketch plane is too edge-on to draw on.
     static let grazingSketchAngle: Double = 80
-
 
     /// A new entry with no geometry is a drawing context, not an Items row.
     /// Undo may empty it again; retain its document/history identity underneath.
@@ -5419,7 +5266,6 @@ final class EditorViewModel {
     /// plus the undo depth at creation, consumed by `removeSketchIfEmpty`.
     var provisionalSketch: (id: SketchID, undoDepth: Int)?
 
-
     @ObservationIgnored
     var distantSnapCache: (key: FaceSnapCacheKey, geometry: DistantSnapGeometry)?
 
@@ -5430,12 +5276,9 @@ final class EditorViewModel {
     }
     var faceSnapCache: (key: FaceSnapCacheKey, loops: [[SIMD2<Double>]])?
 
-
     // MARK: - Arc math (chord + sagitta → SketchEntity.arc)
 
-
     // MARK: - Auto-constraint emission on commit (plan §B)
-
 
     // MARK: - Text tool (plan §B7, spec §1.12 v1)
 
@@ -5443,9 +5286,7 @@ final class EditorViewModel {
     /// presents the text dialog (set by a tap with the Text tool active).
     var textPlacement: SIMD2<Double>?
 
-
     // MARK: - Project (plan §B8, spec §1.13 v1: unlinked body → sketch plane)
-
 
     // MARK: - Symbols (plan §B16, spec §1.16)
 
@@ -5465,7 +5306,6 @@ final class EditorViewModel {
     var canMakeSymbol: Bool {
         mode.isSketching && !selectedSketchEntityIDs.isEmpty
     }
-
 
     // MARK: - Sketch constraints (plan §C3, spec §3.2)
 
@@ -5512,9 +5352,7 @@ final class EditorViewModel {
     /// only when the current selection supports it.
     // MARK: - Sketch plane (spec §2.4)
 
-
     // MARK: - Sketch menu (sketch rail ▸ Sketch button)
-
 
     /// The other visible sketches sharing the active sketch's plane: the
     /// Sketch button's badge, and what Merge Sketches folds in.
@@ -5524,15 +5362,12 @@ final class EditorViewModel {
             .filter { $0.id != sketch.id }
     }
 
-
     /// Sketch ▸ Rename: shows the name prompt for the active sketch.
     var showRenameSketchPrompt = false
-
 
     /// Sketch ▸ Move to Plane: waiting for a tap on a flat face, a
     /// construction plane or the ground to re-host the active sketch on.
     var isPickingSketchHostPlane = false
-
 
     /// Two similar entities retain their operands while the user chooses an axis.
     /// This is transient interaction state, never document geometry or history.
@@ -5558,7 +5393,6 @@ final class EditorViewModel {
         } ? ids : []
     }
 
-
     /// Full circles support both contact branches. Paired separated and shallow-
     /// overlap arc/circle contact uses the supporting circle, including off-span.
     var circleTangentOperands: [SketchEntity]? {
@@ -5583,7 +5417,6 @@ final class EditorViewModel {
         return selected
     }
 
-
     /// Points explicitly addressable by the constraint model. Primitive
     /// rectangles expose only their two stored diagonal corners here; this
     /// deliberately does not decompose them into edges or lose dimensions.
@@ -5604,7 +5437,6 @@ final class EditorViewModel {
         }
     }
 
-
     var canDisconnectSketchSelection: Bool {
         guard let sketch = activeSketch else { return false }
         let operands = disconnectOperands
@@ -5623,7 +5455,6 @@ final class EditorViewModel {
         return false
     }
 
-
     /// Only explicit locks on the selected operands are removable here. A
     /// rectangle's other side (or an unrelated operand in a multi-ref Lock)
     /// must not be unlocked as a side effect.
@@ -5635,7 +5466,6 @@ final class EditorViewModel {
         }
     }
 
-
     var pointAndDistinctLineRefs: [ConstraintRef]? {
         guard selectedSketchPoints.count == 1, let point = selectedSketchPoints.first,
               selectedLineEntities.count == 1, let line = selectedLineEntities.first,
@@ -5643,7 +5473,6 @@ final class EditorViewModel {
         return [.init(entityID: point.entityID, role: point.role),
                 .init(entityID: line.id, role: .whole)]
     }
-
 
     // MARK: - Constraint glyphs + delete (plan §C3)
 
@@ -5661,7 +5490,6 @@ final class EditorViewModel {
         var isRectangleCenterLock = false
         var isCircleCenterConnection = false
     }
-
 
     /// Constraint glyphs to render in the sketch overlay.
     var sketchConstraintGlyphs: [SketchConstraintGlyph] {
@@ -5732,7 +5560,6 @@ final class EditorViewModel {
         selectedConstraintID != nil || selectedDimensionID != nil
     }
 
-
     // MARK: - Sketch mirror (plan §B, contract D)
 
     /// The single selected `.line` that can serve as a mirror axis plus the
@@ -5753,12 +5580,10 @@ final class EditorViewModel {
     /// entity to mirror across it (contract D).
     var canMirrorSketchSelection: Bool { sketchMirrorAxisAndSources != nil }
 
-
     /// Sketch ▸ Mirror armed: the entities to reflect, held while the user
     /// taps the line to mirror across. Transient, like the symmetry pick.
     var pendingSketchMirrorIDs: [UUID] = []
     var isPickingSketchMirrorAxis: Bool { !pendingSketchMirrorIDs.isEmpty }
-
 
     /// What Mirror would reflect: the selected entities, plus the owners of
     /// selected points — a click near a corner selects the point, and the
@@ -5767,7 +5592,6 @@ final class EditorViewModel {
         guard mode.isSketching else { return [] }
         return selectedSketchEntityIDs.union(selectedSketchPoints.map(\.entityID))
     }
-
 
     /// Sketch shapes picked in the MODEL view — a clicked-on region (the
     /// filled shape that opens Extrude) or lines picked with Select — as the
@@ -5797,7 +5621,6 @@ final class EditorViewModel {
     /// Held while "Pick a Face or Plane…" waits, for a sketch-shape mirror.
     var mirrorSketchTarget: (sketchID: SketchID, ids: Set<UUID>)?
 
-
     /// The Cancel button on the sketching pill while a line is being picked
     /// for Symmetry or for Mirror (title + accessibility id).
     var sketchAxisPickCancel: (title: String, id: String)? {
@@ -5806,7 +5629,6 @@ final class EditorViewModel {
         if isPickingSketchHostPlane { return ("Cancel", "CancelMoveSketchToPlane") }
         return nil
     }
-
 
     /// Items-panel rows for the active sketch's constraints.
     var activeSketchConstraintRows: [(id: UUID, kind: SketchConstraintKind, code: String, title: String)] {
@@ -5842,7 +5664,6 @@ final class EditorViewModel {
     /// the live candidate for the current selection (`dimensionID == nil`).
     /// Positions are WORLD-space so the overlay reprojects them each camera move.
     var temporaryDiameterLabelOffsets: [UUID: SIMD2<Double>] = [:]
-
 
     struct SketchDimensionLabel: Identifiable {
         let id: String
@@ -5907,12 +5728,10 @@ final class EditorViewModel {
     // for a different badge or a reopened editor.
     @ObservationIgnored var dimensionDraft: (sessionID: UUID, text: String, changed: Bool)?
 
-
     /// Numeric commits normally leave a driving dimension. The unlocked solve
     /// path remains available to callers, but the keypad lock key independently
     /// adds/removes the unchanged measured dimension through toggleDimensionLock.
     var dimensionCommitLocked = true
-
 
     var selectedRectangleDimensionEdges: [UUID]? {
         let releasedCenter = mode.sketchTool == .rect && rectangleType == .threePoint &&
@@ -5961,7 +5780,6 @@ final class EditorViewModel {
             world: SIMD3<Float>(sketch.plane.toWorld(local)), state: .free,
             isRectangleCorner: true, isSelected: true)
     }
-
 
     /// The dimension the current selection would create (auto-shown as an
     /// editable candidate label; also what the palette Dimension action edits).
@@ -6028,7 +5846,6 @@ final class EditorViewModel {
         return nil
     }
 
-
     /// True when the palette Dimension action can act on the selection.
     var canDimensionSelection: Bool { dimensionCandidate != nil }
 
@@ -6051,7 +5868,6 @@ final class EditorViewModel {
         }
         return [.distance, .horizontal, .vertical]
     }
-
 
     var sketchDimensionLabels: [SketchDimensionLabel] {
         _ = session.changeCount
@@ -6406,7 +6222,6 @@ final class EditorViewModel {
         return liveDimensionLabels.first?.worldLabel
     }
 
-
     /// Open the inline numeric field for a label (tap on a dimension label).
     /// A label belonging to another sketch is a readout until that sketch is
     /// open — `commitDimensionEdit` and the solver both require it to be
@@ -6416,7 +6231,6 @@ final class EditorViewModel {
     /// of a double-tap, not a request to type a length.
     var lastSketchGeometryTap: (entityID: UUID, sketchID: SketchID, time: Date)?
     static let sketchDoubleTapWindow: TimeInterval = 0.4
-
 
     // MARK: - Make Construction / Make Regular (plan §B9, spec §3.3)
 
@@ -6431,7 +6245,6 @@ final class EditorViewModel {
     /// tools commit arrives as construction geometry in the same undo step.
     /// Reset when a sketch is finished or another one is entered.
     var sketchConstructionMode = false
-
 
     // MARK: - Measure (spec §16.3)
 
@@ -6505,7 +6318,6 @@ final class EditorViewModel {
     /// model, cleared by the next tap in the viewport.
     var highlightedMeasureRow: MeasureRow.Kind?
 
-
     /// The 3-Point Angle reading in degrees, once three points are picked.
     var measureAngle: Double? {
         guard measureType == .threePointAngle, measurePoints.count == 3 else { return nil }
@@ -6535,7 +6347,6 @@ final class EditorViewModel {
         measureRows.first.map(pinnedMeasurement(for:))
     }
 
-
     // MARK: Pins that follow their items
 
     /// A pin as it reads NOW: its items measured again on the current
@@ -6553,13 +6364,11 @@ final class EditorViewModel {
     @ObservationIgnored
     var livePinLayout: (changeCount: Int, pins: [UUID: LivePin])?
 
-
     /// The spans the pinned readings draw, for the current reading to keep
     /// clear of.
     var pinnedSpans: [[SIMD3<Double>]] {
         session.document.pinnedMeasurements.map { livePin($0).pin.points }.filter { $0.count == 2 }
     }
-
 
     // MARK: Shift-click two faces
 
@@ -6581,11 +6390,9 @@ final class EditorViewModel {
     private(set) var quickFaceRows: [MeasurementRow] = []
     var quickFaceSpan: [SIMD3<Double>]?
 
-
     /// The pin a Pinned row's hover or tap is pointing at: its items light
     /// up in the model.
     var highlightedPinID: UUID?
-
 
     /// What Object Measurements has picked, e.g. "2 faces" or "1 face, 1
     /// edge" — so a reading is never about something other than meant.
@@ -6622,12 +6429,10 @@ final class EditorViewModel {
         }
     }
 
-
     /// Notable points per body (world space), rebuilt when the body's mesh
     /// or placement changes.
     @ObservationIgnored
     var notablePointCache: [BodyID: (revision: UInt64, transform: Transform3D, points: [SIMD3<Double>])] = [:]
-
 
     struct FaceCenterKey: Hashable {
         var body: BodyID
@@ -6654,12 +6459,10 @@ final class EditorViewModel {
     var measureHintBodyID: BodyID?
     var measureHintFaceCenter: SIMD3<Double>?
 
-
     // MARK: Moving a placed point
 
     @ObservationIgnored
     var measureDragIndex: Int?
-
 
     // MARK: - Selection info bar (spec §16.3: selection info at screen bottom)
 
@@ -6672,7 +6475,6 @@ final class EditorViewModel {
     var exactMetricsRevision: UInt64 = 0
     @ObservationIgnored var warmingExactMetrics: Set<String> = []
     @ObservationIgnored var failedExactMetrics: Set<String> = []
-
 
     /// Measurements for the current selection, shown in the bottom info strip.
     var selectionMeasurements: [MeasurementRow] {
@@ -6834,18 +6636,15 @@ final class EditorViewModel {
         }
     }
 
-
     /// The info bar asks on every SwiftUI pass; a minimum distance can cost
     /// a kernel call, so a reading is kept until `key` (what is selected,
     /// at which mesh revision and place) changes.
     @ObservationIgnored
     var infoRowCache: (key: String, rows: [MeasurementRow])?
 
-
     // Unit-aware readouts (spec §17): the document stays mm; only display
     // converts. Reading `AppSettings.shared.unit` inside a view body is
     // Observation-tracked, so switching units re-renders every readout.
-
 
     // MARK: - Insert Image (plan §B10, spec §6.3)
 
@@ -6866,7 +6665,6 @@ final class EditorViewModel {
         return session.document.images.first { $0.id == id }
     }
 
-
     // MARK: Image editing (gizmo drag, size, opacity — UpdateImageCommand)
 
     /// Image snapshot at the start of a coalesced interaction (gizmo drag or
@@ -6875,14 +6673,11 @@ final class EditorViewModel {
     /// True once the interaction pushed its command (later edits amend it).
     var imageInteractionPerformed = false
 
-
     // MARK: - Items Manager folders (spec §11)
 
     var itemFolderTree: ItemFolderTree { ItemFolderTree(session.document.itemFolders) }
 
-
     // MARK: - Items Manager (spec §11)
-
 
     /// Construction plane selected from its Items row. Highlighted while
     /// idle; the next sketch tool starts on it (see `startSketch`).
@@ -6895,14 +6690,12 @@ final class EditorViewModel {
         return session.document.planes.first { $0.id == id }
     }
 
-
     /// "Zoom to": fit the camera to the item's world AABB.
     // MARK: Construction-axis item actions (spec §6.2)
     //
     // Axes stay OUT of `DocumentItemRef` on purpose, for the reason its own
     // comment gives about images: adding a case there ripples through every
     // exhaustive switch over it. Dedicated methods, like the image ones.
-
 
     /// 32×24 four-quadrant test PNG for the M3D_DEBUG_SEED_IMAGE hook —
     /// generated bytes, decodable by ImageIO, tiny enough to inline.
@@ -6911,9 +6704,7 @@ final class EditorViewModel {
         "YNSCUQtGLSDCAo0tUSShDydsSEKjFoxaMGrBqAVEIABHmai9SdsP8AAAAABJRU5ErkJggg==",
     ].joined()) ?? Data()
 
-
     // MARK: - Feature graph recording (Phase D, Task C2)
-
 
     // MARK: - History panel API (Phase D, Task C2)
 
@@ -7006,7 +6797,6 @@ final class EditorViewModel {
         (.union, L("Union")), (.subtract, L("Subtract")), (.intersect, L("Intersect")),
     ]
 
-
     // MARK: - Document variables (Phase D, Task B2 / spec §6.6)
 
     /// One row in the Variables panel: the variable's identity, editable
@@ -7042,10 +6832,8 @@ final class EditorViewModel {
         }
     }
 
-
     /// Names of every document variable, for the pad's insert menu.
     var variableNames: [String] { session.document.variables.map(\.name) }
-
 
     /// Whether the History panel is shown beside the Items panel.
     var showHistoryPanel = false
@@ -7064,7 +6852,6 @@ final class EditorViewModel {
     /// under Single Key Action — the keystroke that opened the panel is also
     /// the first thing typed into it, which is the whole point of the setting.
     var commandSearchSeed = ""
-
 
     /// The ordered history rows, derived from the graph + last eval errors.
     var historyRows: [FeatureRow] {
@@ -7108,26 +6895,21 @@ final class EditorViewModel {
 
     var historyFilters: Set<HistoryFilter> = []
 
-
     // MARK: - Items visibility (Item menu)
-
 
     /// Tutorial Mode's echo of the last keyboard shortcut ("⌘C"); `id`
     /// changes on every press so a repeat re-animates.
     var keyEcho: (text: String, id: Int)?
     var keyEchoCounter = 0
 
-
     /// Bumped by Reveal in Items Sidebar; the Items sidebar (view state)
     /// opens when it changes.
     var itemsRevealRequest = 0
-
 
     /// The graph's rollback marker: the number of leading (active) nodes, or
     /// nil when every node is active (latest state). Nodes at/after this index
     /// are rolled back — not evaluated, their bodies removed.
     var rollbackIndex: Int? { session.document.features.rollbackIndex }
-
 
 }
 
