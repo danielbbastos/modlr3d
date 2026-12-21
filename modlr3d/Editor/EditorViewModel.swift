@@ -21355,10 +21355,18 @@ final class EditorViewModel {
                     }
                 }
             }
-            // A saved whole-line Lock outranks First/Last selection. Seed the
-            // other line's length-preserving rotation around that actual anchor;
-            // projecting the locked line toward the free one would shorten it.
+            func isOrientationConstrained(_ index: Int) -> Bool {
+                sketch.constraints.contains { constraint in
+                    (constraint.kind == .horizontal || constraint.kind == .vertical) &&
+                    constraint.refs.contains { $0.entityID == orderedOperands[index] }
+                }
+            }
+            // A saved whole-line Lock (or H/V orientation constraint) outranks
+            // First/Last selection so the constrained line stays put while the
+            // free line tilts to match it.
             if !isWholeLocked(anchorIndex), isWholeLocked(1 - anchorIndex) {
+                anchorIndex = 1 - anchorIndex
+            } else if !isOrientationConstrained(anchorIndex), isOrientationConstrained(1 - anchorIndex) {
                 anchorIndex = 1 - anchorIndex
             }
             func tryAnchor(_ idx: Int) -> [SketchEntity]? {
@@ -21392,6 +21400,36 @@ final class EditorViewModel {
                     }
                 }
                 if !tangentCircles.isEmpty {
+                    // When the moving line is tangent to a circle, compute its
+                    // exact tilted position around that circle's tangent point
+                    // so its length and horizontal position stay unchanged.
+                    let movingCircle: (center: SIMD2<Double>, radius: Double)? = sketch.constraints.compactMap { c -> (center: SIMD2<Double>, radius: Double)? in
+                        guard c.kind == .tangent,
+                              c.refs.contains(where: { $0.entityID == id }),
+                              let cid = c.refs.first(where: { $0.entityID != id })?.entityID,
+                              let entity = tangentCircles.first(where: { $0.id == cid }) else { return nil }
+                        switch entity {
+                        case let .circle(_, center, radius), let .arc(_, center, radius, _, _):
+                            return (center, radius)
+                        default:
+                            return nil
+                        }
+                    }.first
+                    var tiltedTargets = baseTargets
+                    if let mc = movingCircle {
+                        let d = b - a
+                        let tOrig = simd_dot(mc.center - a, d) / (movingLen * movingLen)
+                        let footOrig = a + d * tOrig
+                        var normal = SIMD2<Double>(-direction.y, direction.x)
+                        if simd_dot(footOrig - mc.center, normal) < 0 { normal = -normal }
+                        let newFoot = mc.center + normal * mc.radius
+                        let newA = newFoot - direction * (tOrig * movingLen)
+                        let newB = newA + direction * movingLen
+                        tiltedTargets = [
+                            .line(id: id, a: newA, b: newB),
+                            .line(id: anchorID, a: anchorA, b: anchorB)
+                        ]
+                    }
                     var radiusPreferred = proposed
                     for circle in tangentCircles {
                         let radius: Double
@@ -21413,10 +21451,10 @@ final class EditorViewModel {
                         ))
                     }
                     if let solved = SketchSolverBridge.solvePointTransform(
-                        centerAndRadiusPreferred, targets: baseTargets, preservingLineID: anchorID
+                        centerAndRadiusPreferred, targets: tiltedTargets, preservingLineID: anchorID
                     ) { return solved }
                     if let solved = SketchSolverBridge.solvePointTransform(
-                        radiusPreferred, targets: baseTargets, preservingLineID: anchorID
+                        radiusPreferred, targets: tiltedTargets, preservingLineID: anchorID
                     ) { return solved }
                 }
                 return SketchSolverBridge.solvePointTransform(proposed, targets: baseTargets, preservingLineID: anchorID)

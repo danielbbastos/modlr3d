@@ -972,6 +972,12 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(ta.y, tb.y, accuracy: 1e-4)
         XCTAssertEqual(ba.y, bb.y, accuracy: 1e-4)
         XCTAssertEqual(abs(ta.y - ba.y), 10, accuracy: 1e-3, "Parallel tangent lines must sit 2*R apart")
+        // Verify bottom line tilted around its tangent point without stretching or shifting far right.
+        let origBottomLen = hypot(40.0 - 10.0, 3.0 - 0.5)
+        XCTAssertEqual(simd_distance(ba, bb), origBottomLen, accuracy: 1e-2,
+                       "Bottom tangent line must keep its original length when tilting parallel")
+        XCTAssertEqual(ba.x, 10.0, accuracy: 1.5,
+                       "Bottom tangent line must not shift far horizontally")
     }
 
     func testTangentGlyphAnchorsAtFootAndProvidesExtensionWhenShort() throws {
