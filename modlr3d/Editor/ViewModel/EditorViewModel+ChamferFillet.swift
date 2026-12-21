@@ -1,0 +1,1174 @@
+//
+//  EditorViewModel+ChamferFillet.swift
+//  modlr3d
+//
+//  Extracted from EditorViewModel.swift: Chamfer / Fillet (Phase E, spec §4.3).
+//
+
+import Foundation
+import SwiftData
+import Observation
+import os
+import simd
+import Euclid
+import ImageIO
+
+extension EditorViewModel {
+    /// Arm Chamfer/Fillet from the Modify palette: the next taps toggle the
+    /// convex edges of a body. A body must already be selected or tappable.
+    func beginBlend(_ kind: BlendKind) {
+        cancelTransientPicks()
+        cancelTool()
+        blendSelectedEdges = []
+        blendSelectionBRepID = nil
+        blendBodyID = selection.count == 1 ? selection.first : nil
+        // Blend edge picking owns the viewport now. Keeping the source body
+        // selected left its transform gizmo visible, and ViewportView gives
+        // those controls first refusal on taps. Retain the source identity in
+        // blendBodyID, but remove the ordinary selection so the newly armed
+        // tool gets an unobstructed picking surface.
+        selection.removeAll()
+        blendKindOpen = false
+        blendValue = 1
+        blendPreview = nil
+        mode = .pickingBlendEdges(kind)
+    }
+
+    /// The face under `seedTriangle` (its smooth region when curved, its
+    /// flat face otherwise), if a fillet or chamfer of this body made it:
+    /// reopen that feature. False when no blend made it.
+    func beginBlendEditFromFace(body: Body, seedTriangle: Int) -> Bool {
+        let mesh = body.render
+        let triangles: [Int]
+        if let smooth = FaceTopology.smoothRegion(in: mesh, seedTriangle: seedTriangle), smooth.isCurved {
+            triangles = smooth.triangles
+        } else if let face = FaceTopology.planarFace(in: mesh, seedTriangle: seedTriangle) {
+            triangles = face.triangles
+        } else {
+            return false
+        }
+        guard let id = blendFeatureID(of: body, triangles: triangles) else {
+            return false
+        }
+        return beginBlendEdit(id)
+    }
+
+    /// The tapped edge, when it is a smooth (tangent) one, if a fillet of
+    /// this body made it: reopen that fillet. False otherwise.
+    func beginBlendEditFromTangentEdge(body: Body, hit: PickHit) -> Bool {
+        let inverse = simd_inverse(body.transform.matrixFloat)
+        let local4 = inverse * SIMD4(hit.worldPoint, 1)
+        let local = SIMD3<Float>(local4.x, local4.y, local4.z)
+        let edges = EdgeTopology.selectableEdges(from: body.render)
+        guard let nearest = edges.min(by: {
+            Self.pointSegmentDistance(local, $0.start, $0.end) < Self.pointSegmentDistance(local, $1.start, $1.end)
+        }), simd_dot(nearest.normalA, nearest.normalB) > 0.99 else { return false }
+        let points = [nearest.start, nearest.midpoint, nearest.end].map { SIMD3<Double>($0) }
+        guard let id = session.document.features.blendFeature(forBody: body.id, facePoints: points) else {
+            return false
+        }
+        return beginBlendEdit(id)
+    }
+
+    /// Re-enter edge picking for an existing chamfer/fillet, seeded with the
+    /// edges and size it already has (spec: additive edit-mode selection).
+    ///
+    /// The edges are resolved against the body the feature CONSUMED, not the
+    /// one it produced — see `DocumentSession.inputBody(for:bodyID:)`.
+    /// Returns false when the feature is not a blend, or when its input can no
+    /// longer be replayed.
+    @discardableResult
+    func beginBlendEdit(_ id: FeatureID) -> Bool {
+        guard let node = session.document.features.node(id) else { return false }
+        let kind: BlendKind
+        let refs: [EdgeRef]
+        let amount: Double
+        let bodyRef: BodyRef
+        switch node.kind {
+        case let .fillet(body, edges, radius):
+            kind = .fillet; refs = edges; amount = radius.value; bodyRef = body
+        case let .chamfer(body, edges, setback):
+            kind = .chamfer; refs = edges; amount = setback.value; bodyRef = body
+        default:
+            return false
+        }
+        guard let source = session.inputBody(for: id, bodyID: bodyRef.bodyID) else {
+            reportFailure(L("Couldn't rebuild the shape this blend started from."))
+            return false
+        }
+
+        cancelTransientPicks()
+        cancelTool()
+
+        // Resolve each stored EdgeRef back to a live edge. Unresolvable ones are
+        // dropped rather than failing the whole edit: an upstream change may
+        // have removed one edge of a chain, and re-picking is exactly how the
+        // user fixes that.
+        let aabb = source.render.localAABB
+        let scale = Double(simd_length(aabb.max - aabb.min))
+        let available = EdgeTopology.selectableEdges(from: source.render)
+        var byKernelEdge = [Int: [Int]]()
+        for (i, edge) in available.enumerated() {
+            if let k = edge.kernelEdge {
+                byKernelEdge[k, default: []].append(i)
+            }
+        }
+        var seenIndices = Set<Int>()
+        var selected: [SelectableEdge] = []
+        for ref in refs {
+            guard let resolved = EdgeTopology.resolve(ref.signature, in: available, sizeScale: scale)
+            else { continue }
+            if let id = resolved.kernelEdge, let group = byKernelEdge[id] {
+                for idx in group where seenIndices.insert(idx).inserted {
+                    selected.append(available[idx])
+                }
+            } else if let idx = available.firstIndex(of: resolved), seenIndices.insert(idx).inserted {
+                selected.append(resolved)
+            }
+        }
+        blendSelectedEdges = selected
+        blendSelectionBRepID = selected.isEmpty ? nil : source.brep.map(ObjectIdentifier.init)
+
+        blendEditingFeature = id
+        blendEditBodyRef = bodyRef
+        blendEditSource = source
+        blendBodyID = bodyRef.bodyID
+        blendValue = amount
+        blendPreview = nil
+        mode = .pickingBlendEdges(kind)
+        updateBlendPreview()
+        return true
+    }
+
+    /// The History row's reference re-pick, when the kind has one: blends
+    /// re-pick edges, shell and delete-face re-pick faces (G8 reference
+    /// rows). The label is the context-menu item.
+    func referenceEditLabel(_ id: FeatureID) -> String? {
+        switch session.document.features.node(id)?.kind {
+        case .fillet, .chamfer: return L("Edit Edges")
+        case .shell, .deleteFace: return L("Edit Faces")
+        case .boolean: return L("Edit Tool")
+        case .mirror, .pattern, .transform: return L("Edit Body")
+        case .pushPull, .moveFace, .scaleFace, .rotateFace: return L("Edit Face")
+        case .extrude, .draftExtrude, .revolve, .sweep: return L("Edit Profile")
+        default: return nil
+        }
+    }
+
+    /// Re-enter the pick mode that edits a feature's references, seeded with
+    /// what it has; false when the kind has none or its input cannot replay.
+    @discardableResult
+    func beginReferenceEdit(_ id: FeatureID) -> Bool {
+        switch session.document.features.node(id)?.kind {
+        case .fillet, .chamfer: return beginBlendEdit(id)
+        case .shell: return beginShellEdit(id)
+        case .deleteFace: return beginDeleteFaceEdit(id)
+        case .boolean: return beginBooleanEdit(id)
+        case .mirror, .pattern, .transform: return beginFeatureBodyEdit(id)
+        case .pushPull, .moveFace, .scaleFace, .rotateFace: return beginFeatureFaceEdit(id)
+        case .extrude, .draftExtrude, .revolve, .sweep: return beginFeatureProfileEdit(id)
+        default: return false
+        }
+    }
+
+    /// Whether a History row offers "Edit Edges".
+    func isBlendFeature(_ id: FeatureID) -> Bool {
+        switch session.document.features.node(id)?.kind {
+        case .fillet, .chamfer: return true
+        default: return false
+        }
+    }
+
+    /// User-facing Cancel: drop the pick and leave nothing selected.
+    func cancelBlend() {
+        guard case .pickingBlendEdges = mode else { return }
+        resetBlendState()
+        finishToolCancel()
+    }
+
+    /// Internal reset (delete / undo / arming another tool): clears the blend
+    /// state WITHOUT touching `selection` — deleteSelection deletes whatever is
+    /// in `selection`, so mutating it here would change what gets deleted.
+    func resetBlendState() {
+        // A background preview still running belongs to the pick that is
+        // closing; and the commit's history work must not overlap it.
+        blendDragCapGeneration &+= 1
+        blendDragStartValue = nil
+        blendDragMax = nil
+        blendDragCaps = [:]
+        blendDragInBackground = false
+        isDraggingBlendSize = false
+        clearApproximateBlendPreview(dropEdges: true)
+        abandonBlendCommit()
+        settleBlendPreviewJobs()
+        blendLatestRequestSkippedValidation = false
+        blendPreviewSourceCopy = FacePreviewSourceCopy()
+        blendKindOpen = false
+        blendSelectedEdges = []
+        blendSelectionBRepID = nil
+        blendBodyID = nil
+        blendPreview = nil
+        blendPreviewSourceRevision = nil
+        blendPreviewRefused = nil
+        // Clearing the EDIT state here is what stops a cancelled edit leaking
+        // into the next blend: `commitBlend` branches on `blendEditingFeature`,
+        // so a stale one would make a fresh pick silently overwrite the edges
+        // of whatever feature was last opened from the History panel.
+        blendEditingFeature = nil
+        blendEditBodyRef = nil
+        blendEditSource = nil
+        if case .pickingBlendEdges = mode { mode = .idle }
+    }
+
+    /// The blend result for the current pick, branching on the source's
+    /// kernel exactly like `FeatureGraph.evalEdgeBlend` (2026-08-25 review,
+    /// C4): a brep body blends in OCCT (`BRepFilletAPI`), so the user
+    /// previews and commits the same class of geometry replay will later
+    /// produce — the Euclid mesh blend on an OCCT tessellation is the
+    /// documented malformed-facets path. Both the brep and the edge
+    /// midpoints are body-LOCAL, so no transform juggling is needed. Nil
+    /// when the blend fails (too-big radius) — preview shows invalid.
+    func blendedBody(_ kind: BlendKind, source: Body, revision: UInt64) -> Body? {
+        let built = Self.buildBlendResult(blendInputs(kind, source: source), revision: revision)
+        blendPreviewFailure = built.failure
+        if built.body != nil {
+            blendPreviewSourceRevision = source.meshRevision
+            blendPreviewRefused = nil
+        } else {
+            blendPreviewRefused = built.isFinal
+                ? (kind, blendValue, blendSelectedEdges.map(\.midpoint),
+                   source.meshRevision, built.failure ?? "")
+                : nil
+        }
+        return built.body
+    }
+
+    func blendSelectionMatchesBRep(of source: Body) -> Bool {
+        guard let brep = source.brep, let selectionBRepID = blendSelectionBRepID else { return false }
+        return ObjectIdentifier(brep) == selectionBRepID
+    }
+
+    func blendInputs(_ kind: BlendKind, source: Body,
+                             skipValidation: Bool = false) -> BlendPreviewInputs {
+        func d3(_ v: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(v.x), Double(v.y), Double(v.z)) }
+        let analytic = OCCTKernel.useOCCTAsSourceOfTruth && source.brep != nil
+        let edgeIndices = (analytic && blendSelectionMatchesBRep(of: source))
+            ? EdgeTopology.uniformKernelEdgeIDs(from: blendSelectedEdges.map(\.kernelEdge))
+            : nil
+        return BlendPreviewInputs(
+            kind: kind, isFillet: kind == .fillet, value: blendValue, source: source,
+            midpoints: analytic ? blendSelectedEdges.map { d3($0.midpoint) } : nil,
+            edgeIndices: edgeIndices,
+            specs: analytic ? [] : blendSelectedEdges.map {
+                BlendEdgeSpec(
+                    p0: d3($0.start), p1: d3($0.end),
+                    normalA: d3($0.normalA), normalB: d3($0.normalB),
+                    isConvex: $0.isConvex)
+            },
+            meshRefusal: L("This \(Localization.midSentence(kind.title)) can't be built on "
+                + "these edges at this size — try a smaller value."),
+            edgeKey: blendSelectedEdges.map(\.midpoint),
+            skipValidation: skipValidation)
+    }
+
+    func cancelApproxBlendPauseTimer() {
+        approxBlendPauseGeneration &+= 1
+    }
+
+    func clearApproximateBlendPreview(dropEdges: Bool = false) {
+        cancelApproxBlendPauseTimer()
+        approximateBlendPreview = nil
+        approximateBlendResult = nil
+        approxBlendResultJobs.discardAll()
+        if dropEdges { approxBlendEdges = nil }
+    }
+
+    func startApproximateBlendResultJob(_ job: PreviewJobQueue<ApproximateResult.Request>.Job) {
+        let request = job.request
+        Task { [weak self] in
+            let output = await Task.detached(priority: .userInitiated) {
+                ApproximateResult.compute(request)
+            }.value
+            self?.finishApproximateBlendResultJob(job, output: output)
+        }
+    }
+
+    func finishApproximateBlendResultJob(_ job: PreviewJobQueue<ApproximateResult.Request>.Job,
+                                                 output: ApproximateResult.Output?) {
+        let (show, next) = approxBlendResultJobs.finish(job.id)
+        if let next { startApproximateBlendResultJob(next) }
+        // Late for a drag that ended, or a failed CSG: keep what shows.
+        guard show, let output, approximateBlendPreview != nil,
+              case .pickingBlendEdges = mode, blendBodyID == job.request.source.id else { return }
+        approxBlendResultRevision &+= 1
+        approximateBlendResult = (mesh: output.mesh, edges: output.edges,
+                                  value: job.request.value, revision: approxBlendResultRevision)
+    }
+
+    func buildApproximateBlendPreview(kind: BlendKind, source: Body, value: Double,
+                                              armPauseTimer: Bool = true) -> Bool {
+        let edges: [ApproximatePreview.BlendEdge]
+        if let cached = approxBlendEdges {
+            edges = cached
+        } else {
+            let built = ApproximatePreview.blendEdges(from: blendSelectedEdges)
+            guard !built.isEmpty else { return false }
+            approxBlendEdges = built
+            edges = built
+        }
+
+        let local = Float(value / max(source.transform.scale, 1e-6))
+        let isAdditive = edges.allSatisfy { !$0.isConvex }
+        // The blend's solid (the wedge it removes or the fill it adds), padded
+        // off the source's faces: out of the body to carve, into it to fuse.
+        let longest = edges.map { simd_length($0.end - $0.start) }.max() ?? 0
+        let pad = Self.approxSlabPad(extent: longest)
+        let mesh = ApproximatePreview.blendWedge(edges, kind: kind, size: local,
+                                                 pad: isAdditive ? -pad : pad)
+        guard mesh.triangleCount > 0 else { return false }
+
+        let tangentEdges = ApproximatePreview.blendTangentEdges(edges, kind: kind, size: local)
+        approxBlendRevision &+= 1
+        approximateBlendPreview = (mesh: mesh, kind: kind, value: value,
+                                   isAdditive: isAdditive, revision: approxBlendRevision,
+                                   edges: tangentEdges)
+        let request = ApproximateResult.Request(source: source, slab: mesh, isAdditive: isAdditive,
+                                                value: value, cache: approxBlendSourceCache,
+                                                slabEdges: tangentEdges, pad: pad)
+        if let job = approxBlendResultJobs.submit(request) { startApproximateBlendResultJob(job) }
+
+        approxBlendPauseGeneration &+= 1
+        guard armPauseTimer else { return true }
+        let gen = approxBlendPauseGeneration
+        let expectedKind = kind
+        let expectedValue = value
+        let expectedEdges = blendSelectedEdges.map(\.midpoint)
+        let delay = Self.approxPauseDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, self.approxBlendPauseGeneration == gen, self.blendDragInBackground else { return }
+            self.submitPausedBlendPreview(
+                expectedKind: expectedKind,
+                expectedValue: expectedValue,
+                expectedEdges: expectedEdges
+            )
+        }
+        return true
+    }
+
+    func submitPausedBlendPreview(
+        expectedKind: BlendKind,
+        expectedValue: Double,
+        expectedEdges: [SIMD3<Float>]
+    ) {
+        guard case .pickingBlendEdges(let kind) = mode,
+              kind == expectedKind,
+              abs(blendValue - expectedValue) < 1e-6,
+              blendValue > 1e-6,
+              blendSelectedEdges.map(\.midpoint) == expectedEdges,
+              let source = blendSource,
+              !(blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false) else { return }
+        submitBlendPreview(blendInputs(kind, source: source, skipValidation: isDraggingBlendSize))
+    }
+
+    func submitBlendPreview(_ inputs: BlendPreviewInputs) {
+        blendLatestRequestSkippedValidation = inputs.skipValidation
+        blendPreviewSession.noteSubmitted(
+            BlendSessionInput(kind: inputs.kind, value: inputs.value, edgeKey: inputs.edgeKey))
+        if let job = blendPreviewJobs.submit(inputs) { startBlendPreviewJob(job) }
+    }
+
+    func startBlendPreviewJob(_ job: PreviewJobQueue<BlendPreviewInputs>.Job) {
+        let request = job.request
+        let ticket = PreviewKernelGate.ticket()
+        let cache = blendPreviewSourceCopy
+        Task { [weak self] in
+            // The budget times the build only: not the task hop, nor the
+            // per-drag source copy a job may make first.
+            let (built, elapsed) = await Task.detached(priority: .userInitiated) {
+                () -> ((body: Body?, failure: String?, isFinal: Bool), TimeInterval) in
+                let copied = cache.copySeconds
+                let started = Date()
+                let built = Self.buildBlendResult(request, revision: 0, ticket: ticket, sourceCopy: cache)
+                let spent = Date().timeIntervalSince(started) - (cache.copySeconds - copied)
+                return (built, max(0, spent))
+            }.value
+            self?.finishBlendPreviewJob(job, built: built, elapsed: elapsed)
+        }
+    }
+
+    func finishBlendPreviewJob(_ job: PreviewJobQueue<BlendPreviewInputs>.Job,
+                                       built: (body: Body?, failure: String?, isFinal: Bool),
+                                       elapsed: TimeInterval = 0) {
+        let (show, next) = blendPreviewJobs.finish(job.id)
+        // A slow exact preview turns the rest of this drag back to the
+        // approximate mesh per tick (exact on pause).
+        if isDraggingBlendSize, blendDragInBackground, elapsed > Self.exactBlendDragBudget {
+            blendDragExactTooSlow = true
+        }
+        if let next { startBlendPreviewJob(next) }
+        defer {
+            if blendPreviewJobs.isIdle {
+                if let tapped = blendPreviewSession.consumePendingCommit(),
+                   case .pickingBlendEdges(let kind) = mode,
+                   kind == tapped.kind,
+                   abs(blendValue - tapped.value) < 1e-9,
+                   blendSelectedEdges.map(\.midpoint) == tapped.edgeKey {
+                    commitBlend()
+                }
+                if blendPreviewSession.isSettlingDrag { finishBlendDragSettle() }
+            }
+        }
+        guard show, case .pickingBlendEdges = mode,
+              blendBodyID == job.request.source.id,
+              blendSelectedEdges.map(\.midpoint) == job.request.edgeKey else { return }
+        blendPreviewRevision &+= 1
+        var body = built.body
+        // High-bit revision space so preview revisions never collide with
+        // the document's own mesh revisions in the GPU cache.
+        body?.meshRevision = (1 << 62) | blendPreviewRevision
+        blendPreviewFailure = built.failure
+        if body != nil {
+            blendPreviewSourceRevision = job.request.source.meshRevision
+            blendPreviewRefused = nil
+        } else {
+            blendPreviewRefused = built.isFinal
+                ? (job.request.kind, job.request.value, job.request.edgeKey,
+                   job.request.source.meshRevision, built.failure ?? "")
+                : nil
+        }
+        showBlendBuilt(body, kind: job.request.kind, value: job.request.value)
+        // A fast drag swaps its stopgap mesh for the first exact result and
+        // keeps the latest exact one from then on.
+        if isDraggingBlendSize, blendDragInBackground, !blendDragExactTooSlow, body != nil {
+            blendDragShownExact = true
+            clearApproximateBlendPreview()
+            return
+        }
+        // A slow drag keeps showing its mesh result until it settles
+        // (`finishBlendDragSettle`); a refusal drops it so the held last
+        // valid preview shows.
+        if case .pickingBlendEdges(let currentKind) = mode,
+           currentKind == job.request.kind,
+           abs(job.request.value - blendValue) < 1e-6,
+           !isDraggingBlendSize || body == nil {
+            clearApproximateBlendPreview()
+        }
+    }
+
+    /// Drop the size drag's queued and running previews: one not yet at the
+    /// kernel never reaches it, one holding the gate is waited for.
+    func settleBlendPreviewJobs() {
+        blendPreviewJobs.discardAll()
+        blendPreviewSession.clearLatestRequest()
+        blendLatestRequestSkippedValidation = false
+        if blendPreviewSession.isSettlingDrag {
+            blendPreviewSession.endSettlingDrag()
+            isDraggingBlendSize = false
+        }
+        PreviewKernelGate.revokeAndDrain()
+    }
+
+    /// Show a built blend (or its refusal) as the preview.
+    func showBlendBuilt(_ built: Body?, kind: BlendKind, value: Double) {
+        // Dragged past the limit: keep the part at the last size that built
+        // (the arrow turns red) rather than dropping back to the bare body.
+        if built == nil, isDraggingBlendSize, blendPreview != nil, blendLastBuilt != nil {
+            blendPreviewHeld = true
+            return
+        }
+        blendPreview = built
+        blendPreviewHeld = false
+        blendLastBuilt = built != nil ? (kind, value) : nil
+        if built == nil { blendPreviewSourceRevision = nil }
+    }
+
+    /// Recompute the live blend preview (edge toggles and size edits call this).
+    func updateBlendPreview() {
+        guard case .pickingBlendEdges(let kind) = mode, let source = blendSource else {
+            clearApproximateBlendPreview(dropEdges: true)
+            settleBlendPreviewJobs()
+            blendPreview = nil
+            blendPreviewFailure = nil
+            return
+        }
+        guard !blendSelectedEdges.isEmpty, blendValue > 1e-6 else {
+            clearApproximateBlendPreview(dropEdges: true)
+            // While EDITING, an empty pick still has something to show: the
+            // body without the blend. Falling through to nil would display the
+            // document's copy, which still has the old blend on it — so
+            // deselecting every edge would look like it did nothing.
+            blendPreview = blendEditSource.map {
+                var body = $0
+                blendPreviewRevision &+= 1
+                body.meshRevision = (1 << 62) | blendPreviewRevision
+                return body
+            }
+            blendPreviewFailure = nil
+            blendPreviewHeld = false
+            blendLastBuilt = nil
+            settleBlendPreviewJobs()
+            return
+        }
+        let wholeHistory = blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false
+        // A size drag builds a pure-mesh approximation per tick and runs the
+        // exact kernel preview on pause or release (latest wins). Not while
+        // editing a blend later features build on: that preview replays the
+        // history, on the main actor.
+        if blendDragInBackground, !wholeHistory, isDraggingBlendSize, !blendDragExactTooSlow {
+            // Fast body: the exact preview every tick (latest wins); the mesh
+            // approximation only until the drag's first exact result shows.
+            if !blendDragShownExact,
+               !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue,
+                                             armPauseTimer: false) {
+                clearApproximateBlendPreview()
+            }
+            submitBlendPreview(blendInputs(kind, source: source, skipValidation: true))
+            return
+        }
+        if blendDragInBackground, !wholeHistory {
+            if !buildApproximateBlendPreview(kind: kind, source: source, value: blendValue) {
+                clearApproximateBlendPreview()
+                submitBlendPreview(blendInputs(kind, source: source, skipValidation: isDraggingBlendSize))
+            }
+            return
+        }
+        clearApproximateBlendPreview(dropEdges: true)
+        settleBlendPreviewJobs()
+        blendPreviewRevision &+= 1
+        // High-bit revision space so preview revisions never collide with
+        // the document's own mesh revisions in the GPU cache.
+        let built = blendedBody(
+            kind, source: source, revision: (1 << 62) | blendPreviewRevision)
+        showBlendBuilt(built, kind: kind, value: blendValue)
+        if blendPreviewHeld { return }
+        // Editing a blend that later features build on: show the whole
+        // history with the new size, not the blend alone on its input body,
+        // which dropped every later feature (a chamfer made after this
+        // fillet vanished while the fillet was selected).
+        if blendPreview != nil, wholeHistory, let featureID = blendEditingFeature,
+           let after = editedBlendKind(kind, source: source),
+           let bodies = session.previewBodies(editing: featureID, to: after),
+           var full = bodies.first(where: { $0.id == source.id }) {
+            full.meshRevision = (1 << 62) | blendPreviewRevision
+            blendPreview = full
+        }
+    }
+
+    func beginBlendDrag() -> Bool {
+        guard case let .pickingBlendEdges(kind) = mode, !blendSelectedEdges.isEmpty,
+              !isComputingBlendCommit else { return false }
+        blendPreviewSession.endSettlingDrag()
+        blendDragStartValue = blendValue
+        isDraggingBlendSize = true
+        blendDragInBackground = true
+        // A zero budget means no exact preview per tick at all.
+        blendDragExactTooSlow = Self.exactBlendDragBudget <= 0
+        blendDragShownExact = false
+        // Computed off the main actor once per drag (a handful of fillet
+        // builds), never blocking touch-down or ticks.
+        blendDragCapGeneration &+= 1
+        blendDragMax = nil
+        blendDragCaps = [:]
+        if blendKindOpen {
+            blendDragSignedStart = kind == .chamfer ? blendValue : -blendValue
+        } else {
+            requestBlendDragCap(kind)
+        }
+        return true
+    }
+
+    /// Compute the largest blend of `kind` the selected edges take off the
+    /// main actor on a private deep copy, then publish it if the same drag is
+    /// still active.
+    func requestBlendDragCap(_ kind: BlendKind) {
+        guard OCCTKernel.useOCCTAsSourceOfTruth, let source = blendSource, let brep = source.brep
+        else { return }
+        let midpoints = blendSelectedEdges.map { edge -> SIMD3<Double> in
+            SIMD3(Double(edge.midpoint.x), Double(edge.midpoint.y), Double(edge.midpoint.z))
+        }
+        let isFillet = kind == .fillet
+        let generation = blendDragCapGeneration
+        let ticket = PreviewKernelGate.ticket()
+        Task { [weak self] in
+            let cap = await Task.detached(priority: .userInitiated) { () -> Double? in
+                guard let copy = PreviewKernelGate.run(ticket, { OCCTKernel.deepCopy(brep) }) ?? nil else {
+                    return nil
+                }
+                #if DEBUG
+                if Thread.isMainThread { BlendPreviewDebug.recordCapQueryOnMain() }
+                #endif
+                let tolerance = OCCTKernel.matchTolerance(for: copy)
+                let found = isFillet
+                    ? OCCTKernel.maxFilletRadius(copy, at: midpoints, tolerance: tolerance)
+                    : OCCTKernel.maxChamferDistance(copy, at: midpoints, tolerance: tolerance)
+                return found > 0 ? found : nil
+            }.value
+            guard let self, self.blendDragCapGeneration == generation,
+                  self.blendDragStartValue != nil else { return }
+            self.blendDragCaps[kind] = .some(cap)
+            if !self.blendKindOpen {
+                self.blendDragMax = cap
+            }
+        }
+    }
+
+    /// `delta` is world mm along the arrow's pointing direction (into the body).
+    func updateBlendDrag(delta: Double) {
+        guard let start = blendDragStartValue else { return }
+        if blendKindOpen {
+            let (chosen, size) = Self.blendSignedSize(blendDragSignedStart + delta)
+            var next = gridSnappedLength(size)
+            if let chosen {
+                if blendDragCaps[chosen] == nil {
+                    blendDragCaps[chosen] = .some(nil)
+                    requestBlendDragCap(chosen)
+                }
+                if let cap = blendDragCaps[chosen] ?? nil { next = min(next, cap) }
+            }
+            if let chosen, case .pickingBlendEdges(let current) = mode, chosen != current {
+                mode = .pickingBlendEdges(chosen)
+                // Same size, other kind: the value's didSet would not fire.
+                if next == blendValue { updateBlendPreview() }
+            }
+            blendValue = next
+            return
+        }
+        var next = max(0, gridSnappedLength(start + delta))
+        // Clamp to what the kernel can actually build, so the drag never
+        // enters the range Apply would refuse.
+        if let cap = blendDragMax { next = min(next, cap) }
+        blendValue = next   // didSet recomputes the preview
+    }
+
+    func endBlendDrag() {
+        cancelApproxBlendPauseTimer()
+        approxBlendEdges = nil
+        blendDragStartValue = nil
+        blendDragMax = nil
+        blendDragInBackground = false
+        let wholeHistory = blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false
+        if !wholeHistory {
+            let behind = blendPreviewJobs.isBehind
+            let edgeKey = blendSelectedEdges.map(\.midpoint)
+            if case .pickingBlendEdges(let kind) = mode,
+               let source = blendSource, !blendSelectedEdges.isEmpty, blendValue > 1e-6 {
+                let current = BlendSessionInput(kind: kind, value: blendValue, edgeKey: edgeKey)
+                let covered: Bool
+                if !blendPreviewJobs.isIdle {
+                    covered = (blendPreviewSession.latestRequestInput == current)
+                        && !blendLatestRequestSkippedValidation
+                } else if !blendPreviewHeld {
+                    covered = (blendLastBuilt.map {
+                        $0.kind == kind && abs($0.value - blendValue) < 1e-9
+                    } ?? false) && (blendPreview?.brep.map(OCCTKernel.isKnownValid) ?? true)
+                } else {
+                    covered = approximateBlendPreview == nil // refused already unless the user moved on
+                }
+                if !covered {
+                    submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
+                }
+            } else if behind {
+                blendPreviewJobs.discardAll()
+                blendPreviewSession.clearLatestRequest()
+                blendLatestRequestSkippedValidation = false
+            }
+            if blendPreviewJobs.isIdle {
+                finishBlendDragSettle()
+            } else {
+                blendPreviewSession.beginSettlingDrag()
+            }
+            return
+        }
+        // Editing a blend with downstream history replays synchronously.
+        let behind = blendPreviewJobs.isBehind
+        settleBlendPreviewJobs()
+        if behind { updateBlendPreview() }
+        isDraggingBlendSize = false
+        // Let go past the limit: back to the last size that built, which
+        // is what the part has been showing.
+        if blendPreviewHeld, let last = blendLastBuilt {
+            blendPreviewHeld = false
+            if case .pickingBlendEdges(let current) = mode, current != last.kind {
+                mode = .pickingBlendEdges(last.kind)
+            }
+            if blendValue != last.value {
+                blendValue = last.value   // didSet rebuilds the preview
+            } else {
+                updateBlendPreview()
+            }
+        }
+    }
+
+    func finishBlendDragSettle() {
+        clearApproximateBlendPreview()
+        // Let go past the limit: back to the last size that built, which
+        // is already held in `blendPreview` (promote off-main if pause-skipped).
+        if blendPreviewHeld, let last = blendLastBuilt, let preview = blendPreview,
+           let brep = preview.brep, !OCCTKernel.isKnownValid(brep) {
+            blendPreviewSession.beginSettlingDrag()
+            let ticket = PreviewKernelGate.ticket()
+            Task { [weak self] in
+                let validated = await Task.detached(priority: .userInitiated) {
+                    PreviewKernelGate.run(ticket) { OCCTKernel.ensureValid(brep) }
+                }.value
+                // Settling already ended elsewhere (reset, a new drag): nothing to do.
+                guard let self, self.blendPreviewSession.isSettlingDrag else { return }
+                guard self.blendPreview?.brep === brep else {
+                    // The held preview changed under the validation: settle
+                    // against the new one, unless a pending job will.
+                    if self.blendPreviewJobs.isIdle { self.finishBlendDragSettle() }
+                    return
+                }
+                self.finishHeldBlendPromotion(validated, original: preview, last: last)
+            }
+            return
+        }
+        blendPreviewSession.endSettlingDrag()
+        isDraggingBlendSize = false
+        if blendPreviewHeld, let last = blendLastBuilt {
+            blendPreviewHeld = false
+            blendPreviewFailure = nil
+            if case .pickingBlendEdges(let current) = mode, current != last.kind {
+                mode = .pickingBlendEdges(last.kind)
+            }
+            if blendValue != last.value {
+                suppressBlendPreviewUpdate = true
+                blendValue = last.value
+                suppressBlendPreviewUpdate = false
+            }
+        }
+    }
+
+    func finishHeldBlendPromotion(_ validated: Result<BRepHandle, OCCTOpError>?,
+                                          original: Body,
+                                          last: (kind: BlendKind, value: Double)) {
+        blendPreviewHeld = false
+        if case .pickingBlendEdges(let current) = mode, current != last.kind {
+            mode = .pickingBlendEdges(last.kind)
+        }
+        if blendValue != last.value {
+            suppressBlendPreviewUpdate = true
+            blendValue = last.value
+            suppressBlendPreviewUpdate = false
+        }
+        blendPreviewSession.endSettlingDrag()
+        isDraggingBlendSize = false
+        switch validated {
+        case let .success(validBrep)?:
+            if validBrep !== original.brep {
+                var adopted = original
+                guard adopted.adoptBRep(validBrep) else {
+                    resubmitValidatedBlendPreviewForSettle()
+                    return
+                }
+                blendPreviewRevision &+= 1
+                adopted.meshRevision = (1 << 62) | blendPreviewRevision
+                blendPreview = adopted
+            }
+            blendPreviewFailure = nil
+        case .failure?:
+            resubmitValidatedBlendPreviewForSettle()
+        case nil:
+            break
+        }
+    }
+
+    /// The held preview could not be promoted: rebuild it validated and stay
+    /// settling only while that job runs, so its completion (which calls
+    /// `finishBlendDragSettle` once the queue is idle) is what ends the settle.
+    func resubmitValidatedBlendPreviewForSettle() {
+        blendPreviewFailure = nil
+        guard case .pickingBlendEdges(let kind) = mode, let source = blendSource else { return }
+        submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
+        if !blendPreviewJobs.isIdle { blendPreviewSession.beginSettlingDrag() }
+    }
+
+    /// Tap while a blend is armed: pick the body, find the nearest convex edge to
+    /// the tap, and toggle it in the selection. Tapping a second body restarts
+    /// the pick on that body (a blend stays single-body).
+    func handleBlendEdgeTap(ray: Ray, kind: BlendKind) {
+        guard !isComputingBlendCommit else { return }
+        guard let hit = HitTester.pickBody(ray: ray, in: scene) else {
+            // A tap in empty space finishes the tool: apply what is showing,
+            // or leave when there is nothing to apply.
+            if canCommitBlend { commitBlend() } else { cancelBlend() }
+            return
+        }
+        // While editing, edges must come from the body the feature CONSUMED —
+        // the document's copy already carries the blend, so its edges are the
+        // rounded ones, which are not what the feature names.
+        let editing = blendEditingFeature != nil
+        guard let body = (editing && hit.bodyID == blendBodyID)
+                ? blendEditSource
+                : session.document.body(with: hit.bodyID)
+        else { return }
+
+        // An edit stays on its own body: tapping elsewhere would have to
+        // re-target the feature, which is not what "edit these edges" means.
+        if editing && hit.bodyID != blendBodyID { return }
+
+        if blendBodyID != hit.bodyID
+            || (!blendSelectedEdges.isEmpty && body.brep != nil && !blendSelectionMatchesBRep(of: body)) {
+            blendBodyID = hit.bodyID
+            blendSelectedEdges = []
+            blendSelectionBRepID = nil
+            blendPreview = nil
+        }
+        // Convert the world hit to body-local space (edges live in local space).
+        let inverse = simd_inverse(body.transform.matrixFloat)
+        let local4 = inverse * SIMD4(hit.worldPoint, 1)
+        let localPoint = SIMD3<Float>(local4.x, local4.y, local4.z)
+
+        // Concave edges are pickable too: a blend there FILLS the corner
+        // instead of cutting it away (`KernelOps.blendEdges`). They used to be
+        // filtered out here, which made an internal corner simply unpickable —
+        // the tap found the nearest CONVEX edge somewhere else on the body and
+        // selected that instead, so it read as a mis-hit rather than as a
+        // missing feature.
+        let edges = EdgeTopology.selectableEdges(from: body.render)
+        guard let nearest = edges.min(by: {
+            Self.pointSegmentDistance(localPoint, $0.start, $0.end)
+                < Self.pointSegmentDistance(localPoint, $1.start, $1.end)
+        }) else { return }
+
+        func isSelected(_ edge: SelectableEdge) -> Int? {
+            blendSelectedEdges.firstIndex {
+                simd_length($0.midpoint - edge.midpoint) < 1e-4
+            }
+        }
+
+        // A tap on the FACE — well clear of every edge — blends every edge of
+        // that planar face at once (bug report e07493b5: "tap the top of a
+        // cube and chamfer all four corners of that side"); near an edge the
+        // tap still means that one edge, as it always has.
+        if let faceEdges = blendFaceEdges(
+            body: body, hit: hit, ray: ray, nearest: nearest, edges: edges) {
+            // Toggle the face's edges as a unit: all selected → deselect all.
+            if faceEdges.allSatisfy({ isSelected($0) != nil }) {
+                for edge in faceEdges {
+                    if let idx = isSelected(edge) { blendSelectedEdges.remove(at: idx) }
+                }
+            } else {
+                for edge in faceEdges where isSelected(edge) == nil {
+                    blendSelectedEdges.append(edge)
+                }
+            }
+            blendSelectionBRepID = blendSelectedEdges.isEmpty ? nil : body.brep.map(ObjectIdentifier.init)
+            updateBlendPreview()
+            return
+        }
+
+        // A curved rim (cylinder top, rounded pocket) tessellates into many
+        // short segments; expand the pick to the whole tangent-continuous chain
+        // so one tap blends the full rim. A straight edge is its own chain.
+        let chain = EdgeTopology.smoothChain(containing: nearest, in: edges)
+
+        // Toggle the chain as a unit: fully selected → deselect it all.
+        if chain.allSatisfy({ isSelected($0) != nil }) {
+            for edge in chain {
+                if let idx = isSelected(edge) { blendSelectedEdges.remove(at: idx) }
+            }
+        } else {
+            for edge in chain where isSelected(edge) == nil {
+                blendSelectedEdges.append(edge)
+            }
+        }
+        blendSelectionBRepID = blendSelectedEdges.isEmpty ? nil : body.brep.map(ObjectIdentifier.init)
+        updateBlendPreview()
+    }
+
+    /// The selectable edges bounding the planar face under a tap, when the
+    /// tap is a FACE tap: clear of every edge on screen, on a flat face whose
+    /// whole boundary is selectable edges. A facet of a curved wall is not —
+    /// its sides are smooth — so a tap on a cylinder's wall still picks the
+    /// nearest rim, as before. Nil = not a face tap.
+    func blendFaceEdges(body: Body, hit: PickHit, ray: Ray,
+                                nearest: SelectableEdge,
+                                edges: [SelectableEdge]) -> [SelectableEdge]? {
+        guard let control = cameraControl else { return nil }
+        let toLocal = simd_inverse(body.transform.matrixFloat)
+        let local4 = toLocal * SIMD4(hit.worldPoint, 1)
+        let local = SIMD3<Float>(local4.x, local4.y, local4.z)
+        // Nearest point on the nearest edge, projected: the clearance is judged
+        // on screen so it means the same thing zoomed in or out.
+        let ab = nearest.end - nearest.start
+        let len2 = simd_length_squared(ab)
+        let t = len2 > 1e-12 ? max(0, min(1, simd_dot(local - nearest.start, ab) / len2)) : 0
+        let onEdge4 = body.transform.matrixFloat * SIMD4(nearest.start + ab * t, 1)
+        guard let tapScreen = control.worldToScreenPoint(SIMD3<Double>(hit.worldPoint)),
+              let edgeScreen = control.worldToScreenPoint(
+                SIMD3<Double>(Double(onEdge4.x), Double(onEdge4.y), Double(onEdge4.z))),
+              hypot(tapScreen.x - edgeScreen.x, tapScreen.y - edgeScreen.y)
+                > Self.blendFaceTapClearancePoints
+        else { return nil }
+
+        // The face under the tap, picked on the ORIGINAL mesh: while the live
+        // preview replaces the body in `scene`, the hit's triangle index
+        // refers to the preview's mesh.
+        let originalScene = ViewportScene(bodies: [BodyDrawable(
+            id: body.id,
+            renderMesh: body.render,
+            edges: body.edges,
+            meshRevision: body.meshRevision,
+            modelMatrix: body.transform.matrixFloat,
+            baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+            selectionState: SelectionStateNone.rawValue
+        )])
+        guard let originalHit = HitTester.pickBody(ray: ray, in: originalScene),
+              let face = FaceTopology.planarFace(
+                  in: body.render, seedTriangle: originalHit.triangleIndex)
+        else { return nil }
+
+        // Edges lying on the face's boundary loops (outline and holes), and
+        // every loop segment covered by one — otherwise this "face" is a
+        // facet with smooth sides.
+        let n = SIMD3(Double(face.normal.x), Double(face.normal.y), Double(face.normal.z))
+        let loops = [face.outline] + face.holes
+        let tolerance = 1e-2
+        func onBoundary(_ p: SIMD3<Float>) -> Bool {
+            let d = SIMD3<Double>(Double(p.x), Double(p.y), Double(p.z)) - face.origin
+            guard abs(simd_dot(d, n)) < tolerance else { return false }
+            let uv = SIMD2(simd_dot(d, face.basisX), simd_dot(d, face.basisY))
+            return loops.contains { loop in
+                loop.indices.contains { i in
+                    KernelOps.distanceToSegment(uv, loop[i], loop[(i + 1) % loop.count]) < tolerance
+                }
+            }
+        }
+        let boundary = edges.filter {
+            onBoundary($0.start) && onBoundary($0.end) && onBoundary($0.midpoint)
+        }
+        guard !boundary.isEmpty else { return nil }
+        for loop in loops {
+            for i in loop.indices {
+                let mid = (loop[i] + loop[(i + 1) % loop.count]) / 2
+                let world = face.origin + face.basisX * mid.x + face.basisY * mid.y
+                let midF = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
+                guard boundary.contains(where: {
+                    Self.pointSegmentDistance(midF, $0.start, $0.end) < Float(tolerance)
+                }) else { return nil }
+            }
+        }
+        return boundary
+    }
+
+    /// Mints `EdgeRef`s for every segment in `edges` (retaining full curved-rim
+    /// coverage for `FeatureGraph.blendFeature`), computing `edgeNames` at most
+    /// once per call and caching resolved names by `kernelEdge` when the
+    /// selection matches `source.brep`.
+    func mintedEdgeRefs(for edges: [SelectableEdge], bodyRef: BodyRef, source: Body) -> [EdgeRef] {
+        let edgeNames: [Int: EdgeName]
+        let brepForNames: BRepHandle?
+        let tolerance: Double
+        if let brep = source.brep,
+           session.lastNamingRevisions[source.id] == source.meshRevision,
+           let names = session.lastKernelNames[source.id], !names.isEmpty {
+            edgeNames = ElementNaming.edgeNames(
+                adjacency: OCCTKernel.edgeFaceAdjacency(brep), names: names)
+            brepForNames = brep
+            tolerance = OCCTKernel.matchTolerance(for: brep)
+        } else {
+            edgeNames = [:]
+            brepForNames = nil
+            tolerance = 0
+        }
+        let trustKernelEdge = blendSelectionMatchesBRep(of: source)
+        var cachedNamesByKernelEdge: [Int: EdgeName?] = [:]
+        return edges.map { edge in
+            let faceNames: EdgeName?
+            if let brep = brepForNames {
+                if trustKernelEdge, let id = edge.kernelEdge {
+                    if let cached = cachedNamesByKernelEdge[id] {
+                        faceNames = cached
+                    } else {
+                        let resolved = edgeNames[id]
+                        cachedNamesByKernelEdge[id] = resolved
+                        faceNames = resolved
+                    }
+                } else {
+                    let mid = edge.midpoint
+                    let index = OCCTKernel.nearestEdgeIndex(
+                        brep, to: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
+                        tolerance: tolerance)
+                    faceNames = index.flatMap { edgeNames[$0] }
+                }
+            } else {
+                faceNames = nil
+            }
+            return EdgeRef(body: bodyRef, signature: EdgeTopology.signature(of: edge),
+                           faceNames: faceNames)
+        }
+    }
+
+    /// The edited blend feature as the current pick and size describe it.
+    func editedBlendKind(_ kind: BlendKind, source: Body) -> FeatureKind? {
+        guard let bodyRef = blendEditBodyRef else { return nil }
+        let edgeRefs = mintedEdgeRefs(for: blendSelectedEdges, bodyRef: bodyRef, source: source)
+        return kind == .fillet
+            ? .fillet(body: bodyRef, edges: edgeRefs, radius: Expr(value: blendValue))
+            : .chamfer(body: bodyRef, edges: edgeRefs, setback: Expr(value: blendValue))
+    }
+
+    /// Whether any active feature comes after `id` in the history.
+    func hasLaterFeatures(than id: FeatureID) -> Bool {
+        let graph = session.document.features
+        guard let index = graph.index(of: id) else { return false }
+        return index + 1 < (graph.rollbackIndex ?? graph.nodes.count)
+    }
+
+    /// Apply the blend: build the new mesh live and record a `.chamfer`/`.fillet`
+    /// feature node so it rebuilds parametrically. The EdgeRefs pin each edge by
+    /// signature against the owning feature's body.
+    func commitBlend() {
+        guard !isComputingBlendCommit else { return }
+        cancelApproxBlendPauseTimer()
+        // A reopened blend taken down to zero is removed, so the edge is
+        // sharp again (and the next pick of it chooses its kind anew).
+        if case .pickingBlendEdges = mode, let featureID = blendEditingFeature,
+           blendValue <= 1e-6 {
+            settleBlendPreviewJobs()
+            resetBlendState()
+            deleteFeature(featureID)
+            finishBlendWithNothingSelected()
+            return
+        }
+        guard case .pickingBlendEdges(let kind) = mode,
+              let bodyID = blendBodyID,
+              let source = blendSource,
+              !blendSelectedEdges.isEmpty,
+              blendValue > 1e-6   // a zero-size node would error on replay
+        else { return }
+
+        // Editing an existing feature: change the node and let the rebuild
+        // produce the geometry, exactly as `editFeatureDistance` does. The
+        // live-preview path below would instead REPLACE the body and append a
+        // SECOND blend node on top of the first.
+        if let featureID = blendEditingFeature, let after = editedBlendKind(kind, source: source) {
+            settleBlendPreviewJobs()
+            prepareForHistoryChange()
+            resetBlendState()
+            session.editFeature(featureID, to: after) { [weak self] in
+                self?.session.scheduleSave()
+            }
+            finishBlendWithNothingSelected()
+            return
+        }
+
+        let edgeKey = blendSelectedEdges.map(\.midpoint)
+        let currentInput = BlendSessionInput(kind: kind, value: blendValue, edgeKey: edgeKey)
+        if let refused = blendPreviewRefused,
+           refused.kind == kind, abs(refused.value - blendValue) < 1e-9,
+           refused.edgeKey == edgeKey, refused.sourceRevision == source.meshRevision {
+            reportFailure(refused.message.isEmpty
+                ? L("The \(Localization.midSentence(kind.title)) produced no geometry.")
+                : refused.message)
+            return
+        }
+
+        // Reuse the live preview when it's current (it already carries the
+        // OCCT brep for analytic bodies — C4); else defer or compute off-main.
+        if var preview = blendPreview, !blendPreviewHeld,
+           blendPreviewSourceRevision == source.meshRevision,
+           (source.brep == nil || blendSelectionMatchesBRep(of: source)),
+           preview.brep.map(OCCTKernel.isKnownValid) ?? (source.brep == nil),
+           let shown = blendLastBuilt, shown.kind == kind, abs(shown.value - blendValue) < 1e-9 {
+            if !blendPreviewJobs.isIdle {
+                blendPreviewJobs.discardAll()
+                blendPreviewSession.clearLatestRequest()
+                blendLatestRequestSkippedValidation = false
+                PreviewKernelGate.revoke()
+                blendPreviewSession.deferCommitUntilIdle(currentInput)
+                return
+            }
+            preview.meshRevision = 0 // assigned by the command
+            performBlendCommit(kind: kind, value: blendValue, bodyID: bodyID, source: source, after: preview)
+            return
+        }
+
+        if !blendPreviewJobs.isIdle, blendPreviewSession.latestRequestInput == currentInput {
+            blendPreviewSession.deferCommitUntilIdle(currentInput)
+            return
+        }
+
+        let inputs = blendInputs(kind, source: source)
+        let value = blendValue
+        blendPreviewJobs.discardAll()
+        blendLatestRequestSkippedValidation = false
+        clearApproximateBlendPreview(dropEdges: true)
+        blendDragInBackground = false
+        isDraggingBlendSize = false
+        PreviewKernelGate.revoke()
+        let token = blendPreviewSession.beginDetachedCommit()
+        let dispatchedChangeCount = session.changeCount
+        Task { [weak self] in
+            let built = await Task.detached(priority: .userInitiated) {
+                Self.buildBlendResult(inputs, revision: 0, privateCopy: true, cancelToken: token.occtToken)
+            }.value
+            guard let self, self.blendPreviewSession.finishDetachedCommit(token) else { return }
+            guard case .pickingBlendEdges(let nowKind) = self.mode, nowKind == kind,
+                  self.blendBodyID == bodyID,
+                  abs(self.blendValue - value) < 1e-9,
+                  self.blendSelectedEdges.map(\.midpoint) == edgeKey,
+                  self.session.changeCount == dispatchedChangeCount,
+                  let live = self.session.document.body(with: bodyID),
+                  live.meshRevision == source.meshRevision else { return }
+            if let after = built.body {
+                self.performBlendCommit(kind: kind, value: value, bodyID: bodyID, source: live, after: after)
+            } else {
+                self.reportFailure(built.failure
+                    ?? L("The \(Localization.midSentence(kind.title)) produced no geometry."))
+            }
+        }
+    }
+
+    /// Abandon a blend commit waiting for the kernel ("Cancel" on the card).
+    func cancelBlendCommit() {
+        abandonBlendCommit()
+    }
+
+    func abandonBlendCommit() {
+        blendPreviewSession.abandonCommit()
+    }
+
+    func performBlendCommit(kind: BlendKind, value: Double, bodyID: BodyID,
+                                    source: Body, after: Body) {
+        let validatedAfter: Body
+        switch validatedCommitBody(after) {
+        case let .success(valid):
+            validatedAfter = valid
+        case let .failure(error):
+            reportFailure(error.message)
+            return
+        }
+        let replace = ReplaceBodyCommand(title: kind.title, before: source, after: validatedAfter)
+
+        // Record a parametric node only for a feature-owned body (else geometry
+        // only, like mirror — a seed/import body can't be replayed).
+        if let owner = featureNode(owning: bodyID) {
+            let bodyRef = BodyRef(producer: owner.id, bodyID: bodyID)
+            let edgeRefs = mintedEdgeRefs(for: blendSelectedEdges, bodyRef: bodyRef, source: source)
+            let node = FeatureNode(
+                name: kind.title,
+                kind: kind == .fillet
+                    ? .fillet(body: bodyRef, edges: edgeRefs, radius: Expr(value: value))
+                    : .chamfer(body: bodyRef, edges: edgeRefs, setback: Expr(value: value)),
+                outputBodyIDs: [bodyID])
+            session.perform(CompositeCommand(
+                title: kind.title, commands: [replace, AppendFeatureCommand(node: node)]))
+        } else {
+            session.perform(replace)
+        }
+        resetBlendState()
+        finishBlendWithNothingSelected()
+        session.scheduleSave()
+    }
+
+    /// A finished blend leaves nothing selected, as the reference modeller
+    /// does: selecting the whole body afterwards meant the next tap or
+    /// Delete acted on a body the user never picked.
+    func finishBlendWithNothingSelected() {
+        selection.removeAll()
+        mode = .idle
+    }
+}
