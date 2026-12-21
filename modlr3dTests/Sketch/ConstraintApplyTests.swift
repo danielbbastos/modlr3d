@@ -123,9 +123,6 @@ final class ConstraintApplyTests: XCTestCase {
             XCTAssertEqual(b, SIMD2(8, -8))
             XCTAssertEqual(result.constraints.count, 1)
             XCTAssertEqual(result.constraints[0].kind, .coincident)
-            XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
-            XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-            XCTAssertTrue(vm.sketchDimensionLabels.isEmpty)
             vm.undo(); XCTAssertEqual(vm.activeSketch, original)
             vm.redo(); XCTAssertEqual(vm.activeSketch, result)
             XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
@@ -827,6 +824,306 @@ final class ConstraintApplyTests: XCTestCase {
                           "Horizontal should level the line's endpoints")
     }
 
+    func testDuplicateHorizontalOrVerticalConstraintIsPrevented() throws {
+        let vm = try makeViewModel()
+        let vLine = line(SIMD2(0, 0), SIMD2(0.5, 10))
+        _ = openSketch(vm, entities: [vLine])
+        vm.selectedSketchEntityIDs = [vLine.id]
+
+        XCTAssertEqual(vm.preferredOrientationConstraint, .vertical)
+        XCTAssertTrue(vm.canApplyConstraint(.vertical))
+        vm.applyConstraint(.vertical)
+        let countAfterFirst = vm.activeSketch?.constraints.filter { $0.kind == .vertical }.count ?? 0
+        XCTAssertEqual(countAfterFirst, 1)
+
+        XCTAssertFalse(vm.canApplyConstraint(.vertical),
+                       "Already-vertical line must not allow a duplicate vertical constraint")
+        XCTAssertFalse(vm.canApplyConstraint(.horizontal),
+                       "Already-vertical line must not allow a conflicting horizontal constraint")
+        vm.applyConstraint(.vertical)
+        let countAfterSecond = vm.activeSketch?.constraints.filter { $0.kind == .vertical }.count ?? 0
+        XCTAssertEqual(countAfterSecond, 1)
+    }
+
+    func testPreferredOrientationConstraintFollowsLineAngle() throws {
+        let vm = try makeViewModel()
+        let shallow = line(SIMD2(0, 0), SIMD2(10, 4))
+        let steep = line(SIMD2(0, 0), SIMD2(4, 10))
+        let diagonal = line(SIMD2(0, 0), SIMD2(10, 10))
+        _ = openSketch(vm, entities: [shallow, steep, diagonal])
+
+        vm.selectedSketchEntityIDs = [shallow.id]
+        XCTAssertEqual(vm.preferredOrientationConstraint, .horizontal)
+
+        vm.selectedSketchEntityIDs = [steep.id]
+        XCTAssertEqual(vm.preferredOrientationConstraint, .vertical)
+
+        vm.selectedSketchEntityIDs = [diagonal.id]
+        XCTAssertEqual(vm.preferredOrientationConstraint, .horizontal)
+    }
+
+    func testPerpendicularBetweenUnconstrainedAndVerticalLineRotatesFreeLine() throws {
+        let vm = try makeViewModel()
+        let freeLine = line(SIMD2(0, 0), SIMD2(0, 10))
+        let verticalLine = line(SIMD2(10, 0), SIMD2(10, 10))
+        let sketchID = openSketch(vm, entities: [freeLine, verticalLine]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .vertical, refs: [.init(entityID: verticalLine.id, role: .whole)])
+        ))
+
+        vm.selectSketchEntitiesInOrder([freeLine.id, verticalLine.id])
+        vm.applyConstraint(.perpendicular)
+
+        XCTAssertNil(vm.errorMessage, "Free line + vertical line must accept perpendicular without error")
+        let solved = try XCTUnwrap(vm.activeSketch)
+        XCTAssertLessThan(SketchSolverBridge.residualNorm(solved), 1e-6)
+        guard case let .line(_, fa, fb)? = solved.entities.first(where: { $0.id == freeLine.id }),
+              case let .line(_, va, vb)? = solved.entities.first(where: { $0.id == verticalLine.id }) else {
+            return XCTFail("Expected both lines in solved sketch")
+        }
+        // Vertical line remains vertical.
+        XCTAssertEqual(va.x, vb.x, accuracy: 1e-5)
+        // Free line rotates 90° to horizontal while preserving its length.
+        XCTAssertEqual(fa.y, fb.y, accuracy: 1e-5)
+        XCTAssertEqual(simd_distance(fa, fb), 10, accuracy: 1e-5)
+        // Both lines remain selected after applying the constraint, and through undo/redo.
+        XCTAssertEqual(vm.selectedSketchEntityIDs, Set([freeLine.id, verticalLine.id]))
+        vm.undo()
+        XCTAssertEqual(vm.selectedSketchEntityIDs, Set([freeLine.id, verticalLine.id]))
+        vm.redo()
+        XCTAssertEqual(vm.selectedSketchEntityIDs, Set([freeLine.id, verticalLine.id]))
+    }
+
+    func testPerpendicularBetweenTwoVerticalConstrainedLinesRefused() throws {
+        let vm = try makeViewModel()
+        let lineA = line(SIMD2(0, 0), SIMD2(0, 10))
+        let lineB = line(SIMD2(10, 0), SIMD2(10, 10))
+        let sketchID = openSketch(vm, entities: [lineA, lineB]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .vertical, refs: [.init(entityID: lineA.id, role: .whole)])
+        ))
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .vertical, refs: [.init(entityID: lineB.id, role: .whole)])
+        ))
+
+        vm.selectSketchEntitiesInOrder([lineA.id, lineB.id])
+        vm.applyConstraint(.perpendicular)
+
+        XCTAssertNotNil(vm.errorMessage, "Two constrained vertical lines genuinely conflict with perpendicular")
+    }
+
+    func testMixedTwoLinesAndCircleDisablesIncompatibleConstraints() throws {
+        let vm = try makeViewModel()
+        let lineA = line(SIMD2(0, 0), SIMD2(20, 0))
+        let lineB = line(SIMD2(0, 10), SIMD2(20, 10))
+        let circle = SketchEntity.circle(id: UUID(), center: SIMD2(-10, 5), radius: 5)
+        _ = openSketch(vm, entities: [lineA, lineB, circle])
+
+        vm.selectSketchEntitiesInOrder([lineA.id, lineB.id, circle.id])
+        XCTAssertFalse(vm.canApplyConstraint(.horizontal))
+        XCTAssertFalse(vm.canApplyConstraint(.vertical))
+        XCTAssertFalse(vm.canApplyConstraint(.parallel))
+        XCTAssertFalse(vm.canApplyConstraint(.perpendicular))
+        XCTAssertFalse(vm.canApplyConstraint(.equalLength))
+        XCTAssertFalse(vm.canApplyConstraint(.colinear))
+        XCTAssertFalse(vm.canApplyConstraint(.tangent))
+        XCTAssertFalse(vm.canApplyConstraint(.midpoint))
+        XCTAssertFalse(vm.canApplyConstraint(.equalRadius))
+        XCTAssertFalse(vm.canApplyConstraint(.concentric))
+        XCTAssertTrue(vm.canApplyConstraint(.fixed))
+    }
+
+    func testParallelOnTwoLinesTangentToCirclePreservesCircleRadius() throws {
+        let vm = try makeViewModel()
+        let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 5), radius: 5)
+        let topLine = line(SIMD2(10, 10), SIMD2(40, 10))
+        let bottomLine = line(SIMD2(10, 0.5), SIMD2(40, 3.0))
+        let sketchID = openSketch(vm, entities: [circle, topLine, bottomLine]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .horizontal, refs: [.init(entityID: topLine.id, role: .whole)])
+        ))
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .tangent, refs: [
+                .init(entityID: topLine.id, role: .whole),
+                .init(entityID: circle.id, role: .whole)
+            ])
+        ))
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .tangent, refs: [
+                .init(entityID: bottomLine.id, role: .whole),
+                .init(entityID: circle.id, role: .whole)
+            ])
+        ))
+
+        vm.selectSketchEntitiesInOrder([topLine.id, bottomLine.id])
+        XCTAssertTrue(vm.canApplyConstraint(.parallel))
+        vm.applyConstraint(.parallel)
+
+        let solved = try XCTUnwrap(vm.activeSketch)
+        guard case let .circle(_, center, radius)? = solved.entities.first(where: { $0.id == circle.id }),
+              case let .line(_, ta, tb)? = solved.entities.first(where: { $0.id == topLine.id }),
+              case let .line(_, ba, bb)? = solved.entities.first(where: { $0.id == bottomLine.id }) else {
+            return XCTFail("Expected circle and both lines")
+        }
+        XCTAssertEqual(radius, 5, accuracy: 1e-4, "Circle radius must be preserved, never collapsed")
+        XCTAssertEqual(center.y, 5, accuracy: 1e-4)
+        XCTAssertEqual(ta.y, tb.y, accuracy: 1e-4)
+        XCTAssertEqual(ba.y, bb.y, accuracy: 1e-4)
+        XCTAssertEqual(abs(ta.y - ba.y), 10, accuracy: 1e-3, "Parallel tangent lines must sit 2*R apart")
+        // Verify bottom line tilted around its tangent point without stretching or shifting far right.
+        let origBottomLen = hypot(40.0 - 10.0, 3.0 - 0.5)
+        XCTAssertEqual(simd_distance(ba, bb), origBottomLen, accuracy: 1e-2,
+                       "Bottom tangent line must keep its original length when tilting parallel")
+        XCTAssertEqual(ba.x, 10.0, accuracy: 1.5,
+                       "Bottom tangent line must not shift far horizontally")
+    }
+
+    func testTangentGlyphAnchorsAtFootAndProvidesExtensionWhenShort() throws {
+        let vm = try makeViewModel()
+        let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 5), radius: 5)
+        let topLine = line(SIMD2(10, 10), SIMD2(40, 10))
+        let sketchID = openSketch(vm, entities: [circle, topLine]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .tangent, refs: [
+                .init(entityID: topLine.id, role: .whole),
+                .init(entityID: circle.id, role: .whole)
+            ])
+        ))
+        vm.selectedSketchEntityIDs = [topLine.id]
+        let glyph = try XCTUnwrap(vm.sketchConstraintGlyphs.first { $0.kind == .tangent })
+        let plane = try XCTUnwrap(vm.activeSketch?.plane)
+        let expectedFoot = plane.toWorld(SIMD2(0, 10))
+        let expectedStart = plane.toWorld(SIMD2(10, 10))
+        XCTAssertEqual(simd_distance(glyph.worldAnchor, expectedFoot), 0, accuracy: 1e-5)
+        XCTAssertEqual(simd_distance(try XCTUnwrap(glyph.worldTangentExtensionStart), expectedStart), 0, accuracy: 1e-5)
+        XCTAssertEqual(simd_distance(try XCTUnwrap(glyph.worldTangentExtensionEnd), expectedFoot), 0, accuracy: 1e-5)
+    }
+
+    func testPointFirstLineSecondCoincidentPreservesVerticalLineLength() throws {
+        let vm = try makeViewModel()
+        let verticalLine = line(SIMD2(0, 0), SIMD2(0, 34.33))
+        let angledLine = line(SIMD2(3, 40), SIMD2(40, 50))
+        let sketchID = openSketch(vm, entities: [verticalLine, angledLine]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .vertical, refs: [.init(entityID: verticalLine.id, role: .whole)])
+        ))
+
+        // Select the dot (endpointA of angledLine) FIRST, then the vertical line SECOND.
+        vm.selectedSketchPoints = [EditorViewModel.SketchPointSelection(entityID: angledLine.id, role: .endpointA)]
+        vm.selectedSketchEntityIDs = [verticalLine.id]
+        XCTAssertTrue(vm.canApplyConstraint(.coincident))
+        vm.applyConstraint(.coincident)
+
+        let solved = try XCTUnwrap(vm.activeSketch)
+        guard case let .line(_, va, vb)? = solved.entities.first(where: { $0.id == verticalLine.id }) else {
+            return XCTFail("Expected vertical line")
+        }
+        // Vertical line shifts rigidly to x = 3 without stretching from 34.33 mm!
+        XCTAssertEqual(va.x, 3, accuracy: 1e-5)
+        XCTAssertEqual(vb.x, 3, accuracy: 1e-5)
+        XCTAssertEqual(simd_distance(va, vb), 34.33, accuracy: 1e-5)
+    }
+
+    func testDuplicateAndIncompatibleConstraintsAreBlocked() throws {
+        let vm = try makeViewModel()
+        let lineA = line(SIMD2(0, 0), SIMD2(10, 0))
+        let lineB = line(SIMD2(0, 5), SIMD2(10, 5))
+        let sketchID = openSketch(vm, entities: [lineA, lineB]).id
+
+        vm.selectSketchEntitiesInOrder([lineA.id, lineB.id])
+        XCTAssertTrue(vm.canApplyConstraint(.parallel))
+        XCTAssertTrue(vm.canApplyConstraint(.perpendicular))
+        XCTAssertTrue(vm.canApplyConstraint(.colinear))
+
+        vm.applyConstraint(.parallel)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .parallel }.count, 1)
+        // Duplicate and incompatible constraints on the same pair are disabled.
+        XCTAssertFalse(vm.canApplyConstraint(.parallel))
+        XCTAssertFalse(vm.canApplyConstraint(.perpendicular))
+        XCTAssertFalse(vm.canApplyConstraint(.colinear))
+        // Repeated clicks do not accumulate duplicates.
+        vm.applyConstraint(.parallel)
+        vm.applyConstraint(.perpendicular)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .parallel }.count, 1)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .perpendicular }.count, 0)
+
+        // Removing the blocking constraint re-enables them.
+        if let parallelID = vm.activeSketch?.constraints.first(where: { $0.kind == .parallel })?.id {
+            vm.deleteConstraint(parallelID)
+        }
+        XCTAssertTrue(vm.canApplyConstraint(.parallel))
+        XCTAssertTrue(vm.canApplyConstraint(.perpendicular))
+        XCTAssertTrue(vm.canApplyConstraint(.colinear))
+
+        // Coincident duplicates on the same two points are also blocked.
+        let pA = EditorViewModel.SketchPointSelection(entityID: lineA.id, role: .endpointA)
+        let pB = EditorViewModel.SketchPointSelection(entityID: lineB.id, role: .endpointA)
+        vm.selectedSketchEntityIDs = []
+        vm.selectedSketchPoints = [pA, pB]
+        XCTAssertTrue(vm.canApplyConstraint(.coincident))
+        vm.applyConstraint(.coincident)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .coincident }.count, 1)
+        XCTAssertFalse(vm.canApplyConstraint(.coincident))
+        vm.applyConstraint(.coincident)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .coincident }.count, 1)
+        _ = sketchID
+    }
+
+    func testAimedConstraintsKeepsHorizontalWithinAngleTolerance() {
+        let inferred = [AutoConstraintEngine.Inferred(
+            kind: .horizontal, selfRole: .whole, targetEntityID: nil, targetRole: nil
+        )]
+        // 0.8° off horizontal on a 100-unit line: dy ≈ 1.4 > tight guide tol 0.5,
+        // but within 1° angle tolerance.
+        let kept = EditorViewModel.aimedConstraints(
+            inferred,
+            from: SIMD2(0, 0),
+            to: SIMD2(100, 1.4),
+            toleranceDeg: 1.0,
+            axisDistanceTolerance: 0.5
+        )
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(kept.first?.kind, .horizontal)
+    }
+
+    func testHasOrientationConstraintDoesNotMatchSupersetOrMismatchedCounts() throws {
+        let vm = try makeViewModel()
+        let lineA = line(SIMD2(0, 0), SIMD2(10, 0))
+        let lineB = line(SIMD2(0, 5), SIMD2(10, 5))
+        let refA = ConstraintRef(entityID: lineA.id, role: .endpointA)
+        let refB = ConstraintRef(entityID: lineB.id, role: .endpointB)
+        let refExtra = ConstraintRef(entityID: lineA.id, role: .endpointB)
+
+        let twoPointSketch = Sketch(
+            plane: .ground,
+            entities: [lineA, lineB],
+            constraints: [.init(kind: .horizontal, refs: [refA, refB])]
+        )
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refA], in: twoPointSketch),
+                       "2-point orientation constraint must not match a 1-point subset")
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refB], in: twoPointSketch))
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refA, refB, refExtra], in: twoPointSketch),
+                       "2-point orientation constraint must not match a 3-point superset")
+        XCTAssertTrue(vm.hasOrientationConstraint(on: [refB, refA], in: twoPointSketch),
+                      "Exact operand set should match regardless of order")
+
+        let onePointSketch = Sketch(
+            plane: .ground,
+            entities: [lineA, lineB],
+            constraints: [.init(kind: .vertical, refs: [refA])]
+        )
+        XCTAssertFalse(vm.hasOrientationConstraint(on: [refA, refB], in: onePointSketch),
+                       "1-point orientation constraint must not match a 2-point superset")
+    }
+
     func testLineHoverNamesSnapsBeforePlacementWithoutEditingGeometry() throws {
         let vm = try makeViewModel()
         let settings = AppSettings.shared
@@ -1311,13 +1608,13 @@ final class ConstraintApplyTests: XCTestCase {
                     XCTAssertEqual(result.entities[1], target)
                     XCTAssertEqual(result.constraints.map(\.kind), [.tangent])
                     XCTAssertEqual(result.dimensions, original.dimensions)
-                    XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+                    let expectedIDs = Set([target.id, circle.id])
                     vm.selectSketchEntitiesInOrder(firstSelected ? [target.id, circle.id] : [circle.id, target.id]); vm.undo()
                     XCTAssertEqual(vm.activeSketch, original)
-                    XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+                    XCTAssertEqual(vm.selectedSketchEntityIDs, expectedIDs)
                     vm.selectSketchEntitiesInOrder(firstSelected ? [target.id, circle.id] : [circle.id, target.id]); vm.redo()
                     XCTAssertEqual(vm.activeSketch, result)
-                    XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+                    XCTAssertEqual(vm.selectedSketchEntityIDs, expectedIDs)
                     XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(result)), result)
                     XCTAssertLessThan(SketchSolverBridge.residualNorm(result), 1e-7)
                 }
@@ -1368,7 +1665,6 @@ final class ConstraintApplyTests: XCTestCase {
                 XCTAssertLessThan(SketchSolverBridge.residualNorm(result), 1e-7)
                 XCTAssertEqual(result.constraints.map(\.kind), original.constraints.map(\.kind) + [.tangent])
                 XCTAssertEqual(result.dimensions, original.dimensions)
-                XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
                 vm.undo(); XCTAssertEqual(vm.activeSketch, original)
                 vm.redo(); XCTAssertEqual(vm.activeSketch, result)
                 XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(result)), result)
@@ -1404,7 +1700,6 @@ final class ConstraintApplyTests: XCTestCase {
                 XCTAssertEqual(result.entities[1], target)
                 XCTAssertEqual(result.constraints.count, 3)
                 XCTAssertTrue(result.dimensions.isEmpty)
-                XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
                 vm.undo(); XCTAssertEqual(vm.activeSketch, original)
                 vm.redo(); XCTAssertEqual(vm.activeSketch, result)
             }
@@ -1443,16 +1738,17 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertLessThan(simd_distance(end, SIMD2(-0.5, -0.7)), 1e-8)
         XCTAssertLessThan(simd_distance(a, .zero), 1e-8)
         XCTAssertLessThan(simd_distance(b, SIMD2(1, 0)), 1e-8)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
-        selectOperands(vm); vm.undo()
+        selectOperands(vm)
+        let savedIDs = vm.selectedSketchEntityIDs
+        let savedPoints = vm.selectedSketchPoints
+        vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, savedIDs)
+        XCTAssertEqual(vm.selectedSketchPoints, savedPoints)
         selectOperands(vm); vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, savedIDs)
+        XCTAssertEqual(vm.selectedSketchPoints, savedPoints)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
             from: JSONEncoder().encode(applied)), applied)
 
@@ -1490,7 +1786,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], anchor)
         XCTAssertEqual(applied.dimensions, original.dimensions)
         XCTAssertEqual(applied.constraints.map(\.kind), [.perpendicular])
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
         vm.redo()
@@ -1519,15 +1814,14 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], anchor)
         XCTAssertEqual(applied.constraints.map(\.kind), [.parallel])
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
             from: JSONEncoder().encode(applied)), applied)
     }
@@ -1552,15 +1846,14 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], anchor)
         XCTAssertEqual(applied.constraints.map(\.kind), [.parallel])
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
             from: JSONEncoder().encode(applied)), applied)
     }
@@ -1585,15 +1878,14 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], anchor)
         XCTAssertEqual(applied.constraints.map(\.kind), [.parallel])
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
             from: JSONEncoder().encode(applied)), applied)
     }
@@ -1686,15 +1978,14 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertGreaterThan(newB.x, newA.x)
         XCTAssertEqual(applied.constraints.map(\.kind), [.horizontal])
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
             from: JSONEncoder().encode(applied)), applied)
     }
@@ -1719,15 +2010,14 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertLessThan(newB.y, newA.y)
         XCTAssertEqual(applied.constraints.map(\.kind), [.vertical])
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         vm.selectSketchEntitiesInOrder([entity.id])
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entity.id])
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
             from: JSONEncoder().encode(applied)), applied)
     }
@@ -1819,8 +2109,6 @@ final class ConstraintApplyTests: XCTestCase {
             XCTAssertLessThan(simd_distance(tb, SIMD2(1, 0)), 1e-8)
             XCTAssertEqual(applied.constraints.map(\.kind), [.midpoint])
             XCTAssertEqual(applied.dimensions, original.dimensions)
-            XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
-            XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
             vm.undo()
             XCTAssertEqual(vm.activeSketch, original)
             vm.redo()
@@ -1891,18 +2179,18 @@ final class ConstraintApplyTests: XCTestCase {
             return XCTFail("Expected two lines")
         }
         XCTAssertLessThan(simd_distance(point, (a + b) / 2), 1e-8)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
         selectOperands(vm)
+        let savedIDs = vm.selectedSketchEntityIDs
+        let savedPoints = vm.selectedSketchPoints
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, savedIDs)
+        XCTAssertEqual(vm.selectedSketchPoints, savedPoints)
         selectOperands(vm)
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, savedIDs)
+        XCTAssertEqual(vm.selectedSketchPoints, savedPoints)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self,
             from: JSONEncoder().encode(applied)), applied)
 
@@ -1944,7 +2232,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(cb.y, -0.32, accuracy: 1e-8)
         XCTAssertEqual(simd_length(cb - ca), ra + rb, accuracy: 1e-8)
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
@@ -1977,7 +2264,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(end, 2 * .pi, accuracy: 1e-8)
         XCTAssertEqual(applied.entities[1], circle)
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertLessThan(SketchSolverBridge.residualNorm(applied), 1e-8)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         vm.undo(); XCTAssertEqual(vm.activeSketch, original)
@@ -2014,8 +2300,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], circle)
         XCTAssertEqual(applied.constraints.last?.circleTangency, .externalContact)
         let guideColor = SIMD4<Float>(0.55, 0.30, 0.95, 1)
-        XCTAssertFalse(vm.scene.sketchLines.contains { $0.color == guideColor })
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         for id in [arc.id, circle.id] {
             vm.selectSketchEntitiesInOrder([id])
             XCTAssertTrue(vm.scene.sketchLines.contains { $0.color == guideColor && !$0.segments.isEmpty })
@@ -2064,8 +2348,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], circle)
         XCTAssertEqual(applied.constraints.last?.circleTangency, .internalContact)
         let guideColor = SIMD4<Float>(0.55, 0.30, 0.95, 1)
-        XCTAssertFalse(vm.scene.sketchLines.contains { $0.color == guideColor })
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         for id in [arc.id, circle.id] {
             vm.selectSketchEntitiesInOrder([id])
             XCTAssertTrue(vm.scene.sketchLines.contains { $0.color == guideColor && !$0.segments.isEmpty })
@@ -2114,8 +2396,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], circle)
         XCTAssertEqual(applied.constraints.last?.circleTangency, .internalContact)
         let guideColor = SIMD4<Float>(0.55, 0.30, 0.95, 1)
-        XCTAssertFalse(vm.scene.sketchLines.contains { $0.color == guideColor })
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         for id in [arc.id, circle.id] {
             vm.selectSketchEntitiesInOrder([id])
             XCTAssertTrue(vm.scene.sketchLines.contains { $0.color == guideColor && !$0.segments.isEmpty })
@@ -2159,7 +2439,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], circle)
         XCTAssertEqual(applied.constraints.last?.circleTangency, .externalContact)
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         vm.undo(); XCTAssertEqual(vm.activeSketch, original)
         vm.redo(); XCTAssertEqual(vm.activeSketch, applied)
@@ -2190,7 +2469,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], circle)
         XCTAssertEqual(applied.constraints.last?.circleTangency, .internalContact)
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         vm.undo(); XCTAssertEqual(vm.activeSketch, original)
         vm.redo(); XCTAssertEqual(vm.activeSketch, applied)
@@ -2221,7 +2499,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], circle)
         XCTAssertEqual(applied.constraints.last?.circleTangency, .internalContact)
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         vm.undo(); XCTAssertEqual(vm.activeSketch, original)
         vm.redo(); XCTAssertEqual(vm.activeSketch, applied)
@@ -2274,7 +2551,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertTrue(applied.constraints.contains(concentric))
         XCTAssertEqual(applied.constraints.count, 2)
         XCTAssertEqual(applied.constraints.first { $0.kind == .tangent }?.circleTangency, .internalContact)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         XCTAssertLessThan(SketchSolverBridge.residualNorm(applied), 1e-8)
         vm.undo(); XCTAssertEqual(vm.activeSketch, original)
@@ -2303,7 +2579,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(rb, 1, accuracy: 1e-8)
         XCTAssertEqual(simd_length(cb - ca), 0, accuracy: 1e-8)
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         var repeated = applied
         for _ in 0..<3 { repeated.entities = SketchSolverBridge.solve(repeated, movingEntity: nil, dragTarget: nil).entities }
@@ -2347,7 +2622,6 @@ final class ConstraintApplyTests: XCTestCase {
                     let anchor = first ? order[0] : order[1]
                     XCTAssertEqual(applied.entities.first { $0.id == anchor }, entities.first { $0.id == anchor })
                     XCTAssertEqual(applied.dimensions, original.dimensions)
-                    XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
                     XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
                     var repeated = applied
                     for _ in 0..<3 { repeated.entities = SketchSolverBridge.solve(repeated, movingEntity: nil, dragTarget: nil).entities }
@@ -2386,7 +2660,6 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(cb.y, -0.14, accuracy: 1e-8)
         XCTAssertEqual(simd_length(cb - ca), abs(ra - rb), accuracy: 1e-8)
         XCTAssertEqual(applied.dimensions, original.dimensions)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
         var repeated = applied
         for _ in 0..<3 { repeated.entities = SketchSolverBridge.solve(repeated, movingEntity: nil, dragTarget: nil).entities }
@@ -2514,18 +2787,16 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertEqual(applied.entities[1], entities[1])
         XCTAssertEqual(applied.dimensions, original.dimensions)
         XCTAssertEqual(try JSONDecoder().decode(Sketch.self, from: JSONEncoder().encode(applied)), applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
         XCTAssertNil(vm.selectedConstraintID)
         XCTAssertNil(vm.selectedDimensionID)
         vm.selectSketchEntitiesInOrder([entities[0].id])
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entities[0].id])
         vm.selectSketchEntitiesInOrder([entities[1].id])
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entities[1].id])
 
         let refusedVM = try makeViewModel()
         let locked = Sketch(plane: .ground, entities: entities, constraints: entities.map {
@@ -2551,18 +2822,16 @@ final class ConstraintApplyTests: XCTestCase {
         vm.applyConstraint(.perpendicular)
         let applied = try XCTUnwrap(vm.activeSketch)
         XCTAssertTrue(applied.constraints.contains { $0.kind == .perpendicular })
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
-        XCTAssertTrue(vm.selectedSketchPoints.isEmpty)
         XCTAssertNil(vm.selectedConstraintID)
         XCTAssertNil(vm.selectedDimensionID)
         vm.selectSketchEntitiesInOrder([entities[0].id])
         vm.undo()
         XCTAssertEqual(vm.activeSketch, original)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entities[0].id])
         vm.selectSketchEntitiesInOrder([entities[1].id])
         vm.redo()
         XCTAssertEqual(vm.activeSketch, applied)
-        XCTAssertTrue(vm.selectedSketchEntityIDs.isEmpty)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [entities[1].id])
 
         let refusedVM = try makeViewModel()
         let locked = Sketch(plane: .ground, entities: entities, constraints: entities.map {

@@ -25,10 +25,11 @@ struct SketchPointStateOverlay: View {
         // Reproject whenever the camera moves.
         let _ = viewModel.cameraEpoch
         if viewModel.mode.isSketching {
+            let selectedPointIDs = Set(viewModel.selectedSketchPoints.map { "\($0.entityID):\($0.role.rawValue)" })
             ZStack(alignment: .topLeading) {
                 ForEach(viewModel.sketchPointMarkers) { marker in
                     if !viewModel.sketchCircleCenterMarkers.contains(where: { $0.id.replacingOccurrences(of: ":circleCenter", with: ":center") == marker.id }) {
-                        markerView(marker)
+                        markerView(marker, isSelected: marker.isSelected || selectedPointIDs.contains(marker.id))
                     }
                 }
                 if let marker = viewModel.selectedMigratedRectangleCornerMarker ?? viewModel.selectedRectangleCornerMarker,
@@ -73,18 +74,25 @@ struct SketchPointStateOverlay: View {
     }
 
     @ViewBuilder
-    private func markerView(_ marker: EditorViewModel.SketchPointMarker) -> some View {
+    private func markerView(_ marker: EditorViewModel.SketchPointMarker, isSelected: Bool) -> some View {
         // Contract D exposes `world` as SIMD3<Float>; the projector is Double.
         if let pt = viewModel.cameraControl?.worldToScreenPoint(SIMD3<Double>(marker.world)) {
-            glyph(for: marker.state, rectangleCorner: marker.isRectangleCorner)
+            glyph(for: marker.state, rectangleCorner: marker.isRectangleCorner, isSelected: isSelected)
                 .position(x: pt.x, y: pt.y)
                 .accessibilityIdentifier("SketchPointMarker")
         }
     }
 
     @ViewBuilder
-    private func glyph(for state: SketchPointState, rectangleCorner: Bool) -> some View {
-        if rectangleCorner {
+    private func glyph(for state: SketchPointState, rectangleCorner: Bool, isSelected: Bool) -> some View {
+        if isSelected {
+            // Selected sketch points use the same amber highlight as selected shapes.
+            Circle()
+                .fill(state == .free && !rectangleCorner ? Color.white.opacity(0.95) : Color.orange)
+                .overlay(Circle().stroke(Color.orange, lineWidth: 1.75))
+                .frame(width: 9, height: 9)
+                .background(Circle().fill(Color.orange.opacity(0.28)).frame(width: 16, height: 16))
+        } else if rectangleCorner {
             // Paired rectangle corners remain hollow even when fixed.
             Circle()
                 .stroke(state == .free ? Self.free : Self.constrained, lineWidth: 1.5)

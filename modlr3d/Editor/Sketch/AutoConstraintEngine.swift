@@ -265,32 +265,53 @@ nonisolated enum AutoConstraintEngine {
             guides.append(Guide(kind: .pointOn, a: candidate.point, b: candidate.point))
         }
 
-        // 2 & 3. Horizontal / vertical (mutually exclusive), only if the point
-        // snap did not already pin the endpoint.
+        // 2 & 3. Horizontal / vertical (mutually exclusive).
         var didHV = false
-        if settings.horizontalVertical, !didPointSnap, length > lengthEpsilon {
-            let devHorizontal = atan2(abs(dir.y), abs(dir.x))  // 0 == horizontal
-            let devVertical = atan2(abs(dir.x), abs(dir.y))    // 0 == vertical
-            let nearHorizontal = axisDistanceTolerance.map { withinAxisDistance(dir.y, tolerance: $0) } ?? (devHorizontal <= tolRad)
-            let nearVertical = axisDistanceTolerance.map { withinAxisDistance(dir.x, tolerance: $0) } ?? (devVertical <= tolRad)
-            if nearHorizontal, devHorizontal <= devVertical {
-                snapped = SIMD2(current.x, anchor.y)
-                constraints.append(Inferred(
-                    kind: .horizontal, selfRole: .whole, targetEntityID: nil, targetRole: nil))
-                let x0 = min(anchor.x, snapped.x) - guideMargin
-                let x1 = max(anchor.x, snapped.x) + guideMargin
-                guides.append(Guide(
-                    kind: .horizontal, a: SIMD2(x0, anchor.y), b: SIMD2(x1, anchor.y)))
-                didHV = true
-            } else if nearVertical {
-                snapped = SIMD2(anchor.x, current.y)
-                constraints.append(Inferred(
-                    kind: .vertical, selfRole: .whole, targetEntityID: nil, targetRole: nil))
-                let y0 = min(anchor.y, snapped.y) - guideMargin
-                let y1 = max(anchor.y, snapped.y) + guideMargin
-                guides.append(Guide(
-                    kind: .vertical, a: SIMD2(anchor.x, y0), b: SIMD2(anchor.x, y1)))
-                didHV = true
+        if settings.horizontalVertical, length > lengthEpsilon {
+            let effectiveDir = didPointSnap ? (snapped - anchor) : dir
+            let effectiveLen = simd_length(effectiveDir)
+            guard effectiveLen > lengthEpsilon else {
+                return Result(snappedPoint: snapped, guides: guides, constraints: constraints)
+            }
+            let devHorizontal = atan2(abs(effectiveDir.y), abs(effectiveDir.x))  // 0 == horizontal
+            let devVertical = atan2(abs(effectiveDir.x), abs(effectiveDir.y))    // 0 == vertical
+            if didPointSnap {
+                // Point snap already pinned the endpoint; emit H/V only when
+                // the snapped segment is actually axis-aligned.
+                let exactTol = 1e-3
+                if devHorizontal <= exactTol && devHorizontal <= devVertical {
+                    constraints.append(Inferred(
+                        kind: .horizontal, selfRole: .whole, targetEntityID: nil, targetRole: nil))
+                    didHV = true
+                } else if devVertical <= exactTol {
+                    constraints.append(Inferred(
+                        kind: .vertical, selfRole: .whole, targetEntityID: nil, targetRole: nil))
+                    didHV = true
+                }
+            } else {
+                let nearHorizontal = (axisDistanceTolerance.map { withinAxisDistance(effectiveDir.y, tolerance: $0) } ?? false)
+                    || (devHorizontal <= tolRad)
+                let nearVertical = (axisDistanceTolerance.map { withinAxisDistance(effectiveDir.x, tolerance: $0) } ?? false)
+                    || (devVertical <= tolRad)
+                if nearHorizontal, devHorizontal <= devVertical {
+                    snapped = SIMD2(current.x, anchor.y)
+                    constraints.append(Inferred(
+                        kind: .horizontal, selfRole: .whole, targetEntityID: nil, targetRole: nil))
+                    let x0 = min(anchor.x, snapped.x) - guideMargin
+                    let x1 = max(anchor.x, snapped.x) + guideMargin
+                    guides.append(Guide(
+                        kind: .horizontal, a: SIMD2(x0, anchor.y), b: SIMD2(x1, anchor.y)))
+                    didHV = true
+                } else if nearVertical {
+                    snapped = SIMD2(anchor.x, current.y)
+                    constraints.append(Inferred(
+                        kind: .vertical, selfRole: .whole, targetEntityID: nil, targetRole: nil))
+                    let y0 = min(anchor.y, snapped.y) - guideMargin
+                    let y1 = max(anchor.y, snapped.y) + guideMargin
+                    guides.append(Guide(
+                        kind: .vertical, a: SIMD2(anchor.x, y0), b: SIMD2(anchor.x, y1)))
+                    didHV = true
+                }
             }
         }
 

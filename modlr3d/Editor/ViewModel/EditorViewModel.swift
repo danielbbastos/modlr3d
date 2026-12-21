@@ -5150,10 +5150,6 @@ final class EditorViewModel {
 
     /// Line chaining: the endpoint of the last committed line; the next line
     /// stroke starting within snap tolerance pre-anchors exactly there.
-    /// The stroke's start BEFORE snapping, so an H/V constraint can be judged
-    /// against where the user actually aimed rather than where the grid put it.
-    var sketchStrokeStartRaw: SIMD2<Double>?
-
     var chainAnchor: SIMD2<Double>?
     /// Creation-only sizing intent; Escape/tool changes clear it with the chain.
     var freshLineSizingID: UUID?
@@ -5489,6 +5485,15 @@ final class EditorViewModel {
         let slot: Int
         var isRectangleCenterLock = false
         var isCircleCenterConnection = false
+        /// World-space endpoints of the primary operand line when this constraint
+        /// applies to a line (or a 2-point H/V pair), so the overlay offsets the
+        /// badge cleanly perpendicular to the line rather than sitting on it.
+        var worldLineStart: SIMD3<Double>? = nil
+        var worldLineEnd: SIMD3<Double>? = nil
+        /// Dashed extension segment connecting a tangent line endpoint to the
+        /// tangent contact point on its circle/arc when the segment stops short.
+        var worldTangentExtensionStart: SIMD3<Double>? = nil
+        var worldTangentExtensionEnd: SIMD3<Double>? = nil
     }
 
     /// Constraint glyphs to render in the sketch overlay.
@@ -5530,6 +5535,29 @@ final class EditorViewModel {
                 let key = "\(sketch.id)-\((local.x * 100).rounded())-\((local.y * 100).rounded())"
                 let slot = slotAt[key, default: 0]
                 slotAt[key] = slot + 1
+                var worldLineStart: SIMD3<Double>? = nil
+                var worldLineEnd: SIMD3<Double>? = nil
+                var worldTangentExtensionStart: SIMD3<Double>? = nil
+                var worldTangentExtensionEnd: SIMD3<Double>? = nil
+                if let tangent = lineCircleTangentGeometry(c, in: sketch) {
+                    worldLineStart = sketch.plane.toWorld(tangent.lineStart)
+                    worldLineEnd = sketch.plane.toWorld(tangent.lineEnd)
+                    if let ext = tangent.extension {
+                        worldTangentExtensionStart = sketch.plane.toWorld(ext.0)
+                        worldTangentExtensionEnd = sketch.plane.toWorld(ext.1)
+                    }
+                } else if c.refs.count == 2,
+                   (c.kind == .horizontal || c.kind == .vertical),
+                   let p0 = localPoint(c.refs[0], in: sketch),
+                   let p1 = localPoint(c.refs[1], in: sketch),
+                   simd_distance(p0, p1) > 1e-6 {
+                    worldLineStart = sketch.plane.toWorld(p0)
+                    worldLineEnd = sketch.plane.toWorld(p1)
+                } else if let lineRef = c.refs.first(where: { $0.role == .whole }),
+                          let (a, b) = lineEndpoints(lineRef.entityID, in: sketch) {
+                    worldLineStart = sketch.plane.toWorld(a)
+                    worldLineEnd = sketch.plane.toWorld(b)
+                }
                 out.append(SketchConstraintGlyph(
                     id: c.id, sketchID: sketch.id, kind: c.kind,
                     code: Self.constraintCode(c.kind),
@@ -5548,7 +5576,11 @@ final class EditorViewModel {
                                 if case .circle = $0 { return $0.id == ref.entityID }
                                 return false
                             }
-                        }
+                        },
+                    worldLineStart: worldLineStart,
+                    worldLineEnd: worldLineEnd,
+                    worldTangentExtensionStart: worldTangentExtensionStart,
+                    worldTangentExtensionEnd: worldTangentExtensionEnd
                 ))
             }
         }
@@ -5698,6 +5730,9 @@ final class EditorViewModel {
         var hasCircleRadiusDirection = false
         var worldArcCenter: SIMD3<Double>? = nil
         var worldArcPoints: [SIMD3<Double>] = []
+        var sketchPlane: SketchPlane? = nil
+        var angleLine1: (start: SIMD2<Double>, end: SIMD2<Double>)? = nil
+        var angleLine2: (start: SIMD2<Double>, end: SIMD2<Double>)? = nil
     }
 
     /// In-flight inline edit of a dimension field (the candidate or an existing
@@ -5985,6 +6020,13 @@ final class EditorViewModel {
                 worldEnd: sketch.plane.toWorld(g.end)
             )
             label.axisRectangleEdge = axisEdgeIndex
+            if kind == .angle, refs.count == 2,
+               let (a1, b1) = lineEndpoints(refs[0].entityID, in: sketch),
+               let (a2, b2) = lineEndpoints(refs[1].entityID, in: sketch) {
+                label.sketchPlane = sketch.plane
+                label.angleLine1 = (start: a1, end: b1)
+                label.angleLine2 = (start: a2, end: b2)
+            }
             if let (a, b) = projectedLine {
                 label.isStandaloneLineLength = true
                 label.isProjectedLineLength = true

@@ -370,4 +370,28 @@ final class AutoConstraintEngineTests: XCTestCase {
                      "1.15° is outside the measured snap")
         XCTAssertEqual(r.snappedPoint, SIMD2(5, 0.1), "and the geometry is untouched")
     }
+
+    func testPointSnappedAxisAlignedLineStillEmitsHorizontalOrVertical() {
+        let targetLine = SketchEntity.line(id: UUID(), a: SIMD2(10, 0), b: SIMD2(10, 5))
+        let r = infer(.line, from: SIMD2(0, 0), to: SIMD2(10.05, 0.05), existing: [targetLine])
+        XCTAssertEqual(r.snappedPoint, SIMD2(10, 0))
+        XCTAssertNotNil(constraint(r, .coincident))
+        XCTAssertNotNil(constraint(r, .horizontal),
+                        "A point-snapped horizontal line must still emit horizontal")
+    }
+
+    func testLongLineWithinAngleToleranceEmitsVerticalWithTightScreenGuide() {
+        // 0.8° off vertical on a 100-unit line has dx ≈ 1.40, larger than a tight
+        // 0.5-unit screen-space guide tolerance, but within the 1° angle gate.
+        let r = AutoConstraintEngine.inferLineInput(
+            anchor: SIMD2(0, 0),
+            current: SIMD2(1.4, 100),
+            existing: [],
+            settings: AutoConstraintSettings(),
+            guideLines: true,
+            guideDistanceTolerance: 0.5
+        )
+        XCTAssertNotNil(constraint(r, .vertical))
+        XCTAssertEqual(r.snappedPoint.x, 0, accuracy: 1e-9)
+    }
 }

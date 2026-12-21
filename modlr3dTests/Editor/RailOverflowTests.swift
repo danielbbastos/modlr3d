@@ -48,7 +48,9 @@ final class ConstraintRailLayoutTests: XCTestCase {
         // fixedHeight is railHeight's chrome plus the held-back middle divider.
         XCTAssertEqual(ConstraintRailLayout.fixedHeight,
                        ConstraintRailLayout.railHeight(visible: 0) + ConstraintRailLayout.middleDivider)
-        XCTAssertEqual(ConstraintRailLayout.railHeight(visible: 9) - ConstraintRailLayout.railHeight(visible: 7),
+        // Crossing the divider after the common rows adds it once.
+        let common = ConstraintRailLayout.commonCount
+        XCTAssertEqual(ConstraintRailLayout.railHeight(visible: common + 2) - ConstraintRailLayout.railHeight(visible: common),
                        2 * ConstraintRailLayout.rowPitch + ConstraintRailLayout.middleDivider)
     }
 

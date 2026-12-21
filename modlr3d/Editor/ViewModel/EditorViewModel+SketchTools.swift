@@ -205,7 +205,6 @@ extension EditorViewModel {
         if mode.sketchTool == .rect {
             pendingEntity = nil
             sketchStrokeStart = nil
-            sketchStrokeStartRaw = nil
             sketchStrokeCurrent = nil
             activeSnap = nil
             activeGuides = []

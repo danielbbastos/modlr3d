@@ -723,7 +723,6 @@ extension EditorViewModel {
         }
         if tool == .spline { point = beginSplineStroke(at: point, raw: raw) }
         sketchStrokeStart = point
-        sketchStrokeStartRaw = strokeStartRaw
         sketchStrokeCurrent = point
         pendingEntity = nil
         if tool == .line || tool == .arc {
@@ -761,8 +760,12 @@ extension EditorViewModel {
         let devVertical: Double = atan2(abs(d.x), abs(d.y))
         return constraints.filter { inferred in
             switch inferred.kind {
-            case .horizontal: axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.y, tolerance: $0) } ?? (devHorizontal <= tol)
-            case .vertical: axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.x, tolerance: $0) } ?? (devVertical <= tol)
+            case .horizontal:
+                (axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.y, tolerance: $0) } ?? false)
+                    || (devHorizontal <= tol)
+            case .vertical:
+                (axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.x, tolerance: $0) } ?? false)
+                    || (devVertical <= tol)
             default: true
             }
         }
@@ -822,16 +825,13 @@ extension EditorViewModel {
             )
             current = result.snappedPoint
             activeGuides = result.guides
-            // Record an H/V constraint only if the stroke was AIMED within
-            // tolerance. Both ends arrive here already pulled onto the grid,
-            // and zoomed out one grid step swallows several degrees — so a line
-            // aimed 1.6° off reached the engine as exactly 0° and picked up a
-            // Horizontal nobody asked for. The snap can still flatten the
-            // geometry (that is the grid's job); it must not manufacture a
-            // constraint. Judged raw end to raw start, so neither is displaced.
+            // Judge aim against `start` (the actual snapped anchor/chain point
+            // the guideline emanates from) rather than `sketchStrokeStartRaw`:
+            // starting slightly off a vertex/grid point must not disqualify a
+            // line dragged straight along the vertical/horizontal guide.
             pendingInferredConstraints = Self.aimedConstraints(
                 result.constraints,
-                from: sketchStrokeStartRaw,
+                from: start,
                 to: rawSketchPoint(from: ray),
                 toleranceDeg: autoConstrainSettings.angleToleranceDeg,
                 axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && inferenceTool == .line
@@ -1003,12 +1003,10 @@ extension EditorViewModel {
                 existing: sketch.entities, settings: effectiveAutoConstrainSettings
             )
             end = result.snappedPoint
-            // Same aim gate as `updateSketchStroke` — this re-run happens at
-            // release and would otherwise overwrite the gated set with one
-            // derived from the grid-snapped point.
+            // Same aim gate as `updateSketchStroke`, measured from `start`.
             pendingInferredConstraints = Self.aimedConstraints(
                 result.constraints,
-                from: sketchStrokeStartRaw,
+                from: start,
                 to: rawSketchPoint(from: ray),
                 toleranceDeg: autoConstrainSettings.angleToleranceDeg,
                 axisDistanceTolerance: AppSettings.shared.snapToSketchGuidelines && inferenceTool == .line

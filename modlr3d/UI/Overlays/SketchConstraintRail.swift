@@ -13,12 +13,14 @@ struct SketchConstraintRail: View {
         var title: String
         var kind: SketchConstraintKind
         var prerequisite: String
+        var isOrientationToggle = false
+        /// The H/V toggle keeps `horizontal` as its id: Vertical no longer has
+        /// its own row, and the rail's accessibility identifier stays stable.
         var id: String { kind.rawValue }
     }
     private let common: [Action] = [
         .init(title: L("Coincident"), kind: .coincident, prerequisite: L("Select two points, a point and line, or meeting lines")),
-        .init(title: L("Horizontal"), kind: .horizontal, prerequisite: L("Select lines or two points")),
-        .init(title: L("Vertical"), kind: .vertical, prerequisite: L("Select lines or two points")),
+        .init(title: L("Horizontal / Vertical"), kind: .horizontal, prerequisite: L("Select lines or two points"), isOrientationToggle: true),
         .init(title: L("Parallel"), kind: .parallel, prerequisite: L("Select two or more lines")),
         .init(title: L("Perpendicular"), kind: .perpendicular, prerequisite: L("Select two lines")),
         .init(title: L("Tangent"), kind: .tangent, prerequisite: L("Select a line and circle/arc, or two circles")),
@@ -56,13 +58,18 @@ struct SketchConstraintRail: View {
     }
 
     /// Priority order; the overflow goes to the top of the More column.
+    /// Delete Constraint is pinned at the very top of the rail/menu when a
+    /// constraint is selected (rather than trailing at the bottom).
     private var rows: [Row] {
         common.map(Row.constraint) + [.disconnect, .dimension]
-            + (viewModel.selectedConstraintID != nil ? [.deleteConstraint] : [])
     }
 
     private var split: ConstraintRailLayout.Split {
-        ConstraintRailLayout.split(rowCount: rows.count, available: availableHeight)
+        let extra = viewModel.selectedConstraintID != nil
+            ? (ConstraintRailLayout.rowPitch + ConstraintRailLayout.middleDivider)
+            : 0
+        let remaining = availableHeight > 0 ? max(availableHeight - extra, 1) : availableHeight
+        return ConstraintRailLayout.split(rowCount: rows.count, available: remaining)
     }
 
     /// The rail sits on the right unless the palette does (then it mirrors).
@@ -103,13 +110,14 @@ struct SketchConstraintRail: View {
     private func rowView(_ row: Row, inColumn: Bool) -> some View {
         switch row {
         case .constraint(let action):
-            let enabled = viewModel.canApplyConstraint(action.kind)
+            let kind = resolvedKind(action)
+            let enabled = viewModel.canApplyConstraint(kind)
             let name = title(action)
             Button {
                 perform(action)
                 moreOpen = false
             } label: {
-                railCell(glyphCell(.constraint(action.kind), dimmed: !enabled),
+                railCell(glyphCell(.constraint(kind), dimmed: !enabled),
                          title: name, secondary: enabled ? nil : action.prerequisite,
                          dimmed: !enabled, inColumn: inColumn)
             }
@@ -141,7 +149,12 @@ struct SketchConstraintRail: View {
                 viewModel.deleteSelectedConstraint()
                 moreOpen = false
             } label: {
-                railCell(glyphCell(.delete), title: L("Delete Constraint"), inColumn: inColumn)
+                railCell(
+                    SketchToolIcon(kind: .delete, selected: false, color: Color.red)
+                        .frame(width: ConstraintRailLayout.glyphSize, height: ConstraintRailLayout.glyphSize),
+                    title: L("Delete Constraint"),
+                    inColumn: inColumn
+                )
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete Constraint")
@@ -153,6 +166,10 @@ struct SketchConstraintRail: View {
         let layout = split
         let shown = Array(rows.prefix(layout.visible))
         return VStack(spacing: ConstraintRailLayout.spacing) {
+            if viewModel.selectedConstraintID != nil {
+                rowView(.deleteConstraint, inColumn: false)
+                railDivider
+            }
             ForEach(shown.prefix(ConstraintRailLayout.commonCount)) { rowView($0, inColumn: false) }
             if layout.showsMiddleDivider { railDivider }
             ForEach(shown.dropFirst(ConstraintRailLayout.commonCount)) { rowView($0, inColumn: false) }
@@ -217,7 +234,7 @@ struct SketchConstraintRail: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(title(action))
                     .accessibilityHint(action.prerequisite)
-                    .accessibilityIdentifier("Constraint_" + action.title.replacingOccurrences(of: " ", with: ""))
+                    .accessibilityIdentifier(menuIdentifier(action))
                 }
             }
             .padding(.vertical, 6)
@@ -243,11 +260,14 @@ struct SketchConstraintRail: View {
 
     private var compactMenu: some View {
         Menu {
+            if viewModel.selectedConstraintID != nil {
+                deleteConstraintButton
+                Divider()
+            }
             ForEach(common + more) { menuAction($0) }
             Button("Disconnect") { viewModel.disconnectSketchSelection() }
                 .disabled(!viewModel.canDisconnectSketchSelection)
                 .accessibilityIdentifier("ConstraintRailDisconnect")
-            deleteConstraintButton
             dimensionControl
             Divider()
             Button("Constraint Settings") { viewModel.showConstraintSettings = true }
@@ -259,20 +279,41 @@ struct SketchConstraintRail: View {
         .accessibilityIdentifier("ConstraintRailMenu")
     }
 
+    private func resolvedKind(_ action: Action) -> SketchConstraintKind {
+        if action.isOrientationToggle {
+            return viewModel.preferredOrientationConstraint ?? .horizontal
+        }
+        return action.kind
+    }
+
     private func title(_ action: Action) -> String {
-        action.kind == .fixed && viewModel.canUnlockSketchSelection ? L("Unlock") : action.title
+        if action.isOrientationToggle {
+            return action.title
+        }
+        return action.kind == .fixed && viewModel.canUnlockSketchSelection ? L("Unlock") : action.title
+    }
+
+    /// `Constraint_<Title>` from the fixed title (so Lock keeps its id while
+    /// it reads Unlock); the H/V row uses the axis it applies, keeping the
+    /// `Constraint_Horizontal` / `Constraint_Vertical` ids of the old rows.
+    private func menuIdentifier(_ action: Action) -> String {
+        let name = action.isOrientationToggle
+            ? (resolvedKind(action) == .vertical ? "Vertical" : "Horizontal")
+            : action.title.replacingOccurrences(of: " ", with: "")
+        return "Constraint_" + name
     }
 
     private func perform(_ action: Action) {
-        if action.kind == .fixed { viewModel.toggleSketchSelectionLock() }
-        else { viewModel.applyConstraint(action.kind) }
+        let kind = resolvedKind(action)
+        if kind == .fixed { viewModel.toggleSketchSelectionLock() }
+        else { viewModel.applyConstraint(kind) }
     }
 
     private func menuAction(_ action: Action) -> some View {
         Button(title(action)) { perform(action) }
-            .disabled(!viewModel.canApplyConstraint(action.kind))
+            .disabled(!viewModel.canApplyConstraint(resolvedKind(action)))
             .accessibilityHint(action.prerequisite)
-            .accessibilityIdentifier("Constraint_" + action.title.replacingOccurrences(of: " ", with: ""))
+            .accessibilityIdentifier(menuIdentifier(action))
     }
 
     private var deleteConstraintButton: some View {
