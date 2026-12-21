@@ -225,7 +225,7 @@ final class KernelEdgeTests: XCTestCase {
         let cylFilletByID = try requireBlend(OCCTKernel.filletResult(cylBrep, edgeIndices: [cylID], radius: 1), "cylFilletByID")
 
         // 3. Holed-block fixture convex rim (fillet).
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let blockBrep = try XCTUnwrap(OCCTKernel.deserialize(try XCTUnwrap(OCCTKernel.serialize(stored))))

@@ -197,7 +197,7 @@ final class BlendImportTests: XCTestCase {
     /// quaternion and a scale). The bounds below are the ones Blender
     /// printed when it wrote the file.
     private func blender5Fixture() throws -> Data {
-        try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Blend/blender-5.3-materials.blend"))
     }
 

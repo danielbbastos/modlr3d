@@ -18,7 +18,7 @@ import Euclid
 final class UnionThenSubtractBugReportTests: XCTestCase {
 
     private static let fixtures = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/bugreport-a1ee4e4a-subtract", isDirectory: true)
 
     private static let ids = ["57BE4069", "F8CB255A", "B4D895F5", "8394ACCA"]

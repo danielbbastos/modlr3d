@@ -395,7 +395,7 @@ final class AgentMCPTests: XCTestCase {
     /// `Agent/ModelingGuide.md` is the one tracked source (`.claude/` is
     /// local-only); the bundled copy the app serves must be that file.
     func testBundledGuideIsTheSourceFile() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: root.appendingPathComponent("modlr3d/Agent/ModelingGuide.md"), encoding: .utf8)
         XCTAssertEqual(AgentMCP.guide.trimmingCharacters(in: .whitespacesAndNewlines),
                        source.trimmingCharacters(in: .whitespacesAndNewlines))

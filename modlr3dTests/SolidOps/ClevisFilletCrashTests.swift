@@ -16,7 +16,7 @@ import simd
 final class ClevisFilletCrashTests: XCTestCase {
 
     private static let fixture = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Captures/clevis-lug-junction-fillet-r2", isDirectory: true)
 
     func testLugJunctionFilletDoesNotCrash() throws {

@@ -202,7 +202,7 @@ final class HistoryFaceEditTests: XCTestCase {
     func testOffsetFaceBackgroundDragSettlesToExactOCCTOnRelease() throws {
         try XCTSkipUnless(OCCTKernel.useOCCTAsSourceOfTruth, "offset face is B-rep only")
         let vm = try makeViewModel()
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let block: BRepHandle
         let pickPoint: SIMD3<Double>

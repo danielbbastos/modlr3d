@@ -851,7 +851,7 @@ final class OffsetFaceTests: XCTestCase {
     /// vanished mid-drag (2026-12-04). Every step must keep the block — its
     /// back corner at the origin — and lose volume steadily.
     func testAWallPushedPastHolesKeepsTheBody() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         var previous = OCCTKernel.volume(block)
@@ -878,7 +878,7 @@ final class OffsetFaceTests: XCTestCase {
     /// frame re-processed them. Tori are meshed first with a minimum
     /// triangle size now — the body stays closed and lands near 16k.
     func testSmallRimRoundsMeshLightly() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let stored = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         // Through serialize, like a reopened document: no triangulation carried.
@@ -1027,7 +1027,7 @@ final class OffsetFaceTests: XCTestCase {
         }
         #endif
 
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let tol = OCCTKernel.matchTolerance(for: block)
@@ -1141,7 +1141,7 @@ final class OffsetFaceTests: XCTestCase {
             XCTFail("pushing a 10 mm box face by -12 must fail")
         }
 
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let block = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))
         let before = OCCTKernel.volume(block)
@@ -1380,7 +1380,7 @@ final class OffsetFaceTests: XCTestCase {
             distances: [-2.0, 3.0])
 
         // 3. Reference holed block fixture if present on host.
-        let holedURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let holedURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         if let raw = try? Data(contentsOf: holedURL),
            let stored = OCCTBridge.rawShape(fromSerialized: raw),

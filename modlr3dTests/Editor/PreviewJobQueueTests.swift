@@ -147,7 +147,7 @@ final class PreviewJobQueueTests: XCTestCase {
     // MARK: The background build itself
 
     private func fixtureBody() throws -> Body {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/holed-block-wall-past-holes/shape.brep")
         let handle = BRepHandle(try XCTUnwrap(
             OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: url))))

@@ -19,7 +19,7 @@ import simd
 final class OpsLeaveInputsUntouchedTests: XCTestCase {
 
     private static let captures = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Captures", isDirectory: true)
 
     private func load(_ bundle: String, _ file: String) throws -> BRepHandle {

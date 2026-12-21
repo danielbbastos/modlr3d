@@ -17,7 +17,7 @@ import simd
 final class ShellOverFilletTests: XCTestCase {
 
     private static let bundle = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/Captures/filleted-pipe-junction-shell-c0", isDirectory: true)
 
     private func fixture() throws -> (body: BRepHandle, openings: [SIMD3<Double>], thickness: Double, tolerance: Double) {
@@ -99,7 +99,7 @@ final class ShellOverFilletTests: XCTestCase {
     /// 3 mm the retry reports UnknownError (the fixture pins it), at 2.9 it
     /// throws.
     func testARefusalAfterTheSplitNamesTheRetry() throws {
-        let bundle = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let bundle = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/pipe-junction-over-s-step-shell/shape.brep")
         let body = BRepHandle(try XCTUnwrap(OCCTBridge.rawShape(fromSerialized: try Data(contentsOf: bundle))))
         let openings = [SIMD3<Double>(0, -13, 0), SIMD3(0, 58, 0), SIMD3(0, 24, 50)]
