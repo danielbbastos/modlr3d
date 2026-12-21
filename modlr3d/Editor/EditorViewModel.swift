@@ -19933,8 +19933,12 @@ final class EditorViewModel {
         let devVertical: Double = atan2(abs(d.x), abs(d.y))
         return constraints.filter { inferred in
             switch inferred.kind {
-            case .horizontal: axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.y, tolerance: $0) } ?? (devHorizontal <= tol)
-            case .vertical: axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.x, tolerance: $0) } ?? (devVertical <= tol)
+            case .horizontal:
+                (axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.y, tolerance: $0) } ?? false)
+                    || (devHorizontal <= tol)
+            case .vertical:
+                (axisDistanceTolerance.map { AutoConstraintEngine.withinAxisDistance(d.x, tolerance: $0) } ?? false)
+                    || (devVertical <= tol)
             default: true
             }
         }
@@ -20936,39 +20940,44 @@ final class EditorViewModel {
         let points = selectedSketchPoints.count
         let lines = selectedLineEntities.count
         let circles = selectedRadiusEntities.count
+        let eligible: Bool
         switch kind {
         case .coincident:
             // A point can lie on the infinite extension of a distinct line.
             // Two whole lines only enable Coincident when an endpoint of one
             // already lies on the other line segment.
-            return points >= 2 || pointAndDistinctLineRefs != nil ||
+            eligible = points >= 2 || pointAndDistinctLineRefs != nil ||
                 (points == 0 && lines == 2 && meetingLineCoincidentRefs(selectedLineEntities) != nil)
         case .horizontal, .vertical:
-            guard lines >= 1 || points == 2,
-                  let sketch = activeSketch,
-                  let refs = constraintRefs(for: kind, in: sketch) else { return false }
-            return !hasOrientationConstraint(on: refs, in: sketch)
+            eligible = lines >= 1 || points == 2
         // Spec §3.2: Parallel takes "2+ lines" — parallelism is transitive, so a
         // run of lines chains pairwise. Perpendicular stays strictly 2 (three
         // mutually perpendicular lines are impossible in 2D), and Equal Length
         // keeps its documented pair form.
         case .parallel:
-            return lines >= 2
+            eligible = lines >= 2
         case .perpendicular, .equalLength:
-            return lines == 2
+            eligible = lines == 2
         case .equalRadius, .concentric:
-            return circles == 2
+            eligible = circles == 2
         case .tangent:
-            return (lines == 1 && circles == 1) || circleTangentOperands != nil
+            eligible = (lines == 1 && circles == 1) || circleTangentOperands != nil
         case .midpoint:
-            return points == 1 && lines == 1
+            eligible = points == 1 && lines == 1
         case .symmetric:
-            return (points == 2 && lines == 1) || selectedSymmetryEntities.count == 2
+            eligible = (points == 2 && lines == 1) || selectedSymmetryEntities.count == 2
         case .fixed:
             return points >= 1 || !selectedSketchEntityIDs.isEmpty
         case .colinear:
-            return lines == 2
+            eligible = lines == 2
         }
+        guard eligible, let sketch = activeSketch else { return false }
+        // Symmetric two-entity selection enters axis-picking mode first; its
+        // final constraints are checked after the user picks the axis line.
+        if kind == .symmetric, selectedSymmetryEntities.count == 2 { return true }
+        let candidates = constraintsToApply(kind, in: sketch)
+        guard !candidates.isEmpty else { return false }
+        return candidates.contains { !hasDuplicateOrIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch) }
     }
 
     /// Points explicitly addressable by the constraint model. Primitive
@@ -21103,10 +21112,26 @@ final class EditorViewModel {
         guard case .sketching(let sketchID, _) = mode, let sketch = activeSketch,
               !newConstraints.isEmpty else { return false }
 
-        // Reject duplicate or conflicting H/V constraints on the same operands.
-        if kind == .horizontal || kind == .vertical,
-           newConstraints.contains(where: { hasOrientationConstraint(on: $0.refs, in: sketch) }) {
-            return false
+        // Reject duplicate or mutually incompatible constraints on the same operands.
+        var newConstraints = newConstraints
+        if kind != .fixed {
+            if newConstraints.contains(where: { constraint in
+                let incompat = Self.incompatibleKinds(with: constraint.kind)
+                return sketch.constraints.contains { existing in
+                    incompat.contains(existing.kind) && sameOperandSet(existing.refs, constraint.refs)
+                }
+            }) {
+                return false
+            }
+            newConstraints = newConstraints.filter {
+                !hasDuplicateOrIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch)
+            }
+            guard !newConstraints.isEmpty else { return false }
+        } else {
+            newConstraints = newConstraints.filter {
+                !hasDuplicateOrIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch)
+            }
+            guard !newConstraints.isEmpty else { return false }
         }
 
         // Solve the sketch with the new constraint in place; the bridge welds
@@ -21652,16 +21677,42 @@ final class EditorViewModel {
                 .init(entityID: line.id, role: .whole)]
     }
 
+    /// Order-insensitive equality between two constraint operand lists.
+    private func sameOperandSet(_ a: [ConstraintRef], _ b: [ConstraintRef]) -> Bool {
+        guard !a.isEmpty, a.count == b.count else { return false }
+        return a.allSatisfy { ref in b.contains(ref) }
+            && b.allSatisfy { ref in a.contains(ref) }
+    }
+
+    /// Constraint kinds that are mutually exclusive with `kind` on the exact
+    /// same operand set (duplicates of `kind` are always blocked too).
+    private static func incompatibleKinds(with kind: SketchConstraintKind) -> [SketchConstraintKind] {
+        switch kind {
+        case .horizontal: return [.vertical]
+        case .vertical: return [.horizontal]
+        case .parallel: return [.perpendicular, .colinear]
+        case .perpendicular: return [.parallel, .colinear]
+        case .colinear: return [.perpendicular, .parallel]
+        default: return []
+        }
+    }
+
+    /// Returns true when `sketch` already carries `kind` or a mutually
+    /// incompatible constraint on the exact same operand set (order-insensitive).
+    func hasDuplicateOrIncompatibleConstraint(
+        kind: SketchConstraintKind, on refs: [ConstraintRef], in sketch: Sketch
+    ) -> Bool {
+        guard !refs.isEmpty else { return false }
+        let blocked = [kind] + Self.incompatibleKinds(with: kind)
+        return sketch.constraints.contains { constraint in
+            blocked.contains(constraint.kind) && sameOperandSet(constraint.refs, refs)
+        }
+    }
+
     /// Returns true when `sketch` already carries a `.horizontal` or `.vertical`
     /// constraint on the exact same operand set (order-insensitive).
     func hasOrientationConstraint(on refs: [ConstraintRef], in sketch: Sketch) -> Bool {
-        guard !refs.isEmpty else { return false }
-        return sketch.constraints.contains { constraint in
-            guard constraint.kind == .horizontal || constraint.kind == .vertical,
-                  constraint.refs.count == refs.count else { return false }
-            return refs.allSatisfy { ref in constraint.refs.contains(ref) }
-                && constraint.refs.allSatisfy { ref in refs.contains(ref) }
-        }
+        hasDuplicateOrIncompatibleConstraint(kind: .horizontal, on: refs, in: sketch)
     }
 
     /// Picks `.horizontal` when the selected line (or point pair) is closer to

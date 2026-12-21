@@ -288,11 +288,7 @@ struct SketchConstraintRail: View {
 
     private func title(_ action: Action) -> String {
         if action.isOrientationToggle {
-            switch viewModel.preferredOrientationConstraint {
-            case .horizontal: return L("Horizontal")
-            case .vertical: return L("Vertical")
-            default: return action.title
-            }
+            return action.title
         }
         return action.kind == .fixed && viewModel.canUnlockSketchSelection ? L("Unlock") : action.title
     }

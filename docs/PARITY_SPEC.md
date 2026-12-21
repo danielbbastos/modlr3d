@@ -811,10 +811,15 @@ the rail or its More column closes the column; a column taller than the room
 scrolls instead of running off-screen (the sketch rail's columns too).
 **Constraint UX pass (2026-12-20):** Horizontal and Vertical share one rail
 row (still `ConstraintRail-horizontal`), so six common relations come first.
-The row names and applies whichever axis the selected line or point pair is
-nearer (`preferredOrientationConstraint`; a 45° line picks Horizontal). A
-second Horizontal/Vertical on the same operands is refused, duplicate or
-conflicting (`hasOrientationConstraint`). On-canvas H/V badges sit off the line so they clear midpoint snaps and length
+The row always reads `Horizontal / Vertical` and applies whichever axis the
+selected line or point pair is nearer (`preferredOrientationConstraint`; a 45°
+line picks Horizontal). Duplicate and mutually incompatible constraints on the
+exact same operand set are blocked across all constraint kinds
+(`hasDuplicateOrIncompatibleConstraint`): buttons are disabled in
+`canApplyConstraint` and rejected in `commitAppliedConstraints` until the
+blocking constraint is removed (`horizontal`↔`vertical`,
+`parallel`↔`perpendicular`↔`colinear`). Selected shape points highlight in
+amber (`Color.orange`) matching selected shapes (`SketchPointStateOverlay`). On-canvas H/V badges sit off the line so they clear midpoint snaps and length
 labels; badges show hover/selected states and a context menu with Delete
 Constraint, and stay tappable right after drawing even while a drawing tool
 remains armed. **Follow-up (2026-12-20):** constraint glyphs use `worldLineStart`/`worldLineEnd` to offset

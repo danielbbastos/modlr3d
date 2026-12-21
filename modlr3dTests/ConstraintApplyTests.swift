@@ -911,6 +911,68 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertNotNil(vm.errorMessage, "Two constrained vertical lines genuinely conflict with perpendicular")
     }
 
+    func testDuplicateAndIncompatibleConstraintsAreBlocked() throws {
+        let vm = try makeViewModel()
+        let lineA = line(SIMD2(0, 0), SIMD2(10, 0))
+        let lineB = line(SIMD2(0, 5), SIMD2(10, 5))
+        let sketchID = openSketch(vm, entities: [lineA, lineB]).id
+
+        vm.selectSketchEntitiesInOrder([lineA.id, lineB.id])
+        XCTAssertTrue(vm.canApplyConstraint(.parallel))
+        XCTAssertTrue(vm.canApplyConstraint(.perpendicular))
+        XCTAssertTrue(vm.canApplyConstraint(.colinear))
+
+        vm.applyConstraint(.parallel)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .parallel }.count, 1)
+        // Duplicate and incompatible constraints on the same pair are disabled.
+        XCTAssertFalse(vm.canApplyConstraint(.parallel))
+        XCTAssertFalse(vm.canApplyConstraint(.perpendicular))
+        XCTAssertFalse(vm.canApplyConstraint(.colinear))
+        // Repeated clicks do not accumulate duplicates.
+        vm.applyConstraint(.parallel)
+        vm.applyConstraint(.perpendicular)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .parallel }.count, 1)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .perpendicular }.count, 0)
+
+        // Removing the blocking constraint re-enables them.
+        if let parallelID = vm.activeSketch?.constraints.first(where: { $0.kind == .parallel })?.id {
+            vm.deleteConstraint(parallelID)
+        }
+        XCTAssertTrue(vm.canApplyConstraint(.parallel))
+        XCTAssertTrue(vm.canApplyConstraint(.perpendicular))
+        XCTAssertTrue(vm.canApplyConstraint(.colinear))
+
+        // Coincident duplicates on the same two points are also blocked.
+        let pA = EditorViewModel.SketchPointSelection(entityID: lineA.id, role: .endpointA)
+        let pB = EditorViewModel.SketchPointSelection(entityID: lineB.id, role: .endpointA)
+        vm.selectedSketchEntityIDs = []
+        vm.selectedSketchPoints = [pA, pB]
+        XCTAssertTrue(vm.canApplyConstraint(.coincident))
+        vm.applyConstraint(.coincident)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .coincident }.count, 1)
+        XCTAssertFalse(vm.canApplyConstraint(.coincident))
+        vm.applyConstraint(.coincident)
+        XCTAssertEqual(vm.activeSketch?.constraints.filter { $0.kind == .coincident }.count, 1)
+        _ = sketchID
+    }
+
+    func testAimedConstraintsKeepsHorizontalWithinAngleTolerance() {
+        let inferred = [AutoConstraintEngine.Inferred(
+            kind: .horizontal, selfRole: .whole, targetEntityID: nil, targetRole: nil
+        )]
+        // 0.8° off horizontal on a 100-unit line: dy ≈ 1.4 > tight guide tol 0.5,
+        // but within 1° angle tolerance.
+        let kept = EditorViewModel.aimedConstraints(
+            inferred,
+            from: SIMD2(0, 0),
+            to: SIMD2(100, 1.4),
+            toleranceDeg: 1.0,
+            axisDistanceTolerance: 0.5
+        )
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(kept.first?.kind, .horizontal)
+    }
+
     func testHasOrientationConstraintDoesNotMatchSupersetOrMismatchedCounts() throws {
         let vm = try makeViewModel()
         let lineA = line(SIMD2(0, 0), SIMD2(10, 0))
