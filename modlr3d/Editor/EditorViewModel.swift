@@ -20977,6 +20977,9 @@ final class EditorViewModel {
         if kind == .symmetric, selectedSymmetryEntities.count == 2 { return true }
         let candidates = constraintsToApply(kind, in: sketch)
         guard !candidates.isEmpty else { return false }
+        if candidates.contains(where: { hasIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch) }) {
+            return false
+        }
         return candidates.contains { !hasDuplicateOrIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch) }
     }
 
@@ -21115,11 +21118,8 @@ final class EditorViewModel {
         // Reject duplicate or mutually incompatible constraints on the same operands.
         var newConstraints = newConstraints
         if kind != .fixed {
-            if newConstraints.contains(where: { constraint in
-                let incompat = Self.incompatibleKinds(with: constraint.kind)
-                return sketch.constraints.contains { existing in
-                    incompat.contains(existing.kind) && sameOperandSet(existing.refs, constraint.refs)
-                }
+            if newConstraints.contains(where: {
+                hasIncompatibleConstraint(kind: $0.kind, on: $0.refs, in: sketch)
             }) {
                 return false
             }
@@ -21694,6 +21694,19 @@ final class EditorViewModel {
         case .perpendicular: return [.parallel, .colinear]
         case .colinear: return [.perpendicular, .parallel]
         default: return []
+        }
+    }
+
+    /// Returns true when `sketch` already carries a mutually incompatible
+    /// constraint (excluding exact duplicates of `kind`) on the same operands.
+    private func hasIncompatibleConstraint(
+        kind: SketchConstraintKind, on refs: [ConstraintRef], in sketch: Sketch
+    ) -> Bool {
+        guard !refs.isEmpty else { return false }
+        let incompat = Self.incompatibleKinds(with: kind)
+        guard !incompat.isEmpty else { return false }
+        return sketch.constraints.contains { constraint in
+            incompat.contains(constraint.kind) && sameOperandSet(constraint.refs, refs)
         }
     }
 
