@@ -15927,7 +15927,6 @@ final class EditorViewModel {
         if mode.sketchTool == .rect {
             pendingEntity = nil
             sketchStrokeStart = nil
-            sketchStrokeStartRaw = nil
             sketchStrokeCurrent = nil
             activeSnap = nil
             activeGuides = []
@@ -18882,10 +18881,6 @@ final class EditorViewModel {
 
     /// Line chaining: the endpoint of the last committed line; the next line
     /// stroke starting within snap tolerance pre-anchors exactly there.
-    /// The stroke's start BEFORE snapping, so an H/V constraint can be judged
-    /// against where the user actually aimed rather than where the grid put it.
-    private var sketchStrokeStartRaw: SIMD2<Double>?
-
     private var chainAnchor: SIMD2<Double>?
     /// Creation-only sizing intent; Escape/tool changes clear it with the chain.
     private var freshLineSizingID: UUID?
@@ -19895,7 +19890,6 @@ final class EditorViewModel {
         }
         if tool == .spline { point = beginSplineStroke(at: point, raw: raw) }
         sketchStrokeStart = point
-        sketchStrokeStartRaw = strokeStartRaw
         sketchStrokeCurrent = point
         pendingEntity = nil
         if tool == .line || tool == .arc {
@@ -20935,36 +20929,42 @@ final class EditorViewModel {
         let points = selectedSketchPoints.count
         let lines = selectedLineEntities.count
         let circles = selectedRadiusEntities.count
+        let otherEntities = max(0, selectedSketchEntityIDs.count - lines - circles)
         let eligible: Bool
         switch kind {
         case .coincident:
             // A point can lie on the infinite extension of a distinct line.
             // Two whole lines only enable Coincident when an endpoint of one
             // already lies on the other line segment.
-            eligible = points >= 2 || pointAndDistinctLineRefs != nil ||
-                (points == 0 && lines == 2 && meetingLineCoincidentRefs(selectedLineEntities) != nil)
+            eligible = (points >= 2 && circles == 0 && otherEntities == 0) ||
+                (pointAndDistinctLineRefs != nil && circles == 0 && otherEntities == 0) ||
+                (points == 0 && lines == 2 && circles == 0 && otherEntities == 0 &&
+                 meetingLineCoincidentRefs(selectedLineEntities) != nil)
         case .horizontal, .vertical:
-            eligible = lines >= 1 || points == 2
+            eligible = (lines >= 1 && circles == 0 && otherEntities == 0) ||
+                (points == 2 && lines == 0 && circles == 0 && otherEntities == 0)
         // Spec §3.2: Parallel takes "2+ lines" — parallelism is transitive, so a
         // run of lines chains pairwise. Perpendicular stays strictly 2 (three
         // mutually perpendicular lines are impossible in 2D), and Equal Length
         // keeps its documented pair form.
         case .parallel:
-            eligible = lines >= 2
+            eligible = lines >= 2 && circles == 0 && otherEntities == 0
         case .perpendicular, .equalLength:
-            eligible = lines == 2
+            eligible = lines == 2 && circles == 0 && otherEntities == 0
         case .equalRadius, .concentric:
-            eligible = circles == 2
+            eligible = circles == 2 && lines == 0 && otherEntities == 0
         case .tangent:
-            eligible = (lines == 1 && circles == 1) || circleTangentOperands != nil
+            eligible = (lines == 1 && circles == 1 && otherEntities == 0) ||
+                (lines == 0 && otherEntities == 0 && circleTangentOperands != nil)
         case .midpoint:
-            eligible = points == 1 && lines == 1
+            eligible = points == 1 && lines == 1 && circles == 0 && otherEntities == 0
         case .symmetric:
-            eligible = (points == 2 && lines == 1) || selectedSymmetryEntities.count == 2
+            eligible = (points == 2 && lines == 1 && circles == 0 && otherEntities == 0) ||
+                selectedSymmetryEntities.count == 2
         case .fixed:
             return points >= 1 || !selectedSketchEntityIDs.isEmpty
         case .colinear:
-            eligible = lines == 2
+            eligible = lines == 2 && circles == 0 && otherEntities == 0
         }
         guard eligible, let sketch = activeSketch else { return false }
         // Symmetric two-entity selection enters axis-picking mode first; its
@@ -21369,10 +21369,57 @@ final class EditorViewModel {
                 else { return nil }
                 var direction = simd_normalize(anchorB - anchorA)
                 if simd_dot(direction, b - a) < 0 { direction = -direction }
-                return SketchSolverBridge.solvePointTransform(proposed, targets: [
-                    .line(id: id, a: a, b: a + direction * simd_length(b - a)),
+                let movingLen = simd_length(b - a)
+                let baseTargets: [SketchEntity] = [
+                    .line(id: id, a: a, b: a + direction * movingLen),
                     .line(id: anchorID, a: anchorA, b: anchorB)
-                ], preservingLineID: anchorID)
+                ]
+                // Preserve radii (and prefer keeping the center near home) for
+                // any circle/arc tangent to either line so making two tangent
+                // lines parallel never shrinks the circle to a point or flings
+                // it far away.
+                let lineIDs: Set<UUID> = [id, anchorID]
+                let tangentCircleIDs = Set(sketch.constraints.compactMap { c -> UUID? in
+                    guard c.kind == .tangent,
+                          c.refs.contains(where: { lineIDs.contains($0.entityID) }) else { return nil }
+                    return c.refs.first(where: { !lineIDs.contains($0.entityID) })?.entityID
+                })
+                let tangentCircles = sketch.entities.filter { entity in
+                    guard tangentCircleIDs.contains(entity.id) else { return false }
+                    switch entity {
+                    case .circle, .arc: return true
+                    default: return false
+                    }
+                }
+                if !tangentCircles.isEmpty {
+                    var radiusPreferred = proposed
+                    for circle in tangentCircles {
+                        let radius: Double
+                        switch circle {
+                        case let .circle(_, _, r), let .arc(_, _, r, _, _): radius = r
+                        default: continue
+                        }
+                        radiusPreferred.dimensions.append(.init(
+                            kind: .radius,
+                            refs: [.init(entityID: circle.id, role: .center)],
+                            value: radius
+                        ))
+                    }
+                    var centerAndRadiusPreferred = radiusPreferred
+                    for circle in tangentCircles {
+                        centerAndRadiusPreferred.constraints.append(.init(
+                            kind: .fixed,
+                            refs: [.init(entityID: circle.id, role: .center)]
+                        ))
+                    }
+                    if let solved = SketchSolverBridge.solvePointTransform(
+                        centerAndRadiusPreferred, targets: baseTargets, preservingLineID: anchorID
+                    ) { return solved }
+                    if let solved = SketchSolverBridge.solvePointTransform(
+                        radiusPreferred, targets: baseTargets, preservingLineID: anchorID
+                    ) { return solved }
+                }
+                return SketchSolverBridge.solvePointTransform(proposed, targets: baseTargets, preservingLineID: anchorID)
             }
             return tryAnchor(anchorIndex) ?? tryAnchor(1 - anchorIndex)
         }()
@@ -21439,6 +21486,31 @@ final class EditorViewModel {
             guard result.converged, result.structuralResidual <= Self.overConstraintTolerance else { return nil }
             return result.entities
         }()
+        // When Coincident pairs a selected point (first) with a whole line
+        // (second), translate the line rigidly along its perpendicular so it
+        // passes through the point WITHOUT stretching/exploding its length.
+        let pointOnLinePlacement: [SketchEntity]? = {
+            guard kind == .coincident, newConstraints.count == 1,
+                  newConstraints[0].refs.count == 2,
+                  let preferredAnchor else { return nil }
+            let refs = newConstraints[0].refs
+            guard let pointRef = refs.first(where: { $0.role != .whole }),
+                  let lineRef = refs.first(where: { $0.role == .whole }),
+                  lineRef.entityID != preferredAnchor,
+                  let targetPoint = localPoint(pointRef, in: sketch),
+                  case let .line(lineID, la, lb)? = sketch.entities.first(where: { $0.id == lineRef.entityID })
+            else { return nil }
+            let dir = lb - la
+            let len = simd_length(dir)
+            guard len > 1e-9 else { return nil }
+            let unit = dir / len
+            let normal = SIMD2<Double>(-unit.y, unit.x)
+            let shift = normal * simd_dot(targetPoint - la, normal)
+            return SketchSolverBridge.solvePointTransform(
+                proposed,
+                targets: [.line(id: lineID, a: la + shift, b: lb + shift)]
+            )
+        }()
         var solvedEntities: [SketchEntity]
         if usedSeededPerpendicular, let seed = seededPerpendicular {
             // Anchor the constrained/preferred line so it stays put while the
@@ -21454,6 +21526,8 @@ final class EditorViewModel {
             }
         } else if let shapePointPlacement {
             solvedEntities = shapePointPlacement
+        } else if let pointOnLinePlacement {
+            solvedEntities = pointOnLinePlacement
         } else if let perpendicularPlacement {
             solvedEntities = perpendicularPlacement
         } else if let parallelPlacement {
@@ -21869,6 +21943,10 @@ final class EditorViewModel {
         /// badge cleanly perpendicular to the line rather than sitting on it.
         var worldLineStart: SIMD3<Double>? = nil
         var worldLineEnd: SIMD3<Double>? = nil
+        /// Dashed extension segment connecting a tangent line endpoint to the
+        /// tangent contact point on its circle/arc when the segment stops short.
+        var worldTangentExtensionStart: SIMD3<Double>? = nil
+        var worldTangentExtensionEnd: SIMD3<Double>? = nil
     }
 
     /// Compact badge text per constraint kind.
@@ -21890,9 +21968,52 @@ final class EditorViewModel {
         }
     }
 
+    /// Tangent contact geometry for a line-to-circle/arc `.tangent` constraint.
+    /// Returns the perpendicular foot on the infinite line (the true tangent
+    /// contact point) and a dashed extension segment if the line segment stops
+    /// short of that point.
+    private func lineCircleTangentGeometry(
+        _ c: SketchConstraint, in sketch: Sketch
+    ) -> (foot: SIMD2<Double>, extension: (SIMD2<Double>, SIMD2<Double>)?, lineStart: SIMD2<Double>, lineEnd: SIMD2<Double>)? {
+        guard c.kind == .tangent, c.refs.count == 2 else { return nil }
+        var lineEndpointsPair: (SIMD2<Double>, SIMD2<Double>)?
+        var circleCenter: SIMD2<Double>?
+        for ref in c.refs {
+            if let entity = sketch.entities.first(where: { $0.id == ref.entityID }) {
+                switch entity {
+                case let .line(_, a, b):
+                    lineEndpointsPair = (a, b)
+                case let .circle(_, center, _), let .arc(_, center, _, _, _):
+                    circleCenter = center
+                default:
+                    break
+                }
+            }
+        }
+        guard let (la, lb) = lineEndpointsPair, let center = circleCenter else { return nil }
+        let d = lb - la
+        let lenSq = simd_dot(d, d)
+        guard lenSq > 1e-12 else { return nil }
+        let t = simd_dot(center - la, d) / lenSq
+        let foot = la + d * t
+        let ext: (SIMD2<Double>, SIMD2<Double>)?
+        if t < 0 {
+            ext = (la, foot)
+        } else if t > 1 {
+            ext = (lb, foot)
+        } else {
+            ext = nil
+        }
+        return (foot, ext, la, lb)
+    }
+
     /// Local-plane anchor of a constraint: the average of its operands' points
     /// (whole-line operands contribute their midpoint via `localPoint`).
+    /// For line-circle Tangent constraints, anchor at the exact tangent foot.
     private func constraintAnchorLocal(_ c: SketchConstraint, in sketch: Sketch) -> SIMD2<Double>? {
+        if let tangent = lineCircleTangentGeometry(c, in: sketch) {
+            return tangent.foot
+        }
         var sum = SIMD2<Double>(0, 0)
         var n = 0
         for ref in c.refs {
@@ -21943,7 +22064,16 @@ final class EditorViewModel {
                 slotAt[key] = slot + 1
                 var worldLineStart: SIMD3<Double>? = nil
                 var worldLineEnd: SIMD3<Double>? = nil
-                if c.refs.count == 2,
+                var worldTangentExtensionStart: SIMD3<Double>? = nil
+                var worldTangentExtensionEnd: SIMD3<Double>? = nil
+                if let tangent = lineCircleTangentGeometry(c, in: sketch) {
+                    worldLineStart = sketch.plane.toWorld(tangent.lineStart)
+                    worldLineEnd = sketch.plane.toWorld(tangent.lineEnd)
+                    if let ext = tangent.extension {
+                        worldTangentExtensionStart = sketch.plane.toWorld(ext.0)
+                        worldTangentExtensionEnd = sketch.plane.toWorld(ext.1)
+                    }
+                } else if c.refs.count == 2,
                    (c.kind == .horizontal || c.kind == .vertical),
                    let p0 = localPoint(c.refs[0], in: sketch),
                    let p1 = localPoint(c.refs[1], in: sketch),
@@ -21975,7 +22105,9 @@ final class EditorViewModel {
                             }
                         },
                     worldLineStart: worldLineStart,
-                    worldLineEnd: worldLineEnd
+                    worldLineEnd: worldLineEnd,
+                    worldTangentExtensionStart: worldTangentExtensionStart,
+                    worldTangentExtensionEnd: worldTangentExtensionEnd
                 ))
             }
         }

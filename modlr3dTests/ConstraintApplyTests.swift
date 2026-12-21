@@ -911,6 +911,117 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertNotNil(vm.errorMessage, "Two constrained vertical lines genuinely conflict with perpendicular")
     }
 
+    func testMixedTwoLinesAndCircleDisablesIncompatibleConstraints() throws {
+        let vm = try makeViewModel()
+        let lineA = line(SIMD2(0, 0), SIMD2(20, 0))
+        let lineB = line(SIMD2(0, 10), SIMD2(20, 10))
+        let circle = SketchEntity.circle(id: UUID(), center: SIMD2(-10, 5), radius: 5)
+        _ = openSketch(vm, entities: [lineA, lineB, circle])
+
+        vm.selectSketchEntitiesInOrder([lineA.id, lineB.id, circle.id])
+        XCTAssertFalse(vm.canApplyConstraint(.horizontal))
+        XCTAssertFalse(vm.canApplyConstraint(.vertical))
+        XCTAssertFalse(vm.canApplyConstraint(.parallel))
+        XCTAssertFalse(vm.canApplyConstraint(.perpendicular))
+        XCTAssertFalse(vm.canApplyConstraint(.equalLength))
+        XCTAssertFalse(vm.canApplyConstraint(.colinear))
+        XCTAssertFalse(vm.canApplyConstraint(.tangent))
+        XCTAssertFalse(vm.canApplyConstraint(.midpoint))
+        XCTAssertFalse(vm.canApplyConstraint(.equalRadius))
+        XCTAssertFalse(vm.canApplyConstraint(.concentric))
+        XCTAssertTrue(vm.canApplyConstraint(.fixed))
+    }
+
+    func testParallelOnTwoLinesTangentToCirclePreservesCircleRadius() throws {
+        let vm = try makeViewModel()
+        let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 5), radius: 5)
+        let topLine = line(SIMD2(10, 10), SIMD2(40, 10))
+        let bottomLine = line(SIMD2(10, 0.5), SIMD2(40, 3.0))
+        let sketchID = openSketch(vm, entities: [circle, topLine, bottomLine]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .horizontal, refs: [.init(entityID: topLine.id, role: .whole)])
+        ))
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .tangent, refs: [
+                .init(entityID: topLine.id, role: .whole),
+                .init(entityID: circle.id, role: .whole)
+            ])
+        ))
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .tangent, refs: [
+                .init(entityID: bottomLine.id, role: .whole),
+                .init(entityID: circle.id, role: .whole)
+            ])
+        ))
+
+        vm.selectSketchEntitiesInOrder([topLine.id, bottomLine.id])
+        XCTAssertTrue(vm.canApplyConstraint(.parallel))
+        vm.applyConstraint(.parallel)
+
+        let solved = try XCTUnwrap(vm.activeSketch)
+        guard case let .circle(_, center, radius)? = solved.entities.first(where: { $0.id == circle.id }),
+              case let .line(_, ta, tb)? = solved.entities.first(where: { $0.id == topLine.id }),
+              case let .line(_, ba, bb)? = solved.entities.first(where: { $0.id == bottomLine.id }) else {
+            return XCTFail("Expected circle and both lines")
+        }
+        XCTAssertEqual(radius, 5, accuracy: 1e-4, "Circle radius must be preserved, never collapsed")
+        XCTAssertEqual(center.y, 5, accuracy: 1e-4)
+        XCTAssertEqual(ta.y, tb.y, accuracy: 1e-4)
+        XCTAssertEqual(ba.y, bb.y, accuracy: 1e-4)
+        XCTAssertEqual(abs(ta.y - ba.y), 10, accuracy: 1e-3, "Parallel tangent lines must sit 2*R apart")
+    }
+
+    func testTangentGlyphAnchorsAtFootAndProvidesExtensionWhenShort() throws {
+        let vm = try makeViewModel()
+        let circle = SketchEntity.circle(id: UUID(), center: SIMD2(0, 5), radius: 5)
+        let topLine = line(SIMD2(10, 10), SIMD2(40, 10))
+        let sketchID = openSketch(vm, entities: [circle, topLine]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .tangent, refs: [
+                .init(entityID: topLine.id, role: .whole),
+                .init(entityID: circle.id, role: .whole)
+            ])
+        ))
+        vm.selectedSketchEntityIDs = [topLine.id]
+        let glyph = try XCTUnwrap(vm.sketchConstraintGlyphs.first { $0.kind == .tangent })
+        let plane = try XCTUnwrap(vm.activeSketch?.plane)
+        let expectedFoot = plane.toWorld(SIMD2(0, 10))
+        let expectedStart = plane.toWorld(SIMD2(10, 10))
+        XCTAssertEqual(simd_distance(glyph.worldAnchor, expectedFoot), 0, accuracy: 1e-5)
+        XCTAssertEqual(simd_distance(try XCTUnwrap(glyph.worldTangentExtensionStart), expectedStart), 0, accuracy: 1e-5)
+        XCTAssertEqual(simd_distance(try XCTUnwrap(glyph.worldTangentExtensionEnd), expectedFoot), 0, accuracy: 1e-5)
+    }
+
+    func testPointFirstLineSecondCoincidentPreservesVerticalLineLength() throws {
+        let vm = try makeViewModel()
+        let verticalLine = line(SIMD2(0, 0), SIMD2(0, 34.33))
+        let angledLine = line(SIMD2(3, 40), SIMD2(40, 50))
+        let sketchID = openSketch(vm, entities: [verticalLine, angledLine]).id
+        vm.session.perform(AddSketchConstraintCommand(
+            sketchID: sketchID,
+            constraint: .init(kind: .vertical, refs: [.init(entityID: verticalLine.id, role: .whole)])
+        ))
+
+        // Select the dot (endpointA of angledLine) FIRST, then the vertical line SECOND.
+        vm.selectedSketchPoints = [EditorViewModel.SketchPointSelection(entityID: angledLine.id, role: .endpointA)]
+        vm.selectedSketchEntityIDs = [verticalLine.id]
+        XCTAssertTrue(vm.canApplyConstraint(.coincident))
+        vm.applyConstraint(.coincident)
+
+        let solved = try XCTUnwrap(vm.activeSketch)
+        guard case let .line(_, va, vb)? = solved.entities.first(where: { $0.id == verticalLine.id }) else {
+            return XCTFail("Expected vertical line")
+        }
+        // Vertical line shifts rigidly to x = 3 without stretching from 34.33 mm!
+        XCTAssertEqual(va.x, 3, accuracy: 1e-5)
+        XCTAssertEqual(vb.x, 3, accuracy: 1e-5)
+        XCTAssertEqual(simd_distance(va, vb), 34.33, accuracy: 1e-5)
+    }
+
     func testDuplicateAndIncompatibleConstraintsAreBlocked() throws {
         let vm = try makeViewModel()
         let lineA = line(SIMD2(0, 0), SIMD2(10, 0))

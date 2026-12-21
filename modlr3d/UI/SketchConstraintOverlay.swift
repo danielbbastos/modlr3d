@@ -35,6 +35,22 @@ struct SketchConstraintOverlay: View {
         if !glyphs.isEmpty || !centerControls.isEmpty {
             let placed = resolvePositions(for: glyphs)
             ZStack(alignment: .topLeading) {
+                // Dashed extension lines connecting tangent line endpoints to
+                // their tangent contact points on circles/arcs (same style as
+                // angle dimension extensions).
+                ForEach(glyphs) { glyph in
+                    if let ws = glyph.worldTangentExtensionStart,
+                       let we = glyph.worldTangentExtensionEnd,
+                       let s = viewModel.cameraControl?.worldToScreenPoint(ws),
+                       let e = viewModel.cameraControl?.worldToScreenPoint(we) {
+                        Path { path in
+                            path.move(to: s)
+                            path.addLine(to: e)
+                        }
+                        .stroke(ink.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .allowsHitTesting(false)
+                    }
+                }
                 ForEach(glyphs) { glyph in
                     if let position = placed[glyph.id] {
                         glyphView(glyph, at: position)

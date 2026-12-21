@@ -836,17 +836,20 @@ project them through the camera so the arc and extensions stay coplanar across
 camera orbits. When the intersection falls outside the viewport or behind the
 camera, the arc is omitted (never clamped into a screen corner); extensions are
 Liang-Barsky clipped to the viewport whenever both endpoints project in front of
-the camera; the value badge stays clamped inside `safeBounds`. The arc always
-spans the acute angle, while the stored value is
-the angle between the lines' drawn directions (0–180°), so an obtuse value
-shows its supplement's arc. Applying a constraint keeps the selected
-shapes/points selected (`commitAppliedConstraints`); `AutoConstraintEngine`
-emits H/V when a point-snapped line is axis-aligned (within `1e-3` rad) and
-accepts either the screen-space guide tolerance or `angleToleranceDeg` (1°);
-and adding Perpendicular between nearly parallel lines seeds a 90° rotated
-initial guess on the unconstrained (or non-anchor) line before checking
-over-constraint so a free line rotates 90° against a constrained vertical line
-instead of collapsing and failing.
+the camera; the value badge stays clamped inside `safeBounds`. The arc always spans the real wedge angle between the two segments (0–180°)
+and switches to a coplanar dashed L-shape at 90°. Applying a constraint keeps
+the selected shapes/points selected (`commitAppliedConstraints`);
+`AutoConstraintEngine` emits H/V when a point-snapped line is axis-aligned
+(within `1e-3` rad) and accepts either the screen-space guide tolerance or
+`angleToleranceDeg` (1°); and adding Perpendicular between nearly parallel lines
+seeds a 90° rotated initial guess on the unconstrained (or non-anchor) line
+before checking over-constraint so a free line rotates 90° against a constrained
+vertical line instead of collapsing and failing. Point-first, line-second
+Coincident translates the moving line rigidly without stretching it. Line-circle
+Tangent glyphs anchor at the perpendicular foot on the infinite line and draw
+a dashed extension when the segment stops short; mixed selections (e.g., two
+lines plus a circle) disable incompatible constraints in `canApplyConstraint`;
+and making two tangent lines Parallel preserves each tangent circle's radius.
 **Feasibility:** [needs constraint solver] — solver shipped; the remaining
 menu-behavior gaps are app code.
 

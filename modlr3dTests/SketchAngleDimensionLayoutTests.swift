@@ -14,11 +14,10 @@ final class SketchAngleDimensionLayoutTests: XCTestCase {
         XCTAssertEqual(layout.intersection.x, 0, accuracy: 1e-6)
         XCTAssertEqual(layout.intersection.y, 0, accuracy: 1e-6)
         XCTAssertTrue(layout.extensions.isEmpty)
+        XCTAssertTrue(layout.isRightAngle)
         XCTAssertEqual(layout.angleRadians, .pi / 2, accuracy: 1e-6)
-        XCTAssertGreaterThanOrEqual(layout.arcPoints.count, 5)
-        for point in layout.arcPoints {
-            XCTAssertEqual(simd_distance(point, layout.intersection), 4, accuracy: 1e-6)
-        }
+        XCTAssertEqual(layout.arcPoints.count, 3, "Right angles must render as a 3-point L-shape")
+        XCTAssertEqual(simd_distance(layout.arcPoints[1], layout.intersection), 4 * sqrt(2), accuracy: 1e-6)
     }
 
     func testNonIntersectingSegmentsProducePlaneExtensions() throws {
@@ -38,13 +37,14 @@ final class SketchAngleDimensionLayoutTests: XCTestCase {
         XCTAssertEqual(layout.extensions[1].end.y, 2, accuracy: 1e-6)
     }
 
-    func testObtuseSegmentOrientationUsesSmallestAngle() throws {
+    func testObtuseSegmentOrientationMeasuresRealWedgeAngle() throws {
         let layout = try XCTUnwrap(SketchAngleDimensionLayout.makePlane(
             line1: (start: SIMD2<Double>(0, 0), end: SIMD2<Double>(10, 0)),
             line2: (start: SIMD2<Double>(0, 0), end: SIMD2<Double>(-5, 5 * sqrt(3))),
             arcRadius: 3
         ))
-        XCTAssertEqual(layout.angleRadians, .pi / 3, accuracy: 1e-6)
+        XCTAssertFalse(layout.isRightAngle)
+        XCTAssertEqual(layout.angleRadians, 2 * .pi / 3, accuracy: 1e-6)
     }
 
     func testParallelLinesReturnNil() {

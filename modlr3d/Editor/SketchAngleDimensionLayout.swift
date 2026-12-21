@@ -16,14 +16,16 @@ enum SketchAngleDimensionLayout {
     struct PlaneLayout: Equatable {
         /// Exact intersection of the two infinite lines in sketch-plane coords.
         let intersection: SIMD2<Double>
-        /// Sampled polyline along the smallest angle arc in sketch-plane coords.
+        /// Sampled polyline along the angle arc (or a 3-point L-shape at 90°).
         let arcPoints: [SIMD2<Double>]
+        /// True when the angle between the two segments is 90° (rendered as an L).
+        let isRightAngle: Bool
         /// Preferred angle value badge anchor along the bisector in sketch-plane coords.
         let labelAnchor: SIMD2<Double>
         /// Midpoint between the two line segments, used as a stable anchor when
         /// the intersection is outside the visible viewport or behind the camera.
         let fallbackLabelAnchor: SIMD2<Double>
-        /// Angle in radians (0...π/2).
+        /// Angle in radians (0...π) between the two real segment directions.
         let angleRadians: Double
         /// Preview extensions for segments that do not reach `intersection`.
         let extensions: [PlaneSegment]
@@ -69,18 +71,10 @@ enum SketchAngleDimensionLayout {
         let mid2 = (line2.start + line2.end) * 0.5
         let toMid1 = mid1 - intersection
         let toMid2 = mid2 - intersection
-        var u1 = simd_length(toMid1) > 1e-6 ? normalized(toMid1) : normalized(d1)
-        var u2 = simd_length(toMid2) > 1e-6 ? normalized(toMid2) : normalized(d2)
-
-        // Always measure the smallest angle (≤ 90°). If obtuse, flip one ray
-        // while keeping the ray on the segment closest to the intersection.
-        if simd_dot(u1, u2) < 0 {
-            if simd_length(toMid1) < simd_length(toMid2) {
-                u2 = -u2
-            } else {
-                u1 = -u1
-            }
-        }
+        // Keep the rays aligned with the two real line segments so the angle
+        // indicator sits in the wedge between the actual shapes (0...π).
+        let u1 = simd_length(toMid1) > 1e-6 ? normalized(toMid1) : normalized(d1)
+        let u2 = simd_length(toMid2) > 1e-6 ? normalized(toMid2) : normalized(d2)
 
         let extBeyond = extensionBeyond ?? (arcRadius * 0.5)
         let lblOffset = labelOffset ?? (arcRadius * 0.55)
@@ -104,19 +98,32 @@ enum SketchAngleDimensionLayout {
         while sweep > .pi { sweep -= 2 * .pi }
         while sweep < -.pi { sweep += 2 * .pi }
 
-        let count = max(sampleCount, 4)
-        let arcPoints: [SIMD2<Double>] = (0...count).map { i in
-            let theta = angle1 + sweep * (Double(i) / Double(count))
-            return intersection + SIMD2<Double>(cos(theta), sin(theta)) * arcRadius
+        let isRightAngle = abs(abs(sweep) - (.pi * 0.5)) < 1e-3
+        let arcPoints: [SIMD2<Double>]
+        let labelAnchor: SIMD2<Double>
+        if isRightAngle {
+            // Draw a coplanar L-shape right-angle symbol instead of an arc.
+            let corner1 = intersection + u1 * arcRadius
+            let corner = intersection + (u1 + u2) * arcRadius
+            let corner2 = intersection + u2 * arcRadius
+            arcPoints = [corner1, corner, corner2]
+            let bisectorDir = normalized(u1 + u2)
+            labelAnchor = intersection + bisectorDir * (arcRadius * sqrt(2.0) + lblOffset)
+        } else {
+            let count = max(sampleCount, 4)
+            arcPoints = (0...count).map { i in
+                let theta = angle1 + sweep * (Double(i) / Double(count))
+                return intersection + SIMD2<Double>(cos(theta), sin(theta)) * arcRadius
+            }
+            let bisector = angle1 + sweep * 0.5
+            labelAnchor = intersection + SIMD2<Double>(cos(bisector), sin(bisector)) * (arcRadius + lblOffset)
         }
-
-        let bisector = angle1 + sweep * 0.5
-        let labelAnchor = intersection + SIMD2<Double>(cos(bisector), sin(bisector)) * (arcRadius + lblOffset)
         let fallbackLabelAnchor = (mid1 + mid2) * 0.5
 
         return PlaneLayout(
             intersection: intersection,
             arcPoints: arcPoints,
+            isRightAngle: isRightAngle,
             labelAnchor: labelAnchor,
             fallbackLabelAnchor: fallbackLabelAnchor,
             angleRadians: abs(sweep),

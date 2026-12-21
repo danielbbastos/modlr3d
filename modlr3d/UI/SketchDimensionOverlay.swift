@@ -364,7 +364,7 @@ struct SketchDimensionOverlay: View {
         return Button {
             viewModel.beginDimensionEdit(label)
         } label: {
-            valueText(label, start: start, end: end, arc: arc, radial: radial, diameter: diameter, linear: linear, conflicting: conflicting)
+            valueText(label, start: start, end: end, arc: arc, lineAngle: lineAngle, radial: radial, diameter: diameter, linear: linear, conflicting: conflicting)
         }
         .overlay(alignment: .leading) {
             if label.hasExpression {
@@ -388,6 +388,7 @@ struct SketchDimensionOverlay: View {
     private func valueText(
         _ label: EditorViewModel.SketchDimensionLabel, start: CGPoint, end: CGPoint,
         arc: (points: [CGPoint], anchor: CGPoint, rotation: Double)?,
+        lineAngle: ProjectedLineAngle?,
         radial: (tail: CGPoint, anchor: CGPoint, rotation: Double)?,
         diameter: SketchDiameterDimensionLayout?,
         linear: SketchLinearDimensionLayout.Layout?, conflicting: Bool
@@ -398,6 +399,25 @@ struct SketchDimensionOverlay: View {
                 .monospacedDigit()
                 .foregroundStyle(ink)
                 .rotationEffect(.radians(Double(atan2(end.y - start.y, end.x - start.x)) - Double.pi / 2))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        } else if let lineAngle {
+            Text(lineAngle.angleDegrees.formatted(.number.precision(.fractionLength(0...2))) + "°")
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(conflicting ? Color.red
+                                : label.dimensionID == nil
+                                ? Color.blue.opacity(0.4) : Color.blue,
+                                lineWidth: conflicting ? 2 : 1)
+                )
+                .foregroundStyle(conflicting ? Color.red
+                                 : label.dimensionID == nil
+                                 ? Color.secondary : Color.blue)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         } else if let arc {
@@ -667,6 +687,7 @@ struct SketchDimensionOverlay: View {
         let arcPoints: [CGPoint]
         let extensions: [SketchAngleDimensionLayout.ScreenSegment]
         let labelAnchor: CGPoint
+        let angleDegrees: Double
     }
 
     private func lineAngleLayout(_ label: EditorViewModel.SketchDimensionLabel, in size: CGSize)
@@ -751,7 +772,8 @@ struct SketchDimensionOverlay: View {
         return ProjectedLineAngle(
             arcPoints: arcPoints,
             extensions: extensions,
-            labelAnchor: labelAnchor
+            labelAnchor: labelAnchor,
+            angleDegrees: planeLayout.angleRadians * 180.0 / .pi
         )
     }
 
