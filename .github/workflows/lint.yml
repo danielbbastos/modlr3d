@@ -1,9 +1,9 @@
 # Changed-files-only SwiftLint ratchet for modlr3d.
 #
-# Runs on ubuntu-latest with the official SwiftLint container image so it avoids
-# hosted macOS arm64 queue timeouts and finishes in seconds. Checks only Swift
-# files touched by a PR so existing monoliths do not block unrelated work.
-# See docs/ARCHITECTURE.md for file-size targets and rollout rules.
+# Runs on ubuntu-latest (fast startup, no macOS arm64 queue timeouts) and invokes
+# the official SwiftLint container image so git is available on the host runner.
+# Checks only Swift files touched by a PR so existing monoliths do not block
+# unrelated work. See docs/ARCHITECTURE.md for file-size targets and rules.
 
 name: Lint (ratchet)
 
@@ -24,7 +24,6 @@ jobs:
   swiftlint:
     name: SwiftLint (changed files)
     runs-on: ubuntu-latest
-    container: ghcr.io/realm/swiftlint:latest
     timeout-minutes: 10
     steps:
       - name: Check out
@@ -34,8 +33,6 @@ jobs:
 
       - name: Lint changed Swift files
         run: |
-          swiftlint version
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             BASE_SHA="${{ github.event.pull_request.base.sha }}"
             FILES=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA"...HEAD -- '*.swift')
@@ -46,8 +43,8 @@ jobs:
             echo "No Swift files changed."
             exit 0
           fi
-          echo "Linting:"
-          echo "$FILES"
+          echo "Linting changed Swift files..."
           # Non-blocking warning mode while legacy monoliths continue to shrink.
           # Flip to strict once remaining >800-line files are split.
-          swiftlint lint --config .swiftlint.yml $FILES || true
+          docker run --rm -v "$PWD:/work" -w /work ghcr.io/realm/swiftlint:latest \
+            lint --config .swiftlint.yml $FILES || true
