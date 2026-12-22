@@ -150,7 +150,7 @@ struct ProjectVersionStore {
                     try? fm.removeItem(at: thumbnailURL(key, old.number))
                 }
                 list.removeAll { dropped.contains($0) }
-                try JSONEncoder().encode(list).write(to: indexURL(key), options: .atomic)
+                try writeIndex(list, key: key)
                 return version
             } catch {
                 return nil
@@ -175,8 +175,22 @@ struct ProjectVersionStore {
         var list = unlockedVersions(key)
         guard let i = list.firstIndex(where: { $0.number == number }) else { return nil }
         list[i].name = Self.cleaned(name)
-        guard (try? JSONEncoder().encode(list).write(to: indexURL(key), options: .atomic)) != nil else { return nil }
+        guard (try? writeIndex(list, key: key)) != nil else { return nil }
         return list[i]
+    }
+
+    /// Writes `index.json` atomically. If an existing `index.json` fails to
+    /// decode, copy it aside under a unique `index.json.corrupt-*` name first
+    /// so user-assigned version names and notes are never silently lost.
+    private func writeIndex(_ list: [Version], key: UUID) throws {
+        let index = indexURL(key)
+        let fm = FileManager.default
+        if let existing = try? Data(contentsOf: index),
+           (try? JSONDecoder().decode([Version].self, from: existing)) == nil {
+            let backup = folder(key).appendingPathComponent("index.json.corrupt-\(UUID().uuidString)")
+            try? fm.copyItem(at: index, to: backup)
+        }
+        try JSONEncoder().encode(list).write(to: index, options: .atomic)
     }
 
     /// A name trimmed, at most 80 characters; nil when nothing is left.

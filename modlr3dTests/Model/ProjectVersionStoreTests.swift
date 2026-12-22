@@ -153,5 +153,13 @@ final class ProjectVersionStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: indexURL), corruptedBytes, "unreadable index.json must not be overwritten")
         let backupURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json.bak")
         XCTAssertFalse(FileManager.default.fileExists(atPath: backupURL.path), "should not create or overwrite index.json.bak")
+
+        // Writing a new version must copy the unreadable index aside under a unique name first.
+        store.record(design("A", bodies: 6), key: key, note: "after corrupt")
+        let files = try FileManager.default.contentsOfDirectory(
+            at: root.appendingPathComponent(key.uuidString), includingPropertiesForKeys: nil)
+        let backups = files.filter { $0.lastPathComponent.hasPrefix("index.json.corrupt-") }
+        XCTAssertEqual(backups.count, 1)
+        XCTAssertEqual(try Data(contentsOf: backups[0]), corruptedBytes)
     }
 }
