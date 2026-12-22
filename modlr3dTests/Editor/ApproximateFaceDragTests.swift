@@ -11,7 +11,7 @@ import simd
 @MainActor
 final class ApproximateFaceDragTests: XCTestCase {
 
-    private static var retained: [AnyObject] = []
+    private static var retained: [EditorViewModel] = []
     private static let plateURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/STEP/armrest-base-plate.step")
@@ -27,6 +27,9 @@ final class ApproximateFaceDragTests: XCTestCase {
 
     override func tearDown() {
         #if DEBUG
+        // A drag left open keeps its pause timer: on a retained view model it
+        // would fire during a later test and add to that test's build count.
+        Self.retained.forEach { $0.cancelTool() }
         waitUntil("in-flight jobs finish") {
             EditorViewModel.FacePreviewDebug.previewJobsInFlight == 0
         }

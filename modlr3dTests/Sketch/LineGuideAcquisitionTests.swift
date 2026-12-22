@@ -53,10 +53,17 @@ final class LineGuideAcquisitionTests: XCTestCase {
         XCTAssertEqual(result.snappedPoint, SIMD2(100, 0))
         XCTAssertEqual(result.constraints.first?.kind, .horizontal)
     }
-    func testScreenDistanceBandIsIndependentOfLengthAndZoom() {
+
+    /// A line snaps to the axis within four screen points OR within the angle
+    /// tolerance, so a long line may sit outside the band and still snap.
+    func testSnapsWithinScreenDistanceBandOrAngleToleranceAtAnyZoom() {
+        let bandPoints = 4.0
         for scale in [0.01, 1.0] {
             for length in [100.0, 200.0, 300.0] {
                 for rise in [-5.0, -4.0, 4.0, 5.0] {
+                    let angleDeg = atan2(abs(rise), length) * 180 / .pi
+                    let snaps = abs(rise) <= bandPoints
+                        || angleDeg <= AutoConstraintSettings().angleToleranceDeg
                     for vertical in [false, true] {
                         for auto in [false, true] {
                             var settings = AutoConstraintSettings()
@@ -64,10 +71,10 @@ final class LineGuideAcquisitionTests: XCTestCase {
                             let delta = (vertical ? SIMD2(rise, length) : SIMD2(length, rise)) * scale
                             let result = AutoConstraintEngine.inferLineInput(anchor: .zero,
                                 current: delta, existing: [], settings: settings, guideLines: true,
-                                guideDistanceTolerance: 4 * scale)
+                                guideDistanceTolerance: bandPoints * scale)
                             let component = vertical ? result.snappedPoint.x : result.snappedPoint.y
-                            XCTAssertEqual(component, abs(rise) <= 4 ? 0 : rise * scale, accuracy: 1e-8)
-                            XCTAssertEqual(result.constraints.count, abs(rise) <= 4 && auto ? 1 : 0)
+                            XCTAssertEqual(component, snaps ? 0 : rise * scale, accuracy: 1e-8)
+                            XCTAssertEqual(result.constraints.count, snaps && auto ? 1 : 0)
                         }
                     }
                 }
