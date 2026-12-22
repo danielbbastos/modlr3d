@@ -600,7 +600,15 @@ nonisolated enum AgentExec {
                                  message: "helix.radius and helix.turns must be > 0 and helix.pitch non-zero.")
         }
         let startAngle = try optionalDouble(h, "startAngle") ?? 0
-        let leftHanded = (h["leftHanded"] as? Bool) ?? false
+        let leftHanded: Bool
+        if let rawLeftHanded = h["leftHanded"] {
+            guard let flag = rawLeftHanded as? Bool else {
+                throw AgentExecError(code: "bad_helix", message: "helix.leftHanded must be a boolean.")
+            }
+            leftHanded = flag
+        } else {
+            leftHanded = false
+        }
         return HelixSpec(axisPoint: axisPoint, axisDirection: n,
                          referenceDirection: simd_normalize(reference),
                          radius: radius, pitch: pitch, turns: turns,

@@ -1345,5 +1345,12 @@ final class FeatureGraphEvalTests: XCTestCase {
         let legacyDecoded = try JSONDecoder().decode(HelixSpec.self, from: legacyData)
         XCTAssertFalse(legacyDecoded.leftHanded)
         XCTAssertEqual(legacyDecoded.radius, 5)
+
+        // Nonzero startAngle starts at v = 0 along the axis (matching OCCT's cylinder edge).
+        let angled = HelixSpec(axisPoint: .zero, axisDirection: SIMD3(0, 0, 1),
+                               referenceDirection: SIMD3(1, 0, 0),
+                               radius: 5, pitch: 2, turns: 1, startAngle: .pi / 2, leftHanded: true)
+        XCTAssertEqual(angled.point(at: angled.startAngle).z, 0, accuracy: 1e-12)
+        XCTAssertEqual(angled.sampledSpine(perTurn: 24).last?.z ?? -1, 2, accuracy: 1e-9)
     }
 }
