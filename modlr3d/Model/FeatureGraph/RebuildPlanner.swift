@@ -82,6 +82,7 @@ enum RebuildPlanner {
         }
 
         var commands: [DocumentCommand] = leadingCommands
+        let affectedByErrors = Self.errorAffectedBodyIDs(in: editedGraph, errors: result.errors)
 
         // Replace bodies that still exist; add ones the graph newly produced.
         // Preserve user-owned metadata the replay doesn't carry.
@@ -106,9 +107,14 @@ enum RebuildPlanner {
                 if existing.meshRevision == body.meshRevision { continue }
                 // A failed replay (e.g. a degenerate fillet/feature) can produce
                 // an empty or open shell; keep the previous closed solid instead
-                // of replacing it with broken geometry.
+                // of replacing it with broken geometry. Scope the guard to
+                // bodies produced or consumed by a failing node so an unrelated
+                // node's error does not block legitimate updates (`result.errors`
+                // already carries the failing node's diagnostic).
                 if Self.shouldKeepExistingSolid(
-                    existing: existing, candidate: body, hasErrors: !result.errors.isEmpty
+                    existing: existing,
+                    candidate: body,
+                    hasErrors: affectedByErrors.contains(body.id)
                 ) {
                     continue
                 }
@@ -149,6 +155,20 @@ enum RebuildPlanner {
             faceTables: result.faceTables,
             kernelNames: result.kernelNames,
             resultBodyIDs: result.bodies.map(\.id))
+    }
+
+    /// Body IDs produced or consumed by any node that failed during evaluation.
+    static func errorAffectedBodyIDs(
+        in graph: FeatureGraph,
+        errors: [FeatureID: FeatureError]
+    ) -> Set<BodyID> {
+        var affected = Set<BodyID>()
+        for featureID in errors.keys {
+            guard let node = graph.node(featureID) else { continue }
+            affected.formUnion(node.outputBodyIDs)
+            affected.formUnion(node.consumedBodyIDs)
+        }
+        return affected
     }
 
     /// Returns true when a replay that reported errors would downgrade an

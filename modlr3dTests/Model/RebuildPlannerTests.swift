@@ -250,4 +250,68 @@ final class RebuildPlannerTests: XCTestCase {
         XCTAssertFalse(RebuildPlanner.shouldKeepExistingSolid(
             existing: original, candidate: original, hasErrors: true))
     }
+
+    func testFailingNodeReferencingBodyPreservesClosedSolid() throws {
+        let f = Fixture(), s = MiniSession()
+        s.rebuild(f.graph(withB: false), sketches: f.sketches)
+        let original = try XCTUnwrap(s.doc.body(with: f.bodyA))
+        XCTAssertTrue(MeshIntegrity.isClosed(original.render))
+
+        var graph = f.graph(withB: false)
+        let failingShell = FeatureNode(
+            name: "Shell",
+            kind: .shell(
+                body: BodyRef(producer: f.nodeA, bodyID: f.bodyA),
+                openFaces: [],
+                thickness: Expr(value: 0)
+            ),
+            outputBodyIDs: []
+        )
+        graph.nodes.append(failingShell)
+
+        let plan = s.rebuild(graph, sketches: f.sketches)
+        XCTAssertNotNil(plan.errors[failingShell.id])
+        XCTAssertTrue(
+            RebuildPlanner.errorAffectedBodyIDs(in: graph, errors: plan.errors).contains(f.bodyA)
+        )
+        let downgrades = plan.commands.compactMap { $0 as? ReplaceBodyCommand }.filter { command in
+            command.after.id == f.bodyA && !MeshIntegrity.isClosed(command.after.render)
+        }
+        XCTAssertTrue(downgrades.isEmpty, "must not emit a ReplaceBodyCommand downgrading bodyA")
+
+        let after = try XCTUnwrap(s.doc.body(with: f.bodyA))
+        XCTAssertTrue(MeshIntegrity.isClosed(after.render))
+        if let brep = after.brep {
+            XCTAssertGreaterThan(OCCTKernel.solidCount(brep), 0)
+        }
+    }
+
+    func testErrorOnUnrelatedBodyDoesNotPutBodyAInErrorAffectedBodyIDs() throws {
+        let f = Fixture(), s = MiniSession()
+        var graph = f.graph()
+        let failingShellB = FeatureNode(
+            name: "Shell B",
+            kind: .shell(
+                body: BodyRef(producer: f.nodeB, bodyID: f.bodyB),
+                openFaces: [],
+                thickness: Expr(value: 0)
+            ),
+            outputBodyIDs: []
+        )
+        graph.nodes.append(failingShellB)
+
+        let plan = s.rebuild(graph, sketches: f.sketches)
+        XCTAssertNotNil(plan.errors[failingShellB.id])
+
+        let affectedFromPlan = RebuildPlanner.errorAffectedBodyIDs(in: graph, errors: plan.errors)
+        XCTAssertTrue(affectedFromPlan.contains(f.bodyB))
+        XCTAssertFalse(affectedFromPlan.contains(f.bodyA))
+
+        let affectedFromNodeB = RebuildPlanner.errorAffectedBodyIDs(
+            in: graph,
+            errors: [f.nodeB: .kernelFailure("unrelated failure")]
+        )
+        XCTAssertEqual(affectedFromNodeB, [f.bodyB])
+        XCTAssertFalse(affectedFromNodeB.contains(f.bodyA))
+    }
 }
