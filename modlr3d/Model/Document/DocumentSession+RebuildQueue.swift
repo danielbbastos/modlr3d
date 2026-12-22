@@ -473,10 +473,18 @@ extension DocumentSession {
             return ticket
         }
         return enqueueRebuild(mode, then: then) { [weak self] in
-            guard let self, !self.isRebuilding else { return nil }
-            guard self.document.features.nodes.contains(where: {
-                !$0.referencedSketchIDs.isDisjoint(with: [sketchID])
-            }) else { return nil }
+            guard let self else { return nil }
+            guard !self.isRebuilding,
+                  self.document.features.nodes.contains(where: {
+                      !$0.referencedSketchIDs.isDisjoint(with: [sketchID])
+                  })
+            else {
+                if let preDrag {
+                    self.preview { $0.bodies = preDrag }
+                    if let preDragCache { self.evalCache = preDragCache }
+                }
+                return nil
+            }
             return RebuildRequest(
                 editedGraph: self.document.features,
                 leadingCommands: [],
