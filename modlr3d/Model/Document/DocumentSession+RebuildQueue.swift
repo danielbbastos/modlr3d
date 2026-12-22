@@ -61,6 +61,7 @@ extension DocumentSession {
         if let request = pending.build() { performRebuild(request) }
         pending.then?()
         landedStepBelowTop = nil
+        tookBackStepBelowEdits = false
         slotDepth -= 1
         pending.ticket.markLanded()
         if slotDepth == 0 { pumpRebuildQueue() }
@@ -178,6 +179,7 @@ extension DocumentSession {
         if let request { performRebuild(request, commuteBelowTopCount: commuteBelowTopCount) }
         pending.then?()
         landedStepBelowTop = nil
+        tookBackStepBelowEdits = false
         slotDepth -= 1
         inFlightRebuild = nil
         inFlightRequest = nil

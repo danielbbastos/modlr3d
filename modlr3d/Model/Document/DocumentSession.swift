@@ -317,6 +317,10 @@ final class DocumentSession {
     func perform(_ command: DocumentCommand) {
         undoStack.perform(command, on: &document)
         undoAppendCount &+= 1
+        // A replacement for a step taken back below a sketch edit: that edit's
+        // pending rebuild now builds on this step, so it must land above it
+        // and not fold into the edit below, or undo would run out of order.
+        if tookBackStepBelowEdits { undoResetGeneration &+= 1 }
         didChange()
     }
 
@@ -361,8 +365,9 @@ final class DocumentSession {
         onWillUndoOrRedo?()
         undoStack.rollBack(belowTop: below, on: &document)
         // Steps above it keep their place from the top, so a sketch edit's
-        // pending rebuild can still fold into its own step.
-        if below == 0 { undoResetGeneration &+= 1 }
+        // pending rebuild can still fold into its own step (unless this
+        // `then` goes on to perform a replacement, see `perform`).
+        if below == 0 { undoResetGeneration &+= 1 } else { tookBackStepBelowEdits = true }
         didChange()
         refreshEvalErrors()
     }
@@ -707,6 +712,8 @@ final class DocumentSession {
     /// rebuild recorded (sketch edits it commuted below), nil when it recorded
     /// none. See `rollBackLandedStep`.
     @ObservationIgnored var landedStepBelowTop: Int?
+    /// During a request's `then`: it took its step back from below a sketch edit.
+    @ObservationIgnored var tookBackStepBelowEdits = false
     /// Monotonic append count (`perform`) and reset generation (`amend`/undo/redo/load),
     /// so a deferred sketch rebuild folds into its exact undo step even when
     /// newer steps were pushed ahead of it.
