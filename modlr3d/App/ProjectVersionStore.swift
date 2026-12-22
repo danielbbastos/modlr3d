@@ -50,9 +50,48 @@ struct ProjectVersionStore {
 
     /// The design's versions, newest first.
     func versions(_ key: UUID) -> [Version] {
-        guard let data = try? Data(contentsOf: indexURL(key)),
-              let list = try? JSONDecoder().decode([Version].self, from: data) else { return [] }
-        return list.sorted { $0.number > $1.number }
+        if let data = try? Data(contentsOf: indexURL(key)),
+           let list = try? JSONDecoder().decode([Version].self, from: data) {
+            return list.sorted { $0.number > $1.number }
+        }
+        return rebuildIndex(key)
+    }
+
+    /// Rebuilds the version index by scanning snapshot files on disk when
+    /// `index.json` is missing or fails to decode.
+    private func rebuildIndex(_ key: UUID) -> [Version] {
+        let dir = folder(key)
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.isRegularFileKey, .creationDateKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+
+        var rebuilt: [Version] = []
+        for url in urls where url.pathExtension.lowercased() == "mdlr" {
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .creationDateKey, .contentModificationDateKey])
+            guard values?.isRegularFile != false,
+                  let number = Int(url.deletingPathExtension().lastPathComponent),
+                  number > 0,
+                  let data = try? Data(contentsOf: url),
+                  !data.isEmpty else { continue }
+            let created = values?.creationDate ?? values?.contentModificationDate ?? Date()
+            let bodies = ProjectArchive.decode(data)?.bodies.count ?? 0
+            rebuilt.append(Version(
+                number: number,
+                created: created,
+                note: nil,
+                name: nil,
+                bodies: bodies,
+                bytes: data.count
+            ))
+        }
+        rebuilt.sort { $0.number > $1.number }
+        if !rebuilt.isEmpty {
+            try? JSONEncoder().encode(rebuilt).write(to: indexURL(key), options: .atomic)
+        }
+        return rebuilt
     }
 
     /// A version as an archive, its thumbnail back in place.

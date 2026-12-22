@@ -34,33 +34,7 @@ struct modlr3dApp: App {
         #endif
     }
 
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Project.self,
-            ProjectFolder.self,
-            PersistedBody.self,
-            PersistedSketch.self,
-            PersistedPlane.self,
-            PersistedAxis.self,
-            PersistedImage.self,
-            PersistedSymbol.self,
-            PersistedFeature.self,
-            PersistedVariable.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        #if DEBUG
-        // Must run BEFORE the container opens — and this closure is the only
-        // place that is true. A struct's stored-property initialisers run
-        // ahead of `init()`, so wiping from there would be too late.
-        Self.resetStoreIfRequested(at: modelConfiguration.url)
-        #endif
-
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
-        }
-    }()
+    @State private var storeState = StoreContainerState()
 
     #if DEBUG
     /// Debug hook (`M3D_RESET_STORE=1`): delete the SwiftData store before it
@@ -106,10 +80,130 @@ struct modlr3dApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ThemedRoot()
-                .macWindowSizing()
+            Group {
+                if let container = storeState.container {
+                    ThemedRoot()
+                        .modelContainer(container)
+                } else {
+                    StoreRecoveryView(
+                        errorMessage: storeState.errorMessage ?? L("Unknown storage error."),
+                        storeURL: storeState.storeURL,
+                        onRetry: { storeState.open() }
+                    )
+                }
+            }
+            .macWindowSizing()
         }
-        .modelContainer(sharedModelContainer)
+    }
+}
+
+@MainActor
+@Observable
+private final class StoreContainerState {
+    var container: ModelContainer?
+    var errorMessage: String?
+    let storeURL: URL
+
+    private static let schema = Schema([
+        Project.self,
+        ProjectFolder.self,
+        PersistedBody.self,
+        PersistedSketch.self,
+        PersistedPlane.self,
+        PersistedAxis.self,
+        PersistedImage.self,
+        PersistedSymbol.self,
+        PersistedFeature.self,
+        PersistedVariable.self,
+    ])
+
+    init() {
+        let modelConfiguration = ModelConfiguration(schema: Self.schema, isStoredInMemoryOnly: false)
+        self.storeURL = modelConfiguration.url
+        #if DEBUG
+        modlr3dApp.resetStoreIfRequested(at: modelConfiguration.url)
+        #endif
+        open()
+    }
+
+    func open() {
+        let modelConfiguration = ModelConfiguration(schema: Self.schema, isStoredInMemoryOnly: false)
+        do {
+            container = try ModelContainer(for: Self.schema, configurations: [modelConfiguration])
+            errorMessage = nil
+        } catch {
+            container = nil
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct StoreRecoveryView: View {
+    let errorMessage: String
+    let storeURL: URL
+    let onRetry: () -> Void
+    private var settings: AppSettings { AppSettings.shared }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Image(systemName: "externaldrive.badge.exclamationmark")
+                    .font(.system(size: 48))
+                    .foregroundStyle(.orange)
+
+                Text("Couldn’t Open Designs")
+                    .font(.title2.weight(.semibold))
+
+                Text("The saved designs database couldn’t be opened, so the app started in recovery mode without deleting or modifying any files.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 520)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("What you can try")
+                        .font(.subheadline.weight(.semibold))
+                    Text("• Free up storage space on your device, then tap Try Again.")
+                    Text("• Update the app if this database was created by a newer version.")
+                    Text("• Back up the store file before troubleshooting or reinstalling.")
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(16)
+                .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Error details")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(errorMessage)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(storeURL.path)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.tertiary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(12)
+                .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
+
+                HStack(spacing: 12) {
+                    Button("Try Again", action: onRetry)
+                        .buttonStyle(.borderedProminent)
+                    Button("Copy Error Details") {
+                        UIPasteboard.general.string = "\(errorMessage)\n\(storeURL.path)"
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity)
+        }
+        .preferredColorScheme(settings.theme.colorScheme)
     }
 }
 

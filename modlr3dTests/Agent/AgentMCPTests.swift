@@ -282,6 +282,23 @@ final class AgentMCPTests: XCTestCase {
         XCTAssertTrue(text.contains("unknown_command"))
     }
 
+    func testCommandSearchCommandsAreBlockedInAgentBridge() throws {
+        for id in ["app.commandSearch", "app.commandSearchAlt"] {
+            let response = try XCTUnwrap(AgentBridge.blockedCommandResponse(for: id))
+            XCTAssertEqual(response.status, 400)
+            let payload = object(response)
+            XCTAssertEqual(payload["ok"] as? Bool, false)
+            XCTAssertEqual(payload["error"] as? String, "blocked_command")
+            XCTAssertTrue((payload["message"] as? String ?? "").contains(id))
+
+            let tool = AgentMCP.ToolCall(name: "mdlr_run_command", route: .runCommand(id: id))
+            let result = object(AgentMCP.result(id: .number(1), tool: tool, response: response))["result"] as? [String: Any]
+            XCTAssertEqual(result?["isError"] as? Bool, true)
+        }
+        XCTAssertNil(AgentBridge.blockedCommandResponse(for: "view.fit"))
+        XCTAssertNil(AgentBridge.blockedCommandResponse(for: "edit.undo"))
+    }
+
     func testMissingArgumentsAreToolErrorsNotProtocolErrors() {
         for (name, arguments) in [("mdlr_exec", [:]), ("mdlr_faces", [:]), ("mdlr_run_command", [:]), ("mdlr_nope", [:])]
             as [(String, [String: Any])] {

@@ -315,6 +315,48 @@ extension EditorViewModel {
         }
     }
 
+    /// Invoked by `DocumentSession.onWillUndoOrRedo` right before `undo()` /
+    /// `redo()` rolls back `document`, so any open drag/preview restores its
+    /// baseline and clears its in-flight state cleanly.
+    func cancelActiveDragsForHistoryChange() {
+        if let before = moveBefore {
+            moveBefore = nil
+            moveRotationPivot = nil
+            moveGizmoBasis = nil
+            moveDragDelta = nil
+            session.preview { document in
+                for (id, original) in before {
+                    if let index = document.bodyIndex(of: id) {
+                        document.bodies[index].transform = original
+                    }
+                }
+            }
+        }
+        if let move = modelSketchMove {
+            modelSketchMove = nil
+            restoreModelSketchBaselines(move.baselines)
+            modelSketchSplitIdentities.removeAll()
+        }
+        for restore in [
+            faceMoveSession.map { s in { self.faceMoveSession = nil; self.faceMoveLastDelta = .zero; return (s.bodyID, s.source) }() },
+            faceScaleSession.map { s in { self.faceScaleSession = nil; self.faceScaleLastFactor = 1; return (s.bodyID, s.source) }() },
+            faceRotateSession.map { s in { self.faceRotateSession = nil; self.faceRotateLastAngle = 0; return (s.bodyID, s.source) }() },
+        ].compactMap({ $0 }) {
+            session.preview { document in
+                if let index = document.bodyIndex(of: restore.0) {
+                    document.bodies[index] = restore.1.keepingAppearance(of: document.bodies[index])
+                }
+            }
+        }
+        endRotationOrbit()
+        sketchEntityDrag = nil
+        sketchGizmoDrag = nil
+        rectangleEdgeDrag = nil
+        sketchRadialDrag = nil
+        imageInteractionBaseline = nil
+        imageInteractionPerformed = false
+    }
+
     func sanitizeAfterHistoryChange() {
         // Face/tool contexts reference geometry that may have changed.
         cancelTool()

@@ -148,6 +148,12 @@ final class DocumentSession {
         var images: Set<UUID> = []
         var symbols: Set<UUID> = []
         var features: Set<UUID> = []
+        /// Loaded feature order (readable + unreadable) so `save()` preserves
+        /// unreadable rows' relative `orderIndex` instead of compacting over them.
+        var featureTimeline: [FeatureTimelineSlot] = []
+        /// Unreadable feature IDs that sat before the persisted `rollbackIndex`
+        /// at `load()`, used to restore the exact disk marker on `save()`.
+        var unreadableFeaturesBeforeMarker: Set<UUID> = []
         /// Bodies whose row decoded but one COLUMN did not — the column's
         /// blob must not be overwritten by the nil we decoded to.
         var bodyPrimitive: Set<UUID> = []
@@ -181,6 +187,17 @@ final class DocumentSession {
     /// an older app must never rewrite a newer store.
     var storeIsNewerThanApp = false
 
+    /// True when another live `DocumentSession` already holds the single-writer
+    /// lock for this design; saves are skipped while read-only.
+    var isReadOnly = false
+
+    /// Process-wide single-writer registry keyed by `writerKey(for:)`.
+    nonisolated private static let activeWritersLock = OSAllocatedUnfairLock(initialState: Set<String>())
+    nonisolated static var activeWriters: Set<String> {
+        activeWritersLock.withLock { $0 }
+    }
+    nonisolated private let heldWriterKeyLock = OSAllocatedUnfairLock<String?>(initialState: nil)
+
     /// One-shot user-facing warning from `load()` (newer-format store, or
     /// "N items couldn't be read"); the editor surfaces it once on open.
     var loadWarning: String?
@@ -188,6 +205,10 @@ final class DocumentSession {
     /// Most recent `modelContext.save()` failure, nil after a clean save.
     /// Swallowing these silently was part of review finding C1.
     var lastSaveError: String?
+
+    /// Invoked at the start of `undoNow()` / `redoNow()` so open drags can
+    /// cancel cleanly before state rolls back.
+    @ObservationIgnored var onWillUndoOrRedo: (() -> Void)?
 
     var saveTask: Task<Void, Never>?
     #if DEBUG
@@ -197,7 +218,53 @@ final class DocumentSession {
     init(project: Project, modelContext: ModelContext) {
         self.project = project
         self.modelContext = modelContext
+        let key = Self.writerKey(for: project)
+        let acquired = Self.activeWritersLock.withLock { $0.insert(key).inserted }
+        if acquired {
+            heldWriterKeyLock.withLock { $0 = key }
+            isReadOnly = false
+        } else {
+            isReadOnly = true
+        }
         load()
+    }
+
+    // Nonisolated: an isolated deinit on a @MainActor @Observable class
+    // double-frees in TaskLocal::StopLookupScope.
+    nonisolated deinit {
+        releaseWriterLock()
+    }
+
+    func close() {
+        saveTask?.cancel()
+        saveTask = nil
+        releaseWriterLock()
+    }
+
+    nonisolated static func writerKey(for project: Project) -> String {
+        String(describing: project.persistentModelID)
+    }
+
+    nonisolated func releaseWriterLock() {
+        let key = heldWriterKeyLock.withLock { key -> String? in
+            defer { key = nil }
+            return key
+        }
+        guard let key else { return }
+        Self.activeWritersLock.withLock { _ = $0.remove(key) }
+    }
+
+    /// If `project` was unsaved at `init` (temporary `PersistentIdentifier`)
+    /// and became permanent after `modelContext.save()`, migrate the held key.
+    func refreshWriterLockAfterSave() {
+        let newKey = Self.writerKey(for: project)
+        let oldKey = heldWriterKeyLock.withLock { $0 }
+        guard let oldKey, oldKey != newKey else { return }
+        Self.activeWritersLock.withLock { writers in
+            writers.remove(oldKey)
+            writers.insert(newKey)
+        }
+        heldWriterKeyLock.withLock { $0 = newKey }
     }
 
     // MARK: - Mutations
@@ -240,6 +307,7 @@ final class DocumentSession {
     }
 
     private func undoNow() {
+        onWillUndoOrRedo?()
         undoStack.undo(on: &document)
         undoResetGeneration &+= 1
         // A rebuild's errors were computed for the state being undone;
@@ -251,6 +319,7 @@ final class DocumentSession {
     }
 
     private func redoNow() {
+        onWillUndoOrRedo?()
         undoStack.redo(on: &document)
         undoResetGeneration &+= 1
         didChange()
@@ -646,6 +715,11 @@ final class DocumentSession {
     }
     #endif
 
+    nonisolated enum FeatureTimelineSlot: Sendable {
+        case readable(UUID)
+        case unreadable(UUID)
+    }
+
     nonisolated struct SaveSnapshot: Sendable {
         let document: DesignDocument
         let savedGeometry: [UUID: SavedGeometry]
@@ -655,9 +729,11 @@ final class DocumentSession {
     }
 
     nonisolated struct EncodedGeometryPayload: Sendable {
-        let primitiveData: Data?
+        /// `nil` = encode failed (preserve stored bytes); `.some(nil)` = intentionally nil; `.some(data)` = write data.
+        let primitiveData: Data??
         let meshData: Data
-        let brepData: Data?
+        /// `nil` = encode failed (preserve stored bytes); `.some(nil)` = intentionally nil; `.some(data)` = write data.
+        let brepData: Data??
         let savedGeometry: SavedGeometry
     }
 
@@ -665,9 +741,11 @@ final class DocumentSession {
         let id: UUID
         let name: String
         let isHidden: Bool
-        let transformData: Data
-        let materialData: Data?
-        let faceMaterialsData: Data?
+        let transformData: Data?
+        /// `nil` = encode failed (preserve stored bytes); `.some(nil)` = intentionally nil; `.some(data)` = write data.
+        let materialData: Data??
+        /// `nil` = encode failed (preserve stored bytes); `.some(nil)` = intentionally nil; `.some(data)` = write data.
+        let faceMaterialsData: Data??
         let geometry: EncodedGeometryPayload?
     }
 
@@ -676,8 +754,8 @@ final class DocumentSession {
         let orderIndex: Int
         let name: String
         let suppressed: Bool
-        let kindData: Data
-        let outputBodyIDData: Data
+        let kindData: Data?
+        let outputBodyIDData: Data?
     }
 
     nonisolated struct EncodedVariable: Sendable {
@@ -703,6 +781,7 @@ final class DocumentSession {
         let symbols: [(id: UUID, data: Data)]
         let liveFeatureIDs: Set<UUID>
         let features: [EncodedFeature]
+        let unreadableFeatureOrderIndices: [UUID: Int]
         let rollbackIndex: Int?
         let liveVariableIDs: Set<UUID>
         let variables: [EncodedVariable]
@@ -711,6 +790,7 @@ final class DocumentSession {
         let drawingsData: Data??
         let decalsData: Data??
         let visualizationData: Data??
+        let failedFields: [String]
         let encodedOffMain: Bool
     }
 

@@ -402,6 +402,9 @@ nonisolated enum AgentExec {
         } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
     }
 
+    /// Upper bound on pattern instance count so an agent typo cannot stall the kernel.
+    static let maxPatternCount = 1000
+
     private static func parsePattern(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {
         do {
             let body = BodyID(raw: try uuid(a, "bodyID"))
@@ -414,6 +417,10 @@ nonisolated enum AgentExec {
             guard count >= 1 else {
                 return .failure(.init(code: "bad_count",
                                       message: "\"count\" is the TOTAL number of instances including the original, so it must be >= 1."))
+            }
+            guard count <= maxPatternCount else {
+                return .failure(.init(code: "bad_count",
+                                      message: "\"count\" must be <= \(maxPatternCount) (got \(count)); larger patterns can stall the kernel."))
             }
             let axis = try vector3(a, "axis", default: SIMD3(0, 1, 0))
             guard simd_length(axis) > 1e-9 else {

@@ -114,5 +114,139 @@ final class DocumentSessionSaveTests: XCTestCase {
         XCTAssertEqual(reloaded.document.bodies.first?.id, body.id)
         XCTAssertNotNil(reloaded.document.bodies.first?.brep)
     }
+
+    func testSingleWriterLockSetsReadOnlyAndSkipsWritesUntilOwnerCloses() throws {
+        let (context, project) = try makeContext()
+        try context.save()
+
+        let writer = DocumentSession(project: project, modelContext: context)
+        XCTAssertFalse(writer.isReadOnly)
+
+        let reader = DocumentSession(project: project, modelContext: context)
+        XCTAssertTrue(reader.isReadOnly)
+
+        let sketch = Sketch(name: "Ignored", plane: .ground, entities: [
+            .rect(id: UUID(), min: SIMD2(-1, -1), max: SIMD2(1, 1)),
+        ])
+        reader.perform(AddSketchCommand(sketch: sketch))
+        reader.save()
+        XCTAssertTrue(project.sketches.isEmpty, "read-only session must skip writes")
+
+        // Closing the read-only session must not release the live writer's lock.
+        reader.close()
+        let secondReader = DocumentSession(project: project, modelContext: context)
+        XCTAssertTrue(secondReader.isReadOnly)
+        secondReader.close()
+
+        writer.close()
+        let nextWriter = DocumentSession(project: project, modelContext: context)
+        XCTAssertFalse(nextWriter.isReadOnly)
+        nextWriter.close()
+    }
+
+    func testOnWillUndoOrRedoFiresBeforeStateRollsBack() throws {
+        let (context, project) = try makeContext()
+        let session = DocumentSession(project: project, modelContext: context)
+        defer { session.close() }
+
+        let sketch = Sketch(name: "S", plane: .ground)
+        session.perform(AddSketchCommand(sketch: sketch))
+
+        var events: [String] = []
+        session.onWillUndoOrRedo = {
+            events.append("will:\(session.document.sketches.count)")
+        }
+
+        session.undo()
+        XCTAssertEqual(events, ["will:1"])
+        XCTAssertTrue(session.document.sketches.isEmpty)
+
+        session.redo()
+        XCTAssertEqual(events, ["will:1", "will:0"])
+        XCTAssertEqual(session.document.sketches.count, 1)
+    }
+
+    func testUnreadableFeatureOrderAndRollbackIndexPreservedAcrossSave() throws {
+        let (context, project) = try makeContext()
+
+        let f0 = FeatureNode(name: "F0", kind: .primitive(spec: .box(width: 2, depth: 2, height: 2), placement: .identity), outputBodyIDs: [BodyID()])
+        let unreadableID = UUID()
+        let f2 = FeatureNode(name: "F2", kind: .primitive(spec: .box(width: 3, depth: 3, height: 3), placement: .identity), outputBodyIDs: [BodyID()])
+        let f3 = FeatureNode(name: "F3", kind: .primitive(spec: .box(width: 4, depth: 4, height: 4), placement: .identity), outputBodyIDs: [BodyID()])
+
+        let pf0 = encodeFeature(f0, orderIndex: 0)
+        let pf1 = PersistedFeature(
+            featureID: unreadableID,
+            orderIndex: 1,
+            name: "FutureFeature",
+            suppressed: false,
+            kindData: Data("{\"unknownFutureKind\":true}".utf8),
+            outputBodyIDData: Data("[]".utf8)
+        )
+        let pf2 = encodeFeature(f2, orderIndex: 2)
+        let pf3 = encodeFeature(f3, orderIndex: 3)
+        for pf in [pf0, pf1, pf2, pf3] {
+            pf.project = project
+            context.insert(pf)
+        }
+        // Active prefix on disk: F0, FutureFeature, F2 (F3 rolled back).
+        project.rollbackIndex = 3
+        try context.save()
+
+        let session = DocumentSession(project: project, modelContext: context)
+        defer { session.close() }
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [f0.id, f2.id, f3.id])
+        XCTAssertEqual(session.document.features.rollbackIndex, 2)
+        XCTAssertEqual(session.unreadableRows.features, [unreadableID])
+
+        // Trigger a save without losing the interleaved order or rollback boundary.
+        session.perform(AddSketchCommand(sketch: Sketch(name: "Pin", plane: .ground)))
+        session.save()
+
+        let sorted = project.features.sorted(by: { $0.orderIndex < $1.orderIndex })
+        XCTAssertEqual(sorted.map(\.featureID), [f0.id.raw, unreadableID, f2.id.raw, f3.id.raw])
+        XCTAssertEqual(sorted.map(\.orderIndex), [0, 1, 2, 3])
+        XCTAssertEqual(project.rollbackIndex, 3)
+    }
+
+    func testEncodeFailurePreservesStoredBytesAndRecordsFailedField() throws {
+        let (context, project) = try makeContext()
+        let session = DocumentSession(project: project, modelContext: context)
+        defer { session.close() }
+
+        let feature = FeatureNode(
+            name: "Box",
+            kind: .primitive(spec: .box(width: 5, depth: 5, height: 5), placement: .identity),
+            outputBodyIDs: [BodyID()]
+        )
+        session.perform(AppendFeatureCommand(node: feature, title: "Box"))
+        let pin = PinnedMeasurement(
+            kind: .distance,
+            points: [.zero, SIMD3(5, 0, 0)]
+        )
+        session.perform(PinMeasurementCommand(measurement: pin))
+        session.save()
+        XCTAssertNil(session.lastSaveError)
+
+        let originalKindData = try XCTUnwrap(project.features.first?.kindData)
+        let originalPinnedData = try XCTUnwrap(project.pinnedMeasurementsData)
+        XCTAssertFalse(originalKindData.isEmpty)
+
+        // Force JSONEncoder failures via NaN while keeping valid rows untouched.
+        session.preview { doc in
+            doc.features.nodes[0].kind = .primitive(
+                spec: .box(width: .nan, depth: 5, height: 5),
+                placement: .identity
+            )
+            doc.pinnedMeasurements[0].points[1].x = .nan
+        }
+        session.save()
+
+        XCTAssertEqual(project.features.first?.kindData, originalKindData)
+        XCTAssertEqual(project.pinnedMeasurementsData, originalPinnedData)
+        let saveError = try XCTUnwrap(session.lastSaveError)
+        XCTAssertTrue(saveError.contains("feature.kind"), "expected feature.kind in \(saveError)")
+        XCTAssertTrue(saveError.contains("pinnedMeasurements"), "expected pinnedMeasurements in \(saveError)")
+    }
 }
 #endif

@@ -25,7 +25,7 @@ final class PersistedFeatureTests: XCTestCase {
     private func assertRoundTrips(_ kind: FeatureKind,
                                   file: StaticString = #filePath,
                                   line: UInt = #line) throws {
-        let data = encodeFeatureKind(kind)
+        let data = try XCTUnwrap(encodeFeatureKind(kind), file: file, line: line)
         XCTAssertFalse(data.isEmpty, "encode produced empty data", file: file, line: line)
         let decoded = try XCTUnwrap(decodeFeatureKind(data), file: file, line: line)
         XCTAssertEqual(try canonicalJSON(decoded),
@@ -44,7 +44,8 @@ final class PersistedFeatureTests: XCTestCase {
         try assertRoundTrips(kind)
 
         // Stronger, human-readable check on the primitive payload.
-        let decoded = try XCTUnwrap(decodeFeatureKind(encodeFeatureKind(kind)))
+        let encoded = try XCTUnwrap(encodeFeatureKind(kind))
+        let decoded = try XCTUnwrap(decodeFeatureKind(encoded))
         guard case let .primitive(spec, place) = decoded else {
             return XCTFail("expected .primitive, got \(decoded)")
         }
@@ -70,7 +71,7 @@ final class PersistedFeatureTests: XCTestCase {
 
     func testBodyIDsRoundTrip() throws {
         let ids = [BodyID(), BodyID(), BodyID()]
-        let data = encodeBodyIDs(ids)
+        let data = try XCTUnwrap(encodeBodyIDs(ids))
         XCTAssertFalse(data.isEmpty)
         XCTAssertEqual(decodeBodyIDs(data), ids)
     }

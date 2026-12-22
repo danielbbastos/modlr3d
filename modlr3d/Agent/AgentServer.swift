@@ -75,6 +75,9 @@ nonisolated final class AgentServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "pt.tachyon.modlr.agent", qos: .userInitiated)
     private var listener: NWListener?
     private var boundPort: UInt16?
+    /// Ephemeral per-server nonce sent by `confirmReachable` so `/v1/health`
+    /// can prove self-ownership without transmitting the pairing token.
+    private let probeNonce = UUID().uuidString
     private var lastPort: UInt16 = 0
     /// The pairing code every request must present. Non-nil for every start a
     /// PERSON made (Settings ▸ AI Assistant — the only start a Release build
@@ -223,7 +226,7 @@ nonisolated final class AgentServer: @unchecked Sendable {
         guard let url = URL(string: "http://127.0.0.1:\(port)/v1/health") else { return }
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
-        if let requiredToken { request.setValue("Bearer \(requiredToken)", forHTTPHeaderField: "Authorization") }
+        request.setValue(probeNonce, forHTTPHeaderField: "X-Modlr-Probe")
         let pid = Int(ProcessInfo.processInfo.processIdentifier)
         URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] data, response, _ in
             let reply = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
@@ -313,10 +316,16 @@ nonisolated final class AgentServer: @unchecked Sendable {
             send(reply, on: connection)
             return
         }
-        // Unpaired, `/v1/health` says only "this is Modlr".
+        // Unpaired, `/v1/health` says only "this is Modlr" — except for this
+        // server's own ephemeral probe nonce, which proves self-ownership
+        // without transmitting the pairing token.
         if requiredToken != nil, request.path == "/v1/health", request.headers["authorization"] == nil {
-            send(AgentRouter.unpairedHealthResponse(), on: connection)
-            return
+            let isSelfProbe = request.headers["x-modlr-probe"]
+                .map { AgentRouter.constantTimeEqual($0, probeNonce) } ?? false
+            if !isSelfProbe {
+                send(AgentRouter.unpairedHealthResponse(), on: connection)
+                return
+            }
         }
         if request.path == AgentMCP.path {
             dispatchMCP(request, on: connection)

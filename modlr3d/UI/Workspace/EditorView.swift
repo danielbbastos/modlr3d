@@ -254,6 +254,7 @@ struct EditorView: View {
             viewModel?.session.save()
             if let viewModel {
                 recordVersion(viewModel)
+                viewModel.session.close()
                 AgentBridge.shared.unregister(viewModel)
             }
         }

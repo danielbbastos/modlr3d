@@ -144,6 +144,9 @@ final class EditorViewModel {
 
     init(project: Project, modelContext: ModelContext) {
         self.session = DocumentSession(project: project, modelContext: modelContext)
+        self.session.onWillUndoOrRedo = { [weak self] in
+            self?.cancelActiveDragsForHistoryChange()
+        }
         loadAutoConstrainSettings()
         // Data-safety warnings from load (newer-format store opens read-only,
         // or rows this build couldn't read) surface once as the alert.
