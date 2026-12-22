@@ -189,6 +189,7 @@ extension DocumentSession {
     /// `load()`: forget every pending request (their tickets complete so
     /// nobody awaits forever) and drop any warm still running.
     func resetRebuildQueue() {
+        cancelLiveSketchRebuild()
         rebuildGeneration &+= 1
         undoResetGeneration &+= 1
         inFlightWarmTask?.cancel()
@@ -371,6 +372,134 @@ extension DocumentSession {
         performWithSketchRebuild(command, sketchIDs: [sketchID], mode: mode, then: then)
     }
 
+    /// Transient, non-undoable live solid follow during an active sketch drag.
+    /// Coalesces to at most one in-flight detached `warmRebuild` (latest-wins);
+    /// applies body diffs through `preview` (`autosave: false`) so the drag's
+    /// undo step is never polluted or flickered by `amend`.
+    func scheduleLiveSketchRebuild(sketchID: SketchID) {
+        guard !isRebuilding,
+              document.features.nodes.contains(where: {
+                  !$0.referencedSketchIDs.isDisjoint(with: [sketchID])
+              })
+        else { return }
+        if liveSketchWarmTask != nil {
+            liveSketchNeedsRerun = true
+            return
+        }
+        liveSketchNeedsRerun = false
+        liveSketchToken &+= 1
+        let token = liveSketchToken
+        let generation = rebuildGeneration
+        let graph = document.features
+        let sketches = document.sketches
+        let planes = document.planes
+        let naming = naming
+        let cache = evalCache
+        liveSketchWarmTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let warmed = Self.warmRebuild(graph: graph, sketches: sketches, planes: planes,
+                                          naming: naming, cache: cache,
+                                          isCancelled: { Task.isCancelled })
+            await self?.landLiveSketchWarm(warmed, token: token, generation: generation,
+                                           sketchID: sketchID)
+        }
+    }
+
+    func landLiveSketchWarm(_ warmed: EvalCache, token: Int, generation: Int, sketchID: SketchID) {
+        guard !Task.isCancelled, token == liveSketchToken, generation == rebuildGeneration else { return }
+        liveSketchWarmTask = nil
+        evalCache = Self.mergedMemo(warmed: warmed, live: evalCache)
+        evalStateStamp &+= 1
+        if !isRebuilding {
+            let plan = RebuildPlanner.plan(
+                editedGraph: document.features,
+                previousGraph: document.features,
+                document: document,
+                sketches: document.sketches,
+                planes: document.planes,
+                naming: naming,
+                cache: &evalCache,
+                nextRevision: { self.document.nextRevision() },
+                leadingCommands: [],
+                title: L("Update Sketch")
+            )
+            if !plan.commands.isEmpty {
+                if livePreDragBodies == nil {
+                    livePreDragBodies = document.bodies
+                    livePreDragEvalCache = evalCache
+                }
+                preview { doc in
+                    for command in plan.commands { command.apply(to: &doc) }
+                }
+                captureNamingRevisions(for: plan.resultBodyIDs)
+                adoptCachedBodies()
+                evalStateStamp &+= 1
+            }
+        }
+        if liveSketchNeedsRerun {
+            liveSketchNeedsRerun = false
+            scheduleLiveSketchRebuild(sketchID: sketchID)
+        }
+    }
+
+    /// Finish a live sketch drag: stop any in-flight preview warm, keep the
+    /// live-previewed bodies on screen while the final rebuild warms, and
+    /// restore the pre-drag snapshot synchronously right before the final
+    /// `performRebuild` commits so undo records the exact `preDrag -> final` diff.
+    @discardableResult
+    func finishLiveSketchRebuild(sketchID: SketchID,
+                                 mode: RebuildMode = .detached,
+                                 then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
+        liveSketchToken &+= 1
+        liveSketchWarmTask?.cancel()
+        liveSketchWarmTask = nil
+        liveSketchNeedsRerun = false
+        let preDrag = livePreDragBodies
+        let preDragCache = livePreDragEvalCache
+        livePreDragBodies = nil
+        livePreDragEvalCache = nil
+        guard document.features.nodes.contains(where: {
+            !$0.referencedSketchIDs.isDisjoint(with: [sketchID])
+        }) else {
+            if let preDrag {
+                preview { $0.bodies = preDrag }
+                if let preDragCache { evalCache = preDragCache }
+            }
+            then?()
+            let ticket = RebuildTicket()
+            ticket.markLanded()
+            return ticket
+        }
+        return enqueueRebuild(mode, then: then) { [weak self] in
+            guard let self, !self.isRebuilding else { return nil }
+            guard self.document.features.nodes.contains(where: {
+                !$0.referencedSketchIDs.isDisjoint(with: [sketchID])
+            }) else { return nil }
+            return RebuildRequest(
+                editedGraph: self.document.features,
+                leadingCommands: [],
+                title: L("Update Sketch"),
+                restoreBodiesBeforeApply: preDrag
+            )
+        }
+    }
+
+    /// Cancel any in-flight live sketch preview and restore pre-drag bodies.
+    func cancelLiveSketchRebuild() {
+        liveSketchToken &+= 1
+        liveSketchWarmTask?.cancel()
+        liveSketchWarmTask = nil
+        liveSketchNeedsRerun = false
+        if let preDrag = livePreDragBodies {
+            let preDragCache = livePreDragEvalCache
+            livePreDragBodies = nil
+            livePreDragEvalCache = nil
+            preview { $0.bodies = preDrag }
+            if let preDragCache { evalCache = preDragCache }
+        } else {
+            livePreDragEvalCache = nil
+        }
+    }
+
     /// Core of every graph-driven rebuild: replay `editedGraph`, diff the
     /// produced bodies against the current feature-owned bodies, and commit the
     /// mesh changes plus `leadingCommands` (the graph mutation itself) as ONE
@@ -380,14 +509,16 @@ extension DocumentSession {
         performRebuild(request.editedGraph, leadingCommands: request.leadingCommands,
                        title: request.title, sketches: request.sketches,
                        amendUndoStep: request.amendUndoStep,
-                       commuteBelowTopCount: commuteBelowTopCount)
+                       commuteBelowTopCount: commuteBelowTopCount,
+                       restoreBodiesBeforeApply: request.restoreBodiesBeforeApply)
     }
 
     func performRebuild(
         _ editedGraph: FeatureGraph, leadingCommands: [DocumentCommand], title: String,
         sketches: [Sketch]? = nil,
         amendUndoStep: (command: DocumentCommand, appendCount: Int, resetGeneration: Int)? = nil,
-        commuteBelowTopCount: Int = 0
+        commuteBelowTopCount: Int = 0,
+        restoreBodiesBeforeApply: [Body]? = nil
     ) {
         // Re-entrancy guard: this method ends by `perform`ing one internal
         // `CompositeCommand`; if that mutation ever routes back into a rebuild
@@ -399,6 +530,9 @@ extension DocumentSession {
         guard !isRebuilding else { return }
         isRebuilding = true
         defer { isRebuilding = false }
+        if let restoreBodiesBeforeApply {
+            document.bodies = restoreBodiesBeforeApply
+        }
 
         // The pure core (RebuildPlanner, docs/OFF_MAIN_EVAL_DESIGN.md slice 0):
         // replay against `evalCache` (memoised — unchanged nodes are spliced),

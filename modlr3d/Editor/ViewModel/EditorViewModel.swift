@@ -3530,8 +3530,9 @@ final class EditorViewModel {
             case revolve(axis: RevolveAxis, angle: Double)
             /// Offset construction plane pulled off a face along its normal.
             case offsetPlane(distance: Double)
-            /// Sweep the profile along a world-space polyline spine (plan §B1).
-            case sweep(spine: [SIMD3<Double>])
+            /// Sweep the profile along a world-space polyline spine (plan §B1),
+            /// with an optional exact `HelixSpec` for helical sweeps.
+            case sweep(spine: [SIMD3<Double>], helix: HelixSpec? = nil)
             /// Loft through `loftProfiles` in selection order (plan §B2).
             case loft
         }

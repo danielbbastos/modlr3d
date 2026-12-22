@@ -571,15 +571,16 @@ nonisolated enum AgentExec {
     }
 
     /// `"helix": {axisPoint, axisDirection, radius, pitch, turns,
-    /// referenceDirection?, startAngle?}` — an EXACT helical spine. Positive
-    /// pitch is right-handed about `axisDirection`; `referenceDirection` is
-    /// where angle 0 points (any perpendicular when omitted).
+    /// referenceDirection?, startAngle?, leftHanded?}` — an EXACT helical spine.
+    /// Positive pitch is right-handed about `axisDirection` unless `leftHanded`
+    /// is true; `referenceDirection` is where angle 0 points (any perpendicular
+    /// when omitted).
     private static func parseHelix(_ raw: Any?) throws -> HelixSpec? {
         guard let raw else { return nil }
         guard let h = raw as? [String: Any] else {
             throw AgentExecError(code: "bad_helix",
                                  message: "\"helix\" must be an object: {axisPoint, axisDirection, "
-                                 + "radius, pitch, turns, referenceDirection?, startAngle?}.")
+                                 + "radius, pitch, turns, referenceDirection?, startAngle?, leftHanded?}.")
         }
         let axisPoint = try vector3(h, "axisPoint", default: .zero)
         let axisDirection = try vector3(h, "axisDirection", default: SIMD3(0, 1, 0))
@@ -599,9 +600,11 @@ nonisolated enum AgentExec {
                                  message: "helix.radius and helix.turns must be > 0 and helix.pitch non-zero.")
         }
         let startAngle = try optionalDouble(h, "startAngle") ?? 0
+        let leftHanded = (h["leftHanded"] as? Bool) ?? false
         return HelixSpec(axisPoint: axisPoint, axisDirection: n,
                          referenceDirection: simd_normalize(reference),
-                         radius: radius, pitch: pitch, turns: turns, startAngle: startAngle)
+                         radius: radius, pitch: pitch, turns: turns,
+                         startAngle: startAngle, leftHanded: leftHanded)
     }
 
     private static func parseLoft(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {

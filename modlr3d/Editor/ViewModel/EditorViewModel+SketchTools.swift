@@ -599,6 +599,7 @@ extension EditorViewModel {
             drag.pushed = true
             sketchEntityDrag = drag
         }
+        session.scheduleLiveSketchRebuild(sketchID: drag.sketchID)
     }
 
     /// Where a dragged tangent knob settles, and the one violet guide that

@@ -97,6 +97,25 @@ final class SweepSpineTests: XCTestCase {
         XCTAssertGreaterThan(OCCTKernel.volume(sampled), want * 0.99)
     }
 
+    func testExactLeftHandedHelixSweepMatchesTrueLengthAndReversesCoil() throws {
+        let right = HelixSpec(axisPoint: .zero, axisDirection: SIMD3(0, 1, 0),
+                              referenceDirection: SIMD3(1, 0, 0), radius: 10, pitch: 4, turns: 1,
+                              leftHanded: false)
+        let left = HelixSpec(axisPoint: .zero, axisDirection: SIMD3(0, 1, 0),
+                             referenceDirection: SIMD3(1, 0, 0), radius: 10, pitch: 4, turns: 1,
+                             leftHanded: true)
+        let radial = SIMD3<Double>(1, 0, 0)
+        let lt = left.tangent(at: 0)
+        XCTAssertLessThan(simd_dot(lt, right.tangent(at: 0)), 0.99, "handedness flips tangential direction")
+        let leftPlane = SketchPlane(origin: left.point(at: 0), xAxis: radial, yAxis: simd_cross(lt, radial))
+        let brep = try XCTUnwrap(OCCTKernel.sweepSolid(
+            outer: try square(), holes: [], plane: leftPlane, spine: left.sampledSpine(), helix: left))
+        XCTAssertEqual(OCCTKernel.volume(brep), left.length, accuracy: left.length * 1e-5)
+        // For axis=+Y, ref=+X, Y=axis×ref=-Z; right-handed moves -Z, left-handed moves +Z.
+        XCTAssertLessThan(right.sampledSpine(perTurn: 24)[1].z, 0)
+        XCTAssertGreaterThan(left.sampledSpine(perTurn: 24)[1].z, 0)
+    }
+
     /// The section is the SAME size all along: the radius of the arc does not
     /// change V/(A·L) (it did not before either — the flaw was per corner).
     func testRadiusDoesNotMatter() throws {

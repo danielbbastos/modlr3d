@@ -201,6 +201,81 @@ nonisolated enum SketchSolverBridge {
         return written
     }
 
+    /// True when translating `entityID` as a body must go through the solver:
+    /// it participates in an explicit constraint, a dimension, or a
+    /// non-disconnected proximity weld (`< 1e-6`) with another entity.
+    static func hasBodyLinks(for entityID: UUID, in sketch: Sketch) -> Bool {
+        if sketch.constraints.contains(where: { $0.refs.contains(where: { $0.entityID == entityID }) }) {
+            return true
+        }
+        if sketch.dimensions.contains(where: { $0.refs.contains(where: { $0.entityID == entityID }) }) {
+            return true
+        }
+        guard let target = sketch.entities.first(where: { $0.id == entityID }) else { return false }
+        let targetSlots = mutableSlots(target).filter { slot in
+            slot.endpointLike && !sketch.disconnectedEndpoints.contains(
+                ConstraintRef(entityID: slot.entityID, role: slot.role))
+        }
+        guard !targetSlots.isEmpty else { return false }
+        for other in sketch.entities where other.id != entityID {
+            for otherSlot in mutableSlots(other) where otherSlot.endpointLike {
+                guard !sketch.disconnectedEndpoints.contains(
+                    ConstraintRef(entityID: otherSlot.entityID, role: otherSlot.role))
+                else { continue }
+                if targetSlots.contains(where: { simd_distance($0.position, otherSlot.position) < 1e-6 }) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// Translate one entity rigidly by `delta` while honoring all saved
+    /// constraints, dimensions, locks, and welded joints. Returns `nil` if the
+    /// solve fails, or `sketch.entities` unchanged if movement is refused.
+    static func solveEntityTranslation(_ sketch: Sketch, id: UUID,
+                                       delta: SIMD2<Double>) -> [SketchEntity]? {
+        guard delta.x.isFinite, delta.y.isFinite,
+              let entity = sketch.entities.first(where: { $0.id == id })
+        else { return nil }
+        if case .rect = entity {
+            return solveAxisRectangleTranslation(sketch, id: id, delta: delta)
+        }
+        let target = SketchHitTester.translated(entity, by: delta)
+        let targetSlots = mutableSlots(target)
+        guard !targetSlots.isEmpty else { return nil }
+        let sys = buildSystem(from: sketch, movingEntity: nil, dragTarget: nil)
+        var pulls = sys.structural
+        for slot in targetSlots {
+            guard let index = sys.pointIndex[SlotKey(entityID: slot.entityID, role: slot.role)]
+            else { return nil }
+            pulls.append(FixedPointConstraint(p: index, target: slot.position))
+        }
+        let pulled = ConstraintSolver.solve(initial: sys.initial, fixed: sys.fixed, constraints: pulls)
+        let projected = ConstraintSolver.solve(initial: pulled.variables, fixed: sys.fixed,
+                                               constraints: sys.structural)
+        let residual = sys.structural.flatMap { $0.residuals(projected.variables) }
+            .reduce(0.0) { $0 + $1 * $1 }.squareRoot()
+        guard projected.converged, residual <= 1e-5 else { return nil }
+        if zip(projected.variables, sys.initial).allSatisfy({ abs($0 - $1) < 1e-8 }) {
+            return sketch.entities // Refused movement must not add a numerical-noise undo step.
+        }
+        var written = writeBack(sketch.entities, sys: sys, vars: projected.variables)
+        if case let .spline(sid, oldPts, false) = entity,
+           let idx = written.firstIndex(where: { $0.id == sid }),
+           case let .spline(_, newPts, false) = written[idx],
+           oldPts.count == newPts.count, oldPts.count > 2 {
+            // Keep interior fit/sample points riding with the solved endpoints.
+            let avgShift = ((newPts[0] - oldPts[0]) + (newPts[newPts.count - 1] - oldPts[oldPts.count - 1])) * 0.5
+            var shifted = oldPts.map { $0 + avgShift }
+            shifted[0] = newPts[0]
+            shifted[shifted.count - 1] = newPts[newPts.count - 1]
+            written[idx] = .spline(id: sid, points: shifted, closed: false)
+        }
+        guard !hasCollapsedLine(before: sketch.entities, after: written) else { return nil }
+        return written
+    }
+
     /// A rectangle center drag is rigid translation, including for an
     /// undimensioned rectangle. Temporary size equations never enter history;
     /// existing locks and connections remain part of the projected system.

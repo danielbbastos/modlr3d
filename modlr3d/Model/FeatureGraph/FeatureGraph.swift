@@ -100,7 +100,8 @@ nonisolated struct PointWrapper: Codable, Hashable, Sendable {
 /// `referenceDirection` (perpendicular to the axis) is where angle 0 points,
 /// so the caller's sampled polyline and the kernel's cylinder frame agree on
 /// where the helix starts. Positive `pitch` rises along `axisDirection` per
-/// turn, right-handed about it; negative pitch descends.
+/// turn, right-handed about it when `leftHanded` is false (and left-handed /
+/// clockwise looking down `axisDirection` when true); negative pitch descends.
 nonisolated struct HelixSpec: Codable, Hashable, Sendable {
     var axisPoint: SIMD3<Double>
     var axisDirection: SIMD3<Double>
@@ -109,13 +110,56 @@ nonisolated struct HelixSpec: Codable, Hashable, Sendable {
     var pitch: Double
     var turns: Double
     var startAngle: Double = 0
+    var leftHanded: Bool = false
+
+    init(
+        axisPoint: SIMD3<Double>,
+        axisDirection: SIMD3<Double>,
+        referenceDirection: SIMD3<Double>,
+        radius: Double,
+        pitch: Double,
+        turns: Double,
+        startAngle: Double = 0,
+        leftHanded: Bool = false
+    ) {
+        self.axisPoint = axisPoint
+        self.axisDirection = axisDirection
+        self.referenceDirection = referenceDirection
+        self.radius = radius
+        self.pitch = pitch
+        self.turns = turns
+        self.startAngle = startAngle
+        self.leftHanded = leftHanded
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case axisPoint, axisDirection, referenceDirection, radius, pitch, turns, startAngle, leftHanded
+    }
+
+    /// Hand-written because a synthesized `init(from:)` ignores property
+    /// defaults: documents saved before `leftHanded` existed omit the key.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        axisPoint = try c.decode(SIMD3<Double>.self, forKey: .axisPoint)
+        axisDirection = try c.decode(SIMD3<Double>.self, forKey: .axisDirection)
+        referenceDirection = try c.decode(SIMD3<Double>.self, forKey: .referenceDirection)
+        radius = try c.decode(Double.self, forKey: .radius)
+        pitch = try c.decode(Double.self, forKey: .pitch)
+        turns = try c.decode(Double.self, forKey: .turns)
+        startAngle = try c.decodeIfPresent(Double.self, forKey: .startAngle) ?? 0
+        leftHanded = try c.decodeIfPresent(Bool.self, forKey: .leftHanded) ?? false
+    }
+
+    /// Angular progression sign (+1 right-handed, -1 left-handed).
+    var angleSign: Double { leftHanded ? -1.0 : 1.0 }
 
     /// The helix point at angle `theta` (radians from `referenceDirection`).
     func point(at theta: Double) -> SIMD3<Double> {
         let n = simd_normalize(axisDirection)
         let x = simd_normalize(referenceDirection - simd_dot(referenceDirection, n) * n)
         let y = simd_cross(n, x)
-        return axisPoint + (x * cos(theta) + y * sin(theta)) * radius + n * (pitch * theta / (2 * .pi))
+        let turn = angleSign * (theta - startAngle) / (2 * .pi)
+        return axisPoint + (x * cos(theta) + y * sin(theta)) * radius + n * (pitch * turn)
     }
 
     /// The unit tangent at angle `theta`.
@@ -123,13 +167,13 @@ nonisolated struct HelixSpec: Codable, Hashable, Sendable {
         let n = simd_normalize(axisDirection)
         let x = simd_normalize(referenceDirection - simd_dot(referenceDirection, n) * n)
         let y = simd_cross(n, x)
-        return simd_normalize((-x * sin(theta) + y * cos(theta)) * radius + n * (pitch / (2 * .pi)))
+        return simd_normalize(angleSign * (-x * sin(theta) + y * cos(theta)) * radius + n * (pitch / (2 * .pi)))
     }
 
     /// Sampled polyline from `startAngle` over `turns`, `perTurn` chords each.
     func sampledSpine(perTurn: Int = 36) -> [SIMD3<Double>] {
         let count = max(1, Int((turns * Double(perTurn)).rounded()))
-        return (0...count).map { point(at: startAngle + 2 * .pi * turns * Double($0) / Double(count)) }
+        return (0...count).map { point(at: startAngle + angleSign * 2 * .pi * turns * Double($0) / Double(count)) }
     }
 
     /// True helix length: turns × √((2πr)² + pitch²).

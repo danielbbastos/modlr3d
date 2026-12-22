@@ -263,18 +263,51 @@ extension EditorViewModel {
             if drag.pushed { session.amend(command) }
             else { session.perform(command); drag.pushed = true }
             sketchEntityDrag = drag
+            session.scheduleLiveSketchRebuild(sketchID: drag.sketchID)
             return
         }
 
         // Solve-on-edit (plan §C1): when the sketch carries constraints or
         // dimensions, route a control-point drag through the solver so
         // constrained geometry holds and under-constrained geometry follows.
-        // Body translates keep the direct path (the solver pins a single
-        // point, which would deform rather than translate a whole entity).
         if drag.control != nil,
            !(sketch.constraints.isEmpty && sketch.dimensions.isEmpty) {
             updateSolvedSketchEntityDrag(&drag, raw: raw, sketch: sketch)
             return
+        }
+
+        // Body drag: when this entity has constraints, dimensions, or
+        // non-disconnected proximity welds, translate it rigidly through the
+        // solver so welded and tangent neighbours follow instead of tearing off.
+        if drag.control == nil {
+            var baseline = sketch
+            baseline.entities = drag.baseline
+            if SketchSolverBridge.hasBodyLinks(for: drag.before.id, in: baseline) {
+                var delta = raw - drag.grabPoint
+                let snapped = SIMD2(
+                    GridScale.snap(delta.x, step: gridSpacingMM),
+                    GridScale.snap(delta.y, step: gridSpacingMM)
+                )
+                if AppSettings.shared.snapToGrid, abs(delta.x - snapped.x) < gridCaptureWindow { delta.x = snapped.x }
+                if AppSettings.shared.snapToGrid, abs(delta.y - snapped.y) < gridCaptureWindow { delta.y = snapped.y }
+                let solved = SketchSolverBridge.solveEntityTranslation(
+                    baseline, id: drag.before.id, delta: delta)
+                if (solved == nil || solved == drag.baseline),
+                   simd_length(delta) > 2 * worldPerPoint, !drag.showedBlockedNotice {
+                    showNotice(L("Locked or constrained sketch parts can't be moved."))
+                    drag.showedBlockedNotice = true
+                    sketchEntityDrag = drag
+                }
+                guard let solved else { return }
+                guard solved != drag.baseline || drag.pushed else { return }
+                let command = UpdateSketchEntitiesCommand(
+                    sketchID: drag.sketchID, before: drag.baseline, after: solved)
+                if drag.pushed { session.amend(command) }
+                else { session.perform(command); drag.pushed = true }
+                sketchEntityDrag = drag
+                session.scheduleLiveSketchRebuild(sketchID: drag.sketchID)
+                return
+            }
         }
 
         let after: SketchEntity
@@ -321,6 +354,7 @@ extension EditorViewModel {
             drag.pushed = true
             sketchEntityDrag = drag
         }
+        session.scheduleLiveSketchRebuild(sketchID: drag.sketchID)
     }
 
     /// Solver point role a grabbed control moves; nil keeps the nearest-point pull.
@@ -397,6 +431,7 @@ extension EditorViewModel {
             drag.pushed = true
         }
         sketchEntityDrag = drag
+        session.scheduleLiveSketchRebuild(sketchID: drag.sketchID)
     }
 
     func resetLineArcStrokeState() {

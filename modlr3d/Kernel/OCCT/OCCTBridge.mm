@@ -2088,22 +2088,24 @@ static gp_Trsf M3DBasisTransform(OCCTPlaneBasis *basis) {
 /// An EXACT helix edge for a sweep spine: a straight line in the (angle,
 /// height) parameter space of a cylindrical surface, whose 3D curve OCCT
 /// then builds to tolerance (a helix is not a rational curve, so it is a
-/// tight B-spline; the volume matches area × true length to 1e-6). 13
+/// tight B-spline; the volume matches area × true length to 1e-6). 13 or 14
 /// doubles: axis point, axis direction, reference direction (angle 0),
-/// radius, pitch, turns, start angle — as `OCCTKernel.sweepSolid` packs
-/// them. Positive pitch is right-handed about the axis. Also reports the
+/// radius, pitch, turns, start angle, optional left-handed flag — as
+/// `OCCTKernel.sweepSolid` packs them. Positive pitch is right-handed about
+/// the axis unless the optional 14th double is non-zero. Also reports the
 /// start point and the exact start tangent so the section can be placed.
-static bool M3DHelixWire(const double *h, TopoDS_Wire &outWire,
+static bool M3DHelixWire(const double *h, size_t count, TopoDS_Wire &outWire,
                           gp_Pnt &startPoint, gp_Vec &startTangent) {
     const gp_Pnt axisPoint(h[0], h[1], h[2]);
     const gp_Vec axisV(h[3], h[4], h[5]), refV(h[6], h[7], h[8]);
     const double radius = h[9], pitch = h[10], turns = h[11], theta0 = h[12];
+    const double sign = (count >= 14 && h[13] != 0.0) ? -1.0 : 1.0;
     if (!(radius > 1e-9) || !(turns > 0) || std::fabs(pitch) < 1e-12) return false;
     if (axisV.Magnitude() < 1e-12 || refV.Magnitude() < 1e-12) return false;
     const gp_Ax3 frame(axisPoint, gp_Dir(axisV), gp_Dir(refV));      // Z = axis, X = angle 0
     Handle(Geom_CylindricalSurface) cylinder = new Geom_CylindricalSurface(frame, radius);
-    // One turn is (u, v) += (2π, pitch) on the cylinder's parameter plane.
-    Handle(Geom2d_Line) line = new Geom2d_Line(gp_Pnt2d(theta0, 0.0), gp_Dir2d(2.0 * M_PI, pitch));
+    // One turn is (u, v) += (sign * 2π, pitch) on the cylinder's parameter plane.
+    Handle(Geom2d_Line) line = new Geom2d_Line(gp_Pnt2d(theta0, 0.0), gp_Dir2d(sign * 2.0 * M_PI, pitch));
     const double paramLength = turns * std::sqrt(4.0 * M_PI * M_PI + pitch * pitch);
     BRepBuilderAPI_MakeEdge me(line, cylinder, 0.0, paramLength);
     if (!me.IsDone()) return false;
@@ -2114,7 +2116,7 @@ static bool M3DHelixWire(const double *h, TopoDS_Wire &outWire,
     outWire = mw.Wire();
     const gp_Vec X(frame.XDirection()), Y(frame.YDirection()), Z(frame.Direction());
     startPoint = axisPoint.Translated(X * (radius * std::cos(theta0)) + Y * (radius * std::sin(theta0)));
-    startTangent = X * (-radius * std::sin(theta0)) + Y * (radius * std::cos(theta0))
+    startTangent = (X * (-radius * std::sin(theta0)) + Y * (radius * std::cos(theta0))) * sign
                  + Z * (pitch / (2.0 * M_PI));
     return true;
 }
@@ -2473,7 +2475,7 @@ static void M3DFillLoftHistory(OCCTShapeHistory *history,
         gp_Pnt startPoint(s[0], s[1], s[2]);
         gp_Vec startTangent(startPoint, gp_Pnt(s[3], s[4], s[5]));
         if (exactHelix) {
-            if (!M3DHelixWire((const double *)helix.bytes, spineWire, startPoint, startTangent)) return nil;
+            if (!M3DHelixWire((const double *)helix.bytes, helix.length / sizeof(double), spineWire, startPoint, startTangent)) return nil;
         } else {
             BRepBuilderAPI_MakePolygon poly;
             for (NSUInteger i = 0; i < points; ++i) {

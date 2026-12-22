@@ -31,7 +31,8 @@ nonisolated enum SweepLoftKit {
         profile: Profile,
         holes: [Profile] = [],
         in plane: SketchPlane,
-        alongPath spine: [SIMD3<Double>]
+        alongPath spine: [SIMD3<Double>],
+        helix: HelixSpec? = nil
     ) -> Euclid.Mesh {
         let spine = deduplicated(spine)
         guard spine.count >= 2, profile.loop.count >= 3 else {
@@ -50,7 +51,7 @@ nonisolated enum SweepLoftKit {
         // profile-with-holes triangulated in the end frames.
         let outer = Profile.signedArea(profile.loop) < 0 ? Array(profile.loop.reversed()) : profile.loop
         let holesCW = holeLoops.map { Profile.signedArea($0) > 0 ? Array($0.reversed()) : $0 }
-        let frames = sweepFrames(in: plane, along: spine)
+        let frames = sweepFrames(in: plane, along: spine, helix: helix)
         guard frames.count >= 2 else { return Euclid.Mesh([]) }
 
         var polygons: [Euclid.Polygon] = []
@@ -88,7 +89,8 @@ nonisolated enum SweepLoftKit {
                 }
             }
         }
-        return Euclid.Mesh(polygons).makeWatertight()
+        let mesh = Euclid.Mesh(polygons).makeWatertight()
+        return helix != nil && signedVolume(of: mesh) < 0 ? mesh.inverted() : mesh
     }
 
     /// One transported section frame: where a plane-local offset lands in
@@ -146,16 +148,21 @@ nonisolated enum SweepLoftKit {
     }
 
     /// The transported section frames along the spine (one per spine point):
-    /// the plane basis rotated onto the first tangent (minimal rotation, no
-    /// spin), parallel-transported through each corner, with the bisector
-    /// section at an interior corner stretched by 1/cos(half-angle) so the
-    /// straight legs meet like extrusions (mitre joint). Every loop swept
-    /// along the same spine shares these frames.
+    /// when `helix` is provided, uses exact rigid screw frames about the helix
+    /// axis (constant radial orientation, zero roll, matching the B-rep).
+    /// Otherwise rotates the plane basis onto the first tangent (minimal
+    /// rotation) and parallel-transports through each corner with a bisector
+    /// mitre stretch of 1/cos(half-angle). Every loop swept along the same
+    /// spine shares these frames.
     static func sweepFrames(
         in plane: SketchPlane,
-        along spine: [SIMD3<Double>]
+        along spine: [SIMD3<Double>],
+        helix: HelixSpec? = nil
     ) -> [SweepFrame] {
         guard spine.count >= 2 else { return [] }
+        if let helix {
+            return rigidHelixFrames(in: plane, along: spine, helix: helix)
+        }
         let tangents = (0..<spine.count - 1).map {
             simd_normalize(spine[$0 + 1] - spine[$0])
         }
@@ -184,6 +191,61 @@ nonisolated enum SweepLoftKit {
         }
         frames.append(SweepFrame(point: spine[spine.count - 1], u: u, v: v, stretch: nil))
         return frames
+    }
+
+    /// Rigid screw frames along a helical spine: aligns the section normal
+    /// with the exact opening tangent (tilting by the lead angle rather than
+    /// flipping 180° if the plane normal opposes it), then rotates the section
+    /// rigidly around `helix.axisDirection` by each sample's unwrapped angle.
+    private static func rigidHelixFrames(
+        in plane: SketchPlane,
+        along spine: [SIMD3<Double>],
+        helix: HelixSpec
+    ) -> [SweepFrame] {
+        let axisLen = simd_length(helix.axisDirection)
+        guard axisLen > 1e-12 else { return sweepFrames(in: plane, along: spine, helix: nil) }
+        let n = helix.axisDirection / axisLen
+        let refProj = helix.referenceDirection - simd_dot(helix.referenceDirection, n) * n
+        guard simd_length(refProj) > 1e-12 else { return sweepFrames(in: plane, along: spine, helix: nil) }
+        let x = simd_normalize(refProj)
+        let y = simd_cross(n, x)
+
+        var angles = [Double]()
+        angles.reserveCapacity(spine.count)
+        var prevRaw = 0.0
+        var unwrapped = 0.0
+        for (i, p) in spine.enumerated() {
+            let rel = p - helix.axisPoint
+            let raw = atan2(simd_dot(rel, y), simd_dot(rel, x))
+            if i == 0 {
+                unwrapped = raw
+            } else {
+                var delta = raw - prevRaw
+                while delta > .pi { delta -= 2 * .pi }
+                while delta < -.pi { delta += 2 * .pi }
+                unwrapped += delta
+            }
+            prevRaw = raw
+            angles.append(unwrapped)
+        }
+
+        let theta0 = angles[0]
+        let t0 = helix.tangent(at: theta0)
+        let planeNormal = simd_normalize(plane.normal)
+        let fromNormal = simd_dot(planeNormal, t0) < 0 ? -planeNormal : planeNormal
+        let r0 = rotation(from: fromNormal, to: t0)
+        let u0 = simd_act(r0, plane.xAxis)
+        let v0 = simd_act(r0, plane.yAxis)
+
+        return spine.enumerated().map { i, point in
+            let rot = simd_quatd(angle: angles[i] - theta0, axis: n)
+            return SweepFrame(
+                point: point,
+                u: simd_act(rot, u0),
+                v: simd_act(rot, v0),
+                stretch: nil
+            )
+        }
     }
 
     // MARK: - Loft
@@ -496,10 +558,11 @@ nonisolated extension KernelOps {
         profile: Profile,
         holes: [Profile] = [],
         in plane: SketchPlane,
-        alongPath spine: [SIMD3<Double>]
+        alongPath spine: [SIMD3<Double>],
+        helix: HelixSpec? = nil
     ) -> Euclid.Mesh {
         SweepLoftKit.sweep(
-            profile: profile, holes: holes, in: plane, alongPath: spine
+            profile: profile, holes: holes, in: plane, alongPath: spine, helix: helix
         )
     }
 

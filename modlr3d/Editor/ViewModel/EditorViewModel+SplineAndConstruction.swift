@@ -51,7 +51,7 @@ extension EditorViewModel {
         sketchEntityDrag = nil
         activeGuides = []
         guard drag.pushed else { return }
-        session.rebuildForSketchChange(drag.sketchID) { [weak self] in
+        session.finishLiveSketchRebuild(sketchID: drag.sketchID) { [weak self] in
             self?.session.save()
         }
     }

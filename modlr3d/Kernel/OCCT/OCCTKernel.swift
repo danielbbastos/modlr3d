@@ -491,14 +491,16 @@ nonisolated enum OCCTKernel {
         var flat = [Double](); flat.reserveCapacity(spine.count * 3)
         for point in spine { flat.append(point.x); flat.append(point.y); flat.append(point.z) }
         let spineData = flat.withUnsafeBytes { Data($0) }
-        // 13 doubles: axis point, axis direction, reference direction, radius,
-        // pitch, turns, start angle — matching M3DHelixWire in the bridge.
+        // 14 doubles: axis point, axis direction, reference direction, radius,
+        // pitch, turns, start angle, left-handed flag (0 or 1) — matching
+        // M3DHelixWire in the bridge (which also accepts legacy 13-double buffers).
         var helixData: Data?
         if let h = helix {
             let n = simd_normalize(h.axisDirection)
             let x = simd_normalize(h.referenceDirection - simd_dot(h.referenceDirection, n) * n)
             let v: [Double] = [h.axisPoint.x, h.axisPoint.y, h.axisPoint.z, n.x, n.y, n.z,
-                               x.x, x.y, x.z, h.radius, h.pitch, h.turns, h.startAngle]
+                               x.x, x.y, x.z, h.radius, h.pitch, h.turns, h.startAngle,
+                               h.leftHanded ? 1.0 : 0.0]
             helixData = v.withUnsafeBytes { Data($0) }
         }
         return OCCTBridge.sweptShape(

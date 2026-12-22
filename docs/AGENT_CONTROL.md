@@ -581,11 +581,12 @@ Desktop's 1 MB tool-result cap.
 `/v1/exec` covers sketching plus extrude, revolve, pattern, mirror, boolean,
 **helix sweep** — threads, springs, wire inserts: give `feature.sweep` a
 `"helix": {"axisPoint":[x,y,z], "axisDirection":[x,y,z], "radius":r,
-"pitch":p, "turns":n, "referenceDirection":[x,y,z]?, "startAngle":θ?}`
+"pitch":p, "turns":n, "referenceDirection":[x,y,z]?, "startAngle":θ?, "leftHanded":false?}`
 instead of (or as well as) `spine`. The B-rep is swept along the EXACT
-helix (right-handed about the axis for positive pitch; `referenceDirection`
-is where angle 0 points, any perpendicular when omitted) and the render
-polyline is sampled from the same spec, so they agree. Place the profile
+helix (right-handed about the axis for positive pitch unless `leftHanded` is
+true; `referenceDirection` is where angle 0 points, any perpendicular when
+omitted) and the render polyline is sampled from the same spec with rigid
+screw frames, so they agree. Place the profile
 sketch at the helix start, normal to its start tangent
 (`HelixSpec.point(at:)` / `tangent(at:)`); by Pappus the volume is exactly
 section area × turns·√((2πr)² + p²). Bad values return `bad_helix`.

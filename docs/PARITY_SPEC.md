@@ -539,8 +539,9 @@ Polygon, Rectangle, Spline, Helix): a helical 3D curve, usable e.g. as a
 Sweep path. (Helical SOLIDS come from Revolve's Elevation param, §4.10.)
 **Status:** 🟡 partial — not a sketch entity, but the primary use case
 works: "Helix" in the extrude bar sweeps the armed profile along a
-generated helical spine (radius/pitch/turns dialog, coiling up the
-sketch-plane normal from the profile centroid; `HelixKit.path`,
+generated helical spine (radius/pitch/turns dialog with Left-Handed toggle
+and Axis selector for plane normal or an in-plane sketch line / construction
+axis; records exact `HelixSpec` with rigid screw frames in
 `commitHelixSweep`). Missing: a persistent helix curve entity reusable as
 a generic sweep path.
 **Feasibility:** [mesh-kernel OK] (tessellated helix polyline)

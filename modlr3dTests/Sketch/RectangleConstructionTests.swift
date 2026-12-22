@@ -187,6 +187,50 @@ final class RectangleConstructionTests: XCTestCase {
         XCTAssertTrue(connected.dimensions.isEmpty)
     }
 
+    func testBodyLinksAndEntityTranslationHonorProximityWeldsTangencyAndLocks() throws {
+        let l1 = UUID(), l2 = UUID(), isolated = UUID()
+        var proximity = Sketch(plane: .ground, entities: [
+            .line(id: l1, a: SIMD2(0, 0), b: SIMD2(10, 0)),
+            .line(id: l2, a: SIMD2(10, 0), b: SIMD2(10, 8)),
+            .line(id: isolated, a: SIMD2(30, 0), b: SIMD2(40, 0)),
+        ])
+        XCTAssertTrue(SketchSolverBridge.hasBodyLinks(for: l1, in: proximity))
+        XCTAssertFalse(SketchSolverBridge.hasBodyLinks(for: isolated, in: proximity))
+        let moved = try XCTUnwrap(SketchSolverBridge.solveEntityTranslation(proximity, id: l1, delta: SIMD2(0, 5)))
+        guard case let .line(_, _, b1) = moved[0], case let .line(_, a2, _) = moved[1] else { return XCTFail() }
+        XCTAssertLessThan(simd_distance(b1, a2), 1e-5, "proximity-welded corner must stay joined")
+        XCTAssertEqual(b1.y, 5, accuracy: 1e-5)
+
+        // Disconnected endpoint is no longer linked.
+        proximity.disconnectedEndpoints = [ConstraintRef(entityID: l1, role: .endpointB)]
+        XCTAssertFalse(SketchSolverBridge.hasBodyLinks(for: l1, in: proximity))
+
+        // Locked entity refuses translation without numerical noise.
+        var locked = Sketch(plane: .ground, entities: [
+            .line(id: l1, a: SIMD2(0, 0), b: SIMD2(10, 0)),
+        ])
+        locked.constraints = [.init(kind: .fixed, refs: [.init(entityID: l1, role: .whole)])]
+        let refused = try XCTUnwrap(SketchSolverBridge.solveEntityTranslation(locked, id: l1, delta: SIMD2(3, 4)))
+        XCTAssertEqual(refused, locked.entities)
+
+        // Circle tangent to a fixed horizontal line slides horizontally while
+        // staying tangent.
+        let lineID = UUID(), circleID = UUID()
+        var tangent = Sketch(plane: .ground, entities: [
+            .line(id: lineID, a: SIMD2(-10, 0), b: SIMD2(10, 0)),
+            .circle(id: circleID, center: SIMD2(0, 5), radius: 5),
+        ])
+        tangent.constraints = [
+            .init(kind: .fixed, refs: [.init(entityID: lineID, role: .whole)]),
+            .init(kind: .tangent, refs: [.init(entityID: lineID, role: .whole),
+                                           .init(entityID: circleID, role: .whole)]),
+        ]
+        let slid = try XCTUnwrap(SketchSolverBridge.solveEntityTranslation(tangent, id: circleID, delta: SIMD2(6, 0)))
+        guard case let .circle(_, center, radius) = slid[1] else { return XCTFail() }
+        XCTAssertEqual(center.x, 6, accuracy: 1e-4)
+        XCTAssertEqual(center.y, radius, accuracy: 1e-4, "circle must remain tangent to fixed line")
+    }
+
     func testFreshLineDimensionStartPreferenceAndSavedEndLockFallback() throws {
         for direction in [SIMD2<Double>(40, 0), SIMD2(-40, 0), SIMD2(0, 40), SIMD2(0, -40)] {
             for lockEnd in [false, true] {

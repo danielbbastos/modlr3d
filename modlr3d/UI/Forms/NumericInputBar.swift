@@ -336,26 +336,72 @@ private struct ExtrudeDistanceWatcher: View {
 }
 
 /// Helix sweep options (plan §B16, spec §1.17): the armed profile sweeps
-/// along a helical spine coiling up from the sketch plane.
+/// along a helical spine coiling about the sketch-plane normal or a chosen
+/// in-plane axis line.
 struct HelixOptionsSheet: View {
+    private static let planeNormalID = "planeNormal"
+
     @State private var radius = 3.0
     @State private var pitch = 2.0
     @State private var turns = 3.0
+    @State private var leftHanded = false
+    @State private var selectedAxisID = Self.planeNormalID
 
     @Environment(\.dismiss) private var dismiss
-    let onCreate: (Double, Double, Double) -> Void
+    let axes: [EditorViewModel.HelixAxisOption]
+    let profileCentroid: SIMD2<Double>
+    let onCreate: (Double, Double, Double, Bool, RevolveAxis?) -> Void
+
+    init(
+        axes: [EditorViewModel.HelixAxisOption] = [],
+        profileCentroid: SIMD2<Double> = .zero,
+        onCreate: @escaping (Double, Double, Double, Bool, RevolveAxis?) -> Void
+    ) {
+        self.axes = axes
+        self.profileCentroid = profileCentroid
+        self.onCreate = onCreate
+    }
+
+    private var selectedAxis: RevolveAxis? {
+        axes.first(where: { $0.id == selectedAxisID })?.axis
+    }
+
+    private var axisRadius: Double? {
+        guard let axis = selectedAxis else { return nil }
+        let len = simd_length(axis.direction)
+        guard len > 1e-9 else { return nil }
+        let dir = axis.direction / len
+        let offset = profileCentroid - axis.point
+        return simd_length(offset - simd_dot(offset, dir) * dir)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                // Radius and pitch are lengths and now read in the document's
-                // display unit like every other length in the app; they used to
-                // be bare numbers that silently meant millimetres. Turns is a
+                if !axes.isEmpty {
+                    Picker("Axis", selection: $selectedAxisID) {
+                        Text("Plane Normal").tag(Self.planeNormalID)
+                        ForEach(axes) { option in
+                            Text(option.label).tag(option.id)
+                        }
+                    }
+                    .accessibilityIdentifier("HelixAxis")
+                }
+                // Radius and pitch are lengths and read in the document's
+                // display unit like every other length in the app. Turns is a
                 // count, so it stays `.plain`.
-                LabeledContent("Radius") {
-                    ExpressionValueField(
-                        placeholder: L("Radius"), value: $radius, kind: .length,
-                        clamp: 0.001...1e6, width: 90, identifier: "HelixRadius")
+                if let computed = axisRadius {
+                    LabeledContent("Radius") {
+                        Text(EditorViewModel.formattedLength(computed))
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("HelixComputedRadius")
+                    }
+                } else {
+                    LabeledContent("Radius") {
+                        ExpressionValueField(
+                            placeholder: L("Radius"), value: $radius, kind: .length,
+                            clamp: 0.001...1e6, width: 90, identifier: "HelixRadius")
+                    }
                 }
                 LabeledContent("Pitch") {
                     ExpressionValueField(
@@ -367,6 +413,8 @@ struct HelixOptionsSheet: View {
                         placeholder: L("Turns"), value: $turns, kind: .plain,
                         clamp: 0.01...1000, width: 90, identifier: "HelixTurns")
                 }
+                Toggle("Left-Handed", isOn: $leftHanded)
+                    .accessibilityIdentifier("HelixLeftHanded")
             }
             .navigationTitle("Helix")
             .onDisappear { MacWindowTitle.restore() }
@@ -378,7 +426,7 @@ struct HelixOptionsSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Create") {
-                        onCreate(radius, pitch, turns)
+                        onCreate(axisRadius ?? radius, pitch, turns, leftHanded, selectedAxis)
                         dismiss()
                     }
                     .accessibilityIdentifier("HelixCreate")

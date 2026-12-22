@@ -729,12 +729,13 @@ extension EditorViewModel {
                 axis: axis,
                 angle: angle
             )
-        case .sweep(let spine):
+        case .sweep(let spine, let helix):
             mesh = KernelOps.sweep(
                 profile: context.profile,
                 holes: context.holes,
                 in: context.plane,
-                alongPath: spine
+                alongPath: spine,
+                helix: helix
             )
         case .loft:
             mesh = KernelOps.loft(
@@ -1153,7 +1154,7 @@ extension EditorViewModel {
             commitRevolve(context, angle: angle)
         case .offsetPlane(let distance):
             commitOffsetPlane(context, distance: distance)
-        case .sweep(let spine):
+        case .sweep(let spine, _):
             commitSweep(context, spine: spine)
         case .loft:
             commitLoft(context)

@@ -35,6 +35,9 @@ struct RebuildRequest {
     /// `undoAppendCount`, preserving the top-relative offset until evicted
     /// at `targetIndex < 0`).
     var amendUndoStep: (command: DocumentCommand, appendCount: Int, resetGeneration: Int)? = nil
+    /// Pre-drag body snapshot to restore synchronously right before diffing and
+    /// applying the final rebuild after a live sketch drag preview.
+    var restoreBodiesBeforeApply: [Body]? = nil
 }
 
 /// Completes when its rebuild request has landed (or turned out a no-op).
@@ -584,6 +587,14 @@ final class DocumentSession {
     /// Bumped by `load()`: a warm that finishes after a reload is dropped.
     @ObservationIgnored var rebuildGeneration = 0
     @ObservationIgnored var settleWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Coalesced, non-undoable live solid follow while dragging a sketch point
+    /// or body. Only one warm runs at a time; `livePreDragBodies` is restored
+    /// synchronously before the final rebuild commits or when a drag cancels.
+    @ObservationIgnored var liveSketchWarmTask: Task<Void, Never>?
+    @ObservationIgnored var liveSketchToken = 0
+    @ObservationIgnored var liveSketchNeedsRerun = false
+    @ObservationIgnored var livePreDragBodies: [Body]?
+    @ObservationIgnored var livePreDragEvalCache: EvalCache?
 
     /// True while any rebuild request is queued or in flight.
     var isRebuildPending = false

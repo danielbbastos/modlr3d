@@ -577,4 +577,48 @@ final class RebuildQueueTests: XCTestCase {
         mutated.nodes[0].name = "Renamed"
         XCTAssertFalse(mutated.sharesStorage(with: original))
     }
+
+    func testLiveSketchRebuildFollowsWithoutUndoSpamAndRestoresOnCancel() async throws {
+        let (session, s, a) = try seeded()
+        let before = try XCTUnwrap(s.entities.first)
+        let undoDepthBefore = session.undoStack.undoCommands.count
+
+        // Simulate a drag tick pushing one sketch command and running live preview.
+        let dragged = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(18, 10))
+        session.perform(UpdateSketchEntityCommand(sketchID: s.id, before: before, after: dragged))
+        XCTAssertEqual(session.undoStack.undoCommands.count, undoDepthBefore + 1)
+
+        session.scheduleLiveSketchRebuild(sketchID: s.id)
+        for _ in 0..<100 where session.liveSketchWarmTask != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        // Body updated live with NO extra undo entry.
+        let liveBody = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(liveBody.render.localAABB.max.x - liveBody.render.localAABB.min.x),
+                       18, accuracy: 1e-3)
+        XCTAssertEqual(session.undoStack.undoCommands.count, undoDepthBefore + 1)
+
+        // Cancel restores pre-drag body geometry.
+        session.cancelLiveSketchRebuild()
+        let restored = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(restored.render.localAABB.max.x - restored.render.localAABB.min.x),
+                       10, accuracy: 1e-3)
+
+        // Live preview followed by finish records exact preDrag -> final undo diff.
+        session.scheduleLiveSketchRebuild(sketchID: s.id)
+        for _ in 0..<100 where session.liveSketchWarmTask != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        session.finishLiveSketchRebuild(sketchID: s.id, mode: .inline)
+        let committed = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(committed.render.localAABB.max.x - committed.render.localAABB.min.x),
+                       18, accuracy: 1e-3)
+
+        // Undo the rebuild restores width 10 (the pre-drag body, not 18).
+        session.undo()
+        await session.rebuildsSettled()
+        let afterUndo = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0]))
+        XCTAssertEqual(Double(afterUndo.render.localAABB.max.x - afterUndo.render.localAABB.min.x),
+                       10, accuracy: 1e-3)
+    }
 }

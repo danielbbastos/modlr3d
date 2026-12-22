@@ -1330,4 +1330,20 @@ final class FeatureGraphEvalTests: XCTestCase {
         XCTAssertEqual(spine.count, 2, "the polyline spine is what it always was")
         XCTAssertEqual(decoded.outputBodyIDs, [bodyID])
     }
+
+    func testHelixSpecLeftHandedRoundTripAndLegacyDecode() throws {
+        let spec = HelixSpec(axisPoint: .zero, axisDirection: SIMD3(0, 0, 1),
+                             referenceDirection: SIMD3(1, 0, 0),
+                             radius: 5, pitch: 2, turns: 3, leftHanded: true)
+        let encoded = try JSONEncoder().encode(spec)
+        let decoded = try JSONDecoder().decode(HelixSpec.self, from: encoded)
+        XCTAssertTrue(decoded.leftHanded)
+
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        json.removeValue(forKey: "leftHanded")
+        let legacyData = try JSONSerialization.data(withJSONObject: json)
+        let legacyDecoded = try JSONDecoder().decode(HelixSpec.self, from: legacyData)
+        XCTAssertFalse(legacyDecoded.leftHanded)
+        XCTAssertEqual(legacyDecoded.radius, 5)
+    }
 }
