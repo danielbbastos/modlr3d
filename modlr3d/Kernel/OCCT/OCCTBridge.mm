@@ -5852,18 +5852,30 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
 
     if (sharpCorners) {
         OCCTShape *sharp = nil;
+        // Read below, so it can't be the caller's: that one may be nil.
+        OCCTOpStatus *attempt = [[OCCTOpStatus alloc] init];
         try {
             TopoDS_Shape built;
             std::vector<M3DHistEdge> histEdges;
             if (M3DShellBuildSharp(input, openFaces, offset, outward, wantHistory,
-                                   status, built, histEdges)) {
+                                   attempt, built, histEdges)) {
                 sharp = M3DShellFinish(sourceShape, input, built, histEdges,
-                                       outward, status, history);
+                                       outward, attempt, history);
             }
         } catch (...) {
             sharp = nil;
         }
-        if (sharp != nil) return sharp;
+        if (sharp != nil) {
+            M3DSetStatus(status, attempt.code, attempt.detail);
+            return sharp;
+        }
+        // Cancelled or out of time says nothing about sharp corners, and
+        // whoever cancelled may be waiting for the kernel: no second attempt.
+        if (M3DIsThreadCancelled() || attempt.code == OCCTOpCodeTimedOut) {
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
+                          @"the operation exceeded the kernel deadline");
+            return nil;
+        }
         // An inward wall's sharp/round difference is only at concave
         // corners, and today's path already shells it: never refuse what
         // shelled before. Outward, falling back would silently deliver

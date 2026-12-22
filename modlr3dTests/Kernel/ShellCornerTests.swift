@@ -104,8 +104,9 @@ final class ShellCornerTests: XCTestCase {
     }
 
     /// The filleted pipe junction needs the C0-split retry (see
-    /// ShellOverFilletTests); asking for sharp inward still shells it.
-    func testSharpInwardFallsBackOnABodyThatNeedsTheSplit() throws {
+    /// ShellOverFilletTests), which only the round path has.
+    private func pipeJunctionShell(_ corner: ShellCorner) throws
+        -> (body: BRepHandle, shell: () -> Result<BRepHandle, OCCTOpError>) {
         let bundle = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/Captures/filleted-pipe-junction-shell-c0", isDirectory: true)
@@ -115,10 +116,42 @@ final class ShellCornerTests: XCTestCase {
         let points = try XCTUnwrap(params["points"] as? [[Double]]).map { SIMD3($0[0], $0[1], $0[2]) }
         let thickness = try XCTUnwrap(params["thickness"] as? Double)
         let tolerance = try XCTUnwrap(params["tolerance"] as? Double)
-        let sharp = try OCCTKernel.shellResult(body, openingAt: points, thickness: thickness,
-                                               tolerance: tolerance, corner: .sharp).get()
+        return (body, { OCCTKernel.shellResult(body, openingAt: points, thickness: thickness,
+                                               tolerance: tolerance, corner: corner) })
+    }
+
+    /// Asking for sharp inward still shells a body only round can build.
+    func testSharpInwardFallsBackOnABodyThatNeedsTheSplit() throws {
+        let (body, shell) = try pipeJunctionShell(.sharp)
+        let sharp = try shell().get()
         XCTAssertTrue(OCCTKernel.healthReport(for: sharp).isValid)
         XCTAssertLessThan(OCCTKernel.volume(sharp), OCCTKernel.volume(body))
+    }
+
+    /// Once cancelled, a failed sharp attempt does not start the round one:
+    /// whoever cancelled may be waiting for the kernel.
+    func testACancelledSharpInwardShellDoesNotFallBackToRound() throws {
+        let (_, shell) = try pipeJunctionShell(.sharp)
+        let token = OCCTCancelToken()
+        token.cancel()
+        let result = OCCTKernel.withCancelToken(token) { shell() }
+        guard case .failure(.timedOut) = result else {
+            return XCTFail("expected .timedOut, got \(result)")
+        }
+    }
+
+    /// A cancelled outward shell is not a refusal: it says nothing about
+    /// whether sharp corners can be built.
+    func testACancelledSharpOutwardShellIsNotARefusal() throws {
+        let cube = try cube20()
+        let token = OCCTCancelToken()
+        token.cancel()
+        let result = OCCTKernel.withCancelToken(token) {
+            OCCTKernel.shellResult(cube, openingAt: [], thickness: -1, tolerance: 0.5, corner: .sharp)
+        }
+        guard case .failure(.timedOut) = result else {
+            return XCTFail("expected .timedOut, got \(result)")
+        }
     }
 
     // MARK: Arrow anchor
