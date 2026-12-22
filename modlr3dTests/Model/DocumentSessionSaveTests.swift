@@ -446,5 +446,44 @@ final class DocumentSessionSaveTests: XCTestCase {
         ])
         XCTAssertEqual(afterN1.rollbackIndex, 5)
     }
+
+    func testMergeFeatureOrderDeletedAnchorReanchorsToPreviousSurvivingNode() {
+        let uFirst = UUID()
+        let uMid = UUID()
+        let n0 = makeBoxNode("F0")
+        let n1 = makeBoxNode("F1")
+        let n2 = makeBoxNode("F2")
+
+        let timeline: [DocumentSession.FeatureTimelineSlot] = [
+            .readable(n0.id.raw),
+            .unreadable(uFirst),
+            .readable(n1.id.raw),
+            .unreadable(uMid),
+            .readable(n2.id.raw),
+        ]
+
+        // Delete n1 (the anchor for uMid): uMid re-anchors after n0 without
+        // colliding with any live orderIndex.
+        let afterDeleteMiddle = DocumentSession.mergeFeatureOrder(
+            timeline: timeline,
+            unreadableBeforeMarker: [uFirst, uMid],
+            nodes: [n0, n2],
+            rollbackIndex: 1
+        )
+        XCTAssertEqual(afterDeleteMiddle.liveOrderIndices, [0, 3])
+        XCTAssertEqual(afterDeleteMiddle.unreadableOrderIndices, [uFirst: 1, uMid: 2])
+        XCTAssertEqual(afterDeleteMiddle.rollbackIndex, 3)
+
+        // Delete n0 (the first anchor): uFirst becomes leading, uMid follows n1.
+        let afterDeleteFirst = DocumentSession.mergeFeatureOrder(
+            timeline: timeline,
+            unreadableBeforeMarker: [uFirst],
+            nodes: [n1, n2],
+            rollbackIndex: 0
+        )
+        XCTAssertEqual(afterDeleteFirst.liveOrderIndices, [1, 3])
+        XCTAssertEqual(afterDeleteFirst.unreadableOrderIndices, [uFirst: 0, uMid: 2])
+        XCTAssertEqual(afterDeleteFirst.rollbackIndex, 1)
+    }
 }
 #endif

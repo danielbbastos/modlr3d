@@ -1159,6 +1159,7 @@ extension DocumentSession {
         do {
             try modelContext.save()
             refreshWriterLockAfterSave()
+            refreshFeatureTimelineAfterSave()
             lastSaveError = encodeFailureMessage
         } catch {
             // Silent save failures were review finding C1 — record them so
@@ -1168,6 +1169,22 @@ extension DocumentSession {
             } else {
                 lastSaveError = error.localizedDescription
             }
+        }
+    }
+
+    /// Refreshes the in-memory feature timeline from the saved `orderIndex`
+    /// layout so subsequent saves keep unreadable rows anchored to the latest
+    /// surviving order rather than the initial load-time snapshot.
+    private func refreshFeatureTimelineAfterSave() {
+        guard !unreadableRows.features.isEmpty else {
+            unreadableRows.featureTimeline = []
+            return
+        }
+        let sorted = project.features.sorted { $0.orderIndex < $1.orderIndex }
+        unreadableRows.featureTimeline = sorted.map { row in
+            unreadableRows.features.contains(row.featureID)
+                ? .unreadable(row.featureID)
+                : .readable(row.featureID)
         }
     }
 }
