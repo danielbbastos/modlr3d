@@ -625,6 +625,8 @@ struct ProjectGalleryView: View {
             }
             history.removing(doomed, fallback: survivor)
             expandedFolders.subtract(doomed)
+        } else {
+            modelContext.rollback()
         }
     }
 
@@ -722,6 +724,7 @@ struct ProjectGalleryView: View {
                 ProjectVersionStore.shared.removeAll(key)
             }
         } catch {
+            modelContext.rollback()
             // Don't fail silently — the grid would still show the designs.
             importErrorMessage = L("Couldn't delete the selected designs. \(error.localizedDescription)")
         }
@@ -756,6 +759,8 @@ struct ProjectGalleryView: View {
         modelContext.delete(project)
         if save() {
             ProjectVersionStore.shared.removeAll(versionsKey)
+        } else {
+            modelContext.rollback()
         }
     }
 
