@@ -31,6 +31,10 @@ extension EditorViewModel {
         }
     }
 
+    /// A tap while picking the axis (`RevolveAxisPicker`): the best line
+    /// under the tap that lies in the sketch plane becomes the axis. Lines
+    /// hit only outside the plane get a reason; a miss does nothing; a
+    /// profile that crosses the picked axis keeps the pick open.
     func pickRevolveAxis(ray: Ray) {
         guard let context = toolContext,
               let sketchID = context.sketchID,
@@ -40,95 +44,66 @@ extension EditorViewModel {
             return
         }
         let plane = context.plane
-        let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
-        let n = plane.normal
-        let planeNormal = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-        guard let t = ray.intersect(planePoint: planePoint, planeNormal: planeNormal) else { return }
-        let world = ray.point(at: t)
-        let local = plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
-
-        let tolerance = SnapEngine.pointTolerance * 2
-
-        // A construction axis lying in the sketch plane is a first-class
-        // revolve axis (spec §6.2 — "creating an axis for a revolved body" is
-        // one of the manual's own stated reasons to make one). Checked before
-        // sketch lines because an axis is the more deliberate choice: you had
-        // to build it.
-        if let axis = nearestUsableRevolveAxis(to: world, plane: plane, tolerance: tolerance) {
-            applyRevolveAxis(axis, context: context)
-            return
+        var candidates: [RevolveAxisPicker.Candidate] = []
+        for axis in session.document.axes where !axis.isHidden {
+            let (start, end) = axis.endpoints
+            candidates.append(.init(kind: .constructionAxis, start: start, end: end, label: axis.name))
         }
-
-        // Otherwise the nearest line entity within a forgiving tap tolerance;
-        // taps that miss everything keep the picking mode armed. Construction
-        // lines are preferred axis candidates (spec §3.3): any construction hit
-        // beats any regular hit; ties within a class break by distance.
-        var best: (a: SIMD2<Double>, b: SIMD2<Double>, distance: Double, isConstruction: Bool)?
         for entity in sketch.entities {
             guard case .line(let id, let a, let b) = entity else { continue }
-            let d = Self.distanceToSegment(local, a: a, b: b)
-            guard d <= tolerance else { continue }
-            let isConstruction = sketch.isConstruction(id)
-            let better: Bool = if let current = best {
-                isConstruction != current.isConstruction
-                    ? isConstruction
-                    : d < current.distance
-            } else {
-                true
-            }
-            if better {
-                best = (a, b, d, isConstruction)
+            let construction = sketch.isConstruction(id)
+            candidates.append(.init(
+                kind: construction ? .constructionLine : .sketchLine,
+                start: sketch.plane.toWorld(a), end: sketch.plane.toWorld(b),
+                label: construction ? L("Construction line") : L("Sketch line")))
+        }
+        for body in session.document.bodies where !body.isHidden {
+            for edge in RevolveAxisPicker.straightEdges(
+                kernelSegments: body.render.kernelEdgeSegments, kernelIDs: body.render.kernelEdgeIDs,
+                meshSegments: body.edges.segments, transform: body.transform.matrixFloat) {
+                candidates.append(.init(kind: .bodyEdge, start: edge.0, end: edge.1, label: L("Edge")))
             }
         }
-        guard let line = best else { return }
-        applyRevolveAxis(
-            RevolveAxis(point: line.a, direction: line.b - line.a), context: context)
+        candidates += RevolveAxisPicker.worldAxes.map { axis in
+            var named = axis
+            named.label = L("\(axis.label) axis")
+            return named
+        }
+        // Body edges behind a nearer surface of the document can't be hit
+        // (the tool's own preview is not in the way).
+        let occluders = ViewportScene(bodies: scene.bodies.filter { $0.id != toolPreviewID })
+        let depth = HitTester.pickBody(ray: ray, in: occluders).map { Double($0.distance) }
+        let tolerance = SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
+        switch RevolveAxisPicker.pick(
+            rayOrigin: SIMD3<Double>(ray.origin), rayDirection: SIMD3<Double>(ray.direction),
+            candidates: candidates, plane: plane, tolerance: tolerance, occlusionDepth: depth) {
+        case .miss:
+            return
+        case .notInPlane:
+            showNotice(L("That axis isn't in the sketch's plane."))
+        case .picked(let candidate):
+            applyRevolveAxis(RevolveAxisPicker.axis(of: candidate, in: plane),
+                             label: candidate.label, context: context)
+        }
     }
 
-    /// Commit a chosen revolve axis into the live tool context, or report the
-    /// one failure.
-    func applyRevolveAxis(_ axis: RevolveAxis, context: ToolContext) {
+    /// Commit a chosen revolve axis into the live tool context at a full
+    /// turn, or report the one failure and stay in the pick.
+    func applyRevolveAxis(_ axis: RevolveAxis, label: String? = nil, context: ToolContext) {
+        guard ApproximateRevolve.plan(profile: context.profile, holes: context.holes,
+                                      plane: context.plane, axis: axis) != nil else {
+            // Profile crosses (or collapses onto) the axis.
+            showNotice(L("The profile crosses the axis line. Pick a line beside the profile."))
+            return
+        }
+        // A new axis starts again: no job, mesh or result of the old one.
+        resetRevolveState()
         var candidate = context
         candidate.kind = .revolve(axis: axis, angle: 360)
         rebuildToolPreview(&candidate)
-        guard candidate.preview != nil else {
-            // Profile crosses (or collapses onto) the axis, which is an error.
-            errorMessage = L("The profile crosses the axis line. Pick a line beside the profile.")
-            mode = .extruding
-            return
-        }
+        revolveAxisLabel = label
         toolContext = candidate
         mode = .extruding
-    }
-
-    /// The nearest visible construction axis to a tapped world point that can
-    /// actually serve as a revolve axis for `plane`.
-    ///
-    /// "Can serve" means it LIES IN the plane: revolving a profile about an
-    /// axis skew to its own plane is not defined, so an axis that merely
-    /// passes nearby is rejected rather than silently projected onto the plane
-    /// (which would revolve about a line the user never drew).
-    func nearestUsableRevolveAxis(
-        to world: SIMD3<Float>, plane: SketchPlane, tolerance: Double
-    ) -> RevolveAxis? {
-        let p = SIMD3<Double>(Double(world.x), Double(world.y), Double(world.z))
-        var best: (axis: RevolveAxis, distance: Double)?
-        for axis in session.document.axes where !axis.isHidden {
-            let distance = axis.distance(to: p)
-            guard distance <= tolerance else { continue }
-            let (start, end) = axis.endpoints
-            // Both ends on the plane ⇒ the whole (infinite) line is on it.
-            guard abs(simd_dot(start - plane.origin, plane.normal)) <= tolerance,
-                  abs(simd_dot(end - plane.origin, plane.normal)) <= tolerance
-            else { continue }
-            let a = plane.toLocal(start)
-            let b = plane.toLocal(end)
-            guard simd_length(b - a) > 1e-9 else { continue }
-            if best == nil || distance < best!.distance {
-                best = (RevolveAxis(point: a, direction: b - a), distance)
-            }
-        }
-        return best?.axis
     }
 
     static func distanceToSegment(
@@ -568,9 +543,8 @@ extension EditorViewModel {
                 extrudeDragAnchor = nil // head-on: screen-space fallback
             }
             toolDragStartValue = distance
-        case .revolve(_, let angle):
-            extrudeDragAnchor = nil // angle drags are always screen-space
-            toolDragStartValue = angle
+        case .revolve:
+            return false // the ring handle (`beginRevolveDrag`)
         case .sweep, .loft:
             return false // no drag-editable parameter
         }
@@ -605,12 +579,8 @@ extension EditorViewModel {
             } else {
                 setExtrudeDistance(value)
             }
-        case .revolve:
-            let raw = toolDragStartValue + screenDeltaWorld * Self.revolveDegreesPerWorldUnit
-            // Fixed 5° steps, like the rotate gizmo.
-            setRevolveAngle(GridScale.snapRotation(raw, snapToGrid: AppSettings.shared.snapToGrid))
-        case .sweep, .loft:
-            break // no drag-editable parameter
+        case .revolve, .sweep, .loft:
+            break // the ring drags a revolve; sweep and loft have no drag
         }
     }
 

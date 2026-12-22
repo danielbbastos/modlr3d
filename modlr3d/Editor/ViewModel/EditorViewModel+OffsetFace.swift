@@ -459,15 +459,20 @@ extension EditorViewModel {
     }
 
     func commitRevolve(_ context: ToolContext, angle: Double) {
-        guard angle >= 1, let preview = context.preview else {
+        // Signed: a negative angle turns the other way.
+        guard abs(angle) > 1e-6, let preview = context.preview,
+              let plan = revolvePlan(for: context) else {
             cancelTool()
             return
         }
         // The revolved solid has no push/pull direction: no subtract sample;
-        // overlapping bodies merge by union, otherwise it's a new body.
+        // overlapping bodies merge by union, otherwise it's a new body. The
+        // scan for them takes the light mesh: the exact solid's display
+        // triangles (tens of thousands on a round section) would hold the
+        // main actor for seconds.
         commitToolResult(
             preview: preview,
-            mergeTool: preview.euclidMesh(),
+            mergeTool: ApproximateRevolve.euclidMesh(plan, angleDegrees: angle),
             sample: nil,
             title: L("Revolve"),
             context: context
@@ -877,21 +882,7 @@ extension EditorViewModel {
 
     /// New stand-alone body from the preview, pivot at the profile centroid.
     func addStandaloneToolBody(preview: Body, title: String, context: ToolContext) {
-        let centroidWorld = context.plane.toWorld(context.profile.centroid)
-        var transform = Transform3D.identity
-        transform.translation = centroidWorld
-        let localMesh = preview.euclidMesh().translated(
-            by: Vector(-centroidWorld.x, -centroidWorld.y, -centroidWorld.z)
-        )
-
-        let name = session.document.uniqueBodyName(base: title)
-        let body = Body(
-            name: name,
-            transform: transform,
-            primitive: nil,
-            euclidMesh: localMesh,
-            revision: preview.meshRevision
-        )
+        let bodyID = BodyID()
         let hides = consumedSketchHideCommands(context)
         /// False once the tool this commit came from is gone (see
         /// `commitToolResult`).
@@ -902,7 +893,7 @@ extension EditorViewModel {
         if let node = toolFeatureNode(
             context: context,
             boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
-            outputBodyIDs: [body.id]) {
+            outputBodyIDs: [bodyID]) {
             toolCommitOutstanding = true
             let generation = toolGeneration
             session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
@@ -910,7 +901,7 @@ extension EditorViewModel {
                 self.toolCommitOutstanding = false
                 ui = generation == self.toolGeneration
                 if self.session.lastEvalErrors[node.id] == nil,
-                   self.session.document.bodies.contains(where: { $0.id == body.id }) {
+                   self.session.document.bodies.contains(where: { $0.id == bodyID }) {
                     self.finishToolCommitIfCurrent(ui)
                     return
                 }
@@ -921,14 +912,31 @@ extension EditorViewModel {
         }
         meshCommit()
 
-        // The preview mesh, when the replay errored.
+        // The preview mesh, when the replay errored. Made only here: turning
+        // an exact preview's display triangles into a mesh can take seconds.
         func meshCommit() {
+            let centroidWorld = context.plane.toWorld(context.profile.centroid)
+            var transform = Transform3D.identity
+            transform.translation = centroidWorld
+            let localMesh = preview.euclidMesh().translated(
+                by: Vector(-centroidWorld.x, -centroidWorld.y, -centroidWorld.z)
+            )
+
+            let name = session.document.uniqueBodyName(base: title)
+            let body = Body(
+                id: bodyID,
+                name: name,
+                transform: transform,
+                primitive: nil,
+                euclidMesh: localMesh,
+                revision: preview.meshRevision
+            )
             var commands: [DocumentCommand] = [AddBodyCommand(body: body, title: title)]
             commands.append(contentsOf: hides)
             if let node = toolFeatureNode(
                 context: context,
                 boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
-                outputBodyIDs: [body.id]) {
+                outputBodyIDs: [bodyID]) {
                 commands.append(AppendFeatureCommand(node: node))
             }
             if commands.count == 1 {

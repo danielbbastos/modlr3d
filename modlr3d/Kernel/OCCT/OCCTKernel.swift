@@ -436,8 +436,8 @@ nonisolated enum OCCTKernel {
     /// error and which the mesh path reports as empty geometry.
     ///
     /// `angleRadians` is named for its units on purpose: the feature graph
-    /// stores revolve angles in DEGREES (`KernelOps.revolve` ends with
-    /// `intersectWithWedge(solid, degrees:)`), while OCCT wants radians. Passing
+    /// stores revolve angles in DEGREES (`KernelOps.revolve` and
+    /// `ApproximateRevolve` take degrees), while OCCT wants radians. Passing
     /// 360 straight through would not fail loudly — a 360-radian revolve still
     /// closes into a full solid — so the mistake would have looked correct.
     static func revolveSolid(outer: Profile, holes: [Profile], plane: SketchPlane,

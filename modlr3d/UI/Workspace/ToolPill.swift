@@ -393,7 +393,7 @@ enum ToolPillState {
         if vm.faceRotateActive { return L("Drag a ring to tilt the solid") }
         guard let outline = vm.toolOutline else { return "" }
         switch vm.mode {
-        case .pickingRevolveAxis: return L("Tap a sketch line to use as the axis")
+        case .pickingRevolveAxis: return L("Tap a line, edge or axis to revolve around")
         case .pickingSweepPath: return sweepText(outline)
         case .pickingLoftProfiles: return loftText(outline)
         default: break
@@ -404,7 +404,7 @@ enum ToolPillState {
             if outline.curvedRegion { return L("Curved face — no push/pull or transform") }
             if vm.mode == .extruding { return L("Drag the arrow, or type a distance") }
             return L("Face selected — drag it to push or pull")
-        case .revolve: return L("Drag to sweep, or type an angle")
+        case .revolve: return vm.revolveInvalidReason ?? L("Drag the ring, or type an angle")
         case .offsetPlane: return L("Drag the arrow, or type a distance")
         case .sweep: return sweepText(outline)
         case .loft: return loftText(outline)

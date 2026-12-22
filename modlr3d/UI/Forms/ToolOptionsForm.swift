@@ -82,7 +82,7 @@ struct ToolOptionsForm: View {
     @ViewBuilder
     private func content(_ outline: EditorViewModel.ToolOutline) -> some View {
         if viewModel.mode == .pickingRevolveAxis {
-            note(L("Tap a sketch line to use as the axis"))
+            note(L("Tap a line, edge or axis to revolve around"))
         } else {
             switch outline.kind {
             case .extrude:
@@ -301,20 +301,82 @@ struct ToolOptionsForm: View {
         }
     }
 
+    /// Revolve: the axis (its chip's x picks it again), the signed angle
+    /// with 5° steps, and the same Result chips as Extrude.
     private var revolveOptions: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             OptionGroup {
+                OptionRow(L("Axis")) {
+                    HStack(spacing: 4) {
+                        Text(viewModel.revolveAxisLabel ?? L("Axis"))
+                        Button {
+                            viewModel.reopenRevolveAxisPick()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(L("Pick another axis"))
+                        .accessibilityIdentifier("RevolveClearAxis")
+                    }
+                    .font(.callout)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("RevolveAxisChip")
+                }
                 OptionRow(L("Angle")) {
-                    ToolNumberField(
-                        placeholder: L("Angle"), kind: .plain, width: 90, identifier: "RevolveAngleField",
-                        get: { viewModel.toolContext?.angle ?? 360 },
-                        set: { viewModel.setRevolveAngle($0) },
-                        onSubmit: { viewModel.commitTool() }
-                    )
+                    HStack(spacing: 2) {
+                        Button {
+                            viewModel.stepRevolveAngle(up: false)
+                        } label: {
+                            Image(systemName: "minus")
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(L("Decrease angle"))
+                        .accessibilityIdentifier("RevolveAngleMinus")
+                        ToolNumberField(
+                            placeholder: L("Angle"), kind: .plain, width: 70, identifier: "RevolveAngleField",
+                            get: { viewModel.toolContext?.angle ?? 360 },
+                            set: { viewModel.setRevolveAngle($0) },
+                            onSubmit: { viewModel.commitTool() }
+                        )
+                        Button {
+                            viewModel.stepRevolveAngle(up: true)
+                        } label: {
+                            Image(systemName: "plus")
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(L("Increase angle"))
+                        .accessibilityIdentifier("RevolveAnglePlus")
+                    }
                 }
             }
-            note(L("Drag to sweep, or type an angle"))
+            if let reason = viewModel.revolveInvalidReason {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("RevolveRefusal")
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Result")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
+                    ForEach(BooleanOverride.allCases, id: \.self) { kind in
+                        resultChip(kind, selected: viewModel.toolOutline?.booleanOverride == kind)
+                    }
+                }
+            }
+            note(L("Drag the ring, or type an angle"))
         }
+        .disabled(viewModel.isComputingRevolveCommit)
     }
 
     private var offsetPlaneOptions: some View {

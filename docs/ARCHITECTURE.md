@@ -22,7 +22,7 @@ modlr3d/
 │   ├── OCCT/             # OCCTBridge split by domain + OCCTKernel, ShapeAncestry, ShapeHealth
 │   ├── ConstraintSolver/ # 2D sketch solver & linear algebra
 │   ├── Sketch/           # SketchTypes, Connectivity, Offset, Mirror, Transform, Spline, Profile*, Text
-│   ├── SolidOps/         # Extrude*, OffsetFace, ReplaceFace, DeleteFace, Shell, Split, Pattern, Imprint, Wrap, SweepLoft
+│   ├── SolidOps/         # Extrude*, OffsetFace, ReplaceFace, DeleteFace, Shell, Split, Pattern, Imprint, Wrap, SweepLoft, ApproximateRevolve, RevolveValidity
 │   ├── Construction/     # Planes, Axes, Projection, Section*, Measure*
 │   ├── Drawing/          # DrawingSheet, Views, Annotations, Projection, Export, SymbolKit
 │   ├── IO/               # STEP, STL, OBJ, 3MF, GLB, USDZ, SVG, DXF, Blend, FreeCAD, Slicer, MeshImport
