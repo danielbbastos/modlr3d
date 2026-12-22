@@ -792,6 +792,8 @@ struct ProjectGalleryView: View {
         modelContext.delete(project)
         if save() {
             store.record(ProjectArchive.archive(from: restored), key: key, note: L("Restored from version \(number)"))
+        } else {
+            modelContext.rollback()
         }
     }
 

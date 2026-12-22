@@ -34,7 +34,7 @@ struct modlr3dApp: App {
         #endif
     }
 
-    @State private var storeState = StoreContainerState()
+    @State private var storeState = StoreContainerState.shared
 
     #if DEBUG
     /// Debug hook (`M3D_RESET_STORE=1`): delete the SwiftData store before it
@@ -100,6 +100,8 @@ struct modlr3dApp: App {
 @MainActor
 @Observable
 private final class StoreContainerState {
+    static let shared = StoreContainerState()
+
     var container: ModelContainer?
     var errorMessage: String?
     let storeURL: URL
@@ -117,7 +119,7 @@ private final class StoreContainerState {
         PersistedVariable.self,
     ])
 
-    init() {
+    private init() {
         let modelConfiguration = ModelConfiguration(schema: Self.schema, isStoredInMemoryOnly: false)
         self.storeURL = modelConfiguration.url
         #if DEBUG

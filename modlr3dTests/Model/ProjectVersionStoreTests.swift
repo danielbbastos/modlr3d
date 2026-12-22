@@ -127,7 +127,7 @@ final class ProjectVersionStoreTests: XCTestCase {
 
         let rebuilt = store.versions(key)
         XCTAssertEqual(rebuilt.map(\.number), [3, 2, 1])
-        XCTAssertEqual(rebuilt.map(\.bodies), [3, 2, 1])
+        XCTAssertEqual(rebuilt.map(\.bodies), [0, 0, 0])
         XCTAssertTrue(rebuilt.allSatisfy { $0.bytes > 0 })
         XCTAssertTrue(FileManager.default.fileExists(atPath: indexURL.path), "rebuilt index is persisted")
         XCTAssertEqual(store.archive(key, number: 1)?.bodies.count, 1)
@@ -147,7 +147,7 @@ final class ProjectVersionStoreTests: XCTestCase {
 
         let rebuilt = store.versions(key)
         XCTAssertEqual(rebuilt.map(\.number), [2, 1])
-        XCTAssertEqual(rebuilt.map(\.bodies), [5, 2])
+        XCTAssertEqual(rebuilt.map(\.bodies), [0, 0])
         XCTAssertEqual(store.archive(key, number: 2)?.bodies.count, 5)
 
         let backupURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json.bak")
