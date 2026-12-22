@@ -50,6 +50,13 @@ protocol ViewportGestureDelegate: AnyObject {
     func gestureHovered(at point: CGPoint?)
     /// The Apple Pencil's double-tap (or squeeze) gesture fired.
     func gesturePencilDoubleTapped()
+    /// Whether pointer clicks should fire `.single` immediately without
+    /// waiting out the double-tap window (used outside sketch mode).
+    var gesturePrefersImmediatePointerClick: Bool { get }
+}
+
+extension ViewportGestureDelegate {
+    var gesturePrefersImmediatePointerClick: Bool { false }
 }
 
 /// What made a tap. Each has a different job: a finger navigates
@@ -309,7 +316,12 @@ final class ViewportGestureController: NSObject {
             let dy = translation.y - lastScrollTranslation.y
             lastScrollTranslation = translation
             let direction: CGFloat = AppSettings.shared.reverseZoom ? -1 : 1
-            renderer.camera.zoom(scale: Float(exp(dy * 0.01 * direction)))
+            renderer.camera.zoom(
+                scale: Float(exp(dy * 0.01 * direction)),
+                around: gesture.location(in: view),
+                viewportSize: view.bounds.size,
+                centerOffset: renderer.centerOffset
+            )
             redraw()
             cameraChanged?()
         default:
@@ -383,12 +395,17 @@ final class ViewportGestureController: NSObject {
     }
 
     @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
-        guard let renderer else { return }
+        guard let view, let renderer else { return }
         switch gesture.state {
         case .began:
             beginInteractive()
         case .changed:
-            renderer.camera.zoom(scale: Float(gesture.scale))
+            renderer.camera.zoom(
+                scale: Float(gesture.scale),
+                around: gesture.location(in: view),
+                viewportSize: view.bounds.size,
+                centerOffset: renderer.centerOffset
+            )
             gesture.scale = 1
             redraw()
             cameraChanged?()
@@ -407,7 +424,9 @@ final class ViewportGestureController: NSObject {
             point: gesture.location(in: view), time: CACurrentMediaTime(),
             byFinger: tapIsFinger, shift: gesture.modifierFlags.contains(.shift),
             byPencil: tapIsPencil)
-        deliver(taps.tap(tap))
+        let input = TapInputKind(tap)
+        let immediate = input == .pointer && (delegate?.gesturePrefersImmediatePointerClick ?? false)
+        deliver(taps.tap(tap, emitSingleImmediately: immediate))
         guard taps.pending != nil else { return }
         // Not a double-tap once the window closes: deliver it as a single tap.
         let generation = taps.generation

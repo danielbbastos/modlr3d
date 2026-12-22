@@ -141,6 +141,14 @@ struct SettingsView: View {
                         .accessibilityIdentifier("SettingsKeyboardShortcuts")
                 }
 
+                Section("Apple Pencil") {
+                    Toggle("Draw with Apple Pencil Only", isOn: $settings.drawWithApplePencilOnly)
+                        .accessibilityIdentifier("SettingsDrawWithApplePencilOnly")
+                    Text("When on, finger drags always navigate and never draw or grab tool handles.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Graphics") {
                     Picker("Anti-Aliasing", selection: $settings.antiAliasing) {
                         Text("Off").tag(1)

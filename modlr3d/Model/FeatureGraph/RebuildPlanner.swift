@@ -82,6 +82,7 @@ enum RebuildPlanner {
         }
 
         var commands: [DocumentCommand] = leadingCommands
+        let affectedByErrors = Self.errorAffectedBodyIDs(in: editedGraph, errors: result.errors)
 
         // Replace bodies that still exist; add ones the graph newly produced.
         // Preserve user-owned metadata the replay doesn't carry.
@@ -104,6 +105,19 @@ enum RebuildPlanner {
                 // no replace — no re-mint, no GPU rebuild, no undo noise. A node
                 // that actually ran minted a fresh revision and still replaces.
                 if existing.meshRevision == body.meshRevision { continue }
+                // A failed replay (e.g. a degenerate fillet/feature) can produce
+                // an empty or open shell; keep the previous closed solid instead
+                // of replacing it with broken geometry. Scope the guard to
+                // bodies produced or consumed by a failing node so an unrelated
+                // node's error does not block legitimate updates (`result.errors`
+                // already carries the failing node's diagnostic).
+                if Self.shouldKeepExistingSolid(
+                    existing: existing,
+                    candidate: body,
+                    hasErrors: affectedByErrors.contains(body.id)
+                ) {
+                    continue
+                }
                 var after = body
                 after.name = existing.name
                 after.isHidden = existing.isHidden
@@ -141,5 +155,32 @@ enum RebuildPlanner {
             faceTables: result.faceTables,
             kernelNames: result.kernelNames,
             resultBodyIDs: result.bodies.map(\.id))
+    }
+
+    /// Body IDs produced or consumed by any node that failed during evaluation.
+    static func errorAffectedBodyIDs(
+        in graph: FeatureGraph,
+        errors: [FeatureID: FeatureError]
+    ) -> Set<BodyID> {
+        var affected = Set<BodyID>()
+        for featureID in errors.keys {
+            guard let node = graph.node(featureID) else { continue }
+            affected.formUnion(node.outputBodyIDs)
+            affected.formUnion(node.consumedBodyIDs)
+        }
+        return affected
+    }
+
+    /// Returns true when a replay that reported errors would downgrade an
+    /// existing closed solid into an open shell or empty mesh.
+    static func shouldKeepExistingSolid(existing: Body, candidate: Body, hasErrors: Bool) -> Bool {
+        hasErrors && isSolid(existing) && !isSolid(candidate)
+    }
+
+    private static func isSolid(_ body: Body) -> Bool {
+        if let brep = body.brep {
+            return OCCTKernel.solidCount(brep) > 0
+        }
+        return MeshIntegrity.isClosed(body.render)
     }
 }

@@ -50,6 +50,28 @@ final class CameraTests: XCTestCase {
                        "zooming out past the ceiling holds; it never pulls the camera in")
     }
 
+    func testAnchoredZoomKeepsWorldPointUnderCursorFixed() {
+        let anchor = CGPoint(x: 240, y: 180)
+        let aspect = Float(viewport.width / viewport.height)
+        for projection in [CameraProjection.perspective(fovY: TurntableCamera.defaultFovY), .orthographic] {
+            var camera = TurntableCamera()
+            camera.projection = projection
+            let normal = simd_normalize(camera.target - camera.position)
+            func hit(_ cam: TurntableCamera) -> SIMD3<Float> {
+                let ray = cam.ray(through: anchor, viewportSize: viewport)
+                let t = simd_dot(cam.target - ray.origin, normal) / simd_dot(ray.direction, normal)
+                return ray.origin + ray.direction * t
+            }
+            let worldBefore = hit(camera)
+            camera.zoom(scale: 1.8, around: anchor, viewportSize: viewport)
+            let clip = camera.viewProjection(aspect: aspect) * SIMD4(worldBefore, 1)
+            let screenX = (Double(clip.x / clip.w) + 1) / 2 * viewport.width
+            let screenY = (1 - Double(clip.y / clip.w)) / 2 * viewport.height
+            XCTAssertEqual(screenX, anchor.x, accuracy: 0.25, "\(projection) x")
+            XCTAssertEqual(screenY, anchor.y, accuracy: 0.25, "\(projection) y")
+        }
+    }
+
     // MARK: - Fit
 
     /// The 40 × 24 mm mounting plate with its 4.5 mm boss (Y up).

@@ -169,6 +169,48 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
         distance = min(max(distance / scale, 0.05), max(Self.maxZoomDistance, distance))
     }
 
+    /// Zooms while keeping the world point under `point` (on the camera-facing
+    /// plane through `target`) pinned on screen. Works identically in both
+    /// perspective and orthographic projection.
+    mutating func zoom(
+        scale: Float,
+        around point: CGPoint,
+        viewportSize: CGSize,
+        centerOffset: SIMD2<Float> = .zero
+    ) {
+        guard scale > 0 else { return }
+        guard viewportSize.width > 0, viewportSize.height > 0 else {
+            zoom(scale: scale)
+            return
+        }
+        let planeNormal = simd_normalize(target - position)
+        let beforeHit = rayPlaneIntersection(
+            ray: ray(through: point, viewportSize: viewportSize, centerOffset: centerOffset),
+            planePoint: target,
+            planeNormal: planeNormal
+        )
+        zoom(scale: scale)
+        guard let beforeHit,
+              let afterHit = rayPlaneIntersection(
+                  ray: ray(through: point, viewportSize: viewportSize, centerOffset: centerOffset),
+                  planePoint: target,
+                  planeNormal: planeNormal
+              )
+        else { return }
+        target += beforeHit - afterHit
+    }
+
+    private func rayPlaneIntersection(
+        ray: Ray,
+        planePoint: SIMD3<Float>,
+        planeNormal: SIMD3<Float>
+    ) -> SIMD3<Float>? {
+        let denom = simd_dot(ray.direction, planeNormal)
+        guard abs(denom) > 1e-6 else { return nil }
+        let t = simd_dot(planePoint - ray.origin, planeNormal) / denom
+        return ray.origin + ray.direction * t
+    }
+
     /// Ray through a screen point (points, UIKit top-left origin).
     /// Orthographic needs no special branch: the inverse view-projection is
     /// affine (w stays 1), so unprojected near/far points yield parallel rays

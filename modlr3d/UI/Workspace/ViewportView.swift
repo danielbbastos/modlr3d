@@ -208,6 +208,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var pivotDragGrab = SIMD3<Float>.zero
     private var pivotDragNormal = SIMD3<Float>(0, 0, 1)
 
+    var gesturePrefersImmediatePointerClick: Bool { !viewModel.mode.isSketching }
+
     func gestureTapped(at point: CGPoint, shift: Bool, input: TapInputKind) {
         viewModel.tapShiftHeld = shift
         viewModel.tapInput = input
@@ -477,7 +479,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         // only navigates: a finger drag never grabs a pull arrow,
         // blend arrow, gizmo handle, section arrow or measure point — it
         // orbits. Finger-only users keep every handle.
-        if isFinger && viewModel.sawApplePencil {
+        if isFinger && (viewModel.sawApplePencil || AppSettings.shared.drawWithApplePencilOnly) {
             return false
         }
 
@@ -898,7 +900,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// A finger after a Pencil never grabs handles, so the hold may arm there.
     private func dragWouldGrabHandle(at point: CGPoint, isFinger: Bool) -> Bool {
         if let view, OrientationCube.rect(in: view.bounds.size).contains(point) { return true }
-        if isFinger && viewModel.sawApplePencil { return false }
+        if isFinger && (viewModel.sawApplePencil || AppSettings.shared.drawWithApplePencilOnly) { return false }
         if viewModel.gizmoRepositionArmed, viewModel.gizmoOrigin != nil { return true }
         if let ray = ray(at: point) {
             if viewModel.measurePointHit(ray: ray) != nil { return true }

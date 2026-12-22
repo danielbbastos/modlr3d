@@ -59,4 +59,31 @@ final class TapSequencerTests: XCTestCase {
         }
         XCTAssertFalse(both.byFinger)
     }
+
+    func testImmediateSingleFiresAtOnceWithoutDuplicateFlush() {
+        var taps = TapSequencer()
+        let first = tap(200, 200, at: 0, finger: false)
+        XCTAssertEqual(taps.tap(first, emitSingleImmediately: true), [.single(first)])
+        XCTAssertEqual(taps.flush(generation: taps.generation), [])
+        XCTAssertNil(taps.pending)
+    }
+
+    func testImmediateSingleStillPairsIntoDoubleTap() {
+        var taps = TapSequencer()
+        let first = tap(200, 200, at: 0, finger: false)
+        let second = tap(205, 198, at: 0.15, finger: false)
+        XCTAssertEqual(taps.tap(first, emitSingleImmediately: true), [.single(first)])
+        let generation = taps.generation
+        XCTAssertEqual(taps.tap(second, emitSingleImmediately: true), [.double(first)])
+        XCTAssertEqual(taps.flush(generation: generation), [])
+    }
+
+    func testImmediateSingleFarApartEmitsEachOnce() {
+        var taps = TapSequencer()
+        let first = tap(100, 100, at: 0, finger: false)
+        let second = tap(400, 300, at: 0.15, finger: false)
+        XCTAssertEqual(taps.tap(first, emitSingleImmediately: true), [.single(first)])
+        XCTAssertEqual(taps.tap(second, emitSingleImmediately: true), [.single(second)])
+        XCTAssertEqual(taps.flush(generation: taps.generation), [])
+    }
 }
