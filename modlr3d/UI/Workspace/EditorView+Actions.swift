@@ -1786,8 +1786,14 @@ extension EditorView {
                     .map(PrimitiveFields.values(for:)) ?? []
             }
             .dismissibleSheet(isPresented: Bindable(viewModel).showHelixOptions) {
-                HelixOptionsSheet { radius, pitch, turns in
-                    viewModel.commitHelixSweep(radius: radius, pitch: pitch, turns: turns)
+                HelixOptionsSheet(
+                    axes: viewModel.availableHelixAxes,
+                    profileCentroid: viewModel.toolContext?.profile.centroid ?? .zero
+                ) { radius, pitch, turns, leftHanded, axis in
+                    viewModel.commitHelixSweep(
+                        radius: radius, pitch: pitch, turns: turns,
+                        leftHanded: leftHanded, axis: axis
+                    )
                 }
             }
             .dismissibleSheet(isPresented: $showSettings) {

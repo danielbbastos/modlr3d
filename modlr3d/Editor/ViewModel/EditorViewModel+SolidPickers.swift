@@ -201,7 +201,7 @@ extension EditorViewModel {
 
         let segment = localPolyline.map { hit.plane.toWorld($0) }
         let spine: [SIMD3<Double>]
-        if case .sweep(let existing) = context.kind, existing.count >= 2 {
+        if case .sweep(let existing, _) = context.kind, existing.count >= 2 {
             guard let joined = Self.chainedSpine(existing, adding: segment) else {
                 errorMessage = L("That segment doesn't connect to the end of the path.")
                 return
@@ -391,27 +391,144 @@ extension EditorViewModel {
         )
     }
 
+    /// Axis candidates for a helical sweep in the active tool context:
+    /// visible construction axes lying in the sketch plane, then sketch lines
+    /// (construction lines first).
+    struct HelixAxisOption: Identifiable, Hashable, Sendable {
+        let id: String
+        let label: String
+        let axis: RevolveAxis
+    }
+
+    var availableHelixAxes: [HelixAxisOption] {
+        guard let context = toolContext else { return [] }
+        let plane = context.plane
+        let tolerance = SnapEngine.pointTolerance * 2
+        var options: [HelixAxisOption] = []
+        for axis in session.document.axes where !axis.isHidden {
+            let (start, end) = axis.endpoints
+            guard abs(simd_dot(start - plane.origin, plane.normal)) <= tolerance,
+                  abs(simd_dot(end - plane.origin, plane.normal)) <= tolerance
+            else { continue }
+            let a = plane.toLocal(start)
+            let b = plane.toLocal(end)
+            guard simd_length(b - a) > 1e-9 else { continue }
+            options.append(HelixAxisOption(
+                id: "axis-\(axis.id.raw.uuidString)",
+                label: axis.name,
+                axis: RevolveAxis(point: a, direction: b - a)
+            ))
+        }
+        if let sketchID = context.sketchID,
+           let sketch = session.document.sketches.first(where: { $0.id == sketchID }) {
+            var constructionCount = 0
+            var lineCount = 0
+            var constructionOptions: [HelixAxisOption] = []
+            var regularOptions: [HelixAxisOption] = []
+            for entity in sketch.entities {
+                guard case let .line(id, a, b) = entity, simd_length(b - a) > 1e-9 else { continue }
+                if sketch.isConstruction(id) {
+                    constructionCount += 1
+                    constructionOptions.append(HelixAxisOption(
+                        id: "line-\(id.uuidString)",
+                        label: "\(L("Construction Line")) \(constructionCount)",
+                        axis: RevolveAxis(point: a, direction: b - a)
+                    ))
+                } else {
+                    lineCount += 1
+                    regularOptions.append(HelixAxisOption(
+                        id: "line-\(id.uuidString)",
+                        label: "\(L("Line")) \(lineCount)",
+                        axis: RevolveAxis(point: a, direction: b - a)
+                    ))
+                }
+            }
+            options += constructionOptions + regularOptions
+        }
+        return options
+    }
+
+    /// Build the exact `HelixSpec` for either a plane-normal helix (using the
+    /// supplied `radius`) or an in-plane sketch axis (deriving the radius from
+    /// the profile centroid's perpendicular distance to the axis line).
+    nonisolated static func helixSpec(
+        profileCentroid: SIMD2<Double>,
+        in plane: SketchPlane,
+        radius: Double,
+        pitch: Double,
+        turns: Double,
+        leftHanded: Bool = false,
+        axis: RevolveAxis? = nil
+    ) -> HelixSpec? {
+        guard turns > 1e-3, abs(pitch) > 1e-9 else { return nil }
+        if let axis {
+            let dirLen = simd_length(axis.direction)
+            guard dirLen > 1e-9 else { return nil }
+            let localDir = axis.direction / dirLen
+            let centroidWorld = plane.toWorld(profileCentroid)
+            let axisOriginWorld = plane.toWorld(axis.point)
+            let axisDirWorld = simd_normalize(plane.xAxis * localDir.x + plane.yAxis * localDir.y)
+            let offset = centroidWorld - axisOriginWorld
+            let proj = simd_dot(offset, axisDirWorld) * axisDirWorld
+            let radial = offset - proj
+            let computedRadius = simd_length(radial)
+            guard computedRadius > 1e-6 else { return nil }
+            return HelixSpec(
+                axisPoint: axisOriginWorld + proj,
+                axisDirection: axisDirWorld,
+                referenceDirection: radial / computedRadius,
+                radius: computedRadius,
+                pitch: pitch,
+                turns: turns,
+                startAngle: 0,
+                leftHanded: leftHanded
+            )
+        }
+        guard radius > 1e-6 else { return nil }
+        let center = profileCentroid - SIMD2(radius, 0)
+        return HelixSpec(
+            axisPoint: plane.toWorld(center),
+            axisDirection: simd_normalize(plane.normal),
+            referenceDirection: simd_normalize(plane.xAxis),
+            radius: radius,
+            pitch: pitch,
+            turns: turns,
+            startAngle: 0,
+            leftHanded: leftHanded
+        )
+    }
+
     /// "Helix" in the extrude bar: sweep the armed profile along a generated
-    /// helical spine (coiling up the sketch-plane normal, starting at the
-    /// profile centroid) and commit immediately.
-    func commitHelixSweep(radius: Double, pitch: Double, turns: Double) {
+    /// helical spine (coiling about `plane.normal` or an in-plane axis,
+    /// starting at the profile centroid) and commit immediately.
+    func commitHelixSweep(
+        radius: Double,
+        pitch: Double,
+        turns: Double,
+        leftHanded: Bool = false,
+        axis: RevolveAxis? = nil
+    ) {
         guard var context = toolContext, case .extrude = context.kind else { return }
-        guard radius > 1e-6, turns > 1e-3, abs(pitch) > 1e-9 else {
-            errorMessage = L("Helix needs a positive radius, pitch, and turns.")
+        guard let spec = Self.helixSpec(
+            profileCentroid: context.profile.centroid,
+            in: context.plane,
+            radius: radius,
+            pitch: pitch,
+            turns: turns,
+            leftHanded: leftHanded,
+            axis: axis
+        ) else {
+            errorMessage = axis != nil
+                ? L("The profile lies on the selected axis. Pick an axis beside the profile.")
+                : L("Helix needs a positive radius, pitch, and turns.")
             return
         }
-        // Center the coil so the spine STARTS at the profile centroid — the
-        // profile rides the helix.
-        let center = context.profile.centroid - SIMD2(radius, 0)
-        let spine = HelixKit.path(
-            radius: radius, pitch: pitch, turns: turns,
-            center: center, in: context.plane
-        )
+        let spine = spec.sampledSpine(perTurn: 48)
         guard spine.count >= 2 else {
             errorMessage = L("The helix parameters produced no path.")
             return
         }
-        context.kind = .sweep(spine: spine)
+        context.kind = .sweep(spine: spine, helix: spec)
         context.sweepPathEntityIDs = []
         rebuildToolPreview(&context)
         guard context.preview != nil else {

@@ -441,4 +441,64 @@ final class SweepLoftTests: XCTestCase {
             .min() ?? 0
         XCTAssertGreaterThan(minRadial, 1.5)
     }
+
+    func testRigidHelixFramesHaveZeroRollAndRespectHandedness() {
+        let right = HelixSpec(
+            axisPoint: .zero, axisDirection: SIMD3(0, 0, 1),
+            referenceDirection: SIMD3(1, 0, 0), radius: 5, pitch: 2, turns: 1,
+            leftHanded: false
+        )
+        let left = HelixSpec(
+            axisPoint: .zero, axisDirection: SIMD3(0, 0, 1),
+            referenceDirection: SIMD3(1, 0, 0), radius: 5, pitch: 2, turns: 1,
+            leftHanded: true
+        )
+        let rightSpine = right.sampledSpine(perTurn: 48)
+        let leftSpine = left.sampledSpine(perTurn: 48)
+        XCTAssertGreaterThan(rightSpine[1].y, 0, "right-handed coils CCW about +Z")
+        XCTAssertLessThan(leftSpine[1].y, 0, "left-handed coils CW about +Z")
+        XCTAssertEqual(rightSpine.last!.z, 2, accuracy: 1e-9)
+        XCTAssertEqual(leftSpine.last!.z, 2, accuracy: 1e-9)
+
+        let rightFrames = SweepLoftKit.sweepFrames(in: xyPlane, along: rightSpine, helix: right)
+        XCTAssertEqual(rightFrames.count, rightSpine.count)
+        // After exactly one full turn, rigid screw frames return to the exact
+        // opening orientation (zero torsion-induced roll).
+        XCTAssertGreaterThan(simd_dot(rightFrames[0].u, rightFrames.last!.u), 1 - 1e-9)
+        XCTAssertGreaterThan(simd_dot(rightFrames[0].v, rightFrames.last!.v), 1 - 1e-9)
+
+        // At half a turn, u has rotated 180° around +Z.
+        let mid = rightFrames[rightFrames.count / 2]
+        let expectedMidU = SIMD3(-rightFrames[0].u.x, -rightFrames[0].u.y, rightFrames[0].u.z)
+        XCTAssertLessThan(simd_length(mid.u - expectedMidU), 1e-6)
+
+        // In-plane axis helper derives radius from centroid distance.
+        let axis = RevolveAxis(point: SIMD2(0, 0), direction: SIMD2(0, 1))
+        let inPlane = EditorViewModel.helixSpec(
+            profileCentroid: SIMD2(4, 3), in: xyPlane,
+            radius: 99, pitch: 2, turns: 2, leftHanded: true, axis: axis
+        )
+        XCTAssertNotNil(inPlane)
+        XCTAssertEqual(inPlane?.radius ?? 0, 4, accuracy: 1e-9)
+        XCTAssertEqual(inPlane?.leftHanded, true)
+        XCTAssertEqual(inPlane?.point(at: 0).x ?? 0, 4, accuracy: 1e-9)
+        XCTAssertEqual(inPlane?.point(at: 0).y ?? 0, 3, accuracy: 1e-9)
+        XCTAssertNil(EditorViewModel.helixSpec(
+            profileCentroid: SIMD2(0, 5), in: xyPlane,
+            radius: 99, pitch: 2, turns: 2, axis: axis
+        ), "profile centroid on the axis must be rejected")
+    }
+
+    func testSweepSquareAlongHelixWithInPlaneAxisIsWatertightAndOutward() throws {
+        let axis = RevolveAxis(point: .zero, direction: SIMD2(0, 1))
+        let spec = try XCTUnwrap(EditorViewModel.helixSpec(
+            profileCentroid: SIMD2(5, 0), in: xyPlane,
+            radius: 1, pitch: 2, turns: 1.5, leftHanded: true, axis: axis
+        ))
+        let profile = squareProfile(center: SIMD2(5, 0), halfSize: 0.4)
+        let mesh = KernelOps.sweep(profile: profile, in: xyPlane,
+                                   alongPath: spec.sampledSpine(perTurn: 48), helix: spec)
+        XCTAssertTrue(mesh.isWatertight)
+        XCTAssertGreaterThan(SweepLoftKit.signedVolume(of: mesh), 0)
+    }
 }

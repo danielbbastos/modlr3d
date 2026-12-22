@@ -475,6 +475,7 @@ extension EditorViewModel {
         sketchStrokeStart = nil
         activeGuides = []
         pendingInferredConstraints = []
+        session.cancelLiveSketchRebuild()
         sketchEntityDrag = nil
         sketchGizmoDrag = nil
         sketchRadialDrag = nil
@@ -629,6 +630,7 @@ extension EditorViewModel {
               let raw = rawSketchPoint(from: ray)
         else { return false }
         editingDimension = nil
+        session.cancelLiveSketchRebuild()
         sketchEntityDrag = nil
         if tool == .offset {
             // Offset Edge draws nothing: only its distance arrow drags.
@@ -971,9 +973,9 @@ extension EditorViewModel {
             maybeAddDragCoincident(drag)
             sketchEntityDrag = nil // move command already pushed/amended live
             // Phase D: an entity move reshapes any profile a feature reads —
-            // rebuild dependent features at the drag-commit boundary (cheap when
-            // nothing downstream references this sketch).
-            session.rebuildForSketchChange(drag.sketchID)
+            // commit the final rebuild cleanly (restoring any live preview
+            // bodies synchronously so undo holds the exact before -> after diff).
+            session.finishLiveSketchRebuild(sketchID: drag.sketchID)
             return
         }
         guard case .sketching(let sketchID, .some(let tool)) = mode,
