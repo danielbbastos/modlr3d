@@ -214,6 +214,8 @@ struct EditorView: View {
                 #if DEBUG
                 OpenTiming.mark("view model built")
                 #endif
+            } else {
+                viewModel?.session.reacquireWriterLockIfNeeded()
             }
             // Hand the live editor to the agent bridge. Costs nothing unless
             // the control channel is on — until something asks, this is one
@@ -243,6 +245,7 @@ struct EditorView: View {
         }
         .navigationTitle(project.name)
         .onAppear {
+            viewModel?.session.reacquireWriterLockIfNeeded()
             MacWindowTitle.want(project.name)
             // Settings ▸ Start With ▸ Last Opened Design finds it by this.
             AppSettings.shared.lastOpenedDesign = project.createdAt

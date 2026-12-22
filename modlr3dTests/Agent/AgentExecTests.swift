@@ -603,7 +603,9 @@ final class AgentExecTests: XCTestCase {
         let maxCount = AgentExec.maxPatternCount
         guard case let .pattern(_, spec)? = op("""
         {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":\(maxCount)}}
-        """) else { return }
+        """) else {
+            return XCTFail("expected .pattern at ceiling \(maxCount)")
+        }
         XCTAssertEqual(spec.count, maxCount)
 
         switch parse("""

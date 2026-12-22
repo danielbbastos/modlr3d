@@ -218,14 +218,7 @@ final class DocumentSession {
     init(project: Project, modelContext: ModelContext) {
         self.project = project
         self.modelContext = modelContext
-        let key = Self.writerKey(for: project)
-        let acquired = Self.activeWritersLock.withLock { $0.insert(key).inserted }
-        if acquired {
-            heldWriterKeyLock.withLock { $0 = key }
-            isReadOnly = false
-        } else {
-            isReadOnly = true
-        }
+        reacquireWriterLockIfNeeded()
         load()
     }
 
@@ -241,8 +234,26 @@ final class DocumentSession {
         releaseWriterLock()
     }
 
+    var holdsWriterLock: Bool {
+        heldWriterKeyLock.withLock { $0 != nil }
+    }
+
     nonisolated static func writerKey(for project: Project) -> String {
         String(describing: project.persistentModelID)
+    }
+
+    /// Re-acquires the process-wide single-writer lock if this session does not
+    /// currently hold it and no other live session holds the key.
+    func reacquireWriterLockIfNeeded() {
+        guard !holdsWriterLock else { return }
+        let key = Self.writerKey(for: project)
+        let acquired = Self.activeWritersLock.withLock { $0.insert(key).inserted }
+        if acquired {
+            heldWriterKeyLock.withLock { $0 = key }
+            isReadOnly = false
+        } else {
+            isReadOnly = true
+        }
     }
 
     nonisolated func releaseWriterLock() {

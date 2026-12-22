@@ -144,6 +144,44 @@ final class DocumentSessionSaveTests: XCTestCase {
         nextWriter.close()
     }
 
+    func testCloseReleasesLockAndReacquireWriterLockReclaimsWhenFree() throws {
+        let (context, project) = try makeContext()
+        try context.save()
+
+        let session = DocumentSession(project: project, modelContext: context)
+        defer { session.close() }
+        XCTAssertFalse(session.isReadOnly)
+        XCTAssertTrue(session.holdsWriterLock)
+
+        // Closing releases the lock so another session can take ownership.
+        session.close()
+        XCTAssertFalse(session.holdsWriterLock)
+        XCTAssertFalse(DocumentSession.activeWriters.contains(DocumentSession.writerKey(for: project)))
+
+        let otherSession = DocumentSession(project: project, modelContext: context)
+        XCTAssertFalse(otherSession.isReadOnly)
+        XCTAssertTrue(otherSession.holdsWriterLock)
+
+        // While another session holds the lock, reacquire stays read-only and skips writes.
+        session.reacquireWriterLockIfNeeded()
+        XCTAssertTrue(session.isReadOnly)
+        XCTAssertFalse(session.holdsWriterLock)
+        let sketch = Sketch(name: "Reclaimed", plane: .ground, entities: [
+            .rect(id: UUID(), min: SIMD2(-1, -1), max: SIMD2(1, 1)),
+        ])
+        session.perform(AddSketchCommand(sketch: sketch))
+        session.save()
+        XCTAssertTrue(project.sketches.isEmpty, "read-only session must skip writes while lock is held")
+
+        // Once the other session closes, reacquire reclaims write access and persists.
+        otherSession.close()
+        session.reacquireWriterLockIfNeeded()
+        XCTAssertFalse(session.isReadOnly)
+        XCTAssertTrue(session.holdsWriterLock)
+        session.save()
+        XCTAssertEqual(project.sketches.count, 1)
+    }
+
     func testOnWillUndoOrRedoFiresBeforeStateRollsBack() throws {
         let (context, project) = try makeContext()
         let session = DocumentSession(project: project, modelContext: context)
