@@ -492,9 +492,9 @@ final class AgentBridge {
             return await execBlend(body: bodyID, isFillet: isFillet, amount: amount,
                              edgeIndices: edges, on: viewModel)
 
-        case let .shell(bodyID, thickness, openFaces):
+        case let .shell(bodyID, thickness, openFaces, corner):
             return await execShell(body: bodyID, thickness: thickness,
-                             openFaces: openFaces, on: viewModel)
+                             openFaces: openFaces, corner: corner, on: viewModel)
 
         case let .pushPull(bodyID, face, distance, radial):
             return await execSingleFace(body: bodyID, face: face, name: "Push/Pull",
@@ -1263,7 +1263,7 @@ final class AgentBridge {
     /// feature.shell: open faces by kernel index, minted into FaceRefs with
     /// both signature and name.
     private func execShell(body bodyID: BodyID, thickness: Double,
-                           openFaces: [Int],
+                           openFaces: [Int], corner: ShellCorner?,
                            on viewModel: EditorViewModel) async -> AgentResponse {
         let session = viewModel.session
         let context: (body: Body, brep: BRepHandle)
@@ -1280,7 +1280,7 @@ final class AgentBridge {
         let node = FeatureNode(
             name: "Shell",
             kind: .shell(body: ref, openFaces: refs,
-                         thickness: Expr(value: thickness)),
+                         thickness: Expr(value: thickness), corner: corner),
             outputBodyIDs: [bodyID])
         return await record(node, on: viewModel)
     }

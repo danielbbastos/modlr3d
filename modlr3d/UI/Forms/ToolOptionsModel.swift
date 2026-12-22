@@ -207,10 +207,18 @@ nonisolated enum BodyTool: Equatable, Sendable {
         }
     }
 
-    /// Where the options button goes for these tools: there is never a value
-    /// pill, and the rail label needs a lit rail row (Modify-group tools).
-    func optionsLocation(_ setting: ModifyToolOptionsLocation) -> ModifyToolOptionsLocation {
-        setting.effective(hasValuePill: false, hasActiveRailRow: isModifyGroup)
+    /// The tool's arrow carries a value pill (Shell's thickness, once a face
+    /// is open).
+    var hasValuePill: Bool { self == .shell }
+
+    /// Where the options button goes for these tools: beside the value pill
+    /// only while Shell's is drawn, and the rail label needs a lit rail row
+    /// (Modify-group tools).
+    func optionsLocation(_ setting: ModifyToolOptionsLocation,
+                         pillOnScreen: Bool) -> ModifyToolOptionsLocation {
+        setting.effective(
+            hasValuePill: ToolRailRules.valuePillUsable(toolHasValuePill: hasValuePill, onScreen: pillOnScreen),
+            hasActiveRailRow: isModifyGroup)
     }
 }
 
@@ -237,14 +245,21 @@ nonisolated enum BodyToolText {
             : L("Drag to resize, or set the size in the options")
     }
 
-    static func shellStatus(hasBody: Bool, openFaces: Int) -> Status? {
-        guard hasBody, openFaces > 0 else { return nil }
+    /// Shell: the kernel's refusal of the current input, else the open-face
+    /// count.
+    static func shellStatus(hasBody: Bool, openFaces: Int, failure: String? = nil) -> Status? {
+        guard hasBody else { return nil }
+        if let failure { return Status(text: failure, isFailure: true) }
+        guard openFaces > 0 else { return nil }
         return Status(text: LCount(openFaces, one: "\(openFaces) face open", other: "\(openFaces) faces open"),
                       isFailure: false)
     }
 
-    static func shellInstruction(hasBody: Bool) -> String {
-        hasBody ? L("Tap faces to open (or Apply for a closed hollow)") : L("Tap a body to shell")
+    static func shellInstruction(hasBody: Bool, openFaces: Int = 0) -> String {
+        if !hasBody { return L("Tap a body to shell") }
+        return openFaces > 0
+            ? L("Drag the arrow or set the thickness")
+            : L("Tap faces to open (or Apply for a closed hollow)")
     }
 
     /// Replace Face is a two-stage pick: say which stage, or why the kit

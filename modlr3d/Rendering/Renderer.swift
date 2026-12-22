@@ -318,11 +318,11 @@ final class Renderer: NSObject, MTKViewDelegate {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
                 drawEdges(drawable, encoder: encoder)
             }
-            if scene.showHiddenEdges {
-                for drawable in scene.bodies where edged(drawable) {
-                    encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                    drawEdges(drawable, encoder: encoder, alphaScale: 0.25)
-                }
+            let sceneHidden = scene.showHiddenEdges
+            for drawable in scene.bodies
+            where edged(drawable) && drawable.drawsHiddenEdges(sceneWide: sceneHidden) {
+                encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
+                drawEdges(drawable, encoder: encoder, alphaScale: 0.25)
             }
         }
 
@@ -438,7 +438,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             for drawable in scene.bodies where drawable.isGhost {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
                 drawEdges(drawable, encoder: encoder, alphaScale: 0.85)
-                if scene.showHiddenEdges {
+                if drawable.drawsHiddenEdges(sceneWide: scene.showHiddenEdges) {
                     encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
                     drawEdges(drawable, encoder: encoder, alphaScale: 0.3)
                 }

@@ -312,7 +312,9 @@ refs, not numbers) — the `EdgeName`/`ElementName` vocabulary closed that:
 ```
 
 `edges`/`openFaces` are the 1-based kernel indices `/v1/edges`//v1/faces`
-report; omitted/empty `openFaces` hollows fully enclosed. The recorded
+report; omitted/empty `openFaces` hollows fully enclosed. Optional `corner`
+is `"sharp"` or `"round"` (omitted builds round; anything else is
+`bad_corner`). The recorded
 feature carries REAL refs — mesh-side signature plus the durable name — so
 it replays by identity exactly like a hand-picked blend. Verified live:
 extrude → fillet → fillet chained by re-discovery, and an open-face shell

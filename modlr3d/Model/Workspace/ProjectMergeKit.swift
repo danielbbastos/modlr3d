@@ -322,10 +322,10 @@ nonisolated enum ProjectMergeKit {
                 return .fillet(body: remap(body),
                                edges: edges.map { remap($0, translation: t) },
                                radius: radius)
-            case let .shell(body, openFaces, thickness):
+            case let .shell(body, openFaces, thickness, corner):
                 return .shell(body: remap(body),
                               openFaces: openFaces.map { remap($0, translation: t) },
-                              thickness: thickness)
+                              thickness: thickness, corner: corner)
             case let .deleteFace(body, faces):
                 return .deleteFace(body: remap(body),
                                    faces: faces.map { remap($0, translation: t) })

@@ -181,6 +181,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var sectionDragActive = false
     /// A drag scrubbing the chamfer/fillet size on the edge arrow (spec §4.3).
     private var blendDragActive = false
+    /// A drag scrubbing Shell's signed wall thickness on its face arrow.
+    private var shellDragActive = false
     /// A drag uniformly scaling a selected face (Scale tool). The factor is the
     /// grab's distance from the gizmo centre over its distance at drag start.
     private var faceScaleDragActive = false
@@ -424,9 +426,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         return hypot(point.x - handle.x, point.y - handle.y) <= Self.pullHandleTouchRadius
     }
 
-    /// World-mm drag component along the blend arrow's on-screen direction —
-    /// positive when dragging the way the arrow points (into the body).
-    private func blendDragDelta(to point: CGPoint) -> Double {
+    /// World-mm drag component along a size arrow's on-screen direction
+    /// (blend or shell) — positive when dragging the way the arrow points.
+    private func arrowDragDelta(to point: CGPoint) -> Double {
         guard let arrow = viewModel.pullArrowState else { return 0 }
         let o = SIMD3<Double>(Double(arrow.origin.x), Double(arrow.origin.y), Double(arrow.origin.z))
         guard let p0 = worldToScreenPoint(o) else { return 0 }
@@ -593,8 +595,15 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return false
         }
 
-        // Shell pick: taps toggle open faces, drags orbit.
+        // Shell pick: taps toggle open faces; grabbing the face arrow scrubs
+        // the signed wall thickness; any other drag orbits.
         if case .pickingShellFaces = viewModel.mode {
+            if let arrow = viewModel.pullArrowState,
+               hitsPullArrowScreen(point: point, arrow: arrow),
+               viewModel.beginShellDrag() {
+                shellDragActive = true
+                return true
+            }
             return false
         }
 
@@ -783,7 +792,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return
         }
         if blendDragActive {
-            viewModel.updateBlendDrag(delta: blendDragDelta(to: point))
+            viewModel.updateBlendDrag(delta: arrowDragDelta(to: point))
+            sceneDidChange()
+            return
+        }
+        if shellDragActive {
+            viewModel.updateShellDrag(delta: arrowDragDelta(to: point))
             sceneDidChange()
             return
         }
@@ -873,6 +887,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if blendDragActive {
             blendDragActive = false
             viewModel.endBlendDrag()
+            sceneDidChange()
+            return
+        }
+        if shellDragActive {
+            shellDragActive = false
+            viewModel.endShellDrag()
             sceneDidChange()
             return
         }

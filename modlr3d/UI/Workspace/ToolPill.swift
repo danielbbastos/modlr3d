@@ -92,7 +92,8 @@ struct ToolPillContent {
             return BodyToolText.blendStatus(edgeCount: count, failure: vm.blendPreviewFailure)
         case .shell:
             return BodyToolText.shellStatus(hasBody: vm.shellBodyID != nil,
-                                            openFaces: vm.shellSelectedFaces.count)
+                                            openFaces: vm.shellSelectedFaces.count,
+                                            failure: vm.shellRefusalMessage)
         case .replaceFace:
             return BodyToolText.replaceFaceStatus(refusal: vm.replaceFaceRefusal)
         case .deleteFace:
@@ -145,7 +146,8 @@ struct ToolPillContent {
             content.glyph = .system("cube.transparent")
             content.title = L("Shell")
             setStatus(bodyStatus(tool, vm))
-            content.description = BodyToolText.shellInstruction(hasBody: vm.shellBodyID != nil)
+            content.description = BodyToolText.shellInstruction(
+                hasBody: vm.shellBodyID != nil, openFaces: vm.shellSelectedFaces.count)
             content.cancelID = "ShellCancel"
             content.applyID = "ShellApply"
         case .replaceFace:

@@ -84,7 +84,7 @@ final class HistoryFaceEditTests: XCTestCase {
         vm.commitShell()
         await vm.session.rebuildsSettled()
         let shellNode = try XCTUnwrap(vm.session.document.features.nodes.last)
-        guard case let .shell(_, faces1, thickness) = shellNode.kind else { return XCTFail("shell node recorded") }
+        guard case let .shell(_, faces1, thickness, _) = shellNode.kind else { return XCTFail("shell node recorded") }
         XCTAssertEqual(faces1.count, 1)
         XCTAssertEqual(thickness.value, 2, accuracy: 1e-9)
         XCTAssertEqual(vm.session.document.features.nodes.count, 2)
@@ -107,7 +107,7 @@ final class HistoryFaceEditTests: XCTestCase {
         vm.commitShell()
         await vm.session.rebuildsSettled()
         XCTAssertEqual(vm.session.document.features.nodes.count, 2, "edited in place — no second shell")
-        guard case let .shell(_, faces2, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
+        guard case let .shell(_, faces2, _, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
             return XCTFail("shell node kept")
         }
         XCTAssertEqual(faces2.count, 2)
@@ -119,7 +119,7 @@ final class HistoryFaceEditTests: XCTestCase {
         // One undo step back to the single-face shell.
         vm.session.undo()
         await vm.session.rebuildsSettled()
-        guard case let .shell(_, faces3, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
+        guard case let .shell(_, faces3, _, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
             return XCTFail("shell node kept")
         }
         XCTAssertEqual(faces3.count, 1)
@@ -140,7 +140,7 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.shellSelectedFaces.count, 1)
         vm.cancelShell()
         XCTAssertNil(vm.shellEditingFeature)
-        guard case let .shell(_, faces, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
+        guard case let .shell(_, faces, _, _)? = vm.session.document.features.node(shellNode.id)?.kind else {
             return XCTFail("shell node kept")
         }
         XCTAssertEqual(faces.count, 1)
@@ -443,6 +443,170 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.mode, .idle)
         XCTAssertEqual(EditorViewModel.ShellPreviewDebug.counts.all, 1)
         XCTAssertLessThan(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)), before)
+    }
+
+    // MARK: Shell arrow, signed thickness, corners
+
+    private func openTopShell(_ vm: EditorViewModel, _ box: Body) {
+        vm.toggleSelection(of: box.id)
+        vm.beginShell()
+        waitUntil("initial preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        tap(vm, from: SIMD3(0, 20, 0), toward: SIMD3(0, -1, 0))
+        waitUntil("opened preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+    }
+
+    func testShellStartsSharpAtTheDefaultAndZeroCannotCommit() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        vm.toggleSelection(of: box.id)
+        vm.beginShell()
+        XCTAssertEqual(vm.shellThickness, 2, accuracy: 1e-9)
+        XCTAssertEqual(vm.shellCorner, .sharp)
+        waitUntil("preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        XCTAssertNil(vm.pullArrowState, "no open face, no arrow")
+        vm.shellThickness = 0
+        XCTAssertNil(vm.shellPreview, "zero: the original body shows")
+        XCTAssertFalse(vm.canCommitShell)
+        vm.commitShell()
+        XCTAssertEqual(vm.mode, .pickingShellFaces, "nothing to commit at zero")
+    }
+
+    func testShellArrowDragsInAndOutAcrossZero() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        let before = OCCTKernel.volume(try XCTUnwrap(box.brep))
+        openTopShell(vm, box)
+        let arrow = try XCTUnwrap(vm.pullArrowState)
+        XCTAssertEqual(arrow.handleSide, 0)
+        XCTAssertTrue(arrow.isValid)
+        let base = try XCTUnwrap(arrow.base)
+        XCTAssertEqual(base.y, 10, accuracy: 1e-4, "on the open top face's boundary")
+        XCTAssertEqual(simd_dot(arrow.direction, SIMD3(0, 1, 0)), 0, accuracy: 1e-5, "in the face's plane")
+        XCTAssertEqual(simd_distance(arrow.origin, base + arrow.direction * 2), 0, accuracy: 1e-4)
+        XCTAssertEqual(vm.extrudeArrowLabel?.hasExtent, false)
+
+        XCTAssertTrue(vm.beginShellDrag())
+        XCTAssertTrue(vm.shellDragActive)
+        vm.updateShellDrag(delta: -3)
+        XCTAssertEqual(vm.shellThickness, vm.gridSnappedLength(-1), accuracy: 1e-9)
+        XCTAssertLessThan(vm.shellThickness, 0)
+        waitUntil("outward preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        // Outward 1 mm, sharp: the new wall alone, 12·12·11 − 1000.
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.shellPreview?.brep)), 584, accuracy: 0.05)
+        vm.updateShellDrag(delta: -2)
+        XCTAssertEqual(vm.shellThickness, 0)
+        XCTAssertEqual(vm.shellThickness.sign, .plus, "no -0")
+        XCTAssertNil(vm.shellPreview)
+        XCTAssertFalse(vm.canCommitShell)
+        vm.updateShellDrag(delta: -1)
+        waitUntil("inward preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        XCTAssertLessThan(OCCTKernel.volume(try XCTUnwrap(vm.shellPreview?.brep)), before, "inward removes")
+        vm.endShellDrag()
+        XCTAssertFalse(vm.shellDragActive)
+        vm.cancelShell()
+        XCTAssertNil(vm.shellDragStartThickness)
+    }
+
+    /// 10-cube, top open, 1 mm out: sharp 12·12·11 − 1000 = 584; round
+    /// 500 + 20π + 2π/3. The sharp preview is never reused for round.
+    func testShellCornerChangeRebuildsThePreview() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        openTopShell(vm, box)
+        vm.shellThickness = -1
+        waitUntil("sharp preview") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.shellPreview?.brep)), 584, accuracy: 0.05)
+        vm.shellCorner = .round
+        XCTAssertNotEqual(vm.shellLastBuilt?.corner, .round, "the sharp build is not the round one")
+        waitUntil("round preview") { !vm.isSettlingShellPreview && vm.shellLastBuilt?.corner == .round }
+        let round = 500 + 20 * Double.pi + 2 * Double.pi / 3
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.shellPreview?.brep)), round, accuracy: 0.05)
+        vm.commitShell()
+        waitUntil("committed") { vm.mode == .idle }
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)),
+                       round, accuracy: 0.05)
+    }
+
+    func testShellEditSeedsTheCornerAndCommitStoresIt() async throws {
+        let vm = try makeViewModel()
+        let boxID = ownedBox(vm)
+        await vm.session.rebuildsSettled()
+        vm.toggleSelection(of: boxID)
+        await vm.session.rebuildsSettled()
+        vm.beginShell()
+        vm.shellCorner = .round
+        tap(vm, from: SIMD3(0, 20, 0), toward: SIMD3(0, -1, 0))
+        await vm.session.rebuildsSettled()
+        vm.commitShell()
+        await waitUntilAsync("committed") { vm.mode == .idle }
+        await vm.session.rebuildsSettled()
+        let node = try XCTUnwrap(vm.session.document.features.nodes.last)
+        guard case let .shell(_, _, _, corner) = node.kind else { return XCTFail("shell node") }
+        XCTAssertEqual(corner, .round)
+
+        XCTAssertTrue(vm.beginShellEdit(node.id))
+        XCTAssertEqual(vm.shellCorner, .round, "seeded from the node")
+        vm.cancelShell()
+
+        // A node written before corners (nil) edits as round.
+        guard case let .shell(body, faces, thickness, _) = node.kind else { return XCTFail() }
+        _ = vm.session.editFeature(node.id, to: .shell(body: body, openFaces: faces,
+                                                   thickness: thickness, corner: nil)) {}
+        await vm.session.rebuildsSettled()
+        XCTAssertTrue(vm.beginShellEdit(node.id))
+        XCTAssertEqual(vm.shellCorner, .round)
+        vm.cancelShell()
+        vm.toggleSelection(of: boxID)
+        vm.beginShell()
+        XCTAssertEqual(vm.shellCorner, .sharp, "a new shell starts sharp")
+    }
+
+    func testShellClearFacesDropsEveryOpenFaceAndTheArrow() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        openTopShell(vm, box)
+        XCTAssertNotNil(vm.pullArrowState)
+        vm.clearShellFaces()
+        XCTAssertTrue(vm.shellSelectedFaces.isEmpty)
+        XCTAssertNil(vm.pullArrowState)
+        waitUntil("closed preview lands") { !vm.isSettlingShellPreview && vm.shellPreview != nil }
+    }
+
+    func testShellPillTypedValueSetsSignedThicknessAndApplies() throws {
+        let vm = try makeViewModel()
+        let box = try analyticBox(vm)
+        openTopShell(vm, box)
+        vm.beginExtrudeArrowEdit()
+        vm.commitExtrudeArrowEdit("0")
+        XCTAssertEqual(vm.shellThickness, 0, "a typed 0 only sets it")
+        XCTAssertEqual(vm.mode, .pickingShellFaces)
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        vm.beginExtrudeArrowEdit()
+        vm.commitExtrudeArrowEdit("-1")
+        XCTAssertEqual(vm.shellThickness, AppSettings.shared.unit.mm(fromDisplay: -1), accuracy: 1e-9)
+        waitUntil("committed") { vm.mode == .idle && !vm.isComputingShellCommit }
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: box.id)?.brep)),
+                       584, accuracy: 0.05, "outward, sharp: the 12·12·11 − 1000 wall")
+    }
+
+    func testShellStepperStepsTheDisplayUnitWithoutFloatDust() {
+        var value = 0.0
+        for _ in 0..<7 { value = EditorViewModel.shellSteppedThickness(value, by: 1, unit: .millimeters) }
+        XCTAssertEqual(value, 0.7)
+        for _ in 0..<9 { value = EditorViewModel.shellSteppedThickness(value, by: -1, unit: .millimeters) }
+        XCTAssertEqual(value, -0.2)
+    }
+
+    func testMeshOnlyShellRefusesAnOutwardWall() throws {
+        let body = Body(name: "Box", transform: .identity,
+                        euclidMesh: .primitive(.box(width: 10, depth: 10, height: 10)), revision: 1)
+        XCTAssertNil(body.brep)
+        let inputs = EditorViewModel.ShellPreviewInputs(
+            source: body, thickness: -1, corner: .sharp, openPoints: [], openFaces: [])
+        let built = EditorViewModel.buildShell(inputs, revision: 1)
+        XCTAssertNil(built.body)
+        XCTAssertTrue(built.isFinal)
+        XCTAssertFalse(built.failure?.contains("thinner") ?? true)
     }
 
     // MARK: Analytic Booleans run directly off-main in OCCT

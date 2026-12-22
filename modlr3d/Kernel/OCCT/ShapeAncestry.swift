@@ -195,7 +195,7 @@ nonisolated extension OCCTKernel {
 
     static func shellResultWithAncestry(
         _ handle: BRepHandle, openingAt points: [SIMD3<Double>],
-        thickness: Double, tolerance: Double
+        thickness: Double, tolerance: Double, corner: ShellCorner = .round
     ) -> Result<(handle: BRepHandle, ancestry: ShapeAncestry), OCCTOpError> {
         guard abs(thickness) > 0 else {  // signed: negative grows outward
             return .failure(.kernelRefused(L("thickness must be non-zero")))
@@ -205,11 +205,13 @@ nonisolated extension OCCTKernel {
         guard let shape = OCCTBridge.shelledShape(
             handle.shape, atWorldPoints: pack(points),
             thickness: thickness, tolerance: tolerance,
+            sharpCorners: corner == .sharp,
             status: status, history: history) else {
             let error = OCCTOpError(status)
             KernelCapture.recordFailure(
                 op: "shell", inputs: [("shape", handle)],
                 params: ["thickness": thickness, "tolerance": tolerance,
+                         "sharpCorners": corner == .sharp,
                          "points": points.map { [$0.x, $0.y, $0.z] }],
                 error: error)
             return .failure(error)

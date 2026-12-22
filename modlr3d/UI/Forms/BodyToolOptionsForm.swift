@@ -54,15 +54,78 @@ struct BodyToolOptionsForm: View {
 
     private var shellOptions: some View {
         OptionGroup {
+            OptionRow(L("Open Faces")) {
+                let count = viewModel.shellSelectedFaces.count
+                if count == 0 {
+                    Text(L("None"))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("ShellOpenFacesChip")
+                } else {
+                    HStack(spacing: 4) {
+                        Text(LCount(count, one: "\(count) face", other: "\(count) faces"))
+                        Button {
+                            viewModel.clearShellFaces()
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(L("Clear open faces"))
+                        .accessibilityIdentifier("ShellClearFaces")
+                    }
+                    .font(.callout)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("ShellOpenFacesChip")
+                }
+            }
             OptionRow(L("Thickness")) {
-                ExpressionValueField(placeholder: unit.symbol, value: Binding(
-                    get: { viewModel.shellThickness },
-                    set: { viewModel.shellThickness = max(0, $0) }),
-                                     clamp: nil, width: 90, identifier: "ShellThicknessField",
-                                     onSubmit: { viewModel.applyBodyTool() })
-                    .disabled(viewModel.isComputingShellCommit)
+                HStack(spacing: 2) {
+                    Button {
+                        viewModel.stepShellThickness(by: -1)
+                    } label: {
+                        Image(systemName: "minus")
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(L("Decrease thickness"))
+                    .accessibilityIdentifier("ShellThicknessMinus")
+                    // Signed: positive hollows inward, negative grows outward.
+                    ExpressionValueField(placeholder: unit.symbol, value: Binding(
+                        get: { viewModel.shellThickness },
+                        set: { viewModel.shellThickness = $0 }),
+                                         clamp: nil, width: 70, identifier: "ShellThicknessField",
+                                         onSubmit: { viewModel.applyBodyTool() })
+                    Button {
+                        viewModel.stepShellThickness(by: 1)
+                    } label: {
+                        Image(systemName: "plus")
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(L("Increase thickness"))
+                    .accessibilityIdentifier("ShellThicknessPlus")
+                }
+            }
+            OptionRow(L("Corners")) {
+                Menu {
+                    ForEach(ShellCorner.allCases, id: \.self) { corner in
+                        Button {
+                            viewModel.shellCorner = corner
+                        } label: {
+                            Label(corner.title,
+                                  systemImage: viewModel.shellCorner == corner ? "checkmark" : "")
+                        }
+                    }
+                } label: {
+                    Text(viewModel.shellCorner.title)
+                }
+                .accessibilityIdentifier("ShellCornerMenu")
             }
         }
+        .disabled(viewModel.isComputingShellCommit)
     }
 
     // MARK: Reference ▸ Axis, Plane
@@ -356,6 +419,16 @@ struct BodyToolOptionsForm: View {
                 }
             }
             .onDisappear { viewModel.commitPrimitiveDraft() }
+        }
+    }
+}
+
+extension ShellCorner {
+    /// The options menu's word for the corner.
+    var title: String {
+        switch self {
+        case .sharp: L("Sharp")
+        case .round: L("Round")
         }
     }
 }

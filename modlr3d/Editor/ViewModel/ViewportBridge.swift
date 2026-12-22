@@ -79,9 +79,15 @@ struct BodyDrawable: Identifiable {
     var drawnIndices: [UInt32]?
     /// The GPU cache key for `drawnIndices`.
     var drawnRevision: UInt64?
+    /// Draws this body's hidden edges faintly even when the scene-wide setting is off (the body Shell is hollowing).
+    var showsHiddenEdges: Bool = false
 
     /// What the GPU buffers are cached on: the drawn triangles' revision.
     var gpuRevision: UInt64 { drawnRevision ?? meshRevision }
+
+    /// Whether the faint reversed-depth edge pass draws this body: the
+    /// scene-wide setting, or the body's own flag.
+    func drawsHiddenEdges(sceneWide: Bool) -> Bool { sceneWide || showsHiddenEdges }
 
     /// Drawn in the blended pass: a tool preview, or a body whose material
     /// is see-through (glass, acrylic).

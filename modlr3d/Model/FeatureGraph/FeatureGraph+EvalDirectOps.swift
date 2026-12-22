@@ -588,6 +588,7 @@ nonisolated extension FeatureGraph {
         bodyRef: BodyRef,
         openFaceRefs: [FaceRef],
         thickness: Double,
+        corner: ShellCorner = .round,
         into state: inout EvalState,
         next nextRevision: () -> UInt64
     ) {
@@ -632,7 +633,7 @@ nonisolated extension FeatureGraph {
             }
             switch OCCTKernel.shellResultWithAncestry(
                 brep, openingAt: openPoints, thickness: thickness,
-                tolerance: OCCTKernel.matchTolerance(for: brep)) {
+                tolerance: OCCTKernel.matchTolerance(for: brep), corner: corner) {
             case let .success((hollow, ancestry)):
                 var result = Body(
                     id: body.id, name: body.name, transform: body.transform, primitive: nil,
@@ -662,6 +663,12 @@ nonisolated extension FeatureGraph {
             return
         }
 
+        // The mesh inset only hollows inward; it cannot grow a wall outward.
+        guard thickness > 0 else {
+            state.errors[node.id] = .kernelFailure(
+                "shell: an outward wall needs a B-rep body; this body is mesh-only")
+            return
+        }
         let mesh = KernelOps.shell(
             mesh: body.euclidMesh(), thickness: thickness, openFaces: openFaces)
         guard !mesh.polygons.isEmpty else {

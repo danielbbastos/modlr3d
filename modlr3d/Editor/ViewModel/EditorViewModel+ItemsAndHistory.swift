@@ -1114,7 +1114,7 @@ extension EditorViewModel {
             return [FeatureScalar(key: .primary, label: L("Setback"), unit: "mm", value: setback.value)]
         case let .fillet(_, _, radius):
             return [FeatureScalar(key: .primary, label: L("Radius"), unit: "mm", value: radius.value)]
-        case let .shell(_, _, thickness):
+        case let .shell(_, _, thickness, _):
             return [FeatureScalar(key: .primary, label: L("Thickness"), unit: "mm", value: thickness.value)]
         case let .scaleFace(_, factor):
             return [FeatureScalar(key: .primary, label: L("Factor"), unit: "×", value: factor.value)]
@@ -1533,8 +1533,8 @@ extension EditorViewModel {
             return .chamfer(body: body, edges: edges, setback: expr)
         case let .fillet(body, edges, _):
             return .fillet(body: body, edges: edges, radius: expr)
-        case let .shell(body, openFaces, _):
-            return .shell(body: body, openFaces: openFaces, thickness: expr)
+        case let .shell(body, openFaces, _, corner):
+            return .shell(body: body, openFaces: openFaces, thickness: expr, corner: corner)
         case let .draftExtrude(profile, plane, _, taperAngle, symmetric, boolean):
             return .draftExtrude(
                 profile: profile, plane: plane, distance: expr,
@@ -1659,7 +1659,7 @@ extension EditorViewModel {
             return LCount(edges.count, one: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edge)", other: "Chamfer \(fmt(setback.value)) mm (\(edges.count) edges)")
         case let .fillet(_, edges, radius):
             return LCount(edges.count, one: "Fillet \(fmt(radius.value)) mm (\(edges.count) edge)", other: "Fillet \(fmt(radius.value)) mm (\(edges.count) edges)")
-        case let .shell(_, openFaces, thickness):
+        case let .shell(_, openFaces, thickness, _):
             return openFaces.isEmpty
                 ? L("Shell \(fmt(thickness.value)) mm (hollow)")
                 : LCount(openFaces.count, one: "Shell \(fmt(thickness.value)) mm (\(openFaces.count) face open)", other: "Shell \(fmt(thickness.value)) mm (\(openFaces.count) faces open)")

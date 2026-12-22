@@ -1151,15 +1151,25 @@ because the resulting body wouldn't be valid" warning — outside the bounded
 valid thickness range (Troubleshoot geometric errors). History params:
 Target face, Thickness. Order matters with fillets (fillet
 before shell → inside follows the fillet). Hotkey H.
-**Status:** 🟡 partial (Phase E tranche 4). Hollow-a-body ships: tap faces to
-open them, whole-body mode when no face is picked, thickness drag with
-validity feedback, and a parametric `FeatureKind.shell` node. Covered by
-`KernelShellTests`, `FeatureShellEvalTests`, `ShellUITests`.
-**Missing:** correctness on CURVED walls (the mesh approach insets a planar
-face outline, which is exact only for prismatic bodies), Offset Face on curved
-faces, and Radius/Diameter + Total-distance thickness types.
-**Feasibility:** [needs B-rep kernel] for the general case —
-`BRepOffsetAPI_MakeThickSolid` is goal G2 in `MODELING_PARITY_GOALS.md`.
+**Status:** 🟡 partial. Hollow-a-body ships on the OCCT B-rep
+(`BRepOffsetAPI_MakeThickSolid`, so curved walls are exact): tap faces to
+open them, whole-body mode when no face is picked, a signed thickness
+(positive inward, negative outward) driven by an on-canvas arrow on the last
+open face with a typed value pill, or by the options form (open-face chip,
+±0.1 stepper, Sharp/Round corners), off-main live preview with validity
+feedback, History "Edit Faces", and a parametric `FeatureKind.shell` node
+carrying the corner. Dragging follows the chamfer/fillet policy: a cheap mesh
+offset of the body (`ApproximateShell`, planned off-main per body, open faces
+and corner style, refusing sizes where its skin would fold) stands in at
+once; a fast body then shows the exact kernel result every tick, a slow one
+keeps the mesh and builds the exact on a pause or release, and a size that
+won't build holds the last good wall with a red arrow and snaps back on
+release. Only a validated B-rep is ever committed. While Shell is armed the
+body being shelled shows its hidden edges faintly (not while the arrow is
+held), so the wall can be read through it. Covered by `KernelShellTests`, `FeatureShellEvalTests`,
+`HistoryFaceEditTests`, `ShellUITests`.
+**Missing:** Radius/Diameter + Total-distance thickness types; a mesh-only
+body (no B-rep) can only be shelled inward.
 
 ### 4.5 Loft
 
@@ -2129,7 +2139,7 @@ longer show a bottom bar, so nothing lifts: their controls are a grouped form
 (`ToolOptionsForm`) in a popover opened from a sliders button
 (`ToolOptionsButton`) that sits, per Settings ▸ Interface ▸ Modify Tool
 Settings Location (`ModifyToolOptionsLocation`), beside the on-arrow value
-pill (default), after the lit rail row's label, or in the top tool pill (the
+pill (default; Shell's thickness arrow has one too), after the lit rail row's label, or in the top tool pill (the
 fallback when there is no value pill). The top tool pill (`ToolPill`) hangs
 in the top bar's row like the sketch hint: tool, pick count, Cancel and
 Apply on the first line, the instruction always on the second; when the

@@ -197,6 +197,11 @@ struct ExtrudeGizmoOverlay: View {
         ZStack {
             if let faces = anchor.faces, let eye = anchor.eye {
                 ZStack(alignment: .topLeading) {
+                    if outlinesHandle {
+                        ForEach(faces.indices, id: \.self) { i in
+                            faces[i].path.stroke(.white, style: StrokeStyle(lineWidth: 3, lineJoin: .round))
+                        }
+                    }
                     ForEach(faces.indices, id: \.self) { i in
                         let color = Self.handleColor(faces[i].face, valid: anchor.isValid, eye: eye)
                         ZStack {
@@ -219,6 +224,13 @@ struct ExtrudeGizmoOverlay: View {
                 .accessibilityIdentifier("PullArrowHandle")
                 .accessibilityValue(anchor.isValid ? "valid" : "invalid")
         }
+    }
+
+    /// Shell's arrow lies flat on the open face, whose selection tint is the
+    /// handle's own blue: a white rim keeps it visible there.
+    private var outlinesHandle: Bool {
+        if case .pickingShellFaces = viewModel.mode { return true }
+        return false
     }
 
     /// The handle's colours: the move gizmo's lit blue (a bright top, walls

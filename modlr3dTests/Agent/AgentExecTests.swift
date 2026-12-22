@@ -269,19 +269,37 @@ final class AgentExecTests: XCTestCase {
     func testShellParsesAndAllowsAClosedHollow() throws {
         let id = UUID().uuidString
         let open = op(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":0.5,"openFaces":[2]}}"#)
-        guard case let .shell(_, thickness, faces)? = open else {
+        guard case let .shell(_, thickness, faces, _)? = open else {
             return XCTFail("expected .shell")
         }
         XCTAssertEqual(thickness, 0.5)
         XCTAssertEqual(faces, [2])
         // Absent openFaces = fully-enclosed hollow, not an error.
         let closed = op(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":0.5}}"#)
-        guard case let .shell(_, _, none)? = closed else {
+        guard case let .shell(_, _, none, _)? = closed else {
             return XCTFail("expected .shell")
         }
         XCTAssertTrue(none.isEmpty)
         XCTAssertEqual(code(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":0}}"#),
                        "bad_thickness")
+    }
+
+    func testShellCornerIsOptionalAndChecked() throws {
+        let id = UUID().uuidString
+        guard case let .shell(_, _, _, absent)? = op(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":1}}"#) else {
+            return XCTFail("expected .shell")
+        }
+        XCTAssertNil(absent, "absent records nil (builds round, as before)")
+        guard case let .shell(_, _, _, sharp)? = op(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":-1,"corner":"sharp"}}"#),
+              case let .shell(_, _, _, round)? = op(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":1,"corner":"round"}}"#) else {
+            return XCTFail("expected .shell")
+        }
+        XCTAssertEqual(sharp, .sharp)
+        XCTAssertEqual(round, .round)
+        XCTAssertEqual(code(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":1,"corner":"chamfered"}}"#),
+                       "bad_corner")
+        XCTAssertEqual(code(#"{"op":"feature.shell","args":{"bodyID":"\#(id)","thickness":1,"corner":1}}"#),
+                       "bad_corner")
     }
 
     // MARK: Helpers
