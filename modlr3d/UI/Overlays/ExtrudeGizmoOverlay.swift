@@ -159,6 +159,8 @@ struct ExtrudeGizmoOverlay: View {
     }
 
     private func syncValuePill(_ drawn: Bool) {
+        // Revolve's pill is `RevolveGizmoOverlay`'s to report.
+        guard viewModel.toolOutline?.kind != .revolve else { return }
         guard !viewModel.showToolOptions, viewModel.valuePillOnScreen != drawn else { return }
         viewModel.valuePillOnScreen = drawn
     }

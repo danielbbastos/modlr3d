@@ -721,14 +721,10 @@ extension EditorViewModel {
             context.previewReplacesSource = false
             context.prismTool = nil
             mesh = extrudeSolidMesh(context, distance: distance)
-        case .revolve(let axis, let angle):
-            mesh = KernelOps.revolve(
-                profile: context.profile,
-                holes: context.holes,
-                in: context.plane,
-                axis: axis,
-                angle: angle
-            )
+        case .revolve:
+            // The ring's own preview: the mesh at once, the exact off-main.
+            refreshRevolvePreview(&context)
+            return
         case .sweep(let spine, let helix):
             mesh = KernelOps.sweep(
                 profile: context.profile,
@@ -1119,15 +1115,10 @@ extension EditorViewModel {
         toolContext = context
     }
 
+    /// Signed degrees, -360…360 (`applyRevolveAngle`): the mesh at once,
+    /// the exact build off the main actor.
     func setRevolveAngle(_ angle: Double) {
-        guard var context = toolContext, case .revolve(let axis, let current) = context.kind else { return }
-        let clamped = min(max(angle, 1), 360)
-        // Skip the redundant CSG rebuild when the (snapped) angle is unchanged —
-        // see setExtrudeDistance for why consecutive drag events repeat values.
-        guard abs(clamped - current) > 1e-6 else { return }
-        context.kind = .revolve(axis: axis, angle: clamped)
-        rebuildToolPreview(&context)
-        toolContext = context
+        applyRevolveAngle(angle)
     }
 
     /// Commits whichever profile tool is active (extrude or revolve).
@@ -1143,6 +1134,9 @@ extension EditorViewModel {
         let handlesOwnJobs: Bool
         if let context = toolContext, context.isFaceOperation, case .extrude = context.kind {
             handlesOwnJobs = true
+        } else if toolContext?.angle != nil {
+            // Revolve waits for its own exact build without blocking.
+            handlesOwnJobs = true
         } else {
             handlesOwnJobs = false
         }
@@ -1154,8 +1148,8 @@ extension EditorViewModel {
         switch context.kind {
         case .extrude(let distance):
             commitExtrude(context, distance: distance)
-        case .revolve(_, let angle):
-            commitRevolve(context, angle: angle)
+        case .revolve:
+            commitRevolveWhenReady()
         case .offsetPlane(let distance):
             commitOffsetPlane(context, distance: distance)
         case .sweep(let spine, _):

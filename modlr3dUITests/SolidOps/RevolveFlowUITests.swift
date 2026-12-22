@@ -49,21 +49,21 @@ final class RevolveFlowUITests: XCTestCase {
 
         app.buttons["Revolve"].firstMatch.tap()
         XCTAssertTrue(
-            app.staticTexts["Tap a sketch line to set the revolve axis"].waitForExistence(timeout: 3),
+            app.staticTexts["Tap a line, edge or axis to revolve around"].waitForExistence(timeout: 3),
             "Revolve should ask for an axis line"
         )
 
         // Tap the line → live revolve preview with the angle field.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.44, dy: 0.48)).tap()
-        XCTAssertTrue(app.staticTexts["Angle"].waitForExistence(timeout: 5),
-                      "Picking the axis should switch the bar to Revolve")
+        XCTAssertTrue(app.otherElements["RevolveRingHandle"].waitForExistence(timeout: 5),
+                      "Picking the axis should show the ring handle")
+        XCTAssertEqual(app.otherElements["RevolveRingHandle"].value as? String, "valid")
+        XCTAssertTrue(app.buttons["RevolveAngleValue"].exists, "The ring's value pill reads the angle")
 
-        // Commit: the revolved body is created and selected.
-        app.buttons["Revolve"].firstMatch.tap()
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
-        XCTAssertTrue(deleteButton.isEnabled, "Revolved body should be selected")
-        XCTAssertFalse(app.staticTexts["Angle"].exists)
+        // Commit: the tool closes with nothing selected.
+        app.buttons["ToolApplyButton"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["RevolveRingHandle"].waitForNonExistence(timeout: 10),
+                      "Apply should commit the body and close the tool")
 
         // Three undoable commands: rect entity, line entity, revolve body.
         let undo = app.buttons["UndoButton"]

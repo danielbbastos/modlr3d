@@ -183,6 +183,11 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var blendDragActive = false
     /// A drag scrubbing Shell's signed wall thickness on its face arrow.
     private var shellDragActive = false
+    /// A drag turning Revolve's ring arrow.
+    private var revolveDragActive = false
+    /// The ring's tangent at the grabbed arrow, on screen (unit): the
+    /// edge-on fallback measures the drag along it.
+    private var revolveDragTangent = CGVector(dx: 1, dy: 0)
     /// A drag uniformly scaling a selected face (Scale tool). The factor is the
     /// grab's distance from the gizmo centre over its distance at drag start.
     private var faceScaleDragActive = false
@@ -526,7 +531,25 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return viewModel.beginSketchStroke(ray: ray, isPencil: isPencil)
         }
 
-        // Extruding: drags adjust the pull distance / revolve angle.
+        // Revolve: only a drag starting on the ring's arrow turns it; any
+        // other drag orbits.
+        if case .extruding = viewModel.mode, viewModel.toolOutline?.kind == .revolve {
+            guard let handle = viewModel.revolveHandleState,
+                  let grab = RevolveGizmoOverlay.handleScreenPoint(handle, control: self),
+                  hypot(point.x - grab.x, point.y - grab.y) <= Self.pullHandleTouchRadius,
+                  viewModel.beginRevolveDrag(ray: ray) else { return false }
+            revolveDragTangent = CGVector(dx: 1, dy: 0)
+            let tip = handle.handlePoint + handle.tangent(atDegrees: handle.angle) * max(handle.radius * 0.05, 1e-6)
+            if let a = worldToScreenPoint(handle.handlePoint), let b = worldToScreenPoint(tip) {
+                let dx = b.x - a.x, dy = b.y - a.y
+                let len = hypot(dx, dy)
+                if len > 1e-3 { revolveDragTangent = CGVector(dx: dx / len, dy: dy / len) }
+            }
+            revolveDragActive = true
+            return true
+        }
+
+        // Extruding: drags adjust the pull distance.
         if case .extruding = viewModel.mode {
             pullActive = viewModel.beginToolDrag(ray: ray)
             return pullActive
@@ -801,6 +824,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if revolveDragActive {
+            let along = Double((point.x - dragStartPoint.x) * revolveDragTangent.dx
+                               + (point.y - dragStartPoint.y) * revolveDragTangent.dy) * worldPerPoint
+            viewModel.updateRevolveDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
         if pullActive {
             let screenDelta = Double(dragStartPoint.y - point.y) * worldPerPoint
             viewModel.updateToolDrag(ray: ray, screenDeltaWorld: screenDelta)
@@ -893,6 +923,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if shellDragActive {
             shellDragActive = false
             viewModel.endShellDrag()
+            sceneDidChange()
+            return
+        }
+        if revolveDragActive {
+            revolveDragActive = false
+            viewModel.endRevolveDrag()
             sceneDidChange()
             return
         }

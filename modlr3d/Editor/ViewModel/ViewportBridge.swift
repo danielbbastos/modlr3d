@@ -247,6 +247,44 @@ struct PullArrowState: Equatable {
     }
 }
 
+/// Revolve's ring handle: a ring about the axis through the profile's
+/// centroid, the start radius, the end radius and the curved arrow at the
+/// current angle. World space, from the profile and axis (`RevolveGizmoOverlay`
+/// draws it; the viewport grabs the arrow at `handlePoint`).
+struct RevolveHandleState: Equatable {
+    /// The profile centroid projected onto the axis.
+    var center: SIMD3<Double>
+    /// Unit axis direction; a positive angle turns right-handed about it.
+    var axis: SIMD3<Double>
+    /// Unit direction from the centre to the profile centroid (angle 0).
+    var radial: SIMD3<Double>
+    /// The centroid's distance from the axis.
+    var radius: Double
+    /// Signed degrees.
+    var angle: Double
+    var isValid: Bool
+    /// The picked axis, drawn as a line through the section's extent.
+    var axisStart: SIMD3<Double>
+    var axisEnd: SIMD3<Double>
+
+    /// The ring point at `degrees` (right-handed about `axis`).
+    func point(atDegrees degrees: Double) -> SIMD3<Double> {
+        let a = degrees * .pi / 180
+        return center + radius * (cos(a) * radial + sin(a) * simd_cross(axis, radial))
+    }
+
+    /// The unit tangent at `degrees`, pointing the way a positive angle turns.
+    func tangent(atDegrees degrees: Double) -> SIMD3<Double> {
+        let a = degrees * .pi / 180
+        return -sin(a) * radial + cos(a) * simd_cross(axis, radial)
+    }
+
+    /// Where the curved arrow sits (and is grabbed).
+    var handlePoint: SIMD3<Double> { point(atDegrees: angle) }
+
+    var isFullTurn: Bool { abs(abs(angle) - 360) < 1e-9 }
+}
+
 struct ViewportScene {
     var bodies: [BodyDrawable] = []
     var decals: [DecalDrawable] = []

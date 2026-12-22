@@ -868,6 +868,7 @@ extension EditorView {
                 // ZStack, so the modifier chain stays type-checkable.
                 ZStack {
                     ExtrudeGizmoOverlay(viewModel: viewModel)
+                    RevolveGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)
                     PinnedMeasurementsOverlay(viewModel: viewModel)
@@ -1505,7 +1506,7 @@ extension EditorView {
                 } else if viewModel.toolOutline == nil, case .pickingRevolveAxis = viewModel.mode {
                     statusPill(
                         icon: "arrow.triangle.2.circlepath",
-                        text: L("Tap a sketch line to set the revolve axis")
+                        text: L("Tap a line, edge or axis to revolve around")
                     ) {
                         Button("Cancel") {
                             viewModel.cancelRevolveAxisPick()
@@ -1653,7 +1654,7 @@ extension EditorView {
                 }
             }
             .overlay {
-                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit || viewModel.isComputingShellCommit {
+                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit || viewModel.isComputingShellCommit || viewModel.isComputingRevolveCommit {
                     VStack(spacing: 12) {
                         ProgressView()
                         Text("Computing…")
@@ -1665,6 +1666,8 @@ extension EditorView {
                                 viewModel.cancelBlendCommit()
                             } else if viewModel.isComputingShellCommit {
                                 viewModel.cancelShellCommit()
+                            } else if viewModel.isComputingRevolveCommit {
+                                viewModel.cancelRevolveCommit()
                             } else {
                                 viewModel.cancelBooleanComputation()
                             }

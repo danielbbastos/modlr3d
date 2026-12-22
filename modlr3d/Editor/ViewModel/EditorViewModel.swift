@@ -432,6 +432,8 @@ final class EditorViewModel {
     var pullArrowState: PullArrowState? {
         // Visualization is not for editing: no handles.
         if visualizeActive { return nil }
+        // Picking the revolve axis: only the pick, not Extrude's arrow.
+        if case .pickingRevolveAxis = mode { return nil }
         // Armed profile tool (extrude / revolve / offset plane). Suppressed
         // while a face Move/Scale/Rotate tool is armed: then only that gizmo
         // shows, and drags reach it (shear/taper) instead of the arrow.
@@ -449,11 +451,7 @@ final class EditorViewModel {
                     base: SIMD3(Float(centroid.x), Float(centroid.y), Float(centroid.z))
                 )
             case .revolve:
-                let t = context.plane.xAxis
-                return PullArrowState(
-                    origin: SIMD3(Float(centroid.x), Float(centroid.y), Float(centroid.z)),
-                    direction: SIMD3(Float(t.x), Float(t.y), Float(t.z))
-                )
+                return nil // the ring handle (`revolveHandleState`)
             case .offsetPlane(let distance):
                 let n = context.plane.normal
                 let tip = centroid + n * distance
@@ -723,7 +721,10 @@ final class EditorViewModel {
         // solid selected body (the real edited result), with the old shape as
         // the ghost — unless the drag grows the body: then the body stays and
         // the result is the ghost, so the added material shows faint.
-        if let (_, source) = approxSource {
+        // Revolve draws its own (mesh, then exact) preview.
+        if toolContext?.angle != nil {
+            if let drawable = revolvePreviewDrawable { scene.bodies.append(drawable) }
+        } else if let (_, source) = approxSource {
             // Until the first mesh result lands the source shows unchanged.
             if let result = approxFaceResultShown {
                 // Bit 60 is reserved for approximate drag previews (distinct from
@@ -3840,6 +3841,12 @@ final class EditorViewModel {
             // A tool closing, opening or being replaced by another ends the
             // tool a pending commit belongs to (see `toolGeneration`).
             if oldValue?.instance != toolContext?.instance { toolGeneration &+= 1 }
+            // Leaving a revolve any way (cancel, commit, undo, delete, another
+            // tool, back to Extrude) drops its jobs, timers, cache and handle.
+            if oldValue?.angle != nil,
+               toolContext?.angle == nil || toolContext?.instance != oldValue?.instance {
+                resetRevolveState()
+            }
             // Kept in step, and written only when it differs: a drag on the
             // arrow sets `toolContext` on every step and leaves this alone.
             let outline = toolContext.map(ToolOutline.init)
@@ -3868,6 +3875,36 @@ final class EditorViewModel {
             }
         }
     }
+
+    // MARK: Revolve preview (EditorViewModel+RevolvePreview)
+
+    /// The `ApproximateRevolve` plan for the armed profile and axis; a drag
+    /// tick never re-plans.
+    var revolvePlanCache: (key: RevolvePlanKey, plan: ApproximateRevolve.Plan)?
+    /// The cheap mesh shown while the exact build is pending or a drag is
+    /// under way (world space). Never committed.
+    internal(set) var approximateRevolvePreview: (mesh: RenderMesh, edges: FeatureEdgeSet, angle: Double, revision: UInt64)?
+    var approxRevolveRevision: UInt64 = 0
+    var revolvePauseGeneration: UInt64 = 0
+    /// Bumped by `resetRevolveState`: results from before it are dropped.
+    var revolveGeneration: UInt64 = 0
+    var revolvePreviewJobs = PreviewJobQueue<RevolvePreviewInputs>()
+    var revolvePreviewSession = ToolPreviewSession<RevolveSessionInput>()
+    /// The latest exact (validated) revolve that landed, for its input.
+    var revolveExact: (input: RevolveSessionInput, body: Body)?
+    /// The latest input the kernel refused, with its reason.
+    var revolveRefused: (input: RevolveSessionInput, message: String)?
+    var revolvePreviewRevision: UInt64 = 0
+    /// The ring drag in progress.
+    var revolveRingDrag: RevolveRingDrag?
+    var isDraggingRevolve: Bool { revolveRingDrag != nil }
+    /// Why the current angle can't be built (options, pill); nil when it can.
+    /// Written only on change, so the pill does not re-render per tick.
+    var revolveInvalidReason: String?
+    /// The options' Axis chip text for the picked axis.
+    var revolveAxisLabel: String?
+    /// The ring's value pill is being typed into.
+    var editingRevolveAngle = false
 
     /// What is armed and on what, without the numbers a drag changes.
     ///
@@ -3981,7 +4018,8 @@ final class EditorViewModel {
     var valuePillOnScreen = false
 
     private var toolWantsValuePill: Bool {
-        guard let outline = toolOutline, outline.kind == .extrude, !faceTransformActive else { return false }
+        guard let outline = toolOutline, outline.kind == .extrude || outline.kind == .revolve,
+              !faceTransformActive else { return false }
         switch mode {
         case .pickingSweepPath, .pickingRevolveAxis, .pickingLoftProfiles: return false
         default: break
@@ -4058,7 +4096,8 @@ final class EditorViewModel {
                 text: AppSettings.shared.unit.compactLengthString(fromMM: shellThickness),
                 isDiameter: false, symmetric: false, hasExtent: false)
         }
-        guard let context = toolContext, case .extrude(let distance) = context.kind else { return nil }
+        guard mode != .pickingRevolveAxis,
+              let context = toolContext, case .extrude(let distance) = context.kind else { return nil }
         let centroid = context.plane.toWorld(context.profile.centroid)
         // Anchor the pill at the arrow's midpoint (centred on the
         // line), nudged just off-axis so it doesn't overlap the shaft.
@@ -4456,9 +4495,10 @@ final class EditorViewModel {
 
     // MARK: - Helix (plan §B16, spec §1.17 minimal: a helix drives a sweep)
 
-    // MARK: - Tool drag (extrude: pull along the plane normal; revolve: angle)
+    // MARK: - Tool drag (extrude: pull along the plane normal)
 
-    /// Degrees of revolve sweep per world unit of screen-space drag.
+    /// Degrees per world unit of screen-space drag for Rotate Around Axis
+    /// (Revolve drags its ring, `RevolveRingDrag`).
     static let revolveDegreesPerWorldUnit: Double = 30
 
     // MARK: - Sketch mode
