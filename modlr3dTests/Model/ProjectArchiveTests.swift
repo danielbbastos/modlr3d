@@ -58,8 +58,8 @@ final class ProjectArchiveTests: XCTestCase {
         let node = sampleFeature()
         archive.features = [.init(
             id: featureID.raw, orderIndex: 0, name: node.name,
-            suppressed: false, kind: encodeFeatureKind(node.kind),
-            outputBodyIDs: encodeBodyIDs(node.outputBodyIDs))]
+            suppressed: false, kind: try XCTUnwrap(encodeFeatureKind(node.kind)),
+            outputBodyIDs: try XCTUnwrap(encodeBodyIDs(node.outputBodyIDs)))]
         archive.variables = [.init(
             id: UUID(), orderIndex: 0, name: "w", expression: "10", value: 10)]
         archive.thumbnail = Data([1, 2, 3])

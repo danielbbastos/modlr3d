@@ -599,6 +599,26 @@ final class AgentExecTests: XCTestCase {
         """), "bad_count")
     }
 
+    func testPatternCountAboveCeilingIsRefused() {
+        let maxCount = AgentExec.maxPatternCount
+        guard case let .pattern(_, spec)? = op("""
+        {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":\(maxCount)}}
+        """) else {
+            return XCTFail("expected .pattern at ceiling \(maxCount)")
+        }
+        XCTAssertEqual(spec.count, maxCount)
+
+        switch parse("""
+        {"op":"feature.pattern","args":{"bodyID":"\(bodyUUID)","count":\(maxCount + 1)}}
+        """) {
+        case .success:
+            XCTFail("expected pattern count above \(maxCount) to be refused")
+        case .failure(let error):
+            XCTAssertEqual(error.code, "bad_count")
+            XCTAssertTrue(error.message.contains("\(maxCount)"), error.message)
+        }
+    }
+
     func testMirrorBuildsAPlaneWhoseNormalIsTheOneAsked() {
         guard case let .mirror(_, plane, keepOriginal)? = op("""
         {"op":"feature.mirror","args":{"bodyID":"\(bodyUUID)",

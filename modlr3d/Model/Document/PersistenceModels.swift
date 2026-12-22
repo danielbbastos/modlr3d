@@ -313,9 +313,9 @@ func decodeVariable(_ pv: PersistedVariable) -> Variable {
 // helpers are `nonisolated` so they can be exercised off the main actor and unit
 // tested without touching SwiftData.
 
-/// JSON-encode a `FeatureKind`; `Data()` on failure (empty decodes back to nil).
-nonisolated func encodeFeatureKind(_ kind: FeatureKind) -> Data {
-    (try? JSONEncoder().encode(kind)) ?? Data()
+/// JSON-encode a `FeatureKind`; nil on failure.
+nonisolated func encodeFeatureKind(_ kind: FeatureKind) -> Data? {
+    try? JSONEncoder().encode(kind)
 }
 
 /// JSON-decode a `FeatureKind`; nil if the blob is empty/corrupt.
@@ -323,9 +323,9 @@ nonisolated func decodeFeatureKind(_ data: Data) -> FeatureKind? {
     try? JSONDecoder().decode(FeatureKind.self, from: data)
 }
 
-/// JSON-encode a node's `[BodyID]`; `Data()` on failure.
-nonisolated func encodeBodyIDs(_ ids: [BodyID]) -> Data {
-    (try? JSONEncoder().encode(ids)) ?? Data()
+/// JSON-encode a node's `[BodyID]`; nil on failure.
+nonisolated func encodeBodyIDs(_ ids: [BodyID]) -> Data? {
+    try? JSONEncoder().encode(ids)
 }
 
 /// JSON-decode `[BodyID]`; nil if the blob is empty/corrupt (caller uses `?? []`).
@@ -342,8 +342,8 @@ func encodeFeature(_ node: FeatureNode, orderIndex: Int) -> PersistedFeature {
         orderIndex: orderIndex,
         name: node.name,
         suppressed: node.suppressed,
-        kindData: encodeFeatureKind(node.kind),
-        outputBodyIDData: encodeBodyIDs(node.outputBodyIDs)
+        kindData: encodeFeatureKind(node.kind) ?? Data(),
+        outputBodyIDData: encodeBodyIDs(node.outputBodyIDs) ?? Data()
     )
 }
 

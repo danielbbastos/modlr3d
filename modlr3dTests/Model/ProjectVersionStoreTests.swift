@@ -116,4 +116,50 @@ final class ProjectVersionStoreTests: XCTestCase {
         XCTAssertEqual(store.versions(other).count, 1, "other designs keep theirs")
         store.removeAll(nil)
     }
+
+    func testMissingIndexRebuildsFromSnapshotsOnDisk() throws {
+        store.record(design("A", bodies: 1, thumbnail: Data([1])), key: key)
+        store.record(design("A", bodies: 2, thumbnail: Data([2])), key: key)
+        store.record(design("A", bodies: 3, thumbnail: Data([3])), key: key)
+
+        let indexURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json")
+        try FileManager.default.removeItem(at: indexURL)
+
+        let rebuilt = store.versions(key)
+        XCTAssertEqual(rebuilt.map(\.number), [3, 2, 1])
+        XCTAssertEqual(rebuilt.map(\.bodies), [0, 0, 0])
+        XCTAssertTrue(rebuilt.allSatisfy { $0.bytes > 0 })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: indexURL.path), "rebuilt index is persisted")
+        XCTAssertEqual(store.archive(key, number: 1)?.bodies.count, 1)
+        XCTAssertEqual(store.archive(key, number: 1)?.thumbnail, Data([1]))
+
+        let fourth = try XCTUnwrap(store.record(design("A", bodies: 4), key: key))
+        XCTAssertEqual(fourth.number, 4, "next version number continues past rebuilt snapshots")
+    }
+
+    func testCorruptedIndexRebuildsFromSnapshotsOnDisk() throws {
+        store.record(design("A", bodies: 2), key: key)
+        store.record(design("A", bodies: 5), key: key)
+
+        let indexURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json")
+        let corruptedBytes = Data("{not valid json".utf8)
+        try corruptedBytes.write(to: indexURL)
+
+        let rebuilt = store.versions(key)
+        XCTAssertEqual(rebuilt.map(\.number), [2, 1])
+        XCTAssertEqual(rebuilt.map(\.bodies), [0, 0])
+        XCTAssertEqual(store.archive(key, number: 2)?.bodies.count, 5)
+
+        XCTAssertEqual(try Data(contentsOf: indexURL), corruptedBytes, "unreadable index.json must not be overwritten")
+        let backupURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json.bak")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backupURL.path), "should not create or overwrite index.json.bak")
+
+        // Writing a new version must copy the unreadable index aside under a unique name first.
+        store.record(design("A", bodies: 6), key: key, note: "after corrupt")
+        let files = try FileManager.default.contentsOfDirectory(
+            at: root.appendingPathComponent(key.uuidString), includingPropertiesForKeys: nil)
+        let backups = files.filter { $0.lastPathComponent.hasPrefix("index.json.corrupt-") }
+        XCTAssertEqual(backups.count, 1)
+        XCTAssertEqual(try Data(contentsOf: backups[0]), corruptedBytes)
+    }
 }

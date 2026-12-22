@@ -1363,11 +1363,33 @@ extension EditorView {
             }
     }
 
+    @ViewBuilder
+    func readOnlyBanner(_ viewModel: EditorViewModel) -> some View {
+        let message = viewModel.session.storeIsNewerThanApp
+            ? L("Read-only — saved by a newer version; changes won't be saved.")
+            : L("Read-only — open in another session; changes won't be saved.")
+        Label(message, systemImage: "lock.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().stroke(.orange.opacity(0.45), lineWidth: 1))
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+            .padding(.top, 8)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("ReadOnlyBanner")
+    }
+
     /// Status pills and notices along the top of the viewport.
     func chromeTopStage(_ content: some View, _ viewModel: EditorViewModel) -> some View {
         content
             .overlay(alignment: .top) {
-                if let tool = viewModel.pendingCreateTool {
+                VStack(spacing: 0) {
+                    if viewModel.session.storeIsNewerThanApp || viewModel.session.isReadOnly {
+                        readOnlyBanner(viewModel)
+                    }
+                    if let tool = viewModel.pendingCreateTool {
                     // Modify group armed (pick the operation, then the region).
                     statusPill(
                         icon: "cube",
@@ -1597,6 +1619,7 @@ extension EditorView {
                         }
                         .controlSize(.small)
                     }
+                }
                 }
             }
             // Transient explanation (e.g. a tool refusing a curved face). Its OWN

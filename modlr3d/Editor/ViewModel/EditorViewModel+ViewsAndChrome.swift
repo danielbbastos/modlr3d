@@ -315,6 +315,62 @@ extension EditorViewModel {
         }
     }
 
+    /// Invoked by `DocumentSession.onWillUndoOrRedo` right before `undo()` /
+    /// `redo()` rolls back `document`, so any open drag/preview restores its
+    /// baseline and clears its in-flight state cleanly.
+    func cancelActiveDragsForHistoryChange() {
+        if let before = moveBefore {
+            moveBefore = nil
+            moveRotationPivot = nil
+            moveGizmoBasis = nil
+            moveDragDelta = nil
+            session.preview { document in
+                for (id, original) in before {
+                    if let index = document.bodyIndex(of: id) {
+                        document.bodies[index].transform = original
+                    }
+                }
+            }
+        }
+        if let move = modelSketchMove {
+            modelSketchMove = nil
+            restoreModelSketchBaselines(move.baselines)
+            modelSketchSplitIdentities.removeAll()
+        }
+        var faceRestores: [(BodyID, Body)] = []
+        if let s = faceMoveSession {
+            faceMoveSession = nil
+            faceMoveLastDelta = .zero
+            faceRestores.append((s.bodyID, s.source))
+        }
+        if let s = faceScaleSession {
+            faceScaleSession = nil
+            faceScaleLastFactor = 1
+            faceRestores.append((s.bodyID, s.source))
+        }
+        if let s = faceRotateSession {
+            faceRotateSession = nil
+            faceRotateLastAngle = 0
+            faceRestores.append((s.bodyID, s.source))
+        }
+        if !faceRestores.isEmpty {
+            session.preview { document in
+                for (bodyID, source) in faceRestores {
+                    if let index = document.bodyIndex(of: bodyID) {
+                        document.bodies[index] = source.keepingAppearance(of: document.bodies[index])
+                    }
+                }
+            }
+        }
+        endRotationOrbit()
+        sketchEntityDrag = nil
+        sketchGizmoDrag = nil
+        rectangleEdgeDrag = nil
+        sketchRadialDrag = nil
+        imageInteractionBaseline = nil
+        imageInteractionPerformed = false
+    }
+
     func sanitizeAfterHistoryChange() {
         // Face/tool contexts reference geometry that may have changed.
         cancelTool()

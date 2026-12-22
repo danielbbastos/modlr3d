@@ -117,6 +117,19 @@ final class AgentBridge {
         return await handleNow(route)
     }
 
+    nonisolated static let blockedCommandIDs: Set<String> = [
+        "app.commandSearch",
+        "app.commandSearchAlt",
+    ]
+
+    /// Commands that only open an interactive launcher panel waiting for
+    /// keyboard input and must not be triggered through the agent channel.
+    nonisolated static func blockedCommandResponse(for id: String) -> AgentResponse? {
+        guard blockedCommandIDs.contains(id) else { return nil }
+        return .failure(400, "Bad Request", error: "blocked_command",
+                        message: "'\(id)' opens an interactive UI panel and cannot run via the agent channel. Call GET /v1/commands for runnable commands.")
+    }
+
     private func handleNow(_ route: AgentRoute) async -> AgentResponse {
         guard let viewModel else {
             return .failure(409, "Conflict", error: "no_document",
@@ -133,6 +146,9 @@ final class AgentBridge {
             return .ok(snapshot(of: viewModel))
 
         case .runCommand(let id):
+            if let blocked = Self.blockedCommandResponse(for: id) {
+                return blocked
+            }
             // The router already separated "unknown id" and "no entry point",
             // so a false here means exactly one thing: the editor is in a state
             // where this command does not apply. Say which state.

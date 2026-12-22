@@ -20,6 +20,10 @@ final class UndoStack {
     var canRedo: Bool { !redoCommands.isEmpty }
     var undoTitle: String? { undoCommands.last?.title }
 
+    // Nonisolated: an isolated deinit on a @MainActor @Observable class
+    // double-frees in TaskLocal::StopLookupScope.
+    nonisolated deinit {}
+
     func perform(_ command: DocumentCommand, on document: inout DesignDocument) {
         command.apply(to: &document)
         undoCommands.append(command)
@@ -32,7 +36,7 @@ final class UndoStack {
     /// Replace the most recent command (drag coalescing: push once on gesture
     /// end, then amend if the same interaction continues).
     func amendLast(_ command: DocumentCommand, on document: inout DesignDocument) {
-        guard !undoCommands.isEmpty else {
+        guard !undoCommands.isEmpty, redoCommands.isEmpty else {
             perform(command, on: &document)
             return
         }

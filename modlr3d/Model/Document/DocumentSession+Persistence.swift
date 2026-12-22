@@ -164,14 +164,19 @@ extension DocumentSession {
         #endif
         let savedMarker = project.rollbackIndex
         var skippedBeforeMarker = 0
+        unreadableRows.featureTimeline = []
+        unreadableRows.unreadableFeaturesBeforeMarker = []
         for (position, persisted) in project.features
             .sorted(by: { $0.orderIndex < $1.orderIndex }).enumerated() {
             if let node = decodeFeature(persisted) {
                 loaded.features.nodes.append(node)
+                unreadableRows.featureTimeline.append(.readable(persisted.featureID))
             } else {
                 unreadableRows.features.insert(persisted.featureID)
+                unreadableRows.featureTimeline.append(.unreadable(persisted.featureID))
                 if let marker = savedMarker, position < marker {
                     skippedBeforeMarker += 1
+                    unreadableRows.unreadableFeaturesBeforeMarker.insert(persisted.featureID)
                 }
             }
         }
@@ -491,16 +496,15 @@ extension DocumentSession {
         saveTask?.cancel()
         saveTask = nil
 
-        // A store written by a NEWER format must never be rewritten by this
-        // build — the diffs below would delete every row it couldn't decode.
-        // The user was warned at load (`loadWarning`).
-        guard !storeIsNewerThanApp else { return }
+        // A store written by a NEWER format, or opened read-only because
+        // another live session holds the writer lock, must never be rewritten.
+        guard !storeIsNewerThanApp, !isReadOnly else { return }
         let payload = Self.encodeSavePayload(makeSaveSnapshot())
         applyEncodedSave(payload)
     }
 
     func makeSaveSnapshotIfWritable() -> SaveSnapshot? {
-        storeIsNewerThanApp ? nil : makeSaveSnapshot()
+        (storeIsNewerThanApp || isReadOnly) ? nil : makeSaveSnapshot()
     }
 
     func makeSaveSnapshot() -> SaveSnapshot {
@@ -513,26 +517,130 @@ extension DocumentSession {
         )
     }
 
+    nonisolated static func mergeFeatureOrder(
+        timeline: [FeatureTimelineSlot],
+        unreadableBeforeMarker: Set<UUID>,
+        nodes: [FeatureNode],
+        rollbackIndex: Int?
+    ) -> (liveOrderIndices: [Int], unreadableOrderIndices: [UUID: Int], rollbackIndex: Int?) {
+        guard timeline.contains(where: {
+            if case .unreadable = $0 { return true }
+            return false
+        }) else {
+            return (Array(0..<nodes.count), [:], rollbackIndex)
+        }
+        let liveIDs = Set(nodes.map { $0.id.raw })
+        var leadingUnreadable: [UUID] = []
+        var unreadableAfter: [UUID: [UUID]] = [:]
+        var lastLiveAnchor: UUID? = nil
+        for slot in timeline {
+            switch slot {
+            case .readable(let id):
+                if liveIDs.contains(id) {
+                    lastLiveAnchor = id
+                }
+            case .unreadable(let id):
+                if let anchor = lastLiveAnchor {
+                    unreadableAfter[anchor, default: []].append(id)
+                } else {
+                    leadingUnreadable.append(id)
+                }
+            }
+        }
+
+        enum MergedItem {
+            case live(Int)
+            case unreadable(UUID)
+        }
+        var merged: [MergedItem] = []
+        merged.reserveCapacity(nodes.count + leadingUnreadable.count)
+        for id in leadingUnreadable {
+            merged.append(.unreadable(id))
+        }
+        for (nodeIndex, node) in nodes.enumerated() {
+            merged.append(.live(nodeIndex))
+            for id in unreadableAfter[node.id.raw] ?? [] {
+                merged.append(.unreadable(id))
+            }
+        }
+
+        var liveOrderIndices = Array(repeating: 0, count: nodes.count)
+        var unreadableOrderIndices: [UUID: Int] = [:]
+        for (diskIndex, item) in merged.enumerated() {
+            switch item {
+            case .live(let nodeIndex): liveOrderIndices[nodeIndex] = diskIndex
+            case .unreadable(let id): unreadableOrderIndices[id] = diskIndex
+            }
+        }
+
+        let persistedRollback: Int? = rollbackIndex.map { memMarker in
+            let clamped = max(0, min(memMarker, nodes.count))
+            var cut = clamped == 0 ? 0 : liveOrderIndices[clamped - 1] + 1
+            while cut < merged.count,
+                  case .unreadable(let id) = merged[cut],
+                  unreadableBeforeMarker.contains(id) {
+                cut += 1
+            }
+            return cut
+        }
+
+        return (liveOrderIndices, unreadableOrderIndices, persistedRollback)
+    }
+
     nonisolated static func encodeSavePayload(_ snapshot: SaveSnapshot) -> EncodedSavePayload {
         let document = snapshot.document
         let encoder = JSONEncoder()
+        var failedFields: [String] = []
+        func recordFailure(_ field: String) {
+            if !failedFields.contains(field) {
+                failedFields.append(field)
+            }
+        }
+        func encodeOptional<T: Encodable>(_ value: T?, field: String) -> Data?? {
+            guard let value else { return .some(nil) }
+            do {
+                return .some(try encoder.encode(value))
+            } catch {
+                recordFailure(field)
+                return nil
+            }
+        }
 
         var liveBodyIDs = Set<UUID>()
         var encodedBodies = [EncodedBody]()
         encodedBodies.reserveCapacity(document.bodies.count)
         for body in document.bodies {
             liveBodyIDs.insert(body.id.raw)
-            guard let transformData = try? encoder.encode(body.transform) else { continue }
-            let materialData = body.material.flatMap { try? encoder.encode($0) }
-            let faceMaterialsData = body.faceMaterials.isEmpty ? nil : try? encoder.encode(body.faceMaterials)
+            let transformData: Data?
+            do {
+                transformData = try encoder.encode(body.transform)
+            } catch {
+                recordFailure("body.transform")
+                transformData = nil
+            }
+            let materialData = encodeOptional(body.material, field: "body.material")
+            let faceMaterialsData = encodeOptional(
+                body.faceMaterials.isEmpty ? nil : body.faceMaterials,
+                field: "body.faceMaterials"
+            )
             let geometry: EncodedGeometryPayload?
             if snapshot.persistedBodyIDs.contains(body.id.raw),
                snapshot.savedGeometry[body.id.raw]?.matches(body) == true {
                 geometry = nil
             } else {
-                let primitiveData = body.primitive.flatMap { try? encoder.encode($0) }
+                let primitiveData = encodeOptional(body.primitive, field: "body.primitive")
                 let meshData = MeshBlob.encode(body.render)
-                let brepData = body.brep.flatMap { OCCTKernel.serialize($0) }
+                let brepData: Data??
+                if let brep = body.brep {
+                    if let serialized = OCCTKernel.serialize(brep) {
+                        brepData = .some(serialized)
+                    } else {
+                        recordFailure("body.brep")
+                        brepData = nil
+                    }
+                } else {
+                    brepData = .some(nil)
+                }
                 geometry = EncodedGeometryPayload(
                     primitiveData: primitiveData,
                     meshData: meshData,
@@ -555,7 +663,10 @@ extension DocumentSession {
         var encodedSketches = [(id: UUID, data: Data)]()
         for sketch in document.sketches {
             liveSketchIDs.insert(sketch.id.raw)
-            guard let data = try? encoder.encode(sketch) else { continue }
+            guard let data = try? encoder.encode(sketch) else {
+                recordFailure("sketch")
+                continue
+            }
             encodedSketches.append((sketch.id.raw, data))
         }
 
@@ -563,7 +674,10 @@ extension DocumentSession {
         var encodedPlanes = [(id: UUID, data: Data)]()
         for plane in document.planes {
             livePlaneIDs.insert(plane.id.raw)
-            guard let data = try? encoder.encode(plane) else { continue }
+            guard let data = try? encoder.encode(plane) else {
+                recordFailure("plane")
+                continue
+            }
             encodedPlanes.append((plane.id.raw, data))
         }
 
@@ -571,7 +685,10 @@ extension DocumentSession {
         var encodedAxes = [(id: UUID, data: Data)]()
         for axis in document.axes {
             liveAxisIDs.insert(axis.id.raw)
-            guard let data = try? encoder.encode(axis) else { continue }
+            guard let data = try? encoder.encode(axis) else {
+                recordFailure("axis")
+                continue
+            }
             encodedAxes.append((axis.id.raw, data))
         }
 
@@ -582,7 +699,10 @@ extension DocumentSession {
             // Blob lives in the externalStorage column; strip it from the JSON.
             var info = image
             info.imageData = Data()
-            guard let infoData = try? encoder.encode(info) else { continue }
+            guard let infoData = try? encoder.encode(info) else {
+                recordFailure("image.info")
+                continue
+            }
             encodedImages.append((image.id.raw, infoData, image.imageData))
         }
 
@@ -590,22 +710,35 @@ extension DocumentSession {
         var encodedSymbols = [(id: UUID, data: Data)]()
         for symbol in document.symbols {
             liveSymbolIDs.insert(symbol.id.raw)
-            guard let data = try? encoder.encode(symbol) else { continue }
+            guard let data = try? encoder.encode(symbol) else {
+                recordFailure("symbol")
+                continue
+            }
             encodedSymbols.append((symbol.id.raw, data))
         }
 
+        let featureOrder = mergeFeatureOrder(
+            timeline: snapshot.unreadableRows.featureTimeline,
+            unreadableBeforeMarker: snapshot.unreadableRows.unreadableFeaturesBeforeMarker,
+            nodes: document.features.nodes,
+            rollbackIndex: document.features.rollbackIndex
+        )
         var liveFeatureIDs = Set<UUID>()
         var encodedFeatures = [EncodedFeature]()
         encodedFeatures.reserveCapacity(document.features.nodes.count)
         for (index, node) in document.features.nodes.enumerated() {
             liveFeatureIDs.insert(node.id.raw)
+            let kindData = encodeFeatureKind(node.kind)
+            if kindData == nil { recordFailure("feature.kind") }
+            let outputBodyIDData = encodeBodyIDs(node.outputBodyIDs)
+            if outputBodyIDData == nil { recordFailure("feature.outputBodyIDs") }
             encodedFeatures.append(EncodedFeature(
                 id: node.id.raw,
-                orderIndex: index,
+                orderIndex: featureOrder.liveOrderIndices[index],
                 name: node.name,
                 suppressed: node.suppressed,
-                kindData: encodeFeatureKind(node.kind),
-                outputBodyIDData: encodeBodyIDs(node.outputBodyIDs)
+                kindData: kindData,
+                outputBodyIDData: outputBodyIDData
             ))
         }
 
@@ -626,7 +759,7 @@ extension DocumentSession {
         let itemFoldersData: Data??
         if !snapshot.unreadableRows.itemFolders {
             let folders = ItemFolderTree(document.itemFolders).pruned(to: document.itemKeys)
-            itemFoldersData = .some(folders.isEmpty ? nil : try? encoder.encode(folders))
+            itemFoldersData = encodeOptional(folders.isEmpty ? nil : folders, field: "itemFolders")
         } else {
             itemFoldersData = nil
         }
@@ -634,7 +767,7 @@ extension DocumentSession {
         let pinnedMeasurementsData: Data??
         if !snapshot.unreadableRows.pinnedMeasurements {
             let pins = document.pinnedMeasurements
-            pinnedMeasurementsData = .some(pins.isEmpty ? nil : try? encoder.encode(pins))
+            pinnedMeasurementsData = encodeOptional(pins.isEmpty ? nil : pins, field: "pinnedMeasurements")
         } else {
             pinnedMeasurementsData = nil
         }
@@ -642,7 +775,7 @@ extension DocumentSession {
         let drawingsData: Data??
         if !snapshot.unreadableRows.drawings {
             let drawings = document.drawings
-            drawingsData = .some(drawings.isEmpty ? nil : try? encoder.encode(drawings))
+            drawingsData = encodeOptional(drawings.isEmpty ? nil : drawings, field: "drawings")
         } else {
             drawingsData = nil
         }
@@ -650,7 +783,7 @@ extension DocumentSession {
         let decalsData: Data??
         if !snapshot.unreadableRows.decals {
             let decals = document.decals
-            decalsData = .some(decals.isEmpty ? nil : try? encoder.encode(decals))
+            decalsData = encodeOptional(decals.isEmpty ? nil : decals, field: "decals")
         } else {
             decalsData = nil
         }
@@ -658,7 +791,10 @@ extension DocumentSession {
         let visualizationData: Data??
         if !snapshot.unreadableRows.visualization {
             let environment = document.visualization
-            visualizationData = .some(environment == VisualizationEnvironment() ? nil : try? encoder.encode(environment))
+            visualizationData = encodeOptional(
+                environment == VisualizationEnvironment() ? nil : environment,
+                field: "visualization"
+            )
         } else {
             visualizationData = nil
         }
@@ -678,7 +814,8 @@ extension DocumentSession {
             symbols: encodedSymbols,
             liveFeatureIDs: liveFeatureIDs,
             features: encodedFeatures,
-            rollbackIndex: document.features.rollbackIndex,
+            unreadableFeatureOrderIndices: featureOrder.unreadableOrderIndices,
+            rollbackIndex: featureOrder.rollbackIndex,
             liveVariableIDs: liveVariableIDs,
             variables: encodedVariables,
             itemFoldersData: itemFoldersData,
@@ -686,12 +823,36 @@ extension DocumentSession {
             drawingsData: drawingsData,
             decalsData: decalsData,
             visualizationData: visualizationData,
+            failedFields: failedFields,
             encodedOffMain: !Thread.isMainThread
         )
     }
 
+    nonisolated static func readableEncodeFieldName(_ field: String) -> String {
+        switch field {
+        case "body.transform": return "body transform"
+        case "body.material": return "body material"
+        case "body.faceMaterials": return "face materials"
+        case "body.primitive": return "body primitive"
+        case "body.brep": return "body geometry"
+        case "sketch": return "sketch"
+        case "plane": return "construction plane"
+        case "axis": return "construction axis"
+        case "image.info": return "image metadata"
+        case "symbol": return "symbol"
+        case "feature.kind": return "feature parameters"
+        case "feature.outputBodyIDs": return "feature outputs"
+        case "itemFolders": return "item folders"
+        case "pinnedMeasurements": return "pinned measurements"
+        case "drawings": return "drawings"
+        case "decals": return "decals"
+        case "visualization": return "visualization"
+        default: return field
+        }
+    }
+
     func applyEncodedSave(_ payload: EncodedSavePayload) {
-        guard !storeIsNewerThanApp else { return }
+        guard !storeIsNewerThanApp, !isReadOnly else { return }
         #if DEBUG
         debugLastSaveEncodedOffMain = payload.encodedOffMain
         #endif
@@ -716,22 +877,31 @@ extension DocumentSession {
             guard let geo = body.geometry else {
                 if let persisted = persistedByID[id] {
                     persisted.name = body.name
-                    persisted.transformData = body.transformData
-                    persisted.isHidden = body.isHidden
-                    if !(body.materialData == nil && unreadableRows.bodyMaterial.contains(id)) {
-                        persisted.materialData = body.materialData
+                    if let transformData = body.transformData {
+                        persisted.transformData = transformData
                     }
-                    if !(body.faceMaterialsData == nil && unreadableRows.bodyFaceMaterials.contains(id)) {
-                        persisted.faceMaterialsData = body.faceMaterialsData
+                    persisted.isHidden = body.isHidden
+                    if let materialData = body.materialData,
+                       !(materialData == nil && unreadableRows.bodyMaterial.contains(id)) {
+                        persisted.materialData = materialData
+                    }
+                    if let faceMaterialsData = body.faceMaterialsData,
+                       !(faceMaterialsData == nil && unreadableRows.bodyFaceMaterials.contains(id)) {
+                        persisted.faceMaterialsData = faceMaterialsData
                     }
                 }
                 continue
             }
-            defer { savedGeometry[id] = geo.savedGeometry }
+            defer {
+                if geo.primitiveData != nil && geo.brepData != nil {
+                    savedGeometry[id] = geo.savedGeometry
+                }
+            }
 
             if let persisted = persistedByID[id] {
-                func preserve(_ unreadable: Set<UUID>, _ encoded: Data?) -> Bool {
-                    encoded == nil && unreadable.contains(id)
+                func preserve(_ unreadable: Set<UUID>, _ encoded: Data??) -> Bool {
+                    guard let value = encoded else { return true }
+                    return value == nil && unreadable.contains(id)
                 }
                 let preservesGeometry = unreadableRows.bodyPrimitive.contains(id)
                     || unreadableRows.bodyBrep.contains(id)
@@ -740,34 +910,40 @@ extension DocumentSession {
                     && MeshBlob.sameEncodedGeometry(persisted.meshData, geo.meshData)
 
                 persisted.name = body.name
-                persisted.transformData = body.transformData
-                if !(preserve(unreadableRows.bodyPrimitive, geo.primitiveData) && meshUnchanged) {
-                    persisted.primitiveData = geo.primitiveData
+                if let transformData = body.transformData {
+                    persisted.transformData = transformData
+                }
+                if let primitiveData = geo.primitiveData,
+                   !(preserve(unreadableRows.bodyPrimitive, geo.primitiveData) && meshUnchanged) {
+                    persisted.primitiveData = primitiveData
                 }
                 persisted.meshData = geo.meshData
                 persisted.isHidden = body.isHidden
                 // Material is independent of geometry — no mesh condition.
-                if !preserve(unreadableRows.bodyMaterial, body.materialData) {
-                    persisted.materialData = body.materialData
+                if let materialData = body.materialData,
+                   !preserve(unreadableRows.bodyMaterial, body.materialData) {
+                    persisted.materialData = materialData
                 }
-                if !preserve(unreadableRows.bodyFaceMaterials, body.faceMaterialsData) {
-                    persisted.faceMaterialsData = body.faceMaterialsData
+                if let faceMaterialsData = body.faceMaterialsData,
+                   !preserve(unreadableRows.bodyFaceMaterials, body.faceMaterialsData) {
+                    persisted.faceMaterialsData = faceMaterialsData
                 }
-                if !(preserve(unreadableRows.bodyBrep, geo.brepData) && meshUnchanged) {
-                    persisted.brepData = geo.brepData
+                if let brepData = geo.brepData,
+                   !(preserve(unreadableRows.bodyBrep, geo.brepData) && meshUnchanged) {
+                    persisted.brepData = brepData
                 }
-            } else {
+            } else if let transformData = body.transformData {
                 let persisted = PersistedBody(
                     bodyID: id,
                     name: body.name,
-                    transformData: body.transformData,
-                    primitiveData: geo.primitiveData,
+                    transformData: transformData,
+                    primitiveData: geo.primitiveData ?? nil,
                     meshData: geo.meshData
                 )
                 persisted.isHidden = body.isHidden
-                persisted.materialData = body.materialData
-                persisted.faceMaterialsData = body.faceMaterialsData
-                persisted.brepData = geo.brepData
+                persisted.materialData = body.materialData ?? nil
+                persisted.faceMaterialsData = body.faceMaterialsData ?? nil
+                persisted.brepData = geo.brepData ?? nil
                 persisted.project = project
                 modelContext.insert(persisted)
             }
@@ -889,20 +1065,27 @@ extension DocumentSession {
                 persisted.orderIndex = f.orderIndex
                 persisted.name = f.name
                 persisted.suppressed = f.suppressed
-                persisted.kindData = f.kindData
-                persisted.outputBodyIDData = f.outputBodyIDData
-            } else {
+                if let kindData = f.kindData {
+                    persisted.kindData = kindData
+                }
+                if let outputBodyIDData = f.outputBodyIDData {
+                    persisted.outputBodyIDData = outputBodyIDData
+                }
+            } else if let kindData = f.kindData, let outputBodyIDData = f.outputBodyIDData {
                 let persisted = PersistedFeature(
                     featureID: f.id,
                     orderIndex: f.orderIndex,
                     name: f.name,
                     suppressed: f.suppressed,
-                    kindData: f.kindData,
-                    outputBodyIDData: f.outputBodyIDData
+                    kindData: kindData,
+                    outputBodyIDData: outputBodyIDData
                 )
                 persisted.project = project
                 modelContext.insert(persisted)
             }
+        }
+        for (id, orderIndex) in payload.unreadableFeatureOrderIndices {
+            persistedFeatureByID[id]?.orderIndex = orderIndex
         }
         for persisted in project.features
         where !payload.liveFeatureIDs.contains(persisted.featureID)
@@ -964,13 +1147,44 @@ extension DocumentSession {
 
         project.modifiedAt = Date()
         project.formatVersion = Project.currentFormatVersion
+        let encodeFailureMessage: String?
+        if payload.failedFields.isEmpty {
+            encodeFailureMessage = nil
+        } else {
+            let readableFields = payload.failedFields
+                .map(Self.readableEncodeFieldName)
+                .joined(separator: ", ")
+            encodeFailureMessage = L("Failed to encode:") + " " + readableFields
+        }
         do {
             try modelContext.save()
-            lastSaveError = nil
+            refreshWriterLockAfterSave()
+            refreshFeatureTimelineAfterSave()
+            lastSaveError = encodeFailureMessage
         } catch {
             // Silent save failures were review finding C1 — record them so
             // the editor can tell the user their work isn't reaching disk.
-            lastSaveError = error.localizedDescription
+            if let encodeFailureMessage {
+                lastSaveError = "\(encodeFailureMessage); \(error.localizedDescription)"
+            } else {
+                lastSaveError = error.localizedDescription
+            }
+        }
+    }
+
+    /// Refreshes the in-memory feature timeline from the saved `orderIndex`
+    /// layout so subsequent saves keep unreadable rows anchored to the latest
+    /// surviving order rather than the initial load-time snapshot.
+    private func refreshFeatureTimelineAfterSave() {
+        guard !unreadableRows.features.isEmpty else {
+            unreadableRows.featureTimeline = []
+            return
+        }
+        let sorted = project.features.sorted { $0.orderIndex < $1.orderIndex }
+        unreadableRows.featureTimeline = sorted.map { row in
+            unreadableRows.features.contains(row.featureID)
+                ? .unreadable(row.featureID)
+                : .readable(row.featureID)
         }
     }
 }
