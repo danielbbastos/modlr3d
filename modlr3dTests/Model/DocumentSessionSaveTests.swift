@@ -144,6 +144,54 @@ final class DocumentSessionSaveTests: XCTestCase {
         nextWriter.close()
     }
 
+    func testUnsavedProjectsGetDistinctWriterKeys() throws {
+        let (context, projectA) = try makeContext()
+        let projectB = Project(name: "Save Test B")
+        context.insert(projectB)
+        let (otherContext, projectC) = try makeContext()
+
+        let sessionA = DocumentSession(project: projectA, modelContext: context)
+        defer { sessionA.close() }
+        let sessionB = DocumentSession(project: projectB, modelContext: context)
+        defer { sessionB.close() }
+        let sessionC = DocumentSession(project: projectC, modelContext: otherContext)
+        defer { sessionC.close() }
+
+        XCTAssertFalse(sessionA.isReadOnly)
+        XCTAssertFalse(sessionB.isReadOnly, "a different unsaved project in the same context must be writable")
+        XCTAssertFalse(sessionC.isReadOnly, "an unsaved project in another container must be writable")
+
+        let secondA = DocumentSession(project: projectA, modelContext: context)
+        defer { secondA.close() }
+        XCTAssertTrue(secondA.isReadOnly, "a second session on the same unsaved project must be read-only")
+    }
+
+    func testSaveMigratesUnsavedWriterKeyToSavedKey() throws {
+        let (context, project) = try makeContext()
+        let unsavedKey = DocumentSession.writerKey(for: project)
+        guard case .unsaved = unsavedKey else {
+            return XCTFail("fresh project should have an unsaved writer key, got \(unsavedKey)")
+        }
+
+        let writer = DocumentSession(project: project, modelContext: context)
+        defer { writer.close() }
+        XCTAssertFalse(writer.isReadOnly)
+        XCTAssertTrue(DocumentSession.activeWriters.contains(unsavedKey))
+
+        writer.save()
+
+        let savedKey = DocumentSession.writerKey(for: project)
+        guard case .saved = savedKey else {
+            return XCTFail("saved project should have a saved writer key, got \(savedKey)")
+        }
+        XCTAssertTrue(DocumentSession.activeWriters.contains(savedKey))
+        XCTAssertFalse(DocumentSession.activeWriters.contains(unsavedKey))
+
+        let reader = DocumentSession(project: project, modelContext: context)
+        defer { reader.close() }
+        XCTAssertTrue(reader.isReadOnly)
+    }
+
     func testCloseReleasesLockAndReacquireWriterLockReclaimsWhenFree() throws {
         let (context, project) = try makeContext()
         try context.save()

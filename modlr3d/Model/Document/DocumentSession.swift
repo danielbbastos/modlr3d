@@ -199,12 +199,23 @@ final class DocumentSession {
     /// and must stay read-only even if the owning session later closes.
     private var closedWhileOwningLock = false
 
+    /// Key in the single-writer registry. An unsaved project's temporary
+    /// `PersistentIdentifier` describes to the same constant string for every
+    /// project, so a string key made all unsaved projects share one lock.
+    /// Unsaved projects are keyed by object identity instead: the session
+    /// retains `project` for as long as it holds the key, and an unsaved
+    /// project exists only as that one model object.
+    nonisolated enum WriterKey: Hashable, Sendable {
+        case unsaved(ObjectIdentifier)
+        case saved(PersistentIdentifier)
+    }
+
     /// Process-wide single-writer registry keyed by `writerKey(for:)`.
-    nonisolated private static let activeWritersLock = OSAllocatedUnfairLock(initialState: Set<String>())
-    nonisolated static var activeWriters: Set<String> {
+    nonisolated private static let activeWritersLock = OSAllocatedUnfairLock(initialState: Set<WriterKey>())
+    nonisolated static var activeWriters: Set<WriterKey> {
         activeWritersLock.withLock { $0 }
     }
-    nonisolated private let heldWriterKeyLock = OSAllocatedUnfairLock<String?>(initialState: nil)
+    nonisolated private let heldWriterKeyLock = OSAllocatedUnfairLock<WriterKey?>(initialState: nil)
 
     /// One-shot user-facing warning from `load()` (newer-format store, or
     /// "N items couldn't be read"); the editor surfaces it once on open.
@@ -250,8 +261,12 @@ final class DocumentSession {
         heldWriterKeyLock.withLock { $0 != nil }
     }
 
-    nonisolated static func writerKey(for project: Project) -> String {
-        String(describing: project.persistentModelID)
+    nonisolated static func writerKey(for project: Project) -> WriterKey {
+        let id = project.persistentModelID
+        if id.storeIdentifier == nil {
+            return .unsaved(ObjectIdentifier(project))
+        }
+        return .saved(id)
     }
 
     /// Re-acquires the process-wide single-writer lock only if this session
@@ -276,7 +291,7 @@ final class DocumentSession {
     }
 
     nonisolated func releaseWriterLock() {
-        let key = heldWriterKeyLock.withLock { key -> String? in
+        let key = heldWriterKeyLock.withLock { key -> WriterKey? in
             defer { key = nil }
             return key
         }
