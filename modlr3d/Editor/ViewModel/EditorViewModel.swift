@@ -2702,6 +2702,11 @@ final class EditorViewModel {
             shellFacesGeneration &+= 1
             shellOpenPointsCache = nil
             shellArrowAnchorCache = nil
+            // The arrow goes with the last open face, and its text field too:
+            // left on, the next face's arrow would open already being edited.
+            if shellSelectedFaces.isEmpty, editingExtrudeArrow, case .pickingShellFaces = mode {
+                editingExtrudeArrow = false
+            }
         }
     }
     /// Bumped whenever the open faces change; what staleness checks compare.

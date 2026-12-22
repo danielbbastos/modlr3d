@@ -229,6 +229,62 @@ final class ApproximateShellDragTests: XCTestCase {
         XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.shellPreview?.brep)), 584, accuracy: 0.05)
     }
 
+    /// Through zero and back to the very thickness the drag began with, let go
+    /// before the pause: the release still builds it, so Apply works.
+    func testASlowDragThroughZeroAndBackStillBuildsOnRelease() throws {
+        EditorViewModel.exactShellDragBudget = 0
+        EditorViewModel.approxPauseDelay = 10
+        let (vm, _) = try armedBox()
+        let start = vm.shellThickness
+        XCTAssertTrue(vm.beginShellDrag())
+        vm.shellThickness = 0
+        XCTAssertNil(vm.shellPreview)
+        vm.shellThickness = start
+        XCTAssertNotNil(vm.approximateShellPreview)
+        vm.endShellDrag()
+        waitUntil("release settles") { self.settled(vm) }
+        XCTAssertNil(vm.approximateShellPreview)
+        XCTAssertTrue(OCCTKernel.isKnownValid(try XCTUnwrap(vm.shellPreview?.brep)))
+        XCTAssertTrue(vm.canCommitShell)
+    }
+
+    /// A slow drag past what the mesh can show: the last mesh stands only
+    /// until an exact result nearer the current thickness lands.
+    func testASlowDragPastTheMeshLimitShowsTheExactResult() throws {
+        EditorViewModel.exactShellDragBudget = 0
+        EditorViewModel.approxPauseDelay = 10
+        let (vm, _) = try armedBox()
+        XCTAssertTrue(vm.beginShellDrag())
+        vm.shellThickness = 1.4
+        XCTAssertEqual(try XCTUnwrap(vm.approximateShellPreview).thickness, 1.4, accuracy: 1e-9)
+        // No plan stands in for a thickness past the plan's limit.
+        vm.approxShellPlan = (try XCTUnwrap(vm.currentShellPlanKey), nil)
+        vm.shellThickness = 1.8
+        waitUntil("exact lands") {
+            vm.shellPreviewJobs.isIdle && vm.shellLastBuilt.map { abs($0.thickness - 1.8) < 1e-9 } == true
+        }
+        XCTAssertNil(vm.approximateShellPreview, "the 1.4 mm mesh must not hide the 1.8 mm wall")
+        XCTAssertTrue(vm.isDraggingShellThickness)
+        vm.endShellDrag()
+        waitUntil("release settles") { self.settled(vm) }
+        XCTAssertEqual(vm.shellThickness, 1.8, accuracy: 1e-9)
+    }
+
+    /// The arrow's typed-value field goes with the last open face, however
+    /// that face was closed, and does not come back with the next one.
+    func testClosingTheLastFaceEndsTheArrowsTextField() throws {
+        let (vm, _) = try armedBox()
+        vm.beginExtrudeArrowEdit()
+        vm.clearShellFaces()
+        XCTAssertFalse(vm.editingExtrudeArrow, "cleared from the options")
+        openTop(vm)
+        XCTAssertFalse(vm.editingExtrudeArrow)
+        vm.beginExtrudeArrowEdit()
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 20, 0), direction: SIMD3(0, -1, 0))))
+        XCTAssertTrue(vm.shellSelectedFaces.isEmpty)
+        XCTAssertFalse(vm.editingExtrudeArrow, "tapped closed")
+    }
+
     // MARK: Plans
 
     func testPlanIsReadyBeforeTheDragAndStalePlansAreDropped() throws {

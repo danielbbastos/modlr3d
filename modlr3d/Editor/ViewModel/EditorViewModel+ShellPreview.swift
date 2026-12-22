@@ -280,8 +280,13 @@ extension EditorViewModel {
         // pause build only validates). Otherwise the exact result of what is
         // asked now replaces the mesh, and a refusal drops it so the held
         // last good preview shows.
-        if abs(request.thickness - shellThickness) < 1e-9,
-           !isDraggingShellThickness || body == nil {
+        let miss = abs(request.thickness - shellThickness)
+        if miss < 1e-9, !isDraggingShellThickness || body == nil {
+            clearApproximateShellPreview()
+        } else if body != nil, let mesh = approximateShellPreview,
+                  miss < abs(mesh.thickness - shellThickness) {
+            // Past what the mesh can show, the last one stood still: an exact
+            // result nearer the current thickness takes over.
             clearApproximateShellPreview()
         }
     }
