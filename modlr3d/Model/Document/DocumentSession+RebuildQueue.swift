@@ -458,11 +458,11 @@ extension DocumentSession {
         liveSketchNeedsRerun = false
         let preDrag = livePreDragBodies
         let preDragCache = livePreDragEvalCache
-        livePreDragBodies = nil
-        livePreDragEvalCache = nil
         guard document.features.nodes.contains(where: {
             !$0.referencedSketchIDs.isDisjoint(with: [sketchID])
         }) else {
+            livePreDragBodies = nil
+            livePreDragEvalCache = nil
             if let preDrag {
                 preview { $0.bodies = preDrag }
                 if let preDragCache { evalCache = preDragCache }
@@ -479,6 +479,8 @@ extension DocumentSession {
                       !$0.referencedSketchIDs.isDisjoint(with: [sketchID])
                   })
             else {
+                self.livePreDragBodies = nil
+                self.livePreDragEvalCache = nil
                 if let preDrag {
                     self.preview { $0.bodies = preDrag }
                     if let preDragCache { self.evalCache = preDragCache }
@@ -543,6 +545,8 @@ extension DocumentSession {
         defer { isRebuilding = false }
         if let restoreBodiesBeforeApply {
             document.bodies = restoreBodiesBeforeApply
+            livePreDragBodies = nil
+            livePreDragEvalCache = nil
         }
 
         // The pure core (RebuildPlanner, docs/OFF_MAIN_EVAL_DESIGN.md slice 0):
