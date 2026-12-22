@@ -231,6 +231,7 @@ final class DocumentSession {
     func close() {
         saveTask?.cancel()
         saveTask = nil
+        isReadOnly = true
         releaseWriterLock()
     }
 

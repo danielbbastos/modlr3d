@@ -142,11 +142,16 @@ final class ProjectVersionStoreTests: XCTestCase {
         store.record(design("A", bodies: 5), key: key)
 
         let indexURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json")
-        try Data("{not valid json".utf8).write(to: indexURL)
+        let corruptedBytes = Data("{not valid json".utf8)
+        try corruptedBytes.write(to: indexURL)
 
         let rebuilt = store.versions(key)
         XCTAssertEqual(rebuilt.map(\.number), [2, 1])
         XCTAssertEqual(rebuilt.map(\.bodies), [5, 2])
         XCTAssertEqual(store.archive(key, number: 2)?.bodies.count, 5)
+
+        let backupURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json.bak")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+        XCTAssertEqual(try Data(contentsOf: backupURL), corruptedBytes)
     }
 }

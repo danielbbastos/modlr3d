@@ -155,6 +155,7 @@ final class DocumentSessionSaveTests: XCTestCase {
 
         // Closing releases the lock so another session can take ownership.
         session.close()
+        XCTAssertTrue(session.isReadOnly)
         XCTAssertFalse(session.holdsWriterLock)
         XCTAssertFalse(DocumentSession.activeWriters.contains(DocumentSession.writerKey(for: project)))
 
