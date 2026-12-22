@@ -221,6 +221,57 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertNil(vm.approximateRevolvePreview)
     }
 
+    /// Typing while a Done waits must not drop that Done.
+    func testTheAngleIsFixedWhileADoneWaits() throws {
+        let vm = try armed()
+        EditorViewModel.RevolvePreviewDebug.buildDelay = 0.3
+        vm.setRevolveAngle(90)
+        vm.beginRevolveAngleEdit()
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        XCTAssertFalse(vm.editingRevolveAngle, "an open field closes")
+        vm.beginRevolveAngleEdit()
+        XCTAssertFalse(vm.editingRevolveAngle)
+        vm.commitRevolveAngleEdit("45")
+        vm.stepRevolveAngle(up: true)
+        vm.reopenRevolveAxisPick()
+        XCTAssertEqual(vm.toolContext?.angle, 90)
+        XCTAssertEqual(vm.mode, .extruding)
+        waitUntil("committed") {
+            vm.toolContext == nil && vm.session.document.bodies.count == 1 && !vm.session.isRebuildPending
+        }
+        let brep = try XCTUnwrap(vm.session.document.bodies.first?.brep)
+        XCTAssertEqual(OCCTKernel.volume(brep), volume(90), accuracy: volume(90) * 1e-3)
+    }
+
+    func testCancellingAWaitingDoneKeepsTheTool() throws {
+        let vm = try armed()
+        EditorViewModel.RevolvePreviewDebug.buildDelay = 0.3
+        vm.setRevolveAngle(90)
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        vm.cancelRevolveCommit()
+        XCTAssertFalse(vm.isComputingRevolveCommit)
+        waitUntil("exact 90 lands") { self.showsExact(vm, 90) }
+        XCTAssertTrue(vm.session.document.bodies.isEmpty, "nothing committed")
+        vm.setRevolveAngle(120)
+        XCTAssertEqual(vm.toolContext?.angle, 120, "the angle moves again")
+    }
+
+    /// The square revolved about its own left side: a full cylinder.
+    func testARectangleSideIsAnAxis() throws {
+        let vm = try armed()
+        vm.reopenRevolveAxisPick()
+        vm.handle(.tap(ray: ray(u: 5, v: 3)))
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(vm.revolveAxisLabel, L("Sketch line"))
+        XCTAssertEqual(vm.revolveHandleState?.radius ?? 0, 5, accuracy: 1e-9)
+        waitUntil("exact 360 about the side") { self.showsExact(vm, 360) }
+        let brep = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        let cylinder = Double.pi * 100 * 10
+        XCTAssertEqual(OCCTKernel.volume(brep), cylinder, accuracy: cylinder * 1e-3)
+    }
+
     func testANegativeAngleCommits() throws {
         let vm = try armed()
         vm.setRevolveAngle(-90)

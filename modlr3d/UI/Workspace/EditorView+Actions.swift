@@ -1654,7 +1654,7 @@ extension EditorView {
                 }
             }
             .overlay {
-                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit || viewModel.isComputingShellCommit {
+                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit || viewModel.isComputingShellCommit || viewModel.isComputingRevolveCommit {
                     VStack(spacing: 12) {
                         ProgressView()
                         Text("Computing…")
@@ -1666,6 +1666,8 @@ extension EditorView {
                                 viewModel.cancelBlendCommit()
                             } else if viewModel.isComputingShellCommit {
                                 viewModel.cancelShellCommit()
+                            } else if viewModel.isComputingRevolveCommit {
+                                viewModel.cancelRevolveCommit()
                             } else {
                                 viewModel.cancelBooleanComputation()
                             }

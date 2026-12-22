@@ -235,6 +235,7 @@ struct RevolveGizmoOverlay: View {
                     .foregroundStyle(color)
             }
             .buttonStyle(.plain)
+            .disabled(viewModel.isComputingRevolveCommit)
             .accessibilityIdentifier("RevolveAngleValue")
             // Options beside the value, as Extrude's pill has them.
             .overlay(alignment: .trailing) {

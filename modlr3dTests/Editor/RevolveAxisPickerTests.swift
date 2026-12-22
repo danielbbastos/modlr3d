@@ -92,6 +92,19 @@ final class RevolveAxisPickerTests: XCTestCase {
         XCTAssertFalse(RevolveAxisPicker.liesIn(ground, RevolveAxisPicker.worldAxes[1]), "world Y stands off the ground")
     }
 
+    func testRectangleAndPolygonSidesAreCandidatesAndCurvesAreNot() {
+        let id = UUID()
+        let rect = RevolveAxisPicker.straightSides(of: .rect(id: id, min: SIMD2(1, 2), max: SIMD2(4, 6)))
+        XCTAssertEqual(rect.map(\.0), [SIMD2(1, 2), SIMD2(4, 2), SIMD2(4, 6), SIMD2(1, 6)])
+        XCTAssertEqual(rect.map(\.1), [SIMD2(4, 2), SIMD2(4, 6), SIMD2(1, 6), SIMD2(1, 2)])
+        let hexagon = RevolveAxisPicker.straightSides(
+            of: .polygon(id: id, center: .zero, radius: 2, sides: 6, rotation: 0))
+        XCTAssertEqual(hexagon.count, 6)
+        for side in hexagon { XCTAssertEqual(simd_length(side.1 - side.0), 2, accuracy: 1e-9) }
+        XCTAssertEqual(RevolveAxisPicker.straightSides(of: .line(id: id, a: .zero, b: SIMD2(1, 0))).count, 1)
+        XCTAssertTrue(RevolveAxisPicker.straightSides(of: .circle(id: id, center: .zero, radius: 1)).isEmpty)
+    }
+
     func testStraightKernelEdgesAreJoinedAndCurvedOnesDropped() {
         let f = { (x: Float, y: Float, z: Float) in SIMD3<Float>(x, y, z) }
         // Edge 1: a straight edge in two pieces; edge 2: a quarter arc.

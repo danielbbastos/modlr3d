@@ -6,7 +6,8 @@
 //  measured by their distance from the tap ray in 3D, so a line out of the
 //  sketch's plane can be hit too (and then refused with a reason, rather
 //  than the tap doing nothing). In priority order: construction axes, lines
-//  of the profile's own sketch (construction lines before regular ones),
+//  of the profile's own sketch, rectangle and polygon sides included
+//  (construction lines before regular ones),
 //  straight edges of visible bodies, and the world X, Y and Z axes.
 //
 //  A candidate is usable only when it lies in the sketch plane. Among the
@@ -81,6 +82,24 @@ nonisolated enum RevolveAxisPicker {
         }
         if let best { return .picked(best.candidate) }
         return hitAny ? .notInPlane : .miss
+    }
+
+    /// The straight sides of a sketch entity, sketch-local: a line itself,
+    /// or each side of a rectangle or polygon.
+    static func straightSides(of entity: SketchEntity) -> [(SIMD2<Double>, SIMD2<Double>)] {
+        let corners: [SIMD2<Double>]
+        switch entity {
+        case let .line(_, a, b):
+            return [(a, b)]
+        case let .rect(_, lo, hi):
+            corners = [lo, SIMD2(hi.x, lo.y), hi, SIMD2(lo.x, hi.y)]
+        case let .polygon(_, center, radius, sides, rotation):
+            corners = SketchEntity.polygonPoints(center: center, radius: radius,
+                                                 sides: sides, rotation: rotation)
+        case .circle, .arc, .ellipse, .spline:
+            return []
+        }
+        return corners.indices.map { (corners[$0], corners[($0 + 1) % corners.count]) }
     }
 
     /// The candidate as a sketch-local axis on `plane`.

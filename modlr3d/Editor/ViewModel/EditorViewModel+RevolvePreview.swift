@@ -412,8 +412,9 @@ extension EditorViewModel {
     // MARK: Inputs
 
     /// The angle, clamped to a full turn either way (degrees, signed).
+    /// Fixed while a Done waits: a new angle would drop that Done.
     func applyRevolveAngle(_ angle: Double) {
-        guard var context = toolContext, case .revolve(let axis, let current) = context.kind,
+        guard !isComputingRevolveCommit, var context = toolContext, case .revolve(let axis, let current) = context.kind,
               angle.isFinite else { return }
         let clamped = min(max(angle, -360), 360)
         guard abs(clamped - current) > 1e-9 else { return }
@@ -480,7 +481,8 @@ extension EditorViewModel {
     /// The options' Axis chip "x": pick the axis again. Cancelling that
     /// pick returns to this revolve as it is.
     func reopenRevolveAxisPick() {
-        guard case .extruding = mode, toolContext?.angle != nil else { return }
+        guard case .extruding = mode, toolContext?.angle != nil,
+              !isComputingRevolveCommit else { return }
         showToolOptions = false
         editingRevolveAngle = false
         endRevolveDrag()
@@ -511,15 +513,23 @@ extension EditorViewModel {
         if revolvePreviewSession.latestRequestInput != input || revolvePreviewJobs.isIdle {
             submitRevolvePreview(context, input: input)
         }
+        editingRevolveAngle = false
         revolvePreviewSession.deferCommitUntilIdle(input)
     }
+
+    /// Cancel on the "Computing…" panel: forget the waiting Done, keep the
+    /// tool and its preview.
+    func cancelRevolveCommit() { revolvePreviewSession.abandonCommit() }
 
     /// Whether a Done is waiting for the exact build.
     var isComputingRevolveCommit: Bool { revolvePreviewSession.isComputingCommit }
 
     /// The value pill's typed entry: the same arithmetic as Extrude's pill,
     /// then Done.
-    func beginRevolveAngleEdit() { editingRevolveAngle = true }
+    func beginRevolveAngleEdit() {
+        guard !isComputingRevolveCommit else { return }
+        editingRevolveAngle = true
+    }
 
     func cancelRevolveAngleEdit() { editingRevolveAngle = false }
 

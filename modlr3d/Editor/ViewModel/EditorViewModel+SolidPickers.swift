@@ -50,12 +50,13 @@ extension EditorViewModel {
             candidates.append(.init(kind: .constructionAxis, start: start, end: end, label: axis.name))
         }
         for entity in sketch.entities {
-            guard case .line(let id, let a, let b) = entity else { continue }
-            let construction = sketch.isConstruction(id)
-            candidates.append(.init(
-                kind: construction ? .constructionLine : .sketchLine,
-                start: sketch.plane.toWorld(a), end: sketch.plane.toWorld(b),
-                label: construction ? L("Construction line") : L("Sketch line")))
+            let construction = sketch.isConstruction(entity.id)
+            for (a, b) in RevolveAxisPicker.straightSides(of: entity) {
+                candidates.append(.init(
+                    kind: construction ? .constructionLine : .sketchLine,
+                    start: sketch.plane.toWorld(a), end: sketch.plane.toWorld(b),
+                    label: construction ? L("Construction line") : L("Sketch line")))
+            }
         }
         for body in session.document.bodies where !body.isHidden {
             for edge in RevolveAxisPicker.straightEdges(
