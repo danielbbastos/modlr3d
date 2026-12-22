@@ -183,6 +183,41 @@ final class DocumentSessionSaveTests: XCTestCase {
         XCTAssertEqual(project.sketches.count, 1)
     }
 
+    func testSessionStartedReadOnlyStaysReadOnlyAfterOwnerClosesAndReacquireRuns() throws {
+        let (context, project) = try makeContext()
+        try context.save()
+
+        let owner = DocumentSession(project: project, modelContext: context)
+        defer { owner.close() }
+        XCTAssertFalse(owner.isReadOnly)
+        XCTAssertTrue(owner.holdsWriterLock)
+
+        let reader = DocumentSession(project: project, modelContext: context)
+        defer { reader.close() }
+        XCTAssertTrue(reader.isReadOnly)
+        XCTAssertFalse(reader.holdsWriterLock)
+
+        // Even after the owner closes and reacquire is called, a session that
+        // started read-only has a stale snapshot and must stay read-only.
+        owner.close()
+        reader.reacquireWriterLockIfNeeded()
+        XCTAssertTrue(reader.isReadOnly)
+        XCTAssertFalse(reader.holdsWriterLock)
+
+        // Closing the read-only session and calling reacquire again must still stay read-only.
+        reader.close()
+        reader.reacquireWriterLockIfNeeded()
+        XCTAssertTrue(reader.isReadOnly)
+        XCTAssertFalse(reader.holdsWriterLock)
+
+        let sketch = Sketch(name: "StaleOverwrite", plane: .ground, entities: [
+            .rect(id: UUID(), min: SIMD2(-1, -1), max: SIMD2(1, 1)),
+        ])
+        reader.perform(AddSketchCommand(sketch: sketch))
+        reader.save()
+        XCTAssertTrue(project.sketches.isEmpty, "session started read-only must never overwrite after owner closes")
+    }
+
     func testOnWillUndoOrRedoFiresBeforeStateRollsBack() throws {
         let (context, project) = try makeContext()
         let session = DocumentSession(project: project, modelContext: context)
@@ -284,8 +319,10 @@ final class DocumentSessionSaveTests: XCTestCase {
         XCTAssertEqual(project.features.first?.kindData, originalKindData)
         XCTAssertEqual(project.pinnedMeasurementsData, originalPinnedData)
         let saveError = try XCTUnwrap(session.lastSaveError)
-        XCTAssertTrue(saveError.contains("feature.kind"), "expected feature.kind in \(saveError)")
-        XCTAssertTrue(saveError.contains("pinnedMeasurements"), "expected pinnedMeasurements in \(saveError)")
+        XCTAssertTrue(saveError.contains("feature parameters"), "expected readable field name in \(saveError)")
+        XCTAssertTrue(saveError.contains("pinned measurements"), "expected readable field name in \(saveError)")
+        XCTAssertFalse(saveError.contains("feature.kind"), "unexpected raw key in \(saveError)")
+        XCTAssertFalse(saveError.contains("pinnedMeasurements"), "unexpected raw key in \(saveError)")
     }
 }
 #endif

@@ -191,6 +191,11 @@ final class DocumentSession {
     /// lock for this design; saves are skipped while read-only.
     var isReadOnly = false
 
+    /// True only when this session previously held the writer lock and gave it
+    /// up in `close()`. A session that started read-only has a stale snapshot
+    /// and must stay read-only even if the owning session later closes.
+    private var closedWhileOwningLock = false
+
     /// Process-wide single-writer registry keyed by `writerKey(for:)`.
     nonisolated private static let activeWritersLock = OSAllocatedUnfairLock(initialState: Set<String>())
     nonisolated static var activeWriters: Set<String> {
@@ -218,7 +223,7 @@ final class DocumentSession {
     init(project: Project, modelContext: ModelContext) {
         self.project = project
         self.modelContext = modelContext
-        reacquireWriterLockIfNeeded()
+        acquireWriterLock()
         load()
     }
 
@@ -231,6 +236,9 @@ final class DocumentSession {
     func close() {
         saveTask?.cancel()
         saveTask = nil
+        if holdsWriterLock {
+            closedWhileOwningLock = true
+        }
         isReadOnly = true
         releaseWriterLock()
     }
@@ -243,15 +251,22 @@ final class DocumentSession {
         String(describing: project.persistentModelID)
     }
 
-    /// Re-acquires the process-wide single-writer lock if this session does not
-    /// currently hold it and no other live session holds the key.
+    /// Re-acquires the process-wide single-writer lock only if this session
+    /// previously owned it before `close()`, does not currently hold it, and
+    /// no other live session holds the key. Sessions that started read-only
+    /// always stay read-only.
     func reacquireWriterLockIfNeeded() {
-        guard !holdsWriterLock else { return }
+        guard closedWhileOwningLock, !holdsWriterLock else { return }
+        acquireWriterLock()
+    }
+
+    private func acquireWriterLock() {
         let key = Self.writerKey(for: project)
         let acquired = Self.activeWritersLock.withLock { $0.insert(key).inserted }
         if acquired {
             heldWriterKeyLock.withLock { $0 = key }
             isReadOnly = false
+            closedWhileOwningLock = false
         } else {
             isReadOnly = true
         }

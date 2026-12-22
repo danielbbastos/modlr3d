@@ -828,6 +828,29 @@ extension DocumentSession {
         )
     }
 
+    nonisolated static func readableEncodeFieldName(_ field: String) -> String {
+        switch field {
+        case "body.transform": return "body transform"
+        case "body.material": return "body material"
+        case "body.faceMaterials": return "face materials"
+        case "body.primitive": return "body primitive"
+        case "body.brep": return "body geometry"
+        case "sketch": return "sketch"
+        case "plane": return "construction plane"
+        case "axis": return "construction axis"
+        case "image.info": return "image metadata"
+        case "symbol": return "symbol"
+        case "feature.kind": return "feature parameters"
+        case "feature.outputBodyIDs": return "feature outputs"
+        case "itemFolders": return "item folders"
+        case "pinnedMeasurements": return "pinned measurements"
+        case "drawings": return "drawings"
+        case "decals": return "decals"
+        case "visualization": return "visualization"
+        default: return field
+        }
+    }
+
     func applyEncodedSave(_ payload: EncodedSavePayload) {
         guard !storeIsNewerThanApp, !isReadOnly else { return }
         #if DEBUG
@@ -1124,9 +1147,15 @@ extension DocumentSession {
 
         project.modifiedAt = Date()
         project.formatVersion = Project.currentFormatVersion
-        let encodeFailureMessage: String? = payload.failedFields.isEmpty
-            ? nil
-            : L("Failed to encode: \(payload.failedFields.joined(separator: ", "))")
+        let encodeFailureMessage: String?
+        if payload.failedFields.isEmpty {
+            encodeFailureMessage = nil
+        } else {
+            let readableFields = payload.failedFields
+                .map(Self.readableEncodeFieldName)
+                .joined(separator: ", ")
+            encodeFailureMessage = L("Failed to encode:") + " " + readableFields
+        }
         do {
             try modelContext.save()
             refreshWriterLockAfterSave()
