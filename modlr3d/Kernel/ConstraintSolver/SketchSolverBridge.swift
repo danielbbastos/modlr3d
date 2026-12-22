@@ -245,7 +245,15 @@ nonisolated enum SketchSolverBridge {
         let targetSlots = mutableSlots(target)
         guard !targetSlots.isEmpty else { return nil }
         let sys = buildSystem(from: sketch, movingEntity: nil, dragTarget: nil)
-        var pulls = sys.structural
+        var rigid = sys.structural
+        if case let .line(lineID, a, b) = entity,
+           let pA = sys.pointIndex[SlotKey(entityID: lineID, role: .endpointA)],
+           let pB = sys.pointIndex[SlotKey(entityID: lineID, role: .endpointB)] {
+            // Preserve the line's length during a body drag so a single pinned
+            // endpoint pivots rigidly instead of stretching the segment.
+            rigid.append(DistanceConstraint(pA: pA, pB: pB, distance: simd_distance(a, b)))
+        }
+        var pulls = rigid
         for slot in targetSlots {
             guard let index = sys.pointIndex[SlotKey(entityID: slot.entityID, role: slot.role)]
             else { return nil }
@@ -253,8 +261,8 @@ nonisolated enum SketchSolverBridge {
         }
         let pulled = ConstraintSolver.solve(initial: sys.initial, fixed: sys.fixed, constraints: pulls)
         let projected = ConstraintSolver.solve(initial: pulled.variables, fixed: sys.fixed,
-                                               constraints: sys.structural)
-        let residual = sys.structural.flatMap { $0.residuals(projected.variables) }
+                                               constraints: rigid)
+        let residual = rigid.flatMap { $0.residuals(projected.variables) }
             .reduce(0.0) { $0 + $1 * $1 }.squareRoot()
         guard projected.converged, residual <= 1e-5 else { return nil }
         if zip(projected.variables, sys.initial).allSatisfy({ abs($0 - $1) < 1e-8 }) {

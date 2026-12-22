@@ -399,14 +399,17 @@ extension DocumentSession {
             let warmed = Self.warmRebuild(graph: graph, sketches: sketches, planes: planes,
                                           naming: naming, cache: cache,
                                           isCancelled: { Task.isCancelled })
-            await self?.landLiveSketchWarm(warmed, token: token, generation: generation,
+            await self?.landLiveSketchWarm(warmed, sketches: sketches,
+                                           token: token, generation: generation,
                                            sketchID: sketchID)
         }
     }
 
-    func landLiveSketchWarm(_ warmed: EvalCache, token: Int, generation: Int, sketchID: SketchID) {
+    func landLiveSketchWarm(_ warmed: EvalCache, sketches warmedSketches: [Sketch],
+                            token: Int, generation: Int, sketchID: SketchID) {
         guard !Task.isCancelled, token == liveSketchToken, generation == rebuildGeneration else { return }
         liveSketchWarmTask = nil
+        let cacheBefore = evalCache
         evalCache = Self.mergedMemo(warmed: warmed, live: evalCache)
         evalStateStamp &+= 1
         if !isRebuilding {
@@ -414,7 +417,7 @@ extension DocumentSession {
                 editedGraph: document.features,
                 previousGraph: document.features,
                 document: document,
-                sketches: document.sketches,
+                sketches: warmedSketches,
                 planes: document.planes,
                 naming: naming,
                 cache: &evalCache,
@@ -425,7 +428,7 @@ extension DocumentSession {
             if !plan.commands.isEmpty {
                 if livePreDragBodies == nil {
                     livePreDragBodies = document.bodies
-                    livePreDragEvalCache = evalCache
+                    livePreDragEvalCache = cacheBefore
                 }
                 preview { doc in
                     for command in plan.commands { command.apply(to: &doc) }

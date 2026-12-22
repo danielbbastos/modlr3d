@@ -213,6 +213,16 @@ final class RectangleConstructionTests: XCTestCase {
         let refused = try XCTUnwrap(SketchSolverBridge.solveEntityTranslation(locked, id: l1, delta: SIMD2(3, 4)))
         XCTAssertEqual(refused, locked.entities)
 
+        // Single pinned endpoint keeps line length rigid (pivots instead of stretching).
+        var hinged = Sketch(plane: .ground, entities: [
+            .line(id: l1, a: SIMD2(0, 0), b: SIMD2(10, 0)),
+        ])
+        hinged.constraints = [.init(kind: .fixed, refs: [.init(entityID: l1, role: .endpointA)])]
+        let pivoted = try XCTUnwrap(SketchSolverBridge.solveEntityTranslation(hinged, id: l1, delta: SIMD2(0, 6)))
+        guard case let .line(_, ha, hb) = pivoted[0] else { return XCTFail() }
+        XCTAssertLessThan(simd_distance(ha, SIMD2(0, 0)), 1e-5)
+        XCTAssertEqual(simd_distance(ha, hb), 10, accuracy: 1e-4, "line body drag must preserve length")
+
         // Circle tangent to a fixed horizontal line slides horizontally while
         // staying tangent.
         let lineID = UUID(), circleID = UUID()
