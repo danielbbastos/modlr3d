@@ -2,9 +2,9 @@
 //  ParityWalkthroughUITests.swift
 //  modlr3dUITests
 //
-//  Visual parity walkthrough: drives every major flow and captures named
-//  screenshots (kept in the result bundle) for review against
-//  docs/PARITY_SPEC.md. Assertions are deliberately light — the
+//  Visual walkthrough: drives every major flow and captures named
+//  screenshots (kept in the result bundle) for manual review.
+//  Assertions are deliberately light — the
 //  screenshots are the deliverable; flow tests elsewhere assert behavior.
 //
 

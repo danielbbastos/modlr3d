@@ -143,7 +143,7 @@ Unit tests (`modlr3dTests/`) and UI tests (`modlr3dUITests/`) are organized by d
 
 Modlr 3D is layered into `App/`, `Agent/`, `Assistant/`, `Diagnostics/`, `Kernel/`, `Model/`, `Editor/`, `Interaction/`, `Rendering/`, `Shaders/`, and `UI/`. Full folder layout, file-size guardrails, and linting rules live in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-- **Geometry kernel:** `OCCT` (8.0.1 + 419 MitCAD geometry patches and 2 local patches) is the primary exact B-rep kernel behind `OCCTBridge` and `OCCTKernel`. `Euclid` remains alongside it as the mesh CSG fallback and helper path. See [docs/OCCT_BREP_PORT_DESIGN.md](docs/OCCT_BREP_PORT_DESIGN.md) and [docs/PARITY_SPEC.md](docs/PARITY_SPEC.md).
+- **Geometry kernel:** `OCCT` (8.0.1 + 419 MitCAD geometry patches and 2 local patches) is the primary exact B-rep kernel behind `OCCTBridge` and `OCCTKernel`. `Euclid` remains alongside it as the mesh CSG fallback and helper path. See [docs/OCCT_BREP_PORT_DESIGN.md](docs/OCCT_BREP_PORT_DESIGN.md).
 - **Licensing & relinking:** Modlr 3D's own code is MIT. OCCT is LGPL 2.1 with the Open CASCADE exception and can be rebuilt/relinked from source via `scripts/build_occt_ios.sh`. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full notices and patchset details.
 
 ## Roadmap
@@ -156,8 +156,6 @@ Next up:
 - Assemblies (joints and mates)
 - Ray-traced / image-based rendering and HDR environments
 - Variable-radius and G2 fillets; expanded spline editing
-
-See [docs/MODELING_PARITY_GOALS.md](docs/MODELING_PARITY_GOALS.md) for modeling goals and [docs/PARITY_SPEC.md](docs/PARITY_SPEC.md) for the feature-by-feature audit.
 
 ## Contributing
 
