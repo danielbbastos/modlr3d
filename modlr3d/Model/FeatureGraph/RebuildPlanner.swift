@@ -107,8 +107,9 @@ enum RebuildPlanner {
                 // A failed replay (e.g. a degenerate fillet/feature) can produce
                 // an empty or open shell; keep the previous closed solid instead
                 // of replacing it with broken geometry.
-                if !result.errors.isEmpty,
-                   Self.shouldKeepExistingSolid(existing: existing, candidate: body, hasErrors: true) {
+                if Self.shouldKeepExistingSolid(
+                    existing: existing, candidate: body, hasErrors: !result.errors.isEmpty
+                ) {
                     continue
                 }
                 var after = body

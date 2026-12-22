@@ -63,7 +63,8 @@ final class FingerOrbitDrag {
     /// True when this drag orbits: the caller skips its own edit.
     func changed(_ translation: CGSize, viewModel: EditorViewModel) -> Bool {
         if decided == nil {
-            decided = viewModel.sawApplePencil && TouchKindTracker.lastBegan == .finger
+            decided = (viewModel.sawApplePencil || AppSettings.shared.drawWithApplePencilOnly)
+                && TouchKindTracker.lastBegan == .finger
             last = .zero
         }
         guard decided == true else { return false }
