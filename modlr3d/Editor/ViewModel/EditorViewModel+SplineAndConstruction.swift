@@ -996,9 +996,11 @@ extension EditorViewModel {
             // The grid: snapped to its spacing, like Translate's free point.
             return translateSnapPoint(to: ray).map(ConstructionPick.point)
         case .face:
-            if let tileHit, tileFirst {
-                return .face(origin: double(ray.point(at: Float(tileHit.distance))),
-                             normal: tileHit.tile.plane.normal)
+            let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles + worldPlaneTiles)
+            let planeFirst = planeHit != nil && (bodyHit == nil || planeHit!.distance <= bodyHit!.distance + 1e-3)
+            if let planeHit, planeFirst {
+                return .face(origin: double(ray.point(at: Float(planeHit.distance))),
+                             normal: planeHit.tile.plane.normal)
             }
             guard let bodyHit,
                   let plane = worldFacePlane(bodyID: bodyHit.bodyID, triangleIndex: bodyHit.triangleIndex)

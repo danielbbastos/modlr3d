@@ -231,4 +231,23 @@ final class RebuildPlannerTests: XCTestCase {
         guard case let .deleteBody(original) = missing.kind else { return XCTFail() }
         XCTAssertEqual(bodies, original)
     }
+
+    func testFailedReplayPreservesExistingClosedSolid() throws {
+        let f = Fixture(), s = MiniSession()
+        s.rebuild(f.graph(withB: false), sketches: f.sketches)
+        let original = try XCTUnwrap(s.doc.body(with: f.bodyA))
+        XCTAssertTrue(MeshIntegrity.isClosed(original.render))
+
+        // Degraded candidate (empty mesh / no solid).
+        var degraded = original
+        degraded.brep = nil
+        degraded.render = RenderMesh(positions: [], normals: [], indices: [])
+
+        XCTAssertTrue(RebuildPlanner.shouldKeepExistingSolid(
+            existing: original, candidate: degraded, hasErrors: true))
+        XCTAssertFalse(RebuildPlanner.shouldKeepExistingSolid(
+            existing: original, candidate: degraded, hasErrors: false))
+        XCTAssertFalse(RebuildPlanner.shouldKeepExistingSolid(
+            existing: original, candidate: original, hasErrors: true))
+    }
 }

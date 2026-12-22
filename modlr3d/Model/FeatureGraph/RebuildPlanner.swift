@@ -104,6 +104,13 @@ enum RebuildPlanner {
                 // no replace — no re-mint, no GPU rebuild, no undo noise. A node
                 // that actually ran minted a fresh revision and still replaces.
                 if existing.meshRevision == body.meshRevision { continue }
+                // A failed replay (e.g. a degenerate fillet/feature) can produce
+                // an empty or open shell; keep the previous closed solid instead
+                // of replacing it with broken geometry.
+                if !result.errors.isEmpty,
+                   Self.shouldKeepExistingSolid(existing: existing, candidate: body, hasErrors: true) {
+                    continue
+                }
                 var after = body
                 after.name = existing.name
                 after.isHidden = existing.isHidden
@@ -141,5 +148,18 @@ enum RebuildPlanner {
             faceTables: result.faceTables,
             kernelNames: result.kernelNames,
             resultBodyIDs: result.bodies.map(\.id))
+    }
+
+    /// Returns true when a replay that reported errors would downgrade an
+    /// existing closed solid into an open shell or empty mesh.
+    static func shouldKeepExistingSolid(existing: Body, candidate: Body, hasErrors: Bool) -> Bool {
+        hasErrors && isSolid(existing) && !isSolid(candidate)
+    }
+
+    private static func isSolid(_ body: Body) -> Bool {
+        if let brep = body.brep {
+            return OCCTKernel.solidCount(brep) > 0
+        }
+        return MeshIntegrity.isClosed(body.render)
     }
 }

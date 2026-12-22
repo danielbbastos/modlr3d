@@ -409,6 +409,7 @@ final class AppSettings {
         static let selectionExtension = "mdlr.selectionExtension"
         static let fingerTapSelection = "mdlr.fingerTapSelection"
         static let applePencilSeen = "mdlr.applePencilSeen"
+        static let drawWithApplePencilOnly = "mdlr.drawWithApplePencilOnly"
         static let menuButtonLabels = "mdlr.menuButtonLabels"
         static let startWith = "mdlr.startWith"
         static let lastOpenedDesign = "mdlr.lastOpenedDesign"
@@ -455,6 +456,12 @@ final class AppSettings {
     }
     /// Whether a single finger tap selects right now.
     var fingerTapsSelect: Bool { fingerTapSelection.selects(pencilSeen: applePencilSeen) }
+    /// Apple Pencil ▸ Draw with Apple Pencil Only: direct finger drags
+    /// navigate instead of drawing or grabbing handles even before a Pencil
+    /// has been seen on this device.
+    var drawWithApplePencilOnly: Bool {
+        didSet { defaults.set(drawWithApplePencilOnly, forKey: Key.drawWithApplePencilOnly) }
+    }
     /// Interface ▸ Menu Button Labels: names under the toolbar's icons.
     var menuButtonLabels: Bool {
         didSet { defaults.set(menuButtonLabels, forKey: Key.menuButtonLabels) }
@@ -673,6 +680,7 @@ final class AppSettings {
         fingerTapSelection = defaults.string(forKey: Key.fingerTapSelection)
             .flatMap(FingerTapSelection.init) ?? .automatic
         applePencilSeen = defaults.bool(forKey: Key.applePencilSeen)
+        drawWithApplePencilOnly = Self.storedBool(defaults, Key.drawWithApplePencilOnly) ?? false
         menuButtonLabels = Self.storedBool(defaults, Key.menuButtonLabels) ?? false
         startWith = defaults.string(forKey: Key.startWith).flatMap(StartWith.init) ?? .gallery
         lastOpenedDesign = defaults.object(forKey: Key.lastOpenedDesign) as? Date
@@ -729,6 +737,7 @@ final class AppSettings {
         selectionExtension = .shiftClick
         fingerTapSelection = .automatic
         applePencilSeen = false
+        drawWithApplePencilOnly = false
         menuButtonLabels = false
         startWith = .gallery
         lastOpenedDesign = nil
