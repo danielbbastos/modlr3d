@@ -694,4 +694,4 @@ Official pages were checked during preparation on September 2, 2026 (local date)
 
 ### Repository evidence at the pinned commit
 
-Read `docs/STATUS_AND_NEXT_STEPS.md` for platform/test workflow and current caveats; `docs/MODELING_PARITY_GOALS.md` for scope; `docs/FREECAD_PLAYBOOK.md` for hardening rationale; `modlr3d/Kernel/STEPKit.swift` for export omissions/placement; `modlr3dTests/GeometryOracleTests.swift` for exact-volume tests; and `modlr3dUITests/ParityWalkthroughUITests.swift` for the screenshot-oriented walkthrough. Revalidate this mapping when the build changes. Paths are repository-relative so the handoff remains portable.
+Read `docs/STATUS_AND_NEXT_STEPS.md` for platform/test workflow and current caveats; `docs/FREECAD_PLAYBOOK.md` for hardening rationale; `modlr3d/Kernel/STEPKit.swift` for export omissions/placement; `modlr3dTests/GeometryOracleTests.swift` for exact-volume tests; and `modlr3dUITests/ParityWalkthroughUITests.swift` for the screenshot-oriented walkthrough. Revalidate this mapping when the build changes. Paths are repository-relative so the handoff remains portable.

@@ -157,8 +157,6 @@ Next up:
 - Ray-traced / image-based rendering and HDR environments
 - Variable-radius and G2 fillets; expanded spline editing
 
-See [docs/MODELING_PARITY_GOALS.md](docs/MODELING_PARITY_GOALS.md) for modeling goals.
-
 ## Contributing
 
 Bug reports and feature requests are welcome as issues. Pull requests are not merged — everything that ships is written and reviewed inside the project. See [CONTRIBUTING.md](CONTRIBUTING.md).
