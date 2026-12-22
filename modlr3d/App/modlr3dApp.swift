@@ -153,21 +153,21 @@ private struct StoreRecoveryView: View {
                     .font(.system(size: 48))
                     .foregroundStyle(.orange)
 
-                Text("Couldn’t Open Designs")
+                Text(L("Couldn’t Open Designs"))
                     .font(.title2.weight(.semibold))
 
-                Text("The saved designs database couldn’t be opened, so the app started in recovery mode without deleting or modifying any files.")
+                Text(L("The saved designs database couldn’t be opened, so the app started in recovery mode without deleting or modifying any files."))
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 520)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("What you can try")
+                    Text(L("What you can try"))
                         .font(.subheadline.weight(.semibold))
-                    Text("• Free up storage space on your device, then tap Try Again.")
-                    Text("• Update the app if this database was created by a newer version.")
-                    Text("• Back up the store file before troubleshooting or reinstalling.")
+                    Text(L("• Free up storage space on your device, then tap Try Again."))
+                    Text(L("• Update the app if this database was created by a newer version."))
+                    Text(L("• Back up the store file before troubleshooting or reinstalling."))
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -176,7 +176,7 @@ private struct StoreRecoveryView: View {
                 .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Error details")
+                    Text(L("Error details"))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Text(errorMessage)
@@ -194,9 +194,9 @@ private struct StoreRecoveryView: View {
                 .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
 
                 HStack(spacing: 12) {
-                    Button("Try Again", action: onRetry)
+                    Button(L("Try Again"), action: onRetry)
                         .buttonStyle(.borderedProminent)
-                    Button("Copy Error Details") {
+                    Button(L("Copy Error Details")) {
                         UIPasteboard.general.string = "\(errorMessage)\n\(storeURL.path)"
                     }
                     .buttonStyle(.bordered)

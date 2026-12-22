@@ -324,5 +324,127 @@ final class DocumentSessionSaveTests: XCTestCase {
         XCTAssertFalse(saveError.contains("feature.kind"), "unexpected raw key in \(saveError)")
         XCTAssertFalse(saveError.contains("pinnedMeasurements"), "unexpected raw key in \(saveError)")
     }
+
+    private func makeBoxNode(_ name: String) -> FeatureNode {
+        FeatureNode(
+            name: name,
+            kind: .primitive(spec: .box(width: 2, depth: 2, height: 2), placement: .identity),
+            outputBodyIDs: [BodyID()]
+        )
+    }
+
+    func testMergeFeatureOrderEmptyTimeline() {
+        let n0 = makeBoxNode("F0")
+        let n1 = makeBoxNode("F1")
+
+        let withNodes = DocumentSession.mergeFeatureOrder(
+            timeline: [],
+            unreadableBeforeMarker: [],
+            nodes: [n0, n1],
+            rollbackIndex: 1
+        )
+        XCTAssertEqual(withNodes.liveOrderIndices, [0, 1])
+        XCTAssertTrue(withNodes.unreadableOrderIndices.isEmpty)
+        XCTAssertEqual(withNodes.rollbackIndex, 1)
+
+        let emptyAll = DocumentSession.mergeFeatureOrder(
+            timeline: [],
+            unreadableBeforeMarker: [],
+            nodes: [],
+            rollbackIndex: nil
+        )
+        XCTAssertTrue(emptyAll.liveOrderIndices.isEmpty)
+        XCTAssertTrue(emptyAll.unreadableOrderIndices.isEmpty)
+        XCTAssertNil(emptyAll.rollbackIndex)
+    }
+
+    func testMergeFeatureOrderLeadingUnreadableRows() {
+        let u0 = UUID()
+        let u1 = UUID()
+        let n0 = makeBoxNode("F0")
+        let n1 = makeBoxNode("F1")
+
+        let merged = DocumentSession.mergeFeatureOrder(
+            timeline: [
+                .unreadable(u0),
+                .unreadable(u1),
+                .readable(n0.id.raw),
+                .readable(n1.id.raw),
+            ],
+            unreadableBeforeMarker: [u0],
+            nodes: [n0, n1],
+            rollbackIndex: 0
+        )
+        XCTAssertEqual(merged.liveOrderIndices, [2, 3])
+        XCTAssertEqual(merged.unreadableOrderIndices, [u0: 0, u1: 1])
+        XCTAssertEqual(merged.rollbackIndex, 1)
+
+        let noMarker = DocumentSession.mergeFeatureOrder(
+            timeline: [
+                .unreadable(u0),
+                .unreadable(u1),
+                .readable(n0.id.raw),
+            ],
+            unreadableBeforeMarker: [],
+            nodes: [n0],
+            rollbackIndex: nil
+        )
+        XCTAssertEqual(noMarker.liveOrderIndices, [2])
+        XCTAssertEqual(noMarker.unreadableOrderIndices, [u0: 0, u1: 1])
+        XCTAssertNil(noMarker.rollbackIndex)
+    }
+
+    func testMergeFeatureOrderInterleavedUnreadableRowsBeforeAndAfterRollbackMarker() {
+        let uBefore = UUID()
+        let uBoundaryBefore = UUID()
+        let uBoundaryAfter = UUID()
+        let uAfter = UUID()
+        let n0 = makeBoxNode("F0")
+        let n1 = makeBoxNode("F1")
+        let n2 = makeBoxNode("F2")
+
+        let timeline: [DocumentSession.FeatureTimelineSlot] = [
+            .readable(n0.id.raw),
+            .unreadable(uBefore),
+            .unreadable(uBoundaryBefore),
+            .unreadable(uBoundaryAfter),
+            .readable(n1.id.raw),
+            .unreadable(uAfter),
+            .readable(n2.id.raw),
+        ]
+
+        // Marker after n0 (mem rollbackIndex == 1): uBefore + uBoundaryBefore stay active,
+        // while uBoundaryAfter + n1 + uAfter + n2 remain rolled back.
+        let splitAtBoundary = DocumentSession.mergeFeatureOrder(
+            timeline: timeline,
+            unreadableBeforeMarker: [uBefore, uBoundaryBefore],
+            nodes: [n0, n1, n2],
+            rollbackIndex: 1
+        )
+        XCTAssertEqual(splitAtBoundary.liveOrderIndices, [0, 4, 6])
+        XCTAssertEqual(splitAtBoundary.unreadableOrderIndices, [
+            uBefore: 1,
+            uBoundaryBefore: 2,
+            uBoundaryAfter: 3,
+            uAfter: 5,
+        ])
+        XCTAssertEqual(splitAtBoundary.rollbackIndex, 3)
+
+        // Marker after n1 (mem rollbackIndex == 2) with uAfter after the marker.
+        let afterN1 = DocumentSession.mergeFeatureOrder(
+            timeline: timeline,
+            unreadableBeforeMarker: [uBefore, uBoundaryBefore, uBoundaryAfter],
+            nodes: [n0, n1, n2],
+            rollbackIndex: 2
+        )
+        XCTAssertEqual(afterN1.liveOrderIndices, [0, 4, 6])
+        XCTAssertEqual(afterN1.unreadableOrderIndices, [
+            uBefore: 1,
+            uBoundaryBefore: 2,
+            uBoundaryAfter: 3,
+            uAfter: 5,
+        ])
+        XCTAssertEqual(afterN1.rollbackIndex, 5)
+    }
 }
 #endif

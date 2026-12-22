@@ -150,8 +150,8 @@ final class ProjectVersionStoreTests: XCTestCase {
         XCTAssertEqual(rebuilt.map(\.bodies), [0, 0])
         XCTAssertEqual(store.archive(key, number: 2)?.bodies.count, 5)
 
+        XCTAssertEqual(try Data(contentsOf: indexURL), corruptedBytes, "unreadable index.json must not be overwritten")
         let backupURL = root.appendingPathComponent(key.uuidString).appendingPathComponent("index.json.bak")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
-        XCTAssertEqual(try Data(contentsOf: backupURL), corruptedBytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backupURL.path), "should not create or overwrite index.json.bak")
     }
 }

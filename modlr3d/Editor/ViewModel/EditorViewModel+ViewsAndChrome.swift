@@ -337,14 +337,28 @@ extension EditorViewModel {
             restoreModelSketchBaselines(move.baselines)
             modelSketchSplitIdentities.removeAll()
         }
-        for restore in [
-            faceMoveSession.map { s in { self.faceMoveSession = nil; self.faceMoveLastDelta = .zero; return (s.bodyID, s.source) }() },
-            faceScaleSession.map { s in { self.faceScaleSession = nil; self.faceScaleLastFactor = 1; return (s.bodyID, s.source) }() },
-            faceRotateSession.map { s in { self.faceRotateSession = nil; self.faceRotateLastAngle = 0; return (s.bodyID, s.source) }() },
-        ].compactMap({ $0 }) {
+        var faceRestores: [(BodyID, Body)] = []
+        if let s = faceMoveSession {
+            faceMoveSession = nil
+            faceMoveLastDelta = .zero
+            faceRestores.append((s.bodyID, s.source))
+        }
+        if let s = faceScaleSession {
+            faceScaleSession = nil
+            faceScaleLastFactor = 1
+            faceRestores.append((s.bodyID, s.source))
+        }
+        if let s = faceRotateSession {
+            faceRotateSession = nil
+            faceRotateLastAngle = 0
+            faceRestores.append((s.bodyID, s.source))
+        }
+        if !faceRestores.isEmpty {
             session.preview { document in
-                if let index = document.bodyIndex(of: restore.0) {
-                    document.bodies[index] = restore.1.keepingAppearance(of: document.bodies[index])
+                for (bodyID, source) in faceRestores {
+                    if let index = document.bodyIndex(of: bodyID) {
+                        document.bodies[index] = source.keepingAppearance(of: document.bodies[index])
+                    }
                 }
             }
         }

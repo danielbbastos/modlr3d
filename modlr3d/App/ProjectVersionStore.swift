@@ -47,7 +47,6 @@ struct ProjectVersionStore {
         root.appendingPathComponent(key.uuidString, isDirectory: true)
     }
     private func indexURL(_ key: UUID) -> URL { folder(key).appendingPathComponent("index.json") }
-    private func indexBackupURL(_ key: UUID) -> URL { folder(key).appendingPathComponent("index.json.bak") }
     private func archiveURL(_ key: UUID, _ number: Int) -> URL { folder(key).appendingPathComponent("\(number).mdlr") }
     private func thumbnailURL(_ key: UUID, _ number: Int) -> URL { folder(key).appendingPathComponent("\(number).png") }
 
@@ -67,7 +66,8 @@ struct ProjectVersionStore {
     }
 
     /// Rebuilds the version index by scanning snapshot files on disk when
-    /// `index.json` is missing or fails to decode.
+    /// `index.json` is missing or fails to decode. Only writes `index.json`
+    /// when none exists on disk, so an unreadable index is never overwritten.
     private func rebuildIndex(_ key: UUID) -> [Version] {
         let dir = folder(key)
         let fm = FileManager.default
@@ -96,27 +96,13 @@ struct ProjectVersionStore {
             ))
         }
         rebuilt.sort { $0.number > $1.number }
-        if !rebuilt.isEmpty, let encoded = try? JSONEncoder().encode(rebuilt) {
-            backupUnreadableIndex(key)
-            try? encoded.write(to: indexURL(key), options: .atomic)
+        let index = indexURL(key)
+        if !fm.fileExists(atPath: index.path),
+           !rebuilt.isEmpty,
+           let encoded = try? JSONEncoder().encode(rebuilt) {
+            try? encoded.write(to: index, options: .atomic)
         }
         return rebuilt
-    }
-
-    /// Preserves an existing unreadable `index.json` as `index.json.bak`
-    /// before a rebuild overwrites it, so metadata from format skew or a
-    /// transient decode failure is not lost.
-    private func backupUnreadableIndex(_ key: UUID) {
-        let fm = FileManager.default
-        let index = indexURL(key)
-        guard fm.fileExists(atPath: index.path) else { return }
-        let backup = indexBackupURL(key)
-        if let data = try? Data(contentsOf: index) {
-            try? data.write(to: backup, options: .atomic)
-            return
-        }
-        try? fm.removeItem(at: backup)
-        try? fm.moveItem(at: index, to: backup)
     }
 
     /// A version as an archive, its thumbnail back in place.
