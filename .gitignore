@@ -34,8 +34,9 @@ build/
 # Python
 __pycache__/
 
-# Internal status log and next steps (kept local, like .plans/)
+# Internal status log, next steps and feature checklist (kept local, like .plans/)
 docs/STATUS_AND_NEXT_STEPS.md
+docs/PARITY_SPEC.md
 
 # local reference material; never committed
 local-reference/

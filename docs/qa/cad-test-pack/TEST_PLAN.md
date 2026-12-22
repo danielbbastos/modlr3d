@@ -50,7 +50,7 @@ The project documents iPhone/iPad and Mac Catalyst support. Source inspection fi
 - **Incorrect transaction:** cancel, failed solve, undo, or an asynchronous preview leaves some state mutated.
 - **Unusable small-screen flow:** the numeric field, selected face, or confirmation control is hidden behind the keyboard or another panel.
 
-Prioritize these risks over cosmetic differences. Use the existing parity specification as a requirement map, but resolve stale status prose against the build actually under test.
+Prioritize these risks over cosmetic differences. Resolve stale status prose against the build actually under test.
 
 ### Required device and input matrix
 
@@ -694,4 +694,4 @@ Official pages were checked during preparation on September 2, 2026 (local date)
 
 ### Repository evidence at the pinned commit
 
-Read `docs/STATUS_AND_NEXT_STEPS.md` for platform/test workflow and current caveats; `docs/MODELING_PARITY_GOALS.md` and `docs/PARITY_SPEC.md` for scope; `docs/FREECAD_PLAYBOOK.md` for hardening rationale; `modlr3d/Kernel/STEPKit.swift` for export omissions/placement; `modlr3dTests/GeometryOracleTests.swift` for exact-volume tests; and `modlr3dUITests/ParityWalkthroughUITests.swift` for the screenshot-oriented walkthrough. Revalidate this mapping when the build changes. Paths are repository-relative so the handoff remains portable.
+Read `docs/STATUS_AND_NEXT_STEPS.md` for platform/test workflow and current caveats; `docs/MODELING_PARITY_GOALS.md` for scope; `docs/FREECAD_PLAYBOOK.md` for hardening rationale; `modlr3d/Kernel/STEPKit.swift` for export omissions/placement; `modlr3dTests/GeometryOracleTests.swift` for exact-volume tests; and `modlr3dUITests/ParityWalkthroughUITests.swift` for the screenshot-oriented walkthrough. Revalidate this mapping when the build changes. Paths are repository-relative so the handoff remains portable.

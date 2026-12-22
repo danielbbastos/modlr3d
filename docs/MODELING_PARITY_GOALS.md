@@ -8,12 +8,11 @@ we're building next and when we can call it done" doc.
 
 | Doc | Role |
 |---|---|
-| `PARITY_SPEC.md` | The **feature-by-feature audit**: every behaviour, its status, and its feasibility marker. The source of truth for *what a feature must do*. |
 | `IMPLEMENTATION_PLAN.md` | Phase sequencing for the whole app (incl. platform/services). |
 | `OCCT_BREP_PORT_DESIGN.md` | How the B-rep kernel is being introduced. |
 | **This doc** | Ordered **goals with acceptance criteria** for the modeling core only. |
 
-Do not restate behaviour here — cite the spec section (e.g. §4.3) and state the
+Section numbers (e.g. §4.3) refer to an internal checklist kept outside the repo. State the
 *goal* and *how we'll know it's done*.
 
 ---
@@ -337,7 +336,7 @@ is gallery-only, where the reference app renames from the editor's upper-left ti
 manual PDF (pages 77–259 are sketching + modeling) was read tool-by-tool
 against this repo. Two things worth recording:
 
-1. **`PARITY_SPEC.md` is accurate and complete in its coverage.** Every
+1. **The internal checklist is accurate and complete in its coverage.** Every
    tool in the manual's Sketch / Constraints / Insert / Construct / Transform /
    Tools menus maps onto an existing spec section — there are no unaudited
    features — and the statuses spot-checked (§1.4 spline, §1.9 offset edge,
