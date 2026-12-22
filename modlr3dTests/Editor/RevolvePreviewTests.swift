@@ -795,6 +795,10 @@ final class RevolvePreviewTests: XCTestCase {
             let mesh = body.euclidMesh()
             XCTAssertEqual(KernelOps.volume(of: mesh), exact, accuracy: exact * 0.03, what)
             XCTAssertTrue(mesh.isWatertight, "\(what): the mesh on screen is whole")
+            // Edge lines and face numbers read off that same coarse mesh.
+            XCTAssertNotNil(body.render.kernelEdgeSegments, what)
+            let channel = OCCTKernel.renderMeshFaceChannel(from: try XCTUnwrap(body.brep))
+            XCTAssertEqual(channel.count, body.render.triangleCount, what)
             return exact
         }
         let joined = try assertExact("join")

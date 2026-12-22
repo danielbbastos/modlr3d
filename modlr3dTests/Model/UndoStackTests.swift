@@ -53,17 +53,24 @@ final class UndoStackTests: XCTestCase {
         XCTAssertTrue(doc.variables.isEmpty)
     }
 
-    func testRollBackLastUndoesWithoutARedo() {
+    func testRollBackTakesOneStepOutWithoutARedo() {
         let stack = UndoStack()
         var doc = DesignDocument()
-        let v0 = Variable(name: "w", expression: "10", value: 10)
-        stack.perform(AddVariableCommand(variable: v0), on: &doc)
-        stack.perform(EditVariableCommand(before: v0, after: Variable(id: v0.id, name: "w", expression: "20", value: 20)),
-                      on: &doc)
-        stack.rollBackLast(on: &doc)
-        XCTAssertEqual(doc.variables.first?.value, 10)
-        XCTAssertEqual(stack.undoCommands.count, 1)
+        let kept = Variable(name: "kept", expression: "10", value: 10)
+        let refused = Variable(name: "refused", expression: "20", value: 20)
+        let later = Variable(name: "later", expression: "30", value: 30)
+        for v in [kept, refused, later] { stack.perform(AddVariableCommand(variable: v), on: &doc) }
+
+        stack.rollBack(belowTop: 1, on: &doc)
+        XCTAssertEqual(doc.variables.map(\.name), ["kept", "later"])
         XCTAssertFalse(stack.canRedo)
+        stack.rollBack(belowTop: 2, on: &doc)
+        XCTAssertEqual(stack.undoCommands.count, 2, "no such step: nothing happens")
+
+        stack.undo(on: &doc)
+        XCTAssertEqual(doc.variables.map(\.name), ["kept"], "the step above still undoes")
+        stack.rollBack(belowTop: 0, on: &doc)
+        XCTAssertTrue(doc.variables.isEmpty)
     }
 
     func testAmendLastOnEmptyUndoStackPushesNewStep() {
