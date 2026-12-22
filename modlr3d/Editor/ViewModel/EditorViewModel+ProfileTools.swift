@@ -1029,6 +1029,10 @@ extension EditorViewModel {
     /// (Enter commits the feature, matching the bottom bar).
     func commitExtrudeArrowEdit(_ text: String) {
         defer { editingExtrudeArrow = false }
+        if case .pickingShellFaces = mode {
+            commitShellArrowEdit(text)
+            return
+        }
         guard let typed = ExpressionEvaluator.evaluate(text),
               let context = toolContext, case .extrude = context.kind
         else { return }

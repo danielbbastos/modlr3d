@@ -78,7 +78,7 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 | `feature.revolve` | `sketchID`, `seedPoint`, `axisPoint` `[u,v]`, `axisDirection` `[u,v]`; optional `angleDegrees` (360), `boolean`, `booleanTargets` |
 | `feature.loft` | `sections[]` of `{sketchID, seedPoint}` (≥2, each profile on its own plane, in order); optional `boolean`, `booleanTargets` |
 | `feature.sweep` | `sketchID`, `seedPoint`, `spine` `[[x,y,z],…]` (world) or `helix` `{axisPoint, axisDirection, radius, pitch, turns}`; the profile sketch sits at the spine's start, normal to it |
-| `feature.shell` | `bodyID`, `thickness` (positive hollows inward), `openFaces` `[faceIndex,…]` (omit for a sealed hollow) |
+| `feature.shell` | `bodyID`, `thickness` (positive hollows inward, negative grows outward), `openFaces` `[faceIndex,…]` (omit for a sealed hollow), optional `corner` `"sharp"` or `"round"` (omitted = round; matters for an outward wall) |
 | `feature.fillet` | `bodyID`, `radius`, `edges` `[edgeIndex,…]` |
 | `feature.chamfer` | `bodyID`, `setback`, `edges` `[edgeIndex,…]` |
 | `feature.boolean` | `kind` (`union` / `subtract` / `intersect`), `targetBodyID`, `toolBodyIDs[]` |

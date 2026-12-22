@@ -21,9 +21,12 @@ extension EditorViewModel {
         cancelTool()
         shellSelectedFaces = []
         shellBodyID = selection.count == 1 ? selection.first : nil
+        suppressShellPreviewUpdate = true
         shellThickness = shellBodyID
             .flatMap { session.document.body(with: $0) }
             .map(Self.defaultShellThickness(for:)) ?? 2
+        shellCorner = .sharp
+        suppressShellPreviewUpdate = false
         shellPreview = nil
         mode = .pickingShellFaces
         updateShellPreview()
@@ -38,7 +41,7 @@ extension EditorViewModel {
     @discardableResult
     func beginShellEdit(_ id: FeatureID) -> Bool {
         guard let node = session.document.features.node(id),
-              case let .shell(bodyRef, openFaces, thickness) = node.kind
+              case let .shell(bodyRef, openFaces, thickness, corner) = node.kind
         else { return false }
         guard let source = session.inputBody(for: id, bodyID: bodyRef.bodyID) else {
             reportFailure(L("Couldn't rebuild the shape this shell started from."))
@@ -53,7 +56,10 @@ extension EditorViewModel {
         shellEditBodyRef = bodyRef
         shellEditSource = source
         shellBodyID = bodyRef.bodyID
+        suppressShellPreviewUpdate = true
         shellThickness = thickness.value
+        shellCorner = corner ?? .round  // nil: written before corners, built round
+        suppressShellPreviewUpdate = false
         shellPreview = nil
         mode = .pickingShellFaces
         updateShellPreview()
@@ -72,6 +78,52 @@ extension EditorViewModel {
         return max(0.1, (fitted * 10).rounded() / 10)
     }
 
+    // MARK: Shell arrow drag and value pill
+
+    /// A snapped drag value with -0 cleaned to 0.
+    nonisolated static func shellDragValue(snapped: Double) -> Double {
+        snapped == 0 ? 0 : snapped
+    }
+
+    /// A value typed into the arrow's pill, in the display unit, its sign as
+    /// typed; then applied like the Thickness field's submit (a typed 0 only
+    /// sets it — there is nothing to apply).
+    func commitShellArrowEdit(_ text: String) {
+        guard !isComputingShellCommit,
+              let typed = ExpressionEvaluator.evaluate(text) else { return }
+        let value = AppSettings.shared.unit.mm(fromDisplay: typed)
+        shellThickness = value == 0 ? 0 : value
+        guard abs(shellThickness) > 1e-6 else { return }
+        applyBodyTool()
+    }
+
+    /// Close every open face (the options form's chip "x").
+    func clearShellFaces() {
+        guard case .pickingShellFaces = mode, !isComputingShellCommit,
+              !shellSelectedFaces.isEmpty else { return }
+        // The arrow goes with its last face. Options opened from its value
+        // pill would lose the button they hang from, so close them first.
+        if toolOptionsLocation == .valuePill { showToolOptions = false }
+        shellSelectedFaces = []
+        updateShellPreview()
+    }
+
+    /// One options-form step (0.1 in the DISPLAY unit), rounded so repeated
+    /// steps don't accumulate float dust. Returns millimetres.
+    nonisolated static func shellSteppedThickness(_ mm: Double, by steps: Int,
+                                                  unit: DisplayUnit) -> Double {
+        let shown = unit.display(fromMM: mm)
+        let next = ((shown * 10).rounded() + Double(steps)) / 10
+        let result = unit.mm(fromDisplay: next)
+        return abs(result) < 1e-12 ? 0 : result
+    }
+
+    func stepShellThickness(by steps: Int) {
+        guard !isComputingShellCommit else { return }
+        shellThickness = Self.shellSteppedThickness(shellThickness, by: steps,
+                                                    unit: AppSettings.shared.unit)
+    }
+
     /// User-facing Cancel: drop the pick and leave nothing selected.
     func cancelShell() {
         guard case .pickingShellFaces = mode else { return }
@@ -84,6 +136,17 @@ extension EditorViewModel {
     func resetShellState() {
         abandonShellCommit()
         settleShellPreviewJobs()
+        clearApproximateShellPreview()
+        approxShellPlanGeneration &+= 1   // a plan still building is dropped
+        approxShellPlan = nil
+        approxShellPlanPending = nil
+        isDraggingShellThickness = false
+        shellDragExactTooSlow = false
+        shellDragShownExact = false
+        shellPreviewHeld = false
+        shellLatestRequestSkippedValidation = false
+        shellOpenPointsCache = nil
+        shellArrowAnchorCache = nil
         shellPreviewSourceCopy = FacePreviewSourceCopy()
         shellSelectedFaces = []
         shellBodyID = nil
@@ -94,7 +157,11 @@ extension EditorViewModel {
         shellEditingFeature = nil
         shellEditBodyRef = nil
         shellEditSource = nil
-        if case .pickingShellFaces = mode { mode = .idle }
+        shellDragStartThickness = nil
+        if case .pickingShellFaces = mode {
+            editingExtrudeArrow = false
+            mode = .idle
+        }
     }
 
     /// Tap while Shell is armed: pick the body, toggle the tapped planar face
@@ -110,12 +177,19 @@ extension EditorViewModel {
         else { return }
         if shellBodyID != hit.bodyID {
             settleShellPreviewJobs()
+            clearApproximateShellPreview()
+            approxShellPlanGeneration &+= 1   // the old body's plan is dropped
+            approxShellPlan = nil
+            approxShellPlanPending = nil
+            shellPreviewHeld = false
+            isDraggingShellThickness = false
             shellBodyID = hit.bodyID
             shellSelectedFaces = []
             shellPreview = nil
             shellLastBuilt = nil
             shellPreviewSourceRevision = nil
             shellPreviewRefused = nil
+            shellDragStartThickness = nil
             suppressShellPreviewUpdate = true
             shellThickness = Self.defaultShellThickness(for: body)
             suppressShellPreviewUpdate = false
@@ -150,128 +224,17 @@ extension EditorViewModel {
         updateShellPreview()
     }
 
-    func shellInputs(source: Body) -> ShellPreviewInputs {
-        let faceKey = shellSelectedFaces.map { Set($0.triangles) }
-        let analytic = OCCTKernel.useOCCTAsSourceOfTruth && source.brep != nil
-        let openPoints = analytic ? Self.shellOpenPoints(for: shellSelectedFaces, mesh: source.render) : []
-        return ShellPreviewInputs(
-            source: source,
-            thickness: shellThickness,
-            openPoints: openPoints,
-            openFaces: analytic ? [] : shellSelectedFaces,
-            faceKey: faceKey
-        )
-    }
-
-    func submitShellPreview(_ inputs: ShellPreviewInputs) {
-        let sessionInput = ShellSessionInput(
-            bodyID: inputs.source.id, thickness: inputs.thickness, faceKey: inputs.faceKey)
-        shellPreviewSession.noteSubmitted(sessionInput)
-        if let job = shellPreviewJobs.submit(inputs) { startShellPreviewJob(job) }
-    }
-
-    func startShellPreviewJob(_ job: PreviewJobQueue<ShellPreviewInputs>.Job) {
-        let request = job.request
-        let ticket = PreviewKernelGate.ticket()
-        let cache = shellPreviewSourceCopy
-        Task { [weak self] in
-            let built = await Task.detached(priority: .userInitiated) {
-                Self.buildShell(request, revision: 0, ticket: ticket, sourceCopy: cache)
-            }.value
-            self?.finishShellPreviewJob(job, built: built)
-        }
-    }
-
-    func finishShellPreviewJob(_ job: PreviewJobQueue<ShellPreviewInputs>.Job,
-                                       built: (body: Body?, failure: String?, isFinal: Bool)) {
-        let (show, next) = shellPreviewJobs.finish(job.id)
-        if let next { startShellPreviewJob(next) }
-        defer {
-            if shellPreviewJobs.isIdle {
-                if let tapped = shellPreviewSession.consumePendingCommit(),
-                   case .pickingShellFaces = mode,
-                   shellBodyID == tapped.bodyID,
-                   abs(shellThickness - tapped.thickness) < 1e-9,
-                   shellSelectedFaces.map({ Set($0.triangles) }) == tapped.faceKey {
-                    commitShell()
-                }
-            }
-        }
-        let request = job.request
-        guard show, case .pickingShellFaces = mode,
-              shellBodyID == request.source.id,
-              shellSelectedFaces.map({ Set($0.triangles) }) == request.faceKey else { return }
-        shellPreviewRevision &+= 1
-        var body = built.body
-        body?.meshRevision = (1 << 61) | shellPreviewRevision
-        let sessionInput = ShellSessionInput(
-            bodyID: request.source.id, thickness: request.thickness, faceKey: request.faceKey)
-        if body != nil {
-            shellLastBuilt = sessionInput
-            shellPreviewSourceRevision = request.source.meshRevision
-            shellPreviewRefused = nil
-        } else {
-            shellLastBuilt = nil
-            shellPreviewSourceRevision = nil
-            shellPreviewRefused = built.isFinal
-                ? (sessionInput, request.source.meshRevision, built.failure ?? "")
-                : nil
-        }
-        shellPreview = body
-    }
-
-    func settleShellPreviewJobs() {
-        shellPreviewJobs.discardAll()
-        shellPreviewSession.clearLatestRequest()
-        PreviewKernelGate.revokeAndDrain()
-    }
-
-    func updateShellPreview() {
-        guard case .pickingShellFaces = mode,
-              shellBodyID != nil,
-              let source = shellSourceBody,
-              shellThickness > 1e-6
-        else {
-            settleShellPreviewJobs()
-            shellPreview = nil
-            shellLastBuilt = nil
-            shellPreviewSourceRevision = nil
-            shellPreviewRefused = nil
-            return
-        }
-        let inputs = shellInputs(source: source)
-        if OCCTKernel.useOCCTAsSourceOfTruth, source.brep != nil {
-            submitShellPreview(inputs)
-            return
-        }
-        settleShellPreviewJobs()
-        shellPreviewRevision &+= 1
-        let built = Self.buildShell(inputs, revision: (1 << 61) | shellPreviewRevision)
-        let sessionInput = ShellSessionInput(
-            bodyID: source.id, thickness: shellThickness, faceKey: inputs.faceKey)
-        if built.body != nil {
-            shellLastBuilt = sessionInput
-            shellPreviewSourceRevision = source.meshRevision
-            shellPreviewRefused = nil
-        } else {
-            shellLastBuilt = nil
-            shellPreviewSourceRevision = nil
-            shellPreviewRefused = built.isFinal
-                ? (sessionInput, source.meshRevision, built.failure ?? "")
-                : nil
-        }
-        shellPreview = built.body
-    }
-
     /// Apply the shell: replace the body's mesh and record a `.shell` feature
     /// node so it rebuilds parametrically. Open faces pin by geometric
     /// signature against the owning feature's body (same scheme as push/pull).
     func commitShell() {
         guard !isComputingShellCommit else { return }
+        cancelApproxShellPauseTimer()
         guard case .pickingShellFaces = mode,
               let bodyID = shellBodyID,
               let source = session.document.body(with: bodyID),
-              shellThickness > 1e-6
+              abs(shellThickness) > 1e-6,
+              let currentInput = currentShellSessionInput
         else { return }
 
         // Editing an existing node: change the node and let the rebuild
@@ -286,7 +249,8 @@ extension EditorViewModel {
                                   elementName: mintElementName(body: input, triangle: $0.triangles.first))
             }
             let after = FeatureKind.shell(
-                body: bodyRef, openFaces: faceRefs, thickness: Expr(value: shellThickness))
+                body: bodyRef, openFaces: faceRefs, thickness: Expr(value: shellThickness),
+                corner: shellCorner)
             prepareForHistoryChange()
             resetShellState()
             session.editFeature(featureID, to: after) { [weak self] in
@@ -296,22 +260,21 @@ extension EditorViewModel {
             return
         }
 
-        let faceKey = shellSelectedFaces.map { Set($0.triangles) }
-        let currentInput = ShellSessionInput(
-            bodyID: bodyID, thickness: shellThickness, faceKey: faceKey)
         if OCCTKernel.useOCCTAsSourceOfTruth, source.brep != nil {
             if let refused = shellPreviewRefused,
-               refused.input == currentInput,
+               refused.input.matches(currentInput),
                refused.sourceRevision == source.meshRevision {
                 reportFailure(refused.message.isEmpty
                     ? L("The shell produced no geometry — try a thinner wall.")
                     : refused.message)
                 return
             }
-            if var preview = shellPreview,
+            // Reuse only a validated exact result of exactly this input: a
+            // drag tick's unvalidated B-rep, a held one or the mesh never.
+            if var preview = shellPreview, !shellPreviewHeld,
                shellPreviewSourceRevision == source.meshRevision,
-               shellLastBuilt == currentInput,
-               preview.brep != nil {
+               shellLastBuilt?.matches(currentInput) == true,
+               let brep = preview.brep, OCCTKernel.isKnownValid(brep) {
                 if !shellPreviewJobs.isIdle {
                     shellPreviewJobs.discardAll()
                     shellPreviewSession.clearLatestRequest()
@@ -321,16 +284,23 @@ extension EditorViewModel {
                 }
                 preview.meshRevision = 0
                 performShellCommit(bodyID: bodyID, thickness: shellThickness,
-                                   source: source, after: preview)
+                                   corner: shellCorner, source: source, after: preview)
                 return
             }
-            if !shellPreviewJobs.isIdle, shellPreviewSession.latestRequestInput == currentInput {
+            if !shellPreviewJobs.isIdle,
+               shellPreviewSession.latestRequestInput?.matches(currentInput) == true,
+               !shellLatestRequestSkippedValidation {
                 shellPreviewSession.deferCommitUntilIdle(currentInput)
                 return
             }
             let inputs = shellInputs(source: source)
             let thickness = shellThickness
+            let corner = shellCorner
             shellPreviewJobs.discardAll()
+            shellLatestRequestSkippedValidation = false
+            clearApproximateShellPreview()
+            shellDragStartThickness = nil
+            isDraggingShellThickness = false
             PreviewKernelGate.revoke()
             let token = shellPreviewSession.beginDetachedCommit()
             let dispatchedChangeCount = session.changeCount
@@ -340,15 +310,13 @@ extension EditorViewModel {
                 }.value
                 guard let self, self.shellPreviewSession.finishDetachedCommit(token) else { return }
                 guard case .pickingShellFaces = self.mode,
-                      self.shellBodyID == bodyID,
-                      abs(self.shellThickness - thickness) < 1e-9,
-                      self.shellSelectedFaces.map({ Set($0.triangles) }) == faceKey,
+                      self.currentShellSessionInput?.matches(currentInput) == true,
                       self.session.changeCount == dispatchedChangeCount,
                       let live = self.session.document.body(with: bodyID),
                       live.meshRevision == source.meshRevision else { return }
                 if let after = built.body {
                     self.performShellCommit(bodyID: bodyID, thickness: thickness,
-                                            source: live, after: after)
+                                            corner: corner, source: live, after: after)
                 } else {
                     self.reportFailure(built.failure
                         ?? L("The shell produced no geometry — try a thinner wall."))
@@ -358,8 +326,10 @@ extension EditorViewModel {
         }
 
         settleShellPreviewJobs()
+        clearApproximateShellPreview()
         let after: Body
-        if var preview = shellPreview {
+        if var preview = shellPreview, !shellPreviewHeld,
+           shellLastBuilt?.matches(currentInput) == true {
             preview.meshRevision = 0 // assigned by the command
             after = preview
         } else if let computed = Self.buildShell(shellInputs(source: source), revision: 0).body {
@@ -376,7 +346,8 @@ extension EditorViewModel {
             }
             return
         }
-        performShellCommit(bodyID: bodyID, thickness: shellThickness, source: source, after: after)
+        performShellCommit(bodyID: bodyID, thickness: shellThickness, corner: shellCorner,
+                           source: source, after: after)
     }
 
     /// Abandon a shell commit waiting for the kernel ("Cancel" on the card).
@@ -388,7 +359,7 @@ extension EditorViewModel {
         shellPreviewSession.abandonCommit()
     }
 
-    func performShellCommit(bodyID: BodyID, thickness: Double,
+    func performShellCommit(bodyID: BodyID, thickness: Double, corner: ShellCorner,
                                     source: Body, after: Body) {
         let replace = ReplaceBodyCommand(title: L("Shell"), before: source, after: after)
 
@@ -405,7 +376,7 @@ extension EditorViewModel {
                 name: L("Shell"),
                 kind: .shell(
                     body: bodyRef, openFaces: faceRefs,
-                    thickness: Expr(value: thickness)),
+                    thickness: Expr(value: thickness), corner: corner),
                 outputBodyIDs: [bodyID])
             session.perform(CompositeCommand(
                 title: L("Shell"), commands: [replace, AppendFeatureCommand(node: node)]))

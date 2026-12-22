@@ -182,6 +182,13 @@ nonisolated struct HelixSpec: Codable, Hashable, Sendable {
 
 // MARK: - Feature kinds / nodes / graph (frozen contract)
 
+/// How a shell's wall meets itself at the body's edges. `.round` is the
+/// kernel's arc join (rounded outer corners on an outward wall), `.sharp`
+/// extends the offset faces until they intersect (mitred corners).
+nonisolated enum ShellCorner: String, Codable, Sendable, CaseIterable {
+    case sharp, round
+}
+
 /// One editable operation in the history. Tranche 1 records/evaluates
 /// `primitive`, `extrude`, `boolean`, `pushPull(.planarAxial)`; the rest are
 /// defined for schema stability and evaluated in tranche 2.
@@ -242,8 +249,12 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// Phase E: round the referenced convex edges of `body` to `radius`.
     case fillet(body: BodyRef, edges: [EdgeRef], radius: Expr)
     /// Phase E: hollow `body` to a wall of `thickness`, cutting the referenced
-    /// planar faces open (empty = fully enclosed hollow).
-    case shell(body: BodyRef, openFaces: [FaceRef], thickness: Expr)
+    /// planar faces open (empty = fully enclosed hollow). Positive `thickness`
+    /// hollows inward, negative grows the wall outward. `corner` is optional
+    /// so documents written before it existed decode (nil); nil means
+    /// `.round`, which is what the kernel always built before, so old designs
+    /// keep their geometry.
+    case shell(body: BodyRef, openFaces: [FaceRef], thickness: Expr, corner: ShellCorner?)
     /// Spec §4.16: remove the referenced faces and HEAL the surrounding
     /// surfaces back together, deleting the feature (hole, pocket, boss) they
     /// belong to. B-rep only — a mesh has no surfaces to extend.
@@ -404,7 +415,7 @@ nonisolated extension FeatureNode {
         case let .boolean(_, target, tools):
             return [target.bodyID] + tools.map(\.bodyID)
         case let .transform(body, _), let .mirror(body, _, _), let .pattern(body, _),
-             let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _),
+             let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _, _),
              let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),
              let .blendRadius(body, _, _):
             return [body.bodyID]
@@ -735,10 +746,11 @@ nonisolated extension FeatureGraph {
             evalEdgeBlend(
                 node, bodyRef: body, edgeRefs: edges, amount: radius.value,
                 isFillet: true, into: &state, next: nextRevision)
-        case let .shell(body, openFaces, thickness):
+        case let .shell(body, openFaces, thickness, corner):
             evalShell(
                 node, bodyRef: body, openFaceRefs: openFaces,
-                thickness: thickness.value, into: &state, next: nextRevision)
+                thickness: thickness.value, corner: corner ?? .round,
+                into: &state, next: nextRevision)
         case let .deleteFace(body, faces):
             evalDeleteFace(
                 node, bodyRef: body, faceRefs: faces, into: &state, next: nextRevision)

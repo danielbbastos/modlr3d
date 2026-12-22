@@ -58,7 +58,7 @@ final class HistoryScalarEditTests: XCTestCase {
                                                angle: Expr(value: 270), boolean: intent))
         let chamfer = append(vm, "C", .chamfer(body: body, edges: [], setback: Expr(value: 1.5)))
         let fillet = append(vm, "F", .fillet(body: body, edges: [], radius: Expr(value: 2.5)))
-        let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2)))
+        let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2), corner: nil))
         let mirror = append(vm, "M", .mirror(body: body, plane: plane, keepOriginal: true))
 
         func one(_ id: FeatureID, _ label: String, _ unit: String, _ value: Double,
@@ -95,7 +95,7 @@ final class HistoryScalarEditTests: XCTestCase {
         await vm.session.rebuildsSettled()
         let fillet = append(vm, "F", .fillet(body: body, edges: [], radius: Expr(value: 2.5)))
         await vm.session.rebuildsSettled()
-        let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2)))
+        let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2), corner: nil))
         await vm.session.rebuildsSettled()
 
         vm.editFeatureScalar(draft, key: .taperAngle, value: 12)
@@ -122,7 +122,7 @@ final class HistoryScalarEditTests: XCTestCase {
 
         vm.editFeatureScalar(shell, key: .primary, value: 0.8)
         await vm.session.rebuildsSettled()
-        guard case let .shell(_, _, thickness)? = kind(vm, shell) else { return XCTFail("shell kept") }
+        guard case let .shell(_, _, thickness, _)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(thickness.value, 0.8)
 
         // A key the kind does not have is ignored.
@@ -134,19 +134,19 @@ final class HistoryScalarEditTests: XCTestCase {
 
     func testAScalarEditIsOneUndoStep() async throws {
         let vm = try makeViewModel()
-        let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2)))
+        let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2), corner: nil))
         await vm.session.rebuildsSettled()
         vm.editFeatureScalar(shell, key: .primary, value: 3)
         await vm.session.rebuildsSettled()
-        guard case let .shell(_, _, t1)? = kind(vm, shell) else { return XCTFail("shell kept") }
+        guard case let .shell(_, _, t1, _)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(t1.value, 3)
         vm.session.undo()
         await vm.session.rebuildsSettled()
-        guard case let .shell(_, _, t0)? = kind(vm, shell) else { return XCTFail("shell kept") }
+        guard case let .shell(_, _, t0, _)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(t0.value, 1.2, "undo restores the previous thickness")
         vm.session.redo()
         await vm.session.rebuildsSettled()
-        guard case let .shell(_, _, t2)? = kind(vm, shell) else { return XCTFail("shell kept") }
+        guard case let .shell(_, _, t2, _)? = kind(vm, shell) else { return XCTFail("shell kept") }
         XCTAssertEqual(t2.value, 3)
     }
 }

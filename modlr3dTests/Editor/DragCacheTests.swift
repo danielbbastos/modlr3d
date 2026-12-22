@@ -167,8 +167,8 @@ final class DragCacheTests: XCTestCase {
 
         for thickness in [1.0, 1.8, 2.5] {
             let inputs = EditorViewModel.ShellPreviewInputs(
-                source: source, thickness: thickness,
-                openPoints: [openPoint], openFaces: [], faceKey: [])
+                source: source, thickness: thickness, corner: .round,
+                openPoints: [openPoint], openFaces: [])
             let built = EditorViewModel.buildShell(
                 inputs, revision: 0, ticket: ticket, sourceCopy: cache)
             let previewBrep = try XCTUnwrap(built.body?.brep, built.failure ?? "missing shell body")

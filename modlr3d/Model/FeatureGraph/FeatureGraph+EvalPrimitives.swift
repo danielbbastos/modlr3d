@@ -522,10 +522,10 @@ nonisolated extension FeatureGraph {
         case let .replaceFace(face, origin, normal, flip) where face == ref:
             return .replaceFace(face: upgraded, targetOrigin: origin,
                                 targetNormal: normal, flip: flip)
-        case let .shell(body, openFaces, thickness) where openFaces.contains(ref):
+        case let .shell(body, openFaces, thickness, corner) where openFaces.contains(ref):
             return .shell(body: body,
                           openFaces: openFaces.map { $0 == ref ? upgraded : $0 },
-                          thickness: thickness)
+                          thickness: thickness, corner: corner)
         case let .deleteFace(body, faces) where faces.contains(ref):
             return .deleteFace(body: body,
                                faces: faces.map { $0 == ref ? upgraded : $0 })

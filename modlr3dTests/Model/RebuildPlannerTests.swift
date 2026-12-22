@@ -263,7 +263,7 @@ final class RebuildPlannerTests: XCTestCase {
             kind: .shell(
                 body: BodyRef(producer: f.nodeA, bodyID: f.bodyA),
                 openFaces: [],
-                thickness: Expr(value: 0)
+                thickness: Expr(value: 0), corner: nil
             ),
             outputBodyIDs: []
         )
@@ -294,7 +294,7 @@ final class RebuildPlannerTests: XCTestCase {
             kind: .shell(
                 body: BodyRef(producer: f.nodeB, bodyID: f.bodyB),
                 openFaces: [],
-                thickness: Expr(value: 0)
+                thickness: Expr(value: 0), corner: nil
             ),
             outputBodyIDs: []
         )

@@ -116,7 +116,9 @@ nonisolated enum KernelCaptureReplay {
         case "shell":
             return outcome(op, OCCTKernel.shellResult(
                 try input("shape"), openingAt: points(),
-                thickness: try number("thickness"), tolerance: try number("tolerance")))
+                thickness: try number("thickness"), tolerance: try number("tolerance"),
+                // Captures written before corners existed are round.
+                corner: (params["sharpCorners"] as? Bool) == true ? .sharp : .round))
         case "reblend":
             return outcome(op, OCCTKernel.reblendResult(
                 try input("shape"), at: points(), radius: try number("radius"),

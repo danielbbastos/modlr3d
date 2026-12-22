@@ -5555,29 +5555,56 @@ static void M3DCollectMakerHistoryThroughCopy(BRepBuilderAPI_MakeShape &builder,
     }
 }
 
-static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
-                                    const TopoDS_Shape &input,
-                                    const TopTools_ListOfShape &openFaces,
-                                    double thickness,
-                                    OCCTOpStatus *status,
-                                    OCCTShapeHistory *history) {
-    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
-    if (sourceShape == nil || !std::isfinite(thickness) || thickness == 0.0) return nil;
-    // Signed: positive hollows INWARD (the wall lies inside the original
-    // surface), negative grows OUTWARD (the original surface becomes the
-    // cavity) — the tutorial move for a profile whose grooves are tighter
-    // than any inward wall (2026-09-02, a revolved bottle).
-    const bool outward = thickness < 0;
-    const double offset = outward ? fabs(thickness) : -fabs(thickness);
+/// Inward: `input` minus its shrunken copy `inner`. Outward: the grown
+/// copy minus `input`. Non-destructive, like booleanOfShape: a default cut
+/// writes pcurves onto the input's edges in place (24 on 18.23's filleted
+/// body, 2026-09-17), and the input is the stored body undo snapshots share.
+static bool M3DShellCutHollow(const TopoDS_Shape &input,
+                              const TopoDS_Shape &inner,
+                              bool outward,
+                              OCCTOpStatus *status,
+                              TopoDS_Shape &built) {
+    TopTools_ListOfShape cutArgs, cutTools;
+    cutArgs.Append(outward ? inner : input);
+    cutTools.Append(outward ? input : inner);
+    BRepAlgoAPI_Cut cut;
+    cut.SetArguments(cutArgs);
+    cut.SetTools(cutTools);
+    cut.SetNonDestructive(Standard_True);
+    M3DConfigureBoolean(cut);
+    M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
+    Handle(Message_ProgressIndicator) progress(deadline);
+    cut.Build(progress->Start());
+    if (deadline->Fired()) {
+        M3DSetStatus(status, OCCTOpCodeTimedOut,
+                      @"the operation exceeded the kernel deadline");
+        return false;
+    }
+    if (!cut.IsDone() || cut.HasErrors()) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      @"hollowing failed on this shape");
+        return false;
+    }
+    built = cut.Shape();
+    return true;
+}
 
-    TopoDS_Shape built;
-    std::vector<M3DHistEdge> histEdges;
+/// Round corners: arc joins (OCCT's default), with the C0-split and
+/// intersection-join retries. Fills `built` (and `histEdges` when
+/// `wantHistory`), or sets `status` and returns false.
+static bool M3DShellBuildRound(const TopoDS_Shape &input,
+                               const TopTools_ListOfShape &openFaces,
+                               double offset,
+                               bool outward,
+                               bool wantHistory,
+                               OCCTOpStatus *status,
+                               TopoDS_Shape &built,
+                               std::vector<M3DHistEdge> &histEdges) {
     if (openFaces.IsEmpty()) {
-        // Fully-enclosed hollow: offset the solid inward and SUBTRACT the
-        // shrunken copy. (ByJoin with an empty closing-face list hands
+        // Fully-enclosed hollow: offset the solid and SUBTRACT the smaller
+        // from the larger. (ByJoin with an empty closing-face list hands
         // back the original solid, and MakeThickSolidBySimple refuses a
-        // closed solid outright — it never worked; the mesh fallback was
-        // silently covering for it until eval stopped degrading.)
+        // closed solid outright.)
         BRepOffsetAPI_MakeOffsetShape off;
         off.PerformByJoin(input, offset, 1.0e-3);
         BRepOffsetAPI_MakeOffsetShape offSplit;
@@ -5606,134 +5633,164 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
         if (offMade == nullptr) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the wall thickness is out of range for this shape");
-            return nil;
+            return false;
         }
         int innerSolids = 0;
         TopoDS_Shape inner = M3DExtractSingleSolid(offMade->Shape(), innerSolids);
         if (inner.IsNull()) {
             M3DSetStatus(status, OCCTOpCodeKernelRefused,
                           @"the wall thickness is out of range for this shape");
-            return nil;
+            return false;
         }
-        // Inward: the original minus its shrunken copy. Outward: the
-        // grown copy minus the original. Non-destructive, like
-        // booleanOfShape: a default cut writes pcurves onto the input's
-        // edges in place (24 on 18.23's filleted body, 2026-09-17), and
-        // the input is the stored body undo snapshots share.
-        TopTools_ListOfShape cutArgs, cutTools;
-        cutArgs.Append(outward ? inner : input);
-        cutTools.Append(outward ? input : inner);
-        BRepAlgoAPI_Cut cut;
-        cut.SetArguments(cutArgs);
-        cut.SetTools(cutTools);
-        cut.SetNonDestructive(Standard_True);
-        M3DConfigureBoolean(cut);
-        M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DOpDeadlineSeconds);
-        Handle(Message_ProgressIndicator) progress(deadline);
-        cut.Build(progress->Start());
-        if (deadline->Fired()) {
-            M3DSetStatus(status, OCCTOpCodeTimedOut,
-                          @"the operation exceeded the kernel deadline");
-            return nil;
-        }
-        if (!cut.IsDone() || cut.HasErrors()) {
-            M3DSetStatus(status, OCCTOpCodeKernelRefused,
-                          @"hollowing failed on this shape");
-            return nil;
-        }
-        built = cut.Shape();
-    } else {
-        BRepOffsetAPI_MakeThickSolid mk;
-        mk.MakeThickSolidByJoin(input, openFaces, offset, 1.0e-3);
-        // Arc joins are OCCT's default and the robust choice on analytic
-        // walls; a B-spline wall (a revolved traced profile) can fail
-        // them and still offset with INTERSECTION joins. Try those
-        // before refusing.
-        BRepOffsetAPI_MakeThickSolid mkIntersection;
-        BRepOffsetAPI_MakeThickSolid *made = mk.IsDone() ? &mk : nullptr;
-        int code = -1;
-        if (made == nullptr) {
-            try { code = (int)mk.MakeOffset().Error(); } catch (...) {}
-        }
-        // A fillet's B-spline faces refuse every join (C0Geometry): split
-        // the body where they are C0 and retry with arc joins. Intersection
-        // joins on the split body did not heal (18.23, 2026-09-16).
-        BRepOffsetAPI_MakeThickSolid mkSplit;
-        TopoDS_Shape split;
-        Handle(BRepTools_History) splitHistory;
-        NSString *retryNote = @"";
-        if (made == nullptr && code == (int)BRepOffset_C0Geometry) {
-            split = M3DSplitAtC0(input, splitHistory);
-            if (!split.IsNull()) {
-                TopTools_ListOfShape splitOpenFaces;
-                for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
-                    for (const TopoDS_Shape &piece : M3DImagesThrough(splitHistory, it.Value())) {
-                        splitOpenFaces.Append(piece);
-                    }
-                }
-                // The refusal names the retry's own failure: reporting
-                // the first C0Geometry sent readers after C0 faces the
-                // split had already removed (18.23, 2026-09-17).
-                try {
-                    mkSplit.MakeThickSolidByJoin(split, splitOpenFaces, offset, 1.0e-3);
-                    if (mkSplit.IsDone()) {
-                        made = &mkSplit;
-                    } else {
-                        code = (int)mkSplit.MakeOffset().Error();
-                        retryNote = @", after splitting its C0 faces";
-                    }
-                } catch (Standard_Failure &e) {
-                    made = nullptr;
-                    code = -2;
-                    NSString *what = [@(e.GetMessageString()) stringByTrimmingCharactersInSet:
-                                      [NSCharacterSet whitespaceCharacterSet]];
-                    if (what.length > 0) retryNote = [@": " stringByAppendingString:what];
-                } catch (...) {
-                    made = nullptr;
-                    code = -2;
+        return M3DShellCutHollow(input, inner, outward, status, built);
+    }
+    BRepOffsetAPI_MakeThickSolid mk;
+    mk.MakeThickSolidByJoin(input, openFaces, offset, 1.0e-3);
+    // Arc joins are OCCT's default and the robust choice on analytic
+    // walls; a B-spline wall (a revolved traced profile) can fail
+    // them and still offset with INTERSECTION joins. Try those
+    // before refusing.
+    BRepOffsetAPI_MakeThickSolid mkIntersection;
+    BRepOffsetAPI_MakeThickSolid *made = mk.IsDone() ? &mk : nullptr;
+    int code = -1;
+    if (made == nullptr) {
+        try { code = (int)mk.MakeOffset().Error(); } catch (...) {}
+    }
+    // A fillet's B-spline faces refuse every join (C0Geometry): split
+    // the body where they are C0 and retry with arc joins. Intersection
+    // joins on the split body did not heal (18.23, 2026-09-16).
+    BRepOffsetAPI_MakeThickSolid mkSplit;
+    TopoDS_Shape split;
+    Handle(BRepTools_History) splitHistory;
+    NSString *retryNote = @"";
+    if (made == nullptr && code == (int)BRepOffset_C0Geometry) {
+        split = M3DSplitAtC0(input, splitHistory);
+        if (!split.IsNull()) {
+            TopTools_ListOfShape splitOpenFaces;
+            for (TopTools_ListIteratorOfListOfShape it(openFaces); it.More(); it.Next()) {
+                for (const TopoDS_Shape &piece : M3DImagesThrough(splitHistory, it.Value())) {
+                    splitOpenFaces.Append(piece);
                 }
             }
-        }
-        if (made == nullptr && split.IsNull()) {
+            // The refusal names the retry's own failure: reporting
+            // the first C0Geometry sent readers after C0 faces the
+            // split had already removed (18.23, 2026-09-17).
             try {
-                mkIntersection.MakeThickSolidByJoin(
-                    input, openFaces, offset, 1.0e-3, BRepOffset_Skin,
-                    Standard_True, Standard_False, GeomAbs_Intersection);
-                if (mkIntersection.IsDone()) made = &mkIntersection;
+                mkSplit.MakeThickSolidByJoin(split, splitOpenFaces, offset, 1.0e-3);
+                if (mkSplit.IsDone()) {
+                    made = &mkSplit;
+                } else {
+                    code = (int)mkSplit.MakeOffset().Error();
+                    retryNote = @", after splitting its C0 faces";
+                }
+            } catch (Standard_Failure &e) {
+                made = nullptr;
+                code = -2;
+                NSString *what = [@(e.GetMessageString()) stringByTrimmingCharactersInSet:
+                                  [NSCharacterSet whitespaceCharacterSet]];
+                if (what.length > 0) retryNote = [@": " stringByAppendingString:what];
             } catch (...) {
                 made = nullptr;
-            }
-        }
-        if (made == nullptr) {
-            // Say WHY: BRepOffset's own error code, so a refusal on a
-            // curved wall can be told apart from a wall eating the body.
-            static const char *const kOffsetErrors[] = {
-                "NoError", "UnknownError", "BadNormalsOnGeometry",
-                "C0Geometry", "NullOffset", "NotConnectedShell",
-                "CannotTrimEdges", "CannotFuseVertices", "CannotExtentEdge",
-                "UserBreak", "MixedConnectivity"};
-            const char *name = (code >= 0 && code < 11) ? kOffsetErrors[code] : "?";
-            M3DSetStatus(status, OCCTOpCodeKernelRefused, code == -2
-                ? [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset threw after splitting its C0 faces%@)", retryNote]
-                : [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset: %s%@)", name, retryNote]);
-            return nil;
-        }
-        built = made->Shape();
-        if (made == &mkSplit) M3DSetSameRangeOnNewEdges(built, input);
-        // Harvest before the maker dies with this scope.
-        if (history != nil) {
-            if (made == &mkSplit) {
-                M3DCollectMakerHistoryThrough(*made, input, splitHistory, histEdges);
-            } else {
-                M3DCollectMakerHistory(*made, {input}, histEdges);
+                code = -2;
             }
         }
     }
+    if (made == nullptr && split.IsNull()) {
+        try {
+            mkIntersection.MakeThickSolidByJoin(
+                input, openFaces, offset, 1.0e-3, BRepOffset_Skin,
+                Standard_True, Standard_False, GeomAbs_Intersection);
+            if (mkIntersection.IsDone()) made = &mkIntersection;
+        } catch (...) {
+            made = nullptr;
+        }
+    }
+    if (made == nullptr) {
+        // Say WHY: BRepOffset's own error code, so a refusal on a
+        // curved wall can be told apart from a wall eating the body.
+        static const char *const kOffsetErrors[] = {
+            "NoError", "UnknownError", "BadNormalsOnGeometry",
+            "C0Geometry", "NullOffset", "NotConnectedShell",
+            "CannotTrimEdges", "CannotFuseVertices", "CannotExtentEdge",
+            "UserBreak", "MixedConnectivity"};
+        const char *name = (code >= 0 && code < 11) ? kOffsetErrors[code] : "?";
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, code == -2
+            ? [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset threw after splitting its C0 faces%@)", retryNote]
+            : [NSString stringWithFormat:@"the wall thickness is out of range for this shape (OCCT offset: %s%@)", name, retryNote]);
+        return false;
+    }
+    built = made->Shape();
+    if (made == &mkSplit) M3DSetSameRangeOnNewEdges(built, input);
+    // Harvest before the maker dies with this scope.
+    if (wantHistory) {
+        if (made == &mkSplit) {
+            M3DCollectMakerHistoryThrough(*made, input, splitHistory, histEdges);
+        } else {
+            M3DCollectMakerHistory(*made, {input}, histEdges);
+        }
+    }
+    return true;
+}
 
+/// Sharp corners: GeomAbs_Intersection joins, so the offset faces are
+/// extended until they meet instead of being joined by arcs. No retries:
+/// the caller decides what a refusal means.
+static bool M3DShellBuildSharp(const TopoDS_Shape &input,
+                               const TopTools_ListOfShape &openFaces,
+                               double offset,
+                               bool outward,
+                               bool wantHistory,
+                               OCCTOpStatus *status,
+                               TopoDS_Shape &built,
+                               std::vector<M3DHistEdge> &histEdges) {
+    if (openFaces.IsEmpty()) {
+        BRepOffsetAPI_MakeOffsetShape off;
+        off.PerformByJoin(input, offset, 1.0e-3, BRepOffset_Skin,
+                          Standard_True, Standard_False, GeomAbs_Intersection);
+        if (!off.IsDone() || off.Shape().IsNull()) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the wall thickness is out of range for this shape");
+            return false;
+        }
+        int innerSolids = 0;
+        TopoDS_Shape inner = M3DExtractSingleSolid(off.Shape(), innerSolids);
+        if (inner.IsNull()) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"the wall thickness is out of range for this shape");
+            return false;
+        }
+        return M3DShellCutHollow(input, inner, outward, status, built);
+    }
+    BRepOffsetAPI_MakeThickSolid mk;
+    mk.MakeThickSolidByJoin(input, openFaces, offset, 1.0e-3, BRepOffset_Skin,
+                            Standard_True, Standard_False, GeomAbs_Intersection);
+    if (!mk.IsDone()) {
+        M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                      @"the wall thickness is out of range for this shape");
+        return false;
+    }
+    built = mk.Shape();
+    // Harvest before the maker dies with this scope.
+    if (wantHistory) M3DCollectMakerHistory(mk, {input}, histEdges);
+    return true;
+}
+
+/// The shared tail of every shell attempt: single solid, heal/validate, the
+/// volume-must-move check, then history. Nil (with `status`) on refusal.
+static OCCTShape *M3DShellFinish(OCCTShape *sourceShape,
+                                 const TopoDS_Shape &input,
+                                 const TopoDS_Shape &built,
+                                 const std::vector<M3DHistEdge> &histEdges,
+                                 bool outward,
+                                 OCCTOpStatus *status,
+                                 OCCTShapeHistory *history) {
     int solidCount = 0;
     TopoDS_Shape result = M3DExtractSingleSolid(built, solidCount);
     if (result.IsNull()) result = built;
-    const TopoDS_Shape valid = M3DHealAndValidate(result);
+    // A drag preview may skip BRepCheck (never with history): the result is
+    // wrapped NOT known-valid, so a commit validates it first.
+    const bool skipValidation = M3DShouldSkipValidation() && history == nil;
+    const TopoDS_Shape valid = skipValidation ? result : M3DHealAndValidate(result);
     if (valid.IsNull()) {
         M3DSetStatus(status, OCCTOpCodeInvalidResult,
                       @"the shelled solid failed validity checking");
@@ -5747,7 +5804,12 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
     const double after = M3DVolume(valid);
     if (before > 0) {
         const bool unchanged = fabs(after - before) <= before * 1e-9;
-        const bool wrongWay = outward ? (after <= before) : (after >= before);
+        // OUTWARD returns only the new wall (grown copy minus the
+        // original), whose volume is usually LESS than the body's: the
+        // old `after <= before` refused every outward wall thinner than
+        // the body itself (a 1 mm wall on a 20 mm cube). An empty wall is
+        // the outward failure.
+        const bool wrongWay = outward ? (after <= 0) : (after >= before);
         if (unchanged || wrongWay) {
             M3DSetStatus(status, OCCTOpCodeInvalidResult,
                           outward ? @"the shell added no material"
@@ -5766,7 +5828,73 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
                         Handle(BRepTools_History)(), valid,
                         /*truncatedByHeal*/ !valid.IsSame(result));
     }
+    if (skipValidation) return M3DNoteToleranceInputs(M3DWrapUncheckedShape(valid), {&input});
     return M3DWrapValidShape(valid);
+}
+
+static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
+                                    const TopoDS_Shape &input,
+                                    const TopTools_ListOfShape &openFaces,
+                                    double thickness,
+                                    bool sharpCorners,
+                                    OCCTOpStatus *status,
+                                    OCCTShapeHistory *history) {
+    M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    if (sourceShape == nil || !std::isfinite(thickness) || thickness == 0.0) return nil;
+    // Signed: positive hollows INWARD (the wall lies inside the original
+    // surface), negative grows OUTWARD (the original surface becomes the
+    // cavity) — the tutorial move for a profile whose grooves are tighter
+    // than any inward wall (2026-09-02, a revolved bottle).
+    const bool outward = thickness < 0;
+    const double offset = outward ? fabs(thickness) : -fabs(thickness);
+    const bool wantHistory = history != nil;
+    M3DValidateForHistoryScope validateForHistory(wantHistory);
+
+    if (sharpCorners) {
+        OCCTShape *sharp = nil;
+        // Read below, so it can't be the caller's: that one may be nil.
+        OCCTOpStatus *attempt = [[OCCTOpStatus alloc] init];
+        try {
+            TopoDS_Shape built;
+            std::vector<M3DHistEdge> histEdges;
+            if (M3DShellBuildSharp(input, openFaces, offset, outward, wantHistory,
+                                   attempt, built, histEdges)) {
+                sharp = M3DShellFinish(sourceShape, input, built, histEdges,
+                                       outward, attempt, history);
+            }
+        } catch (...) {
+            sharp = nil;
+        }
+        if (sharp != nil) {
+            M3DSetStatus(status, attempt.code, attempt.detail);
+            return sharp;
+        }
+        // Cancelled or out of time says nothing about sharp corners, and
+        // whoever cancelled may be waiting for the kernel: no second attempt.
+        if (M3DIsThreadCancelled() || attempt.code == OCCTOpCodeTimedOut) {
+            M3DSetStatus(status, OCCTOpCodeTimedOut,
+                          @"the operation exceeded the kernel deadline");
+            return nil;
+        }
+        // An inward wall's sharp/round difference is only at concave
+        // corners, and today's path already shells it: never refuse what
+        // shelled before. Outward, falling back would silently deliver
+        // rounded corners the user did not ask for.
+        if (outward) {
+            M3DSetStatus(status, OCCTOpCodeKernelRefused,
+                          @"sharp corners can't be built at this wall on this shape; try Round");
+            return nil;
+        }
+        M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
+    }
+
+    TopoDS_Shape built;
+    std::vector<M3DHistEdge> histEdges;
+    if (!M3DShellBuildRound(input, openFaces, offset, outward, wantHistory,
+                            status, built, histEdges)) {
+        return nil;
+    }
+    return M3DShellFinish(sourceShape, input, built, histEdges, outward, status, history);
 }
 
 + (nullable OCCTShellPlan *)prepareShellPlanForShape:(OCCTShape *)shape
@@ -5817,13 +5945,14 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
 
 + (nullable OCCTShape *)shelledShapeWithPlan:(OCCTShellPlan *)plan
                                    thickness:(double)thickness
+                                sharpCorners:(BOOL)sharpCorners
                                       status:(nullable OCCTOpStatus *)status
                                      history:(nullable OCCTShapeHistory *)history {
     M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
     if (plan == nil || plan->_shape == nil || !std::isfinite(thickness) || thickness == 0.0) return nil;
     try {
         return M3DShellPrepared(plan->_shape, plan->_input, plan->_openFaces,
-                                thickness, status, history);
+                                thickness, sharpCorners, status, history);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);
@@ -5838,16 +5967,18 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
                        atWorldPoints:(NSData *)worldPoints
                            thickness:(double)thickness
                            tolerance:(double)tolerance
+                        sharpCorners:(BOOL)sharpCorners
                               status:(nullable OCCTOpStatus *)status {
     return [self shelledShape:shape atWorldPoints:worldPoints
                     thickness:thickness tolerance:tolerance
-                       status:status history:nil];
+                 sharpCorners:sharpCorners status:status history:nil];
 }
 
 + (nullable OCCTShape *)shelledShape:(OCCTShape *)shape
                        atWorldPoints:(NSData *)worldPoints
                            thickness:(double)thickness
                            tolerance:(double)tolerance
+                        sharpCorners:(BOOL)sharpCorners
                               status:(nullable OCCTOpStatus *)status
                              history:(nullable OCCTShapeHistory *)history {
     M3DSetStatus(status, OCCTOpCodeKernelRefused, @"no input");
@@ -5888,7 +6019,8 @@ static OCCTShape *M3DShellPrepared(OCCTShape *sourceShape,
                 return nil;
             }
         }
-        return M3DShellPrepared(shape, input, openFaces, thickness, status, history);
+        return M3DShellPrepared(shape, input, openFaces, thickness, sharpCorners,
+                                status, history);
     } catch (Standard_Failure &e) {
         M3DSetStatus(status, OCCTOpCodeKernelRefused,
                       [NSString stringWithFormat:@"%s", e.GetMessageString()]);

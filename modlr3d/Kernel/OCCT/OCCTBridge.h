@@ -588,11 +588,14 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// empty `worldPoints` for a fully-enclosed hollow. Correct on CURVED walls,
 /// unlike the mesh inset approximation. Nil when OCCT can't offset the solid
 /// (thickness out of the valid range) or the result fails validation/the
-/// volume-must-shrink sanity check — `status` says which.
+/// volume-must-shrink sanity check — `status` says which. `sharpCorners`
+/// joins the offset faces by intersection (mitred) instead of arcs; inward
+/// it falls back to arcs when that fails, outward it refuses.
 + (nullable OCCTShape *)shelledShape:(OCCTShape *)shape
                        atWorldPoints:(NSData *)worldPoints
                            thickness:(double)thickness
                            tolerance:(double)tolerance
+                        sharpCorners:(BOOL)sharpCorners
                               status:(nullable OCCTOpStatus *)status;
 
 /// The tool solid of a planar-face push/pull, for the caller to fuse or cut
@@ -712,6 +715,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                               status:(nullable OCCTOpStatus *)status;
 + (nullable OCCTShape *)shelledShapeWithPlan:(OCCTShellPlan *)plan
                                    thickness:(double)thickness
+                                sharpCorners:(BOOL)sharpCorners
                                       status:(nullable OCCTOpStatus *)status
                                      history:(nullable OCCTShapeHistory *)history;
 
@@ -745,6 +749,7 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                        atWorldPoints:(NSData *)worldPoints
                            thickness:(double)thickness
                            tolerance:(double)tolerance
+                        sharpCorners:(BOOL)sharpCorners
                               status:(nullable OCCTOpStatus *)status
                              history:(nullable OCCTShapeHistory *)history;
 + (nullable OCCTShape *)defeaturedShape:(OCCTShape *)shape

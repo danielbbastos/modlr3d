@@ -100,7 +100,7 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
     case blend(body: BodyID, isFillet: Bool, amount: Double, edges: [Int])
     /// Open faces are 1-based kernel face indices from `GET /v1/faces?body=`;
     /// EMPTY means a fully-enclosed hollow.
-    case shell(body: BodyID, thickness: Double, openFaces: [Int])
+    case shell(body: BodyID, thickness: Double, openFaces: [Int], corner: ShellCorner?)
     /// Spine points are WORLD-space mm, ≥2 — the same representation
     /// `FeatureKind.sweep` stores (a sweep's path is routinely drawn on a
     /// different plane than its profile, so plane-local would be ambiguous).
@@ -543,8 +543,17 @@ nonisolated enum AgentExec {
             }
             // Empty (or absent) openFaces = a fully-enclosed hollow.
             let openFaces = try edgeIndices(a, "openFaces", allowEmpty: true)
+            // Optional; absent records nil, which builds round (as before).
+            var corner: ShellCorner?
+            if let raw = a["corner"] {
+                guard let text = raw as? String, let parsed = ShellCorner(rawValue: text) else {
+                    return .failure(.init(code: "bad_corner",
+                                          message: "args.corner must be \"sharp\" or \"round\"."))
+                }
+                corner = parsed
+            }
             return .success(.shell(body: body, thickness: thickness,
-                                   openFaces: openFaces))
+                                   openFaces: openFaces, corner: corner))
         } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
     }
 

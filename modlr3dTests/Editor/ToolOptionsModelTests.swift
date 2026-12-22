@@ -244,12 +244,17 @@ final class BodyToolModelTests: XCTestCase {
     }
 
     func testOptionsLocationFallsBackToTheTopPill() {
-        // Never a value pill for these tools.
-        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill), .topPill)
+        // Shell: beside the arrow's value pill, while that is drawn.
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill, pillOnScreen: true), .valuePill)
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.valuePill, pillOnScreen: false), .topPill)
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.topPill, pillOnScreen: true), .topPill)
+        XCTAssertEqual(BodyTool.shell.optionsLocation(.railLabel, pillOnScreen: true), .railLabel)
+        // The other body tools have no value pill.
+        XCTAssertEqual(BodyTool.fillet.optionsLocation(.valuePill, pillOnScreen: true), .topPill)
         // The rail label only where a rail row is lit (Modify group).
-        XCTAssertEqual(BodyTool.chamfer.optionsLocation(.railLabel), .railLabel)
-        XCTAssertEqual(BodyTool.scale.optionsLocation(.railLabel), .topPill)
-        XCTAssertEqual(BodyTool.plane.optionsLocation(.topPill), .topPill)
+        XCTAssertEqual(BodyTool.chamfer.optionsLocation(.railLabel, pillOnScreen: false), .railLabel)
+        XCTAssertEqual(BodyTool.scale.optionsLocation(.railLabel, pillOnScreen: false), .topPill)
+        XCTAssertEqual(BodyTool.plane.optionsLocation(.topPill, pillOnScreen: false), .topPill)
     }
 
     func testBlendStatus() {

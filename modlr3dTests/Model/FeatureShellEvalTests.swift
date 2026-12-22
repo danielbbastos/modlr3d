@@ -68,13 +68,25 @@ final class FeatureShellEvalTests: XCTestCase {
             creator: boxFeature, role: .derived(index: 0), signature: signature)
     }
 
+    private func shellGraph(openFaces: [FaceRef], thickness: Double,
+                            corner: ShellCorner?) -> FeatureGraph {
+        FeatureGraph(nodes: [
+            boxNode(),
+            FeatureNode(id: shellFeature, name: "Shell",
+                        kind: .shell(body: BodyRef(producer: boxFeature, bodyID: boxID),
+                                     openFaces: openFaces,
+                                     thickness: Expr(value: thickness), corner: corner),
+                        outputBodyIDs: []),
+        ])
+    }
+
     private func shellGraph(openFaces: [FaceRef], thickness: Double) -> FeatureGraph {
         FeatureGraph(nodes: [
             boxNode(),
             FeatureNode(id: shellFeature, name: "Shell",
                         kind: .shell(body: BodyRef(producer: boxFeature, bodyID: boxID),
                                      openFaces: openFaces,
-                                     thickness: Expr(value: thickness)),
+                                     thickness: Expr(value: thickness), corner: nil),
                         outputBodyIDs: []),
         ])
     }
@@ -135,6 +147,44 @@ final class FeatureShellEvalTests: XCTestCase {
             .evaluate(sketches: [], planes: [],
                       naming: SignatureNaming(), nextRevision: RevisionSource().next)
         XCTAssertNotNil(result.errors[shellFeature])
+    }
+
+    // MARK: Corner
+
+    /// A document written before corners existed has no `corner` key: it
+    /// decodes to nil and builds exactly what Round builds.
+    func testShellWithoutCornerKeyDecodesNilAndBuildsRound() throws {
+        let kind = FeatureKind.shell(body: BodyRef(producer: boxFeature, bodyID: boxID),
+                                     openFaces: [], thickness: Expr(value: -1), corner: nil)
+        let data = try JSONEncoder().encode(kind)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("corner"))
+        guard case let .shell(_, _, _, corner) = try JSONDecoder().decode(FeatureKind.self, from: data) else {
+            return XCTFail("decodes as a shell")
+        }
+        XCTAssertNil(corner)
+
+        func evaluatedVolume(_ corner: ShellCorner?) throws -> Double {
+            let result = shellGraph(openFaces: [], thickness: -1, corner: corner)
+                .evaluate(sketches: [], planes: [],
+                          naming: SignatureNaming(), nextRevision: RevisionSource().next)
+            XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
+            let body = try XCTUnwrap(result.bodies.first)
+            return try OCCTKernel.volume(XCTUnwrap(body.brep))
+        }
+        let legacy = try evaluatedVolume(nil)
+        XCTAssertEqual(legacy, try evaluatedVolume(.round), accuracy: 1e-9)
+        // Closed 10-cube, 1 mm out, round: 600 + 30π + 4π/3; sharp: 12³ − 1000.
+        XCTAssertEqual(legacy, 600 + 30 * .pi + 4 * .pi / 3, accuracy: 0.05)
+        XCTAssertEqual(try evaluatedVolume(.sharp), 1728 - 1000, accuracy: 0.05)
+    }
+
+    func testShellCornerRoundTrips() throws {
+        let kind = FeatureKind.shell(body: BodyRef(producer: boxFeature, bodyID: boxID),
+                                     openFaces: [], thickness: Expr(value: 2), corner: .sharp)
+        let back = try JSONDecoder().decode(FeatureKind.self, from: JSONEncoder().encode(kind))
+        guard case let .shell(_, _, thickness, corner) = back else { return XCTFail("a shell") }
+        XCTAssertEqual(corner, .sharp)
+        XCTAssertEqual(thickness.value, 2)
     }
 }
 

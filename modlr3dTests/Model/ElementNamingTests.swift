@@ -1034,7 +1034,7 @@ final class ElementNamingTests: XCTestCase {
         let shellNode = FeatureNode(
             name: "Shell",
             kind: .shell(body: fixture.bodyRef, openFaces: [],
-                         thickness: Expr(value: 0.5)),
+                         thickness: Expr(value: 0.5), corner: nil),
             outputBodyIDs: [fixture.slabID])
         // Slab only (no hole) — the simplest closed hollow.
         let result = evaluate([fixture.nodes[0], shellNode], fixture.sketches)

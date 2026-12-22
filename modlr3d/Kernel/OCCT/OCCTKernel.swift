@@ -1079,14 +1079,16 @@ nonisolated enum OCCTKernel {
         return .success(ShellPlan(plan))
     }
 
-    static func shellResult(with plan: ShellPlan, thickness: Double)
+    static func shellResult(with plan: ShellPlan, thickness: Double,
+                            corner: ShellCorner = .round)
         -> Result<BRepHandle, OCCTOpError> {
         guard thickness.isFinite, abs(thickness) > 0 else {
             return .failure(.kernelRefused(L("thickness must be non-zero")))
         }
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.shelledShape(
-            with: plan.plan, thickness: thickness, status: status, history: nil) else {
+            with: plan.plan, thickness: thickness, sharpCorners: corner == .sharp,
+            status: status, history: nil) else {
             return .failure(OCCTOpError(status))
         }
         return .success(BRepHandle(shape))
@@ -1177,7 +1179,8 @@ nonisolated enum OCCTKernel {
     /// `thickness` is SIGNED: positive hollows inward, negative grows the
     /// wall outward (the original surface becomes the cavity).
     static func shellResult(_ handle: BRepHandle, openingAt points: [SIMD3<Double>],
-                            thickness: Double, tolerance: Double)
+                            thickness: Double, tolerance: Double,
+                            corner: ShellCorner = .round)
         -> Result<BRepHandle, OCCTOpError> {
         guard abs(thickness) > 0 else {
             return .failure(.kernelRefused(L("thickness must be non-zero")))
@@ -1185,11 +1188,13 @@ nonisolated enum OCCTKernel {
         let status = OCCTOpStatus()
         guard let shape = OCCTBridge.shelledShape(
             handle.shape, atWorldPoints: pack(points),
-            thickness: thickness, tolerance: tolerance, status: status) else {
+            thickness: thickness, tolerance: tolerance,
+            sharpCorners: corner == .sharp, status: status) else {
             let error = OCCTOpError(status)
             KernelCapture.recordFailure(
                 op: "shell", inputs: [("shape", handle)],
                 params: ["thickness": thickness, "tolerance": tolerance,
+                         "sharpCorners": corner == .sharp,
                          "points": points.map { [$0.x, $0.y, $0.z] }],
                 error: error)
             return .failure(error)
@@ -1563,9 +1568,10 @@ nonisolated enum OCCTKernel {
     }
 
     static func shell(_ handle: BRepHandle, openingAt points: [SIMD3<Double>],
-                      thickness: Double, tolerance: Double) -> BRepHandle? {
+                      thickness: Double, tolerance: Double,
+                      corner: ShellCorner = .round) -> BRepHandle? {
         try? shellResult(handle, openingAt: points, thickness: thickness,
-                         tolerance: tolerance).get()
+                         tolerance: tolerance, corner: corner).get()
     }
 
     /// Exact solid volume in mm³ (`BRepGProp`); 0 on failure.

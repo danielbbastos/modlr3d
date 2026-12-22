@@ -507,7 +507,39 @@ final class EditorViewModel {
                 )
             }
         }
+        if let shell = shellArrowState { return shell }
         return nil
+    }
+
+    /// Shell's drag arrow: on the LAST picked open face's boundary (from the
+    /// source body), pointing into the face, the handle travelling the
+    /// signed thickness along it. No open face, no arrow (a closed hollow is
+    /// driven from the options form). World mm like the blend arrow.
+    var shellArrowState: PullArrowState? {
+        guard case .pickingShellFaces = mode, let body = shellSourceBody,
+              !shellSelectedFaces.isEmpty else { return nil }
+        let matrix = body.transform.matrixFloat
+        let up4 = matrix.inverse * SIMD4<Float>(0, 1, 0, 0)
+        let up = SIMD3(Double(up4.x), Double(up4.y), Double(up4.z))
+        guard let anchor = shellArrowAnchor(for: body, up: up) else { return nil }
+        let p = SIMD3<Float>(Float(anchor.point.x), Float(anchor.point.y), Float(anchor.point.z))
+        let i = SIMD3<Float>(Float(anchor.inward.x), Float(anchor.inward.y), Float(anchor.inward.z))
+        let base4 = matrix * SIMD4(p, 1)
+        let dir4 = matrix * SIMD4(i, 0)
+        let dirLength = simd_length(SIMD3(dir4.x, dir4.y, dir4.z))
+        guard dirLength > 1e-9 else { return nil }
+        let dir = SIMD3(dir4.x, dir4.y, dir4.z) / dirLength
+        let base = SIMD3(base4.x, base4.y, base4.z)
+        return PullArrowState(
+            // The thickness is body-local: `scale` as far in the world.
+            origin: base + dir * Float(shellThickness * body.transform.scale),
+            direction: dir,
+            // Red while held at the last size that built, or refused; the
+            // mesh showing means this size is not known to fail.
+            isValid: approximateShellPreview != nil
+                || (!shellPreviewHeld && !shellCurrentInputRefused),
+            base: base,
+            handleSide: 0)
     }
 
     var scene: ViewportScene {
@@ -585,7 +617,12 @@ final class EditorViewModel {
             return blendPreview != nil ? blendBodyID : nil
         }()
         // …and so does a live shell preview.
-        let shellPreviewSource: BodyID? = shellPreview != nil ? shellBodyID : nil
+        // The mesh approximation, or an edit's unshelled input at zero,
+        // stands in the same way.
+        let shellStandsIn = shellPreview != nil || approximateShellPreview != nil
+            || (shellEditSource != nil && { if case .pickingShellFaces = mode { return true }; return false }())
+        let shellPreviewSource: BodyID? = shellStandsIn ? shellBodyID : nil
+        let shellHiddenEdgesID = shellHiddenEdgesBodyID
         // …and a live delete-face heal.
         let deleteFacePreviewSource: BodyID? =
             deleteFacePreview != nil ? deleteFaceBodyID : nil
@@ -643,6 +680,8 @@ final class EditorViewModel {
                 drawable.drawnIndices = drawn.indices
                 drawable.drawnRevision = drawn.revision
             }
+            // The body Shell is hollowing shows its hidden edges.
+            drawable.showsHiddenEdges = body.id == shellHiddenEdgesID
             if let preview = deviationPreview, preview.reference == body.id,
                preview.meshRevision == body.meshRevision, preview.texcoords.count == body.render.positions.count {
                 // The reference wears the deviation colours: its own mesh
@@ -762,18 +801,52 @@ final class EditorViewModel {
         }
 
         // Live shell preview: the hollowed source body rendered neutrally in
-        // place of the original (spec §4.4 live feedback).
-        if let preview = shellPreview {
-            scene.bodies.append(BodyDrawable(
-                id: preview.id,
-                renderMesh: preview.render,
-                edges: preview.edges,
-                meshRevision: preview.meshRevision,
-                modelMatrix: preview.transform.matrixFloat,
-                baseColor: SIMD4(0.72, 0.74, 0.78, 1),
-                selectionState: SelectionStateNone.rawValue,
-                material: sourceMaterial(shellBodyID, on: preview)
-            ))
+        // place of the original (spec §4.4 live feedback). The cheap mesh
+        // approximation, when up, is drawn exactly the same way; editing
+        // with nothing built yet shows the unshelled input.
+        if shellPreviewSource != nil, let source = shellSourceBody {
+            var drawable: BodyDrawable?
+            if let approx = approximateShellPreview {
+                // Bit 55 is reserved for the approximate shell (distinct from
+                // blends 62, shell 61, approximate face 60, approximate blend
+                // 59, edit sources 58, delete-face 57, replace-face 56).
+                drawable = BodyDrawable(
+                    id: source.id,
+                    renderMesh: approx.mesh,
+                    edges: approx.edges,
+                    meshRevision: (1 << 55) | approx.revision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    material: shellBodyID.flatMap { session.document.body(with: $0)?.material }
+                        .map { BodyMaterial(spec: $0, meshHasTexcoords: false) })
+            } else if let preview = shellPreview {
+                drawable = BodyDrawable(
+                    id: preview.id,
+                    renderMesh: preview.render,
+                    edges: preview.edges,
+                    meshRevision: preview.meshRevision,
+                    modelMatrix: preview.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    material: sourceMaterial(shellBodyID, on: preview))
+            } else if shellEditSource != nil {
+                // Bit 54: the edit's input, distinct from the document's
+                // (hollow) copy of the same body in GPUResourceCache.
+                drawable = BodyDrawable(
+                    id: source.id,
+                    renderMesh: source.render,
+                    edges: source.edges,
+                    meshRevision: (1 << 54) | source.meshRevision,
+                    modelMatrix: source.transform.matrixFloat,
+                    baseColor: SIMD4(0.72, 0.74, 0.78, 1),
+                    selectionState: SelectionStateNone.rawValue,
+                    material: sourceMaterial(shellBodyID, on: source))
+            }
+            if var drawable {
+                drawable.showsHiddenEdges = source.id == shellHiddenEdgesID
+                scene.bodies.append(drawable)
+            }
         }
 
         // Live delete-face preview: the healed body in place of the original.
@@ -856,9 +929,11 @@ final class EditorViewModel {
 
         // Picked open faces (Shell): vivid-blue fills over the faces the shell
         // will cut open, drawn from the ORIGINAL body's mesh so the user sees
-        // the selection even after the preview removes those faces.
-        if case .pickingShellFaces = mode, let bodyID = shellBodyID,
-           let body = session.document.body(with: bodyID) {
+        // the selection even after the preview removes those faces. The
+        // triangles were picked from the SOURCE body (the replayed input while
+        // editing — the document's copy is already hollow). Hidden while the
+        // arrow is dragged so the wall can be read.
+        if case .pickingShellFaces = mode, !shellDragActive, let body = shellSourceBody {
             let matrix = body.transform.matrixFloat
             var triangles: [SIMD3<Float>] = []
             for face in shellSelectedFaces {
@@ -2620,7 +2695,24 @@ final class EditorViewModel {
     var shellBodyID: BodyID?
     /// Planar faces (body-LOCAL space) the user has toggled OPEN. Empty is
     /// valid: whole-body Shell yields an enclosed hollow.
-    var shellSelectedFaces: [PlanarFace] = []
+    var shellSelectedFaces: [PlanarFace] = [] {
+        didSet {
+            // Per-tick caches key on this generation, never on the faces'
+            // triangle sets (a tick must not scale with the face size).
+            shellFacesGeneration &+= 1
+            shellOpenPointsCache = nil
+            shellArrowAnchorCache = nil
+            // The arrow goes with the last open face, and its text field too:
+            // left on, the next face's arrow would open already being edited.
+            if shellSelectedFaces.isEmpty, editingExtrudeArrow, case .pickingShellFaces = mode {
+                editingExtrudeArrow = false
+            }
+        }
+    }
+    /// Bumped whenever the open faces change; what staleness checks compare.
+    var shellFacesGeneration: UInt64 = 0
+    @ObservationIgnored var shellOpenPointsCache: (sourceRevision: UInt64, generation: UInt64, points: [SIMD3<Double>])?
+    @ObservationIgnored var shellArrowAnchorCache: (bodyID: BodyID, generation: UInt64, anchor: ShellArrowAnchor.Anchor?)?
     /// Editing an existing shell node (History "Edit Faces"): the node, its
     /// consumed-body ref, and the replayed INPUT body the pick and preview
     /// run against — the document's copy is already hollow.
@@ -2633,7 +2725,8 @@ final class EditorViewModel {
         if let source = shellEditSource { return source }
         return shellBodyID.flatMap { session.document.body(with: $0) }
     }
-    /// Wall thickness in mm.
+    /// Wall thickness in mm, SIGNED: positive hollows inward, negative grows
+    /// the wall outward, zero is nothing to do (no preview, can't commit).
     var shellThickness: Double = 2 {
         didSet {
             guard !suppressShellPreviewUpdate, shellThickness != oldValue else { return }
@@ -2646,6 +2739,61 @@ final class EditorViewModel {
             updateShellPreview()
         }
     }
+    /// How the wall meets itself at the body's edges. Recorded explicitly on
+    /// every commit; a new shell starts sharp.
+    var shellCorner: ShellCorner = .sharp {
+        didSet {
+            guard !suppressShellPreviewUpdate, shellCorner != oldValue else { return }
+            if isComputingShellCommit {
+                suppressShellPreviewUpdate = true
+                shellCorner = oldValue
+                suppressShellPreviewUpdate = false
+                return
+            }
+            updateShellPreview()
+        }
+    }
+    /// The thickness when the on-canvas arrow drag began; nil when not
+    /// dragging. While set, the open faces' blue fill is hidden.
+    var shellDragStartThickness: Double?
+    var shellDragActive: Bool { shellDragStartThickness != nil }
+    /// From drag begin until the release has settled (the blend's
+    /// `isDraggingBlendSize`): exact builds skip validation and a refusal
+    /// holds the last good preview.
+    var isDraggingShellThickness = false
+    /// This drag found the exact build slower than `exactShellDragBudget`:
+    /// the rest of it shows the mesh per tick, exact on pause or release.
+    var shellDragExactTooSlow = false
+    /// This drag has shown an exact result for the current sign: the mesh
+    /// stopgap is no longer built per tick (fast mode).
+    var shellDragShownExact = false
+    /// A drag past what builds: `shellPreview` stays at the last thickness
+    /// that built (`shellLastBuilt`) and the arrow turns red.
+    var shellPreviewHeld = false
+    var shellLatestRequestSkippedValidation = false
+    #if DEBUG
+    static var exactShellDragBudget: TimeInterval = 0.12
+    #else
+    static let exactShellDragBudget: TimeInterval = 0.12
+    #endif
+
+    /// What an `ApproximateShell` plan was built for.
+    struct ShellPlanKey: Equatable, Sendable {
+        let bodyID: BodyID
+        let sourceRevision: UInt64
+        let facesGeneration: UInt64
+        let round: Bool
+    }
+    /// The latest landed plan (nil plan: the body can't be approximated).
+    var approxShellPlan: (key: ShellPlanKey, plan: ApproximateShell.Plan?)?
+    /// The plan being prepared off-main, latest wins.
+    var approxShellPlanPending: ShellPlanKey?
+    var approxShellPlanGeneration: UInt64 = 0
+    /// The cheap mesh shown in place of the source (body-local), kept apart
+    /// from `shellPreview` so a commit can never take it for a result.
+    internal(set) var approximateShellPreview: (mesh: RenderMesh, edges: FeatureEdgeSet, thickness: Double, revision: UInt64)?
+    var approxShellRevision: UInt64 = 0
+    var approxShellPauseGeneration: UInt64 = 0
     /// Live result preview, rendered in place of the source (same swap as the
     /// blend preview). Nil when the thickness eats the body — Apply disables.
     var shellPreview: Body? {
@@ -2662,15 +2810,32 @@ final class EditorViewModel {
     nonisolated struct ShellPreviewInputs: Sendable {
         let source: Body
         let thickness: Double
+        let corner: ShellCorner
         let openPoints: [SIMD3<Double>]
         let openFaces: [PlanarFace]
-        let faceKey: [Set<Int>]
+        /// The open faces' generation (`shellFacesGeneration`) when asked.
+        var facesGeneration: UInt64 = 0
+        /// A drag tick: build without BRepCheck (the result is not
+        /// known-valid, so a commit validates it first).
+        var skipValidation = false
     }
 
     struct ShellSessionInput: Equatable {
         let bodyID: BodyID
         let thickness: Double
-        let faceKey: [Set<Int>]
+        let corner: ShellCorner
+        let facesGeneration: UInt64
+
+        /// Same body, faces and corner, at any thickness.
+        func sameShell(as other: ShellSessionInput) -> Bool {
+            bodyID == other.bodyID && corner == other.corner
+                && facesGeneration == other.facesGeneration
+        }
+
+        /// The same shell, at a thickness within float noise.
+        func matches(_ other: ShellSessionInput) -> Bool {
+            sameShell(as: other) && abs(thickness - other.thickness) < 1e-9
+        }
     }
 
     #if DEBUG
@@ -2738,6 +2903,10 @@ final class EditorViewModel {
         defer { if isPreviewJob { ShellPreviewDebug.previewJobEnded() } }
         #endif
         guard OCCTKernel.useOCCTAsSourceOfTruth, let liveBrep = source.brep else {
+            // The mesh inset only hollows inward.
+            guard inputs.thickness > 0 else {
+                return (nil, L("This body has no exact geometry, so its wall can only go inward — use a positive thickness."), true)
+            }
             let mesh = KernelOps.shell(
                 mesh: source.euclidMesh(), thickness: inputs.thickness,
                 openFaces: inputs.openFaces)
@@ -2797,7 +2966,7 @@ final class EditorViewModel {
             #if DEBUG
             if !privateCopy { ShellPreviewDebug.record() }
             #endif
-            let shelled = OCCTKernel.withCancelToken(cancelToken ?? ticket?.cancelToken) { () -> Result<BRepHandle, OCCTOpError> in
+            let runKernel = { () -> Result<BRepHandle, OCCTOpError> in
                 if let cache = sourceCopy, !privateCopy, onCopy {
                     let tolerance = OCCTKernel.matchTolerance(for: brep)
                     let planResult = cache.shellPlan(for: liveBrep, points: inputs.openPoints) {
@@ -2807,13 +2976,19 @@ final class EditorViewModel {
                     case let .failure(error):
                         return .failure(error)
                     case let .success(plan):
-                        return OCCTKernel.shellResult(with: plan, thickness: inputs.thickness)
+                        return OCCTKernel.shellResult(
+                            with: plan, thickness: inputs.thickness, corner: inputs.corner)
                     }
                 }
                 let tolerance = OCCTKernel.matchTolerance(for: brep)
                 return OCCTKernel.shellResult(
                     brep, openingAt: inputs.openPoints, thickness: inputs.thickness,
-                    tolerance: tolerance)
+                    tolerance: tolerance, corner: inputs.corner)
+            }
+            let shelled = OCCTKernel.withCancelToken(cancelToken ?? ticket?.cancelToken) {
+                inputs.skipValidation && !privateCopy
+                    ? OCCTKernel.withPreviewValidationSkipped(runKernel)
+                    : runKernel()
             }
             switch shelled {
             case let .failure(error):
@@ -2832,11 +3007,11 @@ final class EditorViewModel {
         return PreviewKernelGate.run(ticket, compute) ?? (nil, nil, false)
     }
 
-    /// Whether the shell can be committed: a body picked, positive thickness,
-    /// and a live (non-empty) result or a pending preview build.
+    /// Whether the shell can be committed: a body picked, a non-zero (signed)
+    /// thickness, and a live (non-empty) result or a pending preview build.
     var canCommitShell: Bool {
         if case .pickingShellFaces = mode {
-            return shellBodyID != nil && shellThickness > 1e-6
+            return shellBodyID != nil && abs(shellThickness) > 1e-6
                 && (shellPreview != nil || !shellPreviewJobs.isIdle)
         }
         return false
@@ -3794,8 +3969,9 @@ final class EditorViewModel {
     }
 
     /// The on-arrow value pill is on screen for the armed tool (extrude,
-    /// face pull, Offset Face, diameter). Read from the outline, never from
-    /// `toolContext`, so a drag does not re-evaluate whoever asks.
+    /// face pull, Offset Face, diameter; Shell's is `BodyTool.hasValuePill`).
+    /// Read from the outline, never from `toolContext`, so a drag does not
+    /// re-evaluate whoever asks.
     var toolHasValuePill: Bool {
         ToolRailRules.valuePillUsable(toolHasValuePill: toolWantsValuePill, onScreen: valuePillOnScreen)
     }
@@ -3820,7 +3996,8 @@ final class EditorViewModel {
     /// Where the options button is, after the fallbacks.
     var toolOptionsLocation: ModifyToolOptionsLocation {
         if toolOutline == nil, let tool = activeBodyTool {
-            return tool.optionsLocation(AppSettings.shared.modifyToolOptionsLocation)
+            return tool.optionsLocation(AppSettings.shared.modifyToolOptionsLocation,
+                                        pillOnScreen: valuePillOnScreen)
         }
         return AppSettings.shared.modifyToolOptionsLocation.effective(
             hasValuePill: toolHasValuePill, hasActiveRailRow: toolHasActiveRailRow)
@@ -3874,6 +4051,13 @@ final class EditorViewModel {
 
     /// The editable value pill riding the extrude/diameter arrow, or nil.
     var extrudeArrowLabel: ExtrudeArrowLabel? {
+        if let arrow = shellArrowState {
+            // Signed: in (positive) or out (negative) is the whole choice.
+            return ExtrudeArrowLabel(
+                world: SIMD3(Double(arrow.origin.x), Double(arrow.origin.y), Double(arrow.origin.z)),
+                text: AppSettings.shared.unit.compactLengthString(fromMM: shellThickness),
+                isDiameter: false, symmetric: false, hasExtent: false)
+        }
         guard let context = toolContext, case .extrude(let distance) = context.kind else { return nil }
         let centroid = context.plane.toWorld(context.profile.centroid)
         // Anchor the pill at the arrow's midpoint (centred on the
