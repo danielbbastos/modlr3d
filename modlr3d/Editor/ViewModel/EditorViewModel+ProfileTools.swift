@@ -61,9 +61,10 @@ extension EditorViewModel {
             guard !Self.sameProfile(profile, ref) else { cancelFeatureProfilePick(); return }
             after = .draftExtrude(profile: ref, plane: plane, distance: distance,
                                   taperAngle: taperAngle, symmetric: symmetric, boolean: boolean)
-        case let .revolve(profile, _, axis, angle, boolean):
+        case let .revolve(profile, _, axis, angle, boolean, elevation):
             guard !Self.sameProfile(profile, ref) else { cancelFeatureProfilePick(); return }
-            after = .revolve(profile: ref, plane: plane, axis: axis, angle: angle, boolean: boolean)
+            after = .revolve(profile: ref, plane: plane, axis: axis, angle: angle, boolean: boolean,
+                             elevation: elevation)
         case let .sweep(profile, _, spine, boolean, helix):
             guard !Self.sameProfile(profile, ref) else { cancelFeatureProfilePick(); return }
             after = .sweep(profile: ref, plane: plane, spine: spine, boolean: boolean, helix: helix)
@@ -1115,10 +1116,17 @@ extension EditorViewModel {
         toolContext = context
     }
 
-    /// Signed degrees, -360…360 (`applyRevolveAngle`): the mesh at once,
-    /// the exact build off the main actor.
+    /// Signed degrees, ±360 flat or many turns elevated (`applyRevolveAngle`):
+    /// the mesh at once, the exact build off the main actor.
     func setRevolveAngle(_ angle: Double) {
+        revolveActiveHandle = .angle
         applyRevolveAngle(angle)
+    }
+
+    /// Signed mm along the axis, 0 flat (`applyRevolveElevation`).
+    func setRevolveElevation(_ elevation: Double) {
+        revolveActiveHandle = .elevation
+        applyRevolveElevation(elevation)
     }
 
     /// Commits whichever profile tool is active (extrude or revolve).

@@ -456,6 +456,26 @@ nonisolated enum OCCTKernel {
             history: history).map(BRepHandle.init)
     }
 
+    /// Revolve with elevation: an exact screw motion about a world-space
+    /// axis in the profile's plane. `angleRadians` and `elevation` (mm along
+    /// `axisDirection`) are both signed; the section stays in the half-plane
+    /// through the axis. Nil when OCCT refuses.
+    static func coilSolid(outer: Profile, holes: [Profile], plane: SketchPlane,
+                          axisOrigin: SIMD3<Double>, axisDirection: SIMD3<Double>,
+                          angleRadians: Double, elevation: Double,
+                          history: OCCTShapeHistory? = nil) -> BRepHandle? {
+        let p = packedProfile(outer, holes: holes)
+        let axis = [axisOrigin.x, axisOrigin.y, axisOrigin.z,
+                    axisDirection.x, axisDirection.y, axisDirection.z]
+        let axisData = axis.withUnsafeBytes { Data($0) }
+        return OCCTBridge.coiledShape(
+            withOuterLoop: p.loop, outerConic: p.conic, holes: p.holeLoops,
+            holeConics: p.holeConics, outerSegments: p.segments,
+            holeSegments: p.holeSegments, basis: planeBasis(plane),
+            axis: axisData, angle: angleRadians, elevation: elevation,
+            history: history).map(BRepHandle.init)
+    }
+
     /// Loft through ordered sections. Holes are dropped: OCCT's ThruSections
     /// takes ONE wire per section, so a section with inner loops cannot be
     /// expressed here — callers must fall back to the mesh for those.

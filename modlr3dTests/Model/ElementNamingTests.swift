@@ -1447,7 +1447,7 @@ final class ElementNamingTests: XCTestCase {
                     axis: AxisRef(source: .explicit(RevolveAxis(
                         point: .zero, direction: SIMD2(0, 1)))),
                     angle: Expr(value: 360),
-                    boolean: BooleanIntent(op: .newBody, resolvedTargets: [])),
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []), elevation: nil),
                 outputBodyIDs: [bodyID]),
         ])
         let sketch = Sketch(id: sketchID, name: "S", plane: .ground, entities: [

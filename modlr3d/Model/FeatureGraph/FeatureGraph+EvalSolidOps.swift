@@ -167,6 +167,7 @@ nonisolated extension FeatureGraph {
         axisRef: AxisRef,
         angle: Expr,
         boolean: BooleanIntent,
+        elevation: Expr? = nil,
         into state: inout EvalState,
         next nextRevision: () -> UInt64
     ) {
@@ -182,14 +183,6 @@ nonisolated extension FeatureGraph {
             state.errors[node.id] = .brokenRef("revolve axis unresolved")
             return
         }
-        // KernelOps.revolve returns an EMPTY mesh when the profile crosses/collapses
-        // onto the axis — emitFullSolid maps that to .emptyGeometry.
-        let mesh = KernelOps.revolve(
-            profile: outer, holes: holes, in: plane, axis: axis, angle: angle.value)
-        // Analytic revolve: a revolved circle is a torus, not 48 flat strips —
-        // and until this landed, a revolve was the commonest way to end up with
-        // a brep-less body, which then took the slow mesh path for every fillet
-        // and could not be exported to STEP at all.
         // `RevolveAxis` is 2D IN THE SKETCH PLANE, while OCCT wants a world
         // axis — lift it through the plane's own basis rather than assuming
         // the two agree.
@@ -199,13 +192,64 @@ nonisolated extension FeatureGraph {
             plane.xAxis * axis.direction.x + plane.yAxis * axis.direction.y
         let history: OCCTShapeHistory? =
             OCCTKernel.useOCCTAsSourceOfTruth ? OCCTShapeHistory() : nil
-        let brep = OCCTKernel.useOCCTAsSourceOfTruth
-            ? OCCTKernel.revolveSolid(
-                outer: outer, holes: holes, plane: plane,
-                axisOrigin: axisWorldOrigin, axisDirection: axisWorldDirection,
-                angleRadians: angle.value * .pi / 180,
-                history: history)
-            : nil
+
+        let mesh: Euclid.Mesh
+        let brep: BRepHandle?
+        if let elevation {
+            // The one guard for tool, evaluation and agent: the kernel itself
+            // accepts a coil that runs into itself, so nothing reaches it
+            // before the plan passes `RevolveValidity`.
+            guard let plan = ApproximateRevolve.plan(profile: outer, holes: holes,
+                                                     plane: plane, axis: axis) else {
+                state.errors[node.id] = .emptyGeometry
+                return
+            }
+            let verdict = RevolveValidity.check(plan, angleDegrees: angle.value,
+                                                elevation: elevation.value)
+            if let message = RevolveValidity.message(verdict) {
+                state.errors[node.id] = .kernelFailure(message)
+                return
+            }
+            mesh = ApproximateRevolve.euclidMesh(plan, angleDegrees: angle.value,
+                                                 elevation: elevation.value)
+            if OCCTKernel.useOCCTAsSourceOfTruth {
+                let coil = elevation.value == 0
+                    ? OCCTKernel.revolveSolid(
+                        outer: outer, holes: holes, plane: plane,
+                        axisOrigin: axisWorldOrigin, axisDirection: axisWorldDirection,
+                        angleRadians: angle.value * .pi / 180, history: history)
+                    : OCCTKernel.coilSolid(
+                        outer: outer, holes: holes, plane: plane,
+                        axisOrigin: axisWorldOrigin, axisDirection: axisWorldDirection,
+                        angleRadians: angle.value * .pi / 180, elevation: elevation.value,
+                        history: history)
+                // A coil the guard passed but OCCT refused is an error, not a
+                // mesh-only body that would silently lose STEP and blends.
+                guard coil != nil || elevation.value == 0 else {
+                    state.errors[node.id] = .kernelFailure(L("The revolved body wouldn't be valid."))
+                    return
+                }
+                brep = coil
+            } else {
+                brep = nil
+            }
+        } else {
+            // KernelOps.revolve returns an EMPTY mesh when the profile crosses/collapses
+            // onto the axis — emitFullSolid maps that to .emptyGeometry.
+            mesh = KernelOps.revolve(
+                profile: outer, holes: holes, in: plane, axis: axis, angle: angle.value)
+            // Analytic revolve: a revolved circle is a torus, not 48 flat strips —
+            // and until this landed, a revolve was the commonest way to end up with
+            // a brep-less body, which then took the slow mesh path for every fillet
+            // and could not be exported to STEP at all.
+            brep = OCCTKernel.useOCCTAsSourceOfTruth
+                ? OCCTKernel.revolveSolid(
+                    outer: outer, holes: holes, plane: plane,
+                    axisOrigin: axisWorldOrigin, axisDirection: axisWorldDirection,
+                    angleRadians: angle.value * .pi / 180,
+                    history: history)
+                : nil
+        }
         let names = (brep != nil ? history : nil).map {
             ElementNaming.extrudeNames(creator: node.id,
                                        ancestry: ShapeAncestry($0),

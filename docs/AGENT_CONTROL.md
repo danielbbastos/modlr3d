@@ -434,7 +434,7 @@ graph, and shows up in History like any other feature.
 | `sketch.create` | none (defaults to the ground plane); `origin`, `xAxis`, `yAxis`, `name` |
 | `sketch.addEntities` | `sketchID`, `entities[]`; optional `construction` (indices) |
 | `feature.extrude` | `sketchID`, `seedPoint`, `distance`; optional `symmetric`, `taperDegrees` (±89; non-zero = a DRAFT extrude, walls sloped, positive contracts; holes draft the opposite way and are subtracted), `boolean`, `booleanTargets` |
-| `feature.revolve` | `sketchID`, `seedPoint`, `axisPoint`, `axisDirection`; optional `angleDegrees` (360; negative turns the other way), `boolean`, `booleanTargets` |
+| `feature.revolve` | `sketchID`, `seedPoint`, `axisPoint`, `axisDirection`; optional `angleDegrees` (360; negative turns the other way; past ±360 only with elevation, up to ±36000), `elevation` (0; mm along `axisDirection` over the whole sweep, signed: a coil whose pitch must exceed the profile's height along the axis, profile clear of the axis), `boolean`, `booleanTargets` |
 | `feature.pattern` | `bodyID`, `count`; optional `kind` (circular), `axis`, `center`, `spacing`, `totalAngleDegrees`, `rotateInstances` |
 | `feature.loft` | `sections[]` (≥2 `{sketchID, seedPoint}`, each a profile on its OWN sketch plane, lofted in order); optional `boolean`, `booleanTargets` |
 | `feature.pushPull` | `bodyID`, `face` (one 1-based index from `/v1/faces`), `distance` (mm, negative pushes in); optional `mode` (`planarAxial` default / `cylinderRadial`) |

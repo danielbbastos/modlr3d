@@ -37,7 +37,7 @@ modlr3d/
 │   ├── Commands/         # CommandRegistry, Availability, Dispatch, KeyboardShortcuts, Clipboard
 │   ├── Preview/          # ApproximatePreview*, PreviewJobQueue
 │   ├── Sketch/           # AutoConstraintEngine, RectangleConstruction, Sketch*Layout, PlaneNavigation, Tessellator
-│   └── Tools/            # DecalEditing, DrawingTitleBlockEditing, GridScale, SnapEngine
+│   └── Tools/            # DecalEditing, DrawingTitleBlockEditing, GridScale, RevolveAxisPicker, RevolveLiftDrag, RevolveRingDrag, SnapEngine
 ├── Interaction/          # Hit testing, gizmo controllers, gesture/touch/SpaceMouse trackers
 ├── Rendering/            # Metal renderer, camera, caches, pipelines
 ├── Shaders/              # Metal shaders & shared header

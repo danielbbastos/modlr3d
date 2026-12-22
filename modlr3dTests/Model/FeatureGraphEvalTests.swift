@@ -439,7 +439,7 @@ final class FeatureGraphEvalTests: XCTestCase {
                     plane: PlaneRef(source: .sketch(sketchID)),
                     axis: AxisRef(source: .sketchLine(sketchID, axisEntity)),
                     angle: Expr(value: 360),
-                    boolean: BooleanIntent(op: .newBody, resolvedTargets: [])),
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []), elevation: nil),
                 outputBodyIDs: [bodyID]),
         ])
         let result = graph.evaluate(sketches: [sketch], planes: [],
@@ -469,7 +469,7 @@ final class FeatureGraphEvalTests: XCTestCase {
                     plane: PlaneRef(source: .sketch(sketchID)),
                     axis: AxisRef(source: .explicit(RevolveAxis(point: .zero, direction: SIMD2(0, 1)))),
                     angle: Expr(value: 360),
-                    boolean: BooleanIntent(op: .newBody, resolvedTargets: [])),
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []), elevation: nil),
                 outputBodyIDs: [bodyID]),
         ])
         let result = graph.evaluate(sketches: [sketch], planes: [],
@@ -825,7 +825,7 @@ final class FeatureGraphEvalTests: XCTestCase {
                 plane: PlaneRef(source: .sketch(sB)),
                 axis: AxisRef(source: .sketchLine(sC, axisE)),
                 angle: Expr(value: 360),
-                boolean: BooleanIntent(op: .newBody, resolvedTargets: [])),
+                boolean: BooleanIntent(op: .newBody, resolvedTargets: []), elevation: nil),
             outputBodyIDs: [BodyID()])
         XCTAssertEqual(revolve.referencedSketchIDs, [sA, sB, sC])
 
@@ -870,7 +870,7 @@ final class FeatureGraphEvalTests: XCTestCase {
                         plane: PlaneRef(source: .sketch(sketchID)),
                         axis: AxisRef(source: .sketchLine(sketchID, axisEntity)),
                         angle: Expr(value: angle),
-                        boolean: BooleanIntent(op: .newBody, resolvedTargets: [])),
+                        boolean: BooleanIntent(op: .newBody, resolvedTargets: []), elevation: nil),
                     outputBodyIDs: [revolveID]),
             ])
         }

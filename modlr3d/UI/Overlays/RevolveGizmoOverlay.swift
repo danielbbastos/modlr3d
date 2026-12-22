@@ -2,16 +2,21 @@
 //  RevolveGizmoOverlay.swift
 //  modlr3d
 //
-//  Revolve's ring handle: a dashed ring about the axis through the
-//  profile's centroid, dashed radii to the start and (short of a full turn)
-//  to the current end, a line along the picked axis, and a curved double
-//  arrow lying on the ring at the current end, drawn as the same lit slab
-//  as the extrude handle and at a constant screen size. A value pill just
-//  outside it reads the angle and opens typed entry. Blue; red while the
-//  angle can't be built.
+//  Revolve's two handles. The ring: a dashed ring about the axis through
+//  the profile's centroid, dashed radii to the start and (short of a full
+//  turn) to the current end, a line along the picked axis, and a curved
+//  double arrow lying on the ring at the current end, drawn as the same lit
+//  slab as the extrude handle and at a constant screen size. The elevation:
+//  Extrude's straight double arrow lying on the axis, raised from the ring
+//  centre by the elevation (a dashed line between them once it is off 0).
+//  Each has a value pill that reads its value and opens typed entry; the
+//  elevation's sits sideways from the axis, away from the ring's.
+//  The handle last used is blue, the other light; both red while the value
+//  can't be built.
 //
 //  Projected through the shared camera control like `RotationOrbitOverlay`;
-//  the viewport grabs the arrow at `handleScreenPoint`, the point drawn.
+//  the viewport grabs the arrows at `handleScreenPoint` / `liftScreenPoint`,
+//  the points drawn.
 //
 
 import SwiftUI
@@ -22,6 +27,8 @@ struct RevolveGizmoOverlay: View {
 
     static let validColor = Color(red: 0.20, green: 0.52, blue: 1.0)
     static let invalidColor = Color(red: 0.92, green: 0.26, blue: 0.26)
+    /// The handle not in use: light, yet still readable on a light background.
+    static let idleColor = Color(white: 0.55)
     /// Points the pill floats outward from the arrow, away from the centre.
     private static let pillFloat: CGFloat = 46
 
@@ -29,6 +36,37 @@ struct RevolveGizmoOverlay: View {
     static func handleScreenPoint(_ state: RevolveHandleState,
                                   control: any ViewportCameraControl) -> CGPoint? {
         control.worldToScreenPoint(state.handlePoint)
+    }
+
+    /// Where the elevation arrow is drawn and grabbed on screen.
+    static func liftScreenPoint(_ state: RevolveHandleState,
+                                control: any ViewportCameraControl) -> CGPoint? {
+        control.worldToScreenPoint(state.liftPoint)
+    }
+
+    /// The straight double arrow on the axis at the elevation, world space;
+    /// nil when the axis points at the viewer (a dot is drawn instead).
+    static func liftArrowSlab(_ state: RevolveHandleState, eye: SIMD3<Float>, unit: Float) -> GizmoSlab? {
+        let p = state.liftPoint
+        return GizmoSlab.pullArrow(centre: SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z)),
+                                   axis: SIMD3<Float>(Float(state.axis.x), Float(state.axis.y),
+                                                      Float(state.axis.z)),
+                                   eye: eye, unit: unit)
+    }
+
+    /// The colour of a handle's guides and pill.
+    static func color(for handle: RevolveHandle, in state: RevolveHandleState) -> Color {
+        if !state.isValid { return invalidColor }
+        return state.activeHandle == handle ? validColor : idleColor
+    }
+
+    /// One slab face: lit blue when active, light grey when idle, red when invalid.
+    static func faceColor(_ face: GizmoSlab.Face, handle: RevolveHandle,
+                          state: RevolveHandleState, eye: SIMD3<Float>) -> Color {
+        if state.isValid && state.activeHandle != handle {
+            return MoveGizmoOverlay.faceColor(face, lit: false, eye: eye, up: SIMD3<Float>(0, 1, 0))
+        }
+        return ExtrudeGizmoOverlay.handleColor(face, valid: state.isValid, eye: eye)
     }
 
     /// The curved double arrow on the ring at the current angle, lying in
@@ -79,6 +117,25 @@ struct RevolveGizmoOverlay: View {
         var handle: CGPoint
         var faces: [MoveGizmoOverlay.ProjectedFace]?
         var eye: SIMD3<Float>?
+        /// The elevation arrow's point, its slab faces (nil end-on: a dot),
+        /// and the axis' direction on screen there (unit, or nil end-on).
+        var lift: CGPoint?
+        var liftFaces: [MoveGizmoOverlay.ProjectedFace]?
+        var liftDirection: CGVector?
+    }
+
+    private func projectFaces(_ slab: GizmoSlab, eye: SIMD3<Float>,
+                              cam: any ViewportCameraControl) -> [MoveGizmoOverlay.ProjectedFace]? {
+        var out: [MoveGizmoOverlay.ProjectedFace] = []
+        for face in slab.visibleFaces(eye: eye) {
+            let pts = face.points.compactMap {
+                cam.worldToScreenPoint(SIMD3<Double>(Double($0.x), Double($0.y), Double($0.z)))
+            }
+            guard pts.count == face.points.count else { return nil }
+            out.append(MoveGizmoOverlay.ProjectedFace(
+                path: Path { $0.addLines(pts); $0.closeSubpath() }, face: face))
+        }
+        return out.isEmpty ? nil : out
     }
 
     private func project(_ p: SIMD3<Double>) -> CGPoint? {
@@ -102,23 +159,32 @@ struct RevolveGizmoOverlay: View {
            let slab = Self.ringArrowSlab(state, unit: cam.gizmoWorldScale(at: hf)) {
             let eyeF = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z))
             eye = eyeF
-            var out: [MoveGizmoOverlay.ProjectedFace] = []
-            for face in slab.visibleFaces(eye: eyeF) {
-                let pts = face.points.compactMap {
-                    cam.worldToScreenPoint(SIMD3<Double>(Double($0.x), Double($0.y), Double($0.z)))
-                }
-                guard pts.count == face.points.count else { out = []; break }
-                out.append(MoveGizmoOverlay.ProjectedFace(
-                    path: Path { $0.addLines(pts); $0.closeSubpath() }, face: face))
+            faces = projectFaces(slab, eye: eyeF, cam: cam)
+        }
+        let lift = Self.liftScreenPoint(state, control: cam)
+        var liftFaces: [MoveGizmoOverlay.ProjectedFace]?
+        let l = state.liftPoint
+        let lf = SIMD3<Float>(Float(l.x), Float(l.y), Float(l.z))
+        if let e = cam.cameraEyePosition {
+            let eyeF = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z))
+            eye = eyeF
+            if let slab = Self.liftArrowSlab(state, eye: eyeF, unit: cam.gizmoWorldScale(at: lf)) {
+                liftFaces = projectFaces(slab, eye: eyeF, cam: cam)
             }
-            faces = out.isEmpty ? nil : out
+        }
+        var liftDirection: CGVector?
+        if let lift, let tip = project(l + state.axis * max(state.radius * 0.05, 1e-3)) {
+            let dx = tip.x - lift.x, dy = tip.y - lift.y
+            let len = hypot(dx, dy)
+            if len > 1e-3 { liftDirection = CGVector(dx: dx / len, dy: dy / len) }
         }
         var axis: (CGPoint, CGPoint)?
         if let a = project(state.axisStart), let b = project(state.axisEnd) { axis = (a, b) }
         return Drawn(state: state, ring: ring, center: center,
                      start: project(state.point(atDegrees: 0)),
                      end: state.isFullTurn ? nil : handle,
-                     axis: axis, handle: handle, faces: faces, eye: eye)
+                     axis: axis, handle: handle, faces: faces, eye: eye,
+                     lift: lift, liftFaces: liftFaces, liftDirection: liftDirection)
     }
 
     var body: some View {
@@ -128,14 +194,22 @@ struct RevolveGizmoOverlay: View {
         GeometryReader { geo in
             ZStack {
                 if let d = current {
-                    let color = d.state.isValid ? Self.validColor : Self.invalidColor
-                    guides(d, color: color)
+                    let ringColor = Self.color(for: .angle, in: d.state)
+                    let liftColor = Self.color(for: .elevation, in: d.state)
+                    guides(d, color: ringColor, liftColor: liftColor)
                     arrow(d)
+                    liftArrow(d, color: liftColor)
                     if let label = viewModel.revolveAngleLabel {
-                        pill(label, color: color)
+                        pill(label, color: ringColor)
                             .position(viewModel.editingRevolveAngle
                                       ? MoveDistanceOverlay.clearOfKeyboard(pillAnchor(d), in: geo.size)
                                       : pillAnchor(d))
+                    }
+                    if let label = viewModel.revolveElevationLabel, let anchor = liftPillAnchor(d) {
+                        elevationPill(label, color: liftColor)
+                            .position(viewModel.editingRevolveElevation
+                                      ? MoveDistanceOverlay.clearOfKeyboard(anchor, in: geo.size)
+                                      : anchor)
                     }
                 }
             }
@@ -162,8 +236,22 @@ struct RevolveGizmoOverlay: View {
         return CGPoint(x: d.handle.x + dx / len * Self.pillFloat, y: d.handle.y + dy / len * Self.pillFloat)
     }
 
+    /// Beside the elevation arrow, square to the axis on screen and on the
+    /// side away from the ring's arrow, so the two pills keep apart.
+    private func liftPillAnchor(_ d: Drawn) -> CGPoint? {
+        guard let lift = d.lift else { return nil }
+        guard let u = d.liftDirection else {
+            // End-on: below the dot.
+            return CGPoint(x: lift.x, y: lift.y + Self.pillFloat)
+        }
+        var side = CGVector(dx: -u.dy, dy: u.dx)
+        let toRing = CGVector(dx: d.handle.x - d.center.x, dy: d.handle.y - d.center.y)
+        if side.dx * toRing.dx + side.dy * toRing.dy > 0 { side = CGVector(dx: -side.dx, dy: -side.dy) }
+        return CGPoint(x: lift.x + side.dx * Self.pillFloat * 1.4, y: lift.y + side.dy * Self.pillFloat * 1.4)
+    }
+
     @ViewBuilder
-    private func guides(_ d: Drawn, color: Color) -> some View {
+    private func guides(_ d: Drawn, color: Color, liftColor: Color) -> some View {
         let dash = StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [6, 5])
         if d.ring.count > 8 {
             Path { $0.addLines(d.ring) }
@@ -189,6 +277,50 @@ struct RevolveGizmoOverlay: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        if d.state.elevation != 0, let lift = d.lift {
+            Path { $0.move(to: d.center); $0.addLine(to: lift) }
+                .stroke(liftColor.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The elevation arrow (or, end-on, a dot) and its grab point.
+    private func liftArrow(_ d: Drawn, color: Color) -> some View {
+        ZStack {
+            if let lift = d.lift, !viewModel.editingRevolveElevation {
+                if let faces = d.liftFaces, let eye = d.eye {
+                    ZStack(alignment: .topLeading) {
+                        ForEach(faces.indices, id: \.self) { i in
+                            let fill = Self.faceColor(faces[i].face, handle: .elevation, state: d.state, eye: eye)
+                            ZStack {
+                                faces[i].path.fill(fill)
+                                faces[i].path.stroke(fill, lineWidth: 0.6)
+                            }
+                        }
+                    }
+                    .allowsHitTesting(false)
+                } else {
+                    Circle()
+                        .fill(color)
+                        .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                        .frame(width: 18, height: 18)
+                        .position(lift)
+                        .allowsHitTesting(false)
+                }
+            }
+            if let lift = d.lift {
+                // The grab point, for UI tests (drags reach the viewport).
+                Color.clear
+                    .frame(width: 52, height: 52)
+                    .contentShape(Rectangle())
+                    .position(lift)
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityIdentifier("RevolveElevationHandle")
+                    .accessibilityValue(d.state.isValid ? "valid" : "invalid")
+            }
+        }
     }
 
     private func arrow(_ d: Drawn) -> some View {
@@ -196,7 +328,7 @@ struct RevolveGizmoOverlay: View {
             if !viewModel.editingRevolveAngle, let faces = d.faces, let eye = d.eye {
                 ZStack(alignment: .topLeading) {
                     ForEach(faces.indices, id: \.self) { i in
-                        let fill = ExtrudeGizmoOverlay.handleColor(faces[i].face, valid: d.state.isValid, eye: eye)
+                        let fill = Self.faceColor(faces[i].face, handle: .angle, state: d.state, eye: eye)
                         ZStack {
                             faces[i].path.fill(fill)
                             faces[i].path.stroke(fill, lineWidth: 0.6)
@@ -220,7 +352,7 @@ struct RevolveGizmoOverlay: View {
     @ViewBuilder
     private func pill(_ text: String, color: Color) -> some View {
         if viewModel.editingRevolveAngle {
-            RevolveAngleArrowField(viewModel: viewModel)
+            RevolveValueArrowField(viewModel: viewModel, handle: .angle)
         } else {
             Button {
                 viewModel.beginRevolveAngleEdit()
@@ -247,12 +379,37 @@ struct RevolveGizmoOverlay: View {
             }
         }
     }
+
+    @ViewBuilder
+    private func elevationPill(_ text: String, color: Color) -> some View {
+        if viewModel.editingRevolveElevation {
+            RevolveValueArrowField(viewModel: viewModel, handle: .elevation)
+        } else {
+            Button {
+                viewModel.beginRevolveElevationEdit()
+            } label: {
+                Text(text)
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(color, lineWidth: 1.5))
+                    .foregroundStyle(color)
+            }
+            .buttonStyle(.plain)
+            .disabled(viewModel.isComputingRevolveCommit)
+            .accessibilityIdentifier("RevolveElevationValue")
+        }
+    }
 }
 
-/// The pill as a field: the app's keypad (or the system keyboard), the
-/// typed value evaluated like Extrude's pill, then Done.
-private struct RevolveAngleArrowField: View {
+/// A pill as a field: the app's keypad (or the system keyboard), the
+/// typed value evaluated like Extrude's pill, then Done. The angle in
+/// degrees, or the elevation in display units.
+private struct RevolveValueArrowField: View {
     @Bindable var viewModel: EditorViewModel
+    let handle: RevolveHandle
     @State private var text = ""
     @State private var padOpen = false
     @State private var usingSystemKeyboard = AppSettings.prefersSystemKeyboard
@@ -270,7 +427,7 @@ private struct RevolveAngleArrowField: View {
                     initialValueSelected: $initialValueSelected,
                     onCommit: {
                         padOpen = false
-                        viewModel.commitRevolveAngleEdit(text)
+                        commit()
                     },
                     onSwitchToSystemKeyboard: {
                         padOpen = false
@@ -283,7 +440,7 @@ private struct RevolveAngleArrowField: View {
     }
 
     private var field: some View {
-        TextField("°", text: $text)
+        TextField(handle == .angle ? "°" : AppSettings.shared.unit.symbol, text: $text)
             .keyboardType(.numbersAndPunctuation)
             .autocorrectionDisabled()
             .multilineTextAlignment(.trailing)
@@ -297,8 +454,8 @@ private struct RevolveAngleArrowField: View {
             .focused($focused)
             .allowsHitTesting(usingSystemKeyboard)
             .submitLabel(.done)
-            .onSubmit { viewModel.commitRevolveAngleEdit(text) }
-            .accessibilityIdentifier("RevolveAngleArrowField")
+            .onSubmit { commit() }
+            .accessibilityIdentifier(handle == .angle ? "RevolveAngleArrowField" : "RevolveElevationArrowField")
             .contentShape(Rectangle())
             .onTapGesture {
                 if !usingSystemKeyboard {
@@ -307,8 +464,27 @@ private struct RevolveAngleArrowField: View {
                 }
             }
             .onAppear {
-                text = (viewModel.revolveAngleLabel ?? "").replacingOccurrences(of: "°", with: "")
+                text = initialText
                 if usingSystemKeyboard { focused = true } else { padOpen = true }
             }
+    }
+
+    /// The value as a bare number in the field's unit.
+    private var initialText: String {
+        switch handle {
+        case .angle:
+            return (viewModel.revolveAngleLabel ?? "").replacingOccurrences(of: "°", with: "")
+        case .elevation:
+            let unit = AppSettings.shared.unit
+            let value = unit.display(fromMM: viewModel.toolContext?.elevation ?? 0)
+            return String(format: "%.\(unit.lengthDecimals)f", value)
+        }
+    }
+
+    private func commit() {
+        switch handle {
+        case .angle: viewModel.commitRevolveAngleEdit(text)
+        case .elevation: viewModel.commitRevolveElevationEdit(text)
+        }
     }
 }

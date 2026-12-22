@@ -3705,8 +3705,10 @@ final class EditorViewModel {
 
         enum Kind {
             case extrude(distance: Double)
-            /// Axis is a line in sketch-plane coordinates; angle in degrees.
-            case revolve(axis: RevolveAxis, angle: Double)
+            /// Axis is a line in sketch-plane coordinates; angle in degrees;
+            /// elevation in mm along the axis direction over the whole turn
+            /// (signed, 0 = a flat revolve).
+            case revolve(axis: RevolveAxis, angle: Double, elevation: Double)
             /// Offset construction plane pulled off a face along its normal.
             case offsetPlane(distance: Double)
             /// Sweep the profile along a world-space polyline spine (plan §B1),
@@ -3831,7 +3833,12 @@ final class EditorViewModel {
         }
 
         var angle: Double? {
-            if case .revolve(_, let angle) = kind { return angle }
+            if case .revolve(_, let angle, _) = kind { return angle }
+            return nil
+        }
+
+        var elevation: Double? {
+            if case .revolve(_, _, let elevation) = kind { return elevation }
             return nil
         }
     }
@@ -3883,7 +3890,8 @@ final class EditorViewModel {
     var revolvePlanCache: (key: RevolvePlanKey, plan: ApproximateRevolve.Plan)?
     /// The cheap mesh shown while the exact build is pending or a drag is
     /// under way (world space). Never committed.
-    internal(set) var approximateRevolvePreview: (mesh: RenderMesh, edges: FeatureEdgeSet, angle: Double, revision: UInt64)?
+    internal(set) var approximateRevolvePreview: (mesh: RenderMesh, edges: FeatureEdgeSet, angle: Double,
+                                                elevation: Double, revision: UInt64)?
     var approxRevolveRevision: UInt64 = 0
     var revolvePauseGeneration: UInt64 = 0
     /// Bumped by `resetRevolveState`: results from before it are dropped.
@@ -3897,7 +3905,11 @@ final class EditorViewModel {
     var revolvePreviewRevision: UInt64 = 0
     /// The ring drag in progress.
     var revolveRingDrag: RevolveRingDrag?
-    var isDraggingRevolve: Bool { revolveRingDrag != nil }
+    /// The elevation arrow's drag in progress.
+    var revolveLiftDrag: RevolveLiftDrag?
+    var isDraggingRevolve: Bool { revolveRingDrag != nil || revolveLiftDrag != nil }
+    /// The handle last dragged or typed into: it is drawn blue, the other light.
+    var revolveActiveHandle: RevolveHandle = .angle
     /// Why the current angle can't be built (options, pill); nil when it can.
     /// Written only on change, so the pill does not re-render per tick.
     var revolveInvalidReason: String?
@@ -3905,6 +3917,8 @@ final class EditorViewModel {
     var revolveAxisLabel: String?
     /// The ring's value pill is being typed into.
     var editingRevolveAngle = false
+    /// The elevation arrow's value pill is being typed into.
+    var editingRevolveElevation = false
 
     /// What is armed and on what, without the numbers a drag changes.
     ///
@@ -7040,6 +7054,8 @@ final class EditorViewModel {
     enum FeatureScalarKey: String, Hashable, Sendable {
         case primary
         case taperAngle
+        /// Revolve elevation (mm along the axis); 0 when the node has none.
+        case elevation
         /// Face rotate: shown in degrees, stored in radians (the kernel's unit).
         case rotateAngle
     }

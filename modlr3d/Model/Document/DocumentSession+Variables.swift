@@ -44,9 +44,13 @@ extension DocumentSession {
             return .extrude(
                 profile: profile, plane: plane, distance: d,
                 symmetric: symmetric, boolean: boolean, extraProfiles: extras)
-        case let .revolve(profile, plane, axis, angle, boolean):
-            guard let a = updated(angle) else { return nil }
-            return .revolve(profile: profile, plane: plane, axis: axis, angle: a, boolean: boolean)
+        case let .revolve(profile, plane, axis, angle, boolean, elevation):
+            // Either or both may be formula-driven.
+            let a = updated(angle)
+            let e = elevation.flatMap(updated)
+            guard a != nil || e != nil else { return nil }
+            return .revolve(profile: profile, plane: plane, axis: axis, angle: a ?? angle,
+                            boolean: boolean, elevation: e ?? elevation)
         case let .pushPull(face, distance, mode):
             guard let d = updated(distance) else { return nil }
             return .pushPull(face: face, distance: d, mode: mode)
@@ -67,7 +71,7 @@ extension DocumentSession {
         let exprs: [Expr]
         switch kind {
         case let .extrude(_, _, distance, _, _, _): exprs = [distance]
-        case let .revolve(_, _, _, angle, _): exprs = [angle]
+        case let .revolve(_, _, _, angle, _, elevation): exprs = [angle] + [elevation].compactMap { $0 }
         case let .pushPull(_, distance, _): exprs = [distance]
         case let .scaleFace(_, factor): exprs = [factor]
         case let .rotateFace(_, angle, _): exprs = [angle]

@@ -565,7 +565,7 @@ final class AgentExecTests: XCTestCase {
     // MARK: feature.revolve
 
     func testRevolveKeepsDegreesAndNormalizesTheAxis() {
-        guard case let .revolve(_, _, axis, angle, _, _)? = op("""
+        guard case let .revolve(_, _, axis, angle, _, _, _)? = op("""
         {"op":"feature.revolve","args":{"sketchID":"\(sketchUUID)","seedPoint":[1,1],
          "axisPoint":[0,0],"axisDirection":[0,4],"angleDegrees":90}}
         """) else { return }
@@ -577,7 +577,7 @@ final class AgentExecTests: XCTestCase {
     }
 
     func testRevolveDefaultsToAFullTurn() {
-        guard case let .revolve(_, _, _, angle, _, _)? = op("""
+        guard case let .revolve(_, _, _, angle, _, _, _)? = op("""
         {"op":"feature.revolve","args":{"sketchID":"\(sketchUUID)","seedPoint":[1,1],
          "axisPoint":[0,0],"axisDirection":[0,1]}}
         """) else { return }

@@ -458,7 +458,7 @@ extension EditorViewModel {
         return false
     }
 
-    func commitRevolve(_ context: ToolContext, angle: Double) {
+    func commitRevolve(_ context: ToolContext, angle: Double, elevation: Double) {
         // Signed: a negative angle turns the other way.
         guard abs(angle) > 1e-6, let preview = context.preview,
               let plan = revolvePlan(for: context) else {
@@ -472,7 +472,7 @@ extension EditorViewModel {
         // main actor for seconds.
         commitToolResult(
             preview: preview,
-            mergeTool: ApproximateRevolve.euclidMesh(plan, angleDegrees: angle),
+            mergeTool: ApproximateRevolve.euclidMesh(plan, angleDegrees: angle, elevation: elevation),
             sample: nil,
             title: L("Revolve"),
             context: context

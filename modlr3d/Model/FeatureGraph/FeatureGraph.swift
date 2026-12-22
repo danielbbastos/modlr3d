@@ -210,7 +210,12 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// eval); a zero angle would be a plain extrude and is never recorded here.
     case draftExtrude(profile: ProfileRef, plane: PlaneRef, distance: Expr,
                       taperAngle: Expr, symmetric: Bool, boolean: BooleanIntent)
-    case revolve(profile: ProfileRef, plane: PlaneRef, axis: AxisRef, angle: Expr, boolean: BooleanIntent)
+    /// `elevation` lifts the revolve along its axis into a coil: millimetres
+    /// along the axis direction, signed, for the whole sweep (not per turn).
+    /// It is optional so documents written before it existed decode (nil);
+    /// nil, like a value of 0, is the flat revolve those designs always built.
+    case revolve(profile: ProfileRef, plane: PlaneRef, axis: AxisRef, angle: Expr, boolean: BooleanIntent,
+                 elevation: Expr?)
     /// `helix`, when present, is the EXACT spine the B-rep follows; `spine`
     /// stays the sampled polyline the render mesh sweeps along (and is what
     /// documents written before helices carried — they decode with `helix`
@@ -308,7 +313,7 @@ extension FeatureKind {
         switch self {
         case let .extrude(profile, _, _, _, _, extras): return [profile] + extras
         case let .draftExtrude(profile, _, _, _, _, _): return [profile]
-        case let .revolve(profile, _, _, _, _): return [profile]
+        case let .revolve(profile, _, _, _, _, _): return [profile]
         case let .sweep(profile, _, _, _, _): return [profile]
         case let .loft(sections, _): return sections
         default: return []
@@ -359,7 +364,7 @@ nonisolated extension FeatureNode {
         case let .draftExtrude(profile, plane, _, _, _, _):
             ids.insert(profile.sketchID)
             addPlane(plane)
-        case let .revolve(profile, plane, axis, _, _):
+        case let .revolve(profile, plane, axis, _, _, _):
             ids.insert(profile.sketchID)
             addPlane(plane)
             addAxis(axis)
@@ -389,7 +394,7 @@ nonisolated extension FeatureNode {
         }
         switch kind {
         case let .extrude(_, plane, _, _, _, _), let .draftExtrude(_, plane, _, _, _, _),
-             let .revolve(_, plane, _, _, _), let .sweep(_, plane, _, _, _),
+             let .revolve(_, plane, _, _, _, _), let .sweep(_, plane, _, _, _),
              let .mirror(_, plane, _):
             add(plane)
         case .primitive, .loft, .boolean, .transform, .pattern, .pushPull, .moveFace,
@@ -409,7 +414,7 @@ nonisolated extension FeatureNode {
         case .primitive:
             return []
         case let .extrude(_, _, _, _, boolean, _), let .draftExtrude(_, _, _, _, _, boolean),
-             let .revolve(_, _, _, _, boolean), let .sweep(_, _, _, boolean, _),
+             let .revolve(_, _, _, _, boolean, _), let .sweep(_, _, _, boolean, _),
              let .loft(_, boolean):
             return boolean.resolvedTargets.map(\.bodyID)
         case let .boolean(_, target, tools):
@@ -722,10 +727,11 @@ nonisolated extension FeatureGraph {
             evalDraftFace(node, face: face, neutralOrigin: neutralOrigin.point,
                           neutralNormal: neutralNormal.point, degrees: angle.value,
                           into: &state, next: nextRevision)
-        case let .revolve(profile, plane, axis, angle, boolean):
+        case let .revolve(profile, plane, axis, angle, boolean, elevation):
             evalRevolve(
                 node, profileRef: profile, planeRef: plane, axisRef: axis,
-                angle: angle, boolean: boolean, into: &state, next: nextRevision)
+                angle: angle, boolean: boolean, elevation: elevation,
+                into: &state, next: nextRevision)
         case let .sweep(profile, plane, spine, boolean, helix):
             evalSweep(
                 node, profileRef: profile, planeRef: plane, spine: spine,

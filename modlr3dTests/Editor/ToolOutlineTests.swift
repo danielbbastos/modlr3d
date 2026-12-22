@@ -43,7 +43,7 @@ final class ToolOutlineTests: XCTestCase {
         XCTAssertNotEqual(EditorViewModel.ToolOutline(symmetric), base)
         var joined = context(); joined.booleanOverride = .union
         XCTAssertNotEqual(EditorViewModel.ToolOutline(joined), base)
-        var revolve = context(); revolve.kind = .revolve(axis: RevolveAxis(point: .zero, direction: SIMD2(0, 1)), angle: 90)
+        var revolve = context(); revolve.kind = .revolve(axis: RevolveAxis(point: .zero, direction: SIMD2(0, 1)), angle: 90, elevation: 0)
         XCTAssertEqual(EditorViewModel.ToolOutline(revolve).kind, .revolve)
         var sweep = context(); sweep.sweepPathEntityIDs = [UUID()]
         XCTAssertEqual(EditorViewModel.ToolOutline(sweep).sweepPathCount, 1)

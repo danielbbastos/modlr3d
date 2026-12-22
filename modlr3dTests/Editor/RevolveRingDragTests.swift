@@ -32,10 +32,54 @@ final class RevolveRingDragTests: XCTestCase {
     }
 
     private func drag(start: Double, grabAt degrees: Double, snap: Bool = true,
-                      below: Bool = false) -> RevolveRingDrag {
+                      below: Bool = false, limit: Double = 360) -> RevolveRingDrag {
         let (o, d) = ray(degrees, below: below)
         return RevolveRingDrag(center: center, axis: axis, radial: radial, radius: radius,
-                               startValue: start, grabOrigin: o, grabDirection: d, snapToGrid: snap)
+                               startValue: start, grabOrigin: o, grabDirection: d, snapToGrid: snap,
+                               limit: limit)
+    }
+
+    /// Turn in 30° ticks from `from` to `to` (grab at `from`, mod 360 on the ring).
+    private func turn(_ d: inout RevolveRingDrag, from: Double, to: Double) -> Double {
+        var value = d.value
+        let step = to > from ? 30.0 : -30.0
+        var a = from
+        while abs(to - a) > 1e-9 {
+            a += abs(to - a) < 30 ? (to - a) : step
+            value = move(&d, to: a)
+        }
+        return value
+    }
+
+    func testElevatedRunsPastAFullTurn() {
+        var d = drag(start: 300, grabAt: 300, limit: RevolveValidity.maxDegrees)
+        XCTAssertEqual(turn(&d, from: 300, to: 750), 750, "a coil keeps turning")
+        XCTAssertEqual(turn(&d, from: 750, to: 690), 690)
+    }
+
+    func testElevatedHasNoRestartAtAFullTurn() {
+        var d = drag(start: 360, grabAt: 0, limit: RevolveValidity.maxDegrees)
+        XCTAssertFalse(d.restartPending)
+        XCTAssertEqual(move(&d, to: 5), 365, "carries on past 360")
+        var back = drag(start: 360, grabAt: 0, limit: RevolveValidity.maxDegrees)
+        XCTAssertEqual(move(&back, to: -5), 355, "or back from it, not a restart at -5")
+        var through = drag(start: 20, grabAt: 20, limit: RevolveValidity.maxDegrees)
+        XCTAssertEqual(turn(&through, from: 20, to: -40), -40, "through 0 to negative as usual")
+    }
+
+    func testElevatedLimitClampsAndAbsorbsOvershoot() {
+        var d = drag(start: 1000, grabAt: 1000, limit: 1080)
+        XCTAssertEqual(turn(&d, from: 1000, to: 1140), 1080)
+        XCTAssertEqual(move(&d, to: 1110), 1050, "turning back responds at once")
+    }
+
+    func testFlatDefaultLimitIsAFullTurnAndRestarts() {
+        var d = drag(start: 360, grabAt: 0)
+        XCTAssertEqual(d.limit, 360)
+        XCTAssertTrue(d.restartPending)
+        XCTAssertEqual(move(&d, to: -5), -5)
+        var up = drag(start: 300, grabAt: 300)
+        XCTAssertEqual(turn(&up, from: 300, to: 420), 360, "flat stops at a full turn")
     }
 
     @discardableResult

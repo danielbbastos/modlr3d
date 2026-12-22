@@ -55,7 +55,7 @@ final class HistoryScalarEditTests: XCTestCase {
                                                   taperAngle: Expr(value: 5), symmetric: false, boolean: intent))
         let revolve = append(vm, "R", .revolve(profile: profile, plane: plane,
                                                axis: AxisRef(source: .sketchLine(SketchID(), UUID())),
-                                               angle: Expr(value: 270), boolean: intent))
+                                               angle: Expr(value: 270), boolean: intent, elevation: nil))
         let chamfer = append(vm, "C", .chamfer(body: body, edges: [], setback: Expr(value: 1.5)))
         let fillet = append(vm, "F", .fillet(body: body, edges: [], radius: Expr(value: 2.5)))
         let shell = append(vm, "S", .shell(body: body, openFaces: [], thickness: Expr(value: 1.2), corner: nil))
@@ -71,7 +71,6 @@ final class HistoryScalarEditTests: XCTestCase {
             XCTAssertEqual(s.first?.value ?? .nan, value, accuracy: 1e-12, file: file, line: line)
         }
         one(extrude, "Distance", "mm", 20)
-        one(revolve, "Angle", "°", 270)
         one(chamfer, "Setback", "mm", 1.5)
         one(fillet, "Radius", "mm", 2.5)
         one(shell, "Thickness", "mm", 1.2)
@@ -82,6 +81,97 @@ final class HistoryScalarEditTests: XCTestCase {
         XCTAssertEqual(d.map(\.label), ["Distance", "Draft"])
         XCTAssertEqual(d.map(\.unit), ["mm", "°"])
         XCTAssertEqual(d.map(\.value), [30, 5])
+
+        // A revolve shows its angle and its elevation (0 when it has none).
+        let r = scalars(vm, revolve)
+        XCTAssertEqual(r.map(\.key), [.primary, .elevation])
+        XCTAssertEqual(r.map(\.label), ["Angle", "Elevation"])
+        XCTAssertEqual(r.map(\.unit), ["°", "mm"])
+        XCTAssertEqual(r.map(\.value), [270, 0])
+    }
+
+    // MARK: Revolve angle and elevation rules (pure)
+
+    private func revolveKind(angle: Expr, elevation: Expr?) -> FeatureKind {
+        .revolve(profile: profile, plane: plane,
+                 axis: AxisRef(source: .explicit(RevolveAxis(point: .zero, direction: SIMD2(0, 1)))),
+                 angle: angle, boolean: intent, elevation: elevation)
+    }
+
+    private func parts(_ kind: FeatureKind?) -> (angle: Expr, elevation: Expr?)? {
+        guard case let .revolve(_, _, _, angle, _, elevation)? = kind else { return nil }
+        return (angle, elevation)
+    }
+
+    func testFlatRevolveAngleEditsClampToOneTurn() throws {
+        let flat = revolveKind(angle: Expr(value: 90), elevation: nil)
+        let up = try XCTUnwrap(parts(EditorViewModel.revolveKind(flat, editing: .primary, to: Expr(value: 720))))
+        XCTAssertEqual(up.angle, Expr(value: 360))
+        XCTAssertNil(up.elevation)
+        let down = try XCTUnwrap(parts(EditorViewModel.revolveKind(flat, editing: .primary, to: Expr(value: -500))))
+        XCTAssertEqual(down.angle, Expr(value: -360))
+        // A formula that evaluates past a turn becomes a plain value.
+        let formula = try XCTUnwrap(parts(EditorViewModel.revolveKind(
+            flat, editing: .primary, to: Expr(value: 400, formula: "a*2"))))
+        XCTAssertEqual(formula.angle, Expr(value: 360))
+        // In range, the formula is kept.
+        let kept = try XCTUnwrap(parts(EditorViewModel.revolveKind(
+            flat, editing: .primary, to: Expr(value: 200, formula: "a"))))
+        XCTAssertEqual(kept.angle, Expr(value: 200, formula: "a"))
+        // An elevation of value 0 is flat too.
+        let zero = revolveKind(angle: Expr(value: 90), elevation: Expr(value: 0))
+        XCTAssertEqual(parts(EditorViewModel.revolveKind(zero, editing: .primary, to: Expr(value: 1000)))?.angle,
+                       Expr(value: 360))
+        // The primary-scalar path (typed value) follows the same rule.
+        XCTAssertEqual(parts(EditorViewModel.kind(flat, replacingScalar: 999))?.angle, Expr(value: 360))
+    }
+
+    func testElevatedRevolveAngleEditsPassThrough() throws {
+        let coil = revolveKind(angle: Expr(value: 720), elevation: Expr(value: 40))
+        let edited = try XCTUnwrap(parts(EditorViewModel.revolveKind(coil, editing: .primary, to: Expr(value: 1800))))
+        XCTAssertEqual(edited.angle, Expr(value: 1800))
+        XCTAssertEqual(edited.elevation, Expr(value: 40))
+    }
+
+    func testElevationZeroStoresNilAndClampsTheAngle() throws {
+        let coil = revolveKind(angle: Expr(value: -720), elevation: Expr(value: 40))
+        let flat = try XCTUnwrap(parts(EditorViewModel.revolveKind(coil, editing: .elevation, to: Expr(value: 0))))
+        XCTAssertNil(flat.elevation)
+        XCTAssertEqual(flat.angle, Expr(value: -360))
+        // An in-range formula angle keeps its formula.
+        let formulaCoil = revolveKind(angle: Expr(value: 180, formula: "a"), elevation: Expr(value: 5))
+        let kept = try XCTUnwrap(parts(EditorViewModel.revolveKind(formulaCoil, editing: .elevation,
+                                                                   to: Expr(value: 0))))
+        XCTAssertEqual(kept.angle, Expr(value: 180, formula: "a"))
+        XCTAssertNil(kept.elevation)
+        // Raising a flat revolve's elevation leaves the angle alone.
+        let flatOne = revolveKind(angle: Expr(value: 90), elevation: nil)
+        let raised = try XCTUnwrap(parts(EditorViewModel.revolveKind(flatOne, editing: .elevation,
+                                                                     to: Expr(value: -12))))
+        XCTAssertEqual(raised.elevation, Expr(value: -12))
+        XCTAssertEqual(raised.angle, Expr(value: 90))
+    }
+
+    func testRevolveEditsThatChangeNothingAreNoOps() {
+        let flat = revolveKind(angle: Expr(value: 360), elevation: nil)
+        XCTAssertNil(EditorViewModel.revolveKind(flat, editing: .elevation, to: Expr(value: 0)))
+        XCTAssertNil(EditorViewModel.revolveKind(flat, editing: .primary, to: Expr(value: 360)))
+        XCTAssertNil(EditorViewModel.revolveKind(flat, editing: .primary, to: Expr(value: 720)),
+                     "clamps back to the same full turn")
+        XCTAssertNil(EditorViewModel.revolveKind(flat, editing: .taperAngle, to: Expr(value: 3)))
+        let coil = revolveKind(angle: Expr(value: 720), elevation: Expr(value: 40))
+        XCTAssertNil(EditorViewModel.revolveKind(coil, editing: .elevation, to: Expr(value: 40)))
+        XCTAssertNil(EditorViewModel.revolveKind(.fillet(body: body, edges: [], radius: Expr(value: 1)),
+                                                 editing: .primary, to: Expr(value: 2)))
+    }
+
+    func testRevolveRowLabelShowsTheElevation() {
+        XCTAssertEqual(EditorViewModel.kindLabel(revolveKind(angle: Expr(value: 720), elevation: Expr(value: 40))),
+                       "Revolve 720°, 40 mm")
+        XCTAssertEqual(EditorViewModel.kindLabel(revolveKind(angle: Expr(value: 90), elevation: nil)),
+                       "Revolve 90°")
+        XCTAssertEqual(EditorViewModel.kindLabel(revolveKind(angle: Expr(value: 90), elevation: Expr(value: 0))),
+                       "Revolve 90°")
     }
 
     func testEditingByKeyRewritesTheNodeAndTheRowFollows() async throws {
@@ -91,7 +181,7 @@ final class HistoryScalarEditTests: XCTestCase {
         await vm.session.rebuildsSettled()
         let revolve = append(vm, "R", .revolve(profile: profile, plane: plane,
                                                axis: AxisRef(source: .sketchLine(SketchID(), UUID())),
-                                               angle: Expr(value: 270), boolean: intent))
+                                               angle: Expr(value: 270), boolean: intent, elevation: nil))
         await vm.session.rebuildsSettled()
         let fillet = append(vm, "F", .fillet(body: body, edges: [], radius: Expr(value: 2.5)))
         await vm.session.rebuildsSettled()
@@ -112,8 +202,17 @@ final class HistoryScalarEditTests: XCTestCase {
 
         vm.editFeatureScalar(revolve, key: .primary, value: 90)
         await vm.session.rebuildsSettled()
-        guard case let .revolve(_, _, _, angle, _)? = kind(vm, revolve) else { return XCTFail("revolve kept") }
+        guard case let .revolve(_, _, _, angle, _, _)? = kind(vm, revolve) else { return XCTFail("revolve kept") }
         XCTAssertEqual(angle.value, 90)
+
+        // Elevation by key: one undo step, the row follows.
+        let undoBefore = vm.session.undoStack.undoCommands.count
+        vm.editFeatureScalar(revolve, key: .elevation, value: 30)
+        await vm.session.rebuildsSettled()
+        guard case let .revolve(_, _, _, _, _, elevation)? = kind(vm, revolve) else { return XCTFail("revolve kept") }
+        XCTAssertEqual(elevation, Expr(value: 30))
+        XCTAssertEqual(scalars(vm, revolve).map(\.value), [90, 30])
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore + 1)
 
         vm.editFeatureScalar(fillet, key: .primary, value: 4)
         await vm.session.rebuildsSettled()

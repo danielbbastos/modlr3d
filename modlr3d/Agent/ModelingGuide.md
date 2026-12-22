@@ -43,6 +43,11 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 - A revolve's `axisPoint` / `axisDirection` are in the sketch's own `(u, v)`.
   The vertical axis through the origin is `[0,0]`, `[0,1]`. Keep the whole
   profile on one side of the axis (`u ≥ 0`).
+- A revolve's `elevation` lifts it along the axis into a coil: mm along
+  `axisDirection`, signed, for the WHOLE sweep, not per turn. The pitch
+  `elevation × 360 / |angleDegrees|` must exceed the profile's height along
+  the axis, and the profile must not touch the axis. `|angleDegrees|` may
+  pass 360 (up to 36000) only with a non-zero elevation.
 - Face and edge **indices are per-shape**: list them again after every
   feature, never reuse an index from before an edit.
 - Ids are UUID strings copied from replies (`sketchID`, `producedBodyIDs`,
@@ -75,7 +80,7 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 | `sketch.create` | none = ground plane; or `origin`, `xAxis`, `yAxis` (world vectors), `name`. Reply: `sketchID` |
 | `sketch.addEntities` | `sketchID`, `entities[]` (below); optional `construction` (indices) |
 | `feature.extrude` | `sketchID`, `seedPoint` `[u,v]`, `distance`; optional `symmetric` (±distance, so 2× tall), `taperDegrees` (positive narrows), `boolean`, `booleanTargets` |
-| `feature.revolve` | `sketchID`, `seedPoint`, `axisPoint` `[u,v]`, `axisDirection` `[u,v]`; optional `angleDegrees` (360), `boolean`, `booleanTargets` |
+| `feature.revolve` | `sketchID`, `seedPoint`, `axisPoint` `[u,v]`, `axisDirection` `[u,v]`; optional `angleDegrees` (360), `elevation` (0, mm), `boolean`, `booleanTargets` |
 | `feature.loft` | `sections[]` of `{sketchID, seedPoint}` (≥2, each profile on its own plane, in order); optional `boolean`, `booleanTargets` |
 | `feature.sweep` | `sketchID`, `seedPoint`, `spine` `[[x,y,z],…]` (world) or `helix` `{axisPoint, axisDirection, radius, pitch, turns}`; the profile sketch sits at the spine's start, normal to it |
 | `feature.shell` | `bodyID`, `thickness` (positive hollows inward, negative grows outward), `openFaces` `[faceIndex,…]` (omit for a sealed hollow), optional `corner` `"sharp"` or `"round"` (omitted = round; matters for an outward wall) |

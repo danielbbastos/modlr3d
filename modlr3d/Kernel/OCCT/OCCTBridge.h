@@ -344,6 +344,28 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                           helix:(nullable NSData *)helix
                                         history:(nullable OCCTShapeHistory *)history;
 
+/// Revolve with elevation: the profile follows an exact SCREW motion about a
+/// WORLD-space axis lying in its plane. At sweep angle t in [0, angle] every
+/// point is turned by t about the axis and moved along it by
+/// `elevation * t / angle`, so the section stays in the half-plane through
+/// the axis the whole way (it is never turned square to the coil). Profile
+/// arguments and `axis` (6 packed doubles) match the revolve. `angle` is
+/// radians and SIGNED (right-handed about the axis direction); `elevation`
+/// is mm, SIGNED along the axis direction. A zero elevation is a plain
+/// revolve. Holes are swept as separate tubes and cut out. Fills `history`
+/// like the sweep (walls per profile edge, both caps). Nil on refusal.
++ (nullable OCCTShape *)coiledShapeWithOuterLoop:(NSData *)outerLoop
+                                      outerConic:(nullable NSData *)outerConic
+                                           holes:(NSArray<NSData *> *)holes
+                                      holeConics:(nullable NSData *)holeConics
+                                   outerSegments:(nullable NSData *)outerSegments
+                                    holeSegments:(nullable NSArray<NSData *> *)holeSegments
+                                           basis:(OCCTPlaneBasis *)basis
+                                            axis:(NSData *)axis
+                                           angle:(double)angle
+                                       elevation:(double)elevation
+                                         history:(nullable OCCTShapeHistory *)history;
+
 /// Loft through ordered section profiles, each on its own plane.
 ///
 /// `sections` is one dictionary-free parallel set of arrays: every index i

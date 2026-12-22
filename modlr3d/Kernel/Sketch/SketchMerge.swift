@@ -239,14 +239,14 @@ nonisolated enum SketchMerge {
                 }
                 out.nodes[i].kind = .draftExtrude(profile: profile(p), plane: plane(pl), distance: d,
                                                   taperAngle: taper, symmetric: symmetric, boolean: boolean)
-            case let .revolve(p, pl, axis, angle, boolean):
+            case let .revolve(p, pl, axis, angle, boolean, elevation):
                 if flips(pl) { return .failure(.featureCannotFlip) }
                 var a = axis
                 if case let .sketchLine(id, line) = axis.source, maps[id] != nil {
                     a = AxisRef(source: .sketchLine(target, line))
                 }
                 out.nodes[i].kind = .revolve(profile: profile(p), plane: plane(pl), axis: a,
-                                             angle: angle, boolean: boolean)
+                                             angle: angle, boolean: boolean, elevation: elevation)
             case let .sweep(p, pl, spine, boolean, helix):
                 if flips(pl) { return .failure(.featureCannotFlip) }
                 out.nodes[i].kind = .sweep(profile: profile(p), plane: plane(pl), spine: spine,

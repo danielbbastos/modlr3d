@@ -188,6 +188,11 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// The ring's tangent at the grabbed arrow, on screen (unit): the
     /// edge-on fallback measures the drag along it.
     private var revolveDragTangent = CGVector(dx: 1, dy: 0)
+    /// A drag raising Revolve's elevation arrow along the axis.
+    private var revolveLiftDragActive = false
+    /// The axis' direction on screen at grab (unit): the end-on fallback
+    /// measures the drag along it.
+    private var revolveLiftDirection = CGVector(dx: 0, dy: -1)
     /// A drag uniformly scaling a selected face (Scale tool). The factor is the
     /// grab's distance from the gizmo centre over its distance at drag start.
     private var faceScaleDragActive = false
@@ -531,12 +536,30 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return viewModel.beginSketchStroke(ray: ray, isPencil: isPencil)
         }
 
-        // Revolve: only a drag starting on the ring's arrow turns it; any
-        // other drag orbits.
+        // Revolve: a drag starting on the ring's arrow turns it, one on the
+        // axis arrow raises it (the nearer wins); any other drag orbits.
         if case .extruding = viewModel.mode, viewModel.toolOutline?.kind == .revolve {
-            guard let handle = viewModel.revolveHandleState,
-                  let grab = RevolveGizmoOverlay.handleScreenPoint(handle, control: self),
-                  hypot(point.x - grab.x, point.y - grab.y) <= Self.pullHandleTouchRadius,
+            guard let handle = viewModel.revolveHandleState else { return false }
+            func distance(_ p: CGPoint?) -> CGFloat {
+                guard let p else { return .infinity }
+                return hypot(point.x - p.x, point.y - p.y)
+            }
+            let ringDistance = distance(RevolveGizmoOverlay.handleScreenPoint(handle, control: self))
+            let liftDistance = distance(RevolveGizmoOverlay.liftScreenPoint(handle, control: self))
+            if liftDistance < ringDistance {
+                guard liftDistance <= Self.pullHandleTouchRadius,
+                      viewModel.beginRevolveLiftDrag(ray: ray) else { return false }
+                revolveLiftDirection = CGVector(dx: 0, dy: -1)
+                let tip = handle.liftPoint + handle.axis * max(handle.radius * 0.05, 1e-3)
+                if let a = worldToScreenPoint(handle.liftPoint), let b = worldToScreenPoint(tip) {
+                    let dx = b.x - a.x, dy = b.y - a.y
+                    let len = hypot(dx, dy)
+                    if len > 1e-3 { revolveLiftDirection = CGVector(dx: dx / len, dy: dy / len) }
+                }
+                revolveLiftDragActive = true
+                return true
+            }
+            guard ringDistance <= Self.pullHandleTouchRadius,
                   viewModel.beginRevolveDrag(ray: ray) else { return false }
             revolveDragTangent = CGVector(dx: 1, dy: 0)
             let tip = handle.handlePoint + handle.tangent(atDegrees: handle.angle) * max(handle.radius * 0.05, 1e-6)
@@ -824,6 +847,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if revolveLiftDragActive {
+            let along = Double((point.x - dragStartPoint.x) * revolveLiftDirection.dx
+                               + (point.y - dragStartPoint.y) * revolveLiftDirection.dy) * worldPerPoint
+            viewModel.updateRevolveLiftDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
         if revolveDragActive {
             let along = Double((point.x - dragStartPoint.x) * revolveDragTangent.dx
                                + (point.y - dragStartPoint.y) * revolveDragTangent.dy) * worldPerPoint
@@ -929,6 +959,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if revolveDragActive {
             revolveDragActive = false
             viewModel.endRevolveDrag()
+            sceneDidChange()
+            return
+        }
+        if revolveLiftDragActive {
+            revolveLiftDragActive = false
+            viewModel.endRevolveLiftDrag()
             sceneDidChange()
             return
         }

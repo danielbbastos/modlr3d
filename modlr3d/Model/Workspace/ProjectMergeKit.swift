@@ -272,10 +272,10 @@ nonisolated enum ProjectMergeKit {
                     profile: remap(profile), plane: remap(plane, translation: t),
                     distance: distance, taperAngle: taperAngle,
                     symmetric: symmetric, boolean: boolean)
-            case let .revolve(profile, plane, axis, angle, boolean):
+            case let .revolve(profile, plane, axis, angle, boolean, elevation):
                 return .revolve(
                     profile: remap(profile), plane: remap(plane, translation: t),
-                    axis: remap(axis), angle: angle, boolean: boolean)
+                    axis: remap(axis), angle: angle, boolean: boolean, elevation: elevation)
             case let .sweep(profile, plane, spine, boolean, helix):
                 var movedHelix = helix
                 movedHelix?.axisPoint += t          // the exact spine moves with the sampled one

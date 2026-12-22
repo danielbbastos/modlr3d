@@ -404,7 +404,7 @@ enum ToolPillState {
             if outline.curvedRegion { return L("Curved face — no push/pull or transform") }
             if vm.mode == .extruding { return L("Drag the arrow, or type a distance") }
             return L("Face selected — drag it to push or pull")
-        case .revolve: return vm.revolveInvalidReason ?? L("Drag the ring, or type an angle")
+        case .revolve: return vm.revolveInvalidReason ?? L("Drag the ring to turn, or the arrow to raise")
         case .offsetPlane: return L("Drag the arrow, or type a distance")
         case .sweep: return sweepText(outline)
         case .loft: return loftText(outline)
