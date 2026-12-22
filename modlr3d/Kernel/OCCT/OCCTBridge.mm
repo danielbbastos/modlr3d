@@ -1017,7 +1017,8 @@ void M3DFaceMeshWatchMemory() {
 OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                        double linearDeflection,
                                        double angularDeflection,
-                                       bool useCache) {
+                                       bool useCache,
+                                       double deadlineSeconds) {
 #if DEBUG
   gM3DLastTessellatedFaces = -1;   // stays -1 when this call returns early
 #endif
@@ -1038,7 +1039,7 @@ OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     // as any other bad shape — instead of a frozen MainActor. (The simple
     // constructor auto-Performs with no progress hook, so parameters go
     // through IMeshTools_Parameters.)
-    M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DKernelDeadlineSeconds);
+    M3DDeadlineProgress *deadline = new M3DDeadlineProgress(deadlineSeconds);
     Handle(Message_ProgressIndicator) progress(deadline);
     IMeshTools_Parameters params;
     params.Deflection = linearDeflection;

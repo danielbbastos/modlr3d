@@ -65,6 +65,16 @@
     return TessellateShape(shape->_shape, linearDeflection, angularDeflection, /*useCache*/ true);
 }
 
+#if DEBUG
++ (OCCTRenderMesh *)renderMeshFromShape:(OCCTShape *)shape
+                       angularDeflection:(double)angularDeflection
+                        linearDeflection:(double)linearDeflection
+                         deadlineSeconds:(double)deadlineSeconds {
+    return TessellateShape(shape->_shape, linearDeflection, angularDeflection, /*useCache*/ true,
+                           deadlineSeconds);
+}
+#endif
+
 
 // MARK: - Measure
 

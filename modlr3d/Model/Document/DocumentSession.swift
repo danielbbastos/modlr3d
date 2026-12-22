@@ -351,9 +351,18 @@ final class DocumentSession {
         }
     }
 
-    private func undoNow() {
+    /// Take back the last step after its result was refused: `undo` without
+    /// a Redo that would apply it after all.
+    func rollBackLast() {
+        enqueueRebuild(.inline) { [weak self] in
+            self?.undoNow(offeringRedo: false)
+            return nil
+        }
+    }
+
+    private func undoNow(offeringRedo: Bool = true) {
         onWillUndoOrRedo?()
-        undoStack.undo(on: &document)
+        if offeringRedo { undoStack.undo(on: &document) } else { undoStack.rollBackLast(on: &document) }
         undoResetGeneration &+= 1
         // A rebuild's errors were computed for the state being undone;
         // recompute for the restored state so badges track the document

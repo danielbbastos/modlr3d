@@ -69,6 +69,13 @@ final class UndoStack {
         redoCommands.append(command)
     }
 
+    /// Undo without offering Redo: a step the app takes back itself, because
+    /// what it built was refused, is not the person's to redo.
+    func rollBackLast(on document: inout DesignDocument) {
+        guard let command = undoCommands.popLast() else { return }
+        command.revert(in: &document)
+    }
+
     func redo(on document: inout DesignDocument) {
         guard let command = redoCommands.popLast() else { return }
         command.apply(to: &document)

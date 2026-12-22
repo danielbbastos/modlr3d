@@ -596,11 +596,11 @@ extension EditorViewModel {
                         self.finishToolCommitIfCurrent(ui)
                         return
                     }
-                    self.session.undo()
+                    self.session.rollBackLast()
                     refuse(MeshSeamKit.refusalMessage(for: targets[0].target.name))
                     return // the tool stays up
                 }
-                self.session.undo()
+                self.session.rollBackLast()
                 meshFallback()
             }
             return
@@ -738,7 +738,7 @@ extension EditorViewModel {
                     self.finishToolCommitIfCurrent(ui)
                     return
                 }
-                self.session.undo()
+                self.session.rollBackLast()
                 if let freshReplacements = buildReplacements() {
                     meshCommit(freshReplacements)
                 }
@@ -905,7 +905,7 @@ extension EditorViewModel {
                     self.finishToolCommitIfCurrent(ui)
                     return
                 }
-                self.session.undo()
+                self.session.rollBackLast()
                 meshCommit()
             }
             return

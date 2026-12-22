@@ -11,6 +11,7 @@
 //
 
 import Foundation
+import os
 import simd
 
 /// Owns an OCCT solid handle (`TopoDS_Shape`), world-space. Freed when the
@@ -27,6 +28,15 @@ import simd
 nonisolated final class BRepHandle: @unchecked Sendable {
     let shape: OCCTShape
     init(_ shape: OCCTShape) { self.shape = shape }
+
+    /// Set once this solid proved too big to mesh at render quality before the
+    /// mesher's deadline (a long coil, a big import): every later mesh, face
+    /// channel and edge read of it uses the coarse deflections, so they agree.
+    var meshesCoarse: Bool {
+        get { coarseFlag.withLock { $0 } }
+        set { coarseFlag.withLock { $0 = newValue } }
+    }
+    private let coarseFlag = OSAllocatedUnfairLock(initialState: false)
 }
 
 /// `@unchecked Sendable`: backed by a thread-safe `std::shared_ptr<std::atomic<bool>>`
@@ -1860,27 +1870,56 @@ nonisolated enum OCCTKernel {
         OCCTBridge.shape(fromSerialized: data).map(BRepHandle.init)
     }
 
-    /// Deflections for an imported part too big to mesh at render quality
-    /// inside the mesher's deadline (a large engine block with many holes:
-    /// 72k triangles, ~3 s native and past 5 s in the browser) — coarser,
-    /// so it arrives rather than being dropped.
+    /// Deflections for a solid too big to mesh at render quality inside the
+    /// mesher's deadline (an imported engine block with many holes: 72k
+    /// triangles, ~3 s native and past 5 s in the browser; a long coil) —
+    /// coarser, so it arrives rather than being dropped.
     static let coarseAngularDeflection = 0.3
     static var coarseLinearDeflection: Double { max(renderLinearDeflection * 5, 0.5) }
 
-    /// Smooth world-space render mesh for a B-rep solid (`coarse`: at the
-    /// coarse deflections above).
-    static func renderMesh(from handle: BRepHandle, coarse: Bool = false)
+    /// Smooth world-space render mesh for a B-rep solid.
+    static func renderMesh(from handle: BRepHandle)
         -> (positions: [SIMD3<Float>], normals: [SIMD3<Float>], indices: [UInt32]) {
-        let m = renderMeshData(from: handle, coarse: coarse)
+        let m = renderMeshData(from: handle)
         return (m.positions, m.normals, m.indices)
     }
 
-    static func renderMeshData(from handle: BRepHandle, coarse: Bool = false)
+    #if DEBUG
+    /// Tests: a shorter deadline for the render-quality pass, so a small solid
+    /// takes the coarse path a big one would. 0 = the kernel's own.
+    nonisolated(unsafe) static var debugRenderDeadline: Double = 0
+    #endif
+
+    /// The solid's mesh at render quality or, when that misses the mesher's
+    /// deadline, at the coarse deflections. Empty when it meshes at neither.
+    private static func tessellate(_ handle: BRepHandle) -> OCCTRenderMesh {
+        if !handle.meshesCoarse {
+            let fine = fineMesh(handle)
+            if fine.vertexCount > 0 { return fine }
+        }
+        let coarse = OCCTBridge.renderMesh(
+            from: handle.shape, angularDeflection: coarseAngularDeflection,
+            linearDeflection: coarseLinearDeflection)
+        if coarse.vertexCount > 0 { handle.meshesCoarse = true }
+        return coarse
+    }
+
+    private static func fineMesh(_ handle: BRepHandle) -> OCCTRenderMesh {
+        #if DEBUG
+        if debugRenderDeadline > 0 {
+            return OCCTBridge.renderMesh(
+                from: handle.shape, angularDeflection: renderAngularDeflection,
+                linearDeflection: renderLinearDeflection, deadlineSeconds: debugRenderDeadline)
+        }
+        #endif
+        return OCCTBridge.renderMesh(
+            from: handle.shape, angularDeflection: renderAngularDeflection,
+            linearDeflection: renderLinearDeflection)
+    }
+
+    static func renderMeshData(from handle: BRepHandle)
         -> (positions: [SIMD3<Float>], normals: [SIMD3<Float>], indices: [UInt32], faceRanges: [FaceMeshRange]) {
-        let mesh = OCCTBridge.renderMesh(
-            from: handle.shape,
-            angularDeflection: coarse ? coarseAngularDeflection : renderAngularDeflection,
-            linearDeflection: coarse ? coarseLinearDeflection : renderLinearDeflection)
+        let mesh = tessellate(handle)
         let p = mesh.positions.floatArray()
         let nn = mesh.normals.floatArray()
         let indices = mesh.indices.uint32Array()
@@ -1924,9 +1963,16 @@ nonisolated enum OCCTKernel {
     /// paired with each segment's 1-based OCCT edge-map index (`RenderMesh.kernelEdgeIDs`).
     /// `remesh` tessellates a mesh-free copy with the render deflections first,
     /// leaving `handle` untouched, so it is safe off the main thread (a document
-    /// reopened without a mesh).
-    static func kernelEdgeData(from handle: BRepHandle, coarse: Bool = false,
-                               remesh: Bool = false) -> (segments: [SIMD3<Float>], ids: [UInt32])? {
+    /// reopened without a mesh). A solid too big for that is read at the coarse
+    /// deflections, like its mesh.
+    static func kernelEdgeData(from handle: BRepHandle, remesh: Bool = false)
+        -> (segments: [SIMD3<Float>], ids: [UInt32])? {
+        if !handle.meshesCoarse, let fine = edgeData(from: handle, coarse: false, remesh: remesh) { return fine }
+        return edgeData(from: handle, coarse: true, remesh: remesh)
+    }
+
+    private static func edgeData(from handle: BRepHandle, coarse: Bool, remesh: Bool)
+        -> (segments: [SIMD3<Float>], ids: [UInt32])? {
         guard let edgeData = OCCTBridge.edgeSegments(
             of: handle.shape,
             angularDeflection: coarse ? coarseAngularDeflection : renderAngularDeflection,
@@ -1942,18 +1988,12 @@ nonisolated enum OCCTKernel {
         return (out, ids)
     }
 
-    static func kernelEdgeSegments(from handle: BRepHandle, coarse: Bool = false,
-                                   remesh: Bool = false) -> [SIMD3<Float>]? {
-        kernelEdgeData(from: handle, coarse: coarse, remesh: remesh)?.segments
+    static func kernelEdgeSegments(from handle: BRepHandle, remesh: Bool = false) -> [SIMD3<Float>]? {
+        kernelEdgeData(from: handle, remesh: remesh)?.segments
     }
 
-    /// `coarse` as the render mesh it must line up with was made.
-    static func renderMeshFaceChannel(from handle: BRepHandle, coarse: Bool = false) -> [UInt32] {
-        OCCTBridge.renderMesh(
-            from: handle.shape,
-            angularDeflection: coarse ? coarseAngularDeflection : renderAngularDeflection,
-            linearDeflection: coarse ? coarseLinearDeflection : renderLinearDeflection)
-            .faceIndices.uint32Array()
+    static func renderMeshFaceChannel(from handle: BRepHandle) -> [UInt32] {
+        tessellate(handle).faceIndices.uint32Array()
     }
 
     /// 5 doubles per entry — `cx, cy, rx, ry, rotation` — parallel to the
@@ -2082,9 +2122,9 @@ nonisolated extension Body {
     /// and `euclidMesh()` rebuilds it lazily on demand when a mesh-only op
     /// needs it; passing `buildingEuclid: true` opts into eager construction.
     @discardableResult
-    mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false, coarse: Bool = false,
+    mutating func adoptBRep(_ handle: BRepHandle, keepingFaceRegions: Bool = false,
                             buildingEuclid: Bool = false) -> Bool {
-        let m = OCCTKernel.renderMeshData(from: handle, coarse: coarse)
+        let m = OCCTKernel.renderMeshData(from: handle)
         guard !m.positions.isEmpty, !m.indices.isEmpty else { return false }
         var mesh = RenderMesh(positions: m.positions, normals: m.normals, indices: m.indices)
         if !m.faceRanges.isEmpty { mesh.faceRanges = m.faceRanges }
@@ -2093,7 +2133,7 @@ nonisolated extension Body {
             if regions.count == mesh.triangleCount { mesh.faceRegions = regions }
         }
         let edgeData = RenderMesh.matchingKernelEdgeData(
-            OCCTKernel.kernelEdgeData(from: handle, coarse: coarse), on: mesh)
+            OCCTKernel.kernelEdgeData(from: handle), on: mesh)
         mesh.kernelEdgeSegments = edgeData?.segments
         mesh.kernelEdgeIDs = edgeData?.ids
         brep = handle

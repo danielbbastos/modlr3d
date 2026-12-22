@@ -53,6 +53,19 @@ final class UndoStackTests: XCTestCase {
         XCTAssertTrue(doc.variables.isEmpty)
     }
 
+    func testRollBackLastUndoesWithoutARedo() {
+        let stack = UndoStack()
+        var doc = DesignDocument()
+        let v0 = Variable(name: "w", expression: "10", value: 10)
+        stack.perform(AddVariableCommand(variable: v0), on: &doc)
+        stack.perform(EditVariableCommand(before: v0, after: Variable(id: v0.id, name: "w", expression: "20", value: 20)),
+                      on: &doc)
+        stack.rollBackLast(on: &doc)
+        XCTAssertEqual(doc.variables.first?.value, 10)
+        XCTAssertEqual(stack.undoCommands.count, 1)
+        XCTAssertFalse(stack.canRedo)
+    }
+
     func testAmendLastOnEmptyUndoStackPushesNewStep() {
         let stack = UndoStack()
         var doc = DesignDocument()

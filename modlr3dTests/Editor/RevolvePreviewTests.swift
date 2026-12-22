@@ -13,6 +13,7 @@
 import XCTest
 import SwiftData
 import simd
+import Euclid
 @testable import modlr3d
 
 @MainActor
@@ -27,6 +28,7 @@ final class RevolvePreviewTests: XCTestCase {
         }
         EditorViewModel.approxPauseDelay = 0.2
         EditorViewModel.RevolvePreviewDebug.reset()
+        OCCTKernel.debugRenderDeadline = 0
         #endif
         super.tearDown()
     }
@@ -751,34 +753,88 @@ final class RevolvePreviewTests: XCTestCase {
         waitUntil("refused") { vm.errorMessage != nil && !vm.session.isRebuildPending }
         XCTAssertEqual(try bodyVolume(vm, a), 640, accuracy: 1e-6)
         XCTAssertEqual(try bodyVolume(vm, inside), 8, accuracy: 1e-6)
+        XCTAssertFalse(vm.session.undoStack.canRedo, "Redo must not apply the refused cut")
+        XCTAssertEqual(vm.session.document.features.nodes.count, 2, "only the boxes")
     }
 
     /// The kernel can't tessellate a round coil this long before its deadline;
-    /// that must cost neither the preview nor, joined to a body, the exact solid.
-    func testALongRoundCoilBuildsAloneAndJoined() throws {
+    /// that must not cost the preview or the body.
+    func testALongRoundCoilBuilds() throws {
+        let vm = try armed(section: .circle(id: UUID(), center: SIMD2(10, 5), radius: 2))
+        vm.setRevolveElevation(100)
+        vm.setRevolveAngle(7200)
+        waitUntil("exact 7200 / 100 lands") { self.showsExact(vm, 7200, elevation: 100) }
+        XCTAssertNil(vm.revolveInvalidReason)
+        vm.commitTool()
+        waitDone(vm)
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
         let expected = 4 * .pi * 2 * .pi * 10 * 20.0
-        for joined in [false, true] {
-            let vm = try armed(section: .circle(id: UUID(), center: SIMD2(10, 5), radius: 2))
-            let post = joined ? addBox(vm, x: 10, z: -5, base: -20) : nil
-            vm.setRevolveElevation(100)
-            vm.setRevolveAngle(7200)
-            waitUntil("exact 7200 / 100 lands") { self.showsExact(vm, 7200, elevation: 100) }
-            XCTAssertNil(vm.revolveInvalidReason)
-            vm.commitTool()
-            waitUntil("done", timeout: 60) { vm.toolContext == nil && !vm.session.isRebuildPending }
-            XCTAssertEqual(vm.session.document.bodies.count, 1)
-            let body = try XCTUnwrap(vm.session.document.bodies.first)
-            let exact = try bodyVolume(vm, body.id)
-            if joined {
-                XCTAssertEqual(body.id, post)
-                XCTAssertGreaterThan(exact, expected + 100)
-                XCTAssertLessThan(exact, expected + 640)
-            } else {
-                XCTAssertEqual(exact, expected, accuracy: expected * 1e-3)
-            }
-            XCTAssertEqual(KernelOps.volume(of: body.euclidMesh()), exact, accuracy: exact * 0.02,
-                           "the mesh on screen is whole")
+        XCTAssertEqual(try bodyVolume(vm, body.id), expected, accuracy: expected * 1e-3)
+        XCTAssertEqual(KernelOps.volume(of: body.euclidMesh()), expected, accuracy: expected * 0.02)
+    }
+
+    /// Joined to a body, a coil too big for the render-quality mesh keeps its
+    /// exact solid under a coarser one, and so does whatever is built on it.
+    /// A short deadline stands in for the size, so the path is always taken.
+    func testABodyTooBigToMeshFinelyStaysExactThroughLaterFeatures() throws {
+        let vm = try armed(section: .circle(id: UUID(), center: SIMD2(10, 5), radius: 2))
+        let post = addBox(vm, x: 10, z: -5, base: -20)
+        vm.setRevolveElevation(25)
+        vm.setRevolveAngle(1800)
+        waitUntil("exact 1800 / 25 lands") { self.showsExact(vm, 1800, elevation: 25) }
+        OCCTKernel.debugRenderDeadline = 0.02
+        vm.commitTool()
+        waitDone(vm)
+
+        @discardableResult
+        func assertExact(_ what: String) throws -> Double {
+            let body = try XCTUnwrap(vm.session.document.body(with: post), what)
+            XCTAssertEqual(try XCTUnwrap(body.brep, what).meshesCoarse, true, "\(what): took the coarse path")
+            let exact = try bodyVolume(vm, post)
+            // Coarse facets cut about 2 % off the coil; a hole would show as an open mesh.
+            let mesh = body.euclidMesh()
+            XCTAssertEqual(KernelOps.volume(of: mesh), exact, accuracy: exact * 0.03, what)
+            XCTAssertTrue(mesh.isWatertight, "\(what): the mesh on screen is whole")
+            return exact
         }
+        let joined = try assertExact("join")
+        let owner = try XCTUnwrap(vm.session.document.features.nodes.last).id
+
+        // A 1 x 1 hole, 5 mm up from the post's foot.
+        let rect = UUID()
+        var plane = SketchPlane.ground
+        plane.origin = SIMD3(0, -25, 0)
+        let sketch = Sketch(name: "Hole", plane: plane, entities: [
+            .rect(id: rect, min: SIMD2(9.5, 4.5), max: SIMD2(10.5, 5.5)),
+        ])
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        let hole = FeatureNode(
+            id: FeatureID(), name: "Hole",
+            kind: .extrude(
+                profile: ProfileRef(sketchID: sketch.id, entityIDs: [rect], holeEntityIDs: [],
+                                    seedPoint: SIMD2(10, 5)),
+                plane: PlaneRef(source: .sketch(sketch.id)), distance: Expr(value: 10), symmetric: false,
+                boolean: BooleanIntent(op: .subtract, resolvedTargets: [BodyRef(producer: owner, bodyID: post)]),
+                extraProfiles: []),
+            outputBodyIDs: [post])
+        vm.session.recordAndRebuild([hole], title: "Hole") {}
+        waitUntil("hole") { !vm.session.isRebuildPending }
+        XCTAssertNil(vm.session.lastEvalErrors[hole.id])
+        let holed = try assertExact("extrude cut")
+        XCTAssertEqual(holed, joined - 5, accuracy: 1e-2)
+
+        // Then a body boolean: a 4 x 4 x 10 block, 5 mm of it past the foot.
+        let block = addBox(vm, x: 10, z: -5, height: 10, base: -25)
+        let blockNode = try XCTUnwrap(vm.session.document.features.nodes.last).id
+        let union = FeatureNode(
+            id: FeatureID(), name: "Union",
+            kind: .boolean(kind: .union, target: BodyRef(producer: hole.id, bodyID: post),
+                           tools: [BodyRef(producer: blockNode, bodyID: block)]),
+            outputBodyIDs: [post])
+        vm.session.recordAndRebuild([union], title: "Union") {}
+        waitUntil("union") { !vm.session.isRebuildPending }
+        XCTAssertNil(vm.session.lastEvalErrors[union.id])
+        XCTAssertEqual(try assertExact("union"), joined + 80, accuracy: 1e-2)
     }
 
     func testCancellingTheOverlapSearchKeepsTheTool() throws {
@@ -789,6 +845,13 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertTrue(vm.isComputingRevolveCommit)
         vm.cancelRevolveCommit()
         XCTAssertFalse(vm.isComputingRevolveCommit)
+        // Nothing else changes until the search is over, so only the cancel
+        // can stop its result.
+        waitUntil("the search ends") { EditorViewModel.RevolvePreviewDebug.searchesEnded == 1 }
+        XCTAssertFalse(vm.session.isRebuildPending)
+        XCTAssertNotNil(vm.toolContext, "the tool stays")
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertEqual(vm.session.document.features.nodes.count, 1, "nothing committed")
         vm.setRevolveAngle(90)
         waitUntil("exact 90 lands") { self.showsExact(vm, 90) }
         XCTAssertEqual(vm.session.document.bodies.count, 1, "nothing committed")

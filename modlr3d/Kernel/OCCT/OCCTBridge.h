@@ -1106,6 +1106,14 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                        angularDeflection:(double)angularDeflection
                         linearDeflection:(double)linearDeflection;
 
+#if DEBUG
+/// The same with a deadline of the test's choosing.
++ (OCCTRenderMesh *)renderMeshFromShape:(OCCTShape *)shape
+                       angularDeflection:(double)angularDeflection
+                        linearDeflection:(double)linearDeflection
+                         deadlineSeconds:(double)deadlineSeconds;
+#endif
+
 @end
 
 NS_ASSUME_NONNULL_END

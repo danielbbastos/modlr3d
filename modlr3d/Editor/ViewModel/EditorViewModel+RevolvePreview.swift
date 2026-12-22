@@ -72,6 +72,8 @@ extension EditorViewModel {
         static var counts: (all: Int, main: Int) { state.withLock { $0 } }
         static var jobsInFlight: Int { inFlight.withLock { $0 } }
         nonisolated(unsafe) static var meshBuilds = 0
+        /// Done's searches for touched bodies that have ended, cancelled or not.
+        nonisolated(unsafe) static var searchesEnded = 0
         nonisolated(unsafe) static var buildDelay: Double = 0
         static func record() {
             let onMain = Thread.isMainThread
@@ -82,6 +84,7 @@ extension EditorViewModel {
         static func reset() {
             state.withLock { $0 = (0, 0) }
             meshBuilds = 0
+            searchesEnded = 0
             buildDelay = 0
         }
     }
@@ -702,6 +705,9 @@ extension EditorViewModel {
                     return (mergeTool, touched)
                 }
             }.value
+            #if DEBUG
+            defer { RevolvePreviewDebug.searchesEnded += 1 }
+            #endif
             guard let self, self.revolvePreviewSession.finishDetachedCommit(token) else { return }
             guard let current = self.toolContext, self.currentRevolveInput == input,
                   current.booleanOverride == override,
