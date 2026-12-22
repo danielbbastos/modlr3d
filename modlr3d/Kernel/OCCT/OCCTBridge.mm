@@ -1017,7 +1017,8 @@ void M3DFaceMeshWatchMemory() {
 OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                        double linearDeflection,
                                        double angularDeflection,
-                                       bool useCache) {
+                                       bool useCache,
+                                       double deadlineSeconds) {
 #if DEBUG
   gM3DLastTessellatedFaces = -1;   // stays -1 when this call returns early
 #endif
@@ -1038,14 +1039,13 @@ OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     // as any other bad shape — instead of a frozen MainActor. (The simple
     // constructor auto-Performs with no progress hook, so parameters go
     // through IMeshTools_Parameters.)
-    M3DDeadlineProgress *deadline = new M3DDeadlineProgress(kM3DKernelDeadlineSeconds);
+    M3DDeadlineProgress *deadline = new M3DDeadlineProgress(deadlineSeconds);
     Handle(Message_ProgressIndicator) progress(deadline);
     IMeshTools_Parameters params;
     params.Deflection = linearDeflection;
     params.Angle = angularDeflection;
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
-#if DEBUG
     // Faces the mesher (re)built: a triangulation handle that differs after
     // meshing, whether the face had none or had one too coarse to keep.
     std::vector<Handle(Poly_Triangulation)> trianglesBefore;   // held, so no address reuse
@@ -1053,11 +1053,25 @@ OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         TopLoc_Location l0;
         trianglesBefore.push_back(BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0));
     }
-#endif
+    // An interrupted pass leaves half-meshed faces on the shape, and a coarser
+    // retry would keep them as fine enough: holes on screen. Drop them.
+    auto dropUnfinished = [&] {
+        BRep_Builder builder;
+        TopoDS_Compound unfinished;
+        builder.MakeCompound(unfinished);
+        size_t i = 0;
+        for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next(), ++i) {
+            TopLoc_Location l0;
+            if (BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0) != trianglesBefore[i]) {
+                builder.Add(unfinished, fx.Current());
+            }
+        }
+        BRepTools::Clean(unfinished);
+    };
     M3DPreMeshTori(solid, params, progress->Start());
-    if (deadline->Fired()) return EmptyRenderMesh();
+    if (deadline->Fired()) { dropUnfinished(); return EmptyRenderMesh(); }
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
-    if (deadline->Fired()) return EmptyRenderMesh();
+    if (deadline->Fired()) { dropUnfinished(); return EmptyRenderMesh(); }
 #if DEBUG
     {
         long remeshed = 0;
@@ -2110,7 +2124,10 @@ static bool M3DHelixWire(const double *h, size_t count, TopoDS_Wire &outWire,
     BRepBuilderAPI_MakeEdge me(line, cylinder, 0.0, paramLength);
     if (!me.IsDone()) return false;
     TopoDS_Edge edge = me.Edge();
-    BRepLib::BuildCurves3d(edge, 1e-7);
+    // One B-spline span carries about one turn, and OCCT's default stops at 30
+    // spans WITHOUT failing: past that the curve silently loses turns.
+    const int spans = std::max(30, (int)std::ceil(std::min(turns, 10000.0)) * 4);
+    if (!BRepLib::BuildCurves3d(edge, 1e-7, GeomAbs_C1, 14, spans)) return false;
     BRepBuilderAPI_MakeWire mw(edge);
     if (!mw.IsDone()) return false;
     outWire = mw.Wire();
@@ -2539,6 +2556,213 @@ static void M3DFillLoftHistory(OCCTShapeHistory *history,
         }
         M3DFillSweepHistory(history, mk, placer, face, solid, nullptr, firstCap, lastCap,
                              &profileToSection);
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = solid;
+        return out;
+    } catch (...) {
+        return nil;
+    }
+}
+
+/// One screw-swept wire: a pipe shell along the exact helix with a CONSTANT
+/// binormal equal to the axis. OCCT keeps the angular relation between the
+/// section and that trihedron (T, N = axis x T, B = T x N) constant; on a
+/// helix of constant pitch the trihedron at angle t is the start trihedron
+/// turned by t about the axis and lifted, so the section, added in place
+/// (no contact, no correction), moves by exactly the screw motion.
+static TopoDS_Shape M3DCoilPipeSolid(const TopoDS_Wire &section,
+                                      BRepOffsetAPI_MakePipeShell &mk,
+                                      const gp_Dir &axisDir) {
+    mk.SetMode(axisDir);
+    mk.SetTransitionMode(BRepBuilderAPI_RightCorner);
+    mk.Add(section, Standard_False, Standard_False);
+    mk.Build();
+    if (!mk.IsDone()) return TopoDS_Shape();
+    if (!mk.MakeSolid()) return TopoDS_Shape();
+    return mk.Shape();
+}
+
+/// One pending coil history row: the shape is tracked through every later
+/// boolean, and only the final faces it lands on are emitted.
+struct M3DCoilRow {
+    int32_t ordinal, kind, subIndex, relation;
+    TopoDS_Shape shape;
+};
+
+/// Carries every pending row through one cut: a shape the cut replaced moves
+/// to all its replacements, a deleted one is dropped, an untouched one stays.
+static void M3DCoilTrack(std::vector<M3DCoilRow> &rows, BRepAlgoAPI_Cut &cut) {
+    std::vector<M3DCoilRow> next;
+    next.reserve(rows.size());
+    for (const M3DCoilRow &row : rows) {
+        try {
+            if (cut.IsDeleted(row.shape)) continue;
+            const TopTools_ListOfShape &modified = cut.Modified(row.shape);
+            if (modified.IsEmpty()) { next.push_back(row); continue; }
+            for (TopTools_ListIteratorOfListOfShape it(modified); it.More(); it.Next()) {
+                next.push_back({row.ordinal, row.kind, row.subIndex, row.relation, it.Value()});
+            }
+        } catch (...) {
+            next.push_back(row);
+        }
+    }
+    rows.swap(next);
+}
+
+/// Writes the tracked rows as final-face indices, in the sweep's row
+/// convention (`M3DFillSweepHistory`), so `ElementNaming.extrudeNames` reads
+/// them the same way.
+static void M3DCoilEmitHistory(OCCTShapeHistory *history, const std::vector<M3DCoilRow> &rows,
+                               const TopoDS_Shape &finalShape) {
+    if (history == nil || finalShape.IsNull()) return;
+    TopTools_IndexedMapOfShape finalFaces;
+    TopExp::MapShapes(finalShape, TopAbs_FACE, finalFaces);
+    std::set<std::array<int32_t, 5>> rowSet;
+    for (const M3DCoilRow &row : rows) {
+        if (row.shape.IsNull()) continue;
+        for (TopExp_Explorer ex(row.shape, TopAbs_FACE); ex.More(); ex.Next()) {
+            if (rowSet.size() >= kM3DMaxHistoryRows) break;
+            const int32_t index = (int32_t)finalFaces.FindIndex(ex.Current());
+            if (index > 0) rowSet.insert({index, row.ordinal, row.kind, row.subIndex, row.relation});
+        }
+    }
+    std::vector<int32_t> packed;
+    packed.reserve(rowSet.size() * 5);
+    for (const auto &row : rowSet) packed.insert(packed.end(), row.begin(), row.end());
+    history.rowCount = (NSInteger)rowSet.size();
+    history.rows = [NSData dataWithBytes:packed.data() length:packed.size() * sizeof(int32_t)];
+    history.truncatedByHeal = NO;
+}
+
++ (nullable OCCTShape *)coiledShapeWithOuterLoop:(NSData *)outerLoop
+                                      outerConic:(nullable NSData *)outerConic
+                                           holes:(NSArray<NSData *> *)holes
+                                      holeConics:(nullable NSData *)holeConics
+                                   outerSegments:(nullable NSData *)outerSegments
+                                    holeSegments:(nullable NSArray<NSData *> *)holeSegments
+                                           basis:(OCCTPlaneBasis *)basis
+                                            axis:(NSData *)axis
+                                           angle:(double)angle
+                                       elevation:(double)elevation
+                                         history:(nullable OCCTShapeHistory *)history {
+    if (axis.length < 6 * sizeof(double)) return nil;
+    if (!(fabs(angle) > 1e-9) || !std::isfinite(angle) || !std::isfinite(elevation)) return nil;
+    if (fabs(elevation) < 1e-9) {
+        // No lift: an ordinary revolve, which cannot pass a full turn.
+        if (fabs(angle) > 2.0 * M_PI + 1e-9) return nil;
+        return [self revolvedShapeWithOuterLoop:outerLoop outerConic:outerConic
+                                          holes:holes holeConics:holeConics
+                                  outerSegments:outerSegments holeSegments:holeSegments
+                                          basis:basis axis:axis angle:angle
+                                        history:history];
+    }
+    const double *a = (const double *)axis.bytes;
+    const double dl = sqrt(a[3]*a[3] + a[4]*a[4] + a[5]*a[5]);
+    if (!(dl > 1e-12)) return nil;
+    try {
+        const TopoDS_Face face = M3DProfileFace(outerLoop, outerConic, holes,
+                                                 holeConics, outerSegments,
+                                                 holeSegments, 0.0);
+        if (face.IsNull()) return nil;
+        BRepBuilderAPI_Transform placer(face, M3DBasisTransform(basis), Standard_True);
+        const TopoDS_Face worldFace = TopoDS::Face(placer.Shape());
+        const gp_Pnt axisOrigin(a[0], a[1], a[2]);
+        const gp_Dir axisDir(a[3]/dl, a[4]/dl, a[5]/dl);
+        // The axis must lie in the profile's plane.
+        Handle(Geom_Plane) plane = Handle(Geom_Plane)::DownCast(BRep_Tool::Surface(worldFace));
+        if (plane.IsNull()) return nil;
+        const gp_Pln pln = plane->Pln();
+        if (fabs(pln.Axis().Direction().Dot(axisDir)) > 1e-6) return nil;
+        if (pln.Distance(axisOrigin) > 1e-6) return nil;
+
+        // Spine through the profile centroid: radius = its distance to the
+        // axis, reference direction = from the axis towards it.
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(worldFace, props);
+        const gp_Pnt c = props.CentreOfMass();
+        const gp_Vec toC(axisOrigin, c);
+        const gp_Pnt foot = axisOrigin.Translated(gp_Vec(axisDir) * toC.Dot(gp_Vec(axisDir)));
+        const gp_Vec radial(foot, c);
+        const double radius = radial.Magnitude();
+        if (!(radius > 1e-6)) return nil;
+        const double turns = fabs(angle) / (2.0 * M_PI);
+        const double helix[14] = {
+            foot.X(), foot.Y(), foot.Z(), axisDir.X(), axisDir.Y(), axisDir.Z(),
+            radial.X() / radius, radial.Y() / radius, radial.Z() / radius,
+            radius, elevation / turns, turns, 0.0, angle < 0 ? 1.0 : 0.0 };
+        TopoDS_Wire spineWire;
+        gp_Pnt startPoint;
+        gp_Vec startTangent;
+        if (!M3DHelixWire(helix, 14, spineWire, startPoint, startTangent)) return nil;
+
+        const TopoDS_Wire outerWire = BRepTools::OuterWire(worldFace);
+        if (outerWire.IsNull()) return nil;
+        BRepOffsetAPI_MakePipeShell mk(spineWire);
+        TopoDS_Shape solid = M3DCoilPipeSolid(outerWire, mk, axisDir);
+        if (solid.IsNull()) return nil;
+        const TopoDS_Shape firstCap = M3DCapFace(solid, mk.FirstShape());
+        const TopoDS_Shape lastCap = M3DCapFace(solid, mk.LastShape());
+        // History is collected as the solid builds, not read off the outer
+        // pipe at the end: each hole's cut replaces the caps and brings in
+        // the hole walls, which only that hole's own pipe knows. Ordinals
+        // and sub indices follow M3DFillSweepHistory exactly (wire order in
+        // the LOCAL face, edges 1-based in explorer order).
+        std::vector<M3DCoilRow> rows;
+        if (history != nil) {
+            rows.push_back({0, 0, 1, 1, firstCap});
+            rows.push_back({0, 0, 2, 1, lastCap});
+        }
+        auto collectWalls = [&](BRepOffsetAPI_MakePipeShell &maker, const TopoDS_Shape &localWire,
+                                int32_t ordinal) {
+            if (history == nil) return;
+            int32_t subIndex = 1;
+            for (TopExp_Explorer e(localWire, TopAbs_EDGE); e.More(); e.Next(), ++subIndex) {
+                try {
+                    const TopoDS_Shape placed = placer.ModifiedShape(e.Current());
+                    if (placed.IsNull()) continue;
+                    const TopTools_ListOfShape &generated = maker.Generated(placed);
+                    for (TopTools_ListIteratorOfListOfShape it(generated); it.More(); it.Next()) {
+                        rows.push_back({ordinal, 1, subIndex, 2, it.Value()});
+                    }
+                } catch (...) {
+                    // No history for this edge: never an error.
+                }
+            }
+        };
+        int32_t ordinal = 0;
+        for (TopExp_Explorer lw(face, TopAbs_WIRE); lw.More(); lw.Next(), ++ordinal) {
+            const TopoDS_Shape placedWire = placer.ModifiedShape(lw.Current());
+            if (placedWire.IsSame(outerWire)) {
+                collectWalls(mk, lw.Current(), ordinal);
+                break;
+            }
+        }
+        ordinal = 0;
+        for (TopExp_Explorer lw(face, TopAbs_WIRE); lw.More(); lw.Next(), ++ordinal) {
+            const TopoDS_Shape placedWire = placer.ModifiedShape(lw.Current());
+            if (placedWire.IsNull()) return nil;
+            if (placedWire.IsSame(outerWire)) continue;
+            BRepOffsetAPI_MakePipeShell hm(spineWire);
+            const TopoDS_Shape tube = M3DCoilPipeSolid(TopoDS::Wire(placedWire), hm, axisDir);
+            if (tube.IsNull()) return nil;
+            collectWalls(hm, lw.Current(), ordinal);
+            BRepAlgoAPI_Cut cut;
+            M3DBuildBoolean(cut, solid, tube);
+            if (!cut.IsDone() || cut.Shape().IsNull()) return nil;
+            if (history != nil) M3DCoilTrack(rows, cut);
+            solid = cut.Shape();
+        }
+        // A profile touching the axis builds a solid with a degenerate wall
+        // on the axis that BRepCheck rejects: refuse it here, cleanly.
+        if (!BRepCheck_Analyzer(solid).IsValid()) return nil;
+        // BRepCheck passes a coil whose walls stray from the helix, so hold the
+        // volume to the exact one: area x the path of the centroid about the
+        // axis (the lift adds nothing). `props` is the section with its holes.
+        // (`M3DVolume` integrates per span; the default rule is 1.6 % off on 50
+        // turns.)
+        const double exact = fabs(props.Mass()) * radius * fabs(angle);
+        if (!(fabs(fabs(M3DVolume(solid)) - exact) <= 1e-3 * exact)) return nil;
+        M3DCoilEmitHistory(history, rows, solid);
         OCCTShape *out = [OCCTShape new];
         out->_shape = solid;
         return out;

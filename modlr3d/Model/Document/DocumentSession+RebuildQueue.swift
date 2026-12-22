@@ -57,8 +57,11 @@ extension DocumentSession {
 
     func runInlineSlot(_ pending: PendingRebuild) {
         slotDepth += 1
+        landedStepBelowTop = nil
         if let request = pending.build() { performRebuild(request) }
         pending.then?()
+        landedStepBelowTop = nil
+        tookBackStepBelowEdits = false
         slotDepth -= 1
         pending.ticket.markLanded()
         if slotDepth == 0 { pumpRebuildQueue() }
@@ -172,8 +175,11 @@ extension DocumentSession {
     func finishDetached(applying request: RebuildRequest?, commuteBelowTopCount: Int = 0) {
         guard let pending = inFlightRebuild else { return }
         slotDepth += 1
+        landedStepBelowTop = nil
         if let request { performRebuild(request, commuteBelowTopCount: commuteBelowTopCount) }
         pending.then?()
+        landedStepBelowTop = nil
+        tookBackStepBelowEdits = false
         slotDepth -= 1
         inFlightRebuild = nil
         inFlightRequest = nil
@@ -597,9 +603,11 @@ extension DocumentSession {
             let composite = CompositeCommand(title: title, commands: plan.commands)
             composite.apply(to: &document)
             undoStack.insertBeforeTop(count: commuteBelowTopCount, command: composite)
+            landedStepBelowTop = commuteBelowTopCount
             didChange()
         } else {
             perform(CompositeCommand(title: title, commands: plan.commands))
+            landedStepBelowTop = 0
         }
         // AFTER the commands: ReplaceBodyCommand.apply re-mints meshRevision,
         // so revisions captured from the replay's bodies would mark every

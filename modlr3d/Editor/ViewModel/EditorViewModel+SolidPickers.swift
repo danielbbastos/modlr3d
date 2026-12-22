@@ -100,7 +100,7 @@ extension EditorViewModel {
         // A new axis starts again: no job, mesh or result of the old one.
         resetRevolveState()
         var candidate = context
-        candidate.kind = .revolve(axis: axis, angle: 360)
+        candidate.kind = .revolve(axis: axis, angle: 360, elevation: 0)
         rebuildToolPreview(&candidate)
         revolveAxisLabel = label
         toolContext = candidate

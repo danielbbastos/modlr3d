@@ -2,19 +2,22 @@
 //  EditorViewModel+RevolvePreview.swift
 //  modlr3d
 //
-//  Revolve's live preview and ring drag. The `ApproximateRevolve` mesh is
-//  the real shape with facets, so it is shown at once on every change; the
-//  exact solid (`OCCTKernel.revolveSolid`, validated and tessellated) is
-//  built off the main actor and replaces the mesh when it lands and still
-//  matches what is asked.
+//  Revolve's live preview and its two handles: the ring (angle) and the
+//  arrow on the axis (elevation, which turns the revolve into a coil). The
+//  `ApproximateRevolve` mesh is the real shape with facets, so it is shown
+//  at once on every change; the exact solid (`OCCTKernel.revolveSolid`, or
+//  `coilSolid` when elevated; validated and tessellated) is built off the
+//  main actor and replaces the mesh when it lands and still matches the
+//  (angle, elevation) asked.
 //
 //  | Moment                       | Shown              | Kernel                    |
 //  |------------------------------|--------------------|---------------------------|
-//  | Axis picked                  | mesh at 360        | exact, swapped in         |
-//  | Drag tick                    | mesh               | none                      |
+//  | Axis picked                  | mesh at 360 / 0    | exact, swapped in         |
+//  | Drag tick (either handle)    | mesh               | none                      |
 //  | Pause (`approxPauseDelay`)   | mesh stays         | exact, only validates     |
 //  | Release, stepper, typed      | mesh, then exact   | exact                     |
 //  | Invalid value                | last good solid    | none when already refused |
+//  | Release at an invalid value  | last good pair     | as for that pair          |
 //  | Done                         | exact              | reuse, or wait off-main   |
 //
 //  Unlike Shell there is no per-tick exact build and no fold limit: the
@@ -42,8 +45,10 @@ extension EditorViewModel {
         let instance: UUID
         let axis: RevolveAxis
         let angle: Double
+        /// mm along the axis over the whole turn; 0 is flat.
+        var elevation: Double = 0
 
-        /// The same profile and axis, at any angle.
+        /// The same profile and axis, at any angle and elevation.
         func sameRevolve(as other: RevolveSessionInput) -> Bool {
             instance == other.instance && axis == other.axis
         }
@@ -67,6 +72,8 @@ extension EditorViewModel {
         static var counts: (all: Int, main: Int) { state.withLock { $0 } }
         static var jobsInFlight: Int { inFlight.withLock { $0 } }
         nonisolated(unsafe) static var meshBuilds = 0
+        /// Done's searches for touched bodies that have ended, cancelled or not.
+        nonisolated(unsafe) static var searchesEnded = 0
         nonisolated(unsafe) static var buildDelay: Double = 0
         static func record() {
             let onMain = Thread.isMainThread
@@ -77,6 +84,7 @@ extension EditorViewModel {
         static func reset() {
             state.withLock { $0 = (0, 0) }
             meshBuilds = 0
+            searchesEnded = 0
             buildDelay = 0
         }
     }
@@ -86,13 +94,14 @@ extension EditorViewModel {
 
     /// The revolve the tool asks for now, if one is armed.
     var currentRevolveInput: RevolveSessionInput? {
-        guard let context = toolContext, case .revolve(let axis, let angle) = context.kind else { return nil }
-        return RevolveSessionInput(instance: context.instance, axis: axis, angle: angle)
+        guard let context = toolContext,
+              case .revolve(let axis, let angle, let elevation) = context.kind else { return nil }
+        return RevolveSessionInput(instance: context.instance, axis: axis, angle: angle, elevation: elevation)
     }
 
     /// The cached plan for `context`'s profile and axis, made on a miss.
     func revolvePlan(for context: ToolContext) -> ApproximateRevolve.Plan? {
-        guard case .revolve(let axis, _) = context.kind else { return nil }
+        guard case .revolve(let axis, _, _) = context.kind else { return nil }
         let key = RevolvePlanKey(instance: context.instance, axis: axis)
         if let cached = revolvePlanCache, cached.key == key { return cached.plan }
         guard let plan = ApproximateRevolve.plan(
@@ -104,7 +113,7 @@ extension EditorViewModel {
 
     /// The cached plan for the armed revolve, without making one.
     var cachedRevolvePlan: ApproximateRevolve.Plan? {
-        guard let context = toolContext, case .revolve(let axis, _) = context.kind,
+        guard let context = toolContext, case .revolve(let axis, _, _) = context.kind,
               let cached = revolvePlanCache,
               cached.key == RevolvePlanKey(instance: context.instance, axis: axis) else { return nil }
         return cached.plan
@@ -116,51 +125,54 @@ extension EditorViewModel {
             ? L("The revolved body wouldn't be valid.") : refused.message
     }
 
-    /// Why `angle` can't be built for the armed revolve, or nil.
+    /// Why the input can't be built for the armed revolve, or nil.
     func revolveReason(_ verdict: RevolveValidity.Verdict, input: RevolveSessionInput) -> String? {
-        switch verdict {
-        case .valid: return revolveRefusal(for: input)
-        case .zeroAngle: return L("A revolve needs an angle other than 0°.")
-        case .selfOverlap, .tooMuchTurnWithoutElevation:
-            return L("The revolved body wouldn't be valid.")
-        }
+        verdict == .valid ? revolveRefusal(for: input) : RevolveValidity.message(verdict)
     }
 
     func setRevolveInvalidReason(_ reason: String?) {
         if revolveInvalidReason != reason { revolveInvalidReason = reason }
     }
 
-    /// The angle the shown solid was built at (the mesh, or the last exact
-    /// one): where a release at an invalid value goes back to.
-    var revolveShownAngle: Double? {
-        if let mesh = approximateRevolvePreview { return mesh.angle }
+    /// The (angle, elevation) the shown solid was built at (the mesh, or
+    /// the last exact one): where a release at an invalid value goes back to.
+    var revolveShownValue: (angle: Double, elevation: Double)? {
+        if let mesh = approximateRevolvePreview { return (mesh.angle, mesh.elevation) }
         guard let current = currentRevolveInput, let exact = revolveExact,
               exact.input.sameRevolve(as: current) else { return nil }
-        return exact.input.angle
+        return (exact.input.angle, exact.input.elevation)
     }
 
     // MARK: Handle
 
-    /// The ring handle for the armed revolve (nil while picking an axis).
+    /// The handles for the armed revolve (nil while picking an axis).
     var revolveHandleState: RevolveHandleState? {
         guard !visualizeActive, case .extruding = mode,
-              let context = toolContext, case .revolve(_, let angle) = context.kind,
+              let context = toolContext, case .revolve(_, let angle, let elevation) = context.kind,
               let plan = cachedRevolvePlan else { return nil }
         let center = plan.origin + plan.axis * plan.centroid.y
         let height = max(plan.maxHeight - plan.minHeight, 1e-6)
         let pad = 0.25 * max(height, plan.centroid.x)
+        // The axis line reaches past the lifted end too, where the arrow sits.
         return RevolveHandleState(
             center: center, axis: plan.axis, radial: plan.radial,
-            radius: plan.centroid.x, angle: angle,
+            radius: plan.centroid.x, angle: angle, elevation: elevation,
+            activeHandle: revolveActiveHandle,
             isValid: revolveInvalidReason == nil,
-            axisStart: plan.origin + plan.axis * (plan.minHeight - pad),
-            axisEnd: plan.origin + plan.axis * (plan.maxHeight + pad))
+            axisStart: plan.origin + plan.axis * (plan.minHeight + min(elevation, 0) - pad),
+            axisEnd: plan.origin + plan.axis * (plan.maxHeight + max(elevation, 0) + pad))
     }
 
     /// The value pill's text, e.g. "360°".
     var revolveAngleLabel: String? {
         guard revolveHandleState != nil, let angle = toolContext?.angle else { return nil }
         return Self.revolveAngleText(angle)
+    }
+
+    /// The elevation pill's text, in display units.
+    var revolveElevationLabel: String? {
+        guard revolveHandleState != nil, let elevation = toolContext?.elevation else { return nil }
+        return AppSettings.shared.unit.compactLengthString(fromMM: elevation)
     }
 
     nonisolated static func revolveAngleText(_ angle: Double) -> String {
@@ -211,7 +223,7 @@ extension EditorViewModel {
     /// Recompute the revolve preview for `context` (`rebuildToolPreview`'s
     /// revolve case): every angle, axis or Result change comes through here.
     func refreshRevolvePreview(_ context: inout ToolContext) {
-        guard case .revolve(let axis, let angle) = context.kind else { return }
+        guard case .revolve(let axis, let angle, let elevation) = context.kind else { return }
         guard let plan = revolvePlan(for: context) else {
             // The profile crosses or lies on the axis.
             clearRevolveMesh()
@@ -220,8 +232,9 @@ extension EditorViewModel {
             setRevolveInvalidReason(L("The profile crosses the axis line. Pick a line beside the profile."))
             return
         }
-        let input = RevolveSessionInput(instance: context.instance, axis: axis, angle: angle)
-        let verdict = RevolveValidity.check(plan, angleDegrees: angle, elevation: 0)
+        let input = RevolveSessionInput(instance: context.instance, axis: axis, angle: angle,
+                                        elevation: elevation)
+        let verdict = RevolveValidity.check(plan, angleDegrees: angle, elevation: elevation)
         let reason = revolveReason(verdict, input: input)
         setRevolveInvalidReason(reason)
         context.isPendingValid = reason == nil
@@ -234,7 +247,7 @@ extension EditorViewModel {
         let analytic = OCCTKernel.useOCCTAsSourceOfTruth
         if isDraggingRevolve {
             // Mesh only; a pause validates the exact once.
-            buildRevolveMesh(plan, angle: angle)
+            buildRevolveMesh(plan, angle: angle, elevation: elevation)
             context.preview = analytic ? nil : revolveMeshBody()
             if analytic { armRevolvePauseTimer(expected: input) }
             return
@@ -242,7 +255,7 @@ extension EditorViewModel {
         cancelRevolvePauseTimer()
         guard analytic else {
             // Without the kernel the mesh is the result.
-            buildRevolveMesh(plan, angle: angle)
+            buildRevolveMesh(plan, angle: angle, elevation: elevation)
             context.preview = revolveMeshBody()
             return
         }
@@ -251,22 +264,23 @@ extension EditorViewModel {
             clearRevolveMesh()
             return
         }
-        buildRevolveMesh(plan, angle: angle)
+        buildRevolveMesh(plan, angle: angle, elevation: elevation)
         context.preview = nil
         if revolvePreviewSession.latestRequestInput != input || revolvePreviewJobs.isIdle {
             submitRevolvePreview(context, input: input)
         }
     }
 
-    /// The mesh for `angle` from the cached plan.
-    func buildRevolveMesh(_ plan: ApproximateRevolve.Plan, angle: Double) {
-        if let mesh = approximateRevolvePreview, mesh.angle == angle { return }
-        guard let built = ApproximateRevolve.build(plan, angleDegrees: angle) else { return }
+    /// The mesh for (`angle`, `elevation`) from the cached plan.
+    func buildRevolveMesh(_ plan: ApproximateRevolve.Plan, angle: Double, elevation: Double) {
+        if let mesh = approximateRevolvePreview, mesh.angle == angle, mesh.elevation == elevation { return }
+        guard let built = ApproximateRevolve.build(plan, angleDegrees: angle, elevation: elevation)
+        else { return }
         #if DEBUG
         RevolvePreviewDebug.meshBuilds += 1
         #endif
         approxRevolveRevision &+= 1
-        approximateRevolvePreview = (built.mesh, built.edges, angle, approxRevolveRevision)
+        approximateRevolvePreview = (built.mesh, built.edges, angle, elevation, approxRevolveRevision)
     }
 
     func clearRevolveMesh() {
@@ -346,11 +360,20 @@ extension EditorViewModel {
         // `evalRevolve` lifts it).
         let origin = plane.origin + plane.xAxis * axis.point.x + plane.yAxis * axis.point.y
         let direction = plane.xAxis * axis.direction.x + plane.yAxis * axis.direction.y
+        let angleRadians: Double = request.input.angle * .pi / 180
+        let elevation = request.input.elevation
         let result: Result<BRepHandle, OCCTOpError>? = OCCTKernel.withCancelToken(ticket?.cancelToken) {
-            guard let solid = OCCTKernel.revolveSolid(
-                outer: request.profile, holes: request.holes, plane: plane,
-                axisOrigin: origin, axisDirection: direction,
-                angleRadians: request.input.angle * .pi / 180) else { return nil }
+            // Elevated: the coil (as `evalRevolve` builds it), else a plain revolve.
+            let built = elevation != 0
+                ? OCCTKernel.coilSolid(
+                    outer: request.profile, holes: request.holes, plane: plane,
+                    axisOrigin: origin, axisDirection: direction,
+                    angleRadians: angleRadians, elevation: elevation)
+                : OCCTKernel.revolveSolid(
+                    outer: request.profile, holes: request.holes, plane: plane,
+                    axisOrigin: origin, axisDirection: direction,
+                    angleRadians: angleRadians)
+            guard let solid = built else { return nil }
             return OCCTKernel.ensureValid(solid)
         }
         if let ticket, !PreviewKernelGate.isCurrent(ticket) { return (nil, nil, false) }
@@ -360,6 +383,20 @@ extension EditorViewModel {
         case let .failure(error)?:
             return (nil, error.message, error.isFinal)
         case let .success(handle)?:
+            if elevation != 0, let plan = ApproximateRevolve.plan(
+                profile: request.profile, holes: request.holes, plane: plane, axis: axis) {
+                // As `emitFullSolid` shows the committed coil: the exact solid
+                // under the light mesh. The kernel's own tessellation takes
+                // 36k triangles a turn on a round section and gives up at its
+                // deadline from about ten turns.
+                var body = Body(
+                    id: BodyID(), name: "Tool Preview", transform: .identity, primitive: nil,
+                    euclidMesh: ApproximateRevolve.euclidMesh(
+                        plan, angleDegrees: request.input.angle, elevation: elevation),
+                    revision: 0)
+                body.brep = handle
+                return (body, nil, false)
+            }
             var body = Body(id: BodyID(), name: "Tool Preview", transform: .identity,
                             primitive: nil, euclidMesh: Euclid.Mesh([]), revision: 0)
             guard body.adoptBRep(handle) else {
@@ -402,8 +439,9 @@ extension EditorViewModel {
             guard !isDraggingRevolve else { return }
             refreshRevolvePreview(&context)
         } else {
-            // Refused: drop a mesh at this angle so the last good solid shows.
-            if approximateRevolvePreview?.angle == request.input.angle { clearRevolveMesh() }
+            // Refused: drop a mesh at this value so the last good solid shows.
+            if let mesh = approximateRevolvePreview, mesh.angle == request.input.angle,
+               mesh.elevation == request.input.elevation { clearRevolveMesh() }
             refreshRevolvePreview(&context)
         }
         toolContext = context
@@ -411,30 +449,86 @@ extension EditorViewModel {
 
     // MARK: Inputs
 
-    /// The angle, clamped to a full turn either way (degrees, signed).
-    /// Fixed while a Done waits: a new angle would drop that Done.
-    func applyRevolveAngle(_ angle: Double) {
-        guard !isComputingRevolveCommit, var context = toolContext, case .revolve(let axis, let current) = context.kind,
-              angle.isFinite else { return }
-        let clamped = min(max(angle, -360), 360)
-        guard abs(clamped - current) > 1e-9 else { return }
-        context.kind = .revolve(axis: axis, angle: clamped)
+    /// The (angle, elevation) a revolve can take: flat, the angle is clamped
+    /// to a full turn either way; elevated, to `RevolveValidity.maxDegrees`
+    /// (a coil may make many turns). Every setter and drag goes through this.
+    nonisolated static func normalisedRevolve(angle: Double, elevation: Double)
+        -> (angle: Double, elevation: Double) {
+        let limit = elevation == 0 ? 360 : RevolveValidity.maxDegrees
+        return (min(max(angle, -limit), limit), elevation)
+    }
+
+    /// Set both values at once (normalised); the preview follows.
+    func applyRevolveValue(angle: Double, elevation: Double) {
+        guard !isComputingRevolveCommit, var context = toolContext,
+              case .revolve(let axis, let current, let currentElevation) = context.kind,
+              angle.isFinite, elevation.isFinite else { return }
+        let next = Self.normalisedRevolve(angle: angle, elevation: elevation)
+        guard abs(next.angle - current) > 1e-9 || abs(next.elevation - currentElevation) > 1e-9
+        else { return }
+        context.kind = .revolve(axis: axis, angle: next.angle, elevation: next.elevation)
         refreshRevolvePreview(&context)
         toolContext = context
     }
 
-    /// One options step: 5 degrees, landing on multiples of 5, skipping 0.
-    nonisolated static func steppedRevolveAngle(_ angle: Double, up: Bool) -> Double {
+    /// The angle, clamped for the current elevation (degrees, signed).
+    /// Fixed while a Done waits: a new angle would drop that Done.
+    func applyRevolveAngle(_ angle: Double) {
+        guard !isComputingRevolveCommit, let elevation = toolContext?.elevation else { return }
+        revolveAngleBeforeFlat = nil
+        applyRevolveValue(angle: angle, elevation: elevation)
+    }
+
+    /// The elevation (mm along the axis, signed; 0 flat). Back to 0 clamps
+    /// the angle to a full turn; leaving 0 again gives the turns back, unless
+    /// the angle was set meanwhile. Fixed while a Done waits.
+    func applyRevolveElevation(_ elevation: Double) {
+        guard !isComputingRevolveCommit, elevation.isFinite,
+              let angle = toolContext?.angle, let current = toolContext?.elevation else { return }
+        if elevation == 0 {
+            if current != 0, abs(angle) > 360 { revolveAngleBeforeFlat = angle }
+            applyRevolveValue(angle: angle, elevation: 0)
+        } else {
+            applyRevolveValue(angle: revolveAngleBeforeFlat ?? angle, elevation: elevation)
+            revolveAngleBeforeFlat = nil
+        }
+    }
+
+    /// The largest |angle| at `elevation`.
+    nonisolated static func revolveAngleLimit(elevation: Double) -> Double {
+        elevation == 0 ? 360 : RevolveValidity.maxDegrees
+    }
+
+    /// One options step: 5 degrees, landing on multiples of 5, skipping 0,
+    /// within ±`limit`.
+    nonisolated static func steppedRevolveAngle(_ angle: Double, up: Bool, limit: Double = 360) -> Double {
         let step = GridScale.rotationStepDegrees
         var next = up ? (floor(angle / step + 1e-9) + 1) * step
                       : (ceil(angle / step - 1e-9) - 1) * step
         if abs(next) < 1e-9 { next += up ? step : -step }
-        return min(max(next, -360), 360)
+        return min(max(next, -limit), limit)
     }
 
     func stepRevolveAngle(up: Bool) {
-        guard let angle = toolContext?.angle else { return }
-        applyRevolveAngle(Self.steppedRevolveAngle(angle, up: up))
+        guard let angle = toolContext?.angle, let elevation = toolContext?.elevation else { return }
+        revolveActiveHandle = .angle
+        applyRevolveAngle(Self.steppedRevolveAngle(
+            angle, up: up, limit: Self.revolveAngleLimit(elevation: elevation)))
+    }
+
+    /// One elevation step: the drag step, landing on its multiples; 0 is
+    /// allowed (flat).
+    nonisolated static func steppedRevolveElevation(_ elevation: Double, up: Bool, step: Double) -> Double {
+        guard step > 0 else { return elevation }
+        let next = up ? (floor(elevation / step + 1e-9) + 1) * step
+                      : (ceil(elevation / step - 1e-9) - 1) * step
+        return abs(next) < 1e-9 ? 0 : next
+    }
+
+    func stepRevolveElevation(up: Bool) {
+        guard let elevation = toolContext?.elevation else { return }
+        revolveActiveHandle = .elevation
+        applyRevolveElevation(Self.steppedRevolveElevation(elevation, up: up, step: dragStepMM))
     }
 
     // MARK: Drag
@@ -444,11 +538,15 @@ extension EditorViewModel {
     func beginRevolveDrag(ray: Ray) -> Bool {
         guard case .extruding = mode, let handle = revolveHandleState,
               !revolvePreviewSession.isComputingCommit else { return false }
+        revolveLiftDrag = nil
+        revolveAngleBeforeFlat = nil
+        revolveActiveHandle = .angle
         revolveRingDrag = RevolveRingDrag(
             center: handle.center, axis: handle.axis, radial: handle.radial,
             radius: handle.radius, startValue: handle.angle,
             grabOrigin: SIMD3<Double>(ray.origin), grabDirection: SIMD3<Double>(ray.direction),
-            snapToGrid: AppSettings.shared.snapToGrid)
+            snapToGrid: AppSettings.shared.snapToGrid,
+            limit: Self.revolveAngleLimit(elevation: handle.elevation))
         return true
     }
 
@@ -466,11 +564,50 @@ extension EditorViewModel {
     func endRevolveDrag() {
         guard revolveRingDrag != nil else { return }
         revolveRingDrag = nil
+        settleRevolveRelease()
+    }
+
+    /// Begin dragging the elevation arrow. False when no revolve is armed.
+    func beginRevolveLiftDrag(ray: Ray) -> Bool {
+        guard case .extruding = mode, let handle = revolveHandleState,
+              !revolvePreviewSession.isComputingCommit else { return false }
+        revolveRingDrag = nil
+        revolveAngleBeforeFlat = nil
+        revolveActiveHandle = .elevation
+        revolveLiftDrag = RevolveLiftDrag(
+            origin: handle.center, axis: handle.axis,
+            startElevation: handle.elevation, startAngle: handle.angle,
+            grabOrigin: SIMD3<Double>(ray.origin), grabDirection: SIMD3<Double>(ray.direction))
+        return true
+    }
+
+    /// `screenAlong`: world distance moved along the axis' projected
+    /// direction since the grab (the end-on fallback).
+    func updateRevolveLiftDrag(ray: Ray, screenAlong: Double) {
+        guard let drag = revolveLiftDrag,
+              let raw = drag.elevation(rayOrigin: SIMD3<Double>(ray.origin),
+                                       rayDirection: SIMD3<Double>(ray.direction),
+                                       screenAlong: screenAlong) else { return }
+        let elevation = gridSnappedLength(raw)
+        // The grabbed angle, clamped only while the elevation reads 0.
+        applyRevolveValue(angle: drag.angle(atElevation: elevation), elevation: elevation)
+    }
+
+    func endRevolveLiftDrag() {
+        guard revolveLiftDrag != nil else { return }
+        revolveLiftDrag = nil
+        settleRevolveRelease()
+    }
+
+    /// A handle let go: at an invalid value, back to the last good
+    /// (angle, elevation); then the exact build for what stays.
+    private func settleRevolveRelease() {
         cancelRevolvePauseTimer()
-        guard var context = toolContext, case .revolve(let axis, let angle) = context.kind else { return }
-        // Let go at an invalid value: back to the last good one.
-        if revolveInvalidReason != nil, let good = revolveShownAngle, abs(good - angle) > 1e-9 {
-            context.kind = .revolve(axis: axis, angle: good)
+        guard var context = toolContext, case .revolve(let axis, let angle, let elevation) = context.kind
+        else { return }
+        if revolveInvalidReason != nil, let good = revolveShownValue,
+           abs(good.angle - angle) > 1e-9 || abs(good.elevation - elevation) > 1e-9 {
+            context.kind = .revolve(axis: axis, angle: good.angle, elevation: good.elevation)
         }
         refreshRevolvePreview(&context)
         toolContext = context
@@ -485,7 +622,9 @@ extension EditorViewModel {
               !isComputingRevolveCommit else { return }
         showToolOptions = false
         editingRevolveAngle = false
+        editingRevolveElevation = false
         endRevolveDrag()
+        endRevolveLiftDrag()
         beginRevolveAxisPick()
     }
 
@@ -496,7 +635,7 @@ extension EditorViewModel {
     /// and stay in the tool.
     func commitRevolveWhenReady() {
         guard !revolvePreviewSession.isComputingCommit, !isDraggingRevolve,
-              var context = toolContext, case .revolve(_, let angle) = context.kind,
+              var context = toolContext, case .revolve(_, let angle, let elevation) = context.kind,
               let input = currentRevolveInput else { return }
         refreshRevolvePreview(&context)
         toolContext = context
@@ -506,7 +645,7 @@ extension EditorViewModel {
         }
         if !OCCTKernel.useOCCTAsSourceOfTruth || revolveExact?.input == input,
            context.preview != nil {
-            commitRevolve(context, angle: angle)
+            commitRevolve(context, angle: angle, elevation: elevation)
             return
         }
         // Still building (or never asked): wait for it without blocking.
@@ -514,7 +653,97 @@ extension EditorViewModel {
             submitRevolvePreview(context, input: input)
         }
         editingRevolveAngle = false
+        editingRevolveElevation = false
         revolvePreviewSession.deferCommitUntilIdle(input)
+    }
+
+    /// Commit the exact `preview`: a new body, or a boolean with the bodies it
+    /// really meets. Finding those can take seconds against a coil's mesh, so
+    /// it runs off the main actor (under the "Computing…" panel); with no
+    /// body near there is nothing to find and it commits at once.
+    func commitRevolve(_ context: ToolContext, angle: Double, elevation: Double) {
+        // Signed: a negative angle turns the other way.
+        guard abs(angle) > 1e-6, let preview = context.preview,
+              let plan = revolvePlan(for: context) else {
+            cancelTool()
+            return
+        }
+        guard !(toolCommitOutstanding && session.isRebuildPending) else { return }
+        let override = context.booleanOverride
+        // A little wider than the display mesh, which cuts corners on curves:
+        // by at most the sagitta of its coarsest ring step.
+        let slack = 0.05 + plan.maxRadius * (1 - cos(.pi / Double(ApproximateRevolve.minRingsPerTurn)))
+        let bounds = Self.worldBounds(of: preview), pad = Vector(slack, slack, slack)
+        let gate = Euclid.Bounds(min: bounds.min - pad, max: bounds.max + pad)
+        let candidates = override == .newBody ? [] : booleanCandidates(for: context).filter {
+            context.sourceBody == $0.id || gate.intersects(Self.worldBounds(of: $0))
+        }
+        if override == .newBody || (override == .auto && candidates.isEmpty) {
+            addStandaloneToolBody(preview: preview, title: L("Revolve"), context: context)
+            return
+        }
+        guard let input = currentRevolveInput else { return }
+        let sourceID = context.sourceBody
+        let token = revolvePreviewSession.beginDetachedCommit()
+        let dispatchedChangeCount = session.changeCount
+        Task { [weak self] in
+            let (mergeTool, touched) = await Task.detached(priority: .userInitiated) {
+                OCCTKernel.withCancelToken(token.occtToken) {
+                    // The light mesh, not the exact solid's display triangles.
+                    let mergeTool = ApproximateRevolve.euclidMesh(plan, angleDegrees: angle, elevation: elevation)
+                    var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
+                    for target in candidates where !token.isCancelled {
+                        let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
+                        guard target.id == sourceID || Self.revolveTouches(
+                            target, worldTarget: worldTarget, tool: preview.brep, toolMesh: mergeTool,
+                            countsContact: override == .union) else { continue }
+                        // A revolve has no push direction, so it never subtracts by itself.
+                        touched.append((target, worldTarget, false))
+                        // Only a cut takes more than the first.
+                        if override != .subtract { break }
+                    }
+                    return (mergeTool, touched)
+                }
+            }.value
+            #if DEBUG
+            defer { RevolvePreviewDebug.searchesEnded += 1 }
+            #endif
+            guard let self, self.revolvePreviewSession.finishDetachedCommit(token) else { return }
+            guard let current = self.toolContext, self.currentRevolveInput == input,
+                  current.booleanOverride == override,
+                  self.session.changeCount == dispatchedChangeCount else { return }
+            self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: nil,
+                                  title: L("Revolve"), context: current, presetTouched: touched)
+        }
+    }
+
+    /// Whether the revolved solid shares volume with `target` or, for an
+    /// explicit Union (`countsContact`), at least touches it. The kernel
+    /// answers when both are exact; the mesh intersection, slow against a
+    /// coil, only when it can't.
+    nonisolated static func revolveTouches(
+        _ target: Body, worldTarget: Euclid.Mesh, tool: BRepHandle?, toolMesh: Euclid.Mesh,
+        countsContact: Bool
+    ) -> Bool {
+        if let tool, let brep = target.brep,
+           let world = OCCTKernel.transformed(brep, by: target.transform) {
+            if let gap = OCCTKernel.minimumDistance(world, tool) {
+                if gap > 1e-4 { return false }
+                if countsContact { return true }
+            }
+            if case let .success(outcome) = OCCTKernel.booleanResult(
+                world, tool, op: OCCTKernel.booleanOp(.intersect)) {
+                return OCCTKernel.volume(outcome.handle) > 1e-4
+            }
+            // No common solid: flush contact, or an intersection the kernel got
+            // wrong. A cut tells which by what it takes off the body.
+            if case let .success(outcome) = OCCTKernel.booleanResult(
+                world, tool, op: OCCTKernel.booleanOp(.subtract)) {
+                return OCCTKernel.volume(world) - OCCTKernel.volume(outcome.handle) > 1e-4
+            }
+        }
+        let overlap = worldTarget.intersection(toolMesh)
+        return KernelOps.volume(of: overlap) > 1e-4 || (countsContact && !overlap.polygons.isEmpty)
     }
 
     /// Cancel on the "Computing…" panel: forget the waiting Done, keep the
@@ -525,9 +754,10 @@ extension EditorViewModel {
     var isComputingRevolveCommit: Bool { revolvePreviewSession.isComputingCommit }
 
     /// The value pill's typed entry: the same arithmetic as Extrude's pill,
-    /// then Done.
+    /// then Done. One pill edits at a time.
     func beginRevolveAngleEdit() {
         guard !isComputingRevolveCommit else { return }
+        editingRevolveElevation = false
         editingRevolveAngle = true
     }
 
@@ -539,7 +769,29 @@ extension EditorViewModel {
             errorMessage = L("Couldn't read \"\(text)\" as an angle.")
             return
         }
+        revolveActiveHandle = .angle
         applyRevolveAngle(typed)
+        commitTool()
+    }
+
+    /// The elevation pill's typed entry, in display units, then Done.
+    func beginRevolveElevationEdit() {
+        guard !isComputingRevolveCommit else { return }
+        editingRevolveAngle = false
+        editingRevolveElevation = true
+    }
+
+    func cancelRevolveElevationEdit() { editingRevolveElevation = false }
+
+    func commitRevolveElevationEdit(_ text: String) {
+        defer { editingRevolveElevation = false }
+        guard let typed = ExpressionEvaluator.evaluate(text), toolContext?.elevation != nil else {
+            errorMessage = L("Couldn't read \"\(text)\" as a length.")
+            return
+        }
+        revolveActiveHandle = .elevation
+        // The pill shows and edits the display unit; the tool works in mm.
+        applyRevolveElevation(AppSettings.shared.unit.mm(fromDisplay: typed))
         commitTool()
     }
 
@@ -549,7 +801,11 @@ extension EditorViewModel {
     func resetRevolveState() {
         cancelRevolvePauseTimer()
         revolveRingDrag = nil
+        revolveLiftDrag = nil
+        revolveAngleBeforeFlat = nil
+        revolveActiveHandle = .angle
         editingRevolveAngle = false
+        editingRevolveElevation = false
         revolveGeneration &+= 1
         if !revolvePreviewJobs.isIdle { PreviewKernelGate.revoke() }
         revolvePreviewJobs.discardAll()

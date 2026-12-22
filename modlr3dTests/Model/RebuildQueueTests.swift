@@ -10,6 +10,7 @@
 import XCTest
 import SwiftData
 import simd
+import Euclid
 @testable import modlr3d
 
 @MainActor
@@ -130,6 +131,95 @@ final class RebuildQueueTests: XCTestCase {
         await session.rebuildsSettled()
         XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
         XCTAssertEqual(session.document.features.nodes.map(\.id), [a.id])
+    }
+
+    /// A commit takes its own step back when its result is refused, even with
+    /// a sketch edit made meanwhile on top of it.
+    func testARefusedCommitLeavesASketchEditMadeMeanwhile() async throws {
+        let (session, s, a) = try seeded()
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        let depth = session.undoStack.undoCommands.count
+        session.recordAndRebuild([b], title: "B") { session.rollBackLandedStep() }
+        let before = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10))
+        let after = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(20, 10))
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s.id, before: before, after: after),
+                                         sketchID: s.id)
+        await session.rebuildsSettled()
+
+        func widthOfA() throws -> Double {
+            let box = try XCTUnwrap(session.document.body(with: a.outputBodyIDs[0])).render.localAABB
+            return Double(box.max.x - box.min.x)
+        }
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [a.id], "the refused B is gone")
+        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]))
+        XCTAssertFalse(session.undoStack.canRedo)
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, after, "the edit stays")
+        XCTAssertEqual(try widthOfA(), 20, accuracy: 1e-3)
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 1, "the edit and A's rebuild are one step")
+
+        session.undo()
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first, before)
+        XCTAssertEqual(try widthOfA(), 10, accuracy: 1e-3)
+    }
+
+    /// The same, when the commit then falls back to a step of its own (the
+    /// mesh result): the edit's rebuild builds on that step, so it lands
+    /// above it, and undoing brings every state back in order.
+    func testAFallbackAfterARefusedCommitUndoesInOrder() async throws {
+        let (session, s, a) = try seeded()
+        let id = a.outputBodyIDs[0]
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        let depth = session.undoStack.undoCommands.count
+        session.recordAndRebuild([b], title: "B") {
+            session.rollBackLandedStep()
+            guard let live = session.document.body(with: id) else { return XCTFail("A is gone") }
+            session.perform(ReplaceBodyCommand(title: "Fallback", before: live, after: Body(
+                id: id, name: live.name, transform: live.transform, primitive: nil,
+                euclidMesh: .cube(size: 3), revision: 0)))
+        }
+        let before = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10))
+        let after = SketchEntity.rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(20, 10))
+        session.performWithSketchRebuild(UpdateSketchEntityCommand(sketchID: s.id, before: before, after: after),
+                                         sketchID: s.id)
+        await session.rebuildsSettled()
+
+        func assertState(width: Double, edited: Bool, _ what: String) throws {
+            let box = try XCTUnwrap(session.document.body(with: id), what).render.localAABB
+            XCTAssertEqual(Double(box.max.x - box.min.x), width, accuracy: 1e-3, what)
+            XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first,
+                           edited ? after : before, what)
+        }
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 3, "edit, fallback, the edit's rebuild")
+        try assertState(width: 20, edited: true, "all applied")
+        for (width, edited, what) in [(3.0, true, "rebuild undone"), (10, true, "fallback undone"),
+                                      (10, false, "edit undone")] {
+            session.undo()
+            await session.rebuildsSettled()
+            try assertState(width: width, edited: edited, what)
+        }
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth)
+        for _ in 0..<3 { session.redo(); await session.rebuildsSettled() }
+        try assertState(width: 20, edited: true, "all redone")
+    }
+
+    /// Without an edit in between it is the top step; outside a commit's own
+    /// `then` there is nothing to take back.
+    func testRollBackTakesOnlyTheRunningCommitsStep() async throws {
+        let (session, s, a) = try seeded()
+        let depth = session.undoStack.undoCommands.count
+        session.rollBackLandedStep()
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth)
+
+        let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+        session.recordAndRebuild([b], title: "B") {
+            session.rollBackLandedStep()
+            session.rollBackLandedStep()
+        }
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.features.nodes.map(\.id), [a.id])
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth)
+        XCTAssertFalse(session.undoStack.canRedo)
     }
 
     func testIdleInlineIsSynchronous() throws {

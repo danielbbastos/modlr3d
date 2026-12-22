@@ -302,7 +302,8 @@ struct ToolOptionsForm: View {
     }
 
     /// Revolve: the axis (its chip's x picks it again), the signed angle
-    /// with 5° steps, and the same Result chips as Extrude.
+    /// with 5° steps, the signed elevation with the drag step, and the same
+    /// Result chips as Extrude.
     private var revolveOptions: some View {
         VStack(alignment: .leading, spacing: 12) {
             OptionGroup {
@@ -327,41 +328,21 @@ struct ToolOptionsForm: View {
                     .accessibilityIdentifier("RevolveAxisChip")
                 }
                 OptionRow(L("Angle")) {
-                    HStack(spacing: 2) {
-                        Button {
-                            viewModel.stepRevolveAngle(up: false)
-                        } label: {
-                            Image(systemName: "minus")
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel(L("Decrease angle"))
-                        .accessibilityIdentifier("RevolveAngleMinus")
-                        ToolNumberField(
-                            placeholder: L("Angle"), kind: .plain, width: 70, identifier: "RevolveAngleField",
-                            get: { viewModel.toolContext?.angle ?? 360 },
-                            set: { viewModel.setRevolveAngle($0) },
-                            onSubmit: { viewModel.commitTool() }
-                        )
-                        Button {
-                            viewModel.stepRevolveAngle(up: true)
-                        } label: {
-                            Image(systemName: "plus")
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel(L("Increase angle"))
-                        .accessibilityIdentifier("RevolveAnglePlus")
-                    }
+                    revolveStepper(
+                        prefix: "RevolveAngle", placeholder: L("Angle"), kind: .plain,
+                        decrease: L("Decrease angle"), increase: L("Increase angle"),
+                        get: { viewModel.toolContext?.angle ?? 360 },
+                        set: { viewModel.setRevolveAngle($0) },
+                        step: { viewModel.stepRevolveAngle(up: $0) })
                 }
-            }
-            if let reason = viewModel.revolveInvalidReason {
-                Text(reason)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 4)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("RevolveRefusal")
+                OptionRow(L("Elevation")) {
+                    revolveStepper(
+                        prefix: "RevolveElevation", placeholder: L("Elevation"), kind: .length,
+                        decrease: L("Decrease elevation"), increase: L("Increase elevation"),
+                        get: { viewModel.toolContext?.elevation ?? 0 },
+                        set: { viewModel.setRevolveElevation($0) },
+                        step: { viewModel.stepRevolveElevation(up: $0) })
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Result")
@@ -374,9 +355,54 @@ struct ToolOptionsForm: View {
                     }
                 }
             }
-            note(L("Drag the ring, or type an angle"))
+            // The reason takes the hint's place, at a fixed height: a value
+            // passes through invalid ones while it is typed, and a popover
+            // that resizes moves the keypad from under the next tap.
+            let reason = viewModel.revolveInvalidReason
+            Text(reason ?? L("Drag the ring to turn, or the arrow to raise"))
+                .font(.footnote)
+                .foregroundStyle(reason == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                .lineLimit(3, reservesSpace: true)
+                .padding(.horizontal, 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(reason == nil ? "RevolveHint" : "RevolveRefusal")
         }
         .disabled(viewModel.isComputingRevolveCommit)
+    }
+
+    /// One of Revolve's − / field / + rows; identifiers are `prefix` plus
+    /// Minus, Field and Plus.
+    private func revolveStepper(
+        prefix: String, placeholder: String, kind: ExpressionValueField.Kind,
+        decrease: String, increase: String,
+        get: @escaping () -> Double, set: @escaping (Double) -> Void,
+        step: @escaping (_ up: Bool) -> Void
+    ) -> some View {
+        HStack(spacing: 2) {
+            Button {
+                step(false)
+            } label: {
+                Image(systemName: "minus")
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(decrease)
+            .accessibilityIdentifier(prefix + "Minus")
+            ToolNumberField(
+                placeholder: placeholder, kind: kind, width: 70, identifier: prefix + "Field",
+                get: get, set: set,
+                onSubmit: { viewModel.commitTool() }
+            )
+            Button {
+                step(true)
+            } label: {
+                Image(systemName: "plus")
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(increase)
+            .accessibilityIdentifier(prefix + "Plus")
+        }
     }
 
     private var offsetPlaneOptions: some View {

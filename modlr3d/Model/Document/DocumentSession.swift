@@ -317,6 +317,10 @@ final class DocumentSession {
     func perform(_ command: DocumentCommand) {
         undoStack.perform(command, on: &document)
         undoAppendCount &+= 1
+        // A replacement for a step taken back below a sketch edit: that edit's
+        // pending rebuild now builds on this step, so it must land above it
+        // and not fold into the edit below, or undo would run out of order.
+        if tookBackStepBelowEdits { undoResetGeneration &+= 1 }
         didChange()
     }
 
@@ -349,6 +353,23 @@ final class DocumentSession {
             self?.redoNow()
             return nil
         }
+    }
+
+    /// Take back the step this rebuild recorded, because its result was
+    /// refused: no Redo that would apply it after all, and a sketch edit made
+    /// while it was computing stays. Only from the rebuild's own `then`;
+    /// anywhere else, or when it recorded nothing, there is nothing to take back.
+    func rollBackLandedStep() {
+        guard let below = landedStepBelowTop else { return }
+        landedStepBelowTop = nil
+        onWillUndoOrRedo?()
+        undoStack.rollBack(belowTop: below, on: &document)
+        // Steps above it keep their place from the top, so a sketch edit's
+        // pending rebuild can still fold into its own step (unless this
+        // `then` goes on to perform a replacement, see `perform`).
+        if below == 0 { undoResetGeneration &+= 1 } else { tookBackStepBelowEdits = true }
+        didChange()
+        refreshEvalErrors()
     }
 
     private func undoNow() {
@@ -687,6 +708,12 @@ final class DocumentSession {
     @ObservationIgnored var inFlightSnapshotSketches: [Sketch]?
     @ObservationIgnored var inFlightExpectedChangeCount = 0
     @ObservationIgnored var pendingSketchEditsDuringInFlight = 0
+    /// During a request's `then`: how many undo steps lie above the one its
+    /// rebuild recorded (sketch edits it commuted below), nil when it recorded
+    /// none. See `rollBackLandedStep`.
+    @ObservationIgnored var landedStepBelowTop: Int?
+    /// During a request's `then`: it took its step back from below a sketch edit.
+    @ObservationIgnored var tookBackStepBelowEdits = false
     /// Monotonic append count (`perform`) and reset generation (`amend`/undo/redo/load),
     /// so a deferred sketch rebuild folds into its exact undo step even when
     /// newer steps were pushed ahead of it.

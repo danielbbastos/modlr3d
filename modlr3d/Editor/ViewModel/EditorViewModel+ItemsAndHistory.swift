@@ -925,7 +925,7 @@ extension EditorViewModel {
     func revolveFeatureNode(
         context: ToolContext, boolean: BooleanIntent, outputBodyIDs: [BodyID]
     ) -> FeatureNode? {
-        guard case .revolve(let axis, let angle) = context.kind,
+        guard case .revolve(let axis, let angle, let elevation) = context.kind,
               let sketchID = context.sketchID
         else { return nil }
         let outer = profileRef(profile: context.profile, holes: context.holes, sketchID: sketchID)
@@ -936,7 +936,9 @@ extension EditorViewModel {
                 plane: PlaneRef(source: .sketch(sketchID)),
                 axis: AxisRef(source: .explicit(axis)),
                 angle: Expr(value: angle),
-                boolean: boolean
+                boolean: boolean,
+                // A flat revolve records none, as before elevation existed.
+                elevation: elevation == 0 ? nil : Expr(value: elevation)
             ),
             outputBodyIDs: outputBodyIDs
         )
@@ -1108,8 +1110,12 @@ extension EditorViewModel {
                 FeatureScalar(key: .primary, label: L("Distance"), unit: "mm", value: distance.value),
                 FeatureScalar(key: .taperAngle, label: L("Draft"), unit: "°", value: taperAngle.value),
             ]
-        case let .revolve(_, _, _, angle, _):
-            return [FeatureScalar(key: .primary, label: L("Angle"), unit: "°", value: angle.value)]
+        case let .revolve(_, _, _, angle, _, elevation):
+            return [
+                FeatureScalar(key: .primary, label: L("Angle"), unit: "°", value: angle.value),
+                FeatureScalar(key: .elevation, label: L("Elevation"), unit: "mm",
+                              value: elevation?.value ?? 0),
+            ]
         case let .chamfer(_, _, setback):
             return [FeatureScalar(key: .primary, label: L("Setback"), unit: "mm", value: setback.value)]
         case let .fillet(_, _, radius):
@@ -1450,6 +1456,14 @@ extension EditorViewModel {
                 taperAngle: Expr(value: value), symmetric: symmetric, boolean: boolean)) { [weak self] in
                 self?.session.save()
             }
+        case .elevation:
+            guard let node = session.document.features.node(id),
+                  let after = Self.revolveKind(node.kind, editing: .elevation, to: Expr(value: value))
+            else { return }
+            prepareForHistoryChange()
+            session.editFeature(id, to: after) { [weak self] in
+                self?.session.save()
+            }
         case .rotateAngle:
             guard let node = session.document.features.node(id),
                   case let .rotateFace(face, angle, axis) = node.kind
@@ -1510,6 +1524,41 @@ extension EditorViewModel {
         Self.kind(kind, replacingExpr: Expr(value: value))
     }
 
+    /// A revolve with its angle (`.primary`) or elevation (`.elevation`)
+    /// replaced, or nil when `kind` is not a revolve, the key is neither, or
+    /// nothing would change. A flat revolve (elevation nil or 0) cannot turn
+    /// past ±360°, so its angle is clamped there, and a clamped angle becomes
+    /// a plain value (its formula no longer describes it). Setting elevation
+    /// to 0 stores nil and clamps the angle the same way; an in-range formula
+    /// angle keeps its formula. With elevation the angle passes through:
+    /// `RevolveValidity` reports what cannot be built. Everything else on the
+    /// node rides along.
+    static func revolveKind(_ kind: FeatureKind, editing key: FeatureScalarKey,
+                            to expr: Expr) -> FeatureKind? {
+        guard case let .revolve(profile, plane, axis, angle, boolean, elevation) = kind else { return nil }
+        func clamped(_ a: Expr) -> Expr {
+            abs(a.value) > 360 ? Expr(value: a.value < 0 ? -360 : 360) : a
+        }
+        var newAngle = angle, newElevation = elevation
+        switch key {
+        case .primary:
+            let flat = (elevation?.value ?? 0) == 0
+            newAngle = flat ? clamped(expr) : expr
+        case .elevation:
+            if expr.value == 0 {
+                newElevation = nil
+                newAngle = clamped(angle)
+            } else {
+                newElevation = expr
+            }
+        default:
+            return nil
+        }
+        guard newAngle != angle || newElevation != elevation else { return nil }
+        return .revolve(profile: profile, plane: plane, axis: axis, angle: newAngle,
+                        boolean: boolean, elevation: newElevation)
+    }
+
     /// The same feature kind with its primary scalar `Expr` (value + optional
     /// parametric `formula`) replaced, or nil if it has none. Phase D: lets a
     /// distance/angle carry a formula that re-evaluates when variables change.
@@ -1525,10 +1574,8 @@ extension EditorViewModel {
             return .offsetFace(body: body, faces: faces, distance: expr)
         case let .blendRadius(body, faces, _):
             return .blendRadius(body: body, faces: faces, radius: expr)
-        case let .revolve(profile, plane, axis, _, boolean):
-            return .revolve(
-                profile: profile, plane: plane, axis: axis,
-                angle: expr, boolean: boolean)
+        case .revolve:
+            return revolveKind(kind, editing: .primary, to: expr)
         case let .chamfer(body, edges, _):
             return .chamfer(body: body, edges: edges, setback: expr)
         case let .fillet(body, edges, _):
@@ -1648,7 +1695,10 @@ extension EditorViewModel {
             return L("Rotate Face \(fmt(angle.value * 180 / .pi))°")
         case let .draftFace(_, _, _, angle):
             return L("Draft Face \(fmt(angle.value))°")
-        case let .revolve(_, _, _, angle, _):
+        case let .revolve(_, _, _, angle, _, elevation):
+            if let elevation, elevation.value != 0 {
+                return L("Revolve \(fmt(angle.value))°, \(fmt(elevation.value)) mm")
+            }
             return L("Revolve \(fmt(angle.value))°")
         case .sweep: return L("Sweep")
         case .loft: return L("Loft")

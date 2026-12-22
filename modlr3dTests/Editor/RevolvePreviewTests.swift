@@ -7,12 +7,13 @@
 //  one exact build on a pause, the exact body on release, stale results
 //  dropped, an invalid angle held and snapped back, Done waiting for the
 //  exact build off the main actor, negative angles, cancel, and the axis
-//  re-pick.
+//  re-pick; then the same for the elevation arrow, which makes a coil.
 //
 
 import XCTest
 import SwiftData
 import simd
+import Euclid
 @testable import modlr3d
 
 @MainActor
@@ -27,6 +28,7 @@ final class RevolvePreviewTests: XCTestCase {
         }
         EditorViewModel.approxPauseDelay = 0.2
         EditorViewModel.RevolvePreviewDebug.reset()
+        OCCTKernel.debugRenderDeadline = 0
         #endif
         super.tearDown()
     }
@@ -55,10 +57,12 @@ final class RevolvePreviewTests: XCTestCase {
     }
 
     /// Revolve armed about u = 0 at a full turn, its exact body landed.
-    private func armed() throws -> EditorViewModel {
+    /// `section` holds the point (10, 5).
+    private func armed(section: SketchEntity = .rect(id: UUID(), min: SIMD2(5, 0), max: SIMD2(15, 10)))
+        throws -> EditorViewModel {
         let vm = try makeViewModel()
         let sketch = Sketch(name: "S", plane: .ground, entities: [
-            .rect(id: UUID(), min: SIMD2(5, 0), max: SIMD2(15, 10)),
+            section,
             .line(id: UUID(), a: SIMD2(0, -5), b: SIMD2(0, 15)),
             .line(id: UUID(), a: SIMD2(20, -5), b: SIMD2(20, 15)),
             .line(id: UUID(), a: SIMD2(10, -6), b: SIMD2(10, -2)),
@@ -109,6 +113,33 @@ final class RevolvePreviewTests: XCTestCase {
         let p = handle.point(atDegrees: degrees) - handle.axis * 30
         return Ray(origin: SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z)),
                    direction: SIMD3<Float>(Float(handle.axis.x), Float(handle.axis.y), Float(handle.axis.z)))
+    }
+
+    private func showsExact(_ vm: EditorViewModel, _ angle: Double, elevation: Double) -> Bool {
+        showsExact(vm, angle) && vm.toolContext?.elevation == elevation
+            && vm.revolveExact?.input.elevation == elevation
+    }
+
+    /// A side-on ray onto the axis at `height` along it from the ring centre.
+    private func liftRay(_ vm: EditorViewModel, _ height: Double) throws -> Ray {
+        let handle = try XCTUnwrap(vm.revolveHandleState)
+        let side = simd_cross(handle.axis, handle.radial)
+        let p = handle.center + handle.axis * height
+        let o = p + side * 50
+        return Ray(origin: SIMD3<Float>(Float(o.x), Float(o.y), Float(o.z)),
+                   direction: SIMD3<Float>(Float(-side.x), Float(-side.y), Float(-side.z)))
+    }
+
+    private func committedRevolve(_ vm: EditorViewModel) -> (angle: Double, elevation: Double?)? {
+        guard case let .revolve(_, _, _, angle, _, elevation)? = vm.session.document.features.nodes.last?.kind
+        else { return nil }
+        return (angle.value, elevation?.value)
+    }
+
+    private func waitCommitted(_ vm: EditorViewModel) {
+        waitUntil("committed") {
+            vm.toolContext == nil && vm.session.document.bodies.count == 1 && !vm.session.isRebuildPending
+        }
     }
 
     #if DEBUG
@@ -283,7 +314,7 @@ final class RevolvePreviewTests: XCTestCase {
         }
         let body = try XCTUnwrap(vm.session.document.bodies.first)
         XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(body.brep)), volume(90), accuracy: volume(90) * 1e-3)
-        guard case let .revolve(_, _, _, angle, _)? = vm.session.document.features.nodes.last?.kind else {
+        guard case let .revolve(_, _, _, angle, _, _)? = vm.session.document.features.nodes.last?.kind else {
             return XCTFail("a revolve feature is recorded")
         }
         XCTAssertEqual(angle.value, -90)
@@ -355,6 +386,481 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertEqual(EditorViewModel.steppedRevolveAngle(12.5, up: true), 15)
         XCTAssertEqual(EditorViewModel.steppedRevolveAngle(12.5, up: false), 10)
         XCTAssertEqual(EditorViewModel.steppedRevolveAngle(-360, up: false), -360)
+    }
+    // MARK: Elevation
+
+    func testOpensFlatWithZeroElevation() throws {
+        let vm = try armed()
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        XCTAssertEqual(vm.revolveExact?.input.elevation, 0)
+        let handle = try XCTUnwrap(vm.revolveHandleState)
+        XCTAssertEqual(handle.elevation, 0)
+        XCTAssertEqual(handle.activeHandle, .angle)
+        XCTAssertEqual(simd_distance(handle.liftPoint, handle.center), 0, accuracy: 1e-12)
+        XCTAssertEqual(vm.revolveElevationLabel, AppSettings.shared.unit.compactLengthString(fromMM: 0))
+    }
+
+    func testAnElevationDragRunsNoKernelPerTickAndReleaseShowsTheCoil() throws {
+        EditorViewModel.approxPauseDelay = 10
+        let vm = try armed()
+        EditorViewModel.RevolvePreviewDebug.reset()
+        XCTAssertTrue(vm.beginRevolveLiftDrag(ray: try liftRay(vm, 0)))
+        XCTAssertTrue(vm.isDraggingRevolve)
+        XCTAssertEqual(vm.revolveActiveHandle, .elevation)
+        for h in [15.0, 20, 30] {
+            vm.updateRevolveLiftDrag(ray: try liftRay(vm, h), screenAlong: 0)
+        }
+        XCTAssertEqual(vm.toolContext?.elevation, 30)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertEqual(EditorViewModel.RevolvePreviewDebug.counts.all, 0, "no kernel per tick")
+        XCTAssertEqual(EditorViewModel.RevolvePreviewDebug.meshBuilds, 3)
+        XCTAssertEqual(vm.approximateRevolvePreview?.elevation, 30)
+        let handle = try XCTUnwrap(vm.revolveHandleState)
+        XCTAssertEqual(handle.activeHandle, .elevation)
+        XCTAssertEqual(simd_distance(handle.liftPoint, handle.center + handle.axis * 30), 0, accuracy: 1e-9)
+        XCTAssertGreaterThan(simd_dot(handle.axisEnd - handle.center, handle.axis), 30,
+                             "the axis line reaches past the lifted arrow")
+
+        EditorViewModel.approxPauseDelay = 0.05
+        vm.updateRevolveLiftDrag(ray: try liftRay(vm, 31), screenAlong: 0)
+        waitUntil("the pause build lands") {
+            vm.revolvePreviewJobs.isIdle && vm.revolveExact?.input.elevation == 31
+        }
+        XCTAssertEqual(EditorViewModel.RevolvePreviewDebug.counts.all, 1, "a pause validates once")
+        XCTAssertEqual(EditorViewModel.RevolvePreviewDebug.counts.main, 0)
+        XCTAssertEqual(vm.approximateRevolvePreview?.elevation, 31, "the mesh stays while the finger is down")
+
+        vm.endRevolveLiftDrag()
+        XCTAssertFalse(vm.isDraggingRevolve)
+        XCTAssertTrue(showsExact(vm, 360, elevation: 31))
+        let brep = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        XCTAssertTrue(OCCTKernel.isKnownValid(brep))
+        XCTAssertEqual(OCCTKernel.volume(brep), volume(360), accuracy: volume(360) * 1e-3)
+    }
+
+    func testTooSmallAnElevationIsHeldRedAndReleaseSnapsBack() throws {
+        EditorViewModel.approxPauseDelay = 10
+        let vm = try armed()
+        XCTAssertTrue(vm.beginRevolveLiftDrag(ray: try liftRay(vm, 0)))
+        vm.updateRevolveLiftDrag(ray: try liftRay(vm, 20), screenAlong: 0)
+        XCTAssertNil(vm.revolveInvalidReason)
+        vm.updateRevolveLiftDrag(ray: try liftRay(vm, 5), screenAlong: 0)
+        XCTAssertEqual(vm.toolContext?.elevation, 5)
+        XCTAssertEqual(vm.revolveHandleState?.isValid, false, "red handles")
+        XCTAssertEqual(vm.revolveInvalidReason, RevolveValidity.message(.selfOverlap))
+        XCTAssertEqual(vm.approximateRevolvePreview?.elevation, 20, "the last good solid stays")
+        vm.endRevolveLiftDrag()
+        XCTAssertEqual(vm.toolContext?.elevation, 20, "back to the last good pair")
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertNil(vm.revolveInvalidReason)
+        waitUntil("exact 360 / 20 lands") { self.showsExact(vm, 360, elevation: 20) }
+    }
+
+    func testACoilPastAFullTurnCommitsAngleAndElevation() throws {
+        let vm = try armed()
+        vm.setRevolveElevation(30)
+        vm.setRevolveAngle(720)
+        XCTAssertEqual(vm.toolContext?.angle, 720, "elevated: past a full turn")
+        waitUntil("exact 720 / 30 lands") { self.showsExact(vm, 720, elevation: 30) }
+        vm.commitTool()
+        waitCommitted(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 1)
+        let brep = try XCTUnwrap(vm.session.document.bodies.first?.brep, "one exact B-rep body")
+        XCTAssertEqual(OCCTKernel.volume(brep), volume(720), accuracy: volume(720) * 1e-3)
+        let recorded = try XCTUnwrap(committedRevolve(vm))
+        XCTAssertEqual(recorded.angle, 720)
+        XCTAssertEqual(recorded.elevation, 30)
+    }
+
+    func testAFlatCommitRecordsNoElevation() throws {
+        let vm = try armed()
+        vm.commitTool()
+        waitCommitted(vm)
+        XCTAssertNil(try XCTUnwrap(committedRevolve(vm)).elevation)
+    }
+
+    func testElevationBackToZeroClampsTheAngle() throws {
+        let vm = try armed()
+        vm.setRevolveElevation(30)
+        vm.setRevolveAngle(720)
+        vm.setRevolveElevation(0)
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        vm.setRevolveAngle(-900)
+        XCTAssertEqual(vm.toolContext?.angle, -360, "flat: a full turn at most")
+    }
+
+    func testAProfileSideAsAxisRefusesElevation() throws {
+        let vm = try armed()
+        vm.reopenRevolveAxisPick()
+        vm.handle(.tap(ray: ray(u: 5, v: 3)))
+        XCTAssertEqual(vm.mode, .extruding)
+        vm.setRevolveElevation(20)
+        XCTAssertEqual(vm.revolveInvalidReason, RevolveValidity.message(.touchesAxis))
+        XCTAssertEqual(vm.revolveHandleState?.isValid, false)
+        vm.commitTool()
+        XCTAssertNotNil(vm.toolContext, "stays in the tool")
+        XCTAssertTrue(vm.session.document.bodies.isEmpty)
+    }
+
+    func testNegativeAngleAndElevation() throws {
+        let vm = try armed()
+        vm.setRevolveAngle(-360)
+        vm.setRevolveElevation(-20)
+        waitUntil("exact -360 / -20 lands") { self.showsExact(vm, -360, elevation: -20) }
+        let brep = try XCTUnwrap(vm.toolContext?.preview?.brep)
+        XCTAssertTrue(OCCTKernel.isKnownValid(brep))
+        XCTAssertEqual(OCCTKernel.volume(brep), volume(360), accuracy: volume(360) * 1e-3)
+    }
+
+    func testAStaleResultForAnotherElevationIsDropped() throws {
+        let vm = try armed()
+        EditorViewModel.RevolvePreviewDebug.buildDelay = 0.3
+        vm.setRevolveElevation(20)
+        vm.setRevolveElevation(25)
+        XCTAssertEqual(vm.approximateRevolvePreview?.elevation, 25)
+        waitUntil("the 20 build lands") { vm.revolveExact?.input.elevation == 20 }
+        XCTAssertNil(vm.toolContext?.preview, "a result for 20 never stands for 25")
+        XCTAssertEqual(vm.approximateRevolvePreview?.elevation, 25, "the mesh stays")
+        waitUntil("exact 360 / 25 lands") { self.showsExact(vm, 360, elevation: 25) }
+    }
+
+    func testTypedElevationPillCommits() throws {
+        let vm = try armed()
+        vm.beginRevolveAngleEdit()
+        vm.beginRevolveElevationEdit()
+        XCTAssertTrue(vm.editingRevolveElevation)
+        XCTAssertFalse(vm.editingRevolveAngle, "one pill edits at a time")
+        vm.commitRevolveElevationEdit("10+10")
+        XCTAssertFalse(vm.editingRevolveElevation)
+        let expected = AppSettings.shared.unit.mm(fromDisplay: 20)
+        waitCommitted(vm)
+        let recorded = try XCTUnwrap(committedRevolve(vm))
+        XCTAssertEqual(try XCTUnwrap(recorded.elevation), expected, accuracy: 1e-9)
+    }
+
+    func testUnreadableElevationSaysSo() throws {
+        let vm = try armed()
+        vm.beginRevolveElevationEdit()
+        vm.commitRevolveElevationEdit("abc")
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+    }
+
+    func testTheElevationIsFixedWhileADoneWaits() throws {
+        let vm = try armed()
+        EditorViewModel.RevolvePreviewDebug.buildDelay = 0.3
+        vm.setRevolveElevation(20)
+        vm.beginRevolveElevationEdit()
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        XCTAssertFalse(vm.editingRevolveElevation, "an open field closes")
+        vm.beginRevolveElevationEdit()
+        XCTAssertFalse(vm.editingRevolveElevation)
+        vm.setRevolveElevation(40)
+        vm.stepRevolveElevation(up: true)
+        XCTAssertFalse(vm.beginRevolveLiftDrag(ray: try liftRay(vm, 20)))
+        XCTAssertEqual(vm.toolContext?.elevation, 20)
+        waitCommitted(vm)
+        XCTAssertEqual(try XCTUnwrap(committedRevolve(vm)).elevation, 20)
+    }
+
+    func testSteppers() throws {
+        XCTAssertEqual(EditorViewModel.steppedRevolveElevation(0, up: true, step: 1), 1)
+        XCTAssertEqual(EditorViewModel.steppedRevolveElevation(2.5, up: false, step: 1), 2)
+        XCTAssertEqual(EditorViewModel.steppedRevolveElevation(1, up: false, step: 1), 0, "0 is allowed")
+        XCTAssertEqual(EditorViewModel.steppedRevolveElevation(-1, up: true, step: 1), 0)
+        XCTAssertEqual(EditorViewModel.steppedRevolveElevation(12, up: true, step: 10), 20)
+        XCTAssertEqual(EditorViewModel.steppedRevolveAngle(360, up: true, limit: RevolveValidity.maxDegrees), 365)
+
+        let vm = try armed()
+        vm.stepRevolveAngle(up: true)
+        XCTAssertEqual(vm.toolContext?.angle, 360, "flat: a full turn at most")
+        vm.setRevolveElevation(20)
+        vm.stepRevolveAngle(up: true)
+        XCTAssertEqual(vm.toolContext?.angle, 365, "elevated: on past a full turn")
+        XCTAssertEqual(vm.revolveActiveHandle, .angle)
+        vm.stepRevolveElevation(up: false)
+        XCTAssertEqual(vm.toolContext?.elevation,
+                       EditorViewModel.steppedRevolveElevation(20, up: false, step: vm.dragStepMM))
+        XCTAssertEqual(vm.revolveActiveHandle, .elevation)
+    }
+
+    func testCancelWithElevationLeavesNothing() throws {
+        let vm = try armed()
+        EditorViewModel.RevolvePreviewDebug.buildDelay = 0.3
+        XCTAssertTrue(vm.beginRevolveLiftDrag(ray: try liftRay(vm, 0)))
+        vm.updateRevolveLiftDrag(ray: try liftRay(vm, 20), screenAlong: 0)
+        vm.cancelTool()
+        XCTAssertNil(vm.toolContext)
+        XCTAssertNil(vm.revolveLiftDrag)
+        XCTAssertFalse(vm.isDraggingRevolve)
+        XCTAssertEqual(vm.revolveActiveHandle, .angle)
+        XCTAssertNil(vm.approximateRevolvePreview)
+        XCTAssertNil(vm.revolveHandleState)
+        waitUntil("idle") { vm.revolvePreviewJobs.isIdle && EditorViewModel.RevolvePreviewDebug.jobsInFlight == 0 }
+        XCTAssertTrue(vm.session.document.bodies.isEmpty)
+    }
+
+    func testRepickResetsToAFlatFullTurn() throws {
+        let vm = try armed()
+        vm.setRevolveElevation(20)
+        vm.setRevolveAngle(720)
+        vm.reopenRevolveAxisPick()
+        vm.handle(.tap(ray: ray(u: 20, v: 5)))
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        XCTAssertEqual(vm.revolveActiveHandle, .angle)
+        waitUntil("exact 360 / 0 about the new axis") { self.showsExact(vm, 360, elevation: 0) }
+    }
+
+    func testDraggingTheElevationAcrossZeroKeepsTheAngle() throws {
+        EditorViewModel.approxPauseDelay = 10
+        let vm = try armed()
+        vm.setRevolveElevation(40)
+        // Two turns over 40 mm: 20 mm a turn clears the 10 mm section.
+        vm.setRevolveAngle(720)
+        XCTAssertTrue(vm.beginRevolveLiftDrag(ray: try liftRay(vm, 40)))
+        vm.updateRevolveLiftDrag(ray: try liftRay(vm, 0), screenAlong: 0)
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        XCTAssertEqual(vm.toolContext?.angle, 360, "flat for now: a full turn")
+        vm.updateRevolveLiftDrag(ray: try liftRay(vm, -40), screenAlong: 0)
+        XCTAssertEqual(vm.toolContext?.elevation, -40)
+        XCTAssertEqual(vm.toolContext?.angle, 720, "off 0 again: the grabbed angle")
+        vm.endRevolveLiftDrag()
+        XCTAssertEqual(vm.toolContext?.angle, 720)
+        waitUntil("exact 720 / -40 lands") { self.showsExact(vm, 720, elevation: -40) }
+
+        // Let go at 0: a flat full turn.
+        XCTAssertTrue(vm.beginRevolveLiftDrag(ray: try liftRay(vm, -40)))
+        vm.updateRevolveLiftDrag(ray: try liftRay(vm, 0), screenAlong: 0)
+        vm.endRevolveLiftDrag()
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+    }
+
+    /// The options field applies every keystroke: typing "0.5" passes through
+    /// 0, which must not cost the coil its turns.
+    func testTypingAnElevationThroughZeroKeepsTheTurns() throws {
+        let vm = try armed()
+        vm.setRevolveElevation(40)
+        vm.setRevolveAngle(-1080)
+        for typed in [0, 0, -0.0, 50] { vm.setRevolveElevation(typed) }
+        XCTAssertEqual(vm.toolContext?.elevation, 50)
+        XCTAssertEqual(vm.toolContext?.angle, -1080)
+        // An angle set while flat is the one that counts.
+        vm.setRevolveElevation(0)
+        XCTAssertEqual(vm.toolContext?.angle, -360)
+        vm.setRevolveAngle(90)
+        vm.setRevolveElevation(50)
+        XCTAssertEqual(vm.toolContext?.angle, 90)
+    }
+
+    // MARK: Done beside other bodies
+
+    /// A box centred at (x, z) with its base at y = `base`, as a history feature.
+    @discardableResult
+    private func addBox(_ vm: EditorViewModel, x: Double, z: Double, side: Double = 4, height: Double = 40,
+                        base: Double = 0) -> BodyID {
+        let body = BodyID()
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(x, base, z)
+        vm.session.recordAndRebuild([FeatureNode(
+            id: FeatureID(), name: "Box",
+            kind: .primitive(spec: .box(width: side, depth: side, height: height), placement: placement),
+            outputBodyIDs: [body])], title: "Box") {}
+        waitUntil("box") { !vm.session.isRebuildPending && vm.session.document.body(with: body) != nil }
+        return body
+    }
+
+    private func bodyVolume(_ vm: EditorViewModel, _ id: BodyID) throws -> Double {
+        OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: id)?.brep))
+    }
+
+    private func waitDone(_ vm: EditorViewModel) {
+        waitUntil("done") { vm.toolContext == nil && !vm.session.isRebuildPending }
+    }
+
+    func testDoneOverABodyJoinsItWithoutHoldingTheMainActor() throws {
+        let vm = try armed()
+        let box = addBox(vm, x: 10, z: -5, base: -20)
+        vm.setRevolveElevation(40)
+        vm.setRevolveAngle(720)
+        waitUntil("exact 720 / 40 lands") { self.showsExact(vm, 720, elevation: 40) }
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit, "the overlap is looked for off the main actor")
+        XCTAssertNotNil(vm.toolContext)
+        vm.setRevolveElevation(60)
+        vm.setBooleanOverride(.newBody)
+        XCTAssertEqual(vm.toolContext?.elevation, 40, "fixed meanwhile")
+        XCTAssertEqual(vm.toolContext?.booleanOverride, .auto, "fixed meanwhile")
+        waitDone(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 1)
+        let joined = try bodyVolume(vm, box)
+        XCTAssertGreaterThan(joined, volume(720) + 100)
+        XCTAssertLessThan(joined, volume(720) + 4 * 4 * 40)
+        XCTAssertFalse(vm.isComputingRevolveCommit)
+    }
+
+    /// A body in the coil's bore is within its bounds but does not meet it.
+    func testDoneAroundABodyInTheBoreMakesANewBody() throws {
+        let vm = try armed()
+        let rod = addBox(vm, x: 0, z: -5, side: 2, height: 2)
+        vm.setRevolveElevation(40)
+        waitUntil("exact 360 / 40 lands") { self.showsExact(vm, 360, elevation: 40) }
+        vm.commitTool()
+        waitDone(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 2)
+        XCTAssertEqual(try bodyVolume(vm, rod), 8, accuracy: 1e-6)
+    }
+
+    /// Flush contact shares no volume: Auto leaves the body alone, Union joins.
+    func testFlushContactJoinsOnlyOnAnExplicitUnion() throws {
+        for override in [BooleanOverride.auto, .union] {
+            let vm = try armed()
+            addBox(vm, x: 10, z: 2, height: 4)
+            vm.setBooleanOverride(override)
+            waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+            vm.commitTool()
+            waitDone(vm)
+            XCTAssertEqual(vm.session.document.bodies.count, override == .union ? 1 : 2, "\(override)")
+        }
+    }
+
+    func testSubtractCutsEveryBodyItMeetsInOneUndoStep() throws {
+        let vm = try armed()
+        let a = addBox(vm, x: 10, z: -5), b = addBox(vm, x: -10, z: -5)
+        vm.setBooleanOverride(.subtract)
+        waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+        vm.commitTool()
+        waitDone(vm)
+        for id in [a, b] {
+            XCTAssertLessThan(try bodyVolume(vm, id), 4 * 4 * 40 - 50)
+            XCTAssertGreaterThan(try bodyVolume(vm, id), 100)
+        }
+        vm.session.undo()
+        waitUntil("undone") { !vm.session.isRebuildPending }
+        for id in [a, b] { XCTAssertEqual(try bodyVolume(vm, id), 640, accuracy: 1e-6) }
+    }
+
+    func testACutThatWouldRemoveABodyWholeChangesNothing() throws {
+        let vm = try armed()
+        let a = addBox(vm, x: 10, z: -5), inside = addBox(vm, x: -10, z: -5, side: 2, height: 2)
+        vm.setBooleanOverride(.subtract)
+        waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+        vm.commitTool()
+        waitUntil("refused") { vm.errorMessage != nil && !vm.session.isRebuildPending }
+        XCTAssertEqual(try bodyVolume(vm, a), 640, accuracy: 1e-6)
+        XCTAssertEqual(try bodyVolume(vm, inside), 8, accuracy: 1e-6)
+        XCTAssertFalse(vm.session.undoStack.canRedo, "Redo must not apply the refused cut")
+        XCTAssertEqual(vm.session.document.features.nodes.count, 2, "only the boxes")
+    }
+
+    /// The kernel can't tessellate a round coil this long before its deadline;
+    /// that must not cost the preview or the body.
+    func testALongRoundCoilBuilds() throws {
+        let vm = try armed(section: .circle(id: UUID(), center: SIMD2(10, 5), radius: 2))
+        vm.setRevolveElevation(100)
+        vm.setRevolveAngle(7200)
+        waitUntil("exact 7200 / 100 lands") { self.showsExact(vm, 7200, elevation: 100) }
+        XCTAssertNil(vm.revolveInvalidReason)
+        vm.commitTool()
+        waitDone(vm)
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        let expected = 4 * .pi * 2 * .pi * 10 * 20.0
+        XCTAssertEqual(try bodyVolume(vm, body.id), expected, accuracy: expected * 1e-3)
+        XCTAssertEqual(KernelOps.volume(of: body.euclidMesh()), expected, accuracy: expected * 0.02)
+    }
+
+    /// Joined to a body, a coil too big for the render-quality mesh keeps its
+    /// exact solid under a coarser one, and so does whatever is built on it.
+    /// A short deadline stands in for the size, so the path is always taken.
+    func testABodyTooBigToMeshFinelyStaysExactThroughLaterFeatures() throws {
+        let vm = try armed(section: .circle(id: UUID(), center: SIMD2(10, 5), radius: 2))
+        let post = addBox(vm, x: 10, z: -5, base: -20)
+        vm.setRevolveElevation(25)
+        vm.setRevolveAngle(1800)
+        waitUntil("exact 1800 / 25 lands") { self.showsExact(vm, 1800, elevation: 25) }
+        OCCTKernel.debugRenderDeadline = 0.02
+        vm.commitTool()
+        waitDone(vm)
+
+        @discardableResult
+        func assertExact(_ what: String) throws -> Double {
+            let body = try XCTUnwrap(vm.session.document.body(with: post), what)
+            XCTAssertEqual(try XCTUnwrap(body.brep, what).meshesCoarse, true, "\(what): took the coarse path")
+            let exact = try bodyVolume(vm, post)
+            // Coarse facets cut about 2 % off the coil; a hole would show as an open mesh.
+            let mesh = body.euclidMesh()
+            XCTAssertEqual(KernelOps.volume(of: mesh), exact, accuracy: exact * 0.03, what)
+            XCTAssertTrue(mesh.isWatertight, "\(what): the mesh on screen is whole")
+            // Edge lines and face numbers read off that same coarse mesh.
+            XCTAssertNotNil(body.render.kernelEdgeSegments, what)
+            let channel = OCCTKernel.renderMeshFaceChannel(from: try XCTUnwrap(body.brep))
+            XCTAssertEqual(channel.count, body.render.triangleCount, what)
+            return exact
+        }
+        let joined = try assertExact("join")
+        let owner = try XCTUnwrap(vm.session.document.features.nodes.last).id
+
+        // A 1 x 1 hole, 5 mm up from the post's foot.
+        let rect = UUID()
+        var plane = SketchPlane.ground
+        plane.origin = SIMD3(0, -25, 0)
+        let sketch = Sketch(name: "Hole", plane: plane, entities: [
+            .rect(id: rect, min: SIMD2(9.5, 4.5), max: SIMD2(10.5, 5.5)),
+        ])
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        let hole = FeatureNode(
+            id: FeatureID(), name: "Hole",
+            kind: .extrude(
+                profile: ProfileRef(sketchID: sketch.id, entityIDs: [rect], holeEntityIDs: [],
+                                    seedPoint: SIMD2(10, 5)),
+                plane: PlaneRef(source: .sketch(sketch.id)), distance: Expr(value: 10), symmetric: false,
+                boolean: BooleanIntent(op: .subtract, resolvedTargets: [BodyRef(producer: owner, bodyID: post)]),
+                extraProfiles: []),
+            outputBodyIDs: [post])
+        vm.session.recordAndRebuild([hole], title: "Hole") {}
+        waitUntil("hole") { !vm.session.isRebuildPending }
+        XCTAssertNil(vm.session.lastEvalErrors[hole.id])
+        let holed = try assertExact("extrude cut")
+        XCTAssertEqual(holed, joined - 5, accuracy: 1e-2)
+
+        // Then a body boolean: a 4 x 4 x 10 block, 5 mm of it past the foot.
+        let block = addBox(vm, x: 10, z: -5, height: 10, base: -25)
+        let blockNode = try XCTUnwrap(vm.session.document.features.nodes.last).id
+        let union = FeatureNode(
+            id: FeatureID(), name: "Union",
+            kind: .boolean(kind: .union, target: BodyRef(producer: hole.id, bodyID: post),
+                           tools: [BodyRef(producer: blockNode, bodyID: block)]),
+            outputBodyIDs: [post])
+        vm.session.recordAndRebuild([union], title: "Union") {}
+        waitUntil("union") { !vm.session.isRebuildPending }
+        XCTAssertNil(vm.session.lastEvalErrors[union.id])
+        XCTAssertEqual(try assertExact("union"), joined + 80, accuracy: 1e-2)
+    }
+
+    func testCancellingTheOverlapSearchKeepsTheTool() throws {
+        let vm = try armed()
+        addBox(vm, x: 10, z: -5)
+        waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        vm.cancelRevolveCommit()
+        XCTAssertFalse(vm.isComputingRevolveCommit)
+        // Nothing else changes until the search is over, so only the cancel
+        // can stop its result.
+        waitUntil("the search ends") { EditorViewModel.RevolvePreviewDebug.searchesEnded == 1 }
+        XCTAssertFalse(vm.session.isRebuildPending)
+        XCTAssertNotNil(vm.toolContext, "the tool stays")
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertEqual(vm.session.document.features.nodes.count, 1, "nothing committed")
+        vm.setRevolveAngle(90)
+        waitUntil("exact 90 lands") { self.showsExact(vm, 90) }
+        XCTAssertEqual(vm.session.document.bodies.count, 1, "nothing committed")
+        vm.commitTool()
+        waitDone(vm)
     }
     #endif
 }

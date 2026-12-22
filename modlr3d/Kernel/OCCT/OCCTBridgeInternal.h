@@ -328,7 +328,8 @@ double M3DSpanExactArea(const TopoDS_Face &face);
 OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
                                 double linearDeflection,
                                 double angularDeflection,
-                                bool useCache = false);
+                                bool useCache = false,
+                                double deadlineSeconds = kM3DKernelDeadlineSeconds);
 void M3DFaceMeshClearAll();
 void M3DFaceMeshGetLastStats(long *hits, long *misses);
 bool M3DPlausibleSectionCounts(NSData *data);

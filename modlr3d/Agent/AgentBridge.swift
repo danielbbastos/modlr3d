@@ -399,7 +399,7 @@ final class AgentBridge {
                     extraProfiles: []),
                 outputBodyIDs: [BodyID()]), on: viewModel)
 
-        case let .revolve(sketchID, seed, axis, angleDegrees, booleanOp, targets):
+        case let .revolve(sketchID, seed, axis, angleDegrees, booleanOp, targets, elevation):
             guard session.document.sketches.contains(where: { $0.id == sketchID }) else {
                 return execMissing("sketch", sketchID.raw.uuidString)
             }
@@ -413,7 +413,8 @@ final class AgentBridge {
                     plane: PlaneRef(source: .sketch(sketchID)),
                     axis: AxisRef(source: .explicit(axis)),
                     angle: Expr(value: angleDegrees),
-                    boolean: intent),
+                    boolean: intent,
+                    elevation: elevation == 0 ? nil : Expr(value: elevation)),
                 outputBodyIDs: [BodyID()]), on: viewModel)
 
         case let .pattern(bodyID, spec):
@@ -719,8 +720,12 @@ final class AgentBridge {
         // touch, so a failed feature can still look like it moved something.
         if let mine = errors[node.id] {
             payload["failed"] = true
-            payload["message"] = "\(node.name) was recorded but did not build: \(mine). "
-                + "For a profile feature the usual cause is a seed point outside any closed region."
+            var message = "\(node.name) was recorded but did not build: \(mine)."
+            // A kernel failure names its own cause; the others usually mean the profile.
+            if case .kernelFailure = mine {} else {
+                message += " For a profile feature the usual cause is a seed point outside any closed region."
+            }
+            payload["message"] = message
         } else if produced.isEmpty && changed.isEmpty && removed.isEmpty {
             payload["warning"] = "The feature was recorded but changed nothing — no body was "
                 + "added, modified or removed. For a boolean, check the tools actually "

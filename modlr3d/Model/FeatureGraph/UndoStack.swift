@@ -69,6 +69,16 @@ final class UndoStack {
         redoCommands.append(command)
     }
 
+    /// Undo the step below the top `count` without offering Redo: a step the
+    /// app takes back itself, because what it built was refused, is not the
+    /// person's to redo. The steps above must be ones it commuted below
+    /// (`insertBeforeTop`), so reverting it leaves them as they are.
+    func rollBack(belowTop count: Int, on document: inout DesignDocument) {
+        let index = undoCommands.count - 1 - count
+        guard undoCommands.indices.contains(index) else { return }
+        undoCommands.remove(at: index).revert(in: &document)
+    }
+
     func redo(on document: inout DesignDocument) {
         guard let command = redoCommands.popLast() else { return }
         command.apply(to: &document)

@@ -247,10 +247,19 @@ struct PullArrowState: Equatable {
     }
 }
 
-/// Revolve's ring handle: a ring about the axis through the profile's
-/// centroid, the start radius, the end radius and the curved arrow at the
-/// current angle. World space, from the profile and axis (`RevolveGizmoOverlay`
-/// draws it; the viewport grabs the arrow at `handlePoint`).
+/// Which of Revolve's two handles: the ring's curved arrow (angle) or the
+/// straight arrow on the axis (elevation).
+enum RevolveHandle: Equatable {
+    case angle
+    case elevation
+}
+
+/// Revolve's handles: a ring about the axis through the profile's centroid,
+/// the start radius, the end radius and the curved arrow at the current
+/// angle, plus a straight arrow on the axis at the elevation. World space,
+/// from the profile and axis (`RevolveGizmoOverlay` draws them; the viewport
+/// grabs the curved arrow at `handlePoint`, the straight one at `liftPoint`).
+/// The ring stays at the section's start height whatever the elevation.
 struct RevolveHandleState: Equatable {
     /// The profile centroid projected onto the axis.
     var center: SIMD3<Double>
@@ -262,6 +271,10 @@ struct RevolveHandleState: Equatable {
     var radius: Double
     /// Signed degrees.
     var angle: Double
+    /// Signed mm along `axis` over the whole turn; 0 is flat.
+    var elevation: Double = 0
+    /// The handle last used (drawn in the accent colour).
+    var activeHandle: RevolveHandle = .angle
     var isValid: Bool
     /// The picked axis, drawn as a line through the section's extent.
     var axisStart: SIMD3<Double>
@@ -281,6 +294,10 @@ struct RevolveHandleState: Equatable {
 
     /// Where the curved arrow sits (and is grabbed).
     var handlePoint: SIMD3<Double> { point(atDegrees: angle) }
+
+    /// Where the elevation arrow sits (and is grabbed): the ring centre
+    /// raised by the elevation.
+    var liftPoint: SIMD3<Double> { center + axis * elevation }
 
     var isFullTurn: Bool { abs(abs(angle) - 360) < 1e-9 }
 }

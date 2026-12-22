@@ -10,12 +10,13 @@
 //    the axis); the angle of that point about the axis is measured
 //    right-handed, the way a positive revolve turns, and unwrapped tick to
 //    tick so a drag can run past a half turn.
-//  - The total accumulates from the value at grab and is clamped to a full
-//    turn either way, absorbing overshoot: turning back after running past
-//    the limit responds at once.
-//  - Grabbed at a full turn, the drag restarts from 0 in the direction it
-//    moves (a small backward move reads -5, not 355); until the first whole
-//    step it still reads as the full turn.
+//  - The total accumulates from the value at grab and is clamped to `limit`
+//    either way (a full turn when flat, many turns for a coil), absorbing
+//    overshoot: turning back after running past the limit responds at once.
+//  - Flat and grabbed at a full turn, the drag restarts from 0 in the
+//    direction it moves (a small backward move reads -5, not 355); until the
+//    first whole step it still reads as the full turn. A coil has no such
+//    edge: grabbed at 360 it carries on to 365 or back to 355.
 //  - With the ring nearly edge-on to the view (decided at grab, kept for the
 //    drag) the ray angle is unreliable, so the screen distance along the
 //    ring's projected tangent at the handle is used instead, converted to an
@@ -38,6 +39,8 @@ nonisolated struct RevolveRingDrag {
     /// The ring was edge-on at grab: the screen fallback drives the drag.
     let usesScreenFallback: Bool
 
+    /// Largest |angle|, degrees: 360 flat, `RevolveValidity.maxDegrees` elevated.
+    let limit: Double
     /// Unsnapped, clamped angle accumulated so far (from 0 after a restart).
     private(set) var continuous: Double
     /// Grabbed at a full turn and not yet a whole step away from it.
@@ -45,14 +48,13 @@ nonisolated struct RevolveRingDrag {
     private var lastRayAngle: Double?
     private var lastScreenAlong: Double = 0
 
-    static let limit = 360.0
     /// |cos| between the view ray and the axis below which the ring counts
     /// as edge-on.
     static let edgeOnCosine = 0.2
 
     init(center: SIMD3<Double>, axis: SIMD3<Double>, radial: SIMD3<Double>, radius: Double,
          startValue: Double, grabOrigin: SIMD3<Double>, grabDirection: SIMD3<Double>,
-         snapToGrid: Bool) {
+         snapToGrid: Bool, limit: Double = 360) {
         let a = simd_normalize(axis)
         self.center = center
         self.axis = a
@@ -62,11 +64,13 @@ nonisolated struct RevolveRingDrag {
         self.radius = max(radius, 1e-9)
         self.startValue = startValue
         self.snapToGrid = snapToGrid
+        self.limit = limit
         let dir = simd_normalize(grabDirection)
         self.usesScreenFallback = abs(simd_dot(dir, a)) < Self.edgeOnCosine
-        let fullTurn = abs(abs(startValue) - Self.limit) < 1e-9
+        // Only a flat revolve tops out at a full turn.
+        let fullTurn = limit <= 360 && abs(abs(startValue) - 360) < 1e-9
         self.restartPending = fullTurn
-        self.continuous = fullTurn ? 0 : max(-Self.limit, min(Self.limit, startValue))
+        self.continuous = fullTurn ? 0 : max(-limit, min(limit, startValue))
         if !usesScreenFallback {
             lastRayAngle = rayAngle(origin: grabOrigin, direction: dir)
         }
@@ -109,7 +113,7 @@ nonisolated struct RevolveRingDrag {
     /// Add `delta` degrees, clamped (overshoot absorbed).
     mutating func apply(_ delta: Double) {
         guard delta.isFinite else { return }
-        continuous = max(-Self.limit, min(Self.limit, continuous + delta))
+        continuous = max(-limit, min(limit, continuous + delta))
         if restartPending, Self.leftFullTurn(continuous, snapToGrid: snapToGrid) {
             restartPending = false
         }

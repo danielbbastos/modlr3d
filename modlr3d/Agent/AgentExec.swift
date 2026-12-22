@@ -80,8 +80,11 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
     /// `FeatureGraph` converts once at the OCCT boundary (`angle.value * .pi / 180`).
     /// Converting here too silently produced a 6.28-DEGREE revolve that still
     /// looked like a plausible solid — a wrong model, not an error.
+    /// `elevation` is mm along the axis direction over the whole sweep (a
+    /// coil); 0 is a flat revolve.
     case revolve(sketch: SketchID, seed: SIMD2<Double>, axis: RevolveAxis,
-                 angleDegrees: Double, boolean: BooleanIntent.Op, targets: [BodyID])
+                 angleDegrees: Double, boolean: BooleanIntent.Op, targets: [BodyID],
+                 elevation: Double)
     case pattern(body: BodyID, spec: PatternSpec)
     case mirror(body: BodyID, plane: SketchPlane, keepOriginal: Bool)
     /// Move a body in place (same id): a rigid delta, rotation already folded
@@ -392,13 +395,24 @@ nonisolated enum AgentExec {
                 return .failure(.init(code: "degenerate_axis",
                                       message: "\"axisDirection\" must be non-zero — a revolve needs a line to spin about."))
             }
-            let degrees = try angleDegrees(a, "angleDegrees", default: 360)
+            let elevation = try optionalDouble(a, "elevation") ?? 0
+            // More than a turn only makes sense lifted (a coil); the evaluation
+            // guard (`RevolveValidity`) then refuses one that runs into itself.
+            let degrees = try optionalDouble(a, "angleDegrees") ?? 360
+            if elevation == 0, abs(degrees) > 360 {
+                return .failure(.init(code: "angle_out_of_range",
+                                      message: "args.angleDegrees = \(degrees) is outside ±360 degrees; more than a turn needs a non-zero \"elevation\"."))
+            }
+            if abs(degrees) > RevolveValidity.maxDegrees {
+                return .failure(.init(code: "angle_out_of_range",
+                                      message: "args.angleDegrees = \(degrees) is outside ±\(Int(RevolveValidity.maxDegrees)) degrees (100 turns)."))
+            }
             let (op, targets) = try booleanIntent(a)
             return .success(.revolve(
                 sketch: sketch, seed: seed,
                 axis: RevolveAxis(point: point, direction: simd_normalize(direction)),
                 angleDegrees: degrees,
-                boolean: op, targets: targets))
+                boolean: op, targets: targets, elevation: elevation))
         } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
     }
 

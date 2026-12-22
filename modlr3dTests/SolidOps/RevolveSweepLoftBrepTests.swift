@@ -90,7 +90,7 @@ final class RevolveSweepLoftBrepTests: XCTestCase {
                     axis: AxisRef(source: .explicit(
                         RevolveAxis(point: .zero, direction: SIMD2(0, 1)))),
                     angle: Expr(value: 90),
-                    boolean: BooleanIntent(op: .newBody, resolvedTargets: [])),
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []), elevation: nil),
                 outputBodyIDs: [bodyID]),
         ])
 
