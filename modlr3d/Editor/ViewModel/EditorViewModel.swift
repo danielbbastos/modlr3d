@@ -3907,6 +3907,10 @@ final class EditorViewModel {
     var revolveRingDrag: RevolveRingDrag?
     /// The elevation arrow's drag in progress.
     var revolveLiftDrag: RevolveLiftDrag?
+    /// The turns a coil had when its elevation went to 0 (which shows ±360),
+    /// given back if the elevation leaves 0 again. The options field applies
+    /// every keystroke, so typing "0.5" passes through 0.
+    var revolveAngleBeforeFlat: Double?
     var isDraggingRevolve: Bool { revolveRingDrag != nil || revolveLiftDrag != nil }
     /// The handle last dragged or typed into: it is drawn blue, the other light.
     var revolveActiveHandle: RevolveHandle = .angle

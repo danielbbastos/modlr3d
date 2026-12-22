@@ -126,6 +126,18 @@ final class CoilSolidTests: XCTestCase {
         }
     }
 
+    /// Up to the most turns a revolve may make (`RevolveValidity.maxDegrees`).
+    /// OCCT approximates along the helix with 30 spans by default, about one a
+    /// turn, and past that built a "valid" solid with whole turns missing.
+    func testLongCoilsKeepEveryTurn() throws {
+        for c in try cases() {
+            // Each hole is a boolean cut that takes seconds at this length.
+            for turns in c.holes.isEmpty ? [50.0, 100] : [50] {
+                check(c, degrees: turns * 360, elevation: turns * 12)
+            }
+        }
+    }
+
     func testCoilRecordsHistoryForWallsAndCaps() throws {
         let c = try cases()[1]
         let history = OCCTShapeHistory()

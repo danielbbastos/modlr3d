@@ -55,10 +55,12 @@ final class RevolvePreviewTests: XCTestCase {
     }
 
     /// Revolve armed about u = 0 at a full turn, its exact body landed.
-    private func armed() throws -> EditorViewModel {
+    /// `section` holds the point (10, 5).
+    private func armed(section: SketchEntity = .rect(id: UUID(), min: SIMD2(5, 0), max: SIMD2(15, 10)))
+        throws -> EditorViewModel {
         let vm = try makeViewModel()
         let sketch = Sketch(name: "S", plane: .ground, entities: [
-            .rect(id: UUID(), min: SIMD2(5, 0), max: SIMD2(15, 10)),
+            section,
             .line(id: UUID(), a: SIMD2(0, -5), b: SIMD2(0, 15)),
             .line(id: UUID(), a: SIMD2(20, -5), b: SIMD2(20, 15)),
             .line(id: UUID(), a: SIMD2(10, -6), b: SIMD2(10, -2)),
@@ -634,6 +636,164 @@ final class RevolvePreviewTests: XCTestCase {
         vm.endRevolveLiftDrag()
         XCTAssertEqual(vm.toolContext?.elevation, 0)
         XCTAssertEqual(vm.toolContext?.angle, 360)
+    }
+
+    /// The options field applies every keystroke: typing "0.5" passes through
+    /// 0, which must not cost the coil its turns.
+    func testTypingAnElevationThroughZeroKeepsTheTurns() throws {
+        let vm = try armed()
+        vm.setRevolveElevation(40)
+        vm.setRevolveAngle(-1080)
+        for typed in [0, 0, -0.0, 50] { vm.setRevolveElevation(typed) }
+        XCTAssertEqual(vm.toolContext?.elevation, 50)
+        XCTAssertEqual(vm.toolContext?.angle, -1080)
+        // An angle set while flat is the one that counts.
+        vm.setRevolveElevation(0)
+        XCTAssertEqual(vm.toolContext?.angle, -360)
+        vm.setRevolveAngle(90)
+        vm.setRevolveElevation(50)
+        XCTAssertEqual(vm.toolContext?.angle, 90)
+    }
+
+    // MARK: Done beside other bodies
+
+    /// A box centred at (x, z) with its base at y = `base`, as a history feature.
+    @discardableResult
+    private func addBox(_ vm: EditorViewModel, x: Double, z: Double, side: Double = 4, height: Double = 40,
+                        base: Double = 0) -> BodyID {
+        let body = BodyID()
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(x, base, z)
+        vm.session.recordAndRebuild([FeatureNode(
+            id: FeatureID(), name: "Box",
+            kind: .primitive(spec: .box(width: side, depth: side, height: height), placement: placement),
+            outputBodyIDs: [body])], title: "Box") {}
+        waitUntil("box") { !vm.session.isRebuildPending && vm.session.document.body(with: body) != nil }
+        return body
+    }
+
+    private func bodyVolume(_ vm: EditorViewModel, _ id: BodyID) throws -> Double {
+        OCCTKernel.volume(try XCTUnwrap(vm.session.document.body(with: id)?.brep))
+    }
+
+    private func waitDone(_ vm: EditorViewModel) {
+        waitUntil("done") { vm.toolContext == nil && !vm.session.isRebuildPending }
+    }
+
+    func testDoneOverABodyJoinsItWithoutHoldingTheMainActor() throws {
+        let vm = try armed()
+        let box = addBox(vm, x: 10, z: -5, base: -20)
+        vm.setRevolveElevation(40)
+        vm.setRevolveAngle(720)
+        waitUntil("exact 720 / 40 lands") { self.showsExact(vm, 720, elevation: 40) }
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit, "the overlap is looked for off the main actor")
+        XCTAssertNotNil(vm.toolContext)
+        vm.setRevolveElevation(60)
+        vm.setBooleanOverride(.newBody)
+        XCTAssertEqual(vm.toolContext?.elevation, 40, "fixed meanwhile")
+        XCTAssertEqual(vm.toolContext?.booleanOverride, .auto, "fixed meanwhile")
+        waitDone(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 1)
+        let joined = try bodyVolume(vm, box)
+        XCTAssertGreaterThan(joined, volume(720) + 100)
+        XCTAssertLessThan(joined, volume(720) + 4 * 4 * 40)
+        XCTAssertFalse(vm.isComputingRevolveCommit)
+    }
+
+    /// A body in the coil's bore is within its bounds but does not meet it.
+    func testDoneAroundABodyInTheBoreMakesANewBody() throws {
+        let vm = try armed()
+        let rod = addBox(vm, x: 0, z: -5, side: 2, height: 2)
+        vm.setRevolveElevation(40)
+        waitUntil("exact 360 / 40 lands") { self.showsExact(vm, 360, elevation: 40) }
+        vm.commitTool()
+        waitDone(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 2)
+        XCTAssertEqual(try bodyVolume(vm, rod), 8, accuracy: 1e-6)
+    }
+
+    /// Flush contact shares no volume: Auto leaves the body alone, Union joins.
+    func testFlushContactJoinsOnlyOnAnExplicitUnion() throws {
+        for override in [BooleanOverride.auto, .union] {
+            let vm = try armed()
+            addBox(vm, x: 10, z: 2, height: 4)
+            vm.setBooleanOverride(override)
+            waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+            vm.commitTool()
+            waitDone(vm)
+            XCTAssertEqual(vm.session.document.bodies.count, override == .union ? 1 : 2, "\(override)")
+        }
+    }
+
+    func testSubtractCutsEveryBodyItMeetsInOneUndoStep() throws {
+        let vm = try armed()
+        let a = addBox(vm, x: 10, z: -5), b = addBox(vm, x: -10, z: -5)
+        vm.setBooleanOverride(.subtract)
+        waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+        vm.commitTool()
+        waitDone(vm)
+        for id in [a, b] {
+            XCTAssertLessThan(try bodyVolume(vm, id), 4 * 4 * 40 - 50)
+            XCTAssertGreaterThan(try bodyVolume(vm, id), 100)
+        }
+        vm.session.undo()
+        waitUntil("undone") { !vm.session.isRebuildPending }
+        for id in [a, b] { XCTAssertEqual(try bodyVolume(vm, id), 640, accuracy: 1e-6) }
+    }
+
+    func testACutThatWouldRemoveABodyWholeChangesNothing() throws {
+        let vm = try armed()
+        let a = addBox(vm, x: 10, z: -5), inside = addBox(vm, x: -10, z: -5, side: 2, height: 2)
+        vm.setBooleanOverride(.subtract)
+        waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+        vm.commitTool()
+        waitUntil("refused") { vm.errorMessage != nil && !vm.session.isRebuildPending }
+        XCTAssertEqual(try bodyVolume(vm, a), 640, accuracy: 1e-6)
+        XCTAssertEqual(try bodyVolume(vm, inside), 8, accuracy: 1e-6)
+    }
+
+    /// The kernel can't tessellate a round coil this long before its deadline;
+    /// that must cost neither the preview nor, joined to a body, the exact solid.
+    func testALongRoundCoilBuildsAloneAndJoined() throws {
+        let expected = 4 * .pi * 2 * .pi * 10 * 20.0
+        for joined in [false, true] {
+            let vm = try armed(section: .circle(id: UUID(), center: SIMD2(10, 5), radius: 2))
+            let post = joined ? addBox(vm, x: 10, z: -5, base: -20) : nil
+            vm.setRevolveElevation(100)
+            vm.setRevolveAngle(7200)
+            waitUntil("exact 7200 / 100 lands") { self.showsExact(vm, 7200, elevation: 100) }
+            XCTAssertNil(vm.revolveInvalidReason)
+            vm.commitTool()
+            waitUntil("done", timeout: 60) { vm.toolContext == nil && !vm.session.isRebuildPending }
+            XCTAssertEqual(vm.session.document.bodies.count, 1)
+            let body = try XCTUnwrap(vm.session.document.bodies.first)
+            let exact = try bodyVolume(vm, body.id)
+            if joined {
+                XCTAssertEqual(body.id, post)
+                XCTAssertGreaterThan(exact, expected + 100)
+                XCTAssertLessThan(exact, expected + 640)
+            } else {
+                XCTAssertEqual(exact, expected, accuracy: expected * 1e-3)
+            }
+            XCTAssertEqual(KernelOps.volume(of: body.euclidMesh()), exact, accuracy: exact * 0.02,
+                           "the mesh on screen is whole")
+        }
+    }
+
+    func testCancellingTheOverlapSearchKeepsTheTool() throws {
+        let vm = try armed()
+        addBox(vm, x: 10, z: -5)
+        waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        vm.cancelRevolveCommit()
+        XCTAssertFalse(vm.isComputingRevolveCommit)
+        vm.setRevolveAngle(90)
+        waitUntil("exact 90 lands") { self.showsExact(vm, 90) }
+        XCTAssertEqual(vm.session.document.bodies.count, 1, "nothing committed")
+        vm.commitTool()
+        waitDone(vm)
     }
     #endif
 }

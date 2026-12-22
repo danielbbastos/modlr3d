@@ -112,13 +112,17 @@ nonisolated extension FeatureGraph {
         // the mesh result would silently drop the brep on the next save.
         var result: Body?
         var resultHandle: BRepHandle?
+        var coarse = false
         var resultNames: [Int: ElementName] = [:]
         switch OCCTKernel.composedBooleanResultWithAncestry(kind, target: target, tool: toolBody) {
         case let .success((outcome, ancestry)):
             var body = Body(
                 id: target.id, name: target.name, transform: .identity, primitive: nil,
                 euclidMesh: Euclid.Mesh([]), revision: nextRevision())
-            if body.adoptBRep(outcome.handle) {
+            // Too big to mesh at render quality in time (a long coil): coarser,
+            // rather than losing the exact solid to the mesh path below.
+            coarse = !body.adoptBRep(outcome.handle)
+            if !coarse || body.adoptBRep(outcome.handle, coarse: true) {
                 result = body
                 resultHandle = outcome.handle
                 // Inherit / mint through the boolean's ancestry: the target's
@@ -154,7 +158,7 @@ nonisolated extension FeatureGraph {
         if let resultHandle, !resultNames.isEmpty {
             table = ElementNaming.attach(
                 resultNames, to: table,
-                channel: OCCTKernel.renderMeshFaceChannel(from: resultHandle))
+                channel: OCCTKernel.renderMeshFaceChannel(from: resultHandle, coarse: coarse))
         }
         state.put(result, table: table)
         if !resultNames.isEmpty { state.kernelNames[result.id] = resultNames }

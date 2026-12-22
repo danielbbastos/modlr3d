@@ -458,27 +458,6 @@ extension EditorViewModel {
         return false
     }
 
-    func commitRevolve(_ context: ToolContext, angle: Double, elevation: Double) {
-        // Signed: a negative angle turns the other way.
-        guard abs(angle) > 1e-6, let preview = context.preview,
-              let plan = revolvePlan(for: context) else {
-            cancelTool()
-            return
-        }
-        // The revolved solid has no push/pull direction: no subtract sample;
-        // overlapping bodies merge by union, otherwise it's a new body. The
-        // scan for them takes the light mesh: the exact solid's display
-        // triangles (tens of thousands on a round section) would hold the
-        // main actor for seconds.
-        commitToolResult(
-            preview: preview,
-            mergeTool: ApproximateRevolve.euclidMesh(plan, angleDegrees: angle, elevation: elevation),
-            sample: nil,
-            title: L("Revolve"),
-            context: context
-        )
-    }
-
     /// Shared commit tail: honor the Boolean badge override, or scan candidate
     /// bodies for an automatic boolean (inside `sample` → subtract,
     /// overlapping → union), else add a new stand-alone body from the preview.
@@ -699,6 +678,16 @@ extension EditorViewModel {
         // The mesh path: the fallback when the replay reports an error, and
         // the path for multi-body cuts and non-feature targets.
         func meshFallback() {
+            // Revolve: each mesh cut can take seconds on the main actor (a
+            // coil), so when history owns every body the replay goes first and
+            // the meshes are made only if it fails.
+            if targets.count > 1, case .revolve = context.kind {
+                let nodes = targets.compactMap { ownedNode(for: $0.target) }
+                if nodes.count == targets.count {
+                    replay(nodes, extra: hides)
+                    return
+                }
+            }
             // Work every target out before changing any: a refused cut changes
             // nothing and leaves the tool up.
             guard let replacements = buildReplacements() else { return }
@@ -710,39 +699,50 @@ extension EditorViewModel {
                 var nodes: [FeatureNode] = []
                 var unowned: [DocumentCommand] = []
                 for (entry, replacement) in zip(targets, replacements) {
-                    if let owner = featureNode(owning: entry.target.id),
-                       let node = toolFeatureNode(
-                           context: context,
-                           boolean: BooleanIntent(
-                               op: kind.featureOp,
-                               resolvedTargets: [BodyRef(producer: owner.id, bodyID: entry.target.id)]),
-                           outputBodyIDs: [entry.target.id]) {
+                    if let node = ownedNode(for: entry.target) {
                         nodes.append(node)
                     } else {
                         unowned.append(replacement)
                     }
                 }
                 if !nodes.isEmpty {
-                    toolCommitOutstanding = true
-                    let generation = toolGeneration
-                    session.recordAndRebuild(nodes, extra: unowned + hides, title: title) { [weak self] in
-                        guard let self else { return }
-                        self.toolCommitOutstanding = false
-                        ui = generation == self.toolGeneration
-                        let replayed = nodes.allSatisfy { self.session.lastEvalErrors[$0.id] == nil }
-                        if replayed, targets.allSatisfy(self.replayIsSound) {
-                            self.finishToolCommitIfCurrent(ui)
-                            return
-                        }
-                        self.session.undo()
-                        if let freshReplacements = buildReplacements() {
-                            meshCommit(freshReplacements)
-                        }
-                    }
+                    replay(nodes, extra: unowned + hides)
                     return
                 }
             }
             meshCommit(replacements)
+        }
+
+        /// This commit's boolean on one body that has history.
+        func ownedNode(for target: Body) -> FeatureNode? {
+            guard let owner = featureNode(owning: target.id) else { return nil }
+            return toolFeatureNode(
+                context: context,
+                boolean: BooleanIntent(
+                    op: kind.featureOp,
+                    resolvedTargets: [BodyRef(producer: owner.id, bodyID: target.id)]),
+                outputBodyIDs: [target.id])
+        }
+
+        /// Record one history step per body; the meshes if any of them fails.
+        func replay(_ nodes: [FeatureNode], extra: [DocumentCommand]) {
+            toolCommitOutstanding = true
+            let generation = toolGeneration
+            session.recordAndRebuild(nodes, extra: extra, title: title) { [weak self] in
+                guard let self else { return }
+                self.toolCommitOutstanding = false
+                ui = generation == self.toolGeneration
+                let replayed = nodes.allSatisfy { self.session.lastEvalErrors[$0.id] == nil }
+                    && targets.allSatisfy { self.session.document.body(with: $0.target.id) != nil }
+                if replayed, targets.allSatisfy(self.replayIsSound) {
+                    self.finishToolCommitIfCurrent(ui)
+                    return
+                }
+                self.session.undo()
+                if let freshReplacements = buildReplacements() {
+                    meshCommit(freshReplacements)
+                }
+            }
         }
 
         func meshCommit(_ replacements: [ReplaceBodyCommand]) {

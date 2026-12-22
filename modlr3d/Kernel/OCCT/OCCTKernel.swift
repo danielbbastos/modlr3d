@@ -1660,6 +1660,13 @@ nonisolated enum OCCTKernel {
         return MeasureQuery.Span(distance: v[0], a: SIMD3(v[1], v[2], v[3]), b: SIMD3(v[4], v[5], v[6]))
     }
 
+    /// The gap between two solids in the same frame; 0 when they meet or one
+    /// is inside the other. Nil when the kernel can't tell.
+    static func minimumDistance(_ a: BRepHandle, _ b: BRepHandle) -> Double? {
+        minimumDistance(MeasureKernelPiece(shape: a, kind: .body, index: 0),
+                        MeasureKernelPiece(shape: b, kind: .body, index: 0))?.distance
+    }
+
     /// Tight bounds of the exact geometry in the body's own frame — no
     /// tessellation chord error, no tolerance padding. Nil for an empty
     /// shape.
@@ -1940,11 +1947,13 @@ nonisolated enum OCCTKernel {
         kernelEdgeData(from: handle, coarse: coarse, remesh: remesh)?.segments
     }
 
-    static func renderMeshFaceChannel(from handle: BRepHandle) -> [UInt32] {
+    /// `coarse` as the render mesh it must line up with was made.
+    static func renderMeshFaceChannel(from handle: BRepHandle, coarse: Bool = false) -> [UInt32] {
         OCCTBridge.renderMesh(
             from: handle.shape,
-            angularDeflection: renderAngularDeflection,
-            linearDeflection: renderLinearDeflection).faceIndices.uint32Array()
+            angularDeflection: coarse ? coarseAngularDeflection : renderAngularDeflection,
+            linearDeflection: coarse ? coarseLinearDeflection : renderLinearDeflection)
+            .faceIndices.uint32Array()
     }
 
     /// 5 doubles per entry — `cx, cy, rx, ry, rotation` — parallel to the

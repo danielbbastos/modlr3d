@@ -344,14 +344,6 @@ struct ToolOptionsForm: View {
                         step: { viewModel.stepRevolveElevation(up: $0) })
                 }
             }
-            if let reason = viewModel.revolveInvalidReason {
-                Text(reason)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 4)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("RevolveRefusal")
-            }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Result")
                     .font(.footnote)
@@ -363,7 +355,17 @@ struct ToolOptionsForm: View {
                     }
                 }
             }
-            note(L("Drag the ring to turn, or the arrow to raise"))
+            // The reason takes the hint's place, at a fixed height: a value
+            // passes through invalid ones while it is typed, and a popover
+            // that resizes moves the keypad from under the next tap.
+            let reason = viewModel.revolveInvalidReason
+            Text(reason ?? L("Drag the ring to turn, or the arrow to raise"))
+                .font(.footnote)
+                .foregroundStyle(reason == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                .lineLimit(3, reservesSpace: true)
+                .padding(.horizontal, 4)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(reason == nil ? "RevolveHint" : "RevolveRefusal")
         }
         .disabled(viewModel.isComputingRevolveCommit)
     }

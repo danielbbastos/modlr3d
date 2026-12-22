@@ -380,6 +380,20 @@ extension EditorViewModel {
         case let .failure(error)?:
             return (nil, error.message, error.isFinal)
         case let .success(handle)?:
+            if elevation != 0, let plan = ApproximateRevolve.plan(
+                profile: request.profile, holes: request.holes, plane: plane, axis: axis) {
+                // As `emitFullSolid` shows the committed coil: the exact solid
+                // under the light mesh. The kernel's own tessellation takes
+                // 36k triangles a turn on a round section and gives up at its
+                // deadline from about ten turns.
+                var body = Body(
+                    id: BodyID(), name: "Tool Preview", transform: .identity, primitive: nil,
+                    euclidMesh: ApproximateRevolve.euclidMesh(
+                        plan, angleDegrees: request.input.angle, elevation: elevation),
+                    revision: 0)
+                body.brep = handle
+                return (body, nil, false)
+            }
             var body = Body(id: BodyID(), name: "Tool Preview", transform: .identity,
                             primitive: nil, euclidMesh: Euclid.Mesh([]), revision: 0)
             guard body.adoptBRep(handle) else {
@@ -457,15 +471,24 @@ extension EditorViewModel {
     /// The angle, clamped for the current elevation (degrees, signed).
     /// Fixed while a Done waits: a new angle would drop that Done.
     func applyRevolveAngle(_ angle: Double) {
-        guard let elevation = toolContext?.elevation else { return }
+        guard !isComputingRevolveCommit, let elevation = toolContext?.elevation else { return }
+        revolveAngleBeforeFlat = nil
         applyRevolveValue(angle: angle, elevation: elevation)
     }
 
     /// The elevation (mm along the axis, signed; 0 flat). Back to 0 clamps
-    /// the angle to a full turn. Fixed while a Done waits.
+    /// the angle to a full turn; leaving 0 again gives the turns back, unless
+    /// the angle was set meanwhile. Fixed while a Done waits.
     func applyRevolveElevation(_ elevation: Double) {
-        guard let angle = toolContext?.angle else { return }
-        applyRevolveValue(angle: angle, elevation: elevation)
+        guard !isComputingRevolveCommit, elevation.isFinite,
+              let angle = toolContext?.angle, let current = toolContext?.elevation else { return }
+        if elevation == 0 {
+            if current != 0, abs(angle) > 360 { revolveAngleBeforeFlat = angle }
+            applyRevolveValue(angle: angle, elevation: 0)
+        } else {
+            applyRevolveValue(angle: revolveAngleBeforeFlat ?? angle, elevation: elevation)
+            revolveAngleBeforeFlat = nil
+        }
     }
 
     /// The largest |angle| at `elevation`.
@@ -513,6 +536,7 @@ extension EditorViewModel {
         guard case .extruding = mode, let handle = revolveHandleState,
               !revolvePreviewSession.isComputingCommit else { return false }
         revolveLiftDrag = nil
+        revolveAngleBeforeFlat = nil
         revolveActiveHandle = .angle
         revolveRingDrag = RevolveRingDrag(
             center: handle.center, axis: handle.axis, radial: handle.radial,
@@ -545,6 +569,7 @@ extension EditorViewModel {
         guard case .extruding = mode, let handle = revolveHandleState,
               !revolvePreviewSession.isComputingCommit else { return false }
         revolveRingDrag = nil
+        revolveAngleBeforeFlat = nil
         revolveActiveHandle = .elevation
         revolveLiftDrag = RevolveLiftDrag(
             origin: handle.center, axis: handle.axis,
@@ -629,6 +654,92 @@ extension EditorViewModel {
         revolvePreviewSession.deferCommitUntilIdle(input)
     }
 
+    /// Commit the exact `preview`: a new body, or a boolean with the bodies it
+    /// really meets. Finding those can take seconds against a coil's mesh, so
+    /// it runs off the main actor (under the "Computing…" panel); with no
+    /// body near there is nothing to find and it commits at once.
+    func commitRevolve(_ context: ToolContext, angle: Double, elevation: Double) {
+        // Signed: a negative angle turns the other way.
+        guard abs(angle) > 1e-6, let preview = context.preview,
+              let plan = revolvePlan(for: context) else {
+            cancelTool()
+            return
+        }
+        guard !(toolCommitOutstanding && session.isRebuildPending) else { return }
+        let override = context.booleanOverride
+        // A little wider than the display mesh, which cuts corners on curves:
+        // by at most the sagitta of its coarsest ring step.
+        let slack = 0.05 + plan.maxRadius * (1 - cos(.pi / Double(ApproximateRevolve.minRingsPerTurn)))
+        let bounds = Self.worldBounds(of: preview), pad = Vector(slack, slack, slack)
+        let gate = Euclid.Bounds(min: bounds.min - pad, max: bounds.max + pad)
+        let candidates = override == .newBody ? [] : booleanCandidates(for: context).filter {
+            context.sourceBody == $0.id || gate.intersects(Self.worldBounds(of: $0))
+        }
+        if override == .newBody || (override == .auto && candidates.isEmpty) {
+            addStandaloneToolBody(preview: preview, title: L("Revolve"), context: context)
+            return
+        }
+        guard let input = currentRevolveInput else { return }
+        let sourceID = context.sourceBody
+        let token = revolvePreviewSession.beginDetachedCommit()
+        let dispatchedChangeCount = session.changeCount
+        Task { [weak self] in
+            let (mergeTool, touched) = await Task.detached(priority: .userInitiated) {
+                OCCTKernel.withCancelToken(token.occtToken) {
+                    // The light mesh, not the exact solid's display triangles.
+                    let mergeTool = ApproximateRevolve.euclidMesh(plan, angleDegrees: angle, elevation: elevation)
+                    var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
+                    for target in candidates where !token.isCancelled {
+                        let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
+                        guard target.id == sourceID || Self.revolveTouches(
+                            target, worldTarget: worldTarget, tool: preview.brep, toolMesh: mergeTool,
+                            countsContact: override == .union) else { continue }
+                        // A revolve has no push direction, so it never subtracts by itself.
+                        touched.append((target, worldTarget, false))
+                        // Only a cut takes more than the first.
+                        if override != .subtract { break }
+                    }
+                    return (mergeTool, touched)
+                }
+            }.value
+            guard let self, self.revolvePreviewSession.finishDetachedCommit(token) else { return }
+            guard let current = self.toolContext, self.currentRevolveInput == input,
+                  current.booleanOverride == override,
+                  self.session.changeCount == dispatchedChangeCount else { return }
+            self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: nil,
+                                  title: L("Revolve"), context: current, presetTouched: touched)
+        }
+    }
+
+    /// Whether the revolved solid shares volume with `target` or, for an
+    /// explicit Union (`countsContact`), at least touches it. The kernel
+    /// answers when both are exact; the mesh intersection, slow against a
+    /// coil, only when it can't.
+    nonisolated static func revolveTouches(
+        _ target: Body, worldTarget: Euclid.Mesh, tool: BRepHandle?, toolMesh: Euclid.Mesh,
+        countsContact: Bool
+    ) -> Bool {
+        if let tool, let brep = target.brep,
+           let world = OCCTKernel.transformed(brep, by: target.transform) {
+            if let gap = OCCTKernel.minimumDistance(world, tool) {
+                if gap > 1e-4 { return false }
+                if countsContact { return true }
+            }
+            if case let .success(outcome) = OCCTKernel.booleanResult(
+                world, tool, op: OCCTKernel.booleanOp(.intersect)) {
+                return OCCTKernel.volume(outcome.handle) > 1e-4
+            }
+            // No common solid: flush contact, or an intersection the kernel got
+            // wrong. A cut tells which by what it takes off the body.
+            if case let .success(outcome) = OCCTKernel.booleanResult(
+                world, tool, op: OCCTKernel.booleanOp(.subtract)) {
+                return OCCTKernel.volume(world) - OCCTKernel.volume(outcome.handle) > 1e-4
+            }
+        }
+        let overlap = worldTarget.intersection(toolMesh)
+        return KernelOps.volume(of: overlap) > 1e-4 || (countsContact && !overlap.polygons.isEmpty)
+    }
+
     /// Cancel on the "Computing…" panel: forget the waiting Done, keep the
     /// tool and its preview.
     func cancelRevolveCommit() { revolvePreviewSession.abandonCommit() }
@@ -685,6 +796,7 @@ extension EditorViewModel {
         cancelRevolvePauseTimer()
         revolveRingDrag = nil
         revolveLiftDrag = nil
+        revolveAngleBeforeFlat = nil
         revolveActiveHandle = .angle
         editingRevolveAngle = false
         editingRevolveElevation = false

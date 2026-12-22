@@ -1045,7 +1045,6 @@ OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
     params.Angle = angularDeflection;
     params.Relative = Standard_False;
     params.InParallel = Standard_True;
-#if DEBUG
     // Faces the mesher (re)built: a triangulation handle that differs after
     // meshing, whether the face had none or had one too coarse to keep.
     std::vector<Handle(Poly_Triangulation)> trianglesBefore;   // held, so no address reuse
@@ -1053,11 +1052,25 @@ OCCTRenderMesh *TessellateShape(const TopoDS_Shape &solid,
         TopLoc_Location l0;
         trianglesBefore.push_back(BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0));
     }
-#endif
+    // An interrupted pass leaves half-meshed faces on the shape, and a coarser
+    // retry would keep them as fine enough: holes on screen. Drop them.
+    auto dropUnfinished = [&] {
+        BRep_Builder builder;
+        TopoDS_Compound unfinished;
+        builder.MakeCompound(unfinished);
+        size_t i = 0;
+        for (TopExp_Explorer fx(solid, TopAbs_FACE); fx.More(); fx.Next(), ++i) {
+            TopLoc_Location l0;
+            if (BRep_Tool::Triangulation(TopoDS::Face(fx.Current()), l0) != trianglesBefore[i]) {
+                builder.Add(unfinished, fx.Current());
+            }
+        }
+        BRepTools::Clean(unfinished);
+    };
     M3DPreMeshTori(solid, params, progress->Start());
-    if (deadline->Fired()) return EmptyRenderMesh();
+    if (deadline->Fired()) { dropUnfinished(); return EmptyRenderMesh(); }
     BRepMesh_IncrementalMesh mesher(solid, params, progress->Start());
-    if (deadline->Fired()) return EmptyRenderMesh();
+    if (deadline->Fired()) { dropUnfinished(); return EmptyRenderMesh(); }
 #if DEBUG
     {
         long remeshed = 0;
@@ -2110,7 +2123,10 @@ static bool M3DHelixWire(const double *h, size_t count, TopoDS_Wire &outWire,
     BRepBuilderAPI_MakeEdge me(line, cylinder, 0.0, paramLength);
     if (!me.IsDone()) return false;
     TopoDS_Edge edge = me.Edge();
-    BRepLib::BuildCurves3d(edge, 1e-7);
+    // One B-spline span carries about one turn, and OCCT's default stops at 30
+    // spans WITHOUT failing: past that the curve silently loses turns.
+    const int spans = std::max(30, (int)std::ceil(std::min(turns, 10000.0)) * 4);
+    if (!BRepLib::BuildCurves3d(edge, 1e-7, GeomAbs_C1, 14, spans)) return false;
     BRepBuilderAPI_MakeWire mw(edge);
     if (!mw.IsDone()) return false;
     outWire = mw.Wire();
@@ -2738,6 +2754,13 @@ static void M3DCoilEmitHistory(OCCTShapeHistory *history, const std::vector<M3DC
         // A profile touching the axis builds a solid with a degenerate wall
         // on the axis that BRepCheck rejects: refuse it here, cleanly.
         if (!BRepCheck_Analyzer(solid).IsValid()) return nil;
+        // BRepCheck passes a coil whose walls stray from the helix, so hold the
+        // volume to the exact one: area x the path of the centroid about the
+        // axis (the lift adds nothing). `props` is the section with its holes.
+        // (`M3DVolume` integrates per span; the default rule is 1.6 % off on 50
+        // turns.)
+        const double exact = fabs(props.Mass()) * radius * fabs(angle);
+        if (!(fabs(fabs(M3DVolume(solid)) - exact) <= 1e-3 * exact)) return nil;
         M3DCoilEmitHistory(history, rows, solid);
         OCCTShape *out = [OCCTShape new];
         out->_shape = solid;

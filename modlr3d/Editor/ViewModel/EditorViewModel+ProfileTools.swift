@@ -1107,7 +1107,7 @@ extension EditorViewModel {
     }
 
     func setBooleanOverride(_ result: BooleanOverride) {
-        guard !isComputingFaceCommit else { return }
+        guard !isComputingFaceCommit, !isComputingRevolveCommit else { return }
         guard var context = toolContext, context.booleanOverride != result else { return }
         context.booleanOverride = result
         context.resultSettled = true

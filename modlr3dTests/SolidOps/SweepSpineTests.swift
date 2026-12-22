@@ -116,6 +116,20 @@ final class SweepSpineTests: XCTestCase {
         XCTAssertGreaterThan(left.sampledSpine(perTurn: 24)[1].z, 0)
     }
 
+    /// A long thread keeps every turn (see `CoilSolidTests.testLongCoilsKeepEveryTurn`).
+    func testLongHelixSweepKeepsEveryTurn() throws {
+        for turns in [50.0, 100] {
+            let spec = HelixSpec(axisPoint: .zero, axisDirection: SIMD3(0, 1, 0),
+                                 referenceDirection: SIMD3(1, 0, 0), radius: 10, pitch: 4, turns: turns)
+            let t = spec.tangent(at: 0), radial = SIMD3<Double>(1, 0, 0)
+            let plane = SketchPlane(origin: spec.point(at: 0), xAxis: radial, yAxis: simd_cross(t, radial))
+            let brep = OCCTKernel.sweepSolid(
+                outer: try square(), holes: [], plane: plane, spine: spec.sampledSpine(), helix: spec)
+            XCTAssertEqual(brep.map(OCCTKernel.volume) ?? 0, spec.length, accuracy: spec.length * 1e-4,
+                           "\(turns) turns")
+        }
+    }
+
     /// The section is the SAME size all along: the radius of the arc does not
     /// change V/(A·L) (it did not before either — the flaw was per corner).
     func testRadiusDoesNotMatter() throws {
