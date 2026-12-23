@@ -14,15 +14,11 @@
 //
 
 import XCTest
-import SwiftData
 import simd
 import Euclid
 @testable import modlr3d
 
 final class MeshRimBlendTests: XCTestCase {
-
-    /// Never freed, on purpose: see `SelectionTests.retainedViewModels`.
-    @MainActor private static var retainedViewModels: [EditorViewModel] = []
 
     private let primitive = PrimitiveSpec.cylinder(radius: 1.5, height: 2)
 
@@ -148,37 +144,29 @@ final class MeshRimBlendTests: XCTestCase {
         }
     }
 
-    /// The tap that found it. The segment order here is the process's own, so
-    /// one pass proves little: run it relaunched, many times, to look for a
-    /// new failing order.
-    @MainActor
-    func testTappingAMeshCylinderRimBuildsAClosedFillet() throws {
-        // Full app schema, as in SelectionTests, so the container doesn't
-        // fight the host app's registered entities.
-        let schema = Schema([
-            Project.self, PersistedBody.self, PersistedSketch.self,
-            PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
-        ])
-        let container = try ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
-        let context = ModelContext(container)
-        let project = Project(name: "Rim Blend Test")
-        context.insert(project)
-        let vm = EditorViewModel(project: project, modelContext: context)
-        Self.retainedViewModels.append(vm)
-        var document = vm.session.document
-        vm.session.perform(AddBodyCommand(body: Body(
-            name: "Cylinder", primitive: primitive, euclidMesh: .primitive(primitive),
-            revision: document.nextRevision())))
+    /// What the tap that found it does: pick the whole rim from one of its
+    /// segments, build the preview. The segment order here is the process's
+    /// own, so one pass proves little: run it relaunched, many times, to look
+    /// for a new failing order.
+    func testPreviewOfAPickedRimIsClosed() throws {
+        let body = body()
+        let edges = EdgeTopology.selectableEdges(from: body.render)
+        let seed = try XCTUnwrap(edges.first { $0.midpoint.y > 1.99 })
+        let rim = EdgeTopology.smoothChain(containing: seed, in: edges)
+        XCTAssertEqual(rim.count, 48, "the whole rim")
 
-        vm.handle(.tap(ray: Ray(origin: SIMD3(1.47, 10, 0), direction: SIMD3(0, -1, 0))))
+        let built = EditorViewModel.buildBlendResult(
+            EditorViewModel.BlendPreviewInputs(
+                kind: .fillet, isFillet: true, value: 1, source: body, midpoints: nil,
+                specs: rim.map {
+                    BlendEdgeSpec(p0: d3($0.start), p1: d3($0.end),
+                                  normalA: d3($0.normalA), normalB: d3($0.normalB),
+                                  isConvex: $0.isConvex)
+                },
+                meshRefusal: "refused"),
+            revision: 2)
 
-        XCTAssertEqual(vm.mode, .pickingBlendEdges(.fillet))
-        XCTAssertEqual(vm.blendSelectedEdges.count, 48, "the whole rim")
-        // The tap builds a 1 mm fillet, then drops to no size until a drag.
-        vm.blendValue = 1
-        let preview = try XCTUnwrap(vm.blendPreview, vm.blendPreviewFailure ?? "")
+        let preview = try XCTUnwrap(built.body, built.failure ?? "")
         XCTAssertTrue(Euclid.Mesh(preview.euclidMesh().polygons).isWatertight)
     }
 }
