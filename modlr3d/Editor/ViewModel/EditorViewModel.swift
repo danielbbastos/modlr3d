@@ -3947,7 +3947,10 @@ final class EditorViewModel {
     var revolveHeldPitch: Double?
     /// Whether the options read the revolve as angle and elevation or as
     /// pitch and turns. Kept for the app session, across tools and axis picks.
-    var revolveEntry: RevolveEntry = .angle
+    /// Switching drops turns waiting for a pitch: the Angle row can't show them.
+    var revolveEntry: RevolveEntry = .angle {
+        didSet { if revolveEntry != oldValue { revolveAngleBeforeFlat = nil } }
+    }
     var isDraggingRevolve: Bool { revolveRingDrag != nil || revolveLiftDrag != nil }
     /// The handle last dragged or typed into: it is drawn blue, the other light.
     var revolveActiveHandle: RevolveHandle = .angle

@@ -1001,6 +1001,34 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertEqual(vm.toolContext?.angle, 360)
     }
 
+    /// The field sets only a value that differs from the one it shows, so the
+    /// turns row must show the waiting turns for typing 1 to take them back.
+    func testWaitingTurnsAreShownAndCanBeTakenBack() throws {
+        let vm = try armed()
+        vm.revolveEntry = .turns
+        func type(_ turns: Double) { if turns != vm.revolveTurns { vm.setRevolveTurns(turns) } }
+        type(5)
+        XCTAssertEqual(vm.revolveTurns, 5)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        type(1)
+        XCTAssertEqual(vm.revolveTurns, 1)
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertEqual(vm.toolContext?.elevation, 20)
+        // The steppers go on from the waiting turns.
+        vm.setRevolvePitch(0)
+        type(5)
+        vm.stepRevolveTurns(up: true)
+        XCTAssertEqual(vm.revolveTurns, 6)
+        vm.stepRevolveTurns(up: false)
+        XCTAssertEqual(vm.revolveTurns, 5)
+        // The Angle row can't show them, so switching drops them.
+        vm.revolveEntry = .angle
+        XCTAssertEqual(vm.revolveTurns, 1)
+        vm.setRevolveElevation(20)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+    }
+
     /// An angle left at 0 has no pitch of its own: Turns takes the one from
     /// before, and an elevation set at 0 counts as one turn's rise.
     func testTurnsAfterAZeroAngleKeepTheRise() throws {

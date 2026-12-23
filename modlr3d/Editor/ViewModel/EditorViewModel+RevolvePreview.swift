@@ -539,9 +539,11 @@ extension EditorViewModel {
     /// turns (`RevolvePitch`). Only angle and elevation are ever stored.
     enum RevolveEntry: Hashable, Sendable { case angle, turns }
 
-    /// Signed turns; nil with no revolve armed.
+    /// Signed turns; nil with no revolve armed. Flat, the turns waiting for
+    /// a pitch: the row shows what the next pitch will use, and typing over
+    /// it replaces it.
     var revolveTurns: Double? {
-        toolContext?.angle.map { RevolvePitch.turns(angle: $0) }
+        toolContext?.angle.map { RevolvePitch.turns(angle: revolveAngleBeforeFlat ?? $0) }
     }
 
     /// Signed mm per turn; nil with no revolve armed. At 0 turns, the held
@@ -586,11 +588,13 @@ extension EditorViewModel {
         applyRevolveValue(angle: next.angle, elevation: next.elevation)
     }
 
-    /// One turn either way, landing on whole turns, skipping 0.
+    /// One turn either way, landing on whole turns, skipping 0. Turns that
+    /// wait for a pitch step on from where they are.
     func stepRevolveTurns(up: Bool) {
         guard let turns = revolveTurns, let pitch = revolvePitch else { return }
-        setRevolveTurns(Self.steppedRevolveAngle(
-            turns, up: up, limit: RevolvePitch.maxTurns(pitch: pitch), step: 1))
+        let limit = revolveAngleBeforeFlat == nil ? RevolvePitch.maxTurns(pitch: pitch)
+                                                  : RevolveValidity.maxDegrees / 360
+        setRevolveTurns(Self.steppedRevolveAngle(turns, up: up, limit: limit, step: 1))
     }
 
     /// One drag step of pitch, landing on its multiples; 0 is allowed.

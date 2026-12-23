@@ -41,6 +41,9 @@ struct ExpressionValueField: View {
 
     @State private var text = ""
     @State private var padOpen = false
+    /// Something was typed since the field was opened. The text is rounded,
+    /// so only typed text is ever applied.
+    @State private var edited = false
     /// Set once the person asks for the real keyboard (a variable name or a
     /// function is not something a ten-key can express).
     @State private var usingSystemKeyboard = AppSettings.prefersSystemKeyboard
@@ -56,13 +59,14 @@ struct ExpressionValueField: View {
         return String(format: "%g", (shown * 1000).rounded() / 1000)
     }
 
-    /// What `string` makes of `current`: nil when it can't be read. Text that
-    /// is just how `current` is shown was not typed, and it is rounded, so
+    /// What `string` makes of `current`: nil when it can't be read. Not
+    /// `edited`, the string is only how `current` is shown, rounded, so
     /// confirming an untouched field keeps the exact value.
     nonisolated static func value(
-        from string: String, current: Double, kind: Kind, unit: DisplayUnit, clamp: ClosedRange<Double>?
+        from string: String, edited: Bool, current: Double, kind: Kind, unit: DisplayUnit,
+        clamp: ClosedRange<Double>?
     ) -> Double? {
-        guard string != display(current, kind: kind, unit: unit) else { return current }
+        guard edited else { return current }
         guard let typed = ExpressionEvaluator.evaluate(string) else { return nil }
         let applied = kind == .length ? unit.mm(fromDisplay: typed) : typed
         guard let clamp else { return applied }
@@ -70,8 +74,8 @@ struct ExpressionValueField: View {
     }
 
     private func apply(_ string: String) {
-        guard let applied = Self.value(from: string, current: value, kind: kind, unit: unit, clamp: clamp)
-        else { return }
+        guard let applied = Self.value(from: string, edited: edited, current: value, kind: kind, unit: unit,
+                                       clamp: clamp) else { return }
         if abs(applied - value) > 1e-9 { value = applied }
     }
 
@@ -83,7 +87,7 @@ struct ExpressionValueField: View {
             .onTapGesture { if !usingSystemKeyboard { padOpen = true } }
             .numericKeypad(
                 isPresented: $padOpen,
-                text: $text,
+                text: padText,
                 onCommit: {
                     apply(text)
                     padOpen = false
@@ -95,6 +99,16 @@ struct ExpressionValueField: View {
                     focused = true
                 }
             )
+    }
+
+    /// The pad's text. A key can leave it as it was (5 typed over a shown 5),
+    /// which `onChange` can't see and still means exactly that number.
+    private var padText: Binding<String> {
+        Binding(get: { text }, set: {
+            text = $0
+            edited = true
+            apply($0)
+        })
     }
 
     private var field: some View {
@@ -113,8 +127,11 @@ struct ExpressionValueField: View {
                 if !focused && !padOpen { text = display(new) }
             }
             .onChange(of: text) { _, new in
-                if focused || padOpen { apply(new) }
+                guard focused || padOpen else { return }
+                edited = true
+                apply(new)
             }
+            .onChange(of: focused || padOpen) { _, _ in edited = false }
             .onSubmit {
                 apply(text)
                 onSubmit()
