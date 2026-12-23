@@ -101,9 +101,6 @@ extension EditorViewModel {
     func clearShellFaces() {
         guard case .pickingShellFaces = mode, !isComputingShellCommit,
               !shellSelectedFaces.isEmpty else { return }
-        // The arrow goes with its last face. Options opened from its value
-        // pill would lose the button they hang from, so close them first.
-        if toolOptionsLocation == .valuePill { showToolOptions = false }
         shellSelectedFaces = []
         updateShellPreview()
     }

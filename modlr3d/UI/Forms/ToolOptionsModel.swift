@@ -11,7 +11,7 @@
 import CoreGraphics
 import Foundation
 
-/// Where the small sliders button that opens the tool options popover sits
+/// Where the small sliders button that opens the tool options window sits
 /// (Settings ▸ Interface ▸ Modify Tool Settings Location).
 nonisolated enum ModifyToolOptionsLocation: String, CaseIterable, Sendable {
     /// Beside the value pill riding the arrow.
@@ -32,8 +32,8 @@ nonisolated enum ModifyToolOptionsLocation: String, CaseIterable, Sendable {
     }
 
     /// Where the button really goes. The value pill is not always on screen
-    /// (no arrow while a sweep path or loft profile is picked, on a curved
-    /// region, or during a face move / scale / rotate), and the rail has no
+    /// (no arrow before a sweep's first path piece, while loft profiles are
+    /// picked, on a curved region, or during a face move / scale / rotate), and the rail has no
     /// lit row for Offset Plane; the top pill is always there.
     func effective(hasValuePill: Bool, hasActiveRailRow: Bool = true) -> ModifyToolOptionsLocation {
         switch self {
@@ -154,7 +154,7 @@ nonisolated enum ToolRailRules {
     }
 }
 
-/// The body-mode tools that share the top tool pill and the options popover
+/// The body-mode tools that share the top tool pill and the options window
 /// with the Extrude family (no bottom bar): the Modify edits that pick on a
 /// body, Reference ▸ Plane / Axis, and Scale, Rotate, Pattern and the
 /// primitive edit.
@@ -196,7 +196,7 @@ nonisolated enum BodyTool: Equatable, Sendable {
     /// The tool draws the top tool pill (Imprint keeps its own prompt pill).
     var usesToolPill: Bool { self != .imprint }
 
-    /// The tool has something for the options popover. Delete Face and
+    /// The tool has something for the options window. Delete Face and
     /// Replace Face have no parameter (Replace Face's Flip sits in the pill);
     /// Rotate has its angle once the axis is set.
     func hasOptions(rotateHasAxis: Bool) -> Bool {

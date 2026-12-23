@@ -317,3 +317,23 @@ triangles and 10 s at 46k before; under 5 ms after, for all three tools.
 Still on the main actor, after the search: the mesh boolean
 `commitToolResult` falls back to when the replay fails, and, for a cut through
 several bodies by anything but Revolve, the meshes it makes before the replay.
+
+## Sweep's live preview (2026-12-23)
+
+The Sweep tool works as Revolve does: a light mesh at once on the main actor,
+the exact solid off it.
+
+- **Mesh** (`ApproximateSweep`): sections along the path from `SweepLayout`,
+  which the exact solid is built from too, so both agree on where the profile
+  sits, how it turns at corners and where it starts. While the twist arrow is
+  dragged it has half the fineness and a cap of 60k triangles, and no kernel
+  job starts; a pause validates the twist once.
+- **Exact solid** (`SweepSolidKit`): one job at a time through
+  `PreviewJobQueue` under `PreviewKernelGate`, cancelled by a newer value or by
+  closing the tool. It replaces the mesh only if path and settings still match.
+  A refusal keeps the last good solid on screen and says why.
+- **Done** reuses the exact solid, or waits for it under the "Computing…"
+  panel, then looks for touched bodies with it (the search above).
+- **Edges and facets:** a twisted flat side is split across its width, since
+  the display edges are creases over 20° and one wide facet per section would
+  draw as lines. A committed new body shows this light mesh.

@@ -2,7 +2,7 @@
 //  EditorViewModel+BodyTools.swift
 //  modlr3d
 //
-//  The body-mode tools that share the top tool pill and the options popover
+//  The body-mode tools that share the top tool pill and the options window
 //  with the Extrude family (`BodyTool`): which one is armed, and the pill's
 //  Cancel and Apply for each. No bottom bar is drawn for them.
 //
@@ -82,13 +82,13 @@ extension EditorViewModel {
     }
 
     /// The primitive edit's fields (W/D/H, R/H or R), as typed in the options
-    /// popover, pushed as one undoable resize when they differ from the body.
+    /// window, pushed as one undoable resize when they differ from the body.
     func commitPrimitiveDraft() {
         guard let spec = editingPrimitiveBody?.primitive,
               let newSpec = PrimitiveFields.spec(from: primitiveDraft, like: spec)
         else { return }
         // Nothing typed (or a stale draft equal to the body): no resize, so
-        // opening and closing the popover never adds an undo step.
+        // opening and closing the window never adds an undo step.
         if newSpec != spec { commitPrimitiveSpec(newSpec) }
         // The draft follows what the body now is (a clamp to 0.01, say).
         primitiveDraft = PrimitiveFields.values(for: editingPrimitiveBody?.primitive ?? newSpec)

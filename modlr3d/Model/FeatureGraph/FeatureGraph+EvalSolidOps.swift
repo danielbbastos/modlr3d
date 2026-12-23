@@ -267,6 +267,7 @@ nonisolated extension FeatureGraph {
         spine: [PointWrapper],
         boolean: BooleanIntent,
         helix: HelixSpec? = nil,
+        design: SweepDesign? = nil,
         into state: inout EvalState,
         next nextRevision: () -> UInt64
     ) {
@@ -276,6 +277,11 @@ nonisolated extension FeatureGraph {
         }
         guard let (outer, holes) = state.resolveProfile(profileRef) else {
             state.errors[node.id] = .brokenRef("sweep profile unresolved")
+            return
+        }
+        if let design {
+            evalDesignedSweep(node, outer: outer, holes: holes, plane: plane, design: design,
+                              boolean: boolean, into: &state, next: nextRevision)
             return
         }
         let spinePts = spine.map(\.point)   // WORLD-space 3D points
@@ -325,6 +331,44 @@ nonisolated extension FeatureGraph {
         emitFullSolid(node, mesh: mesh, brep: brep, kernelNames: names,
                       boolean: boolean, scheme: .generic,
                       into: &state, next: nextRevision)
+    }
+
+    /// The Sweep tool's sweep: the same layout, mesh and solid its preview
+    /// was built from.
+    private func evalDesignedSweep(
+        _ node: FeatureNode, outer: Profile, holes: [Profile], plane: SketchPlane,
+        design: SweepDesign, boolean: BooleanIntent,
+        into state: inout EvalState, next nextRevision: () -> UInt64
+    ) {
+        guard let plan = ApproximateSweep.plan(profile: outer, holes: holes, plane: plane) else {
+            state.errors[node.id] = .emptyGeometry
+            return
+        }
+        // The one guard for tool and evaluation: the kernel itself accepts a
+        // pipe that runs into itself.
+        let layout: SweepLayout
+        switch ApproximateSweep.layout(plan, design: design) {
+        case let .success(made): layout = made
+        case let .failure(problem):
+            state.errors[node.id] = .kernelFailure(problem.message)
+            return
+        }
+        guard OCCTKernel.useOCCTAsSourceOfTruth else {
+            emitFullSolid(node, mesh: ApproximateSweep.euclidMesh(plan, layout: layout), boolean: boolean,
+                          scheme: .generic, into: &state, next: nextRevision)
+            return
+        }
+        switch SweepSolidKit.build(profile: outer, holes: holes, plane: plane, design: design, node: node.id) {
+        case let .failure(failure):
+            state.errors[node.id] = .kernelFailure(failure.message)
+        case let .success((solid, names)):
+            guard let mesh = SweepSolidKit.displayMesh(solid: solid, plan: plan, design: design) else {
+                state.errors[node.id] = .kernelFailure(SweepSolidKit.Failure.invalid.message)
+                return
+            }
+            emitFullSolid(node, mesh: mesh, brep: solid, kernelNames: names, boolean: boolean,
+                          scheme: .generic, into: &state, next: nextRevision)
+        }
     }
 
     func evalLoft(

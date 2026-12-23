@@ -724,6 +724,9 @@ final class EditorViewModel {
         // Revolve draws its own (mesh, then exact) preview.
         if toolContext?.angle != nil {
             if let drawable = revolvePreviewDrawable { scene.bodies.append(drawable) }
+        } else if toolContext?.sweepDesign != nil {
+            // Sweep too.
+            if let drawable = sweepPreviewDrawable { scene.bodies.append(drawable) }
         } else if let (_, source) = approxSource {
             // Until the first mesh result lands the source shows unchanged.
             if let result = approxFaceResultShown {
@@ -1107,6 +1110,13 @@ final class EditorViewModel {
                 scene.sketchLines.append(SketchLineBatch(
                     segments: segs, color: SIMD4(0.16, 0.55, 1.0, 1)))
             }
+        }
+
+        // Sweep: the picked path, over the preview it makes.
+        if case .sweep(let spine, _, _?)? = toolContext?.kind, spine.count >= 2 {
+            let points = spine.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }
+            scene.sketchLines.append(SketchLineBatch(
+                segments: zip(points, points.dropFirst()).flatMap { [$0, $1] }, color: SIMD4(0.16, 0.55, 1.0, 1)))
         }
 
         // Pull arrow — computed by `pullArrowState` (NOT inline here) so the
@@ -3712,8 +3722,9 @@ final class EditorViewModel {
             /// Offset construction plane pulled off a face along its normal.
             case offsetPlane(distance: Double)
             /// Sweep the profile along a world-space polyline spine (plan §B1),
-            /// with an optional exact `HelixSpec` for helical sweeps.
-            case sweep(spine: [SIMD3<Double>], helix: HelixSpec? = nil)
+            /// with an optional exact `HelixSpec` for helical sweeps. The Sweep
+            /// tool itself always has a `design`, which decides the solid.
+            case sweep(spine: [SIMD3<Double>], helix: HelixSpec? = nil, design: SweepDesign? = nil)
             /// Loft through `loftProfiles` in selection order (plan §B2).
             case loft
         }
@@ -3841,6 +3852,12 @@ final class EditorViewModel {
             if case .revolve(_, _, let elevation) = kind { return elevation }
             return nil
         }
+
+        /// The Sweep tool's path and settings (nil for a helix).
+        var sweepDesign: SweepDesign? {
+            if case .sweep(_, _, let design) = kind { return design }
+            return nil
+        }
     }
 
     var toolContext: ToolContext? {
@@ -3853,6 +3870,11 @@ final class EditorViewModel {
             if oldValue?.angle != nil,
                toolContext?.angle == nil || toolContext?.instance != oldValue?.instance {
                 resetRevolveState()
+            }
+            // The same for a sweep.
+            if oldValue?.sweepDesign != nil,
+               toolContext?.sweepDesign == nil || toolContext?.instance != oldValue?.instance {
+                resetSweepState()
             }
             // Kept in step, and written only when it differs: a drag on the
             // arrow sets `toolContext` on every step and leaves this alone.
@@ -3930,6 +3952,27 @@ final class EditorViewModel {
     /// The elevation arrow's value pill is being typed into.
     var editingRevolveElevation = false
 
+    // MARK: Sweep preview (EditorViewModel+SweepPreview)
+
+    var sweepPreview = SweepPreviewState()
+    var sweepPreviewJobs = PreviewJobQueue<SweepPreviewInputs>()
+    var sweepPreviewSession = ToolPreviewSession<SweepSessionInput>()
+    /// Bumped by `resetSweepState`: results from before it are dropped.
+    var sweepGeneration: UInt64 = 0
+    var sweepPauseGeneration: UInt64 = 0
+    /// Never reset: a drawable's revision must not repeat within a session.
+    var sweepMeshRevision: UInt64 = 0
+    var sweepExactRevision: UInt64 = 0
+    /// The twist ring's drag in progress.
+    var sweepTwistDrag: RevolveRingDrag?
+    /// Why the current sweep can't be built; nil when it can. Written only on
+    /// change.
+    var sweepInvalidReason: String?
+    /// The twist ring's value pill is being typed into.
+    var editingSweepTwist = false
+    /// The next tap picks another profile for the sweep, not a path piece.
+    var sweepPicksProfile = false
+
     /// What is armed and on what, without the numbers a drag changes.
     ///
     /// `toolContext` is written on every step of an arrow drag (the distance,
@@ -3965,6 +4008,9 @@ final class EditorViewModel {
         var symmetric: Bool
         var booleanOverride: BooleanOverride
         var sweepPathCount: Int
+        var sweepPathIDs: [UUID]
+        /// The Sweep tool's choices (its path and numbers left out).
+        var sweepChoices: SweepDesign?
         var loftProfileCount: Int
 
         init(_ context: ToolContext) {
@@ -3988,6 +4034,10 @@ final class EditorViewModel {
             symmetric = context.symmetric
             booleanOverride = context.booleanOverride
             sweepPathCount = context.sweepPathEntityIDs.count
+            sweepPathIDs = context.sweepPathEntityIDs
+            sweepChoices = context.sweepDesign.map {
+                SweepDesign(path: [], position: $0.position, orientation: $0.orientation, corner: $0.corner)
+            }
             loftProfileCount = context.loftProfiles.count
         }
     }
@@ -4003,23 +4053,32 @@ final class EditorViewModel {
     /// Modify group can trigger it after arming a profile.
     var showHelixOptions = false
 
-    /// The tool options popover (`ToolOptionsForm`) is open. Closed
+    /// The tool options window (`ToolOptionsWindow`) is open. Closed
     /// whenever the armed tool goes away (`toolContext`'s didSet).
     var showToolOptions = false
+    /// The options button's frame on screen when it opened the window, which
+    /// then stays put while the button follows the arrow. The whole top tool
+    /// pill's when the button is in it: the window then opens under that.
+    var toolOptionsAnchor: CGRect?
+    var toolOptionsOpensUnder = false
+    /// Where the person dragged the window (its top left corner).
+    var toolOptionsPlace: CGPoint?
+    /// A number field in the window is being typed into: Return is its own.
+    var toolOptionsEntryActive = false
 
-    /// The primitive edit's field values while the options popover edits
+    /// The primitive edit's field values while the options window edits
     /// them (`commitPrimitiveDraft`); reset whenever the edited body changes.
     var primitiveDraft: [Double] = []
 
     /// What is typed in the Extrude Distance field. Held here, not in the
-    /// popover, so the top pill's Apply can settle typed text before it
-    /// commits (gotcha 37), whether or not the popover is still open.
+    /// window, so the top pill's Apply can settle typed text before it
+    /// commits (gotcha 37), whether or not the window is still open.
     let extrudeEntry = ExtrudeDistanceEntry()
 
     /// A face Move / Scale / Rotate gizmo is armed instead of a pull.
     var faceTransformActive: Bool { faceMoveActive || faceScaleActive || faceRotateActive }
 
-    /// The armed tool has options to show (the sliders button, the popover).
+    /// The armed tool has options to show (the sliders button, the window).
     var toolHasOptions: Bool {
         if let tool = bodyToolPillTool {
             return tool.hasOptions(rotateHasAxis: rotateAxisState?.hasAxis == true)
@@ -4042,8 +4101,10 @@ final class EditorViewModel {
     var valuePillOnScreen = false
 
     private var toolWantsValuePill: Bool {
-        guard let outline = toolOutline, outline.kind == .extrude || outline.kind == .revolve,
-              !faceTransformActive else { return false }
+        guard let outline = toolOutline, !faceTransformActive else { return false }
+        // Sweep keeps picking its path while its twist ring is up.
+        if outline.kind == .sweep { return mode == .pickingSweepPath && outline.sweepPathCount > 0 }
+        guard outline.kind == .extrude || outline.kind == .revolve else { return false }
         switch mode {
         case .pickingSweepPath, .pickingRevolveAxis, .pickingLoftProfiles: return false
         default: break
@@ -7069,6 +7130,10 @@ final class EditorViewModel {
         case elevation
         /// Face rotate: shown in degrees, stored in radians (the kernel's unit).
         case rotateAngle
+        /// Sweep: degrees over the whole path.
+        case twist
+        /// Sweep: the section's size at the far end.
+        case endScale
     }
 
     /// One editable option of a feature, as the History row shows it: a
@@ -7088,6 +7153,9 @@ final class EditorViewModel {
         case symmetric
         case keepOriginal
         case booleanKind
+        case sweepPosition
+        case sweepOrientation
+        case sweepCorner
     }
 
     static let booleanKindChoices: [(kind: BooleanKind, label: String)] = [

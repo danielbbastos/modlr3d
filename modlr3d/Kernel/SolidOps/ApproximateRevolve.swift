@@ -150,14 +150,14 @@ nonisolated enum ApproximateRevolve {
             side: side)
     }
 
-    private static func reversed(_ loop: Loop) -> Loop {
+    static func reversed(_ loop: Loop) -> Loop {
         Loop(points: loop.points.reversed(), smooth: loop.smooth.reversed())
     }
 
     /// The profile's loop mapped into (radius, height), cleaned the same way
     /// `PolygonTriangulator` cleans it so caps and walls share their points.
-    private static func sectionLoop(_ profile: Profile,
-                                    map: (SIMD2<Double>) -> SIMD2<Double>) -> Loop? {
+    static func sectionLoop(_ profile: Profile,
+                            map: (SIMD2<Double>) -> SIMD2<Double>) -> Loop? {
         var pts: [SIMD2<Double>] = []
         pts.reserveCapacity(profile.loop.count)
         for p in profile.loop {

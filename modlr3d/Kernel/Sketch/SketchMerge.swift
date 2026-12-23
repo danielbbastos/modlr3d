@@ -247,10 +247,10 @@ nonisolated enum SketchMerge {
                 }
                 out.nodes[i].kind = .revolve(profile: profile(p), plane: plane(pl), axis: a,
                                              angle: angle, boolean: boolean, elevation: elevation)
-            case let .sweep(p, pl, spine, boolean, helix):
+            case let .sweep(p, pl, spine, boolean, helix, design):
                 if flips(pl) { return .failure(.featureCannotFlip) }
                 out.nodes[i].kind = .sweep(profile: profile(p), plane: plane(pl), spine: spine,
-                                           boolean: boolean, helix: helix)
+                                           boolean: boolean, helix: helix, design: design)
             case let .loft(sections, boolean):
                 out.nodes[i].kind = .loft(sections: sections.map(profile), boolean: boolean)
             case let .mirror(body, pl, keep):

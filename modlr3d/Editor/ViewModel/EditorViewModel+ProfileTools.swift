@@ -65,9 +65,10 @@ extension EditorViewModel {
             guard !Self.sameProfile(profile, ref) else { cancelFeatureProfilePick(); return }
             after = .revolve(profile: ref, plane: plane, axis: axis, angle: angle, boolean: boolean,
                              elevation: elevation)
-        case let .sweep(profile, _, spine, boolean, helix):
+        case let .sweep(profile, _, spine, boolean, helix, design):
             guard !Self.sameProfile(profile, ref) else { cancelFeatureProfilePick(); return }
-            after = .sweep(profile: ref, plane: plane, spine: spine, boolean: boolean, helix: helix)
+            after = .sweep(profile: ref, plane: plane, spine: spine, boolean: boolean, helix: helix,
+                           design: design)
         default:
             cancelFeatureProfilePick()
             return
@@ -726,7 +727,11 @@ extension EditorViewModel {
             // The ring's own preview: the mesh at once, the exact off-main.
             refreshRevolvePreview(&context)
             return
-        case .sweep(let spine, let helix):
+        case .sweep(_, _, _?):
+            // The Sweep tool's own preview: the mesh at once, the exact off-main.
+            refreshSweepPreview(&context)
+            return
+        case .sweep(let spine, let helix, nil):
             mesh = KernelOps.sweep(
                 profile: context.profile,
                 holes: context.holes,
@@ -1109,7 +1114,7 @@ extension EditorViewModel {
     }
 
     func setBooleanOverride(_ result: BooleanOverride) {
-        guard !isComputingFaceCommit, !isComputingRevolveCommit else { return }
+        guard !isComputingFaceCommit, !isComputingRevolveCommit, !isComputingSweepCommit else { return }
         guard var context = toolContext, context.booleanOverride != result else { return }
         context.booleanOverride = result
         context.resultSettled = true
@@ -1144,8 +1149,8 @@ extension EditorViewModel {
         let handlesOwnJobs: Bool
         if let context = toolContext, context.isFaceOperation, case .extrude = context.kind {
             handlesOwnJobs = true
-        } else if toolContext?.angle != nil {
-            // Revolve waits for its own exact build without blocking.
+        } else if toolContext?.angle != nil || toolContext?.sweepDesign != nil {
+            // Revolve and Sweep wait for their own exact build without blocking.
             handlesOwnJobs = true
         } else {
             handlesOwnJobs = false
@@ -1162,7 +1167,9 @@ extension EditorViewModel {
             commitRevolveWhenReady()
         case .offsetPlane(let distance):
             commitOffsetPlane(context, distance: distance)
-        case .sweep(let spine, _):
+        case .sweep(_, _, _?):
+            commitSweepWhenReady()
+        case .sweep(let spine, _, nil):
             commitSweep(context, spine: spine)
         case .loft:
             commitLoft(context)

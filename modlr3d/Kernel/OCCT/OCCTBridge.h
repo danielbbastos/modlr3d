@@ -408,6 +408,46 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                                           basis:(OCCTPlaneBasis *)basis
                                           spine:(NSData *)spine;
 
+/// Sweep a profile along an EXACT path of lines, arcs and splines.
+///
+/// `basis` is the section where the path starts, already in place and (unless
+/// `fixed`) square to it: nothing is turned or moved here. `path` is one
+/// record per piece, world space: kind (0 line, 1 arc, 2 spline), then 6
+/// doubles (start, end), 9 (start, point halfway, end), or the span count n,
+/// n knot intervals and 3n + 1 poles. `fixed` keeps the section's
+/// orientation; `roundCorners` rounds the outside of a corner instead of
+/// mitring it. One loop only: holes are swept apart and cut. Nil on refusal.
++ (nullable OCCTShape *)pipedShapeWithOuterLoop:(NSData *)outerLoop
+                                     outerConic:(nullable NSData *)outerConic
+                                  outerSegments:(nullable NSData *)outerSegments
+                                          basis:(OCCTPlaneBasis *)basis
+                                           path:(NSData *)path
+                                          fixed:(BOOL)fixed
+                                   roundCorners:(BOOL)roundCorners
+                                        history:(nullable OCCTShapeHistory *)history;
+
+/// Solid through copies of ONE profile, each placed by an affine map: 9
+/// doubles per section (origin, image of local x, image of local y). The maps
+/// may turn, scale and shear. `ruled` runs straight between sections, else
+/// the walls are smooth through all of them. Nil on refusal.
++ (nullable OCCTShape *)skinnedShapeWithOuterLoop:(NSData *)outerLoop
+                                       outerConic:(nullable NSData *)outerConic
+                                    outerSegments:(nullable NSData *)outerSegments
+                                         sections:(NSData *)sections
+                                            ruled:(BOOL)ruled;
+
+/// The rounded outside of a sweep's corner: the part of the profile (placed
+/// as in `skinnedShape…`, one section) on the `outward` side of the pivot,
+/// revolved by `angle` about `axis` through the pivot. `bend` is 9 doubles:
+/// pivot, axis, outward. `empty` is set when no part lies on that side.
++ (nullable OCCTShape *)bendShapeWithOuterLoop:(NSData *)outerLoop
+                                    outerConic:(nullable NSData *)outerConic
+                                 outerSegments:(nullable NSData *)outerSegments
+                                       section:(NSData *)section
+                                          bend:(NSData *)bend
+                                         angle:(double)angle
+                                         empty:(BOOL *)empty;
+
 /// Build a primitive matching Euclid's conventions exactly (base sits on y=0;
 /// cylinder axis is +Y), so the B-rep coincides with the Euclid CSG mesh.
 /// `kind`: 0 = box (a=width, b=depth, c=height), 1 = cylinder (a=radius,

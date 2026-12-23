@@ -597,7 +597,8 @@ helix, matched to 1e-4).
 
 **sweep** (`{"op":"feature.sweep","args":{"sketchID":…,"seedPoint":…,
 "spine":[[x,y,z],…]}}` — world-space spine, ≥2 points, same boolean/targets
-as extrude) — and, since the topological-naming mission landed its edge/face
+as extrude; the Sweep tool's twist, scale, profile position, orientation and
+corner type are not over exec yet) — and, since the topological-naming mission landed its edge/face
 identity vocabulary, **fillet, chamfer and shell** (see their section above),
 plus **deleteFace** (`{"bodyID":…,"faces":[i,…]}` — OCCT heals over the
 removed faces, spec §4.16) and **replaceFace** (`{"bodyID":…,"face":[i],

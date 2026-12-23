@@ -617,7 +617,6 @@ extension EditorViewModel {
     func reopenRevolveAxisPick() {
         guard case .extruding = mode, toolContext?.angle != nil,
               !isComputingRevolveCommit else { return }
-        showToolOptions = false
         editingRevolveAngle = false
         editingRevolveElevation = false
         endRevolveDrag()
