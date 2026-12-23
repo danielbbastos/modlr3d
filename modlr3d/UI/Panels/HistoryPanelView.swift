@@ -282,6 +282,12 @@ private struct HistoryRowView: View {
                         .foregroundStyle(.orange)
                         .help(row.errorText ?? L("Error"))
                         .accessibilityIdentifier("HistoryError-\(row.name)")
+                } else if let warning = row.warningText {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.orange)
+                        .help(warning)
+                        .accessibilityIdentifier("HistoryWarning-\(row.name)")
                 }
                 Button(action: onToggleSuppressed) {
                     Image(systemName: row.suppressed ? "eye.slash" : "eye")
@@ -321,6 +327,14 @@ private struct HistoryRowView: View {
                     .padding(.leading, 32)
                     .accessibilityIdentifier("HistoryRepair-\(row.name)")
                 }
+            }
+
+            if !row.hasError, let warning = row.warningText {
+                Text(warning)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("HistoryWarningText-\(row.name)")
             }
 
             if !row.scalars.isEmpty {

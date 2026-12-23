@@ -199,8 +199,10 @@ extension EditorViewModel {
     /// Done for Extrude, Sweep and Loft: a new body, or a boolean with the
     /// bodies the tool really meets, found off the main actor (see
     /// `TouchSearch`). With no body near on Auto it commits at once.
+    /// `touching`: a body the tool is known to meet (a loft off its face).
     func commitFindingTouched(
         preview: Body, sample: Vector?, title: String, context: ToolContext,
+        touching: BodyID? = nil,
         keepsOneSolid: (@Sendable (Body) -> Bool)? = nil,
         contactTool: (@Sendable () -> (brep: BRepHandle?, mesh: Euclid.Mesh))? = nil,
         tool: @escaping @Sendable () -> (brep: BRepHandle?, mesh: Euclid.Mesh)
@@ -214,27 +216,23 @@ extension EditorViewModel {
             return
         }
         // The slack only decides whether to search, so it is generous: the
-        // preview mesh cuts corners on curves, and an exact loft through three
-        // or more sections is smooth and can bulge well past its mesh.
+        // preview mesh cuts corners on curves.
         let bounds = Self.worldBounds(of: preview)
         let size = bounds.size
         let side = max(size.x, size.y, size.z)
-        let bulges = context.loftProfiles.count >= 3 && {
-            if case .loft = context.kind { return true }
-            return false
-        }()
-        let slack = bulges ? side : 0.05 + 0.02 * side
+        let slack = 0.05 + 0.02 * side
         let pad = Vector(slack, slack, slack)
         let gate = Euclid.Bounds(min: bounds.min - pad, max: bounds.max + pad)
+        let sourceID = context.sourceBody ?? touching
         let candidates = booleanCandidates(for: context).filter {
-            context.sourceBody == $0.id || gate.intersects(Self.worldBounds(of: $0))
+            sourceID == $0.id || gate.intersects(Self.worldBounds(of: $0))
         }
         if override == .auto && candidates.isEmpty {
             addStandaloneToolBody(preview: preview, title: title, context: context)
             return
         }
         let search = TouchSearch(
-            candidates: candidates, sourceID: context.sourceBody, override: override,
+            candidates: candidates, sourceID: sourceID, override: override,
             sample: sample, keepsOneSolid: keepsOneSolid, contactTool: contactTool)
         let token = facePreviewSession.beginDetachedCommit()
         let dispatchedChangeCount = session.changeCount

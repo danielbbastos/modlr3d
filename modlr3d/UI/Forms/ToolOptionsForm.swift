@@ -81,7 +81,7 @@ struct ToolOptionsForm: View {
         // The window's header is the space above.
         .padding([.horizontal, .bottom], 16)
         .padding(.top, 4)
-        .frame(width: ToolOptionsWindowLayout.width)
+        .frame(width: ToolOptionsWindowLayout.width(for: viewModel))
         .onDisappear {
             // A field closed with its keyboard up keeps no claim on Apply.
             viewModel.extrudeEntry.isFocused = false
@@ -183,10 +183,7 @@ struct ToolOptionsForm: View {
 
     private func resultChips(selected: BooleanOverride?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Result")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 4)
+            groupCaption(L("Result"))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
                 ForEach(BooleanOverride.allCases, id: \.self) { kind in
                     resultChip(kind, selected: selected == kind)
@@ -557,10 +554,107 @@ struct ToolOptionsForm: View {
         .accessibilityIdentifier(identifier)
     }
 
+    /// Loft: the sections in order, then how the loft closes and leaves its
+    /// ends. The magnitudes are read from the live context by their own
+    /// fields, so a drag on an end's arrow leaves the rest alone.
     private func loftOptions(_ outline: EditorViewModel.ToolOutline) -> some View {
         let count = outline.loftProfileCount
-        return note(LCount(count, one: "\(count) section — tap more profile fills",
-                           other: "\(count) sections — tap more profile fills"))
+        return VStack(alignment: .leading, spacing: 12) {
+            OptionGroup {
+                VStack(alignment: .leading, spacing: 0) {
+                    OptionRow(L("Sections")) {
+                        if count == 0 {
+                            Text(L("Tap profiles or flat faces")).font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Button(L("Clear All")) { viewModel.clearLoftSections() }
+                                .font(.callout)
+                                .accessibilityIdentifier("LoftClearSections")
+                        }
+                    }
+                    if count > 0 {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)],
+                                  alignment: .leading, spacing: 6) {
+                            ForEach(Array(outline.loftSectionNames.enumerated()), id: \.offset) { index, name in
+                                optionChip(name, clear: L("Remove section"),
+                                           identifier: "LoftSectionChip-\(index)") {
+                                    viewModel.removeLoftSection(at: index)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                    }
+                }
+            }
+            if let choices = outline.loftChoices {
+                OptionGroup {
+                    OptionRow(L("Periodic Loft")) {
+                        Toggle(L("Periodic Loft"), isOn: Binding(
+                            get: { viewModel.toolOutline?.loftChoices?.periodic ?? false },
+                            set: { viewModel.setLoftPeriodic($0) }))
+                            .labelsHidden()
+                            .accessibilityIdentifier("LoftPeriodic")
+                    }
+                    .disabled(count < 3)
+                }
+                loftEnd(.start, choices.start)
+                loftEnd(.end, choices.end)
+            }
+            resultChips(selected: outline.booleanOverride)
+            if let reason = viewModel.loftInvalidReason {
+                Text(reason)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .lineLimit(3, reservesSpace: true)
+                    .padding(.horizontal, 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("LoftError")
+            } else if let warning = viewModel.loftWarning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("LoftWarning")
+            } else {
+                hint(viewModel.loftHint,
+                     isRefusal: false, identifier: "Loft")
+            }
+        }
+        .disabled(viewModel.isComputingLoftCommit)
+    }
+
+    /// One end's continuity and magnitude; the magnitude does nothing at G0,
+    /// so it is off there but keeps its value.
+    private func loftEnd(_ side: LoftEndSide, _ continuity: LoftContinuity) -> some View {
+        let name = side == .start ? "Start" : "End"
+        return VStack(alignment: .leading, spacing: 6) {
+            groupCaption(side == .start ? L("Start") : L("End"))
+            OptionGroup {
+                sweepPicker(L("Continuity"), "Loft\(name)Continuity",
+                            continuity, LoftContinuity.allCases, title: \.title) { picked in
+                    viewModel.setLoftContinuity(side, picked)
+                }
+                OptionRow(L("Magnitude")) {
+                    valueStepper(
+                        prefix: "Loft\(name)Magnitude", placeholder: L("Magnitude"), kind: .plain,
+                        decrease: L("Decrease magnitude"), increase: L("Increase magnitude"),
+                        get: { viewModel.loftMagnitude(side) },
+                        set: { viewModel.setLoftMagnitude(side, $0) },
+                        step: { viewModel.stepLoftMagnitude(side, up: $0) })
+                }
+                .disabled(continuity == .positional)
+                .opacity(continuity == .positional ? 0.4 : 1)
+            }
+        }
+    }
+
+    private func groupCaption(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 4)
     }
 
     private func note(_ text: String) -> some View {

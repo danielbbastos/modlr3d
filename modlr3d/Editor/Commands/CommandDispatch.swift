@@ -167,7 +167,13 @@ extension EditorViewModel {
         case "model.extrude":       return armCreateTool(.extrude)
         case "model.revolve":       return armCreateTool(.revolve)
         case "model.sweep":         return armCreateTool(.sweep)
-        case "model.loft":          return armCreateTool(.loft)
+        case "model.loft":
+            // A flat face selected is the loft's first section.
+            if canStartLoftFromFace {
+                beginLoftProfilePick()
+                return true
+            }
+            return armCreateTool(.loft)
 
         // MARK: Blends and shell — need a body
         case "model.fillet":        return armBlend(.fillet)

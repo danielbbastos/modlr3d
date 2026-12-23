@@ -26,6 +26,7 @@ import Foundation
 struct RebuildPlan {
     var commands: [DocumentCommand]
     var errors: [FeatureID: FeatureError]
+    var warnings: [FeatureID: String] = [:]
     var faceTables: [BodyID: FaceTable]
     var kernelNames: [BodyID: [Int: ElementName]]
     /// Every body the replay produced — what the naming-revision capture
@@ -152,6 +153,7 @@ enum RebuildPlanner {
         return RebuildPlan(
             commands: commands,
             errors: result.errors,
+            warnings: result.warnings,
             faceTables: result.faceTables,
             kernelNames: result.kernelNames,
             resultBodyIDs: result.bodies.map(\.id))

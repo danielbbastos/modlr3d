@@ -151,6 +151,7 @@ extension EditorViewModel {
         case .mirror, .pattern, .transform: return L("Edit Body")
         case .pushPull, .moveFace, .scaleFace, .rotateFace: return L("Edit Face")
         case .extrude, .draftExtrude, .revolve, .sweep: return L("Edit Profile")
+        case .loft: return L("Edit Sections")
         default: return nil
         }
     }
@@ -166,7 +167,7 @@ extension EditorViewModel {
         case .boolean: return beginBooleanEdit(id)
         case .mirror, .pattern, .transform: return beginFeatureBodyEdit(id)
         case .pushPull, .moveFace, .scaleFace, .rotateFace: return beginFeatureFaceEdit(id)
-        case .extrude, .draftExtrude, .revolve, .sweep: return beginFeatureProfileEdit(id)
+        case .extrude, .draftExtrude, .revolve, .sweep, .loft: return beginFeatureProfileEdit(id)
         default: return false
         }
     }

@@ -28,6 +28,7 @@ nonisolated enum EvalJournalOp: Sendable {
 nonisolated struct EvalNodeDelta: Sendable {
     var ops: [EvalJournalOp] = []
     var error: FeatureError? = nil
+    var warning: String? = nil
 
     /// The bodies this delta puts, in order.
     var putBodyIDs: [BodyID] {

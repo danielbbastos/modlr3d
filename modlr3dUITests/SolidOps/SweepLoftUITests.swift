@@ -4,10 +4,11 @@
 //
 //  Sweep end-to-end: sketch a circle beside a 2-segment chained line path,
 //  tap the fill to start the profile tool, arm Sweep, tap the two lines to
-//  chain the path, commit, and undo. Plus a Loft flow smoke: arm Loft from a
-//  fill, tap a second fill (section count updates), commit (coplanar
-//  sections are rejected with an error), and cancel back out. Real loft
-//  geometry is covered by SweepLoftTests (unit).
+//  chain the path, commit, and undo. Plus Loft: arm it from a fill, tap a
+//  second fill on the same plane (refused at once, Apply off), and cancel
+//  back out; and the full flow with two profiles on different planes, an
+//  end set to Normal from its badge, and Done. Loft geometry and the tool's
+//  states are covered by LoftDesignTests and LoftToolTests (unit).
 //
 
 import XCTest
@@ -138,26 +139,24 @@ final class SweepLoftUITests: XCTestCase {
 
         app.buttons["Loft"].firstMatch.tap()
         XCTAssertTrue(
-            app.staticTexts["1 section — tap more profile fills"].waitForExistence(timeout: 3),
+            app.staticTexts["Tap profiles or flat faces to add loft sections"].waitForExistence(timeout: 3),
             "Loft should prompt for more sections"
         )
         let apply = app.buttons["ToolApplyButton"]
         XCTAssertFalse(apply.isEnabled, "One section can't loft")
 
-        // Add the second rectangle: the section count updates.
+        // The second rectangle lies in the same plane: refused at once, and
+        // the sections stay.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.61, dy: 0.49)).tap()
-        XCTAssertTrue(app.staticTexts["2 sections — tap more profile fills"].waitForExistence(timeout: 3),
-                      "Tapping another fill should append a loft section")
-
-        // Commit: coplanar sections can't loft — the tool errors and stays.
-        XCTAssertTrue(apply.isEnabled)
-        apply.tap()
-        XCTAssertTrue(app.staticTexts["Something Went Wrong"].waitForExistence(timeout: 3),
-                      "Coplanar loft sections should be rejected")
-        app.buttons["OK"].tap()
-
-        XCTAssertTrue(app.staticTexts["2 sections — tap more profile fills"].exists,
+        let coplanar = "The sections all lie in one plane. Move one of them off it."
+        XCTAssertTrue(app.staticTexts[coplanar].waitForExistence(timeout: 3),
+                      "Coplanar loft sections should be refused")
+        XCTAssertFalse(apply.isEnabled, "A loft that can't be built has no Apply")
+        openToolOptions(app)
+        XCTAssertTrue(app.descendants(matching: .any)["LoftSectionChip-1"].waitForExistence(timeout: 3),
                       "The refused loft keeps its sections")
+        XCTAssertTrue(app.descendants(matching: .any)["LoftError"].exists)
+        app.buttons["ToolOptionsClose"].firstMatch.tap()
 
         // Cancel back to Extrude, then out entirely. (The rail lists Extrude
         // all along, so the tool pill's instruction tells the two apart.)
@@ -176,5 +175,68 @@ final class SweepLoftUITests: XCTestCase {
             undo.tap()
         }
         XCTAssertFalse(undo.isEnabled)
+    }
+
+    func testLoftTwoProfilesOnDifferentPlanesWithANormalEnd() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_CYLINDER"] = "1"
+        app.launch()
+        let window = app.windows.firstMatch
+        XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
+
+        // A circle on the cylinder's flat top: select the cap, sketch on it.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
+        if !app.staticTexts["Face selected — drag it to push or pull"].waitForExistence(timeout: 2) {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
+        }
+        XCTAssertTrue(app.staticTexts["Face selected — drag it to push or pull"].waitForExistence(timeout: 3))
+        app.buttons["SketchGroup"].tap()
+        tapRailItem(app, id: "Circle")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
+        lookAtSketch(app)
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50))
+            .press(forDuration: 0.15, thenDragTo:
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.50)))
+        app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app)
+
+        // A rectangle on the ground beside it.
+        startSketchTool(app, "Rect")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
+        lookAtSketch(app)
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.70))
+            .press(forDuration: 0.15, thenDragTo:
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: 0.84)))
+        app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app, at: CGVector(dx: 0.90, dy: 0.20))
+
+        // Loft from the rectangle to the circle.
+        let rectangle = app.descendants(matching: .any)["LoftStartBadge"]
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.19, dy: 0.77)).tap()
+        XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
+        app.buttons["LoftButton"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Tap profiles or flat faces to add loft sections"]
+            .waitForExistence(timeout: 3))
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
+        XCTAssertTrue(rectangle.waitForExistence(timeout: 5), "two sections: the loft and its badges show")
+        XCTAssertEqual(rectangle.value as? String, "G0")
+
+        // Normal at the start, from its badge.
+        rectangle.tap()
+        app.buttons["LoftStartBadge-normal"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["LoftStartHandle"].waitForExistence(timeout: 3),
+                      "off G0 the end gets its arrow")
+        XCTAssertEqual(rectangle.value as? String, "Normal")
+        XCTAssertEqual(app.buttons["LoftStartValue"].firstMatch.value as? String, "1.0")
+
+        // Done: one body, one more undo step.
+        let apply = app.buttons["ToolApplyButton"]
+        XCTAssertTrue(apply.isEnabled)
+        apply.tap()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Something Went Wrong"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["LoftStartBadge"].exists)
     }
 }

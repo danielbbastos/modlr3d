@@ -283,8 +283,9 @@ nonisolated enum ProjectMergeKit {
                     profile: remap(profile), plane: remap(plane, translation: t),
                     spine: spine.map { PointWrapper($0.point + t) }, boolean: boolean,
                     helix: movedHelix, design: design?.translated(by: t))
-            case let .loft(sections, boolean):
-                return .loft(sections: sections.map(remap), boolean: boolean)
+            case let .loft(sections, boolean, design):
+                return .loft(sections: sections.map(remap), boolean: boolean,
+                             design: design?.mapped(profile: remap, face: { remap($0, translation: t) }))
             case let .boolean(op, target, tools):
                 return .boolean(kind: op, target: remap(target), tools: tools.map(remap))
             case let .transform(body, delta):

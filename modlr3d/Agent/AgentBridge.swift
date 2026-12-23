@@ -474,19 +474,34 @@ final class AgentBridge {
                     helix: helix),
                 outputBodyIDs: [BodyID()]), on: viewModel)
 
-        case let .loft(sections, booleanOp, targets):
-            for section in sections where !session.document.sketches.contains(where: { $0.id == section.sketch }) {
-                return execMissing("sketch", section.sketch.raw.uuidString)
+        case let .loft(sections, booleanOp, targets, periodic, start, end):
+            // Always a designed loft: exact, holes included, or a mesh with a warning.
+            var refs: [LoftSectionRef] = []
+            for section in sections {
+                switch section {
+                case let .profile(sketch, seed):
+                    guard session.document.sketches.contains(where: { $0.id == sketch }) else {
+                        return execMissing("sketch", sketch.raw.uuidString)
+                    }
+                    refs.append(.profile(execProfileRef(sketchID: sketch, seed: seed, in: session)))
+                case let .face(bodyID, face):
+                    let context: (body: Body, brep: BRepHandle)
+                    switch identityContext(bodyID, session) {
+                    case let .ok(body, brep): context = (body, brep)
+                    case let .reply(reply): return reply
+                    }
+                    switch mintFaceRefs([face], context: context, bodyRef: bodyRef(bodyID, session), session) {
+                    case let .ok(minted): refs.append(.face(minted[0]))
+                    case let .reply(reply): return reply
+                    }
+                }
             }
             if let bad = missingBody(targets, session) { return bad }
             let intent = BooleanIntent(op: booleanOp, resolvedTargets: targets.map { bodyRef($0, session) })
+            let design = LoftDesign(sections: refs, periodic: periodic, start: start, end: end)
             return await record(FeatureNode(
                 name: "Loft",
-                kind: .loft(
-                    sections: sections.map {
-                        execProfileRef(sketchID: $0.sketch, seed: $0.seed, in: session)
-                    },
-                    boolean: intent),
+                kind: .designedLoft(design, boolean: intent),
                 outputBodyIDs: [BodyID()]), on: viewModel)
 
         case let .blend(bodyID, isFillet, amount, edges):
@@ -726,6 +741,9 @@ final class AgentBridge {
                 message += " For a profile feature the usual cause is a seed point outside any closed region."
             }
             payload["message"] = message
+        } else if let warning = session.lastEvalWarnings[node.id] {
+            // Built, but not as asked (a loft that is a mesh): never silent.
+            payload["warning"] = warning
         } else if produced.isEmpty && changed.isEmpty && removed.isEmpty {
             payload["warning"] = "The feature was recorded but changed nothing — no body was "
                 + "added, modified or removed. For a boolean, check the tools actually "
@@ -1566,6 +1584,17 @@ final class AgentBridge {
                     "featureID": node.id.raw.uuidString,
                     "feature": node.name,
                     "error": String(describing: err),
+                ]
+            }
+        }
+        let evalWarnings = viewModel.session.lastEvalWarnings
+        if !evalWarnings.isEmpty {
+            state["evalWarnings"] = document.features.nodes.compactMap { node -> [String: String]? in
+                guard let warning = evalWarnings[node.id] else { return nil }
+                return [
+                    "featureID": node.id.raw.uuidString,
+                    "feature": node.name,
+                    "warning": warning,
                 ]
             }
         }

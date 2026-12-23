@@ -152,7 +152,9 @@ final class ToolCommitOffMainTests: XCTestCase {
         case .loft:
             vm.beginLoftProfilePick()
             vm.handle(.tap(ray: down(2, -2)))
-            XCTAssertEqual(vm.toolContext?.loftProfiles.count, 2)
+            XCTAssertEqual(vm.toolContext?.loftSections.count, 2)
+            // The exact loft is built off the main actor.
+            waitUntil("the loft is built") { vm.toolContext?.preview != nil }
         }
         XCTAssertNotNil(vm.toolContext?.preview)
     }

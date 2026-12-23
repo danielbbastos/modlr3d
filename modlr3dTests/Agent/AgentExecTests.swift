@@ -64,14 +64,18 @@ final class AgentExecTests: XCTestCase {
     func testLoftParsesSectionsAndRejectsFewerThanTwo() throws {
         let a = UUID().uuidString, b = UUID().uuidString
         let parsed = op(#"{"op":"feature.loft","args":{"sections":[{"sketchID":"\#(a)","seedPoint":[0,0]},{"sketchID":"\#(b)","seedPoint":[1,1]}]}}"#)
-        guard case let .loft(sections, boolean, targets)? = parsed else {
+        guard case let .loft(sections, boolean, targets, periodic, start, end)? = parsed else {
             return XCTFail("expected .loft, got \(String(describing: parsed))")
         }
         XCTAssertEqual(sections.count, 2)
-        XCTAssertEqual(sections[0].sketch.raw.uuidString, a)
-        XCTAssertEqual(sections[1].seed, SIMD2(1, 1))
+        XCTAssertEqual(sections[0], .profile(sketch: SketchID(raw: UUID(uuidString: a)!), seed: SIMD2(0, 0)))
+        guard case let .profile(_, seed) = sections[1] else { return XCTFail("a profile section") }
+        XCTAssertEqual(seed, SIMD2(1, 1))
         XCTAssertEqual(boolean, .newBody)
         XCTAssertTrue(targets.isEmpty)
+        XCTAssertFalse(periodic)
+        XCTAssertEqual(start, LoftEnd())
+        XCTAssertEqual(end, LoftEnd())
         // One section is not a loft; a bad seed is named by section index.
         XCTAssertEqual(code(#"{"op":"feature.loft","args":{"sections":[{"sketchID":"\#(a)","seedPoint":[0,0]}]}}"#),
                        "missing_sections")
