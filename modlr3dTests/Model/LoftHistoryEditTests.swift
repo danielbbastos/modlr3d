@@ -223,6 +223,20 @@ final class LoftHistoryEditTests: XCTestCase {
                        [sketches[0]!.id, sketches[10]!.id])
     }
 
+    /// The loft covers its middle section: a tap goes through it.
+    func testAMiddleSectionIsTakenOutThroughTheLoft() throws {
+        let (vm, id, body, sketches) = try lofted(through: [0, 10, 20])
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        // Down at a slant onto S10's middle, in through the loft's side.
+        let slant = Ray(origin: SIMD3(40, 12, -2), direction: simd_normalize(SIMD3(-38, -2, 0)))
+        XCTAssertEqual(HitTester.pickBody(ray: slant, in: vm.scene)?.bodyID, body, "the loft is in front")
+        vm.handle(.tap(ray: slant))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID }, [sketches[0]!.id, sketches[20]!.id])
+        vm.handle(.tap(ray: slant))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID },
+                       [sketches[0]!.id, sketches[20]!.id, sketches[10]!.id])
+    }
+
     func testCancelLeavesEverythingAsItWas() throws {
         let (vm, id, _, _) = try lofted(through: [0, 10])
         let before = String(describing: kind(vm, id))

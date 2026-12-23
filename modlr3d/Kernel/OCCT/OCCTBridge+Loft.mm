@@ -22,6 +22,8 @@
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_Plane.hxx>
 #include <Geom_Circle.hxx>
+#include <GeomConvert_BSplineCurveToBezierCurve.hxx>
+#include <Geom_BezierCurve.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <Geom2d_Curve.hxx>
@@ -174,6 +176,39 @@ TopoDS_Face M3DCapFace(NSData *data, double tolerance) {
     return fix.Face();
 }
 
+/// An edge's exact curve as Bézier spans in wire order, appended to `out`:
+/// the span count, then per span its degree and poles (x y z weight). A
+/// count of 0 when it has none.
+void M3DAppendBezierSpans(const TopoDS_Edge &edge, bool reversed, std::vector<double> &out) {
+    std::vector<double> spans;
+    int count = 0;
+    try {
+        double f = 0, l = 0;
+        Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, f, l);
+        if (!curve.IsNull()) {
+            Handle(Geom_BSplineCurve) spline =
+                GeomConvert::CurveToBSplineCurve(new Geom_TrimmedCurve(curve, f, l));
+            if (!spline.IsNull()) {
+                GeomConvert_BSplineCurveToBezierCurve split(spline);
+                count = split.NbArcs();
+                for (int a = 1; a <= count; ++a) {
+                    Handle(Geom_BezierCurve) arc = split.Arc(reversed ? count + 1 - a : a);
+                    if (reversed) arc->Reverse();
+                    spans.push_back((double)arc->Degree());
+                    for (int i = 1; i <= arc->NbPoles(); ++i) {
+                        const gp_Pnt q = arc->Pole(i);
+                        spans.insert(spans.end(), {q.X(), q.Y(), q.Z(), arc->Weight(i)});
+                    }
+                }
+            }
+        }
+    } catch (...) {
+        count = 0;
+    }
+    out.push_back((double)count);
+    if (count > 0) out.insert(out.end(), spans.begin(), spans.end());
+}
+
 } // namespace
 
 @implementation OCCTBridge (Loft)
@@ -306,6 +341,7 @@ TopoDS_Face M3DCapFace(NSData *data, double tolerance) {
                     const int n = 24;
                     out.push_back(3); out.push_back(n + 1);
                     for (int k = 0; k <= n; ++k) { gp_Pnt q = curve.Value(at((double)k / n)); out.insert(out.end(), {q.X(), q.Y(), q.Z()}); }
+                    M3DAppendBezierSpans(edge, reversed, out);
                 }
                 // The face on the other side of this edge.
                 TopoDS_Face neighbour;

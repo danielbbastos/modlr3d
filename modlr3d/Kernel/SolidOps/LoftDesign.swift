@@ -108,6 +108,13 @@ nonisolated struct LoftSectionInput: Sendable {
     var plane: SketchPlane
     /// A body face only: the walls next to its rim, for a tangent end.
     var walls: LoftRimWalls? = nil
+    /// A body face only: per loop (outer, then holes), per wire edge, the
+    /// edge's exact curve as homogeneous Bézier spans (x·w, y·w, w) in
+    /// `plane`. Nil for an edge the profile already holds exactly (a line,
+    /// an arc, a circle).
+    var curves: [[[[SIMD3<Double>]]?]] = []
+
+    func curves(ofLoop index: Int) -> [[[SIMD3<Double>]]?] { index < curves.count ? curves[index] : [] }
 }
 
 /// The body walls around a face's rim.
@@ -250,7 +257,8 @@ nonisolated struct LoftLayout: Sendable {
         // Section loops in world space.
         var outers: [LoftLoop] = []
         for section in sections {
-            guard let loop = LoftLoop(section.profile, plane: section.plane, loopIndex: 0) else {
+            guard let loop = LoftLoop(section.profile, curves: section.curves(ofLoop: 0),
+                                      plane: section.plane, loopIndex: 0) else {
                 return .failure(.emptySection)
             }
             outers.append(loop)
@@ -300,7 +308,8 @@ nonisolated struct LoftLayout: Sendable {
             for (s, section) in sections.enumerated() {
                 var loops: [LoftLoop] = []
                 for (h, hole) in section.holes.enumerated() {
-                    guard var loop = LoftLoop(hole, plane: section.plane, loopIndex: h + 1) else {
+                    guard var loop = LoftLoop(hole, curves: section.curves(ofLoop: h + 1),
+                                              plane: section.plane, loopIndex: h + 1) else {
                         return .failure(.emptySection)
                     }
                     loop.orient(along: travel[s])

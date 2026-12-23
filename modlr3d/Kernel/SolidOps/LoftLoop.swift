@@ -63,8 +63,10 @@ nonisolated struct LoftLoop: Sendable {
 
     // MARK: From a profile
 
-    init?(_ profile: Profile, plane: SketchPlane, loopIndex: Int) {
-        guard let flat = LoftLoop.flatPieces(profile), !flat.isEmpty else { return nil }
+    /// `curves` holds, per wire edge, an exact curve to use instead of the
+    /// profile's own segment (`LoftSectionInput.curves`).
+    init?(_ profile: Profile, curves: [[[SIMD3<Double>]]?] = [], plane: SketchPlane, loopIndex: Int) {
+        guard let flat = LoftLoop.flatPieces(profile, curves: curves), !flat.isEmpty else { return nil }
         func world(_ q: SIMD3<Double>) -> SIMD4<Double> {
             let p = plane.origin * q.z + plane.xAxis * q.x + plane.yAxis * q.y
             return SIMD4(p.x, p.y, p.z, q.z)
@@ -88,7 +90,7 @@ nonisolated struct LoftLoop: Sendable {
 
     /// The profile's boundary pieces in its own plane, as homogeneous 2D
     /// Bézier spans (x·w, y·w, w), in wire edge order.
-    static func flatPieces(_ profile: Profile) -> [[[SIMD3<Double>]]]? {
+    static func flatPieces(_ profile: Profile, curves: [[[SIMD3<Double>]]?] = []) -> [[[SIMD3<Double>]]]? {
         func h(_ p: SIMD2<Double>, _ w: Double = 1) -> SIMD3<Double> { SIMD3(p.x * w, p.y * w, w) }
         func line(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> [[SIMD3<Double>]] { [[h(a), h(b)]] }
         func quarters(_ map: (SIMD2<Double>) -> SIMD2<Double>) -> [[SIMD3<Double>]] {
@@ -115,7 +117,11 @@ nonisolated struct LoftLoop: Sendable {
         }
         if !profile.segments.isEmpty {
             var out: [[[SIMD3<Double>]]] = []
-            for segment in profile.segments {
+            for (edge, segment) in profile.segments.enumerated() {
+                if edge < curves.count, let exact = curves[edge] {
+                    out.append(exact)
+                    continue
+                }
                 guard let pieces = segmentPieces(segment) else { return polygonPieces(profile.loop) }
                 out += pieces
             }

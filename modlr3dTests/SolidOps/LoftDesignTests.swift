@@ -548,6 +548,86 @@ final class LoftDesignTests: XCTestCase {
         XCTAssertNotEqual(LoftSolidKit.meshResultWarning, LoftSolidKit.meshFallbackWarning)
     }
 
+    /// `profile` pulled up 10 from the ground of z.
+    private func prism(_ profile: Profile) throws -> BRepHandle {
+        let p = plane(z: 0)
+        return try XCTUnwrap(OCCTKernel.extrudeSolid(
+            outer: profile, holes: [], extras: [], zMin: 0, zMax: 10,
+            origin: p.origin, xAxis: p.xAxis, yAxis: p.yAxis, normal: p.normal))
+    }
+
+    private var ellipse: Profile {
+        let loop = (0..<96).map { k -> SIMD2<Double> in
+            let t = Double(k) / 96 * 2 * Double.pi
+            return SIMD2(8 * cos(t), 4 * sin(t))
+        }
+        return Profile(loop: loop, kind: .ellipse(center: .zero, radiusX: 8, radiusY: 4, rotation: 0),
+                       sourceEntityIDs: [])
+    }
+
+    /// Prisms whose top face has a whole ellipse, elliptical arcs beside a
+    /// line, and a spline beside lines.
+    private func freeformBodies() throws -> [(name: String, solid: BRepHandle)] {
+        let whole = try prism(ellipse)
+        let box = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .box(width: 20, depth: 40, height: 40), placement: Transform3D(translation: SIMD3(12, -20, 0))))
+        let half = try XCTUnwrap(OCCTKernel.boolean(whole, box, op: OCCTKernel.booleanOp(.intersect)))
+        let control: [SIMD2<Double>] = [SIMD2(6, 4), SIMD2(3, 7), SIMD2(-1, 3), SIMD2(-6, 5)]
+        let corners: [SIMD2<Double>] = [SIMD2(-6, -5), SIMD2(6, -5)]
+        let spline = Profile(
+            loop: corners + control, kind: .polygonal, sourceEntityIDs: [],
+            segments: [Profile.Segment(start: corners[0], end: corners[1]),
+                       Profile.Segment(start: corners[1], end: control[0]),
+                       Profile.Segment(start: control[0], end: control[3], controlPoints: control),
+                       Profile.Segment(start: control[3], end: corners[0])])
+        return [("ellipse", whole), ("half ellipse", half), ("spline", try prism(spline))]
+    }
+
+    func testAFreeformFaceSectionLiesExactlyOnItsEdges() throws {
+        for (name, solid) in try freeformBodies() {
+            let index = try XCTUnwrap(face(of: solid, normal: SIMD3(0, 0, 1)), name)
+            let top = try XCTUnwrap(OCCTKernel.loftSection(solid, faceIndex: index), name)
+            let d = LoftDesign(sections: [], start: LoftEnd(continuity: .normal, magnitude: Expr(value: 1)))
+            let made = try layout([top, section(circle(3), plane(z: 25))], d)
+            // Every point read off the solid's own edges lies on the loft's rim.
+            func gap(_ q: SIMD3<Double>) -> Double {
+                made.families[0].columns.indices.map { c -> Double in
+                    func d(_ u: Double) -> Double {
+                        simd_distance(made.point(family: 0, column: c, u: min(max(u, 0), 1), v: 0), q)
+                    }
+                    let near = (0...200).map { Double($0) / 200 }.min { d($0) < d($1) } ?? 0
+                    var lo = near - 0.005, hi = near + 0.005
+                    for _ in 0..<60 {
+                        let a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3
+                        if d(a) < d(b) { hi = b } else { lo = a }
+                    }
+                    return d((lo + hi) / 2)
+                }.min() ?? .infinity
+            }
+            let worst = try XCTUnwrap(top.walls).loops[0].joined().map { gap($0.point) }.max() ?? .infinity
+            XCTAssertLessThan(worst, 1e-6, name)
+        }
+    }
+
+    func testATangentEndCarriesOnAFreeformFacesWalls() throws {
+        for (name, solid) in try freeformBodies() {
+            let index = try XCTUnwrap(face(of: solid, normal: SIMD3(0, 0, 1)), name)
+            let top = try XCTUnwrap(OCCTKernel.loftSection(solid, faceIndex: index), name)
+            let d = LoftDesign(sections: [], start: LoftEnd(continuity: .tangent, magnitude: Expr(value: 1)))
+            let (loft, made) = try exact([top, section(circle(3), plane(z: 25))], d)
+            for c in made.families[0].columns.indices {
+                for u in [0.0, 0.3, 0.7, 1.0] {
+                    let dv = made.vTangent(family: 0, column: c, u: u, v: 0)
+                    XCTAssertGreaterThan(simd_normalize(dv).z, 0.9999, "\(name) column \(c) u \(u)")
+                }
+            }
+            // Joined to its body it is one exact solid, nothing lost.
+            let joined = try XCTUnwrap(OCCTKernel.boolean(solid, loft, op: OCCTKernel.booleanOp(.union)), name)
+            let sum = OCCTKernel.volume(solid) + OCCTKernel.volume(loft)
+            XCTAssertEqual(OCCTKernel.volume(joined), sum, accuracy: 1e-4 * sum, name)
+        }
+    }
+
     func testAScaledBodysFaceIsReadAtItsSize() throws {
         for (spec, area) in [(PrimitiveSpec.box(width: 4, depth: 6, height: 5), 24.0),
                              (PrimitiveSpec.cylinder(radius: 2, height: 5), 4 * Double.pi)] {
@@ -562,7 +642,8 @@ final class LoftDesignTests: XCTestCase {
             })
             let face = try XCTUnwrap(FaceTopology.planarFace(in: mesh, seedTriangle: top))
             let section = try XCTUnwrap(FeatureGraph.loftSection(of: body, face: face))
-            let loop = try XCTUnwrap(LoftLoop(section.profile, plane: section.plane, loopIndex: 0))
+            let loop = try XCTUnwrap(LoftLoop(section.profile, curves: section.curves(ofLoop: 0),
+                                                  plane: section.plane, loopIndex: 0))
             XCTAssertEqual(abs(section.profile.area), 4 * area, accuracy: 0.02 * 4 * area)
             // On the scaled, moved face: y = 2 · 5 + 2.
             for k in 0..<8 { XCTAssertEqual(loop.point(atFraction: Double(k) / 8).y, 12, accuracy: 1e-6) }

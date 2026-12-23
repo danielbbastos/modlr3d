@@ -1174,7 +1174,9 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
 /// (outer wire first), then per wire `edgeCount` and per edge: `kind`
 /// (0 line, 1 arc, 2 whole circle, 3 other curve), `pointCount` points
 /// along it in wire order (line 2, arc start/mid/end, circle centre then a
-/// rim point then radius as x, other: samples), then `sampleCount` samples
+/// rim point then radius as x, other: samples), for kind 3 the exact curve
+/// (a span count, then per span its degree and `x y z weight` poles; 0 when
+/// there is none), then `sampleCount` samples
 /// of `point tangent neighbourNormal` (the neighbouring face's normal there,
 /// zero where there is none). Nil when the face is not planar.
 + (nullable NSData *)loftFaceBoundaryOfShape:(OCCTShape *)shape

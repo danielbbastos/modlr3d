@@ -138,6 +138,9 @@ nonisolated extension FeatureGraph {
         // The plane's axes stay unit length, so a scaled body scales the profile.
         out.profile = scaled(section.profile, by: t.scale)
         out.holes = section.holes.map { scaled($0, by: t.scale) }
+        out.curves = section.curves.map { $0.map { $0?.map { $0.map { p in
+            SIMD3(p.x * t.scale, p.y * t.scale, p.z)
+        } } } }
         out.plane = SketchPlane(origin: t.applying(to: section.plane.origin),
                                 xAxis: t.rotation.act(section.plane.xAxis),
                                 yAxis: t.rotation.act(section.plane.yAxis))

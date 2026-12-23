@@ -90,15 +90,29 @@ nonisolated extension OCCTKernel {
         let wireCount = Int(next())
         var profiles: [Profile] = []
         var walls: [[[LoftRimWalls.Sample]]] = []
+        var curves: [[[[SIMD3<Double>]]?]] = []
+        /// The edge's exact spans in the face's plane, homogeneous.
+        func exactSpans() -> [[SIMD3<Double>]]? {
+            let count = Int(next())
+            let spans = (0..<count).map { _ -> [SIMD3<Double>] in
+                (0...Int(next())).map { _ in
+                    let q = plane.toLocal(point()), w = next()
+                    return SIMD3(q.x * w, q.y * w, w)
+                }
+            }
+            return spans.isEmpty || spans.contains { $0.count < 2 || $0.contains { $0.z <= 0 } } ? nil : spans
+        }
         for _ in 0..<wireCount {
             let edgeCount = Int(next())
             var segments: [Profile.Segment] = []
             var loop: [SIMD2<Double>] = []
             var kind: Profile.Kind = .polygonal
             var samples: [[LoftRimWalls.Sample]] = []
+            var exact: [[[SIMD3<Double>]]?] = []
             for _ in 0..<edgeCount {
                 let edgeKind = Int(next()), pointCount = Int(next())
                 let points = (0..<pointCount).map { _ in point() }
+                var spans: [[SIMD3<Double>]]?
                 switch edgeKind {
                 case 0:
                     let a = plane.toLocal(points[0]), b = plane.toLocal(points[1])
@@ -117,10 +131,14 @@ nonisolated extension OCCTKernel {
                     }
                 default:
                     let local = points.map(plane.toLocal)
+                    let closed = simd_distance(local[0], local[local.count - 1]) < 1e-9
                     segments.append(Profile.Segment(start: local[0], end: local[local.count - 1],
-                                                    controlPoints: local))
+                                                    controlPoints: closed ? local.dropLast() : local,
+                                                    closed: closed))
                     loop += local.dropLast()
+                    spans = exactSpans()
                 }
+                exact.append(spans)
                 let sampleCount = Int(next())
                 samples.append((0..<sampleCount).map { _ in
                     LoftRimWalls.Sample(point: point(), tangent: point(), normal: point())
@@ -131,9 +149,10 @@ nonisolated extension OCCTKernel {
             profiles.append(Profile(loop: loop, kind: kind, sourceEntityIDs: [],
                                     segments: isCircle ? [] : segments))
             walls.append(samples)
+            curves.append(exact)
         }
         guard let outer = profiles.first else { return nil }
         return LoftSectionInput(profile: outer, holes: Array(profiles.dropFirst()), plane: plane,
-                                walls: LoftRimWalls(loops: walls))
+                                walls: LoftRimWalls(loops: walls), curves: curves)
     }
 }

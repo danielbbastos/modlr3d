@@ -136,13 +136,20 @@ extension EditorViewModel {
             return
         }
         let profile = profileHit(ray: ray, includeHidden: true)
-        let face = HitTester.pickBody(ray: ray, in: scene)
+        // Only what was there before the loft can be a section, so the loft
+        // and anything made after it never cover one.
+        let visible = Set(scene.bodies.filter { !$0.isTranslucent }.map(\.id))
+        let face = HitTester.pickBody(ray: ray, in: Self.pickScene(
+            edit.before.bodies.values.filter { visible.contains($0.id) }))
         if let face, profile.map({ face.distance < $0.distance - 1e-4 }) ?? true {
-            toggleLoftEditFace(&edit, bodyID: face.bodyID, ray: ray)
+            toggleLoftEditFace(&edit, hit: face)
             loftSectionEdit = edit
             return
         }
-        guard let hit = profile else { return }
+        guard let hit = profile else {
+            if HitTester.pickBody(ray: ray, in: scene) != nil { showNotice(Self.loftCycleNotice) }
+            return
+        }
         let ref = profileRef(profile: hit.profile, holes: hit.holes, sketchID: hit.sketchID)
         if let index = edit.sections.firstIndex(where: {
             $0.ref.profileRef.map { Self.sameProfile($0, ref) } ?? false
@@ -156,21 +163,20 @@ extension EditorViewModel {
         loftSectionEdit = edit
     }
 
-    /// The face is picked on its body as it was before the loft: the one on
-    /// screen may already carry the loft.
-    private func toggleLoftEditFace(_ edit: inout LoftSectionEdit, bodyID: BodyID, ray: Ray) {
-        guard let source = edit.before.bodies[bodyID] else {
-            showNotice(Self.loftCycleNotice)
-            return
-        }
-        let sourceScene = ViewportScene(bodies: [BodyDrawable(
-            id: source.id, renderMesh: source.render, edges: source.edges,
-            meshRevision: source.meshRevision, modelMatrix: source.transform.matrixFloat,
-            baseColor: SIMD4(0.72, 0.74, 0.78, 1), selectionState: SelectionStateNone.rawValue)])
-        guard let hit = HitTester.pickBody(ray: ray, in: sourceScene) else {
-            showNotice(Self.loftCycleNotice)
-            return
-        }
+    /// Bodies as they were before the loft, to pick on: the ones on screen
+    /// may already carry it.
+    private static func pickScene(_ bodies: [Body]) -> ViewportScene {
+        ViewportScene(bodies: bodies.map { body in
+            BodyDrawable(
+                id: body.id, renderMesh: body.render, edges: body.edges,
+                meshRevision: body.meshRevision, modelMatrix: body.transform.matrixFloat,
+                baseColor: SIMD4(0.72, 0.74, 0.78, 1), selectionState: SelectionStateNone.rawValue)
+        })
+    }
+
+    private func toggleLoftEditFace(_ edit: inout LoftSectionEdit, hit: PickHit) {
+        let bodyID = hit.bodyID
+        guard let source = edit.before.bodies[bodyID] else { return }
         if let index = edit.sections.firstIndex(where: {
             $0.bodyID == bodyID && $0.faceTriangles.contains(hit.triangleIndex)
         }) {
