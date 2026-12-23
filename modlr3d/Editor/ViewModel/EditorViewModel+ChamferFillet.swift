@@ -1020,7 +1020,7 @@ extension EditorViewModel {
         // that planar face at once (bug report e07493b5: "tap the top of a
         // cube and chamfer all four corners of that side"); near an edge the
         // tap still means that one edge, as it always has. So does a tap beside
-        // the body, though a wide round may leave its hit far from the edge.
+        // the body.
         if onBody != nil, let faceEdges = blendFaceEdges(
             body: body, hit: hit, ray: ray, nearest: nearest, edges: edges) {
             // Toggle the face's edges as a unit: all selected → deselect all.
@@ -1070,10 +1070,14 @@ extension EditorViewModel {
         let source = blendEditingFeature != nil
             ? blendEditSource : session.document.body(with: beside.hit.bodyID)
         guard let body = source else { return nil }
-        let local = simd_inverse(body.transform.matrixFloat) * SIMD4(beside.hit.worldPoint, 1)
-        guard let nearest = Self.nearestEdge(
-                to: SIMD3(local.x, local.y, local.z),
-                in: EdgeTopology.selectableEdges(from: body.render)),
+        let local4 = simd_inverse(body.transform.matrixFloat) * SIMD4(beside.hit.worldPoint, 1)
+        let local = SIMD3<Float>(local4.x, local4.y, local4.z)
+        // The preview's own edges (a round's borders) are not the body's: the
+        // body's edge must be in reach too, or beside a wide round the nearest
+        // one is the opposite edge.
+        let reach = Float(edgeTapReachPoints * worldPerPoint / max(body.transform.scale, 1e-9))
+        guard let nearest = Self.nearestEdge(to: local, in: EdgeTopology.selectableEdges(from: body.render)),
+              Self.pointSegmentDistance(local, nearest.start, nearest.end) <= reach,
               blendSelectionIndex(of: nearest) == nil
         else { return nil }
         return beside

@@ -256,6 +256,23 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertLessThan(try bodyVolume(vm, body.id), before)
     }
 
+    /// The same tap with a round so wide that the opposite edge is nearer to
+    /// it than the edge being rounded: it applies, and adds no edge.
+    func testTapJustOffTheBodyBesideAWideRoundAppliesTheBlend() throws {
+        let (vm, body) = try editor()   // 12 mm tall
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 8.0
+        XCTAssertTrue(vm.canCommitBlend)
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 15.06), direction: SIMD3(0, -1, 0))))
+        if case .pickingBlendEdges = vm.mode {
+            XCTFail("the tap must apply the blend; edges picked: \(vm.blendSelectedEdges.count)")
+        }
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
     func testBlendCommitDuringSettleWaitsAndCanBeCancelled() throws {
         let (vm, body) = try editor()
         let before = try bodyVolume(vm, body.id)
