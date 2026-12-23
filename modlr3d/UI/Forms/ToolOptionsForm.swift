@@ -8,7 +8,7 @@
 //  are the bar's own (`ExtrudeDistanceField`, `ToolNumberField`) and keep
 //  their accessibility identifiers.
 //
-//  Tool switches (Revolve, Sweep, Loft, Helix, Offset Face, Extrude) live on
+//  Tool switches (Revolve, Sweep, Loft, Offset Face, Extrude) live on
 //  the rail's Modify submenu now; Cancel and Apply live in the top tool pill.
 //
 
@@ -315,9 +315,11 @@ struct ToolOptionsForm: View {
         }
     }
 
-    /// Revolve: the axis (its chip's x picks it again), the signed angle
-    /// with 5° steps, the signed elevation with the drag step, and the same
-    /// Result chips as Extrude.
+    /// Revolve: the axis (its chip's x picks it again), then the sweep as
+    /// the signed angle (5° steps) and elevation (drag step), or as the
+    /// pitch (drag step) and signed turns (whole turns). Pitch leads, as more
+    /// than one turn needs one; two rows either way, so the form keeps its
+    /// height. Then the same Result chips as Extrude.
     private var revolveOptions: some View {
         VStack(alignment: .leading, spacing: 12) {
             OptionGroup {
@@ -341,21 +343,51 @@ struct ToolOptionsForm: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("RevolveAxisChip")
                 }
-                OptionRow(L("Angle")) {
-                    valueStepper(
-                        prefix: "RevolveAngle", placeholder: L("Angle"), kind: .plain,
-                        decrease: L("Decrease angle"), increase: L("Increase angle"),
-                        get: { viewModel.toolContext?.angle ?? 360 },
-                        set: { viewModel.setRevolveAngle($0) },
-                        step: { viewModel.stepRevolveAngle(up: $0) })
+                OptionRow(L("Measure as")) {
+                    Picker("Measure as", selection: $viewModel.revolveEntry) {
+                        Text(L("Angle")).tag(EditorViewModel.RevolveEntry.angle)
+                        Text(L("Turns")).tag(EditorViewModel.RevolveEntry.turns)
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .accessibilityIdentifier("RevolveEntryPicker")
+                    .disabled(viewModel.isComputingRevolveCommit)
                 }
-                OptionRow(L("Elevation")) {
-                    valueStepper(
-                        prefix: "RevolveElevation", placeholder: L("Elevation"), kind: .length,
-                        decrease: L("Decrease elevation"), increase: L("Increase elevation"),
-                        get: { viewModel.toolContext?.elevation ?? 0 },
-                        set: { viewModel.setRevolveElevation($0) },
-                        step: { viewModel.stepRevolveElevation(up: $0) })
+                switch viewModel.revolveEntry {
+                case .angle:
+                    OptionRow(L("Angle")) {
+                        valueStepper(
+                            prefix: "RevolveAngle", placeholder: L("Angle"), kind: .plain,
+                            decrease: L("Decrease angle"), increase: L("Increase angle"),
+                            get: { viewModel.toolContext?.angle ?? 360 },
+                            set: { viewModel.setRevolveAngle($0) },
+                            step: { viewModel.stepRevolveAngle(up: $0) })
+                    }
+                    OptionRow(L("Elevation")) {
+                        valueStepper(
+                            prefix: "RevolveElevation", placeholder: L("Elevation"), kind: .length,
+                            decrease: L("Decrease elevation"), increase: L("Increase elevation"),
+                            get: { viewModel.toolContext?.elevation ?? 0 },
+                            set: { viewModel.setRevolveElevation($0) },
+                            step: { viewModel.stepRevolveElevation(up: $0) })
+                    }
+                case .turns:
+                    OptionRow(L("Pitch")) {
+                        valueStepper(
+                            prefix: "RevolvePitch", placeholder: L("Pitch"), kind: .length,
+                            decrease: L("Decrease pitch"), increase: L("Increase pitch"),
+                            get: { viewModel.revolvePitch ?? 0 },
+                            set: { viewModel.setRevolvePitch($0) },
+                            step: { viewModel.stepRevolvePitch(up: $0) })
+                    }
+                    OptionRow(L("Turns")) {
+                        valueStepper(
+                            prefix: "RevolveTurns", placeholder: L("Turns"), kind: .plain,
+                            decrease: L("Decrease turns"), increase: L("Increase turns"),
+                            get: { viewModel.revolveTurns ?? 1 },
+                            set: { viewModel.setRevolveTurns($0) },
+                            step: { viewModel.stepRevolveTurns(up: $0) })
+                    }
                 }
             }
             resultChips(selected: viewModel.toolOutline?.booleanOverride)

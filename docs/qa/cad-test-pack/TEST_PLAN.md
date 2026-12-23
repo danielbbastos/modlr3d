@@ -430,7 +430,7 @@ Run invalid files and resource-pressure experiments only in disposable test proj
 - **SO-09 · Loft ordering:** Add M09's middle profile, select bottom/top/middle, and compare with the explicit bottom/middle/top order. Check connection points and any guide intersection diagnostics. A failed loft must leave profiles and the previous body editable.
 - **SO-10 · Revolve boundaries:** On M04 test 1°, 180°, 359.9°, and 360°, plus 0°. For valid sweeps volume scales by angle/360. Inspect near-full seam overlap and end caps. Test height/pitch settings only if the tool exposes them, recording their exact meaning separately from pure revolve.
 - **SO-11 · P0 · Imported solid editability:** Import M02 STEP and apply a 0.5 chamfer to one bore rim; change a planar thickness by +2; export again. Verify analytic bores, valid solid, and changed dimensions. A rendered mesh masquerading as an editable imported solid fails.
-- **SO-12 · Wrap/emboss and helix:** On a radius-15 cylinder, apply a small text emboss of depth 0.5 if exposed; on a separate case build a helix with radius 10, pitch 5, two turns, and radius-0.5 section. Capture reference geometry. Missing options are extended gaps; failed previews must roll back fully.
+- **SO-12 · Wrap/emboss and coil:** On a radius-15 cylinder, apply a small text emboss of depth 0.5 if exposed; on a separate case build a coil with Revolve (Measure as: Turns) at radius 10, pitch 5, two turns, and radius-0.5 section. Capture reference geometry. Missing options are extended gaps; failed previews must roll back fully.
 
 ### History, variables, and persistent references
 

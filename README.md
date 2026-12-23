@@ -12,7 +12,7 @@ Built with SwiftUI, a custom Metal renderer, and [OpenCASCADE](https://github.co
 - **Direct modeling:** sketch on any plane or body face, pull profiles into solids, push/pull faces with automatic booleans, and blend edges with fillet or chamfer.
 - **Parametric history & variables:** every operation is recorded in an editable History; tweak or reorder an earlier step and the model rebuilds, with named Variables and inline expressions.
 - **2D sketching & constraints:** a pure-Swift variational constraint solver with auto-constraints, driving dimensions, live DOF feedback, splines, offset, text, and edge projection.
-- **Exact solid modeling:** extrude, revolve, sweep, loft, helix, fillet, chamfer, shell, draft, offset/replace/delete face, imprint, wrap, booleans, patterns, mirror, and split.
+- **Exact solid modeling:** extrude, revolve (flat or rising into a coil), sweep, loft, fillet, chamfer, shell, draft, offset/replace/delete face, imprint, wrap, booleans, patterns, mirror, and split.
 - **2D drawings:** standard, section, and detail views with dimensions, tolerances, annotations, title blocks, and logos — exported to PDF, SVG, or DXF.
 - **Visualization & inspection:** PBR-style materials, textures, decals, environment/lighting controls, ground shadows, AR Quick Look, section views, curvature/zebra analysis, and scan-to-CAD Accuracy Reports.
 - **Broad file exchange:** exact B-rep import/export for STEP, IGES, and FreeCAD (`.FCStd`); mesh and 2D formats including STL, 3MF, OBJ, DXF, plus GLB, USDZ, and SVG export and Blender (`.blend`) import.
@@ -46,7 +46,7 @@ Captured on iPad from the current `main` build (adapts automatically to light an
 
 ### Solid Modeling & Direct Edits
 
-- **Profile operations:** Extrude (single or multi-profile, holes, symmetric, boolean mode), Revolve, Sweep, Loft, and Helix.
+- **Profile operations:** Extrude (single or multi-profile, holes, symmetric, boolean mode), Revolve (with an elevation, or pitch and turns, for coils and springs), Sweep, and Loft.
 - **Direct face & edge edits:** Face Push/Pull with automatic booleans (union away, subtract into), Fillet, Chamfer, Shell, Draft, Offset Face, Replace Face, Delete Face, Imprint, and Wrap.
 - **Body operations:** Union, Subtract, Intersect (off the main thread, cancellable), Split Body, Linear and Circular Patterns (for bodies or sketch profiles).
 - **Transforms:** Move/Rotate gizmo with XYZ arrows, plane tiles, rotation rings, and Copy chip; Scale, Mirror, point-to-point Translate, Rotate Around Axis, and Align.

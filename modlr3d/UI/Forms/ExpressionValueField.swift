@@ -26,7 +26,7 @@ struct ExpressionValueField: View {
     /// applies to it. A length is stored in millimetres and shown in the user's
     /// unit; an angle, a count and a scale factor are already in the terms the
     /// user reads, and converting them would be nonsense (45° is not 4.5 cm°).
-    enum Kind { case length, plain }
+    nonisolated enum Kind { case length, plain }
 
     var placeholder: String
     /// Millimetres when `kind == .length`; otherwise the value as displayed.
@@ -41,6 +41,9 @@ struct ExpressionValueField: View {
 
     @State private var text = ""
     @State private var padOpen = false
+    /// Something was typed since the field was opened. The text is rounded,
+    /// so only typed text is ever applied.
+    @State private var edited = false
     /// Set once the person asks for the real keyboard (a variable name or a
     /// function is not something a ten-key can express).
     @State private var usingSystemKeyboard = AppSettings.prefersSystemKeyboard
@@ -48,20 +51,32 @@ struct ExpressionValueField: View {
 
     private var unit: DisplayUnit { AppSettings.shared.unit }
 
-    private func display(_ value: Double) -> String {
+    private func display(_ value: Double) -> String { Self.display(value, kind: kind, unit: unit) }
+
+    nonisolated static func display(_ value: Double, kind: Kind, unit: DisplayUnit) -> String {
         let shown = kind == .length ? unit.display(fromMM: value) : value
         if abs(shown - shown.rounded()) < 1e-6 { return String(Int(shown.rounded())) }
         return String(format: "%g", (shown * 1000).rounded() / 1000)
     }
 
-    private func apply(_ string: String) -> Bool {
-        guard let typed = ExpressionEvaluator.evaluate(string) else { return false }
-        var applied = kind == .length ? unit.mm(fromDisplay: typed) : typed
-        if let clamp {
-            applied = Swift.min(Swift.max(applied, clamp.lowerBound), clamp.upperBound)
-        }
+    /// What `string` makes of `current`: nil when it can't be read. Not
+    /// `edited`, the string is only how `current` is shown, rounded, so
+    /// confirming an untouched field keeps the exact value.
+    nonisolated static func value(
+        from string: String, edited: Bool, current: Double, kind: Kind, unit: DisplayUnit,
+        clamp: ClosedRange<Double>?
+    ) -> Double? {
+        guard edited else { return current }
+        guard let typed = ExpressionEvaluator.evaluate(string) else { return nil }
+        let applied = kind == .length ? unit.mm(fromDisplay: typed) : typed
+        guard let clamp else { return applied }
+        return Swift.min(Swift.max(applied, clamp.lowerBound), clamp.upperBound)
+    }
+
+    private func apply(_ string: String) {
+        guard let applied = Self.value(from: string, edited: edited, current: value, kind: kind, unit: unit,
+                                       clamp: clamp) else { return }
         if abs(applied - value) > 1e-9 { value = applied }
-        return true
     }
 
     var body: some View {
@@ -72,9 +87,9 @@ struct ExpressionValueField: View {
             .onTapGesture { if !usingSystemKeyboard { padOpen = true } }
             .numericKeypad(
                 isPresented: $padOpen,
-                text: $text,
+                text: padText,
                 onCommit: {
-                    _ = apply(text)
+                    apply(text)
                     padOpen = false
                     onSubmit()
                 },
@@ -84,6 +99,16 @@ struct ExpressionValueField: View {
                     focused = true
                 }
             )
+    }
+
+    /// The pad's text. A key can leave it as it was (5 typed over a shown 5),
+    /// which `onChange` can't see and still means exactly that number.
+    private var padText: Binding<String> {
+        Binding(get: { text }, set: {
+            text = $0
+            edited = true
+            apply($0)
+        })
     }
 
     private var field: some View {
@@ -102,10 +127,13 @@ struct ExpressionValueField: View {
                 if !focused && !padOpen { text = display(new) }
             }
             .onChange(of: text) { _, new in
-                if focused || padOpen { _ = apply(new) }
+                guard focused || padOpen else { return }
+                edited = true
+                apply(new)
             }
+            .onChange(of: focused || padOpen) { _, _ in edited = false }
             .onSubmit {
-                _ = apply(text)
+                apply(text)
                 onSubmit()
             }
             .accessibilityIdentifier(identifier)

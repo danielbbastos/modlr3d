@@ -2,8 +2,9 @@
 //  SweepLoftKit.swift
 //  modlr3d
 //
-//  Sweep (profile along a 3D spine), Loft (over ordered planar profiles),
-//  and Helix path generation (plan §B1/§B2/§B16, spec §4.11/§4.5/§1.17).
+//  Sweep (profile along a 3D spine) and Loft (over ordered planar profiles)
+//  (plan §B1/§B2, spec §4.11/§4.5). A saved helix sweep passes its exact
+//  `HelixSpec` so the sections ride the helix without roll.
 //  Sweep transports the profile frame manually (parallel transport with
 //  mitred corner sections) so sharp spine corners behave like the union of
 //  the straight legs instead of self-folding. All math in Double; results
@@ -505,46 +506,6 @@ nonisolated enum SweepLoftKit {
         result[0] -= simd_normalize(spine[1] - spine[0]) * distance
         result[n - 1] += simd_normalize(spine[n - 1] - spine[n - 2]) * distance
         return result
-    }
-}
-
-// MARK: - Helix
-
-nonisolated enum HelixKit {
-
-    /// Tessellated helical polyline usable as a Sweep spine (spec §1.17).
-    /// The helix coils about the plane normal through `center` (plane-local
-    /// coordinates), starting on the plane at angle `startAt` (radians from
-    /// the plane's x axis) and climbing `pitch` per turn along +normal
-    /// (negative pitch descends). `clockwise` reverses the coil direction
-    /// as seen looking down the plane normal. Returns turns × segmentsPerTurn
-    /// segments (+1 point), with the final point exactly at the helix end.
-    static func path(
-        radius: Double,
-        pitch: Double,
-        turns: Double,
-        clockwise: Bool = false,
-        startAt startAngle: Double = 0,
-        center: SIMD2<Double> = .zero,
-        in plane: SketchPlane,
-        segmentsPerTurn: Int = 48
-    ) -> [SIMD3<Double>] {
-        guard radius > 1e-12, turns > 1e-9, segmentsPerTurn >= 3 else {
-            return []
-        }
-        let steps = max(1, Int((turns * Double(segmentsPerTurn)).rounded(.up)))
-        let normal = simd_normalize(plane.normal)
-        var points = [SIMD3<Double>]()
-        points.reserveCapacity(steps + 1)
-        for i in 0...steps {
-            // Parameter in turns, clamped so a fractional last step still
-            // ends exactly at `turns`.
-            let t = min(Double(i) / Double(segmentsPerTurn), turns)
-            let angle = startAngle + (clockwise ? -1 : 1) * t * 2 * .pi
-            let q = center + radius * SIMD2(cos(angle), sin(angle))
-            points.append(plane.toWorld(q) + normal * (pitch * t))
-        }
-        return points
     }
 }
 

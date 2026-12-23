@@ -472,8 +472,11 @@ extension EditorViewModel {
     /// Fixed while a Done waits: a new angle would drop that Done.
     func applyRevolveAngle(_ angle: Double) {
         guard !isComputingRevolveCommit, let elevation = toolContext?.elevation else { return }
+        // At 0 the pitch can't be read back; the Turns row may want it next.
+        let held = angle == 0 ? revolvePitch : nil
         revolveAngleBeforeFlat = nil
         applyRevolveValue(angle: angle, elevation: elevation)
+        revolveHeldPitch = held
     }
 
     /// The elevation (mm along the axis, signed; 0 flat). Back to 0 clamps
@@ -482,8 +485,12 @@ extension EditorViewModel {
     func applyRevolveElevation(_ elevation: Double) {
         guard !isComputingRevolveCommit, elevation.isFinite,
               let angle = toolContext?.angle, let current = toolContext?.elevation else { return }
+        revolveHeldPitch = nil
         if elevation == 0 {
-            if current != 0, abs(angle) > 360 { revolveAngleBeforeFlat = angle }
+            if current != 0, abs(angle) > 360 {
+                revolveAngleBeforeFlat = angle
+                revolveFlatTurnsTyped = false
+            }
             applyRevolveValue(angle: angle, elevation: 0)
         } else {
             applyRevolveValue(angle: revolveAngleBeforeFlat ?? angle, elevation: elevation)
@@ -496,10 +503,11 @@ extension EditorViewModel {
         elevation == 0 ? 360 : RevolveValidity.maxDegrees
     }
 
-    /// One options step: 5 degrees, landing on multiples of 5, skipping 0,
-    /// within ±`limit`.
-    nonisolated static func steppedRevolveAngle(_ angle: Double, up: Bool, limit: Double = 360) -> Double {
-        let step = GridScale.rotationStepDegrees
+    /// One options step: 5 degrees (or `step`), landing on its multiples,
+    /// skipping 0, within ±`limit`.
+    nonisolated static func steppedRevolveAngle(
+        _ angle: Double, up: Bool, limit: Double = 360, step: Double = GridScale.rotationStepDegrees
+    ) -> Double {
         var next = up ? (floor(angle / step + 1e-9) + 1) * step
                       : (ceil(angle / step - 1e-9) - 1) * step
         if abs(next) < 1e-9 { next += up ? step : -step }
@@ -528,6 +536,79 @@ extension EditorViewModel {
         applyRevolveElevation(Self.steppedRevolveElevation(elevation, up: up, step: dragStepMM))
     }
 
+    // MARK: Pitch and turns
+
+    /// How the options enter a revolve: angle and elevation, or pitch and
+    /// turns (`RevolvePitch`). Only angle and elevation are ever stored.
+    enum RevolveEntry: Hashable, Sendable { case angle, turns }
+
+    /// Signed turns; nil with no revolve armed. Flat, the turns waiting for
+    /// a pitch: the row shows what the next pitch will use, and typing over
+    /// it replaces it.
+    var revolveTurns: Double? {
+        toolContext?.angle.map { RevolvePitch.turns(angle: revolveAngleBeforeFlat ?? $0) }
+    }
+
+    /// Signed mm per turn; nil with no revolve armed. At 0 turns, the held
+    /// pitch, or the elevation as the rise of one turn.
+    var revolvePitch: Double? {
+        guard let angle = toolContext?.angle, let elevation = toolContext?.elevation else { return nil }
+        return revolveHeldPitch ?? RevolvePitch.pitch(angle: angle, elevation: elevation) ?? elevation
+    }
+
+    /// New turns at the same pitch: angle and elevation change together, so
+    /// the preview refreshes once. Flat, only one turn can show; more are
+    /// remembered for the next pitch, so either row can be typed first.
+    /// Fixed while a Done waits.
+    func setRevolveTurns(_ turns: Double) {
+        guard !isComputingRevolveCommit, turns.isFinite, let pitch = revolvePitch else { return }
+        revolveActiveHandle = .angle
+        let next = RevolvePitch.revolve(turns: turns, pitch: pitch)
+        let most = RevolveValidity.maxDegrees
+        revolveAngleBeforeFlat = pitch == 0 && abs(turns) > 1 ? min(max(turns * 360, -most), most) : nil
+        revolveFlatTurnsTyped = true
+        applyRevolveValue(angle: next.angle, elevation: next.elevation)
+        // Typing "0.5" passes through 0 turns, which holds no pitch.
+        revolveHeldPitch = next.angle == 0 ? pitch : nil
+    }
+
+    /// A new pitch at the same turns. Pitch 0 goes flat (one turn at most)
+    /// and the turns come back with the next pitch, so the elevation is
+    /// worked out from those turns, not the clamped angle. Fixed while a
+    /// Done waits.
+    func setRevolvePitch(_ pitch: Double) {
+        guard !isComputingRevolveCommit, pitch.isFinite,
+              let angle = toolContext?.angle, toolContext?.elevation != nil else { return }
+        revolveActiveHandle = .elevation
+        let turnsAngle = revolveAngleBeforeFlat ?? angle
+        guard turnsAngle != 0 else {
+            // No turns to raise: keep it for the next turns value.
+            revolveHeldPitch = pitch
+            return
+        }
+        revolveHeldPitch = nil
+        // Turns already waiting stay as they were, typed or not.
+        if revolveAngleBeforeFlat == nil { revolveFlatTurnsTyped = false }
+        revolveAngleBeforeFlat = pitch == 0 && abs(turnsAngle) > 360 ? turnsAngle : nil
+        let next = RevolvePitch.revolve(turns: RevolvePitch.turns(angle: turnsAngle), pitch: pitch)
+        applyRevolveValue(angle: next.angle, elevation: next.elevation)
+    }
+
+    /// One turn either way, landing on whole turns, skipping 0. Turns that
+    /// wait for a pitch step on from where they are.
+    func stepRevolveTurns(up: Bool) {
+        guard let turns = revolveTurns, let pitch = revolvePitch else { return }
+        let limit = revolveAngleBeforeFlat == nil ? RevolvePitch.maxTurns(pitch: pitch)
+                                                  : RevolveValidity.maxDegrees / 360
+        setRevolveTurns(Self.steppedRevolveAngle(turns, up: up, limit: limit, step: 1))
+    }
+
+    /// One drag step of pitch, landing on its multiples; 0 is allowed.
+    func stepRevolvePitch(up: Bool) {
+        guard let pitch = revolvePitch else { return }
+        setRevolvePitch(Self.steppedRevolveElevation(pitch, up: up, step: dragStepMM))
+    }
+
     // MARK: Drag
 
     /// Begin dragging the ring's arrow. `rayOrigin`/`rayDirection` are the
@@ -537,6 +618,7 @@ extension EditorViewModel {
               !revolvePreviewSession.isComputingCommit else { return false }
         revolveLiftDrag = nil
         revolveAngleBeforeFlat = nil
+        revolveHeldPitch = nil
         revolveActiveHandle = .angle
         revolveRingDrag = RevolveRingDrag(
             center: handle.center, axis: handle.axis, radial: handle.radial,
@@ -570,6 +652,7 @@ extension EditorViewModel {
               !revolvePreviewSession.isComputingCommit else { return false }
         revolveRingDrag = nil
         revolveAngleBeforeFlat = nil
+        revolveHeldPitch = nil
         revolveActiveHandle = .elevation
         revolveLiftDrag = RevolveLiftDrag(
             origin: handle.center, axis: handle.axis,
@@ -760,6 +843,8 @@ extension EditorViewModel {
         revolveRingDrag = nil
         revolveLiftDrag = nil
         revolveAngleBeforeFlat = nil
+        revolveHeldPitch = nil
+        // `revolveEntry` stays: this also runs when the axis is picked again.
         revolveActiveHandle = .angle
         editingRevolveAngle = false
         editingRevolveElevation = false

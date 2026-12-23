@@ -17,7 +17,7 @@
 //  | Done                         | exact              | reuse, or wait off-main |
 //
 //  The tool stays in `.pickingSweepPath` throughout, so the path can be
-//  changed at any time. A helix has no design and is not handled here.
+//  changed at any time.
 //
 
 import Euclid
