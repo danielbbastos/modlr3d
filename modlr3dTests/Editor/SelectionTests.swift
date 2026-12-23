@@ -330,6 +330,47 @@ final class SelectionTests: XCTestCase {
         XCTAssertEqual(vm.blendSelectedEdges.count, 2)
     }
 
+    /// A tap just off a body only adds to the blend pick: beside the edge
+    /// already picked, or beside another body, it is the empty tap that ends
+    /// the tool.
+    func testBlendPickTapJustOffAPickedEdgeOrAnotherBodyEndsTheTool() throws {
+        let vm = try makeViewModel()
+        addBox(to: vm, name: "A", at: .zero)
+        addBox(to: vm, name: "B", at: SIMD3(10, 0, 0))   // x in 9…11
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        for x: Float in [1.06, 8.94] {
+            vm.handle(.tap(ray: Ray(origin: SIMD3(0.97, 10, 0.3), direction: SIMD3(0, -1, 0))))
+            XCTAssertEqual(vm.blendSelectedEdges.count, 1)
+            vm.handle(.tap(ray: Ray(origin: SIMD3(x, 10, 0.3), direction: SIMD3(0, -1, 0))))
+            XCTAssertEqual(vm.mode, .idle, "x = \(x): \(vm.mode)")
+        }
+    }
+
+    /// With Click Adds, a tap just off a body beside its edge adds or takes
+    /// away that body, as one just inside the edge does; empty space clears.
+    func testClickAddsTapJustOutsideAnEdgeTogglesTheBody() throws {
+        let saved = AppSettings.shared.selectionExtension
+        defer { AppSettings.shared.selectionExtension = saved }
+        AppSettings.shared.selectionExtension = .click
+        let vm = try makeViewModel()
+        let a = addBox(to: vm, name: "A", at: .zero)
+        let b = addBox(to: vm, name: "B", at: SIMD3(10, 0, 0))
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        func tap(_ x: Float) {
+            vm.handle(.tap(ray: Ray(origin: SIMD3(x, 10, 0.3), direction: SIMD3(0, -1, 0))))
+        }
+        tap(0)
+        tap(8.94)   // 6 pt outside B
+        XCTAssertEqual(vm.selection, [a.id, b.id])
+        tap(1.06)   // 6 pt outside A
+        XCTAssertEqual(vm.selection, [b.id])
+        XCTAssertNil(vm.blendBodyID, "no blend armed")
+        tap(5)
+        XCTAssertTrue(vm.selection.isEmpty)
+    }
+
     /// A cylinder seen from the side, tapped just above its rim: the rim,
     /// though the moved ray lands on the curved wall.
     func testPencilTapJustAboveACylinderRimPicksTheRim() throws {

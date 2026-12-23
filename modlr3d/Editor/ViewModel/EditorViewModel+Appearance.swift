@@ -449,13 +449,14 @@ extension EditorViewModel {
         quickFaceMeasure = []
         // Selection Extension (spec §8.1): Shift-click — or, set to "Click
         // Adds", a plain click — extends the selection the way the Select
-        // chip does. A click on empty space still clears, unless Shift asks
-        // to extend.
+        // chip does, and so does one just off a body beside its edge. A click
+        // on empty space still clears, unless Shift asks to extend.
         var extending = false
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
             extending = AppSettings.shared.selectionExtension.extends(shift: tapShiftHeld)
-                && (tapShiftHeld || HitTester.pickBody(ray: ray, in: scene) != nil)
+                && (tapShiftHeld || HitTester.pickBody(ray: ray, in: scene) != nil
+                    || (!visualizeActive && bodyToExtendBeside(ray: ray) != nil))
         default:
             break
         }
@@ -669,10 +670,11 @@ extension EditorViewModel {
         // whole bodies in and out of the selection; an empty tap keeps the
         // selection (Shift-click convention) instead of clearing it.
         if selectionAdditive {
-            if let hit = bodyHit, toggleOffsetFace(hit: hit) {
+            let hit = bodyHit ?? bodyToExtendBeside(ray: ray)
+            if let hit, toggleOffsetFace(hit: hit) {
                 return
             }
-            if let hit = bodyHit {
+            if let hit {
                 toggleSelection(of: hit.bodyID)
             } else {
                 // Select-mode taps also gather sketch entities (spec §8.2),
@@ -845,6 +847,19 @@ extension EditorViewModel {
         cancelTool()
         selection.removeAll()
         mode = .idle
+    }
+
+    /// The body an extending tap just off it, beside one of its edges, adds
+    /// or takes away. Nil when the tap means something else there: a sketch
+    /// line, a fill or an image under it, or finishing a face pull.
+    private func bodyToExtendBeside(ray: Ray) -> PickHit? {
+        if case .faceSelected = mode, let distance = toolContext?.distance, abs(distance) > 1e-4 {
+            return nil
+        }
+        guard imageHit(ray: ray) == nil, profileHit(ray: ray) == nil,
+              sketchOutlineHit(ray: ray, occluderDepth: .infinity) == nil
+        else { return nil }
+        return edgeBesideBody(ray: ray)?.hit
     }
 
     /// A tap on (or just beside) a body edge: the blend pick armed with that

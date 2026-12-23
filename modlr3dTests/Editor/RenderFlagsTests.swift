@@ -249,8 +249,8 @@ final class RenderFlagsTests: XCTestCase {
         }
         XCTAssertTrue(drawn)
         // Ink across the −x edge on the middle row (left half), summed as
-        // coverage: a 2 px line between pixel centres is one full pixel and
-        // two halves, so counting dark pixels would depend on where it lands.
+        // coverage: a line rarely starts on a pixel boundary, so counting
+        // dark pixels would depend on where it lands.
         let row = side / 2
         let lum = (0..<(side / 2)).map { x -> Double in
             let i = (row * side + x) * 4

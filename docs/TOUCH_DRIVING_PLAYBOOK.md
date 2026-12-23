@@ -55,8 +55,9 @@ A tap picks a body edge, not the face beside it, within **10 pt** of the edge
 for a finger or the Pencil and **5 pt** for a pointer. On a flat face the
 touch reach is at most a quarter of the face's width there (never under
 5 pt), so aim face taps at the middle. The reach also covers empty space just
-outside a silhouette edge: to deselect, or to finish a Fillet or Chamfer, tap
-well clear of the body.
+outside a silhouette edge, so tap well clear of the body to deselect. With
+Fillet or Chamfer open, a tap out there adds an edge that is not picked yet;
+beside one already picked, it applies the tool like any tap on empty space.
 
 ## Sketching rules that cost a screenshot each to learn
 

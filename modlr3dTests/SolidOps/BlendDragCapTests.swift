@@ -239,6 +239,23 @@ final class BlendBackgroundTests: XCTestCase {
         if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
     }
 
+    /// The tap on empty space that applies a sized blend may land just off the
+    /// body beside the edge being rounded: it still applies, and does not take
+    /// the edge out of the pick.
+    func testTapJustOffTheBodyBesideThePickedEdgeAppliesTheBlend() throws {
+        let (vm, body) = try editor()
+        let before = try bodyVolume(vm, body.id)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 2.0
+        XCTAssertTrue(vm.canCommitBlend)
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        // 6 pt in front of the front face (z = 15).
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 15.06), direction: SIMD3(0, -1, 0))))
+        if case .pickingBlendEdges = vm.mode { XCTFail("the tap must apply the blend") }
+        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
     func testBlendCommitDuringSettleWaitsAndCanBeCancelled() throws {
         let (vm, body) = try editor()
         let before = try bodyVolume(vm, body.id)
