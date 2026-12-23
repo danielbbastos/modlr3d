@@ -355,6 +355,7 @@ nonisolated extension KernelOps {
         isFillet: Bool
     ) -> Euclid.Mesh {
         guard amount > 1e-6 else { return mesh }
+        let edges = readBack(edges, from: mesh)
         var result = mesh
         // Convex and concave edges are chained SEPARATELY. They are never
         // continuations of one another even when they meet end to end and run
@@ -398,6 +399,60 @@ nonisolated extension KernelOps {
             }
         }
         return result
+    }
+
+    /// `edges` as `mesh` itself has them: endpoints on its vertices, normals
+    /// off its faces.
+    ///
+    /// Picked edges are read off the Float32 render mesh, so on a Double mesh
+    /// they sit a rounding away from the edge they name: about 1e-7 mm on a
+    /// 3 mm part, 1e-5 mm (with normals turned to match) 100 mm from the
+    /// origin. Euclid's tolerance is 1e-8, so the tool's faces nearly touch
+    /// the body's and the cut leaves slivers along the edge. Healing those
+    /// can end in `makeWatertight` calling a mesh closed and then opening it
+    /// again: its winding pass adds vertices after the check. Debug stops on
+    /// Euclid's assertion; Release keeps a mesh with a hole and inverted faces.
+    ///
+    /// Endpoints match on their Float32 value, which needs no tolerance: that
+    /// value IS the vertex, rounded. An edge that is not the mesh's, or a
+    /// normal no face there has, is left as it came.
+    static func readBack(
+        _ edges: [BlendEdgeSpec], from mesh: Euclid.Mesh
+    ) -> [BlendEdgeSpec] {
+        var wanted = Set<SIMD3<Float>>()
+        for edge in edges {
+            wanted.insert(SIMD3<Float>(edge.p0))
+            wanted.insert(SIMD3<Float>(edge.p1))
+        }
+        var corners = [SIMD3<Float>: (position: SIMD3<Double>, planes: [Euclid.Plane])]()
+        for polygon in mesh.polygons {
+            for vertex in polygon.vertices {
+                let position = EuclidBridge.simd(vertex.position)
+                let key = SIMD3<Float>(position)
+                guard wanted.contains(key) else { continue }
+                corners[key, default: (position, [])].planes.append(polygon.plane)
+            }
+        }
+        return edges.map { edge in
+            guard let start = corners[SIMD3<Float>(edge.p0)],
+                  let end = corners[SIMD3<Float>(edge.p1)] else { return edge }
+            // Faces the whole edge lies on, so never the next facet round.
+            let normals = (start.planes + end.planes).compactMap { plane -> SIMD3<Double>? in
+                let normal = EuclidBridge.simd(plane.normal)
+                let offsets = [start.position, end.position].map { simd_dot(normal, $0) - plane.w }
+                return offsets.allSatisfy { abs($0) < 1e-6 } ? normal : nil
+            }
+            func faceNormal(_ picked: SIMD3<Double>) -> SIMD3<Double> {
+                let unit = simd_normalize(picked)
+                guard let best = normals.max(by: { simd_dot($0, unit) < simd_dot($1, unit) }),
+                      simd_dot(best, unit) > 0.999 else { return picked }
+                return best
+            }
+            return BlendEdgeSpec(p0: start.position, p1: end.position,
+                                 normalA: faceNormal(edge.normalA),
+                                 normalB: faceNormal(edge.normalB),
+                                 isConvex: edge.isConvex)
+        }
     }
 
     // MARK: Chain assembly (multi-segment blends)
