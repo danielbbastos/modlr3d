@@ -181,7 +181,9 @@ final class BlendUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
 
-        extrudeBox(app, window)   // 2 mm high: the edge takes less than that
+        // 8 mm high: room for a drag that stays well below the maximum, and
+        // for one that ends far past it.
+        extrudeBox(app, window, height: "8")
 
         tapPaletteTool(app, group: "Modify", id: "ChamferButton")
         XCTAssertTrue(app.buttons["BlendApply"].waitForExistence(timeout: 3))
@@ -190,7 +192,7 @@ final class BlendUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
         }
         // Pick one edge → the drag arrow appears on it.
-        p(topEdges[0].0, topEdges[0].1).tap(); sleep(1)
+        p(0.396, 0.472).tap(); sleep(1)
         XCTAssertTrue(app.staticTexts["1 edge selected"].waitForExistence(timeout: 3))
         // The size field lives in the tool options popover: open it to read
         // the value, then close it so the arrow can be dragged.
@@ -212,7 +214,7 @@ final class BlendUITests: XCTestCase {
         // First a drag that stays below the maximum: the arrow does move the
         // size, so an unchanged size below means it went back.
         let grab = app.pullArrowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        grab.press(forDuration: 0.3, thenDragTo: grab.withOffset(CGVector(dx: 8, dy: 16)),
+        grab.press(forDuration: 0.3, thenDragTo: grab.withOffset(CGVector(dx: 12, dy: 24)),
                    withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 0.5)
         sleep(1)
         let before = readSize()
@@ -222,7 +224,7 @@ final class BlendUITests: XCTestCase {
         // back to where the drag started, however fast the drag was.
         for (speed, name) in [(60, "slow"), (1500, "fast")] {
             let handle = app.pullArrowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            handle.press(forDuration: 0.3, thenDragTo: handle.withOffset(CGVector(dx: 60, dy: 120)),
+            handle.press(forDuration: 0.3, thenDragTo: handle.withOffset(CGVector(dx: 90, dy: 180)),
                          withVelocity: XCUIGestureVelocity(CGFloat(speed)), thenHoldForDuration: 0.5)
             sleep(1)
             shot("past-\(name)")

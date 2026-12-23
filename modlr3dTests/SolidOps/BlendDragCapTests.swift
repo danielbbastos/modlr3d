@@ -608,6 +608,54 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
     }
 
+    func testARegrabFromZeroGoesBackToZero() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.3
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 1)
+        vm.updateBlendDrag(delta: -1)
+        XCTAssertEqual(vm.blendValue, 0)
+        vm.endBlendDrag()
+        XCTAssertTrue(vm.isSettlingBlendDrag, "the first tick's job is still running")
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0
+        waitUntil("cap known") { vm.blendDragMax != nil }
+        vm.updateBlendDrag(delta: try XCTUnwrap(vm.blendDragMax) + 3)
+        XCTAssertTrue(vm.blendDragPastLimit)
+        vm.endBlendDrag()
+        XCTAssertFalse(vm.isSettlingBlendDrag)
+        XCTAssertFalse(vm.isDraggingBlendSize)
+        waitUntil("drained") { vm.blendPreviewJobs.isIdle }
+        XCTAssertEqual(vm.blendValue, 0, "where THIS drag started")
+        XCTAssertNil(vm.blendPreview, "the plain solid")
+    }
+
+    func testAnEmptyTapWhileTheReleaseSettlesKeepsThePick() throws {
+        let (vm, cap) = try releaseRoundedUp(capDelay: 0.6, buildDelay: 0)
+        waitUntil("the rounded size is refused") { vm.blendDragRoundedRelease?.refused == true }
+        let emptySpace = Ray(origin: SIMD3(500, 30, 500), direction: SIMD3(0, -1, 0))
+        vm.handle(.tap(ray: emptySpace))
+        if case .pickingBlendEdges(.chamfer) = vm.mode {} else { XCTFail("the tool stays open") }
+        XCTAssertFalse(vm.blendSelectedEdges.isEmpty)
+        waitUntil("settled") { !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize }
+        XCTAssertEqual(vm.blendValue, cap, accuracy: 0.01)
+
+        // Once settled the same tap applies it (not merely closes the tool).
+        let id = try XCTUnwrap(vm.session.document.bodies.first?.id)
+        let before = try bodyVolume(vm, id)
+        vm.handle(.tap(ray: emptySpace))
+        waitUntil("applied") {
+            if case .pickingBlendEdges = vm.mode { return false }
+            return true
+        }
+        XCTAssertLessThan(try bodyVolume(vm, id), before - 1, "the chamfer is on the body")
+    }
+
     /// A block 11.8 mm high: just under its largest chamfer the grid rounds
     /// up to 12 mm, which the edge can't take, and the finger lifts before the
     /// maximum is known.

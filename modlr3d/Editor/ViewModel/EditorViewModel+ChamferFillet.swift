@@ -754,8 +754,10 @@ extension EditorViewModel {
               !isComputingBlendCommit else { return false }
         // A drag begun while the last release still settles starts at a size
         // not confirmed yet: it keeps that drag's restore point behind it
-        // (alone, when the size is already known not to build).
+        // (alone, when the size is already known not to build). Zero needs
+        // no build, so it is a start like any other.
         let keepRestore = blendPreviewSession.isSettlingDrag && blendDragRestore != nil
+            && blendValue > 1e-6
         let unconfirmed = keepRestore && blendDragRoundedRelease?.refused != true
         blendPreviewSession.endSettlingDrag()
         let restore = keepRestore ? blendDragRestore : captureBlendDragRestore(kind)
@@ -969,8 +971,9 @@ extension EditorViewModel {
         guard !isComputingBlendCommit else { return }
         guard let hit = HitTester.pickBody(ray: ray, in: scene) else {
             // A tap in empty space finishes the tool: apply what is showing,
-            // or leave when there is nothing to apply.
-            if canCommitBlend { commitBlend() } else { cancelBlend() }
+            // or leave when there is nothing to apply. Not while a release
+            // still settles: what it settles at may be applicable.
+            if canCommitBlend { commitBlend() } else if !isSettlingBlendDrag { cancelBlend() }
             return
         }
         // While editing, edges must come from the body the feature CONSUMED —
