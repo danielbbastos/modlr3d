@@ -205,9 +205,9 @@ extension EditorViewModel {
         contactTool: (@Sendable () -> (brep: BRepHandle?, mesh: Euclid.Mesh))? = nil,
         tool: @escaping @Sendable () -> (brep: BRepHandle?, mesh: Euclid.Mesh)
     ) {
-        // A commit whose replay is still queued or in flight owns the tool
-        // until its `then` lands; a second commit meanwhile is ignored.
-        guard !(toolCommitOutstanding && session.isRebuildPending) else { return }
+        // A commit whose replay or mesh boolean has not landed owns the tool;
+        // a second commit meanwhile is ignored.
+        guard !isRunningToolCommit else { return }
         let override = context.booleanOverride
         if override == .newBody {
             addStandaloneToolBody(preview: preview, title: title, context: context)

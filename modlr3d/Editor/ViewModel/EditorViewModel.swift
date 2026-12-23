@@ -148,6 +148,7 @@ final class EditorViewModel {
         self.session.onWillUndoOrRedo = { [weak self] in
             self?.cancelActiveDragsForHistoryChange()
         }
+        self.session.isDragActive = { [weak self] in self?.isDraggingDocument ?? false }
         loadAutoConstrainSettings()
         // Data-safety warnings from load (newer-format store opens read-only,
         // or rows this build couldn't read) surface once as the alert.
@@ -4477,9 +4478,12 @@ final class EditorViewModel {
     var isSettlingFaceDrag: Bool { facePreviewSession.isSettlingDrag }
     /// A face commit is waiting for the kernel (a preview job landing, or its
     /// own off-main-actor build), or an Extrude, Sweep or Loft for the bodies
-    /// it touches (`TouchSearch`): the "Computing…" card shows meanwhile and
-    /// further commit / drag input is ignored.
-    var isComputingFaceCommit: Bool { facePreviewSession.isComputingCommit }
+    /// it touches (`TouchSearch`) or for its result (the replay, or the mesh
+    /// boolean after it): the "Computing…" card shows meanwhile and further
+    /// commit / drag input is ignored.
+    var isComputingFaceCommit: Bool {
+        facePreviewSession.isComputingCommit || (isRunningToolCommit && toolContext?.angle == nil)
+    }
 
     /// The picked planar face, found once per source mesh and seed: it
     /// does not change while the drag runs, and re-finding it was ≈11 ms a
@@ -4537,10 +4541,21 @@ final class EditorViewModel {
                                    target: context.offsetTargets[0]).map { $0 * scale }
     }
 
-    /// The tool is down. Nothing stays selected — the tap that ended it
-    /// was on empty space, and a second tap to clear the body was a chore.
-    /// A tool commit's replay has not landed yet (see `commitToolResult`).
-    var toolCommitOutstanding = false
+    /// The stage of a tool's Done now queued or running — its replay, or the
+    /// mesh boolean after it (see `commitToolResult`). Belongs to the tool
+    /// that asked: once that tool closes, `toolGeneration` has moved on, the
+    /// result still lands and this no longer counts.
+    var toolCommit: (ticket: RebuildTicket, generation: Int)?
+
+    /// The screen is gone and a Done is still computing (see `close(then:)`).
+    var isClosing = false
+
+    /// The current tool's Done is still on its way into the document.
+    var isRunningToolCommit: Bool {
+        guard let toolCommit else { return false }
+        return toolCommit.generation == toolGeneration && !toolCommit.ticket.isLanded
+            && session.isRebuildPending
+    }
 
     /// Bumped whenever a tool opens or closes. A commit captures it; when its
     /// replay lands under a different value the user cancelled or moved on,

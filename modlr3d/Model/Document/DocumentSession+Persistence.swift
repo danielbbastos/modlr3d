@@ -498,13 +498,13 @@ extension DocumentSession {
 
         // A store written by a NEWER format, or opened read-only because
         // another live session holds the writer lock, must never be rewritten.
-        guard !storeIsNewerThanApp, !isReadOnly else { return }
+        guard !storeIsNewerThanApp, !isReadOnly, !projectIsGone else { return }
         let payload = Self.encodeSavePayload(makeSaveSnapshot())
         applyEncodedSave(payload)
     }
 
     func makeSaveSnapshotIfWritable() -> SaveSnapshot? {
-        (storeIsNewerThanApp || isReadOnly) ? nil : makeSaveSnapshot()
+        (storeIsNewerThanApp || isReadOnly || projectIsGone) ? nil : makeSaveSnapshot()
     }
 
     func makeSaveSnapshot() -> SaveSnapshot {
@@ -852,7 +852,7 @@ extension DocumentSession {
     }
 
     func applyEncodedSave(_ payload: EncodedSavePayload) {
-        guard !storeIsNewerThanApp, !isReadOnly else { return }
+        guard !storeIsNewerThanApp, !isReadOnly, !projectIsGone else { return }
         #if DEBUG
         debugLastSaveEncodedOffMain = payload.encodedOffMain
         #endif

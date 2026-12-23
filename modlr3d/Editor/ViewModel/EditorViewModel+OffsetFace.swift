@@ -331,6 +331,25 @@ extension EditorViewModel {
 
     func abandonFaceCommit() {
         facePreviewSession.abandonCommit()
+        cancelToolReplay()
+    }
+
+    /// The tool's own Cancel: stop its Done, whichever stage it is in.
+    func cancelToolCommit() {
+        abandonFaceCommit()
+        cancelRevolveCommit()
+    }
+
+    /// Stop the current tool's Done between the touch search and its landing
+    /// (the replay, or the mesh boolean). The card's Cancel, the tool's own
+    /// Cancel, and switching the same tool to something else (a path, axis
+    /// or section pick, back to Extrude) stop it and leave nothing recorded;
+    /// the tool's preview stays so Done can be pressed again. A tool closed
+    /// because the person moved on keeps its Done, as before.
+    func cancelToolReplay() {
+        guard isRunningToolCommit, let ticket = toolCommit?.ticket else { return }
+        toolCommit = nil
+        session.cancelRebuild(ticket)
     }
 
     /// The face preview as the commit's body, when it is exactly what a fresh
@@ -469,9 +488,9 @@ extension EditorViewModel {
         context: ToolContext,
         touched: [TouchedBody]
     ) {
-        // A commit whose replay is still queued or in flight owns the tool
-        // until its `then` lands; a second commit meanwhile is ignored.
-        guard !(toolCommitOutstanding && session.isRebuildPending) else { return }
+        // A commit whose replay or mesh boolean is still queued or running
+        // owns the tool until it lands; a second commit meanwhile is ignored.
+        guard !isRunningToolCommit else { return }
         if context.booleanOverride == .newBody {
             addStandaloneToolBody(preview: preview, title: title, context: context)
             return
@@ -521,10 +540,15 @@ extension EditorViewModel {
         // body; union/intersect keep the first touched target.
         let targets = kind == .subtract ? touched : [touched[0]]
         let hides = consumedSketchHideCommands(context)
+        let generation = toolGeneration
         /// False once the tool this commit came from is gone: the commit
         /// still lands, but no message, mode or selection change follows.
-        var ui = true
+        var ui: Bool { generation == toolGeneration }
         func refuse(_ message: String) { if ui { errorMessage = message } }
+        /// A stage now queued or running keeps the card up (see `toolCommit`).
+        func track(_ ticket: RebuildTicket) {
+            if ui, !ticket.isLanded { toolCommit = (ticket, generation) }
+        }
 
         // Phase D: a SINGLE feature-owned target replays through the graph, so
         // the committed body is the evaluator's result — an OCCT B-rep with
@@ -545,13 +569,10 @@ extension EditorViewModel {
                    resolvedTargets: [BodyRef(
                        producer: targetOwner.id, bodyID: targets[0].target.id)]),
                outputBodyIDs: [targets[0].target.id]) {
-            toolCommitOutstanding = true
-            let generation = toolGeneration
             // Everything that reads the replay's result runs once it lands.
-            session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
+            track(session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
                 guard let self else { return }
-                self.toolCommitOutstanding = false
-                ui = generation == self.toolGeneration
+                if ui { self.toolCommit = nil }
                 if self.session.lastEvalErrors[node.id] == nil {
                     if self.replayIsSound(targets[0]) {
                         self.finishToolCommitIfCurrent(ui)
@@ -563,86 +584,76 @@ extension EditorViewModel {
                 }
                 self.session.rollBackLandedStep()
                 meshFallback()
-            }
+            })
             return
         }
         meshFallback()
 
-        func buildReplacements() -> [ReplaceBodyCommand]? {
-            var replacements: [ReplaceBodyCommand] = []
-            for entry in targets {
-                // Re-fetch live before-state: an async replay + undo may have
-                // run since `targets` was captured, so `entry.target` could
-                // hold a stale meshRevision.
-                guard let live = session.document.body(with: entry.target.id) else { return nil }
-                let worldTarget = live.meshRevision == entry.target.meshRevision
-                    ? entry.worldTarget
-                    : live.euclidMesh().transformed(by: live.transform.euclid)
-                // Every kind, not just a cut: a union through the mesh below
-                // drops an analytic target (an imported part) to facets for good.
+        /// Every target's mesh result, made off the main actor in the
+        /// queue's turn from the bodies as they are then; `land` gets the
+        /// replacements once they land. A refused cut changes nothing.
+        func buildReplacements(_ land: @escaping @MainActor ([ReplaceBodyCommand]) -> Void) {
+            track(session.enqueueWork { [weak self] in
+                guard let self else { return { _ in {} } }
+                let lives = targets.compactMap { self.session.document.body(with: $0.target.id) }
+                guard lives.count == targets.count else {
+                    // A target is gone: nothing to cut, the tool stays up.
+                    let gone: @MainActor () -> Void = { if ui { self.toolCommit = nil } }
+                    return { _ in gone }
+                }
+                var extrude: ToolMeshCommit.Extrude?
                 if case .extrude(let distance) = context.kind {
-                    switch ExtrudeCutKit.cut(
-                        live, outer: context.profile, holes: context.holes,
-                        extras: context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) },
-                        plane: context.plane, distance: distance, symmetric: context.symmetric,
-                        kind: kind
-                    ) {
-                    case .cut(let after):
-                        replacements.append(ReplaceBodyCommand(title: title, before: live, after: after))
-                        continue
-                    case .failed(let message):
+                    extrude = (outer: context.profile, holes: context.holes,
+                               extras: context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) },
+                               plane: context.plane, distance: distance, symmetric: context.symmetric)
+                }
+                let commit = ToolMeshCommit(
+                    // An async replay + undo, or a move, may have run since
+                    // `targets` was captured: then the mesh is made again.
+                    targets: zip(targets, lives).map { entry, live in
+                        (live: live, worldTarget: live.meshRevision == entry.target.meshRevision
+                            && live.transform == entry.target.transform ? entry.worldTarget : nil)
+                    },
+                    mergeTool: mergeTool, kind: kind, extrude: extrude)
+                let finish: @MainActor (ToolMeshCommit.Outcome) -> Void = { outcome in
+                    if ui { self.toolCommit = nil }
+                    switch outcome {
+                    case .cancelled:
+                        return
+                    case .refused(let message, let closesTool):
                         refuse(message)
-                        return nil // the tool stays up
-                    case .declined:
-                        break // a mesh body: cut as a mesh, below
+                        if closesTool, ui { self.cancelTool() }
+                    case .replaced(let results):
+                        var replacements: [ReplaceBodyCommand] = []
+                        for (snapshot, result) in zip(lives, results) {
+                            guard let live = self.session.document.body(with: snapshot.id) else { return }
+                            // Changed while the boolean ran: never apply a stale mesh.
+                            guard live.meshRevision == snapshot.meshRevision,
+                                  live.transform == snapshot.transform else {
+                                buildReplacements(land)
+                                return
+                            }
+                            var after = result
+                            after.name = live.name
+                            replacements.append(ReplaceBodyCommand(title: title, before: live, after: after))
+                        }
+                        land(replacements)
                     }
                 }
-                let merged: Euclid.Mesh
-                switch kind {
-                case .union:
-                    merged = worldTarget.union(mergeTool).makeWatertight()
-                case .subtract:
-                    merged = worldTarget.subtracting(mergeTool).makeWatertight()
-                case .intersect:
-                    merged = worldTarget.intersection(mergeTool).makeWatertight()
+                return { token in
+                    let outcome = commit.run(token: token)
+                    return { finish(outcome) }
                 }
-                guard !merged.polygons.isEmpty else {
-                    refuse(kind == .intersect
-                        ? L("The intersection is empty — the bodies don't overlap.")
-                        : L("The cut removed the entire body."))
-                    if ui { cancelTool() }
-                    return nil
-                }
-                guard !MeshSeamKit.boolean(merged, opened: worldTarget) else {
-                    refuse(MeshSeamKit.refusalMessage(for: live.name))
-                    return nil // the tool stays up
-                }
-
-                // Preserve the pivot; rotation/scale bake into the mesh.
-                let pivot = live.transform.translation
-                var transform = Transform3D.identity
-                transform.translation = pivot
-                let localMesh = merged.translated(by: Vector(-pivot.x, -pivot.y, -pivot.z))
-                let after = Body(
-                    id: live.id,
-                    name: live.name,
-                    transform: transform,
-                    primitive: nil,
-                    euclidMesh: localMesh,
-                    revision: 0 // assigned by the command
-                )
-                replacements.append(ReplaceBodyCommand(title: title, before: live, after: after))
-            }
-            return replacements
+            })
         }
 
         // The mesh path: the fallback when the replay reports an error, and
         // the path for multi-body cuts and non-feature targets.
         func meshFallback() {
-            // Revolve: each mesh cut can take seconds on the main actor (a
-            // coil), so when history owns every body the replay goes first and
-            // the meshes are made only if it fails.
-            if targets.count > 1, case .revolve = context.kind {
+            // Each mesh cut can take seconds (a coil), so when history owns
+            // every body the replay goes first and the meshes are made only
+            // if it fails.
+            if targets.count > 1 {
                 let nodes = targets.compactMap { ownedNode(for: $0.target) }
                 if nodes.count == targets.count {
                     replay(nodes, extra: hides)
@@ -651,27 +662,29 @@ extension EditorViewModel {
             }
             // Work every target out before changing any: a refused cut changes
             // nothing and leaves the tool up.
-            guard let replacements = buildReplacements() else { return }
-
-            // A cut through several bodies: one history step for each body that
-            // has history, or the next rebuild would bring the uncut body back.
-            // Bodies without history are replaced in the same undo step.
-            if targets.count > 1 {
-                var nodes: [FeatureNode] = []
-                var unowned: [DocumentCommand] = []
-                for (entry, replacement) in zip(targets, replacements) {
-                    if let node = ownedNode(for: entry.target) {
-                        nodes.append(node)
-                    } else {
-                        unowned.append(replacement)
+            buildReplacements { replacements in
+                // A cut through several bodies: one history step for each body
+                // that has history, or the next rebuild would bring the uncut
+                // body back. Bodies without history are replaced in the same
+                // undo step.
+                if targets.count > 1 {
+                    var nodes: [FeatureNode] = []
+                    var unowned: [DocumentCommand] = []
+                    for (entry, replacement) in zip(targets, replacements) {
+                        if let node = ownedNode(for: entry.target) {
+                            nodes.append(node)
+                        } else {
+                            unowned.append(replacement)
+                        }
+                    }
+                    if !nodes.isEmpty {
+                        // Before an undo tapped while the meshes were made.
+                        replay(nodes, extra: unowned + hides, ahead: true)
+                        return
                     }
                 }
-                if !nodes.isEmpty {
-                    replay(nodes, extra: unowned + hides)
-                    return
-                }
+                meshCommit(replacements)
             }
-            meshCommit(replacements)
         }
 
         /// This commit's boolean on one body that has history.
@@ -686,13 +699,10 @@ extension EditorViewModel {
         }
 
         /// Record one history step per body; the meshes if any of them fails.
-        func replay(_ nodes: [FeatureNode], extra: [DocumentCommand]) {
-            toolCommitOutstanding = true
-            let generation = toolGeneration
-            session.recordAndRebuild(nodes, extra: extra, title: title) { [weak self] in
+        func replay(_ nodes: [FeatureNode], extra: [DocumentCommand], ahead: Bool = false) {
+            track(session.recordAndRebuild(nodes, extra: extra, title: title, ahead: ahead) { [weak self] in
                 guard let self else { return }
-                self.toolCommitOutstanding = false
-                ui = generation == self.toolGeneration
+                if ui { self.toolCommit = nil }
                 let replayed = nodes.allSatisfy { self.session.lastEvalErrors[$0.id] == nil }
                     && targets.allSatisfy { self.session.document.body(with: $0.target.id) != nil }
                 if replayed, targets.allSatisfy(self.replayIsSound) {
@@ -700,10 +710,8 @@ extension EditorViewModel {
                     return
                 }
                 self.session.rollBackLandedStep()
-                if let freshReplacements = buildReplacements() {
-                    meshCommit(freshReplacements)
-                }
-            }
+                buildReplacements(meshCommit)
+            })
         }
 
         func meshCommit(_ replacements: [ReplaceBodyCommand]) {
@@ -752,6 +760,8 @@ extension EditorViewModel {
         if current { finishToolCommit() } else { session.scheduleSave() }
     }
 
+    /// The tool is down. Nothing stays selected — the tap that ended it
+    /// was on empty space, and a second tap to clear the body was a chore.
     func finishToolCommit() {
         toolContext = nil
         deselectAfterModification()
@@ -784,9 +794,13 @@ extension EditorViewModel {
     func addStandaloneToolBody(preview: Body, title: String, context: ToolContext) {
         let bodyID = BodyID()
         let hides = consumedSketchHideCommands(context)
+        let generation = toolGeneration
         /// False once the tool this commit came from is gone (see
         /// `commitToolResult`).
-        var ui = true
+        var ui: Bool { generation == toolGeneration }
+        func track(_ ticket: RebuildTicket) {
+            if ui, !ticket.isLanded { toolCommit = (ticket, generation) }
+        }
         // A new stand-alone tool body is a `.newBody` history node; replaying
         // it makes the body the evaluator's B-rep (see `commitToolResult`).
         // The preview mesh below is the fallback when the replay errors.
@@ -794,12 +808,9 @@ extension EditorViewModel {
             context: context,
             boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
             outputBodyIDs: [bodyID]) {
-            toolCommitOutstanding = true
-            let generation = toolGeneration
-            session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
+            track(session.recordAndRebuild([node], extra: hides, title: title) { [weak self] in
                 guard let self else { return }
-                self.toolCommitOutstanding = false
-                ui = generation == self.toolGeneration
+                if ui { self.toolCommit = nil }
                 if self.session.lastEvalErrors[node.id] == nil,
                    self.session.document.bodies.contains(where: { $0.id == bodyID }) {
                     self.finishToolCommitIfCurrent(ui)
@@ -807,44 +818,54 @@ extension EditorViewModel {
                 }
                 self.session.rollBackLandedStep()
                 meshCommit()
-            }
+            })
             return
         }
         meshCommit()
 
-        // The preview mesh, when the replay errored. Made only here: turning
-        // an exact preview's display triangles into a mesh can take seconds.
+        // The preview mesh, when the replay errored. Made only here, and off
+        // the main actor: turning an exact preview's display triangles into
+        // a mesh can take seconds.
         func meshCommit() {
             let centroidWorld = context.plane.toWorld(context.profile.centroid)
-            var transform = Transform3D.identity
-            transform.translation = centroidWorld
-            let localMesh = preview.euclidMesh().translated(
-                by: Vector(-centroidWorld.x, -centroidWorld.y, -centroidWorld.z)
-            )
-
-            let name = session.document.uniqueBodyName(base: title)
-            let body = Body(
-                id: bodyID,
-                name: name,
-                transform: transform,
-                primitive: nil,
-                euclidMesh: localMesh,
-                revision: preview.meshRevision
-            )
-            var commands: [DocumentCommand] = [AddBodyCommand(body: body, title: title)]
-            commands.append(contentsOf: hides)
-            if let node = toolFeatureNode(
-                context: context,
-                boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
-                outputBodyIDs: [bodyID]) {
-                commands.append(AppendFeatureCommand(node: node))
+            let finish: @MainActor (Body) -> Void = { [weak self] made in
+                guard let self else { return }
+                if ui { self.toolCommit = nil }
+                var body = made
+                body.name = self.session.document.uniqueBodyName(base: title)
+                var commands: [DocumentCommand] = [AddBodyCommand(body: body, title: title)]
+                commands.append(contentsOf: hides)
+                if let node = self.toolFeatureNode(
+                    context: context,
+                    boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
+                    outputBodyIDs: [bodyID]) {
+                    commands.append(AppendFeatureCommand(node: node))
+                }
+                if commands.count == 1 {
+                    self.session.perform(commands[0])
+                } else {
+                    self.session.perform(CompositeCommand(title: title, commands: commands))
+                }
+                self.finishToolCommitIfCurrent(ui)
             }
-            if commands.count == 1 {
-                session.perform(commands[0])
-            } else {
-                session.perform(CompositeCommand(title: title, commands: commands))
-            }
-            finishToolCommitIfCurrent(ui)
+            track(session.enqueueWork {
+                { _ in
+                    var transform = Transform3D.identity
+                    transform.translation = centroidWorld
+                    let localMesh = preview.euclidMesh().translated(
+                        by: Vector(-centroidWorld.x, -centroidWorld.y, -centroidWorld.z)
+                    )
+                    let body = Body(
+                        id: bodyID,
+                        name: title,
+                        transform: transform,
+                        primitive: nil,
+                        euclidMesh: localMesh,
+                        revision: preview.meshRevision
+                    )
+                    return { finish(body) }
+                }
+            })
         }
     }
 
@@ -895,9 +916,6 @@ extension EditorViewModel {
 
     func cancelTool() {
         toolContext = nil
-        // A commit still in flight no longer owns the tool; its landing
-        // clears nothing that matters, so the guard must not wait for it.
-        toolCommitOutstanding = false
         extrudeDragAnchor = nil
         cachedPullWorldBody = nil
         faceMoveActive = false

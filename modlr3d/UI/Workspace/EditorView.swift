@@ -209,7 +209,8 @@ struct EditorView: View {
             OpenTiming.mark("editor task start")
             #endif
             if viewModel == nil {
-                viewModel = EditorViewModel(project: project, modelContext: modelContext)
+                viewModel = EditorViewModel.reopenClosing(project)
+                    ?? EditorViewModel(project: project, modelContext: modelContext)
                 viewModel?.debugSeedIfRequested()
                 #if DEBUG
                 OpenTiming.mark("view model built")
@@ -245,6 +246,7 @@ struct EditorView: View {
         }
         .navigationTitle(project.name)
         .onAppear {
+            viewModel?.keepOpen()
             viewModel?.session.reacquireWriterLockIfNeeded()
             MacWindowTitle.want(project.name)
             // Settings ▸ Start With ▸ Last Opened Design finds it by this.
@@ -256,9 +258,10 @@ struct EditorView: View {
             viewModel?.saveThumbnail()
             viewModel?.session.save()
             if let viewModel {
-                recordVersion(viewModel)
-                viewModel.session.close()
                 AgentBridge.shared.unregister(viewModel)
+                // At once, unless a Done is still computing: then once it
+                // is in the document and saved.
+                viewModel.close { recordVersion(viewModel) }
             }
         }
         .onChange(of: scenePhase) { _, phase in

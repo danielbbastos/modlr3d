@@ -1655,7 +1655,7 @@ extension EditorView {
                 }
             }
             .overlay {
-                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit || viewModel.isComputingShellCommit || viewModel.isComputingRevolveCommit || viewModel.isComputingSweepCommit {
+                if viewModel.isComputingCommit {
                     VStack(spacing: 12) {
                         ProgressView()
                         Text("Computing…")
@@ -1680,6 +1680,9 @@ extension EditorView {
                     .padding(24)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                     .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+                    // Shown late, so a Done that lands in a few ms never flashes it.
+                    .transition(.asymmetric(insertion: .opacity.animation(.easeIn(duration: 0.15).delay(0.25)),
+                                            removal: .identity))
                 }
             }
             .navigationBarBackButtonHidden(true)

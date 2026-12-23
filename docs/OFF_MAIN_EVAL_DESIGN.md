@@ -314,9 +314,82 @@ tool meets. Extrude, Revolve, Sweep and Loft share one search for that
 Main-actor time of Done against a coil (iPad simulator, Debug): 3.5 s at 14k
 triangles and 10 s at 46k before; under 5 ms after, for all three tools.
 
-Still on the main actor, after the search: the mesh boolean
-`commitToolResult` falls back to when the replay fails, and, for a cut through
-several bodies by anything but Revolve, the meshes it makes before the replay.
+## Done after the search: the replay and the mesh boolean (2026-12-23)
+
+`commitToolResult` and `addStandaloneToolBody` land through the rebuild queue,
+and the "Computing…" card stays up until they do (`EditorViewModel.toolCommit`
+holds the ticket of the stage now queued or running).
+
+- **Exact replay first.** A cut through several bodies that history owns is
+  replayed first by every tool, as only Revolve did; the meshes are made only
+  if the replay fails. Bodies without history still need theirs up front.
+- **Mesh booleans off the main actor.** `ToolMeshCommit` is a pure value: the
+  targets as they are live, the tool's mesh and, for Extrude, its prism. It runs
+  through `DocumentSession.enqueueWork`: a snapshot on main in the queue's turn,
+  the work detached, the landing on main inside the slot. Asked for from a
+  request's `then` (the fallback after a failed replay) it goes to the front, so
+  an Undo tapped meanwhile waits behind it. A target that moved or changed while
+  its boolean ran is computed again, never overwritten with a stale mesh.
+- **Undo order.** A sketch edit, a drag included, is in the document at once and
+  its rebuild waits (`editApplied`). Those rebuilds run before anything else
+  waiting, and a request whose landing finds one waiting gives way to it: work
+  keeps its result and lands after, a replay is evaluated again (or, when only
+  sketches changed, lands below the edit as it was). So an edit's
+  solids stay in the edit's own steps, never in the Done's, whether it was made
+  before or after an Undo tapped meanwhile.
+- **Drags.** No queued result lands while a drag, or the open Rotate around Axis
+  tool, is changing the document (`EditorViewModel.isDraggingDocument`): the
+  drag amends the top undo step on every move, and a live preview puts the
+  bodies back at its end. The landing waits for that (`holdDuringDrag`). An Undo
+  tapped while that tool holds a Done closes the tool.
+- **Cancel** works through every stage: the search, the replay and the mesh
+  boolean. `cancelRebuild` drops the request, stops the kernel through its
+  cancel token and records nothing. A stopped warm-up never joins the memo,
+  because its nodes failed only for having been stopped. The tool and its
+  preview stay, so Done can be pressed again. An Undo queued right behind the
+  cancelled Done was meant for it and undoes nothing.
+- **Leaving the tool.** The tool's own Cancel, and switching the same tool to
+  something else (a path, axis or section pick, back to Extrude), stop its Done
+  too. A tool closed because the person moved on keeps it, as before.
+- **Leaving the design.** The design is saved at once. While a Done is still
+  computing, the editor lives on without its screen (`EditorViewModel.closing`),
+  keeps the writer lock, saves the result and a version when it lands, and only
+  then gives the design up. Opening the design again meanwhile picks up that
+  same editor. Deleting it, or restoring one of its versions, drops the result.
+  An open Rotate around Axis closes on leaving, so an angle never applied is
+  neither saved nor cut against.
+- The card fades in after a quarter of a second, so a Done that lands at once
+  never flashes it.
+
+Subtract against a coil, Debug build, iPad simulator on a busy Mac. "Blocked" is
+the main actor's longest stall, "no card" the time with nothing on screen:
+
+| Subtract | Tool | Blocked before | No card before | Now, card up throughout |
+|---|---|---|---|---|
+| Swallows a 3-turn coil (replay fails) | Extrude | 0.02 s | 0.05 s | 0.2 s |
+| | Sweep | 2.53 s | 2.57 s | 2.6 s |
+| | Loft | 2.52 s | 2.55 s | 2.7 s |
+| Through two 3-turn coils | Extrude | 3.76 s | 14.98 s | 13.8 s |
+| | Sweep | 7.71 s | 18.65 s | 11.5 s |
+| | Loft | 7.38 s | 18.20 s | 11.4 s |
+| Through one 10-turn coil | Sweep | 0.00 s | 15.42 s | 17.3 s |
+
+Now no stall and no gap without the card reaches 0.02 s in any of them. The two
+coils are quicker for Sweep and Loft because their meshes are no longer made.
+
+In the app, against a 25-turn coil, the longest main-thread pass from Done to
+the result was 71 ms for Loft and 78 ms for Revolve (`/v1/latency`).
+
+Still open:
+
+- Checking that a replay which left a mesh-only body didn't tear it open
+  (`replayIsSound`) runs on the main actor. Bodies with an exact solid skip it.
+- A Done still computing when the system ends the app is lost.
+- After leaving during a Done, the design's picture in the gallery shows it
+  without the result until it is opened again: nothing draws without a screen.
+  For the same reason it can show a rotation dropped on leaving.
+- A cut through bodies with and without history makes the meshes, then replays.
+  A body without history moved during that replay is put back where it was cut.
 
 ## Sweep's live preview (2026-12-23)
 
