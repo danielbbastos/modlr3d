@@ -296,10 +296,11 @@ tool meets. Extrude, Revolve, Sweep and Loft share one search for that
 
 - **Kernel first:** distance, then common, then cut, against the tool's exact
   solid. A mesh intersection runs only when the kernel can't answer (a
-  mesh-only body, a loft whose sections have holes), or when an explicit Union
-  finds contact without shared volume: the meshes tell a shared face, which
-  joins, from an edge or a corner, which doesn't. With no body near on Auto
+  mesh-only body, a loft whose sections have holes). With no body near on Auto
   there is nothing to find and Done commits at once.
+- **Contact, for an explicit Union:** a shared face joins, an edge or a corner
+  doesn't. The kernel's union tells them apart by its number of solids, not
+  the displayed meshes, whose rounding opens gaps and overlaps there.
 - **Same choices as the old scan:** Extrude searches with the padded prism the
   mesh cut uses (`KernelOps.overlapExtrudeRange`), so a sketch on a face pulled
   away still joins its body on Auto; one body pushed into still makes Auto a

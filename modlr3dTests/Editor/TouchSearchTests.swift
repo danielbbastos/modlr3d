@@ -499,6 +499,96 @@ final class TouchSearchTests: XCTestCase {
         #endif
     }
 
+    // MARK: Contact, decided on the exact solids
+
+    private func profile(_ entity: SketchEntity) throws -> Profile {
+        try XCTUnwrap(ProfileDetector.detectProfiles(
+            in: Sketch(name: "S", plane: .ground, entities: [entity])).first)
+    }
+
+    /// A solid over y from…to whose mesh is the one it is displayed with, in
+    /// single precision, as a reopened body or a boolean's result has it.
+    private func solid(_ outer: SketchEntity, hole: SketchEntity? = nil,
+                       from: Double, to: Double) throws -> Body {
+        let plane = SketchPlane.ground
+        let brep = try XCTUnwrap(OCCTKernel.extrudeSolid(
+            outer: profile(outer), holes: hole.map { [try profile($0)] } ?? [], extras: [],
+            zMin: from, zMax: to, origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis,
+            normal: plane.normal))
+        var body = Body(id: BodyID(), name: "Solid", euclidMesh: Euclid.Mesh([]), revision: 1)
+        XCTAssertTrue(body.adoptBRep(brep))
+        return body
+    }
+
+    private func rect(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double) -> SketchEntity {
+        .rect(id: UUID(), min: SIMD2(x0, y0), max: SIMD2(x1, y1))
+    }
+
+    private func unionTouches(_ target: Body, _ tool: Body, mesh: Euclid.Mesh? = nil) -> Bool {
+        TouchSearch.touches(target, worldTarget: { target.euclidMesh() }, tool: tool.brep,
+                            toolMesh: mesh ?? tool.euclidMesh(), countsContact: true)
+    }
+
+    /// 4.1, 4.2 and 4.3 round to either side in the displayed mesh; the
+    /// contact is the exact solids' all the same.
+    func testAUnionJoinsAcrossASharedFaceWhereTheMeshIsRounded() throws {
+        for h in [4.1, 4.2, 4.3] {
+            let base = try solid(rect(0, 0, 4, 4), from: 0, to: h)
+            let tool = try solid(rect(1, 1, 3, 3), from: h, to: h + 5)
+            let mesh = Euclid.Mesh.cube(center: Vector(2, h + 2.5, -2), size: Vector(2, 5, 2))
+            XCTAssertTrue(unionTouches(base, tool, mesh: mesh), "\(h)")
+        }
+    }
+
+    func testAUnionDoesNotJoinAcrossAnEdgeWhereTheMeshIsRounded() throws {
+        for x in [4.1, 4.2, 4.3] {
+            for h in [4.1, 4.2, 4.3] {
+                let base = try solid(rect(0, 0, x, 4), from: 0, to: h)
+                let tool = try solid(rect(x, 0, x + 2, 4), from: h, to: h + 5)
+                let mesh = Euclid.Mesh.cube(center: Vector(x + 1, h + 2.5, -2), size: Vector(2, 5, 4))
+                XCTAssertFalse(unionTouches(base, tool, mesh: mesh), "\(x) \(h)")
+            }
+        }
+    }
+
+    /// A post filling a ring's hole meets it only on the round wall.
+    func testAUnionJoinsAcrossARoundWall() throws {
+        let hole = SketchEntity.circle(id: UUID(), center: SIMD2(0, 0), radius: 4.1)
+        let ring = try solid(.circle(id: UUID(), center: SIMD2(0, 0), radius: 7), hole: hole, from: 0, to: 6)
+        let post = try solid(hole, from: 1, to: 5)
+        XCTAssertTrue(unionTouches(ring, post))
+        XCTAssertTrue(unionTouches(post, ring))
+    }
+
+    /// Cancel while the kernel works fails its every op; the meshes, slow
+    /// against a coil, must not take over.
+    func testACancelledKernelDoesNotFallBackToTheMeshes() throws {
+        #if DEBUG
+        defer { EditorViewModel.TouchSearchDebug.reset() }
+        #endif
+        let base = try solid(rect(0, 0, 4, 4), from: 0, to: 4)
+        let tool = try solid(rect(1, 1, 3, 3), from: 2, to: 9)
+        let token = CancelToken()
+        token.isCancelled = true
+        let touches = OCCTKernel.withCancelToken(token.occtToken) {
+            TouchSearch.touches(
+                base, worldTarget: { XCTFail("no mesh is needed"); return base.euclidMesh() },
+                tool: tool.brep, toolMesh: tool.euclidMesh(), countsContact: false,
+                isCancelled: { token.isCancelled })
+        }
+        XCTAssertFalse(touches)
+        #if DEBUG
+        XCTAssertEqual(EditorViewModel.TouchSearchDebug.meshFallbacks, 0)
+        #endif
+    }
+
+    /// Two posts side by side meet along one line.
+    func testAUnionDoesNotJoinRoundWallsThatOnlyTouch() throws {
+        let a = try solid(.circle(id: UUID(), center: SIMD2(0, 0), radius: 3), from: 0, to: 6)
+        let b = try solid(.circle(id: UUID(), center: SIMD2(6, 0), radius: 3), from: 0, to: 6)
+        XCTAssertFalse(unionTouches(a, b))
+    }
+
     /// The exact solid's range matches the padded mesh along the normal (+y
     /// on the ground).
     func testOverlapExtrudeRangeMatchesTheMesh() throws {

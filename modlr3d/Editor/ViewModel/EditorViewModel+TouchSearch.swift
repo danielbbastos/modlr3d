@@ -76,7 +76,8 @@ nonisolated struct TouchSearch {
         for (i, target) in candidates.enumerated() where !token.isCancelled {
             guard pushesIn[i] || target.id == sourceID || Self.touches(
                 target, worldTarget: { worldMesh(i) }, tool: tool, toolMesh: toolMesh,
-                countsContact: override == .union) else { continue }
+                countsContact: override == .union,
+                isCancelled: { token.isCancelled }) else { continue }
             touched.append((target, worldMesh(i), pushesIn[i]))
             // Only a cut takes more than the first.
             if !cuts { break }
@@ -87,7 +88,7 @@ nonisolated struct TouchSearch {
     /// Whether the tool shares volume with `target` or, for an explicit Union
     /// (`countsContact`), at least shares a face with it. The kernel answers
     /// when both are exact; the mesh intersection, slow against a coil, only
-    /// when it can't, or to tell what kind of contact a Union has.
+    /// when it can't.
     ///
     /// "Touch" needs real overlap volume: a body merely flush against the
     /// tool (a shared wall) intersects into zero-volume slivers and must stay
@@ -98,7 +99,7 @@ nonisolated struct TouchSearch {
     /// once came back as a second body).
     static func touches(
         _ target: Body, worldTarget: () -> Euclid.Mesh, tool: BRepHandle?, toolMesh: Euclid.Mesh,
-        countsContact: Bool
+        countsContact: Bool, isCancelled: @escaping () -> Bool = { false }
     ) -> Bool {
         if let tool, let brep = target.brep,
            let world = OCCTKernel.transformed(brep, by: target.transform) {
@@ -116,14 +117,23 @@ nonisolated struct TouchSearch {
             if let shared {
                 if shared > 1e-4 { return true }
                 if !countsContact { return false }
-                // Contact only: the meshes below tell a shared face, which a
-                // Union joins, from a mere edge or corner, which it must not.
+                // Contact only: across a shared face the union is one solid
+                // fewer; across a mere edge or corner, which must not join,
+                // they stay apart. Not left to the meshes: a displayed mesh
+                // is rounded, enough to open a gap or an overlap there.
+                if case let .success(outcome) = OCCTKernel.booleanResult(
+                    world, tool, op: OCCTKernel.booleanOp(.union)) {
+                    return outcome.solidCount
+                        < OCCTKernel.solidCount(world) + OCCTKernel.solidCount(tool)
+                }
             }
         }
+        // A cancelled kernel fails every op above: not a reason for the meshes.
+        guard !isCancelled() else { return false }
         #if DEBUG
         EditorViewModel.TouchSearchDebug.recordMeshFallback()
         #endif
-        let overlap = worldTarget().intersection(toolMesh)
+        let overlap = worldTarget().intersection(toolMesh, isCancelled: isCancelled)
         return KernelOps.volume(of: overlap) > 1e-4 || (countsContact && !overlap.polygons.isEmpty)
     }
 }
