@@ -932,7 +932,7 @@ final class RevolvePreviewTests: XCTestCase {
         vm.setRevolveElevation(5)
         XCTAssertNil(vm.revolveHeldPitch)
         vm.setRevolveTurns(0)
-        vm.setRevolveAngle(0)
+        vm.setRevolveAngle(90)
         XCTAssertNil(vm.revolveHeldPitch)
         vm.setRevolveTurns(0)
         XCTAssertTrue(vm.beginRevolveDrag(ray: try ringRay(vm, 0)))
@@ -978,6 +978,44 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertEqual(vm.toolContext?.elevation, 0)
         vm.setRevolveTurns(-5)
         XCTAssertEqual(vm.toolContext?.angle, -360)
+    }
+
+    /// Turns first, then the pitch: the turns wait while the revolve is flat.
+    func testTurnsTypedWhileFlatWaitForThePitch() throws {
+        let vm = try armed()
+        vm.setRevolveTurns(5)
+        XCTAssertEqual(vm.toolContext?.angle, 360, "flat: one turn at most")
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 1800)
+        XCTAssertEqual(vm.toolContext?.elevation, 100)
+        vm.setRevolvePitch(0)
+        vm.setRevolveTurns(-500)
+        vm.setRevolvePitch(2)
+        XCTAssertEqual(vm.toolContext?.angle, -RevolveValidity.maxDegrees, "clamped to the most turns")
+        XCTAssertEqual(vm.toolContext?.elevation, 200)
+        // A turn or less needs no pitch, so nothing waits.
+        vm.setRevolvePitch(0)
+        vm.setRevolveTurns(5)
+        vm.setRevolveTurns(1)
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+    }
+
+    /// An angle left at 0 has no pitch of its own: Turns takes the one from
+    /// before, and an elevation set at 0 counts as one turn's rise.
+    func testTurnsAfterAZeroAngleKeepTheRise() throws {
+        let vm = try twoTurnCoil()
+        vm.setRevolveAngle(0)
+        XCTAssertEqual(vm.toolContext?.elevation, 40)
+        XCTAssertEqual(try XCTUnwrap(vm.revolvePitch), 20, accuracy: 1e-9)
+        vm.setRevolveTurns(3)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(try XCTUnwrap(vm.toolContext?.elevation), 60, accuracy: 1e-9)
+        vm.setRevolveAngle(0)
+        vm.setRevolveElevation(30)
+        vm.setRevolveTurns(2)
+        XCTAssertEqual(vm.toolContext?.angle, 720)
+        XCTAssertEqual(vm.toolContext?.elevation, 60)
     }
 
     func testNegativeTurnsAndPitch() throws {

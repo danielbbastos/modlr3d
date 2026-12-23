@@ -3938,7 +3938,8 @@ final class EditorViewModel {
     var revolveLiftDrag: RevolveLiftDrag?
     /// The turns a coil had when its elevation went to 0 (which shows ±360),
     /// given back if the elevation leaves 0 again. The options field applies
-    /// every keystroke, so typing "0.5" passes through 0.
+    /// every keystroke, so typing "0.5" passes through 0. Also the turns
+    /// typed while flat, which wait here for a pitch.
     var revolveAngleBeforeFlat: Double?
     /// The pitch typed or kept while the turns read 0, where the angle and
     /// elevation cannot hold one; used by the next turns value. Cleared when

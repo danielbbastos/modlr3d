@@ -472,9 +472,11 @@ extension EditorViewModel {
     /// Fixed while a Done waits: a new angle would drop that Done.
     func applyRevolveAngle(_ angle: Double) {
         guard !isComputingRevolveCommit, let elevation = toolContext?.elevation else { return }
+        // At 0 the pitch can't be read back; the Turns row may want it next.
+        let held = angle == 0 ? revolvePitch : nil
         revolveAngleBeforeFlat = nil
-        revolveHeldPitch = nil
         applyRevolveValue(angle: angle, elevation: elevation)
+        revolveHeldPitch = held
     }
 
     /// The elevation (mm along the axis, signed; 0 flat). Back to 0 clamps
@@ -543,19 +545,22 @@ extension EditorViewModel {
     }
 
     /// Signed mm per turn; nil with no revolve armed. At 0 turns, the held
-    /// pitch (or 0).
+    /// pitch, or the elevation as the rise of one turn.
     var revolvePitch: Double? {
         guard let angle = toolContext?.angle, let elevation = toolContext?.elevation else { return nil }
-        return revolveHeldPitch ?? RevolvePitch.pitch(angle: angle, elevation: elevation) ?? 0
+        return revolveHeldPitch ?? RevolvePitch.pitch(angle: angle, elevation: elevation) ?? elevation
     }
 
     /// New turns at the same pitch: angle and elevation change together, so
-    /// the preview refreshes once. Fixed while a Done waits.
+    /// the preview refreshes once. Flat, only one turn can show; more are
+    /// remembered for the next pitch, so either row can be typed first.
+    /// Fixed while a Done waits.
     func setRevolveTurns(_ turns: Double) {
         guard !isComputingRevolveCommit, turns.isFinite, let pitch = revolvePitch else { return }
         revolveActiveHandle = .angle
         let next = RevolvePitch.revolve(turns: turns, pitch: pitch)
-        revolveAngleBeforeFlat = nil
+        let most = RevolveValidity.maxDegrees
+        revolveAngleBeforeFlat = pitch == 0 && abs(turns) > 1 ? min(max(turns * 360, -most), most) : nil
         applyRevolveValue(angle: next.angle, elevation: next.elevation)
         // Typing "0.5" passes through 0 turns, which holds no pitch.
         revolveHeldPitch = next.angle == 0 ? pitch : nil
