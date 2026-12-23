@@ -328,15 +328,21 @@ holds the ticket of the stage now queued or running).
   through `DocumentSession.enqueueWork`: a snapshot on main in the queue's turn,
   the work detached, the landing on main inside the slot. Asked for from a
   request's `then` (the fallback after a failed replay) it goes to the front, so
-  an Undo or a sketch edit made meanwhile waits behind it. A target that moved
+  an Undo tapped meanwhile waits behind it. A target that moved
   or changed while its boolean ran is computed again, never overwritten with a
   stale mesh.
-- **Undo order.** A sketch edit applies at once and its rebuild waits. A step
-  recorded by such a landing makes that rebuild land as its own step above it
-  instead of folding into the edit below, which would run undo out of order.
-  The reverse holds for the replay a mixed cut records after its meshes: it goes
-  before an Undo tapped meanwhile but behind the rebuilds of sketch edits already
-  in the document, or it would record their changes in the cut's own step.
+- **Undo order.** A sketch edit, a drag included, is in the document at once and
+  its rebuild waits (`editApplied`). Those rebuilds run before anything else
+  waiting, and a request whose landing finds one waiting gives way to it: work
+  keeps its result and lands after, a replay is evaluated again (or, when only
+  sketches changed, lands below the edit as it was). So an edit's
+  solids stay in the edit's own steps, never in the Done's, whether it was made
+  before or after an Undo tapped meanwhile.
+- **Drags.** No queued result lands while a drag, or the open Rotate around Axis
+  tool, is changing the document (`EditorViewModel.isDraggingDocument`): the drag amends the top
+  undo step on every move, and a live preview puts the bodies back at its end.
+  The landing waits for the drag's end (`holdDuringDrag`).
+  An Undo tapped while that tool holds a Done closes the tool.
 - **Cancel** works through every stage: the search, the replay and the mesh
   boolean. `cancelRebuild` drops the request, stops the kernel through its
   cancel token and records nothing. A stopped warm-up never joins the memo,
@@ -346,6 +352,11 @@ holds the ticket of the stage now queued or running).
 - **Leaving the tool.** The tool's own Cancel, and switching the same tool to
   something else (a path, axis or section pick, back to Extrude), stop its Done
   too. A tool closed because the person moved on keeps it, as before.
+- **Leaving the design.** The design is saved at once. While a Done is still
+  computing, the editor lives on without its screen (`EditorViewModel.closing`),
+  keeps the writer lock, saves the result and a version when it lands, and only
+  then gives the design up. Opening the design again meanwhile picks up that
+  same editor. Deleting it, or restoring one of its versions, drops the result.
 - The card fades in after a quarter of a second, so a Done that lands at once
   never flashes it.
 
@@ -372,6 +383,8 @@ Still open:
 
 - Checking that a replay which left a mesh-only body didn't tear it open
   (`replayIsSound`) runs on the main actor. Bodies with an exact solid skip it.
-- Closing the design saves it at once and lets go of it, so a Done still
-  computing is lost. That was so for a replay; it now holds for the mesh
-  boolean too, which used to block the app until it was in the document.
+- A Done still computing when the system ends the app is lost.
+- After leaving during a Done, the design's picture in the gallery shows it
+  without the result until it is opened again: nothing draws without a screen.
+- A cut through bodies with and without history makes the meshes, then replays.
+  A body without history moved during that replay is put back where it was cut.

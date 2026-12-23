@@ -147,6 +147,7 @@ final class EditorViewModel {
         self.session.onWillUndoOrRedo = { [weak self] in
             self?.cancelActiveDragsForHistoryChange()
         }
+        self.session.isDragActive = { [weak self] in self?.isDraggingDocument ?? false }
         loadAutoConstrainSettings()
         // Data-safety warnings from load (newer-format store opens read-only,
         // or rows this build couldn't read) surface once as the alert.
@@ -4480,6 +4481,9 @@ final class EditorViewModel {
     /// that asked: once that tool closes, `toolGeneration` has moved on, the
     /// result still lands and this no longer counts.
     var toolCommit: (ticket: RebuildTicket, generation: Int)?
+
+    /// The screen is gone and a Done is still computing (see `close(then:)`).
+    var isClosing = false
 
     /// The current tool's Done is still on its way into the document.
     var isRunningToolCommit: Bool {

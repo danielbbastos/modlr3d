@@ -229,6 +229,15 @@ final class DocumentSession {
     /// cancel cleanly before state rolls back.
     @ObservationIgnored var onWillUndoOrRedo: (() -> Void)?
 
+    /// Whether a drag is changing the document live; nothing computed off the
+    /// main actor lands until it is over (`holdDuringDrag`). Reads
+    /// observable state only.
+    @ObservationIgnored var isDragActive: (@MainActor () -> Bool)?
+
+    /// The design was deleted, or replaced by one of its versions, while this
+    /// session was still finishing: there is nothing left to save into.
+    var projectIsGone: Bool { project.isDeleted || project.modelContext == nil }
+
     var saveTask: Task<Void, Never>?
     #if DEBUG
     var debugLastSaveEncodedOffMain: Bool?
@@ -697,7 +706,8 @@ final class DocumentSession {
         /// An undo: `cancelRebuild` empties one queued right behind the
         /// request it cancels, which it was meant to take back.
         var undoes = false
-        /// The rebuild of a sketch edit that is already in the document.
+        /// The rebuild of a sketch edit that is already in the document: it
+        /// runs before anything else waiting.
         var editApplied = false
         /// `enqueueWork`'s snapshot; nil for a rebuild.
         var work: (@MainActor () -> @Sendable (CancelToken) -> @MainActor () -> Void)? = nil
@@ -722,9 +732,8 @@ final class DocumentSession {
     /// none. See `rollBackLandedStep`.
     @ObservationIgnored var landedStepBelowTop: Int?
     /// During a request's `then`: it took its step back from below a sketch
-    /// edit. During an `enqueueWork` landing: requests were queued meanwhile
-    /// (a sketch edit's rebuild among them), so a step it records must land
-    /// below that rebuild's, not have the rebuild fold into an older step.
+    /// edit, so a step it records instead must land below that edit's
+    /// rebuild, not have the rebuild fold into an older step.
     @ObservationIgnored var tookBackStepBelowEdits = false
     /// Monotonic append count (`perform`) and reset generation (`amend`/undo/redo/load),
     /// so a deferred sketch rebuild folds into its exact undo step even when

@@ -166,6 +166,7 @@ extension EditorViewModel {
             selectedConstraintID = nil
             editingDimension = nil
         }
+        cancelRotateAxisHoldingADone()
         // Behind a queued rebuild the command being undone is not yet the
         // last one: read it inside the slot, right before the undo runs.
         session.enqueueRebuild(.inline, undoes: true, then: { [weak self] in
@@ -193,7 +194,14 @@ extension EditorViewModel {
         }
     }
 
+    /// A Done waits for Rotate around Axis to close, and an undo or redo
+    /// waits for the Done: close the tool now, not in the undo's turn.
+    private func cancelRotateAxisHoldingADone() {
+        if rotateAxisState != nil, session.isRebuildPending { cancelRotateAxis() }
+    }
+
     func redo() {
+        cancelRotateAxisHoldingADone()
         session.enqueueRebuild(.inline, then: { [weak self] in
             self?.sanitizeAfterHistoryChange()
         }) { [weak self] in
@@ -313,6 +321,19 @@ extension EditorViewModel {
             blendSelectionBRepID = nil
             blendPreview = nil
         }
+    }
+
+    /// A drag, or Rotate around Axis, is changing the document live: with a
+    /// step it amends per move, or a preview over a baseline it will put back.
+    /// A handle's drag ends with its sketch, and the opacity slider's with its
+    /// image, even if a lift is missed.
+    var isDraggingDocument: Bool {
+        guard !isClosing else { return false }
+        return moveBefore != nil || modelSketchMove != nil || rotateAxisState != nil
+            || faceMoveSession != nil || faceScaleSession != nil || faceRotateSession != nil
+            || sketchEntityDrag?.pushed == true || sketchGizmoDrag?.pushed == true
+            || (mode.isSketching && (rectangleEdgeDrag?.pushed == true || sketchRadialDrag?.pushed == true))
+            || (imageInteractionPerformed && selectedImageID == imageInteractionBaseline?.id)
     }
 
     /// Invoked by `DocumentSession.onWillUndoOrRedo` right before `undo()` /

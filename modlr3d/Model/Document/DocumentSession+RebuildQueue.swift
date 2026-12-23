@@ -24,10 +24,10 @@ extension DocumentSession {
     /// where every node is a cache hit.
     ///
     /// `ahead`, from inside a slot: queue it before whatever was asked for
-    /// meanwhile (a step the running request's `then` decided on), except the
-    /// rebuilds of sketch edits already in the document (`editApplied`):
-    /// evaluated first, it would record their changes in its own undo step.
-    /// `undoes` marks an undo (see `cancelRebuild`).
+    /// meanwhile (a step the running request's `then` decided on). `undoes`
+    /// marks an undo (see `cancelRebuild`), `editApplied` the rebuild of a
+    /// sketch edit already in the document, which always goes first: anything
+    /// evaluated before it would record its changes in the wrong undo step.
     @discardableResult
     func enqueueRebuild(_ mode: RebuildMode, ahead: Bool = false, undoes: Bool = false,
                         editApplied: Bool = false,
@@ -63,10 +63,7 @@ extension DocumentSession {
 
     private func queue(_ pending: PendingRebuild, ahead: Bool) {
         if ahead, slotDepth > 0 {
-            // Work evaluates no sketch, so nothing has to land before it.
-            let first = pending.work != nil ? 0
-                : rebuildQueue.firstIndex { !$0.editApplied } ?? rebuildQueue.count
-            rebuildQueue.insert(pending, at: first)
+            rebuildQueue.insert(pending, at: 0)
         } else {
             rebuildQueue.append(pending)
         }
@@ -137,7 +134,7 @@ extension DocumentSession {
             waiters.forEach { $0.resume() }
             return
         }
-        let next = rebuildQueue.removeFirst()
+        let next = rebuildQueue.remove(at: rebuildQueue.firstIndex(where: \.editApplied) ?? 0)
         if let snapshot = next.work {
             inFlightRebuild = next
             slotDepth += 1
@@ -175,16 +172,42 @@ extension DocumentSession {
         }
     }
 
-    func landWork(_ land: @MainActor () -> Void, generation: Int, token: Int, cancel: CancelToken) {
+    /// A drag is changing the document live, one amended undo step or a
+    /// preview at a time: a step recorded now would be overwritten by the
+    /// drag's next move or put back at its end. `land` is called again once
+    /// the drag's state changes.
+    private func holdDuringDrag(_ land: @escaping @MainActor () -> Void) -> Bool {
+        guard let isDragActive, isDragActive() else { return false }
+        _ = withObservationTracking({ isDragActive() }, onChange: {
+            Task { @MainActor in land() }
+        })
+        return true
+    }
+
+    /// Give the in-flight request its turn again, behind the rebuilds of
+    /// sketch edits made since it started (the pump takes those first).
+    private func requeueInFlight(_ pending: PendingRebuild) {
+        clearInFlight()
+        rebuildQueue.insert(pending, at: 0)
+        pumpRebuildQueue()
+    }
+
+    func landWork(_ land: @escaping @MainActor () -> Void, generation: Int, token: Int, cancel: CancelToken) {
         guard !Task.isCancelled, !cancel.isCancelled,
               generation == rebuildGeneration,
               token == inFlightWarmToken,
-              let pending = inFlightRebuild else { return }
+              var pending = inFlightRebuild else { return }
+        if holdDuringDrag({ [weak self] in
+            self?.landWork(land, generation: generation, token: token, cancel: cancel)
+        }) { return }
+        if rebuildQueue.contains(where: \.editApplied) {
+            // Already computed: only its landing waits for the edits.
+            pending.work = { { _ in land } }
+            requeueInFlight(pending)
+            return
+        }
         slotDepth += 1
         landedStepBelowTop = nil
-        // A sketch edit made meanwhile has its rebuild waiting: a step
-        // recorded here must not have that rebuild fold in below it.
-        tookBackStepBelowEdits = !rebuildQueue.isEmpty
         land()
         landedStepBelowTop = nil
         tookBackStepBelowEdits = false
@@ -236,6 +259,10 @@ extension DocumentSession {
               generation == rebuildGeneration,
               token == inFlightWarmToken,
               let pending = inFlightRebuild else { return }
+        if holdDuringDrag({ [weak self] in
+            self?.landWarm(warmed, changeCountAtSnapshot: changeCountAtSnapshot, evaluatedKey: evaluatedKey,
+                           generation: generation, attempt: attempt, token: token)
+        }) { return }
         inFlightWarmTask = nil
         #if DEBUG
         debugBeforeLandWarm?(attempt)
@@ -254,6 +281,10 @@ extension DocumentSession {
             return
         }
         let moved = changeCount != changeCountAtSnapshot
+        if moved, !pending.editApplied, rebuildQueue.contains(where: \.editApplied) {
+            requeueInFlight(pending)
+            return
+        }
         var request = inFlightRequest
         if moved {
             slotDepth += 1
@@ -414,7 +445,7 @@ extension DocumentSession {
     func rebuildForSketchChange(sketchIDs: Set<SketchID>,
                                         mode: RebuildMode = .detached,
                                         then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(mode, then: then) { [weak self] in
+        enqueueRebuild(mode, editApplied: true, then: then) { [weak self] in
             guard let self, !self.isRebuilding else { return nil }
             guard self.document.features.nodes.contains(where: {
                 !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)
@@ -588,7 +619,7 @@ extension DocumentSession {
             ticket.markLanded()
             return ticket
         }
-        return enqueueRebuild(mode, then: then) { [weak self] in
+        return enqueueRebuild(mode, editApplied: true, then: then) { [weak self] in
             guard let self else { return nil }
             guard !self.isRebuilding,
                   self.document.features.nodes.contains(where: {

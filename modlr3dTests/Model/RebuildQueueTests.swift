@@ -9,6 +9,7 @@
 
 import XCTest
 import SwiftData
+import Observation
 import simd
 import Euclid
 @testable import modlr3d
@@ -799,50 +800,182 @@ final class RebuildQueueTests: XCTestCase {
         XCTAssertTrue(session.undoStack.canRedo)
     }
 
-    /// A sketch edit made while work computes, whose landing then records a
-    /// replay: the edit's rebuild stays in the edit's step, not the replay's,
-    /// and an undo tapped after it takes back the replay.
-    func testAReplayAskedForByWorkLeavesASketchEditItsOwnStep() async throws {
-        for undoes in [false, true] {
-            let (session, s, a) = try seeded()
-            let id = a.outputBodyIDs[0]
-            let depth = session.undoStack.undoCommands.count
-            let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
-            session.enqueueWork {
-                let land: @MainActor () -> Void = { session.recordAndRebuild([b], title: "B", ahead: true) }
-                return { _ in
-                    Thread.sleep(forTimeInterval: 0.3)
-                    return land
-                }
-            }
-            session.performWithSketchRebuild(UpdateSketchEntityCommand(
+    private enum SketchEdit: CaseIterable { case command, drag, liveDrag }
+
+    /// Widen rectangle A to 20 the way each kind of sketch edit does.
+    private func widen(_ session: DocumentSession, _ s: Sketch, by edit: SketchEdit) {
+        func command(_ width: Double) -> UpdateSketchEntityCommand {
+            UpdateSketchEntityCommand(
                 sketchID: s.id,
                 before: .rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10)),
-                after: .rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(20, 10))), sketchID: s.id)
-            if undoes { session.undo() }
-            await session.rebuildsSettled()
-            if !undoes {
-                XCTAssertEqual(session.undoStack.undoCommands.count, depth + 2, "edit, B")
-                XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]))
-                session.undo()
-                await session.rebuildsSettled()
-            }
-            XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]), "B undone")
-            func width() throws -> Double {
-                let box = try XCTUnwrap(session.document.body(with: id)).render.localAABB
-                return Double(box.max.x - box.min.x)
-            }
-            XCTAssertEqual(try width(), 20, accuracy: 1e-3, "the edit stays")
-            session.undo()
-            await session.rebuildsSettled()
-            XCTAssertEqual(try width(), 10, accuracy: 1e-3, "the edit undone")
-            XCTAssertEqual(session.undoStack.undoCommands.count, depth)
+                after: .rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(width, 10)))
+        }
+        guard edit != .command else {
+            session.performWithSketchRebuild(command(20), sketchID: s.id)
+            return
+        }
+        session.perform(command(15))
+        session.amend(command(20))
+        if edit == .drag {
+            session.rebuildForSketchChange(s.id)
+        } else {
+            session.finishLiveSketchRebuild(sketchID: s.id)
         }
     }
 
-    /// A sketch edit made while work computes: its rebuild lands as its own
-    /// step above the work's, so undo takes them back in order.
-    func testASketchEditDuringWorkLandsItsRebuildAboveTheWorksStep() async throws {
+    private func width(_ session: DocumentSession, _ id: BodyID) throws -> Double {
+        let box = try XCTUnwrap(session.document.body(with: id)).render.localAABB
+        return Double(box.max.x - box.min.x)
+    }
+
+    /// A sketch edit made while a Done computes, before or after an Undo of
+    /// that Done: its changes never end up in the Done's step. The Done is
+    /// work whose landing records a replay, or a replay alone.
+    func testASketchEditMadeDuringADoneStaysOutOfItsStep() async throws {
+        DocumentSession.debugWarmDelaySeconds = 0.2
+        defer { DocumentSession.debugWarmDelaySeconds = 0 }
+        for edit in SketchEdit.allCases {
+            for viaWork in [true, false] {
+                for undoes in ["no", "before", "after"] {
+                    let what = "\(edit), work: \(viaWork), undo: \(undoes)"
+                    let (session, s, a) = try seeded()
+                    let id = a.outputBodyIDs[0]
+                    let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+                    if viaWork {
+                        session.enqueueWork {
+                            let land: @MainActor () -> Void = {
+                                session.recordAndRebuild([b], title: "B", ahead: true)
+                            }
+                            return { _ in
+                                Thread.sleep(forTimeInterval: 0.2)
+                                return land
+                            }
+                        }
+                    } else {
+                        session.recordAndRebuild([b], title: "B")
+                    }
+                    if undoes == "before" { session.undo() }
+                    widen(session, s, by: edit)
+                    if undoes == "after" { session.undo() }
+                    await session.rebuildsSettled()
+                    if undoes == "no" {
+                        XCTAssertNotNil(session.document.body(with: b.outputBodyIDs[0]), what)
+                        XCTAssertEqual(try width(session, id), 20, accuracy: 1e-3, what)
+                    }
+                    // Down to the seeded state: solid and sketch agree after
+                    // every undo that leaves a rebuilt document.
+                    if undoes == "no", edit != .command {
+                        session.undo()
+                        await session.rebuildsSettled()
+                        XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]), "\(what): B undone first")
+                        XCTAssertEqual(try width(session, id), 20, accuracy: 1e-3, "\(what): the edit stays")
+                    }
+                    while session.undoStack.undoCommands.count > 2 {
+                        session.undo()
+                        await session.rebuildsSettled()
+                    }
+                    XCTAssertNil(session.document.body(with: b.outputBodyIDs[0]), what)
+                    XCTAssertEqual(try width(session, id), 10, accuracy: 1e-3, what)
+                    XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first,
+                                   .rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10)), what)
+                }
+            }
+        }
+    }
+
+    @Observable @MainActor
+    final class Finger { var down = false }
+
+    /// A Done that is computed while a sketch is being dragged lands once the
+    /// drag is over: the drag's next move does not overwrite its step, and
+    /// the live preview's end does not put back the body it changed.
+    func testADoneWaitsForASketchDragToEnd() async throws {
+        for viaWork in [true, false] {
+            let (session, s, a) = try seeded()
+            let finger = Finger()
+            session.isDragActive = { finger.down }
+            let id = a.outputBodyIDs[0]
+            let mesh = Body(name: "Mesh", euclidMesh: .cube(size: 4), revision: 1)
+            session.perform(AddBodyCommand(body: mesh))
+            let depth = session.undoStack.undoCommands.count
+            let b = extrude(s, rect: rectB, seed: SIMD2(35, 5))
+            var landed = false
+            if viaWork {
+                session.enqueueWork {
+                    let land: @MainActor () -> Void = {
+                        landed = true
+                        guard let live = session.document.body(with: mesh.id) else { return XCTFail("gone") }
+                        session.perform(ReplaceBodyCommand(title: "Cut", before: live, after: Body(
+                            id: mesh.id, name: live.name, transform: live.transform, primitive: nil,
+                            euclidMesh: .cube(size: 3), revision: 0)))
+                    }
+                    return { _ in
+                        Thread.sleep(forTimeInterval: 0.1)
+                        return land
+                    }
+                }
+            } else {
+                session.recordAndRebuild([b], title: "B") { landed = true }
+            }
+            func drag(_ width: Double) -> UpdateSketchEntityCommand {
+                UpdateSketchEntityCommand(
+                    sketchID: s.id,
+                    before: .rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(10, 10)),
+                    after: .rect(id: rectA, min: SIMD2(0, 0), max: SIMD2(width, 10)))
+            }
+            finger.down = true
+            session.perform(drag(12))
+            session.scheduleLiveSketchRebuild(sketchID: s.id)
+            try await Task.sleep(for: .seconds(0.8))
+            XCTAssertFalse(landed, "held")
+            XCTAssertNotNil(session.livePreDragBodies, "the preview follows")
+            session.amend(drag(20))
+            finger.down = false
+            session.finishLiveSketchRebuild(sketchID: s.id)
+            await session.rebuildsSettled()
+
+            func check(done: Bool, _ expected: Double, _ what: String) throws {
+                XCTAssertEqual(try self.width(session, id), expected, accuracy: 1e-3, what)
+                if viaWork {
+                    XCTAssertEqual(try self.width(session, mesh.id), done ? 3 : 4, accuracy: 1e-3, what)
+                } else {
+                    XCTAssertEqual(session.document.body(with: b.outputBodyIDs[0]) != nil, done, what)
+                }
+            }
+            XCTAssertTrue(landed)
+            XCTAssertEqual(session.undoStack.undoCommands.count, depth + 3, "drag, its rebuild, the Done")
+            try check(done: true, 20, "all applied")
+            session.undo()
+            await session.rebuildsSettled()
+            try check(done: false, 20, "Done undone")
+            session.undo()
+            session.undo()
+            await session.rebuildsSettled()
+            try check(done: false, 10, "drag undone")
+        }
+    }
+
+    /// Cancel while the result is held for a drag: nothing lands afterwards.
+    func testCancellingAHeldLandingRecordsNothing() async throws {
+        let (session, s, _) = try seeded()
+        let finger = Finger()
+        session.isDragActive = { finger.down }
+        let depth = session.undoStack.undoCommands.count
+        finger.down = true
+        let ticket = session.recordAndRebuild([extrude(s, rect: rectB, seed: SIMD2(35, 5))], title: "B")
+        try await Task.sleep(for: .seconds(0.5))
+        XCTAssertFalse(ticket.isLanded)
+        session.cancelRebuild(ticket)
+        finger.down = false
+        await session.rebuildsSettled()
+        try await Task.sleep(for: .seconds(0.1))
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth)
+    }
+
+    /// A sketch edit made while work computes: its rebuild folds into the
+    /// edit's step and the work lands above both, so sketch and solid agree
+    /// after every undo.
+    func testASketchEditDuringWorkLandsItsRebuildBelowTheWorksStep() async throws {
         let (session, s, a) = try seeded()
         let id = a.outputBodyIDs[0]
         let depth = session.undoStack.undoCommands.count
@@ -870,10 +1003,9 @@ final class RebuildQueueTests: XCTestCase {
             XCTAssertEqual(session.document.sketches.first { $0.id == s.id }?.entities.first,
                            edited ? after : before, what)
         }
-        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 3, "edit, work, the edit's rebuild")
-        try assertState(width: 20, edited: true, "all applied")
-        for (width, edited, what) in [(3.0, true, "rebuild undone"), (10, true, "work undone"),
-                                      (10, false, "edit undone")] {
+        XCTAssertEqual(session.undoStack.undoCommands.count, depth + 2, "edit with its rebuild, work")
+        try assertState(width: 3, edited: true, "all applied")
+        for (width, edited, what) in [(20.0, true, "work undone"), (10, false, "edit undone")] {
             session.undo()
             await session.rebuildsSettled()
             try assertState(width: width, edited: edited, what)

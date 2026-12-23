@@ -25,6 +25,13 @@ final class ToolCommitOffMainTests: XCTestCase {
 
     private static var retained: [EditorViewModel] = []
 
+    /// Other classes' commits count too: start every test from zero.
+    override func setUp() {
+        super.setUp()
+        EditorViewModel.TouchSearchDebug.reset()
+        EditorViewModel.MeshCommitDebug.reset()
+    }
+
     override func tearDown() {
         waitUntil("work ends") {
             EditorViewModel.TouchSearchDebug.counts.all == EditorViewModel.TouchSearchDebug.searchesEnded
@@ -448,6 +455,158 @@ final class ToolCommitOffMainTests: XCTestCase {
             XCTAssertTrue(vm.session.undoStack.canRedo, "\(tool)")
             XCTAssertEqual(try volume(vm, mesh), 64, accuracy: 0.05, "\(tool)")
             XCTAssertNotNil(vm.session.document.body(with: earlier), "\(tool): the older step stays")
+        }
+    }
+
+    // MARK: Leaving the design
+
+    private func savedVolume(_ vm: EditorViewModel, _ id: BodyID) throws -> Double {
+        let project = vm.session.project
+        let reader = DocumentSession(project: project, modelContext: try XCTUnwrap(project.modelContext))
+        defer { reader.close() }
+        XCTAssertFalse(reader.isReadOnly, "the design was given up")
+        return KernelOps.volume(of: try XCTUnwrap(reader.document.body(with: id)).euclidMesh())
+    }
+
+    /// Home while the search, the replay or the mesh boolean runs: the
+    /// design is given up only once the result is in and saved.
+    func testLeavingWhileDoneComputesSavesItsResult() throws {
+        for tool in Tool.allCases {
+            for owned in [true, false] {
+                EditorViewModel.MeshCommitDebug.reset()
+                let vm = try makeViewModel()
+                let id = owned ? addBox(vm, x: 4, z: -2) : addMeshBox(vm, x: 4, z: -2)
+                try arm(tool, vm)
+                vm.setBooleanOverride(.subtract)
+                DocumentSession.debugWarmDelaySeconds = 0.3
+                EditorViewModel.MeshCommitDebug.delay = 0.3
+                vm.commitTool()
+                XCTAssertTrue(vm.isComputingCommit, "\(tool)")
+                vm.session.save()
+                var recorded = 0
+                vm.close { recorded += 1 }
+                XCTAssertEqual(recorded, 0, "\(tool)")
+                XCTAssertFalse(vm.session.isReadOnly, "\(tool)")
+                waitUntil("closed") { vm.session.isReadOnly }
+                DocumentSession.debugWarmDelaySeconds = 0
+                XCTAssertEqual(recorded, 1, "\(tool)")
+                XCTAssertEqual(try savedVolume(vm, id), 32, accuracy: 0.05, "\(tool), owned: \(owned)")
+            }
+        }
+    }
+
+    /// Opened again before the result lands: the same editor, still writable.
+    func testOpeningAgainWhileDoneComputesKeepsTheEditor() throws {
+        let vm = try makeViewModel()
+        let mesh = addMeshBox(vm, x: 4, z: -2)
+        try arm(.extrude, vm)
+        vm.setBooleanOverride(.subtract)
+        EditorViewModel.MeshCommitDebug.delay = 0.3
+        vm.commitTool()
+        vm.close { XCTFail("open again") }
+        XCTAssertTrue(EditorViewModel.reopenClosing(vm.session.project) === vm)
+        XCTAssertNil(EditorViewModel.reopenClosing(vm.session.project), "once")
+        waitDone(vm)
+        XCTAssertFalse(vm.session.isReadOnly)
+        XCTAssertEqual(try volume(vm, mesh), 32, accuracy: 0.05)
+        vm.close {}
+        XCTAssertTrue(vm.session.isReadOnly, "nothing computing: closed at once")
+    }
+
+    /// Deleted from the gallery while its Done computes: nothing is written.
+    func testDeletingTheDesignWhileDoneComputesSavesNothing() throws {
+        let vm = try makeViewModel()
+        addMeshBox(vm, x: 4, z: -2)
+        try arm(.extrude, vm)
+        EditorViewModel.MeshCommitDebug.delay = 0.3
+        vm.session.save()
+        vm.commitTool()
+        vm.close { XCTFail("nothing to record") }
+        let context = try XCTUnwrap(vm.session.project.modelContext)
+        context.delete(vm.session.project)
+        try context.save()
+        waitUntil("closed") { vm.session.isReadOnly }
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Project>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<PersistedBody>()), 0)
+    }
+
+    // MARK: A drag meanwhile
+
+    /// A body dragged by the gizmo while the boolean computes: the result
+    /// lands after the drag, on the body where it was dropped.
+    func testABodyDraggedDuringTheMeshBooleanIsCutWhereItIsDropped() throws {
+        let vm = try makeViewModel()
+        let mesh = addMeshBox(vm, x: 4, z: -2)
+        try arm(.extrude, vm)
+        EditorViewModel.MeshCommitDebug.delay = 0.2
+        vm.commitTool()
+        waitUntil("the boolean starts") { EditorViewModel.MeshCommitDebug.counts.all == 1 }
+        let depth = undoCount(vm)
+        vm.moveBefore = [mesh: .identity]
+        var moved = Transform3D.identity
+        moved.translation = SIMD3(1, 0, 0)
+        vm.session.preview { document in
+            if let index = document.bodyIndex(of: mesh) { document.bodies[index].transform = moved }
+        }
+        waitUntil("the boolean ends") { EditorViewModel.MeshCommitDebug.ended == 1 }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(undoCount(vm), depth, "held")
+        vm.endMove()
+        waitDone(vm)
+        XCTAssertEqual(try volume(vm, mesh), 208, accuracy: 0.05)
+        XCTAssertEqual(undoCount(vm), depth + 2, "move, extrude")
+        vm.session.undo()
+        XCTAssertEqual(try volume(vm, mesh), 64, accuracy: 0.05)
+        XCTAssertEqual(vm.session.document.body(with: mesh)?.transform, moved)
+    }
+
+    /// Rotate around Axis previews in the document until Apply or Cancel: the
+    /// result waits for either, and an Undo closes the tool to get to it.
+    func testRotateAroundAxisHoldsTheMeshBoolean() throws {
+        enum End: CaseIterable { case cancel, apply, undo }
+        for end in End.allCases {
+            EditorViewModel.MeshCommitDebug.reset()
+            let vm = try makeViewModel()
+            let mesh = addMeshBox(vm, x: 4, z: -2)
+            try arm(.extrude, vm)
+            vm.setBooleanOverride(.subtract)
+            EditorViewModel.MeshCommitDebug.delay = 0.2
+            vm.commitTool()
+            waitUntil("the boolean starts") { EditorViewModel.MeshCommitDebug.counts.all == 1 }
+            let depth = undoCount(vm)
+            vm.selection = [mesh]
+            vm.beginRotateAxisPick()
+            vm.setRotateWorldAxis(.y)
+            vm.setRotateAngle(90)
+            waitUntil("the boolean ends") { EditorViewModel.MeshCommitDebug.ended == 1 }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            XCTAssertEqual(undoCount(vm), depth, "held")
+            switch end {
+            case .cancel: vm.cancelRotateAxis()
+            case .apply: vm.commitRotateAxis()
+            case .undo: vm.undo()
+            }
+            waitUntil("settled") { !vm.session.isRebuildPending }
+            XCTAssertNil(vm.rotateAxisState)
+            let transform = try XCTUnwrap(vm.session.document.body(with: mesh)).transform
+            switch end {
+            case .cancel:
+                XCTAssertEqual(try volume(vm, mesh), 32, accuracy: 0.05)
+                XCTAssertEqual(transform, .identity)
+                XCTAssertEqual(undoCount(vm), depth + 1)
+            case .apply:
+                // Turned out of the tool's way before the cut: whole, and turned once.
+                XCTAssertEqual(try volume(vm, mesh), 64, accuracy: 0.05)
+                let bounds = EditorViewModel.worldBounds(of: try XCTUnwrap(vm.session.document.body(with: mesh)))
+                XCTAssertEqual(bounds.min.x, -4, accuracy: 1e-3)
+                XCTAssertEqual(bounds.max.x, 0, accuracy: 1e-3)
+                XCTAssertEqual(bounds.min.z, -6, accuracy: 1e-3)
+                XCTAssertEqual(bounds.max.z, -2, accuracy: 1e-3)
+            case .undo:
+                XCTAssertEqual(try volume(vm, mesh), 64, accuracy: 0.05)
+                XCTAssertEqual(transform, .identity)
+                XCTAssertEqual(undoCount(vm), depth)
+            }
         }
     }
 

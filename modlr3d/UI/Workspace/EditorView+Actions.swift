@@ -1654,7 +1654,7 @@ extension EditorView {
                 }
             }
             .overlay {
-                if viewModel.isComputingBoolean || viewModel.isComputingFaceCommit || viewModel.isComputingBlendCommit || viewModel.isComputingShellCommit || viewModel.isComputingRevolveCommit {
+                if viewModel.isComputingCommit {
                     VStack(spacing: 12) {
                         ProgressView()
                         Text("Computing…")
