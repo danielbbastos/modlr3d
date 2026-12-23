@@ -500,8 +500,9 @@ final class EditorViewModel {
                 return PullArrowState(
                     origin: edge + dir * size,
                     direction: dir,
-                    isValid: (approximateBlendPreview != nil && !blendPreviewHeld && blendPreviewFailure == nil)
-                        || (blendPreview != nil && !blendPreviewHeld) || blendValue <= 1e-6,
+                    isValid: !blendDragPastLimit
+                        && ((approximateBlendPreview != nil && blendPreviewFailure == nil)
+                            || blendPreview != nil || blendValue <= 1e-6),
                     base: edge,
                     handleSide: 0
                 )
@@ -2329,18 +2330,40 @@ final class EditorViewModel {
     var blendPreview: Body? {
         didSet {
             if blendPreview == nil {
-                blendPreviewHeld = false
                 blendLastBuilt = nil
                 blendPreviewSourceRevision = nil
             }
         }
     }
     var blendPreviewRevision: UInt64 = 0
-    /// A drag ran past what the kernel builds: `blendPreview` still shows
-    /// the last size that built (the part is held there while the
-    /// arrow is red) and `blendLastBuilt` is that size. Release goes back
-    /// to it. False whenever the preview matches `blendValue`.
-    var blendPreviewHeld = false
+    /// Blend previews' own mesh-revision range (bits 62 and 61 together):
+    /// `DocumentSession.scratchRevisionBase` is bit 62 alone and its
+    /// revisions never reach bit 61, Shell uses bit 61 alone, and bits
+    /// 50-60 and 63 belong to other previews. A preview sharing a document
+    /// body's id AND revision would leave the GPU cache drawing the old mesh.
+    nonisolated static let blendPreviewRevisionBase: UInt64 = 3 << 61
+    /// The size drag is past the largest size the kernel builds: the arrow
+    /// is red and keeps following the finger, no preview is built and the
+    /// part shows as it was before the modification.
+    var blendDragPastLimit = false
+    /// What a release while red goes back to: the kind, size and preview
+    /// this drag started from (captured in `beginBlendDrag`).
+    struct BlendDragRestore {
+        let kind: BlendKind
+        let value: Double
+        /// Nil when the shown preview was not trustworthy: rebuilt on restore.
+        let preview: Body?
+        let lastBuilt: (kind: BlendKind, value: Double)?
+        let sourceRevision: UInt64?
+        let failure: String?
+    }
+    var blendDragRestore: BlendDragRestore?
+    /// The drag's latest delta, to re-evaluate when its cap lands after
+    /// the finger stopped moving.
+    var blendDragLastDelta: Double?
+    /// The smallest size of each kind the kernel finally refused in this
+    /// drag: the limit when no cap is known.
+    var blendDragRefused: [BlendKind: Double] = [:]
     var blendLastBuilt: (kind: BlendKind, value: Double)?
     var blendPreviewSourceRevision: UInt64?
     var blendPreviewRefused: (kind: BlendKind, value: Double, edgeKey: [SIMD3<Float>],
@@ -2604,8 +2627,8 @@ final class EditorViewModel {
         let edgeKey: [SIMD3<Float>]
     }
 
-    /// True only between `beginBlendDrag` and `endBlendDrag`: a refusal
-    /// holds the last size that built.
+    /// From `beginBlendDrag` until its release has settled: a refusal
+    /// turns the arrow red (`blendDragPastLimit`).
     var isDraggingBlendSize = false
     /// A size drag is on: its previews run in the background, latest wins
     /// (`blendPreviewJobs`). Cleared first at the drag's end, which settles
@@ -2674,7 +2697,7 @@ final class EditorViewModel {
             // Reopened at zero: applying removes the blend.
             if blendEditingFeature != nil, blendValue <= 1e-6 { return true }
             return !blendSelectedEdges.isEmpty && blendValue > 1e-6
-                && blendPreview != nil && !blendPreviewHeld
+                && blendPreview != nil && !blendDragPastLimit
         }
         return false
     }
@@ -2682,8 +2705,8 @@ final class EditorViewModel {
     /// Drag-to-size: value at drag start; the drag applies a delta to it.
     var blendDragStartValue: Double?
     /// Kernel-derived ceiling for the current fillet drag, in mm — bisection
-    /// over real checked builds (docs/FREECAD_PLAYBOOK.md F3), so the clamp
-    /// and Apply agree by construction. Nil for chamfers, mesh-path bodies,
+    /// over real checked builds (docs/FREECAD_PLAYBOOK.md F3), so the red
+    /// arrow past it and Apply agree by construction. Nil for chamfers, mesh-path bodies,
     /// or when the probe found nothing blendable; the typed preview errors
     /// still cover those. Shown in the blend bar while dragging.
     var blendDragMax: Double?

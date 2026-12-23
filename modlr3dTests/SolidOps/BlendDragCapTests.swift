@@ -126,7 +126,7 @@ final class BlendBackgroundTests: XCTestCase {
         super.tearDown()
     }
 
-    private func editor() throws -> (EditorViewModel, Body) {
+    private func editor(featureOwned: Bool = false) throws -> (EditorViewModel, Body) {
         let schema = Schema([
             Project.self, PersistedBody.self, PersistedSketch.self,
             PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
@@ -139,6 +139,15 @@ final class BlendBackgroundTests: XCTestCase {
         context.insert(project)
         let vm = EditorViewModel(project: project, modelContext: context)
         Self.retained.append(vm)
+        if featureOwned {
+            // A feature-owned block, so a blend on it records a feature.
+            let node = FeatureNode(
+                name: "Box",
+                kind: .primitive(spec: .box(width: 30, depth: 30, height: 12), placement: .identity),
+                outputBodyIDs: [BodyID()])
+            vm.session.recordAndRebuild([node], title: "Box", mode: .inline)
+            return (vm, try XCTUnwrap(vm.session.document.bodies.first))
+        }
         let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
             .box(width: 30, depth: 30, height: 12), placement: .identity))
         let body = try XCTUnwrap(STEPKit.body(from: brep, name: "Block", revision: 1))
@@ -291,7 +300,7 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertEqual(try bodyVolume(vm, body.id), before, accuracy: 1e-9)
     }
 
-    func testBlendDragRefusalHoldPreservesSourceRevisionAndReusesHeldPreviewOnCommit() throws {
+    func testBlendDragRefusalTurnsRedAndReleaseRestoresTheStartPreview() throws {
         let (vm, body) = try editor()
         let before = try bodyVolume(vm, body.id)
         try pickTopFrontEdge(vm, body: body, kind: .fillet)
@@ -306,38 +315,41 @@ final class BlendBackgroundTests: XCTestCase {
                 && vm.blendPreview?.brep !== initialBrep
                 && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
         }
-        let heldPreview = try XCTUnwrap(vm.blendPreview?.brep)
 
-        let prevBuilds = EditorViewModel.BlendPreviewDebug.counts.all
         vm.blendValue = 100
-        waitUntil("refusal holds preview") {
-            EditorViewModel.BlendPreviewDebug.counts.all > prevBuilds
-                && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
-                && vm.blendPreviewHeld
+        waitUntil("refusal turns the arrow red") {
+            EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0 && vm.blendDragPastLimit
         }
-        XCTAssertTrue(vm.blendPreview?.brep === heldPreview)
+        XCTAssertNil(vm.blendPreview, "past the limit the part shows as it was")
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
+        XCTAssertFalse(vm.canCommitBlend)
 
         vm.endBlendDrag()
-        waitUntil("settled back to last built") { !vm.isSettlingBlendDrag && !vm.blendPreviewHeld }
-        XCTAssertEqual(vm.blendValue, 2.0, accuracy: 1e-9)
-        XCTAssertTrue(vm.blendPreview?.brep === heldPreview)
+        XCTAssertFalse(vm.isSettlingBlendDrag, "a red release restores at once")
+        XCTAssertFalse(vm.blendDragPastLimit)
+        XCTAssertEqual(vm.blendValue, 1.0, accuracy: 1e-9, "back to where the drag started")
+        XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
 
         EditorViewModel.BlendPreviewDebug.reset()
         vm.commitBlend()
-        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "held preview must be reused on commit")
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "the start preview is reused on commit")
         let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
-        XCTAssertTrue(committed.brep === heldPreview)
+        XCTAssertTrue(committed.brep === initialBrep)
         XCTAssertLessThan(try bodyVolume(vm, body.id), before)
         if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
     }
 
-    func testBlendDragPauseRefusalHoldPromotesOffMainAndReusesHeldPreviewOnCommit() throws {
+    func testBlendDragPauseRefusalTurnsRedAndReleaseRestoresTheStartPreview() throws {
         let priorPauseDelay = EditorViewModel.approxPauseDelay
-        defer { EditorViewModel.approxPauseDelay = priorPauseDelay }
+        let priorBudget = EditorViewModel.exactBlendDragBudget
+        defer {
+            EditorViewModel.approxPauseDelay = priorPauseDelay
+            EditorViewModel.exactBlendDragBudget = priorBudget
+        }
         EditorViewModel.approxPauseDelay = 0.05
+        EditorViewModel.exactBlendDragBudget = 0
 
         let (vm, body) = try editor()
-        let before = try bodyVolume(vm, body.id)
         try pickTopFrontEdge(vm, body: body, kind: .fillet)
         let initialBrep = try XCTUnwrap(vm.blendPreview?.brep)
 
@@ -350,34 +362,244 @@ final class BlendBackgroundTests: XCTestCase {
                 && vm.blendPreview?.brep !== initialBrep
                 && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
         }
-        let heldPreview = try XCTUnwrap(vm.blendPreview?.brep)
-        XCTAssertFalse(OCCTKernel.isKnownValid(heldPreview), "pause-skipped drag preview must be unvalidated")
+        XCTAssertFalse(OCCTKernel.isKnownValid(try XCTUnwrap(vm.blendPreview?.brep)),
+                       "a pause preview mid-drag is unvalidated")
 
-        let prevBuilds = EditorViewModel.BlendPreviewDebug.counts.all
         vm.blendValue = 100
-        waitUntil("refusal holds unvalidated preview") {
-            EditorViewModel.BlendPreviewDebug.counts.all > prevBuilds
-                && EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0
-                && vm.blendPreviewHeld
+        waitUntil("pause refusal turns the arrow red") {
+            EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0 && vm.blendDragPastLimit
         }
-        XCTAssertTrue(vm.blendPreview?.brep === heldPreview)
-        XCTAssertFalse(OCCTKernel.isKnownValid(heldPreview))
+        XCTAssertNil(vm.blendPreview)
+        XCTAssertNil(vm.approximateBlendPreview)
 
         vm.endBlendDrag()
-        XCTAssertTrue(vm.isSettlingBlendDrag, "release promotes held preview off-main")
-        waitUntil("settled back to last built") { !vm.isSettlingBlendDrag && !vm.blendPreviewHeld }
-        XCTAssertEqual(vm.blendValue, 2.0, accuracy: 1e-9)
-        let settledBrep = try XCTUnwrap(vm.blendPreview?.brep)
-        XCTAssertTrue(settledBrep === heldPreview, "promotion must preserve B-rep identity")
-        XCTAssertTrue(OCCTKernel.isKnownValid(settledBrep), "release settle must validate held preview")
+        XCTAssertFalse(vm.isSettlingBlendDrag)
+        XCTAssertEqual(vm.blendValue, 1.0, accuracy: 1e-9)
+        let restored = try XCTUnwrap(vm.blendPreview?.brep)
+        XCTAssertTrue(restored === initialBrep)
+        XCTAssertTrue(OCCTKernel.isKnownValid(restored))
 
         EditorViewModel.BlendPreviewDebug.reset()
         vm.commitBlend()
-        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "settled held preview must be reused on commit")
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0)
         let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
-        XCTAssertTrue(committed.brep === settledBrep)
-        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
-        if case .pickingBlendEdges = vm.mode { XCTFail("blend must close after commit") }
+        XCTAssertTrue(committed.brep === initialBrep)
+    }
+
+    // MARK: Past the largest size (red arrow)
+
+    private func withoutGridSnapping() -> Bool {
+        let prior = AppSettings.shared.snapToGrid
+        AppSettings.shared.snapToGrid = false
+        return prior
+    }
+
+    private func knownCap(_ vm: EditorViewModel, _ kind: BlendKind) -> Double? {
+        vm.blendDragCaps[kind].flatMap { $0 }
+    }
+
+    private func openPick(_ vm: EditorViewModel) {
+        vm.mode = .idle
+        // Right next to the top-front edge (y = 12, z = 15): an open pick.
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 14.99), direction: SIMD3(0, -1, 0))))
+        XCTAssertTrue(vm.blendKindOpen)
+        XCTAssertFalse(vm.blendSelectedEdges.isEmpty)
+    }
+
+    private func pause(_ seconds: TimeInterval) {
+        let waited = expectation(description: "pause")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { waited.fulfill() }
+        wait(for: [waited], timeout: seconds + 5)
+    }
+
+    func testOpenPickPastTheCapShowsTheBodyAndReleaseGoesBackToZero() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        openPick(vm)
+        XCTAssertEqual(vm.blendValue, 0)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 2)
+        waitUntil("chamfer cap known") { self.knownCap(vm, .chamfer) != nil }
+        let cap = try XCTUnwrap(knownCap(vm, .chamfer))
+
+        vm.updateBlendDrag(delta: cap + 3)
+        XCTAssertTrue(vm.blendDragPastLimit)
+        XCTAssertEqual(vm.blendValue, cap + 3, accuracy: 1e-9, "the arrow follows the finger")
+        XCTAssertNil(vm.blendPreview)
+        XCTAssertNil(vm.approximateBlendPreview)
+        XCTAssertNil(vm.blendPreviewFailure)
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
+        XCTAssertFalse(vm.canCommitBlend)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == body.id && !$0.isGhost })
+        XCTAssertFalse(vm.scene.bodies.contains { $0.isGhost })
+
+        waitUntil("earlier jobs drain") { EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0 }
+        EditorViewModel.BlendPreviewDebug.reset()
+        vm.updateBlendDrag(delta: cap + 5)
+        XCTAssertEqual(vm.blendValue, cap + 5, accuracy: 1e-9)
+        vm.updateBlendDrag(delta: cap + 8)
+        XCTAssertEqual(vm.blendValue, cap + 8, accuracy: 1e-9)
+        pause(0.3)
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "no kernel build past the limit")
+        XCTAssertTrue(vm.blendPreviewJobs.isIdle)
+        XCTAssertTrue(vm.blendDragPastLimit)
+
+        vm.endBlendDrag()
+        XCTAssertFalse(vm.blendDragPastLimit)
+        XCTAssertFalse(vm.isSettlingBlendDrag)
+        XCTAssertEqual(vm.blendValue, 0)
+        XCTAssertNil(vm.blendPreview)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+    }
+
+    func testFromToolsPastTheCapReleaseRestoresTheStartAndApplyReusesIt() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .chamfer)
+        XCTAssertEqual(vm.blendValue, 1)
+        let initialBrep = try XCTUnwrap(vm.blendPreview?.brep)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        waitUntil("cap known") { vm.blendDragMax != nil }
+        let cap = try XCTUnwrap(vm.blendDragMax)
+        vm.updateBlendDrag(delta: cap + 4)
+        XCTAssertTrue(vm.blendDragPastLimit)
+        XCTAssertNil(vm.blendPreview)
+        XCTAssertFalse(vm.canCommitBlend)
+
+        vm.endBlendDrag()
+        XCTAssertEqual(vm.blendValue, 1, accuracy: 1e-9)
+        if case .pickingBlendEdges(.chamfer) = vm.mode {} else { XCTFail("kind kept") }
+        XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
+        XCTAssertTrue(vm.canCommitBlend)
+
+        waitUntil("drained") { EditorViewModel.BlendPreviewDebug.previewJobsInFlight == 0 }
+        EditorViewModel.BlendPreviewDebug.reset()
+        vm.commitBlend()
+        XCTAssertEqual(EditorViewModel.BlendPreviewDebug.counts.all, 0, "Apply reuses the restored preview")
+        let committed = try XCTUnwrap(vm.session.document.bodies.first { $0.id == body.id })
+        XCTAssertTrue(committed.brep === initialBrep)
+    }
+
+    func testBackBelowTheCapInTheSameDragPreviewsAgainAndReleaseKeepsIt() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        waitUntil("cap known") { vm.blendDragMax != nil }
+        let cap = try XCTUnwrap(vm.blendDragMax)
+        vm.updateBlendDrag(delta: cap + 4)
+        XCTAssertTrue(vm.blendDragPastLimit)
+
+        vm.updateBlendDrag(delta: 1)
+        XCTAssertFalse(vm.blendDragPastLimit)
+        XCTAssertEqual(vm.blendValue, 2, accuracy: 1e-9)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
+        XCTAssertTrue(vm.approximateBlendPreview != nil || vm.blendPreview != nil, "the preview returns at once")
+
+        vm.endBlendDrag()
+        waitUntil("settled") { !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize }
+        XCTAssertEqual(vm.blendValue, 2, accuracy: 1e-9)
+        XCTAssertNotNil(vm.blendPreview?.brep)
+        XCTAssertEqual(vm.blendLastBuilt?.value ?? -1, 2, accuracy: 1e-9)
+    }
+
+    func testReleaseBeforeTheCapIsKnownSettlesBackToTheStart() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        let initialBrep = try XCTUnwrap(vm.blendPreview?.brep)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 99)
+        XCTAssertNil(vm.blendDragMax, "the cap is not known yet")
+        XCTAssertEqual(vm.blendValue, 100, accuracy: 1e-9)
+        vm.endBlendDrag()
+        waitUntil("refused release goes back") {
+            !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize && vm.blendValue == 1
+        }
+        XCTAssertFalse(vm.blendDragPastLimit)
+        XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
+    }
+
+    func testOpenPickCrossingToAFilletPastItsCapRestoresTheStartKind() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, _) = try editor()
+        openPick(vm)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 2)
+        vm.endBlendDrag()
+        waitUntil("chamfer 2 settles") { !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize }
+        if case .pickingBlendEdges(.chamfer) = vm.mode {} else { XCTFail("a chamfer") }
+        let chamferBrep = try XCTUnwrap(vm.blendPreview?.brep)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: -5)
+        if case .pickingBlendEdges(.fillet) = vm.mode {} else { XCTFail("crossed to a fillet") }
+        waitUntil("fillet cap known") { self.knownCap(vm, .fillet) != nil }
+        let cap = try XCTUnwrap(knownCap(vm, .fillet))
+        vm.updateBlendDrag(delta: -(2 + cap + 3))
+        XCTAssertTrue(vm.blendDragPastLimit)
+        XCTAssertEqual(vm.blendValue, cap + 3, accuracy: 1e-9)
+        XCTAssertNil(vm.blendPreview)
+
+        vm.endBlendDrag()
+        if case .pickingBlendEdges(.chamfer) = vm.mode {} else { XCTFail("start kind restored") }
+        XCTAssertEqual(vm.blendValue, 2, accuracy: 1e-9)
+        XCTAssertTrue(vm.blendPreview?.brep === chamferBrep)
+    }
+
+    func testEditingAFilletPastTheCapShowsTheDocumentBodyAndReleaseRestoresTheRadius() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, _) = try editor(featureOwned: true)
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 2
+        XCTAssertNotNil(vm.blendPreview)
+        vm.commitBlend()
+        let fillet = try XCTUnwrap(vm.session.document.features.nodes.last {
+            if case .fillet = $0.kind { return true } else { return false }
+        })
+        XCTAssertTrue(vm.beginBlendEdit(fillet.id))
+        XCTAssertEqual(vm.blendValue, 2, accuracy: 1e-9)
+        let editBrep = try XCTUnwrap(vm.blendPreview?.brep)
+
+        XCTAssertTrue(vm.beginBlendDrag())
+        waitUntil("cap known") { vm.blendDragMax != nil }
+        let cap = try XCTUnwrap(vm.blendDragMax)
+        vm.updateBlendDrag(delta: cap + 2)
+        XCTAssertTrue(vm.blendDragPastLimit)
+        XCTAssertNil(vm.blendPreview)
+        XCTAssertNil(vm.approximateBlendPreview)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == body.id && !$0.isGhost },
+                      "the document's own (filleted) body shows")
+
+        vm.endBlendDrag()
+        XCTAssertEqual(vm.blendValue, 2, accuracy: 1e-9, "the old radius")
+        XCTAssertTrue(vm.blendPreview?.brep === editBrep)
+        XCTAssertNotNil(vm.blendEditingFeature)
+    }
+
+    func testBlendPreviewRevisionsNeverMeetScratchRevisions() throws {
+        let base = EditorViewModel.blendPreviewRevisionBase
+        for n: UInt64 in [0, 1, 2, 1000, 1 << 40] {
+            XCTAssertNotEqual(base | n, DocumentSession.scratchRevisionBase + n)
+            XCTAssertLessThan(DocumentSession.scratchRevisionBase + n, base)
+        }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .chamfer)
+        let revision = try XCTUnwrap(vm.blendPreview?.meshRevision)
+        XCTAssertEqual(revision & base, base)
+        XCTAssertFalse(vm.session.document.bodies.contains { $0.meshRevision == revision })
     }
 
     func testBlendValueEditsAreIgnoredDuringInFlightCommit() throws {
@@ -405,3 +627,56 @@ final class BlendBackgroundTests: XCTestCase {
     }
 }
 #endif
+
+/// The size a blend drag shows and whether its arrow is red.
+final class BlendDragSizeTests: XCTestCase {
+    private func size(_ raw: Double, snapped: Double? = nil, cap: Double?, refused: Double? = nil)
+        -> (value: Double, pastLimit: Bool) {
+        EditorViewModel.blendDragSize(raw: raw, snapped: snapped ?? raw, cap: cap, refused: refused)
+    }
+
+    func testBelowTheCapIsTheSnappedSize() {
+        let r = size(3.2, snapped: 3, cap: 7.4)
+        XCTAssertEqual(r.value, 3)
+        XCTAssertFalse(r.pastLimit)
+    }
+
+    func testAtTheCapIsTheCap() {
+        let r = size(7.4, cap: 7.4)
+        XCTAssertEqual(r.value, 7.4)
+        XCTAssertFalse(r.pastLimit)
+    }
+
+    func testJustUnderTheCapWithSnappingReachesTheCap() {
+        // Snapped up past the cap: the cap itself.
+        XCTAssertEqual(size(7.3, snapped: 8, cap: 7.4).value, 7.4)
+        // The cap nearer than the grid step below.
+        let r = size(7.3, snapped: 7, cap: 7.4)
+        XCTAssertEqual(r.value, 7.4)
+        XCTAssertFalse(r.pastLimit)
+        // The grid step nearer: it wins.
+        XCTAssertEqual(size(7.1, snapped: 7, cap: 7.4).value, 7)
+    }
+
+    func testAboveTheCapFollowsTheFingerAndIsPast() {
+        let r = size(9.3, snapped: 9, cap: 7.4)
+        XCTAssertTrue(r.pastLimit)
+        XCTAssertEqual(r.value, 9, "snapped while that stays above the cap")
+        let raw = size(7.6, snapped: 7, cap: 7.4)
+        XCTAssertTrue(raw.pastLimit)
+        XCTAssertEqual(raw.value, 7.6, "raw when the snapped size falls under the cap")
+    }
+
+    func testUnknownCapIsTheSnappedSize() {
+        let r = size(42.3, snapped: 42, cap: nil)
+        XCTAssertEqual(r.value, 42)
+        XCTAssertFalse(r.pastLimit)
+    }
+
+    func testARecordedRefusalIsTheLimit() {
+        XCTAssertTrue(size(12, cap: nil, refused: 12).pastLimit)
+        XCTAssertTrue(size(15, cap: nil, refused: 12).pastLimit)
+        XCTAssertFalse(size(11, cap: nil, refused: 12).pastLimit)
+        XCTAssertTrue(size(7, cap: 7.4, refused: 6.5).pastLimit, "counts with a cap too")
+    }
+}

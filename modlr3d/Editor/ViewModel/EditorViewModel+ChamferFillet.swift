@@ -198,6 +198,7 @@ extension EditorViewModel {
         blendDragCaps = [:]
         blendDragInBackground = false
         isDraggingBlendSize = false
+        clearBlendDragLimitState()
         clearApproximateBlendPreview(dropEdges: true)
         abandonBlendCommit()
         settleBlendPreviewJobs()
@@ -366,6 +367,7 @@ extension EditorViewModel {
               abs(blendValue - expectedValue) < 1e-6,
               blendValue > 1e-6,
               blendSelectedEdges.map(\.midpoint) == expectedEdges,
+              !blendDragPastLimit,
               let source = blendSource,
               !(blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false) else { return }
         submitBlendPreview(blendInputs(kind, source: source, skipValidation: isDraggingBlendSize))
@@ -426,7 +428,11 @@ extension EditorViewModel {
         var body = built.body
         // High-bit revision space so preview revisions never collide with
         // the document's own mesh revisions in the GPU cache.
-        body?.meshRevision = (1 << 62) | blendPreviewRevision
+        body?.meshRevision = Self.blendPreviewRevisionBase | blendPreviewRevision
+        if body == nil, isDraggingBlendSize {
+            handleBlendDragRefusal(job.request, built: built)
+            return
+        }
         blendPreviewFailure = built.failure
         if body != nil {
             blendPreviewSourceRevision = job.request.source.meshRevision
@@ -446,13 +452,143 @@ extension EditorViewModel {
             return
         }
         // A slow drag keeps showing its mesh result until it settles
-        // (`finishBlendDragSettle`); a refusal drops it so the held last
-        // valid preview shows.
+        // (`finishBlendDragSettle`).
         if case .pickingBlendEdges(let currentKind) = mode,
            currentKind == job.request.kind,
            abs(job.request.value - blendValue) < 1e-6,
-           !isDraggingBlendSize || body == nil {
+           !isDraggingBlendSize {
             clearApproximateBlendPreview()
+        }
+    }
+
+    /// A size drag's build came back empty (`isDraggingBlendSize`). A final
+    /// refusal is recorded as this drag's limit for its kind; while the
+    /// finger is down the arrow turns red when the size showing is at or
+    /// past it, and a release whose settling build is refused goes back to
+    /// where the drag started. A refusal for a bigger size than the current
+    /// one (the finger already came back), or a superseded build, leaves
+    /// what is showing alone.
+    func handleBlendDragRefusal(_ request: BlendPreviewInputs,
+                                built: (body: Body?, failure: String?, isFinal: Bool)) {
+        guard built.isFinal else { return }
+        if blendDragInBackground {
+            noteBlendDragRefusal(kind: request.kind, value: request.value, failure: built.failure)
+            return
+        }
+        // Released: the settle's own build was refused.
+        if case .pickingBlendEdges(let current) = mode, current == request.kind,
+           abs(request.value - blendValue) < 1e-6 {
+            restoreBlendDragStart()
+        }
+    }
+
+    /// Record a final refusal of `value` during the live drag, and go past
+    /// the limit when it covers the size showing.
+    func noteBlendDragRefusal(kind: BlendKind, value: Double, failure: String?) {
+        blendDragRefused[kind] = min(blendDragRefused[kind] ?? .infinity, value)
+        guard case .pickingBlendEdges(let current) = mode, current == kind,
+              blendValue >= value - 1e-6 else { return }
+        enterBlendDragPastLimit(kind: kind, value: blendValue)
+        blendPreviewFailure = failure
+    }
+
+    /// The drag's size is past the limit: the arrow turns red and follows
+    /// the finger at `value`; nothing is built, the document's own body shows.
+    func enterBlendDragPastLimit(kind: BlendKind, value: Double) {
+        blendDragPastLimit = true
+        if case .pickingBlendEdges(let current) = mode, current != kind {
+            mode = .pickingBlendEdges(kind)
+        }
+        suppressBlendPreviewUpdate = true
+        blendValue = value
+        suppressBlendPreviewUpdate = false
+        clearApproximateBlendPreview()
+        blendPreviewJobs.discardAll()
+        blendPreviewSession.clearLatestRequest()
+        blendLatestRequestSkippedValidation = false
+        blendPreview = nil
+        // On the way back the approximate stopgap shows again at once.
+        blendDragShownExact = false
+    }
+
+    /// The drag's red-arrow bookkeeping, cleared when a drag and its
+    /// release are over.
+    func clearBlendDragLimitState() {
+        blendDragPastLimit = false
+        blendDragRestore = nil
+        blendDragLastDelta = nil
+        blendDragRefused = [:]
+    }
+
+    /// The trustworthy state to go back to when this drag is let go past
+    /// the limit: the preview only when it is the settled, validated build
+    /// of the current kind and size (else it is rebuilt on restore).
+    func captureBlendDragRestore(_ kind: BlendKind) -> BlendDragRestore {
+        let trusted = blendValue <= 1e-6 || (blendPreviewJobs.isIdle
+            && (blendLastBuilt.map { $0.kind == kind && abs($0.value - blendValue) < 1e-9 } ?? false)
+            && (blendPreview?.brep.map(OCCTKernel.isKnownValid) ?? true))
+        return BlendDragRestore(
+            kind: kind, value: blendValue,
+            preview: trusted ? blendPreview : nil,
+            lastBuilt: trusted ? blendLastBuilt : nil,
+            sourceRevision: trusted ? blendPreviewSourceRevision : nil,
+            failure: blendPreviewFailure)
+    }
+
+    /// Released while red (or the release's own build was refused): the
+    /// arrow, kind and size go back to where THIS drag started, with the
+    /// preview that size had then. Intentionally the starting size, not
+    /// the last size that built nor the maximum: letting go past the limit
+    /// means "not this", so nothing the drag passed through is kept. An
+    /// edge tapped directly starts at 0, so that is the plain solid.
+    /// Never waits for the kernel: a start with no trustworthy preview is
+    /// rebuilt (validated) in the background.
+    func restoreBlendDragStart() {
+        let restore = blendDragRestore
+        clearBlendDragLimitState()
+        clearApproximateBlendPreview(dropEdges: true)
+        blendPreviewJobs.discardAll()
+        blendPreviewSession.clearLatestRequest()
+        blendLatestRequestSkippedValidation = false
+        // An Apply waiting on a refused size must not commit.
+        if blendPreviewSession.isComputingCommit { blendPreviewSession.abandonCommit() }
+        blendPreviewSession.endSettlingDrag()
+        isDraggingBlendSize = false
+        blendDragInBackground = false
+        guard let restore, case .pickingBlendEdges(let current) = mode else { return }
+        if current != restore.kind { mode = .pickingBlendEdges(restore.kind) }
+        suppressBlendPreviewUpdate = true
+        blendValue = restore.value
+        suppressBlendPreviewUpdate = false
+        blendPreviewFailure = restore.failure
+        if restore.value <= 1e-6 || blendSelectedEdges.isEmpty {
+            blendPreview = blendNoSizePreview()
+            blendPreviewFailure = nil
+            return
+        }
+        if let preview = restore.preview {
+            blendPreview = preview
+            blendLastBuilt = restore.lastBuilt
+            blendPreviewSourceRevision = restore.sourceRevision
+            return
+        }
+        blendPreview = nil
+        if blendEditingFeature.map({ hasLaterFeatures(than: $0) }) ?? false {
+            // Whole-history edits preview on the main actor, as ever.
+            updateBlendPreview()
+        } else if let source = blendSource {
+            submitBlendPreview(blendInputs(restore.kind, source: source, skipValidation: false))
+        }
+    }
+
+    /// The preview with no size (or no edges): while EDITING, the body
+    /// without the blend; otherwise none (the document's body shows).
+    func blendNoSizePreview() -> Body? {
+        blendEditSource.map {
+            var body = $0
+            blendPreviewRevision &+= 1
+            body.meshRevision = Self.blendPreviewRevisionBase | blendPreviewRevision
+            return body
         }
     }
 
@@ -463,22 +599,18 @@ extension EditorViewModel {
         blendPreviewSession.clearLatestRequest()
         blendLatestRequestSkippedValidation = false
         if blendPreviewSession.isSettlingDrag {
+            // A release's settle abandoned. (Mid-drag, whole-history
+            // previews come here too: the drag's restore point stays.)
             blendPreviewSession.endSettlingDrag()
             isDraggingBlendSize = false
+            clearBlendDragLimitState()
         }
         PreviewKernelGate.revokeAndDrain()
     }
 
     /// Show a built blend (or its refusal) as the preview.
     func showBlendBuilt(_ built: Body?, kind: BlendKind, value: Double) {
-        // Dragged past the limit: keep the part at the last size that built
-        // (the arrow turns red) rather than dropping back to the bare body.
-        if built == nil, isDraggingBlendSize, blendPreview != nil, blendLastBuilt != nil {
-            blendPreviewHeld = true
-            return
-        }
         blendPreview = built
-        blendPreviewHeld = false
         blendLastBuilt = built != nil ? (kind, value) : nil
         if built == nil { blendPreviewSourceRevision = nil }
     }
@@ -498,16 +630,15 @@ extension EditorViewModel {
             // body without the blend. Falling through to nil would display the
             // document's copy, which still has the old blend on it — so
             // deselecting every edge would look like it did nothing.
-            blendPreview = blendEditSource.map {
-                var body = $0
-                blendPreviewRevision &+= 1
-                body.meshRevision = (1 << 62) | blendPreviewRevision
-                return body
-            }
+            blendPreview = blendNoSizePreview()
             blendPreviewFailure = nil
-            blendPreviewHeld = false
             blendLastBuilt = nil
             settleBlendPreviewJobs()
+            return
+        }
+        // Past the limit nothing is built: the document's body shows.
+        if blendDragPastLimit, isDraggingBlendSize {
+            enterBlendDragPastLimit(kind: kind, value: blendValue)
             return
         }
         let wholeHistory = blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false
@@ -539,9 +670,16 @@ extension EditorViewModel {
         // High-bit revision space so preview revisions never collide with
         // the document's own mesh revisions in the GPU cache.
         let built = blendedBody(
-            kind, source: source, revision: (1 << 62) | blendPreviewRevision)
+            kind, source: source, revision: Self.blendPreviewRevisionBase | blendPreviewRevision)
+        if built == nil, isDraggingBlendSize {
+            // Refused mid-drag (or on a whole-history release): red arrow;
+            // `endBlendDrag` restores when let go there.
+            if blendPreviewRefused != nil {
+                noteBlendDragRefusal(kind: kind, value: blendValue, failure: blendPreviewFailure)
+            }
+            return
+        }
         showBlendBuilt(built, kind: kind, value: blendValue)
-        if blendPreviewHeld { return }
         // Editing a blend that later features build on: show the whole
         // history with the new size, not the blend alone on its input body,
         // which dropped every later feature (a chamfer made after this
@@ -550,7 +688,7 @@ extension EditorViewModel {
            let after = editedBlendKind(kind, source: source),
            let bodies = session.previewBodies(editing: featureID, to: after),
            var full = bodies.first(where: { $0.id == source.id }) {
-            full.meshRevision = (1 << 62) | blendPreviewRevision
+            full.meshRevision = Self.blendPreviewRevisionBase | blendPreviewRevision
             blendPreview = full
         }
     }
@@ -558,7 +696,13 @@ extension EditorViewModel {
     func beginBlendDrag() -> Bool {
         guard case let .pickingBlendEdges(kind) = mode, !blendSelectedEdges.isEmpty,
               !isComputingBlendCommit else { return false }
+        // A drag begun while the last release still settles keeps that
+        // drag's restore point: the size let go at is not confirmed yet.
+        let keepRestore = blendPreviewSession.isSettlingDrag && blendDragRestore != nil
         blendPreviewSession.endSettlingDrag()
+        let restore = keepRestore ? blendDragRestore : captureBlendDragRestore(kind)
+        clearBlendDragLimitState()
+        blendDragRestore = restore
         blendDragStartValue = blendValue
         isDraggingBlendSize = true
         blendDragInBackground = true
@@ -610,43 +754,91 @@ extension EditorViewModel {
             if !self.blendKindOpen {
                 self.blendDragMax = cap
             }
+            // The finger may have stopped past the newly known cap.
+            if let delta = self.blendDragLastDelta { self.updateBlendDrag(delta: delta) }
         }
+    }
+
+    /// A drag's size and whether it is past the limit. `raw` is the size
+    /// under the finger, `snapped` the grid-snapped one, `cap` the largest
+    /// size the kernel builds (nil: not known), `refused` the smallest size
+    /// it refused in this drag. Past the cap the size follows the finger
+    /// (no clamp); below it the cap is a snap target too, so the maximum
+    /// stays reachable with grid snapping on.
+    nonisolated static func blendDragSize(raw: Double, snapped: Double, cap: Double?,
+                                          refused: Double?) -> (value: Double, pastLimit: Bool) {
+        let eps = 1e-6
+        var value = snapped
+        if let cap {
+            if raw > cap + eps {
+                return (snapped > cap + eps ? snapped : raw, true)
+            }
+            if snapped > cap || abs(cap - raw) < abs(snapped - raw) { value = cap }
+        }
+        if let refused, value >= refused - eps { return (value, true) }
+        return (value, false)
     }
 
     /// `delta` is world mm along the arrow's pointing direction (into the body).
+    /// Past the largest size that builds the arrow turns red and keeps
+    /// following the finger, and the part shows as it was before the blend.
     func updateBlendDrag(delta: Double) {
-        guard let start = blendDragStartValue else { return }
+        guard let start = blendDragStartValue,
+              case .pickingBlendEdges(let current) = mode else { return }
+        blendDragLastDelta = delta
+        let kind: BlendKind
+        let raw: Double
+        let cap: Double?
         if blendKindOpen {
             let (chosen, size) = Self.blendSignedSize(blendDragSignedStart + delta)
-            var next = gridSnappedLength(size)
-            if let chosen {
-                if blendDragCaps[chosen] == nil {
-                    blendDragCaps[chosen] = .some(nil)
-                    requestBlendDragCap(chosen)
-                }
-                if let cap = blendDragCaps[chosen] ?? nil { next = min(next, cap) }
+            if let chosen, blendDragCaps[chosen] == nil {
+                blendDragCaps[chosen] = .some(nil)
+                requestBlendDragCap(chosen)
             }
-            if let chosen, case .pickingBlendEdges(let current) = mode, chosen != current {
-                mode = .pickingBlendEdges(chosen)
-                // Same size, other kind: the value's didSet would not fire.
-                if next == blendValue { updateBlendPreview() }
-            }
-            blendValue = next
+            kind = chosen ?? current
+            raw = size
+            cap = blendDragCaps[kind] ?? nil
+        } else {
+            kind = current
+            raw = max(0, start + delta)
+            cap = blendDragMax
+        }
+        let sized = Self.blendDragSize(raw: raw, snapped: max(0, gridSnappedLength(raw)),
+                                       cap: cap, refused: blendDragRefused[kind])
+        if sized.pastLimit {
+            let pastCap = cap.map { raw > $0 + 1e-6 } ?? false
+            enterBlendDragPastLimit(kind: kind, value: sized.value)
+            if pastCap { blendPreviewFailure = nil }
             return
         }
-        var next = max(0, gridSnappedLength(start + delta))
-        // Clamp to what the kernel can actually build, so the drag never
-        // enters the range Apply would refuse.
-        if let cap = blendDragMax { next = min(next, cap) }
-        blendValue = next   // didSet recomputes the preview
+        let wasPast = blendDragPastLimit
+        blendDragPastLimit = false
+        if wasPast { blendPreviewFailure = nil }
+        let kindChanged = kind != current
+        if kindChanged { mode = .pickingBlendEdges(kind) }
+        if sized.value != blendValue {
+            blendValue = sized.value   // didSet recomputes the preview
+        } else if wasPast || kindChanged {
+            // Same size, other kind or back from red: didSet would not fire.
+            updateBlendPreview()
+        }
     }
 
+    /// Let go of the size arrow. Past the limit (red) everything goes back
+    /// to where the drag started (`restoreBlendDragStart`); otherwise the
+    /// size settles in the background, and a settle the kernel refuses
+    /// goes back to the start as well.
     func endBlendDrag() {
         cancelApproxBlendPauseTimer()
         approxBlendEdges = nil
         blendDragStartValue = nil
         blendDragMax = nil
+        blendDragLastDelta = nil
         blendDragInBackground = false
+        if blendDragPastLimit {
+            restoreBlendDragStart()
+            return
+        }
         let wholeHistory = blendEditingFeature.map { hasLaterFeatures(than: $0) } ?? false
         if !wholeHistory {
             let behind = blendPreviewJobs.isBehind
@@ -658,12 +850,10 @@ extension EditorViewModel {
                 if !blendPreviewJobs.isIdle {
                     covered = (blendPreviewSession.latestRequestInput == current)
                         && !blendLatestRequestSkippedValidation
-                } else if !blendPreviewHeld {
+                } else {
                     covered = (blendLastBuilt.map {
                         $0.kind == kind && abs($0.value - blendValue) < 1e-9
                     } ?? false) && (blendPreview?.brep.map(OCCTKernel.isKnownValid) ?? true)
-                } else {
-                    covered = approximateBlendPreview == nil // refused already unless the user moved on
                 }
                 if !covered {
                     submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
@@ -684,104 +874,19 @@ extension EditorViewModel {
         let behind = blendPreviewJobs.isBehind
         settleBlendPreviewJobs()
         if behind { updateBlendPreview() }
-        isDraggingBlendSize = false
-        // Let go past the limit: back to the last size that built, which
-        // is what the part has been showing.
-        if blendPreviewHeld, let last = blendLastBuilt {
-            blendPreviewHeld = false
-            if case .pickingBlendEdges(let current) = mode, current != last.kind {
-                mode = .pickingBlendEdges(last.kind)
-            }
-            if blendValue != last.value {
-                blendValue = last.value   // didSet rebuilds the preview
-            } else {
-                updateBlendPreview()
-            }
+        if blendDragPastLimit {
+            restoreBlendDragStart()
+            return
         }
+        isDraggingBlendSize = false
+        clearBlendDragLimitState()
     }
 
     func finishBlendDragSettle() {
         clearApproximateBlendPreview()
-        // Let go past the limit: back to the last size that built, which
-        // is already held in `blendPreview` (promote off-main if pause-skipped).
-        if blendPreviewHeld, let last = blendLastBuilt, let preview = blendPreview,
-           let brep = preview.brep, !OCCTKernel.isKnownValid(brep) {
-            blendPreviewSession.beginSettlingDrag()
-            let ticket = PreviewKernelGate.ticket()
-            Task { [weak self] in
-                let validated = await Task.detached(priority: .userInitiated) {
-                    PreviewKernelGate.run(ticket) { OCCTKernel.ensureValid(brep) }
-                }.value
-                // Settling already ended elsewhere (reset, a new drag): nothing to do.
-                guard let self, self.blendPreviewSession.isSettlingDrag else { return }
-                guard self.blendPreview?.brep === brep else {
-                    // The held preview changed under the validation: settle
-                    // against the new one, unless a pending job will.
-                    if self.blendPreviewJobs.isIdle { self.finishBlendDragSettle() }
-                    return
-                }
-                self.finishHeldBlendPromotion(validated, original: preview, last: last)
-            }
-            return
-        }
         blendPreviewSession.endSettlingDrag()
         isDraggingBlendSize = false
-        if blendPreviewHeld, let last = blendLastBuilt {
-            blendPreviewHeld = false
-            blendPreviewFailure = nil
-            if case .pickingBlendEdges(let current) = mode, current != last.kind {
-                mode = .pickingBlendEdges(last.kind)
-            }
-            if blendValue != last.value {
-                suppressBlendPreviewUpdate = true
-                blendValue = last.value
-                suppressBlendPreviewUpdate = false
-            }
-        }
-    }
-
-    func finishHeldBlendPromotion(_ validated: Result<BRepHandle, OCCTOpError>?,
-                                          original: Body,
-                                          last: (kind: BlendKind, value: Double)) {
-        blendPreviewHeld = false
-        if case .pickingBlendEdges(let current) = mode, current != last.kind {
-            mode = .pickingBlendEdges(last.kind)
-        }
-        if blendValue != last.value {
-            suppressBlendPreviewUpdate = true
-            blendValue = last.value
-            suppressBlendPreviewUpdate = false
-        }
-        blendPreviewSession.endSettlingDrag()
-        isDraggingBlendSize = false
-        switch validated {
-        case let .success(validBrep)?:
-            if validBrep !== original.brep {
-                var adopted = original
-                guard adopted.adoptBRep(validBrep) else {
-                    resubmitValidatedBlendPreviewForSettle()
-                    return
-                }
-                blendPreviewRevision &+= 1
-                adopted.meshRevision = (1 << 62) | blendPreviewRevision
-                blendPreview = adopted
-            }
-            blendPreviewFailure = nil
-        case .failure?:
-            resubmitValidatedBlendPreviewForSettle()
-        case nil:
-            break
-        }
-    }
-
-    /// The held preview could not be promoted: rebuild it validated and stay
-    /// settling only while that job runs, so its completion (which calls
-    /// `finishBlendDragSettle` once the queue is idle) is what ends the settle.
-    func resubmitValidatedBlendPreviewForSettle() {
-        blendPreviewFailure = nil
-        guard case .pickingBlendEdges(let kind) = mode, let source = blendSource else { return }
-        submitBlendPreview(blendInputs(kind, source: source, skipValidation: false))
-        if !blendPreviewJobs.isIdle { blendPreviewSession.beginSettlingDrag() }
+        clearBlendDragLimitState()
     }
 
     /// Tap while a blend is armed: pick the body, find the nearest convex edge to
@@ -1021,7 +1126,7 @@ extension EditorViewModel {
     /// feature node so it rebuilds parametrically. The EdgeRefs pin each edge by
     /// signature against the owning feature's body.
     func commitBlend() {
-        guard !isComputingBlendCommit else { return }
+        guard !isComputingBlendCommit, !blendDragPastLimit else { return }
         cancelApproxBlendPauseTimer()
         // A reopened blend taken down to zero is removed, so the edge is
         // sharp again (and the next pick of it chooses its kind anew).
@@ -1068,7 +1173,7 @@ extension EditorViewModel {
 
         // Reuse the live preview when it's current (it already carries the
         // OCCT brep for analytic bodies — C4); else defer or compute off-main.
-        if var preview = blendPreview, !blendPreviewHeld,
+        if var preview = blendPreview,
            blendPreviewSourceRevision == source.meshRevision,
            (source.brep == nil || blendSelectionMatchesBRep(of: source)),
            preview.brep.map(OCCTKernel.isKnownValid) ?? (source.brep == nil),
