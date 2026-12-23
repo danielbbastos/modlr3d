@@ -300,7 +300,9 @@ tool meets. Extrude, Revolve, Sweep and Loft share one search for that
   there is nothing to find and Done commits at once.
 - **Contact, for an explicit Union:** a shared face joins, an edge or a corner
   doesn't. The kernel's union tells them apart by its number of solids, not
-  the displayed meshes, whose rounding opens gaps and overlaps there.
+  the displayed meshes, whose rounding opens gaps and overlaps there. Extrude
+  asks it of the prism without its pad, which past an end would turn an edge
+  into a face.
 - **Same choices as the old scan:** Extrude searches with the padded prism the
   mesh cut uses (`KernelOps.overlapExtrudeRange`), so a sketch on a face pulled
   away still joins its body on Auto; one body pushed into still makes Auto a

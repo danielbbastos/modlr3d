@@ -31,6 +31,10 @@ nonisolated struct TouchSearch {
     /// Extrude's Intersect: the kernel's own test of one candidate. When every
     /// candidate is exact, the first it accepts is the only result.
     var keepsOneSolid: (@Sendable (Body) -> Bool)?
+    /// The tool without its pad, when the one searched with has one (Extrude):
+    /// past an end, the pad would turn an edge into a face. Built only when an
+    /// explicit Union has to tell the two apart.
+    var contactTool: (@Sendable () -> (brep: BRepHandle?, mesh: Euclid.Mesh))?
 
     func run(tool: BRepHandle?, toolMesh: Euclid.Mesh, token: CancelToken) -> [TouchedBody] {
         #if DEBUG
@@ -72,11 +76,12 @@ nonisolated struct TouchSearch {
         }
         let cuts = override == .subtract || (override == .auto && pushesIn.contains(true))
 
+        lazy var contact = contactTool?() ?? (tool, toolMesh)
         var touched: [TouchedBody] = []
         for (i, target) in candidates.enumerated() where !token.isCancelled {
             guard pushesIn[i] || target.id == sourceID || Self.touches(
                 target, worldTarget: { worldMesh(i) }, tool: tool, toolMesh: toolMesh,
-                countsContact: override == .union,
+                contactTool: override == .union ? { contact } : nil,
                 isCancelled: { token.isCancelled }) else { continue }
             touched.append((target, worldMesh(i), pushesIn[i]))
             // Only a cut takes more than the first.
@@ -86,9 +91,9 @@ nonisolated struct TouchSearch {
     }
 
     /// Whether the tool shares volume with `target` or, for an explicit Union
-    /// (`countsContact`), at least shares a face with it. The kernel answers
-    /// when both are exact; the mesh intersection, slow against a coil, only
-    /// when it can't.
+    /// (`contactTool`, the tool as it is, unpadded), at least shares a face
+    /// with it. The kernel answers when both are exact; the mesh
+    /// intersection, slow against a coil, only when it can't.
     ///
     /// "Touch" needs real overlap volume: a body merely flush against the
     /// tool (a shared wall) intersects into zero-volume slivers and must stay
@@ -99,7 +104,8 @@ nonisolated struct TouchSearch {
     /// once came back as a second body).
     static func touches(
         _ target: Body, worldTarget: () -> Euclid.Mesh, tool: BRepHandle?, toolMesh: Euclid.Mesh,
-        countsContact: Bool, isCancelled: @escaping () -> Bool = { false }
+        contactTool: (() -> (brep: BRepHandle?, mesh: Euclid.Mesh))?,
+        isCancelled: @escaping () -> Bool = { false }
     ) -> Bool {
         if let tool, let brep = target.brep,
            let world = OCCTKernel.transformed(brep, by: target.transform) {
@@ -116,15 +122,15 @@ nonisolated struct TouchSearch {
             }
             if let shared {
                 if shared > 1e-4 { return true }
-                if !countsContact { return false }
+                guard let contactTool else { return false }
                 // Contact only: across a shared face the union is one solid
                 // fewer; across a mere edge or corner, which must not join,
                 // they stay apart. Not left to the meshes: a displayed mesh
                 // is rounded, enough to open a gap or an overlap there.
-                if case let .success(outcome) = OCCTKernel.booleanResult(
-                    world, tool, op: OCCTKernel.booleanOp(.union)) {
+                if let contact = contactTool().brep, case let .success(outcome) = OCCTKernel.booleanResult(
+                    world, contact, op: OCCTKernel.booleanOp(.union)) {
                     return outcome.solidCount
-                        < OCCTKernel.solidCount(world) + OCCTKernel.solidCount(tool)
+                        < OCCTKernel.solidCount(world) + OCCTKernel.solidCount(contact)
                 }
             }
         }
@@ -134,7 +140,9 @@ nonisolated struct TouchSearch {
         EditorViewModel.TouchSearchDebug.recordMeshFallback()
         #endif
         let overlap = worldTarget().intersection(toolMesh, isCancelled: isCancelled)
-        return KernelOps.volume(of: overlap) > 1e-4 || (countsContact && !overlap.polygons.isEmpty)
+        if KernelOps.volume(of: overlap) > 1e-4 { return true }
+        guard let contactTool, !overlap.polygons.isEmpty else { return false }
+        return !worldTarget().intersection(contactTool().mesh, isCancelled: isCancelled).polygons.isEmpty
     }
 }
 
@@ -194,6 +202,7 @@ extension EditorViewModel {
     func commitFindingTouched(
         preview: Body, sample: Vector?, title: String, context: ToolContext,
         keepsOneSolid: (@Sendable (Body) -> Bool)? = nil,
+        contactTool: (@Sendable () -> (brep: BRepHandle?, mesh: Euclid.Mesh))? = nil,
         tool: @escaping @Sendable () -> (brep: BRepHandle?, mesh: Euclid.Mesh)
     ) {
         // A commit whose replay is still queued or in flight owns the tool
@@ -226,7 +235,7 @@ extension EditorViewModel {
         }
         let search = TouchSearch(
             candidates: candidates, sourceID: context.sourceBody, override: override,
-            sample: sample, keepsOneSolid: keepsOneSolid)
+            sample: sample, keepsOneSolid: keepsOneSolid, contactTool: contactTool)
         let token = facePreviewSession.beginDetachedCommit()
         let dispatchedChangeCount = session.changeCount
         launchTouchSearch(search, token: token, buildTool: tool) { [weak self] mesh, touched in
@@ -244,7 +253,8 @@ extension EditorViewModel {
     /// searched with is the padded prism `KernelOps.overlapExtrudeTool`
     /// makes, as a mesh and, when the kernel owns the op, as a solid over the
     /// same extent. A sketch on a body's face pulled away meets the body only
-    /// through that pad, which is why Auto joins it.
+    /// through that pad, which is why Auto joins it. Whether an explicit Union
+    /// has a shared face is asked of the prism without the pad.
     func commitExtrudeFindingTouched(preview: Body, sample: Vector?, context: ToolContext,
                                      distance: Double) {
         let outer = context.profile, holes = context.holes, plane = context.plane
@@ -262,19 +272,20 @@ extension EditorViewModel {
                 return false
             }
         }
-        commitFindingTouched(
-            preview: preview, sample: sample, title: L("Extrude"), context: context,
-            keepsOneSolid: keepsOneSolid
-        ) {
+        @Sendable func prism(pad: Double) -> (brep: BRepHandle?, mesh: Euclid.Mesh) {
             let mesh = KernelOps.overlapExtrudeTool(
                 profile: outer, holes: holes, extraProfiles: extras, in: plane,
-                distance: distance, symmetric: symmetric)
+                distance: distance, symmetric: symmetric, pad: pad)
             guard exact else { return (nil, mesh) }
-            let z = KernelOps.overlapExtrudeRange(distance: distance, symmetric: symmetric)
+            let z = KernelOps.overlapExtrudeRange(distance: distance, symmetric: symmetric, pad: pad)
             let brep = OCCTKernel.extrudeSolid(
                 outer: outer, holes: holes, extras: extras, zMin: z.zMin, zMax: z.zMax,
                 origin: plane.origin, xAxis: plane.xAxis, yAxis: plane.yAxis, normal: plane.normal)
             return (brep, mesh)
         }
+        commitFindingTouched(
+            preview: preview, sample: sample, title: L("Extrude"), context: context,
+            keepsOneSolid: keepsOneSolid, contactTool: { prism(pad: 0) }
+        ) { prism(pad: 0.001) }
     }
 }

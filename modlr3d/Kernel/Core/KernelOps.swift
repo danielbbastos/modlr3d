@@ -99,13 +99,15 @@ nonisolated enum KernelOps {
     /// extent so coplanar / flush cut faces merge cleanly instead of leaving
     /// hanging thin walls. Shared by the live extrude-cut (EditorViewModel) and
     /// the feature-graph replay so both produce identical cut geometry.
+    /// `pad: 0` gives the extrusion itself.
     static func overlapExtrudeTool(
         profile: Profile,
         holes: [Profile],
         extraProfiles: [(profile: Profile, holes: [Profile])],
         in plane: SketchPlane,
         distance: Double,
-        symmetric: Bool
+        symmetric: Bool,
+        pad: Double = 0.001
     ) -> Euclid.Mesh {
         let n = plane.normal
         let sign: Double = distance >= 0 ? 1 : -1
@@ -114,12 +116,12 @@ nonisolated enum KernelOps {
                 // Symmetric solids straddle the plane: pad both sides.
                 return extrude(
                     profile: profile, holes: holes, in: plane,
-                    distance: distance + sign * 0.001, symmetric: true)
+                    distance: distance + sign * pad, symmetric: true)
             }
             return extrude(
                 profile: profile, holes: holes, in: plane,
-                distance: distance + sign * 0.002
-            ).translated(by: Vector(-n.x * sign * 0.001, -n.y * sign * 0.001, -n.z * sign * 0.001))
+                distance: distance + sign * 2 * pad
+            ).translated(by: Vector(-n.x * sign * pad, -n.y * sign * pad, -n.z * sign * pad))
         }
         var solid = tool(profile, holes)
         for extra in extraProfiles {
@@ -131,12 +133,14 @@ nonisolated enum KernelOps {
     /// The extent along the plane normal that `overlapExtrudeTool` covers,
     /// pad included: an exact solid over this range meets exactly what that
     /// mesh does, flush contact through the pad too.
-    static func overlapExtrudeRange(distance: Double, symmetric: Bool) -> (zMin: Double, zMax: Double) {
+    static func overlapExtrudeRange(
+        distance: Double, symmetric: Bool, pad: Double = 0.001
+    ) -> (zMin: Double, zMax: Double) {
         if symmetric {
-            let half = abs(distance) + 0.001
+            let half = abs(distance) + pad
             return (-half, half)
         }
-        return distance >= 0 ? (-0.001, distance + 0.001) : (distance - 0.001, 0.001)
+        return distance >= 0 ? (-pad, distance + pad) : (distance - pad, pad)
     }
 
     private static func extrudeLoop(_ profile: Profile, depth: Double) -> Euclid.Mesh {

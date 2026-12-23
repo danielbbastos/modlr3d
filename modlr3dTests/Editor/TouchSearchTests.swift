@@ -221,6 +221,39 @@ final class TouchSearchTests: XCTestCase {
         }
     }
 
+    /// The tool's end edge x = 4, at y = 10 or at the sketch plane: Extrude's
+    /// overlap past its ends must not turn it into a face.
+    func testAnEdgeAtTheToolsEndDoesNotJoinOnAnExplicitUnion() throws {
+        for tool in Tool.allCases {
+            for base in [10.0, -4] {
+                let vm = try makeViewModel()
+                let beside = addBox(vm, x: 6, z: -2, base: base)
+                try arm(tool, vm)
+                vm.setBooleanOverride(.union)
+                vm.commitTool()
+                waitDone(vm)
+                XCTAssertEqual(vm.session.document.bodies.count, 2, "\(tool) \(base)")
+                XCTAssertEqual(try bodyVolume(vm, beside), 64, accuracy: 1e-6, "\(tool) \(base)")
+            }
+        }
+    }
+
+    /// A shared face at the tool's end joins, however small.
+    func testAFaceAtTheToolsEndJoinsOnAnExplicitUnion() throws {
+        for (x, shared) in [(2.0, "all"), (5.99, "a 0.01 strip")] {
+            for base in [10.0, -4] {
+                let vm = try makeViewModel()
+                let box = addBox(vm, x: x, z: -2, base: base)
+                try arm(.extrude, vm)
+                vm.setBooleanOverride(.union)
+                vm.commitTool()
+                waitDone(vm)
+                XCTAssertEqual(vm.session.document.bodies.count, 1, "\(shared) \(base)")
+                XCTAssertEqual(try bodyVolume(vm, box), 224, accuracy: 0.05, "\(shared) \(base)")
+            }
+        }
+    }
+
     /// A body met only along an edge comes first in the document: Union still
     /// joins the one the tool runs into.
     func testUnionPassesOverAnEdgeForTheBodyItOverlaps() throws {
@@ -460,6 +493,24 @@ final class TouchSearchTests: XCTestCase {
         #endif
     }
 
+    /// A mesh-only body beside the end of a padded tool: the unpadded mesh
+    /// tells an edge from a face.
+    func testAMeshOnlyBodyAtTheToolsEndJoinsAcrossAFaceOnly() {
+        #if DEBUG
+        defer { EditorViewModel.TouchSearchDebug.reset() }
+        #endif
+        let padded = Euclid.Mesh.cube(center: Vector(0, 0, 0), size: Vector(2, 2.002, 2))
+        // On the end's edge x = 1, y = 1; and flush against the wall x = 1.
+        for (y, joins) in [(2.0, false), (0, true)] {
+            let body = meshBody(.cube(center: Vector(2, y, 0), size: 2))
+            let plain = toolMesh
+            let found = TouchSearch(candidates: [body], sourceID: nil, override: .union, sample: nil,
+                                    contactTool: { (nil, plain) })
+                .run(tool: nil, toolMesh: padded, token: CancelToken())
+            XCTAssertEqual(!found.isEmpty, joins, "\(y)")
+        }
+    }
+
     func testAutoWithoutASampleStopsAtTheFirst() {
         #if DEBUG
         defer { EditorViewModel.TouchSearchDebug.reset() }
@@ -526,7 +577,8 @@ final class TouchSearchTests: XCTestCase {
 
     private func unionTouches(_ target: Body, _ tool: Body, mesh: Euclid.Mesh? = nil) -> Bool {
         TouchSearch.touches(target, worldTarget: { target.euclidMesh() }, tool: tool.brep,
-                            toolMesh: mesh ?? tool.euclidMesh(), countsContact: true)
+                            toolMesh: mesh ?? tool.euclidMesh(),
+                            contactTool: { (tool.brep, mesh ?? tool.euclidMesh()) })
     }
 
     /// 4.1, 4.2 and 4.3 round to either side in the displayed mesh; the
@@ -573,7 +625,7 @@ final class TouchSearchTests: XCTestCase {
         let touches = OCCTKernel.withCancelToken(token.occtToken) {
             TouchSearch.touches(
                 base, worldTarget: { XCTFail("no mesh is needed"); return base.euclidMesh() },
-                tool: tool.brep, toolMesh: tool.euclidMesh(), countsContact: false,
+                tool: tool.brep, toolMesh: tool.euclidMesh(), contactTool: nil,
                 isCancelled: { token.isCancelled })
         }
         XCTAssertFalse(touches)
@@ -601,6 +653,15 @@ final class TouchSearchTests: XCTestCase {
             let z = KernelOps.overlapExtrudeRange(distance: distance, symmetric: symmetric)
             XCTAssertEqual(mesh.bounds.min.y, z.zMin, accuracy: 1e-9, "\(distance) \(symmetric)")
             XCTAssertEqual(mesh.bounds.max.y, z.zMax, accuracy: 1e-9, "\(distance) \(symmetric)")
+
+            let plain = KernelOps.overlapExtrudeTool(
+                profile: square, holes: [], extraProfiles: [],
+                in: .ground, distance: distance, symmetric: symmetric, pad: 0)
+            let own = KernelOps.overlapExtrudeRange(distance: distance, symmetric: symmetric, pad: 0)
+            XCTAssertEqual(own.zMin, z.zMin + 0.001, accuracy: 1e-9)
+            XCTAssertEqual(own.zMax, z.zMax - 0.001, accuracy: 1e-9)
+            XCTAssertEqual(plain.bounds.min.y, own.zMin, accuracy: 1e-9)
+            XCTAssertEqual(plain.bounds.max.y, own.zMax, accuracy: 1e-9)
         }
     }
 }
