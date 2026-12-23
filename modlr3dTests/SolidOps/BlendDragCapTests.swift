@@ -126,7 +126,7 @@ final class BlendBackgroundTests: XCTestCase {
         super.tearDown()
     }
 
-    private func editor(featureOwned: Bool = false) throws -> (EditorViewModel, Body) {
+    private func editor(featureOwned: Bool = false, height: Double = 12) throws -> (EditorViewModel, Body) {
         let schema = Schema([
             Project.self, PersistedBody.self, PersistedSketch.self,
             PersistedPlane.self, PersistedImage.self, PersistedSymbol.self,
@@ -149,7 +149,7 @@ final class BlendBackgroundTests: XCTestCase {
             return (vm, try XCTUnwrap(vm.session.document.bodies.first))
         }
         let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
-            .box(width: 30, depth: 30, height: 12), placement: .identity))
+            .box(width: 30, depth: 30, height: height), placement: .identity))
         let body = try XCTUnwrap(STEPKit.body(from: brep, name: "Block", revision: 1))
         vm.session.perform(AddBodyCommand(body: body))
         return (vm, body)
@@ -608,22 +608,25 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
     }
 
-    /// 11.x mm under the finger rounds up past what the edge takes, and the
-    /// finger lifts before the maximum is known.
+    /// A block 11.8 mm high: just under its largest chamfer the grid rounds
+    /// up to 12 mm, which the edge can't take, and the finger lifts before the
+    /// maximum is known.
     private func releaseRoundedUp(capDelay: Double, buildDelay: Double,
                                   apply: Bool = false) throws -> (EditorViewModel, Double) {
         let prior = AppSettings.shared.snapToGrid
         defer { AppSettings.shared.snapToGrid = prior }
-        let (vm, body) = try editor()
-        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        let (vm, body) = try editor(height: 11.8)
+        try pickTopFrontEdge(vm, body: body, kind: .chamfer)
         let brep = try XCTUnwrap(body.brep)
         let mids = vm.blendSelectedEdges.map {
             SIMD3(Double($0.midpoint.x), Double($0.midpoint.y), Double($0.midpoint.z))
         }
-        let cap = OCCTKernel.maxFilletRadius(brep, at: mids, tolerance: OCCTKernel.matchTolerance(for: brep))
+        let cap = OCCTKernel.maxChamferDistance(brep, at: mids,
+                                                tolerance: OCCTKernel.matchTolerance(for: brep))
         AppSettings.shared.snapToGrid = true
         let raw = cap - 0.02
-        try XCTSkipUnless(vm.gridSnappedLength(raw) > cap + 1e-6, "the grid step must round past the maximum")
+        XCTAssertGreaterThan(vm.gridSnappedLength(raw), cap + 1e-6,
+                             "the grid step \(vm.dragStepMM) rounds \(raw) past the maximum \(cap)")
 
         EditorViewModel.BlendPreviewDebug.capDelay = capDelay
         EditorViewModel.BlendPreviewDebug.previewBuildDelay = buildDelay
