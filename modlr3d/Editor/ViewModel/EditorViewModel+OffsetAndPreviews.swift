@@ -106,13 +106,9 @@ extension EditorViewModel {
         let sampleWorld = activeContext.plane.toWorld(activeContext.profile.centroid) + n * sign * 0.01
         let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
 
-        commitToolResult(
-            preview: activeContext.prismTool ?? preview,
-            mergeTool: overlapExtrudeTool(activeContext, distance: distance),
-            sample: sample,
-            title: L("Extrude"),
-            context: activeContext
-        )
+        commitExtrudeFindingTouched(
+            preview: activeContext.prismTool ?? preview, sample: sample,
+            context: activeContext, distance: distance)
     }
 
     /// The source body's world mesh after a face push/pull. Robust against
@@ -1252,13 +1248,8 @@ extension EditorViewModel {
                     let sign: Double = distance >= 0 ? 1 : -1
                     let sampleWorld = current.plane.toWorld(current.profile.centroid) + n * sign * 0.01
                     let sample = Vector(sampleWorld.x, sampleWorld.y, sampleWorld.z)
-                    self.commitToolResult(
-                        preview: prism,
-                        mergeTool: self.overlapExtrudeTool(current, distance: distance),
-                        sample: sample,
-                        title: L("Extrude"),
-                        context: current
-                    )
+                    self.commitExtrudeFindingTouched(
+                        preview: prism, sample: sample, context: current, distance: distance)
                 }
             }
         }

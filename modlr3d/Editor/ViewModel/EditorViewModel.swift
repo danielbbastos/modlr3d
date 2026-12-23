@@ -3857,6 +3857,12 @@ final class EditorViewModel {
             // Kept in step, and written only when it differs: a drag on the
             // arrow sets `toolContext` on every step and leaves this alone.
             let outline = toolContext.map(ToolOutline.init)
+            // A Done looking for touched bodies belongs to the tool as it
+            // was: another tool, or Sweep or Loft back to Extrude, drops it.
+            if isComputingFaceCommit,
+               oldValue?.instance != toolContext?.instance || outline?.kind != toolOutline?.kind {
+                abandonFaceCommit()
+            }
             if outline != toolOutline { toolOutline = outline }
             // A tool closed mid-drag (cancel, commit, undo, delete) must not
             // leave the face-drag throttle on for the next tool: a typed value
@@ -4405,7 +4411,8 @@ final class EditorViewModel {
     /// which then runs `finishFaceDragSettle`. The main actor never waits for it.
     var isSettlingFaceDrag: Bool { facePreviewSession.isSettlingDrag }
     /// A face commit is waiting for the kernel (a preview job landing, or its
-    /// own off-main-actor build): the "Computing…" card shows meanwhile and
+    /// own off-main-actor build), or an Extrude, Sweep or Loft for the bodies
+    /// it touches (`TouchSearch`): the "Computing…" card shows meanwhile and
     /// further commit / drag input is ignored.
     var isComputingFaceCommit: Bool { facePreviewSession.isComputingCommit }
 

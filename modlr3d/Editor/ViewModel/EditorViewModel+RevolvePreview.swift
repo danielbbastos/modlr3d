@@ -72,8 +72,6 @@ extension EditorViewModel {
         static var counts: (all: Int, main: Int) { state.withLock { $0 } }
         static var jobsInFlight: Int { inFlight.withLock { $0 } }
         nonisolated(unsafe) static var meshBuilds = 0
-        /// Done's searches for touched bodies that have ended, cancelled or not.
-        nonisolated(unsafe) static var searchesEnded = 0
         nonisolated(unsafe) static var buildDelay: Double = 0
         static func record() {
             let onMain = Thread.isMainThread
@@ -84,7 +82,6 @@ extension EditorViewModel {
         static func reset() {
             state.withLock { $0 = (0, 0) }
             meshBuilds = 0
-            searchesEnded = 0
             buildDelay = 0
         }
     }
@@ -683,67 +680,22 @@ extension EditorViewModel {
             return
         }
         guard let input = currentRevolveInput else { return }
-        let sourceID = context.sourceBody
+        let search = TouchSearch(candidates: candidates, sourceID: context.sourceBody,
+                                 override: override, sample: nil)
         let token = revolvePreviewSession.beginDetachedCommit()
         let dispatchedChangeCount = session.changeCount
-        Task { [weak self] in
-            let (mergeTool, touched) = await Task.detached(priority: .userInitiated) {
-                OCCTKernel.withCancelToken(token.occtToken) {
-                    // The light mesh, not the exact solid's display triangles.
-                    let mergeTool = ApproximateRevolve.euclidMesh(plan, angleDegrees: angle, elevation: elevation)
-                    var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
-                    for target in candidates where !token.isCancelled {
-                        let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
-                        guard target.id == sourceID || Self.revolveTouches(
-                            target, worldTarget: worldTarget, tool: preview.brep, toolMesh: mergeTool,
-                            countsContact: override == .union) else { continue }
-                        // A revolve has no push direction, so it never subtracts by itself.
-                        touched.append((target, worldTarget, false))
-                        // Only a cut takes more than the first.
-                        if override != .subtract { break }
-                    }
-                    return (mergeTool, touched)
-                }
-            }.value
-            #if DEBUG
-            defer { RevolvePreviewDebug.searchesEnded += 1 }
-            #endif
+        let tool = preview.brep
+        launchTouchSearch(search, token: token, buildTool: {
+            // The light mesh, not the exact solid's display triangles.
+            (tool, ApproximateRevolve.euclidMesh(plan, angleDegrees: angle, elevation: elevation))
+        }) { [weak self] mergeTool, touched in
             guard let self, self.revolvePreviewSession.finishDetachedCommit(token) else { return }
             guard let current = self.toolContext, self.currentRevolveInput == input,
                   current.booleanOverride == override,
                   self.session.changeCount == dispatchedChangeCount else { return }
-            self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: nil,
-                                  title: L("Revolve"), context: current, presetTouched: touched)
+            self.commitToolResult(preview: preview, mergeTool: mergeTool,
+                                  title: L("Revolve"), context: current, touched: touched)
         }
-    }
-
-    /// Whether the revolved solid shares volume with `target` or, for an
-    /// explicit Union (`countsContact`), at least touches it. The kernel
-    /// answers when both are exact; the mesh intersection, slow against a
-    /// coil, only when it can't.
-    nonisolated static func revolveTouches(
-        _ target: Body, worldTarget: Euclid.Mesh, tool: BRepHandle?, toolMesh: Euclid.Mesh,
-        countsContact: Bool
-    ) -> Bool {
-        if let tool, let brep = target.brep,
-           let world = OCCTKernel.transformed(brep, by: target.transform) {
-            if let gap = OCCTKernel.minimumDistance(world, tool) {
-                if gap > 1e-4 { return false }
-                if countsContact { return true }
-            }
-            if case let .success(outcome) = OCCTKernel.booleanResult(
-                world, tool, op: OCCTKernel.booleanOp(.intersect)) {
-                return OCCTKernel.volume(outcome.handle) > 1e-4
-            }
-            // No common solid: flush contact, or an intersection the kernel got
-            // wrong. A cut tells which by what it takes off the body.
-            if case let .success(outcome) = OCCTKernel.booleanResult(
-                world, tool, op: OCCTKernel.booleanOp(.subtract)) {
-                return OCCTKernel.volume(world) - OCCTKernel.volume(outcome.handle) > 1e-4
-            }
-        }
-        let overlap = worldTarget.intersection(toolMesh)
-        return KernelOps.volume(of: overlap) > 1e-4 || (countsContact && !overlap.polygons.isEmpty)
     }
 
     /// Cancel on the "Computing…" panel: forget the waiting Done, keep the

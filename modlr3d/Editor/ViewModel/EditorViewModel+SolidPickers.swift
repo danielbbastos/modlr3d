@@ -20,6 +20,8 @@ extension EditorViewModel {
         guard case .extruding = mode, let context = toolContext,
               context.sketchID != nil
         else { return }
+        // A Done still looking for touched bodies belongs to the tool as it was.
+        abandonFaceCommit()
         resetExtrudeEntryClaim()
         mode = .pickingRevolveAxis
     }
@@ -123,6 +125,8 @@ extension EditorViewModel {
         guard case .extruding = mode, let context = toolContext,
               context.sketchID != nil
         else { return }
+        // A Done still looking for touched bodies belongs to the tool as it was.
+        abandonFaceCommit()
         resetExtrudeEntryClaim()
         mode = .pickingSweepPath
     }
@@ -145,6 +149,8 @@ extension EditorViewModel {
     /// Tap while picking the sweep path: the nearest open entity chains onto
     /// the spine; tapping empty space commits a nonempty path (extrude's rule).
     func pickSweepPathEntity(ray: Ray) {
+        // A Done is looking for touched bodies: the path is fixed meanwhile.
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext else {
             cancelTool()
             return
@@ -258,13 +264,16 @@ extension EditorViewModel {
         }
         // Like revolve: no push/pull direction — union overlapping bodies,
         // otherwise a new body.
-        commitToolResult(
-            preview: preview,
-            mergeTool: preview.euclidMesh(),
-            sample: nil,
-            title: L("Sweep"),
-            context: context
-        )
+        let helix: HelixSpec? = if case .sweep(_, let spec) = context.kind { spec } else { nil }
+        let outer = context.profile, holes = context.holes, plane = context.plane
+        let exact = OCCTKernel.useOCCTAsSourceOfTruth
+        commitFindingTouched(preview: preview, sample: nil, title: L("Sweep"), context: context) {
+            let brep = exact
+                ? OCCTKernel.sweepSolid(outer: outer, holes: holes, plane: plane,
+                                        spine: spine, helix: helix)
+                : nil
+            return (brep, preview.euclidMesh())
+        }
     }
 
     /// "Loft" in the extrude bar: the armed profile becomes section 1; taps
@@ -273,6 +282,8 @@ extension EditorViewModel {
         guard case .extruding = mode, var context = toolContext,
               let sketchID = context.sketchID
         else { return }
+        // A Done still looking for touched bodies belongs to the tool as it was.
+        abandonFaceCommit()
         resetExtrudeEntryClaim()
         context.loftProfiles = [(context.profile, context.holes, context.plane, sketchID)]
         context.kind = .loft
@@ -324,6 +335,8 @@ extension EditorViewModel {
 
     /// Tap while picking loft sections: any profile fill appends a section.
     func pickLoftProfile(ray: Ray) {
+        // A Done is looking for touched bodies: the sections are fixed meanwhile.
+        guard !isComputingFaceCommit else { return }
         guard var context = toolContext, case .loft = context.kind else {
             cancelTool()
             return
@@ -358,13 +371,13 @@ extension EditorViewModel {
             cancelTool()
             return
         }
-        commitToolResult(
-            preview: preview,
-            mergeTool: preview.euclidMesh(),
-            sample: nil,
-            title: L("Loft"),
-            context: context
-        )
+        // As `evalLoft`: a section with holes has no exact loft.
+        let sections = context.loftProfiles.map { (profile: $0.profile, plane: $0.plane) }
+        let exact = OCCTKernel.useOCCTAsSourceOfTruth
+            && context.loftProfiles.allSatisfy { $0.holes.isEmpty }
+        commitFindingTouched(preview: preview, sample: nil, title: L("Loft"), context: context) {
+            (exact ? OCCTKernel.loftSolid(sections: sections) : nil, preview.euclidMesh())
+        }
     }
 
     /// Axis candidates for a helical sweep in the active tool context:

@@ -28,6 +28,7 @@ final class RevolvePreviewTests: XCTestCase {
         }
         EditorViewModel.approxPauseDelay = 0.2
         EditorViewModel.RevolvePreviewDebug.reset()
+        EditorViewModel.TouchSearchDebug.reset()
         OCCTKernel.debugRenderDeadline = 0
         #endif
         super.tearDown()
@@ -728,6 +729,19 @@ final class RevolvePreviewTests: XCTestCase {
         }
     }
 
+    /// The box's edge x = 15, z = 0 meets the ring's rim at one point: not a
+    /// contact a Union joins across.
+    func testTouchingTheRimAtAPointDoesNotJoinOnAnExplicitUnion() throws {
+        let vm = try armed()
+        let beside = addBox(vm, x: 17, z: 2, height: 4, base: -2)
+        vm.setBooleanOverride(.union)
+        waitUntil("exact 360 lands") { self.showsExact(vm, 360) }
+        vm.commitTool()
+        waitDone(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 2)
+        XCTAssertEqual(try bodyVolume(vm, beside), 64, accuracy: 1e-6)
+    }
+
     func testSubtractCutsEveryBodyItMeetsInOneUndoStep() throws {
         let vm = try armed()
         let a = addBox(vm, x: 10, z: -5), b = addBox(vm, x: -10, z: -5)
@@ -851,7 +865,7 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertFalse(vm.isComputingRevolveCommit)
         // Nothing else changes until the search is over, so only the cancel
         // can stop its result.
-        waitUntil("the search ends") { EditorViewModel.RevolvePreviewDebug.searchesEnded == 1 }
+        waitUntil("the search ends") { EditorViewModel.TouchSearchDebug.searchesEnded == 1 }
         XCTAssertFalse(vm.session.isRebuildPending)
         XCTAssertNotNil(vm.toolContext, "the tool stays")
         XCTAssertNil(vm.errorMessage)
