@@ -98,6 +98,20 @@ extension XCTestCase {
         _ = fit.waitForNonExistence(timeout: 3)
     }
 
+    /// Isometric, from the View & Appearance panel; the panel is closed again
+    /// afterwards. It stays open after a pick, and the next tap outside it
+    /// only closes it.
+    func isometricView(_ app: XCUIApplication) {
+        let views = app.buttons["ViewsMenu"]
+        views.tap()
+        let isometric = app.buttons["Isometric"].firstMatch
+        XCTAssertTrue(isometric.waitForExistence(timeout: 3))
+        isometric.tap()
+        views.tap()
+        XCTAssertTrue(isometric.waitForNonExistence(timeout: 3), "the panel should close")
+        sleep(2) // camera flight
+    }
+
     /// Tap a palette tool found by its accessibility id (TranslateButton,
     /// DimensionButton, …), opening `group` first if needed.
     func tapPaletteTool(_ app: XCUIApplication, group: String, id: String) {
@@ -192,14 +206,38 @@ extension XCTestCase {
         tapPaletteTool(app, group: "Sketch", label: label)
     }
 
+    /// Exit Sketch keeps what was just drawn selected, with the Move gizmo on
+    /// it: a tap on the fill can land on the gizmo instead of picking the
+    /// profile. An empty tap first drops that selection. `point` (normalized)
+    /// must be clear of every sketch and body.
+    func dropSketchSelection(_ app: XCUIApplication, at point: CGVector = CGVector(dx: 0.70, dy: 0.70)) {
+        sleep(1) // the sketch chrome leaves
+        app.windows.firstMatch.coordinate(withNormalizedOffset: point).tap()
+        sleep(1)
+    }
+
+    /// Open the armed tool's settings window (Distance, Symmetric, Result…)
+    /// if it isn't open yet.
+    func openToolOptions(_ app: XCUIApplication) {
+        let title = app.staticTexts["ToolOptionsWindowTitle"]
+        if title.exists { return }
+        let button = app.buttons["ToolOptionsButton"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "the armed tool should offer its settings")
+        button.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 3), "the tool settings should open")
+    }
+
     /// Tapping a profile arms Extrude at ZERO height (arrow only, no default
-    /// pull) — type a height into the bar's Distance field; submitting
-    /// commits the tool.
+    /// pull) — type a height into the Distance field of the tool settings;
+    /// submitting commits the tool, which closes once the body is built.
     func typeExtrudeHeight(_ app: XCUIApplication, _ value: String = "2") {
+        openToolOptions(app)
         let field = app.textFields["Distance"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3),
                       "Extrude Distance field should be visible")
         replaceText(field, with: value)   // onSubmit commits the extrude
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForNonExistence(timeout: 10),
+                      "submitting the height should commit the extrude")
     }
 
     /// Replace a text field's whole contents and submit.

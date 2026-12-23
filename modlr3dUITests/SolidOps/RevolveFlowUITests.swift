@@ -41,6 +41,7 @@ final class RevolveFlowUITests: XCTestCase {
         lineStart.press(forDuration: 0.15, thenDragTo: lineEnd)
 
         app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app)
 
         // Tap the rectangle fill → Extrude tool with a Revolve option.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.59, dy: 0.49)).tap()

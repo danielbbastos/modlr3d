@@ -51,17 +51,22 @@ final class CompactWidthBarUITests: XCTestCase {
 
     /// A healthy text control is a horizontal pill. When the label wraps one
     /// character per line it becomes narrow and very tall, which is exactly the
-    /// shape this asserts against.
+    /// shape this asserts against. Pass `hittable: false` for a button in the
+    /// navigation bar's row: the bar hands it its taps, but XCTest still
+    /// reports it as covered, so press it instead.
     private func assertReadsHorizontally(_ element: XCUIElement,
                                          minimumWidth: CGFloat,
                                          _ what: String,
+                                         hittable: Bool = true,
                                          file: StaticString = #filePath,
                                          line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 5),
                       "\(what) should exist", file: file, line: line)
-        XCTAssertTrue(element.isHittable,
-                      "\(what) should be hittable, not clipped or covered",
-                      file: file, line: line)
+        if hittable {
+            XCTAssertTrue(element.isHittable,
+                          "\(what) should be hittable, not clipped or covered",
+                          file: file, line: line)
+        }
         let frame = element.frame
         XCTAssertGreaterThan(frame.width, frame.height,
                              "\(what) is taller than it is wide — its label is wrapping vertically",
@@ -152,12 +157,17 @@ final class CompactWidthBarUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
 
         let window = app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.30)).tap()
+        let topFace = window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.30))
+        topFace.tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5),
                       "Tapping the top face should arm the extrude bar in landscape")
 
-        assertReadsHorizontally(app.buttons["ToolApplyButton"], minimumWidth: 44, "Apply button")
-        assertReadsHorizontally(app.buttons["ToolCancelButton"], minimumWidth: 44, "Cancel button")
+        // On iPad the pill is in the navigation bar's row; both buttons are
+        // pressed at the end of the test.
+        let apply = app.buttons["ToolApplyButton"]
+        let cancel = app.buttons["ToolCancelButton"]
+        assertReadsHorizontally(apply, minimumWidth: 44, "Apply button", hittable: false)
+        assertReadsHorizontally(cancel, minimumWidth: 44, "Cancel button", hittable: false)
 
         // In ~390pt the Modify submenu cannot show every tool: the rest move
         // into More (no scrolling), and the lit Extrude row stays on the rail.
@@ -170,15 +180,24 @@ final class CompactWidthBarUITests: XCTestCase {
                           "The overflowing tools sit in the More column")
             app.buttons["RailMoreButton"].tap()
         }
-        let delete = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        let delete = app.buttons["DeleteButton"]
         XCTAssertTrue(delete.waitForExistence(timeout: 3))
         XCTAssertTrue(delete.isHittable, "Delete must stay reachable in landscape")
 
         // The pill hangs from the top and leaves the model visible.
-        let pillBottom = app.buttons["ToolApplyButton"].frame.maxY
+        let pillBottom = apply.frame.maxY
         let screenHeight = window.frame.height
         XCTAssertLessThan(pillBottom, screenHeight * 0.5,
                           "The pill reaches \(pillBottom)pt down a \(screenHeight)pt landscape screen")
+
+        // Both buttons take a tap: each closes the tool.
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 3), "Cancel must be reachable in landscape")
+        sleep(1)
+        topFace.tap()
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        apply.tap()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 5), "Apply must be reachable in landscape")
     }
 
     /// The primitive dimension bar, which showed "B/o/x" stacked vertically.

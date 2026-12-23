@@ -20,8 +20,16 @@ final class BlendUITests: XCTestCase {
         a.name = name; a.lifetime = .keepAlways; add(a)
     }
 
+    /// The middles of the top face's four edges once `extrudeBox` is done
+    /// (normalized): front, right, back and left. On the edges themselves: a
+    /// tap farther inside the face takes all four edges, and one off the box
+    /// closes the tool.
+    private let topEdges: [(CGFloat, CGFloat)] = [
+        (0.396, 0.527), (0.667, 0.508), (0.643, 0.426), (0.372, 0.445),
+    ]
+
     /// Extrude a plain rectangle on the ground into a box, then view isometric.
-    private func extrudeBox(_ app: XCUIApplication, _ window: XCUIElement) {
+    private func extrudeBox(_ app: XCUIApplication, _ window: XCUIElement, height: String = "2") {
         func p(_ dx: CGFloat, _ dy: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
         }
@@ -33,9 +41,8 @@ final class BlendUITests: XCTestCase {
         app.buttons["ExitSketchButton"].tap(); sleep(1)
         p(0.45, 0.45).tap()   // arm extrude on the region
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
-        typeExtrudeHeight(app); sleep(1)
-        app.buttons["ViewsMenu"].tap()
-        app.buttons["Isometric"].tap(); sleep(2)
+        typeExtrudeHeight(app, height); sleep(1)
+        isometricView(app)
     }
 
     func testChamferAnEdgeRecordsHealthyFeature() throws {
@@ -60,11 +67,8 @@ final class BlendUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
         }
         let apply = app.buttons["BlendApply"]
-        // Start on the rendered top/front edge. A point farther inside the
-        // top face intentionally selects all four face edges; at the default
-        // 1 mm amount that preview is invalid on this 2 mm box.
-        for pt in [(0.42, 0.34), (0.37, 0.27), (0.65, 0.26), (0.59, 0.45)] {
-            p(CGFloat(pt.0), CGFloat(pt.1)).tap()
+        for pt in topEdges {
+            p(pt.0, pt.1).tap()
             sleep(1)
             if apply.isEnabled { break }
         }
@@ -105,8 +109,8 @@ final class BlendUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
         }
         let apply = app.buttons["BlendApply"]
-        for pt in [(0.42, 0.34), (0.37, 0.27), (0.65, 0.26), (0.59, 0.45)] {
-            p(CGFloat(pt.0), CGFloat(pt.1)).tap()
+        for pt in topEdges {
+            p(pt.0, pt.1).tap()
             sleep(1)
             if apply.isEnabled { break }
         }
@@ -145,11 +149,7 @@ final class BlendUITests: XCTestCase {
         // the deterministic readout; a repeat tap on the same edge toggles it
         // off, so the loop just keeps going).
         let two = app.staticTexts["2 edges selected"]
-        let candidates: [(CGFloat, CGFloat)] = [
-            (0.42, 0.34), (0.37, 0.27), (0.65, 0.26),
-            (0.59, 0.45), (0.81, 0.31), (0.25, 0.41),
-        ]
-        for pt in candidates {
+        for pt in topEdges {
             p(pt.0, pt.1).tap()
             sleep(1)
             if two.exists { break }
@@ -181,7 +181,9 @@ final class BlendUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
 
-        extrudeBox(app, window)
+        // Thick enough that the drag below stays well inside what the edge can
+        // take: past that limit the size depends on how fast the drag was.
+        extrudeBox(app, window, height: "8")
 
         tapPaletteTool(app, group: "Modify", id: "ChamferButton")
         XCTAssertTrue(app.buttons["BlendApply"].waitForExistence(timeout: 3))
@@ -190,7 +192,7 @@ final class BlendUITests: XCTestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
         }
         // Pick one edge → the drag arrow appears on it.
-        p(0.42, 0.34).tap(); sleep(1)
+        p(0.396, 0.472).tap(); sleep(1)
         XCTAssertTrue(app.staticTexts["1 edge selected"].waitForExistence(timeout: 3))
         // The size field lives in the tool options popover: open it to read
         // the value, then close it so the arrow can be dragged.
@@ -210,15 +212,9 @@ final class BlendUITests: XCTestCase {
         shot("drag-armed")
 
         // Drag the arrow toward the body interior (the way it points) to grow.
-        // A SHORT drag, measured from the handle itself. Strokes now start at
-        // the touch-down (2026-09-04); before that the pan recognizer only
-        // counted the tail of a fast synthetic drag, so the old window-
-        // relative target scrubbed ~0.5 mm — the same drag now scrubs the
-        // whole ~2.3 mm it always asked for, past what a 2 mm-high box can
-        // chamfer (the preview went invalid and Apply correctly disabled).
-        // ~0.007 mm per pt along the arrow: 55 pt ≈ +0.4 mm.
+        // A SHORT drag, measured from the handle itself: a few mm at this zoom.
         let handleCenter = app.pullArrowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        dragPullArrow(app, to: handleCenter.withOffset(CGVector(dx: 24, dy: 48)), duration: 0.3)
+        dragPullArrow(app, to: handleCenter.withOffset(CGVector(dx: 12, dy: 24)), duration: 0.3)
         sleep(1)
         let after = readSize()
         NSLog("M3D_BUG blendDrag before=\(before) after=\(after)")
