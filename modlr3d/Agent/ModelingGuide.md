@@ -48,6 +48,10 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
   `elevation × 360 / |angleDegrees|` must exceed the profile's height along
   the axis, and the profile must not touch the axis. `|angleDegrees|` may
   pass 360 (up to 36000) only with a non-zero elevation.
+- Every loft section needs the same number of holes (a loft with a
+  different count is refused; extra holes are no longer dropped). A reply
+  with `warning` means the loft is a mesh, not an exact solid: booleans and
+  edits on it are less precise.
 - Face and edge **indices are per-shape**: list them again after every
   feature, never reuse an index from before an edit.
 - Ids are UUID strings copied from replies (`sketchID`, `producedBodyIDs`,
@@ -81,7 +85,7 @@ design. Launching the app is `docs/AI_MODELING_SETUP.md`.
 | `sketch.addEntities` | `sketchID`, `entities[]` (below); optional `construction` (indices) |
 | `feature.extrude` | `sketchID`, `seedPoint` `[u,v]`, `distance`; optional `symmetric` (±distance, so 2× tall), `taperDegrees` (positive narrows), `boolean`, `booleanTargets` |
 | `feature.revolve` | `sketchID`, `seedPoint`, `axisPoint` `[u,v]`, `axisDirection` `[u,v]`; optional `angleDegrees` (360), `elevation` (0, mm), `boolean`, `booleanTargets` |
-| `feature.loft` | `sections[]` of `{sketchID, seedPoint}` (≥2, each profile on its own plane, in order); optional `boolean`, `booleanTargets` |
+| `feature.loft` | `sections[]` (≥2, in order) of `{sketchID, seedPoint}` (each profile on its own plane) or `{body, face}` (a planar face, 1-based index from `faces`); optional `periodic` (false, closed back to the first, ≥3 sections), `startContinuity` / `endContinuity` (`"G0"`, `"G1"`, `"normal"`), `startMagnitude` / `endMagnitude` (1, 0.1–10, ignored at G0), `boolean`, `booleanTargets` |
 | `feature.sweep` | `sketchID`, `seedPoint`, `spine` `[[x,y,z],…]` (world) or `helix` `{axisPoint, axisDirection, radius, pitch, turns}`; the profile sketch sits at the spine's start, normal to it |
 | `feature.shell` | `bodyID`, `thickness` (positive hollows inward, negative grows outward), `openFaces` `[faceIndex,…]` (omit for a sealed hollow), optional `corner` `"sharp"` or `"round"` (omitted = round; matters for an outward wall) |
 | `feature.fillet` | `bodyID`, `radius`, `edges` `[edgeIndex,…]` |

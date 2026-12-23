@@ -225,37 +225,6 @@ extension EditorViewModel {
         return plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
     }
 
-    /// "Loft" in the extrude bar: the armed profile becomes section 1; taps
-    /// on more profile fills (any plane) append sections in tap order.
-    func beginLoftProfilePick() {
-        guard case .extruding = mode, var context = toolContext,
-              let sketchID = context.sketchID
-        else { return }
-        // A Done still looking for touched bodies belongs to the tool as it was.
-        abandonFaceCommit()
-        resetExtrudeEntryClaim()
-        context.loftProfiles = [(context.profile, context.holes, context.plane, sketchID)]
-        context.kind = .loft
-        rebuildToolPreview(&context)
-        toolContext = context
-        mode = .pickingLoftProfiles
-    }
-
-    /// Cancel returns to the plain extrude tool.
-    func cancelLoftProfilePick() {
-        guard case .pickingLoftProfiles = mode else { return }
-        resetExtrudeEntryClaim()
-        guard var context = toolContext else {
-            mode = .idle
-            return
-        }
-        context.kind = .extrude(distance: 2)
-        context.loftProfiles = []
-        rebuildToolPreview(&context)
-        toolContext = context
-        mode = .extruding
-    }
-
     /// Back to the plain extrude on the same sketch profile: from a revolve
     /// axis / sweep path / loft pick, or from a Revolve, Sweep or Loft that
     /// is already built (its preview is dropped; nothing was committed, so
@@ -276,57 +245,10 @@ extension EditorViewModel {
         resetExtrudeEntryClaim()
         context.kind = .extrude(distance: 2)
         context.sweepPathEntityIDs = []
-        context.loftProfiles = []
+        context.loftSections = []
         rebuildToolPreview(&context)
         toolContext = context
         mode = .extruding
-    }
-
-    /// Tap while picking loft sections: any profile fill appends a section.
-    func pickLoftProfile(ray: Ray) {
-        // A Done is looking for touched bodies: the sections are fixed meanwhile.
-        guard !isComputingFaceCommit else { return }
-        guard var context = toolContext, case .loft = context.kind else {
-            cancelTool()
-            return
-        }
-        guard let hit = profileHit(ray: ray) else { return }
-        // The same fill can't be a section twice.
-        guard !context.loftProfiles.contains(where: {
-            $0.sketchID == hit.sketchID
-                && $0.profile.sourceEntityIDs == hit.profile.sourceEntityIDs
-        }) else { return }
-        context.loftProfiles.append((hit.profile, hit.holes, hit.plane, hit.sketchID))
-        rebuildToolPreview(&context)
-        toolContext = context
-    }
-
-    func commitLoft(_ context: ToolContext) {
-        guard context.loftProfiles.count >= 2 else {
-            cancelTool()
-            return
-        }
-        // Coplanar sections loft to a zero-thickness sheet — reject upfront
-        // and keep the tool armed so another section can be added.
-        let firstPlane = context.loftProfiles[0].plane
-        guard context.loftProfiles.contains(where: {
-            !$0.plane.isCoincident(with: firstPlane)
-        }) else {
-            errorMessage = L("Loft sections must lie on different planes — add a profile on another plane or face.")
-            return
-        }
-        guard let preview = context.preview else {
-            reportFailure(L("The loft produced no geometry."))
-            cancelTool()
-            return
-        }
-        // As `evalLoft`: a section with holes has no exact loft.
-        let sections = context.loftProfiles.map { (profile: $0.profile, plane: $0.plane) }
-        let exact = OCCTKernel.useOCCTAsSourceOfTruth
-            && context.loftProfiles.allSatisfy { $0.holes.isEmpty }
-        commitFindingTouched(preview: preview, sample: nil, title: L("Loft"), context: context) {
-            (exact ? OCCTKernel.loftSolid(sections: sections) : nil, preview.euclidMesh())
-        }
     }
 
     func beginToolDrag(ray: Ray) -> Bool {

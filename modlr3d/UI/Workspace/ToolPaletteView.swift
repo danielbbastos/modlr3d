@@ -380,12 +380,15 @@ struct ToolPaletteView: View {
                 else if canSwitch { back(); viewModel.beginSweepPathPick() }
             })
         let loftActive = outline.kind == .loft || isPickingLoftProfiles
+        // A flat face selected starts a loft from that face.
+        let loftFromFace = viewModel.canStartLoftFromFace
         let loft = ToolItem(
             id: "Loft", label: L("Loft"), icon: "square.stack.3d.up",
-            enabled: canSwitch || loftActive, active: loftActive, accessibilityID: "LoftButton",
+            enabled: canSwitch || loftActive || loftFromFace, active: loftActive, accessibilityID: "LoftButton",
             run: {
                 if loftActive { back() }
                 else if canSwitch { back(); viewModel.beginLoftProfilePick() }
+                else if loftFromFace { viewModel.beginLoftProfilePick() }
             })
 
         // Chamfer … Intersect: end the armed tool, then begin theirs exactly

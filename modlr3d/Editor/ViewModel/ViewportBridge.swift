@@ -140,6 +140,9 @@ struct SketchLineBatch {
     /// stroke width, and left out of the scene bounds (guides run far
     /// past the geometry).
     var isGuide = false
+    /// Drawn over every body, not hidden behind them (the Loft tool's
+    /// sections inside its preview).
+    var onTop = false
 }
 
 /// Translucent triangles filling closed sketch profiles.

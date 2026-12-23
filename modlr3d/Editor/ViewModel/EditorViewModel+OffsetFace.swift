@@ -724,22 +724,18 @@ extension EditorViewModel {
             // a SINGLE feature-owned target — the evaluators apply one boolean
             // into one target, so a multi-body cut or a non-feature target
             // couldn't be faithfully replayed.
-            if targets.count == 1,
-               let targetOwner = featureNode(owning: targets[0].target.id),
-               let node = toolFeatureNode(
-                   context: context,
-                   boolean: BooleanIntent(
-                       op: kind.featureOp,
-                       resolvedTargets: [BodyRef(
-                           producer: targetOwner.id, bodyID: targets[0].target.id)]),
-                   outputBodyIDs: [targets[0].target.id]) {
-                commands.append(AppendFeatureCommand(node: node))
-            }
+            let node = targets.count == 1 ? ownedNode(for: targets[0].target) : nil
+            if let node { commands.append(AppendFeatureCommand(node: node)) }
             if commands.count == 1 {
                 session.perform(commands[0])
             } else {
                 // Multi-body cut is one undo step.
                 session.perform(CompositeCommand(title: title, commands: commands))
+            }
+            // The step is recorded without a replay, which is what would have
+            // left the warning on its row.
+            if let node, context.loftDesign != nil, session.document.body(with: targets[0].target.id)?.brep == nil {
+                session.lastEvalWarnings[node.id] = Self.loftMeshWarning(context)
             }
             finishToolCommitIfCurrent(ui)
         }
@@ -757,7 +753,12 @@ extension EditorViewModel {
     /// `finishToolCommit` when the commit's tool is still the one up;
     /// otherwise only the save it owes.
     func finishToolCommitIfCurrent(_ current: Bool) {
-        if current { finishToolCommit() } else { session.scheduleSave() }
+        if current {
+            noteLoftCommitResult()
+            finishToolCommit()
+        } else {
+            session.scheduleSave()
+        }
     }
 
     /// The tool is down. Nothing stays selected — the tap that ended it
@@ -880,7 +881,8 @@ extension EditorViewModel {
         // A sketch with other regions left (overlapping or touching shapes,
         // one region extruded) stays visible so those regions can be
         // extruded or edited next.
-        if let id = context.sketchID,
+        // A loft hides its sections' sketches below, and only those.
+        if context.loftDesign == nil, let id = context.sketchID,
            let sketch = session.document.sketches.first(where: { $0.id == id }) {
             // Used = this tool's regions plus every region an earlier feature
             // built from the same sketch (its recorded seed point).
@@ -895,8 +897,8 @@ extension EditorViewModel {
                 ids.append(id)
             }
         }
-        for entry in context.loftProfiles where !ids.contains(entry.sketchID) {
-            ids.append(entry.sketchID)
+        for id in context.loftSections.compactMap(\.sketchID) where !ids.contains(id) {
+            ids.append(id)
         }
         if !context.sweepPathEntityIDs.isEmpty {
             for sketch in session.document.sketches

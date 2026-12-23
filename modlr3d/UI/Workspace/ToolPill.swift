@@ -5,8 +5,9 @@
 //  The top tool pill for the Extrude-family tools: what is armed and on how
 //  many picks (head), the options button, Cancel and Apply (actions), and
 //  the instruction (description). It hangs from the top edge in the top
-//  bar's row, like the sketch hint; `EditorView.topBarToolPill` places it
-//  and `ToolPillLayout` decides how its three segments wrap.
+//  bar's row, like the sketch hint, or below the bar where the row has no
+//  room (an iPhone in portrait); `EditorView.topBarToolPill` places it and
+//  `ToolPillLayout` decides how its three segments wrap.
 //
 
 import SwiftUI
@@ -233,6 +234,9 @@ struct ToolPill: View {
     var arrangement: ToolPillLayout.Arrangement = .twoLines
     /// nil: the pill's own width (one line wide).
     var width: CGFloat?
+    /// Below the top bar, where the width may not fit the head or the
+    /// actions on one line: they wrap instead of overflowing.
+    var wraps = false
 
     /// The pill's frame on screen, for the options window to open under;
     /// nothing drawn depends on it.
@@ -280,14 +284,14 @@ struct ToolPill: View {
 
     // MARK: Segments
 
-    var head: some View { ToolPillHead(content: content) }
+    var head: some View { ToolPillHead(content: content, wraps: wraps) }
 
     /// `measuring`: the hidden copy that takes the actions' width has no
     /// live options button (UI tests would find two) and no keyboard
     /// shortcuts.
     func actions(measuring: Bool) -> some View {
         let content = content
-        return HStack(spacing: 8) {
+        return ToolPillActionsLayout {
             ForEach(content.extras) { extra in
                 Button(extra.title, action: extra.action)
                     .buttonStyle(.bordered)
@@ -329,7 +333,8 @@ struct ToolPill: View {
                     .accessibilityHidden(true)
             }
         }
-        .fixedSize()
+        // Wrapping takes the pill's width; otherwise (and measuring) one row.
+        .fixedSize(horizontal: measuring || !wraps, vertical: true)
     }
 }
 
@@ -399,7 +404,7 @@ enum ToolPillState {
         switch vm.mode {
         case .pickingRevolveAxis: return L("Tap a line, edge or axis to revolve around")
         case .pickingSweepPath: return sweepText(outline, vm)
-        case .pickingLoftProfiles: return loftText(outline)
+        case .pickingLoftProfiles: return loftText(outline, vm)
         default: break
         }
         switch outline.kind {
@@ -410,7 +415,7 @@ enum ToolPillState {
             return L("Face selected — drag it to push or pull")
         case .revolve: return vm.revolveInvalidReason ?? L("Drag the ring to turn, or the arrow to raise")
         case .sweep: return sweepText(outline, vm)
-        case .loft: return loftText(outline)
+        case .loft: return loftText(outline, vm)
         }
     }
 
@@ -420,10 +425,9 @@ enum ToolPillState {
         return vm.sweepInvalidReason ?? L("Drag the arrow to twist, or tap lines to change the path")
     }
 
-    private static func loftText(_ outline: EditorViewModel.ToolOutline) -> String {
-        let count = outline.loftProfileCount
-        return LCount(count, one: "\(count) section — tap more profile fills",
-                      other: "\(count) sections — tap more profile fills")
+    private static func loftText(_ outline: EditorViewModel.ToolOutline, _ vm: EditorViewModel) -> String {
+        if outline.loftProfileCount < 2 { return vm.loftHint }
+        return vm.loftInvalidReason ?? vm.loftHint
     }
 
     /// Apply needs something to apply: a path for Sweep, two sections for
@@ -433,14 +437,14 @@ enum ToolPillState {
         switch vm.mode {
         case .pickingRevolveAxis: return false
         case .pickingSweepPath: return outline.sweepPathCount > 0
-        case .pickingLoftProfiles: return outline.loftProfileCount >= 2
+        case .pickingLoftProfiles: return outline.loftProfileCount >= 2 && vm.loftInvalidReason == nil
         default: break
         }
         switch outline.kind {
         // Outside the pick a sweep always has its path, even when its Done
         // was cancelled.
         case .sweep: return true
-        case .loft: return outline.loftProfileCount >= 2
+        case .loft: return outline.loftProfileCount >= 2 && vm.loftInvalidReason == nil
         default: return true
         }
     }
@@ -448,6 +452,9 @@ enum ToolPillState {
 
 private struct ToolPillHead: View {
     let content: ToolPillContent
+    /// Long statuses (refusals) take two lines, then truncate, rather than
+    /// run past a narrow pill.
+    var wraps = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -463,23 +470,67 @@ private struct ToolPillHead: View {
             }
             Text(content.title)
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .fixedSize()
             if let status = content.status {
                 // Concrete colour for a refusal, not hierarchical (gotcha 10).
                 Text(status)
                     .font(.caption)
                     .foregroundStyle(content.statusIsFailure ? AnyShapeStyle(Color.orange)
                                                              : AnyShapeStyle(.secondary))
+                    .lineLimit(wraps ? 2 : 1)
                     .accessibilityIdentifier(content.statusID ?? "ToolPillStatus")
             }
             if let note = content.note {
                 Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(wraps ? 2 : 1)
                     .accessibilityIdentifier(content.noteID ?? "ToolPillNote")
             }
         }
-        .lineLimit(1)
-        .fixedSize()
+        .fixedSize(horizontal: !wraps, vertical: true)
+    }
+}
+
+/// The pill's buttons: one row like an `HStack(spacing: 8)` with no width
+/// proposed (measuring, in the bar), else broken onto centred rows that fit
+/// the width (`ToolPillLayout.rows`). Each button stays one view, so its
+/// identifier and shortcut exist once.
+private struct ToolPillActionsLayout: Layout {
+    var spacing: CGFloat = 8
+    var rowSpacing: CGFloat = 8
+
+    private func rows(_ sizes: [CGSize], _ width: CGFloat?) -> [Range<Int>] {
+        guard let width, width.isFinite else { return sizes.isEmpty ? [] : [0..<sizes.count] }
+        return ToolPillLayout.rows(widths: sizes.map(\.width), available: width, spacing: spacing)
+    }
+
+    private func rowSize(_ sizes: [CGSize], _ row: Range<Int>) -> CGSize {
+        CGSize(width: sizes[row].reduce(0) { $0 + $1.width } + spacing * CGFloat(max(row.count - 1, 0)),
+               height: sizes[row].map(\.height).max() ?? 0)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = rows(sizes, proposal.width).map { rowSize(sizes, $0) }
+        return CGSize(width: rows.map(\.width).max() ?? 0,
+                      height: rows.reduce(0) { $0 + $1.height } + rowSpacing * CGFloat(max(rows.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        var y = bounds.minY
+        for row in rows(sizes, proposal.width) {
+            let size = rowSize(sizes, row)
+            var x = bounds.midX - size.width / 2
+            for i in row {
+                subviews[i].place(at: CGPoint(x: x, y: y + size.height / 2), anchor: .leading,
+                                  proposal: ProposedViewSize(sizes[i]))
+                x += sizes[i].width + spacing
+            }
+            y += size.height + rowSpacing
+        }
     }
 }
 

@@ -28,6 +28,9 @@ struct EditorView: View {
     @State var sketchHintIdealWidth: CGFloat = 0
     /// The top tool pill's three segments, one line wide each.
     @State var toolPillWidths = ToolPillWidths()
+    /// The tool pill's bottom (global y) while it hangs below the top bar;
+    /// 0 when it sits in the bar or is gone.
+    @State var toolPillBottom: CGFloat = 0
     @State var exportDocument: ExportDocument?
     @State var showItemsPanel = false
     /// The built-in assistant (#119): its conversation, and whether its

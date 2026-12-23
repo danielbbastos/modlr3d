@@ -526,7 +526,7 @@ extension EditorViewModel {
         case .pickingSweepPath:
             pickSweepPathEntity(ray: ray)
         case .pickingLoftProfiles:
-            pickLoftProfile(ray: ray)
+            pickLoftSection(ray: ray)
         case .pickingBooleanTool(let kind, let targetID):
             handleBooleanToolTap(kind: kind, targetID: targetID, ray: ray)
         case .pickingFeatureBody(let featureID):

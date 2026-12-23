@@ -658,6 +658,8 @@ final class EditorViewModel {
             if case .faceSelected(let faceBodyID) = mode, faceBodyID == body.id {
                 selectionState = SelectionStateNone.rawValue
             }
+            // Loft highlights its picked sections, not the body one came from.
+            if mode == .pickingLoftProfiles { selectionState = SelectionStateNone.rawValue }
             // Faces with their own material are drawn by their patches, so
             // the body leaves them out (a glass face is then see-through).
             var drawable = BodyDrawable(
@@ -725,6 +727,9 @@ final class EditorViewModel {
         } else if toolContext?.sweepDesign != nil {
             // Sweep too.
             if let drawable = sweepPreviewDrawable { scene.bodies.append(drawable) }
+        } else if toolContext?.loftDesign != nil {
+            // And Loft.
+            if let drawable = loftPreviewDrawable { scene.bodies.append(drawable) }
         } else if let (_, source) = approxSource {
             // Until the first mesh result lands the source shows unchanged.
             if let result = approxFaceResultShown {
@@ -1099,6 +1104,10 @@ final class EditorViewModel {
                     segments: segs, color: SIMD4(0.16, 0.55, 1.0, 1)))
             }
         }
+
+        // Loft: every picked section, filled and outlined over the preview.
+        appendLoftSectionHighlights(to: &scene)
+        appendLoftSectionEditHighlights(to: &scene)
 
         // Sweep: the picked path, over the preview it makes.
         if case .sweep(let spine, _)? = toolContext?.kind, spine.count >= 2 {
@@ -3691,12 +3700,19 @@ final class EditorViewModel {
     /// replayed — the document's copy already carries the push / move.
     var featureFaceEditSource: Body?
 
+    /// A loft's sections being re-picked from its History row.
+    var loftSectionEdit: LoftSectionEdit?
+
     // MARK: - Profile re-pick (History "Edit Profile" on extrude / draft / revolve / sweep)
 
     /// The status pill's prompt while a profile is being re-picked.
     var featureProfilePickPrompt: String? {
         guard case let .pickingFeatureProfile(id) = mode,
               let node = session.document.features.node(id) else { return nil }
+        if let edit = loftSectionEdit, edit.featureID == id {
+            return LCount(edit.sections.count, one: "\(node.name): \(edit.sections.count) section — tap profiles or flat faces",
+                          other: "\(node.name): \(edit.sections.count) sections — tap profiles or flat faces")
+        }
         return L("Tap the profile for \(node.name)")
     }
 
@@ -3760,8 +3776,9 @@ final class EditorViewModel {
             /// Sweep the profile along a world-space polyline spine (plan §B1);
             /// the `design` decides the solid.
             case sweep(spine: [SIMD3<Double>], design: SweepDesign)
-            /// Loft through `loftProfiles` in selection order (plan §B2).
-            case loft
+            /// Loft through `loftSections` in pick order; the `design` holds
+            /// their refs and the end settings.
+            case loft(design: LoftDesign)
         }
 
         var profile: Profile
@@ -3824,8 +3841,9 @@ final class EditorViewModel {
         var extraProfiles: [(profile: Profile, holes: [Profile])] = []
         /// Entities already chained into the sweep path (tap order).
         var sweepPathEntityIDs: [UUID] = []
-        /// Ordered loft sections (seeded with the armed profile; taps append).
-        var loftProfiles: [(profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID)] = []
+        /// Ordered loft sections (seeded with the armed profile or face; taps
+        /// append), in step with the design's refs.
+        var loftSections: [LoftToolSection] = []
         /// Boolean badge: manual result override (auto = sample-point rules).
         var booleanOverride: BooleanOverride = .auto
         /// The Result is settled for this tool: picked by the person, or
@@ -3893,6 +3911,12 @@ final class EditorViewModel {
             if case .sweep(_, let design) = kind { return design }
             return nil
         }
+
+        /// The Loft tool's sections and settings (nil for any other tool).
+        var loftDesign: LoftDesign? {
+            if case .loft(let design) = kind { return design }
+            return nil
+        }
     }
 
     var toolContext: ToolContext? {
@@ -3910,6 +3934,11 @@ final class EditorViewModel {
             if oldValue?.sweepDesign != nil,
                toolContext?.sweepDesign == nil || toolContext?.instance != oldValue?.instance {
                 resetSweepState()
+            }
+            // And a loft.
+            if oldValue?.loftDesign != nil,
+               toolContext?.loftDesign == nil || toolContext?.instance != oldValue?.instance {
+                resetLoftState()
             }
             // Kept in step, and written only when it differs: a drag on the
             // arrow sets `toolContext` on every step and leaves this alone.
@@ -4025,6 +4054,29 @@ final class EditorViewModel {
     /// The next tap picks another profile for the sweep, not a path piece.
     var sweepPicksProfile = false
 
+    // MARK: Loft preview (EditorViewModel+LoftPreview)
+
+    var loftPreview = LoftPreviewState()
+    var loftPreviewJobs = PreviewJobQueue<LoftPreviewInputs>()
+    var loftPreviewSession = ToolPreviewSession<LoftSessionInput>()
+    /// Bumped by `resetLoftState`: results from before it are dropped.
+    var loftGeneration: UInt64 = 0
+    var loftPauseGeneration: UInt64 = 0
+    /// Never reset: a drawable's revision must not repeat within a session.
+    var loftMeshRevision: UInt64 = 0
+    var loftExactRevision: UInt64 = 0
+    /// The magnitude arrow's drag in progress.
+    var loftMagnitudeDrag: LoftMagnitudeDrag?
+    /// Why the current loft can't be built; nil when it can. Written only on
+    /// change.
+    var loftInvalidReason: String?
+    /// Why the loft shown is a mesh, not the exact solid; nil when exact.
+    var loftWarning: String?
+    /// The end whose magnitude pill is being typed into.
+    var editingLoftMagnitude: LoftEndSide?
+    /// Where Cancel goes back to for a loft started from a selected face.
+    var loftReturn: (context: ToolContext, mode: EditorMode)?
+
     /// What is armed and on what, without the numbers a drag changes.
     ///
     /// `toolContext` is written on every step of an arrow drag (the distance,
@@ -4064,6 +4116,11 @@ final class EditorViewModel {
         /// The Sweep tool's choices (its path and numbers left out).
         var sweepChoices: SweepDesign?
         var loftProfileCount: Int
+        /// The sections' names in order ("Profile 1", "Face 2").
+        var loftSectionNames: [String]
+        /// The Loft tool's choices (its magnitudes left out: a drag changes
+        /// those).
+        var loftChoices: LoftChoices?
 
         init(_ context: ToolContext) {
             switch context.kind {
@@ -4089,7 +4146,11 @@ final class EditorViewModel {
             sweepChoices = context.sweepDesign.map {
                 SweepDesign(path: [], position: $0.position, orientation: $0.orientation, corner: $0.corner)
             }
-            loftProfileCount = context.loftProfiles.count
+            loftProfileCount = context.loftSections.count
+            loftSectionNames = context.loftSections.enumerated().map { index, section in
+                section.isFace ? L("Face \(index + 1)") : L("Profile \(index + 1)")
+            }
+            loftChoices = context.loftDesign.map(LoftChoices.init)
         }
     }
 
@@ -7162,6 +7223,9 @@ final class EditorViewModel {
         var suppressed: Bool
         var hasError: Bool
         var errorText: String?
+        /// Built, but not as asked (a loft that fell back to a mesh). Shown
+        /// only when there is no error.
+        var warningText: String? = nil
         /// True when this node sits at/after the rollback marker, so it is not
         /// evaluated (its bodies are absent). The History panel dims these rows.
         var isRolledBack: Bool = false
@@ -7223,6 +7287,9 @@ final class EditorViewModel {
         case twist
         /// Sweep: the section's size at the far end.
         case endScale
+        /// Loft: how far each end's tangent reaches (not at G0).
+        case loftStartMagnitude
+        case loftEndMagnitude
     }
 
     /// One editable option of a feature, as the History row shows it: a
@@ -7245,6 +7312,9 @@ final class EditorViewModel {
         case sweepPosition
         case sweepOrientation
         case sweepCorner
+        case loftPeriodic
+        case loftStartContinuity
+        case loftEndContinuity
     }
 
     static let booleanKindChoices: [(kind: BooleanKind, label: String)] = [
@@ -7323,6 +7393,7 @@ final class EditorViewModel {
                 suppressed: node.suppressed,
                 hasError: error != nil,
                 errorText: error.map(Self.errorText),
+                warningText: error == nil ? session.lastEvalWarnings[node.id] : nil,
                 isRolledBack: index >= cut,
                 matchesFilter: historyFilterMatches(node),
                 patternSpec: patternSpec,

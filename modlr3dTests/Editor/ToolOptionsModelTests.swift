@@ -76,6 +76,66 @@ final class ToolOptionsModelTests: XCTestCase {
                        .twoLines)
     }
 
+    private func place(_ container: CGFloat, _ gapMin: CGFloat, _ gapMax: CGFloat,
+                       head: CGFloat = 150, actions: CGFloat = 200, description: CGFloat = 300)
+        -> ToolPillLayout.Placement {
+        ToolPillLayout.placement(container: container, gapMin: gapMin, gapMax: gapMax,
+                                 cubeMinX: container - 34 - 104, head: head, actions: actions,
+                                 description: description, padding: 36)
+    }
+
+    func testPlacementInTheBar() {
+        // Wide iPad: centred at its ideal width (362 + 36).
+        XCTAssertEqual(place(1180, 260, 900), .init(belowBar: false, width: 398, centerX: 590))
+        // Not centred, but head and actions each fit the gap: the gap's width.
+        XCTAssertEqual(place(1180, 500, 900), .init(belowBar: false, width: 400, centerX: 700))
+        // The threshold: the gap less padding equal to the widest segment.
+        XCTAssertFalse(place(1180, 500, 736).belowBar)
+        XCTAssertTrue(place(1180, 500, 735.5).belowBar)
+        // Unmeasured with room: the gap, as before.
+        XCTAssertEqual(place(1180, 500, 900, head: 0, actions: 0), .init(belowBar: false, width: 400, centerX: 700))
+    }
+
+    func testPlacementBelowTheBarOnAPhone() {
+        // 393 pt wide, no gap: the strip runs from 12 to the cube's left less 20 (235).
+        for gap: (CGFloat, CGFloat) in [(196, 196), (200, 190)] {
+            let p = place(393, gap.0, gap.1)
+            XCTAssertTrue(p.belowBar)
+            XCTAssertEqual(p.width, 223)
+            XCTAssertGreaterThanOrEqual(p.centerX - p.width / 2, 12)
+            XCTAssertLessThanOrEqual(p.centerX + p.width / 2, 235)
+        }
+        // Short: pushed left just enough to end at the strip's end.
+        XCTAssertEqual(place(393, 200, 190, head: 40, actions: 60, description: 0),
+                       .init(belowBar: true, width: 148, centerX: 161))
+        // Shorter: centred on the container.
+        XCTAssertEqual(place(393, 200, 190, head: 10, actions: 16, description: 0),
+                       .init(belowBar: true, width: 74, centerX: 196.5))
+        // Unmeasured: the whole strip.
+        XCTAssertEqual(place(393, 200, 190, head: 0, actions: 0),
+                       .init(belowBar: true, width: 223, centerX: 123.5))
+        // A long description is capped to the strip.
+        XCTAssertEqual(place(393, 200, 190, description: 5000).width, 223)
+        // No strip at all: never negative.
+        XCTAssertEqual(ToolPillLayout.placement(container: 100, gapMin: 50, gapMax: 50, cubeMinX: 10,
+                                                head: 10, actions: 10, description: 0, padding: 36).width, 0)
+    }
+
+    func testRows() {
+        XCTAssertEqual(ToolPillLayout.rows(widths: [], available: 100, spacing: 8), [])
+        XCTAssertEqual(ToolPillLayout.rows(widths: [30, 30, 30], available: 106, spacing: 8), [0..<3])
+        XCTAssertEqual(ToolPillLayout.rows(widths: [30, 30, 30], available: 105, spacing: 8), [0..<2, 2..<3])
+        // Wider than the room: a row of its own.
+        XCTAssertEqual(ToolPillLayout.rows(widths: [20, 200, 20], available: 100, spacing: 8),
+                       [0..<1, 1..<2, 2..<3])
+    }
+
+    func testChromeTop() {
+        XCTAssertEqual(ToolPillLayout.chromeTop(margin: 24, pillBottom: 0, safeTop: 60), 24)
+        XCTAssertEqual(ToolPillLayout.chromeTop(margin: 24, pillBottom: 200, safeTop: 60), 148)
+        XCTAssertEqual(ToolPillLayout.chromeTop(margin: 24, pillBottom: 70, safeTop: 60), 24)
+    }
+
     func testCustomSpacing() {
         XCTAssertEqual(ToolPillLayout.arrangement(available: 190, head: 100, actions: 80, description: 120,
                                                   spacing: 10), .twoLines)
