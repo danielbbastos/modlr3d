@@ -394,10 +394,13 @@ private struct HistoryRowView: View {
                             .accessibilityIdentifier("HistoryOption-\(option.key.rawValue)-\(row.name)")
                             .accessibilityValue(isOn ? "on" : "off")
                         case let .choice(selected, choices):
-                            HStack(spacing: 4) {
+                            // The label over its menu when they don't fit side
+                            // by side, never hyphenated.
+                            WrappingRow {
                                 Text(option.label)
                                     .font(.caption2)
                                     .foregroundStyle(.barLabel)
+                                    .fixedSize()
                                 Picker(option.label, selection: Binding(
                                     get: { selected },
                                     set: { onSetOptionChoice(option.key, $0) })) {
@@ -660,5 +663,35 @@ private struct HistoryCheckboxToggleStyle: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Its two views side by side, or stacked when the row is too narrow. A
+/// layout, so the menu in it exists once.
+private struct WrappingRow: Layout {
+    private let spacing: CGFloat = 4
+
+    private func stacks(_ sizes: [CGSize], width: CGFloat?) -> Bool {
+        guard let width else { return false }
+        return sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(sizes.count - 1, 0)) > width
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        if stacks(sizes, width: proposal.width) {
+            return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.reduce(0) { $0 + $1.height })
+        }
+        return CGSize(width: sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(sizes.count - 1, 0)),
+                      height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let stacked = stacks(sizes, width: proposal.width)
+        var x = bounds.minX, y = bounds.minY
+        for (view, size) in zip(subviews, sizes) {
+            view.place(at: CGPoint(x: x, y: stacked ? y : bounds.midY - size.height / 2), proposal: .unspecified)
+            if stacked { y += size.height } else { x += size.width + spacing }
+        }
     }
 }

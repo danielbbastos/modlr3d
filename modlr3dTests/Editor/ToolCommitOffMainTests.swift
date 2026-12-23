@@ -147,6 +147,8 @@ final class ToolCommitOffMainTests: XCTestCase {
             vm.beginSweepPathPick()
             vm.handle(.tap(ray: Ray(origin: SIMD3(2, 5, 20), direction: SIMD3(0, 0, -1))))
             guard case .sweep = vm.toolContext?.kind else { return XCTFail("no path") }
+            // The exact sweep is built off the main actor.
+            waitUntil("the sweep is built") { vm.toolContext?.preview != nil }
         case .loft:
             vm.beginLoftProfilePick()
             vm.handle(.tap(ray: down(2, -2)))
@@ -493,6 +495,27 @@ final class ToolCommitOffMainTests: XCTestCase {
                 XCTAssertEqual(try savedVolume(vm, id), 32, accuracy: 0.05, "\(tool), owned: \(owned)")
             }
         }
+    }
+
+    /// Home while Sweep's Done still waits for its exact solid.
+    func testLeavingWhileSweepWaitsForItsSolidSavesItsResult() throws {
+        let vm = try makeViewModel()
+        let id = addBox(vm, x: 4, z: -2)
+        EditorViewModel.SweepPreviewDebug.buildDelay = 0.5
+        defer { EditorViewModel.SweepPreviewDebug.buildDelay = 0 }
+        addSketch(vm, SketchPlane(origin: SIMD3(0, 0, -2), xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0)),
+                  [.line(id: UUID(), a: SIMD2(2, 0), b: SIMD2(2, 10))])
+        addSketch(vm, .ground, [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
+        vm.startExtrude(with: try XCTUnwrap(vm.profileHit(ray: up(2, -2))))
+        vm.beginSweepPathPick()
+        vm.handle(.tap(ray: Ray(origin: SIMD3(2, 5, 20), direction: SIMD3(0, 0, -1))))
+        vm.setBooleanOverride(.subtract)
+        vm.commitTool()
+        XCTAssertTrue(vm.sweepPreviewSession.isComputingCommit, "waiting for the solid")
+        vm.close {}
+        XCTAssertFalse(vm.session.isReadOnly)
+        waitUntil("closed") { vm.session.isReadOnly }
+        XCTAssertEqual(try savedVolume(vm, id), 32, accuracy: 0.05)
     }
 
     /// Opened again before the result lands: the same editor, still writable.

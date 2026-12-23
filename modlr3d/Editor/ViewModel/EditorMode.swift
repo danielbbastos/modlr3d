@@ -158,6 +158,12 @@ enum EditorMode: Equatable {
         return nil
     }
 
+    /// The primitive whose sizes are being edited, or nil.
+    var primitiveBodyID: BodyID? {
+        if case .editingPrimitive(let id) = self { return id }
+        return nil
+    }
+
     /// The armed sketch tool, or nil when not sketching / no tool armed.
     /// (`.sketching`'s tool is optional: with none armed, empty-space drags
     /// orbit instead of drawing, so a plane can be sketched from any angle.)

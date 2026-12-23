@@ -124,8 +124,8 @@ struct RevolveGizmoOverlay: View {
         var liftDirection: CGVector?
     }
 
-    private func projectFaces(_ slab: GizmoSlab, eye: SIMD3<Float>,
-                              cam: any ViewportCameraControl) -> [MoveGizmoOverlay.ProjectedFace]? {
+    static func projectFaces(_ slab: GizmoSlab, eye: SIMD3<Float>,
+                             cam: any ViewportCameraControl) -> [MoveGizmoOverlay.ProjectedFace]? {
         var out: [MoveGizmoOverlay.ProjectedFace] = []
         for face in slab.visibleFaces(eye: eye) {
             let pts = face.points.compactMap {
@@ -159,7 +159,7 @@ struct RevolveGizmoOverlay: View {
            let slab = Self.ringArrowSlab(state, unit: cam.gizmoWorldScale(at: hf)) {
             let eyeF = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z))
             eye = eyeF
-            faces = projectFaces(slab, eye: eyeF, cam: cam)
+            faces = Self.projectFaces(slab, eye: eyeF, cam: cam)
         }
         let lift = Self.liftScreenPoint(state, control: cam)
         var liftFaces: [MoveGizmoOverlay.ProjectedFace]?
@@ -169,7 +169,7 @@ struct RevolveGizmoOverlay: View {
             let eyeF = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z))
             eye = eyeF
             if let slab = Self.liftArrowSlab(state, eye: eyeF, unit: cam.gizmoWorldScale(at: lf)) {
-                liftFaces = projectFaces(slab, eye: eyeF, cam: cam)
+                liftFaces = Self.projectFaces(slab, eye: eyeF, cam: cam)
             }
         }
         var liftDirection: CGVector?
@@ -218,13 +218,12 @@ struct RevolveGizmoOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .onChange(of: pillDrawn, initial: true) { _, isDrawn in syncValuePill(isDrawn) }
-        .onChange(of: viewModel.showToolOptions) { _, _ in syncValuePill(pillDrawn) }
     }
 
     /// Tells the options button whether this pill is up (only while a
     /// revolve is armed; `ExtrudeGizmoOverlay` reports for the others).
     private func syncValuePill(_ isDrawn: Bool) {
-        guard viewModel.toolOutline?.kind == .revolve, !viewModel.showToolOptions,
+        guard viewModel.toolOutline?.kind == .revolve,
               viewModel.valuePillOnScreen != isDrawn else { return }
         viewModel.valuePillOnScreen = isDrawn
     }
@@ -352,7 +351,10 @@ struct RevolveGizmoOverlay: View {
     @ViewBuilder
     private func pill(_ text: String, color: Color) -> some View {
         if viewModel.editingRevolveAngle {
-            RevolveValueArrowField(viewModel: viewModel, handle: .angle)
+            ArrowValueField(
+                placeholder: "°", identifier: "RevolveAngleArrowField",
+                initial: (viewModel.revolveAngleLabel ?? "").replacingOccurrences(of: "°", with: ""),
+                commit: { viewModel.commitRevolveAngleEdit($0) })
         } else {
             Button {
                 viewModel.beginRevolveAngleEdit()
@@ -383,7 +385,12 @@ struct RevolveGizmoOverlay: View {
     @ViewBuilder
     private func elevationPill(_ text: String, color: Color) -> some View {
         if viewModel.editingRevolveElevation {
-            RevolveValueArrowField(viewModel: viewModel, handle: .elevation)
+            let unit = AppSettings.shared.unit
+            ArrowValueField(
+                placeholder: unit.symbol, identifier: "RevolveElevationArrowField",
+                initial: String(format: "%.\(unit.lengthDecimals)f",
+                                unit.display(fromMM: viewModel.toolContext?.elevation ?? 0)),
+                commit: { viewModel.commitRevolveElevationEdit($0) })
         } else {
             Button {
                 viewModel.beginRevolveElevationEdit()
@@ -405,15 +412,18 @@ struct RevolveGizmoOverlay: View {
 }
 
 /// A pill as a field: the app's keypad (or the system keyboard), the
-/// typed value evaluated like Extrude's pill, then Done. The angle in
-/// degrees, or the elevation in display units.
-private struct RevolveValueArrowField: View {
-    @Bindable var viewModel: EditorViewModel
-    let handle: RevolveHandle
+/// typed text handed to `commit` (Revolve's angle and elevation, Sweep's
+/// twist).
+struct ArrowValueField: View {
+    let placeholder: String
+    let identifier: String
+    /// The value as a bare number in the field's unit.
+    let initial: String
+    let commit: (String) -> Void
     @State private var text = ""
     @State private var padOpen = false
     @State private var usingSystemKeyboard = AppSettings.prefersSystemKeyboard
-    /// The seeded angle starts selected: the first digit replaces it.
+    /// The seeded value starts selected: the first digit replaces it.
     @State private var initialValueSelected = true
     @FocusState private var focused: Bool
 
@@ -427,7 +437,7 @@ private struct RevolveValueArrowField: View {
                     initialValueSelected: $initialValueSelected,
                     onCommit: {
                         padOpen = false
-                        commit()
+                        commit(text)
                     },
                     onSwitchToSystemKeyboard: {
                         padOpen = false
@@ -440,7 +450,7 @@ private struct RevolveValueArrowField: View {
     }
 
     private var field: some View {
-        TextField(handle == .angle ? "°" : AppSettings.shared.unit.symbol, text: $text)
+        TextField(placeholder, text: $text)
             .keyboardType(.numbersAndPunctuation)
             .autocorrectionDisabled()
             .multilineTextAlignment(.trailing)
@@ -454,8 +464,8 @@ private struct RevolveValueArrowField: View {
             .focused($focused)
             .allowsHitTesting(usingSystemKeyboard)
             .submitLabel(.done)
-            .onSubmit { commit() }
-            .accessibilityIdentifier(handle == .angle ? "RevolveAngleArrowField" : "RevolveElevationArrowField")
+            .onSubmit { commit(text) }
+            .accessibilityIdentifier(identifier)
             .contentShape(Rectangle())
             .onTapGesture {
                 if !usingSystemKeyboard {
@@ -464,27 +474,8 @@ private struct RevolveValueArrowField: View {
                 }
             }
             .onAppear {
-                text = initialText
+                text = initial
                 if usingSystemKeyboard { focused = true } else { padOpen = true }
             }
-    }
-
-    /// The value as a bare number in the field's unit.
-    private var initialText: String {
-        switch handle {
-        case .angle:
-            return (viewModel.revolveAngleLabel ?? "").replacingOccurrences(of: "°", with: "")
-        case .elevation:
-            let unit = AppSettings.shared.unit
-            let value = unit.display(fromMM: viewModel.toolContext?.elevation ?? 0)
-            return String(format: "%.\(unit.lengthDecimals)f", value)
-        }
-    }
-
-    private func commit() {
-        switch handle {
-        case .angle: viewModel.commitRevolveAngleEdit(text)
-        case .elevation: viewModel.commitRevolveElevationEdit(text)
-        }
     }
 }

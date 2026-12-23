@@ -869,6 +869,7 @@ extension EditorView {
                 ZStack {
                     ExtrudeGizmoOverlay(viewModel: viewModel)
                     RevolveGizmoOverlay(viewModel: viewModel)
+                    SweepGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)
                     PinnedMeasurementsOverlay(viewModel: viewModel)
@@ -906,7 +907,7 @@ extension EditorView {
                     SelectionInfoBar(viewModel: viewModel)
                     // (Chamfer, Fillet, Shell, Replace / Delete Face, Plane,
                     // Axis, Scale, Rotate, Pattern and the primitive edit draw
-                    // no bar: the top tool pill and the options popover.)
+                    // no bar: the top tool pill and the options window.)
                     if viewModel.mode.sketchTool == .offset {
                         sketchOffsetBar(viewModel)
                     } else {
@@ -1668,6 +1669,8 @@ extension EditorView {
                                 viewModel.cancelShellCommit()
                             } else if viewModel.isComputingRevolveCommit {
                                 viewModel.cancelRevolveCommit()
+                            } else if viewModel.isComputingSweepCommit {
+                                viewModel.cancelSweepCommit()
                             } else {
                                 viewModel.cancelBooleanComputation()
                             }
@@ -1783,13 +1786,14 @@ extension EditorView {
             // The sketch hint hangs from the top edge, in the top bar's row.
             .overlay(alignment: .top) { topBarSketchHint(viewModel) }
             .overlay(alignment: .top) { topBarToolPill(viewModel) }
-            // A body tool's popover belongs to that tool.
+            // Over the pill: dragged up there, its header must stay in reach.
+            .overlay { ToolOptionsWindow(viewModel: viewModel) }
+            // A body tool's options belong to that tool.
             .onChange(of: viewModel.activeBodyTool) { _, _ in viewModel.showToolOptions = false }
             // The draft follows the edited body and its size (another body,
             // an undo, a drag), so a stale draft is never pushed back.
             .onChange(of: viewModel.editingPrimitiveBody?.primitive, initial: true) { _, _ in
-                viewModel.primitiveDraft = viewModel.editingPrimitiveBody?.primitive
-                    .map(PrimitiveFields.values(for:)) ?? []
+                viewModel.loadPrimitiveDraft()
             }
             .dismissibleSheet(isPresented: Bindable(viewModel).showHelixOptions) {
                 HelixOptionsSheet(

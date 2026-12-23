@@ -3,7 +3,7 @@
 //  modlr3d
 //
 //  The Extrude-family tools' controls as a vertical, grouped form (an inset
-//  list) in a popover, instead of a wide bar along the bottom: Extrude,
+//  list) in a floating window (`ToolOptionsWindow`): Extrude,
 //  Offset Face, Diameter, Revolve, Offset Plane, Sweep and Loft. The fields
 //  are the bar's own (`ExtrudeDistanceField`, `ToolNumberField`) and keep
 //  their accessibility identifiers.
@@ -14,17 +14,30 @@
 
 import SwiftUI
 
-/// The small sliders button that opens the options popover. Shown in exactly
-/// one place (`EditorViewModel.toolOptionsLocation`); the popover hangs off
-/// whichever instance is on screen.
+/// The small sliders button that opens the options window
+/// (`ToolOptionsWindow`). Shown in exactly one place
+/// (`EditorViewModel.toolOptionsLocation`).
 struct ToolOptionsButton: View {
     @Bindable var viewModel: EditorViewModel
     var diameter: CGFloat = 28
+    /// In the top tool pill: the window opens under the whole pill, whose
+    /// frame this is, not beside the button.
+    var pill: (() -> CGRect)?
+
+    /// Kept outside the view's state proper: the button moves with every
+    /// frame of a drag and nothing drawn depends on where it is.
+    private final class Place { var frame: CGRect = .zero }
+    @State private var place = Place()
 
     var body: some View {
         let open = viewModel.showToolOptions
         Button {
-            viewModel.showToolOptions.toggle()
+            // The window opens beside the button and then lets go of it.
+            if !open {
+                viewModel.toolOptionsAnchor = pill?() ?? place.frame
+                viewModel.toolOptionsOpensUnder = pill != nil
+            }
+            viewModel.showToolOptions = !open
         } label: {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 13, weight: .semibold))
@@ -46,10 +59,7 @@ struct ToolOptionsButton: View {
         .accessibilityLabel("Tool Options")
         .accessibilityAddTraits(open ? .isSelected : [])
         .accessibilityIdentifier("ToolOptionsButton")
-        .popover(isPresented: $viewModel.showToolOptions) {
-            ToolOptionsForm(viewModel: viewModel)
-                .presentationCompactAdaptation(.popover)
-        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place.frame = $0 }
     }
 }
 
@@ -68,8 +78,10 @@ struct ToolOptionsForm: View {
                 BodyToolOptionsForm(viewModel: viewModel, tool: tool)
             }
         }
-        .padding(16)
-        .frame(width: 300)
+        // The window's header is the space above.
+        .padding([.horizontal, .bottom], 16)
+        .padding(.top, 4)
+        .frame(width: ToolOptionsWindowLayout.width)
         .onDisappear {
             // A field closed with its keyboard up keeps no claim on Apply.
             viewModel.extrudeEntry.isFocused = false
@@ -86,9 +98,7 @@ struct ToolOptionsForm: View {
         } else {
             switch outline.kind {
             case .extrude:
-                if viewModel.mode == .pickingSweepPath {
-                    sweepOptions(outline)
-                } else if outline.offsetFace {
+                if outline.offsetFace {
                     offsetFaceOptions(outline)
                 } else if let radius = outline.cylinderRadius {
                     diameterOptions(radius: radius)
@@ -151,17 +161,7 @@ struct ToolOptionsForm: View {
                 }
             }
             // The result's Boolean: a manual override (spec §4.1).
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Result")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
-                    ForEach(BooleanOverride.allCases, id: \.self) { kind in
-                        resultChip(kind, selected: outline.booleanOverride == kind)
-                    }
-                }
-            }
+            resultChips(selected: outline.booleanOverride)
             if outline.hasSourceBody {
                 OptionGroup {
                     Button {
@@ -177,6 +177,20 @@ struct ToolOptionsForm: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("MakeOffsetPlaneButton")
                     .disabled(viewModel.isComputingFaceCommit)
+                }
+            }
+        }
+    }
+
+    private func resultChips(selected: BooleanOverride?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Result")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
+                ForEach(BooleanOverride.allCases, id: \.self) { kind in
+                    resultChip(kind, selected: selected == kind)
                 }
             }
         }
@@ -328,7 +342,7 @@ struct ToolOptionsForm: View {
                     .accessibilityIdentifier("RevolveAxisChip")
                 }
                 OptionRow(L("Angle")) {
-                    revolveStepper(
+                    valueStepper(
                         prefix: "RevolveAngle", placeholder: L("Angle"), kind: .plain,
                         decrease: L("Decrease angle"), increase: L("Increase angle"),
                         get: { viewModel.toolContext?.angle ?? 360 },
@@ -336,7 +350,7 @@ struct ToolOptionsForm: View {
                         step: { viewModel.stepRevolveAngle(up: $0) })
                 }
                 OptionRow(L("Elevation")) {
-                    revolveStepper(
+                    valueStepper(
                         prefix: "RevolveElevation", placeholder: L("Elevation"), kind: .length,
                         decrease: L("Decrease elevation"), increase: L("Increase elevation"),
                         get: { viewModel.toolContext?.elevation ?? 0 },
@@ -344,35 +358,30 @@ struct ToolOptionsForm: View {
                         step: { viewModel.stepRevolveElevation(up: $0) })
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Result")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 4)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
-                    ForEach(BooleanOverride.allCases, id: \.self) { kind in
-                        resultChip(kind, selected: viewModel.toolOutline?.booleanOverride == kind)
-                    }
-                }
-            }
-            // The reason takes the hint's place, at a fixed height: a value
-            // passes through invalid ones while it is typed, and a popover
-            // that resizes moves the keypad from under the next tap.
+            resultChips(selected: viewModel.toolOutline?.booleanOverride)
             let reason = viewModel.revolveInvalidReason
-            Text(reason ?? L("Drag the ring to turn, or the arrow to raise"))
-                .font(.footnote)
-                .foregroundStyle(reason == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
-                .lineLimit(3, reservesSpace: true)
-                .padding(.horizontal, 4)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier(reason == nil ? "RevolveHint" : "RevolveRefusal")
+            hint(reason ?? L("Drag the ring to turn, or the arrow to raise"), isRefusal: reason != nil,
+                 identifier: "Revolve")
         }
         .disabled(viewModel.isComputingRevolveCommit)
     }
 
-    /// One of Revolve's − / field / + rows; identifiers are `prefix` plus
+    /// What to do, or why it can't be built, at a fixed height: a value
+    /// passes through invalid ones while it is typed, and a form that
+    /// resizes moves the keypad from under the next tap.
+    private func hint(_ text: String, isRefusal: Bool, identifier: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(isRefusal ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            .lineLimit(3, reservesSpace: true)
+            .padding(.horizontal, 4)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier(identifier + (isRefusal ? "Refusal" : "Hint"))
+    }
+
+    /// A − / field / + row (Revolve, Sweep); identifiers are `prefix` plus
     /// Minus, Field and Plus.
-    private func revolveStepper(
+    private func valueStepper(
         prefix: String, placeholder: String, kind: ExpressionValueField.Kind,
         decrease: String, increase: String,
         get: @escaping () -> Double, set: @escaping (Double) -> Void,
@@ -423,11 +432,114 @@ struct ToolOptionsForm: View {
 
     // MARK: Sweep, Loft
 
+    /// Sweep: what is swept and along what, then how. The numbers are read
+    /// from the live context by their own fields, so a drag on the twist
+    /// arrow leaves the rest of the form alone.
     private func sweepOptions(_ outline: EditorViewModel.ToolOutline) -> some View {
-        let count = outline.sweepPathCount
-        return note(count == 0
-            ? L("Tap sketch lines or arcs to build the path")
-            : LCount(count, one: "\(count) path segment", other: "\(count) path segments"))
+        VStack(alignment: .leading, spacing: 12) {
+            OptionGroup {
+                OptionRow(L("Profile")) {
+                    optionChip(viewModel.sweepPicksProfile ? L("Tap a profile") : L("1 profile"))
+                    Button(viewModel.sweepPicksProfile ? L("Done") : L("Change")) {
+                        viewModel.toggleSweepProfilePick()
+                    }
+                    .font(.callout)
+                    .accessibilityIdentifier("SweepProfileEdit")
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    OptionRow(L("Path")) {
+                        if outline.sweepPathCount == 0 {
+                            Text(L("Tap lines or arcs")).font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            Button(L("Clear All")) { viewModel.clearSweepPath() }
+                                .font(.callout)
+                                .accessibilityIdentifier("SweepClearPath")
+                        }
+                    }
+                    if outline.sweepPathCount > 0 {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 6)],
+                                  alignment: .leading, spacing: 6) {
+                            ForEach(Array(outline.sweepPathIDs.enumerated()), id: \.element) { index, id in
+                                optionChip(viewModel.sweepPathName(id), clear: L("Remove from path"),
+                                           identifier: "SweepPathChip-\(index)") {
+                                    viewModel.toggleSweepPathEntity(id)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                    }
+                }
+            }
+            if let choices = outline.sweepChoices {
+                OptionGroup {
+                    sweepPicker(L("Profile Position"), "SweepPosition", choices.position, SweepPosition.allCases,
+                                title: \.title) { picked in viewModel.updateSweepDesign { $0.position = picked } }
+                    sweepPicker(L("Orientation"), "SweepOrientation", choices.orientation,
+                                SweepOrientation.allCases, title: \.title) { picked in
+                        viewModel.updateSweepDesign { $0.orientation = picked }
+                    }
+                    OptionRow(L("Twist")) {
+                        valueStepper(
+                            prefix: "SweepTwist", placeholder: L("Twist"), kind: .plain,
+                            decrease: L("Decrease twist"), increase: L("Increase twist"),
+                            get: { viewModel.toolContext?.sweepDesign?.twist.value ?? 0 },
+                            set: { viewModel.setSweepTwist($0) },
+                            step: { viewModel.stepSweepTwist(up: $0) })
+                    }
+                    OptionRow(L("Scale")) {
+                        valueStepper(
+                            prefix: "SweepScale", placeholder: L("Scale"), kind: .plain,
+                            decrease: L("Decrease scale"), increase: L("Increase scale"),
+                            get: { viewModel.toolContext?.sweepDesign?.scale.value ?? 1 },
+                            set: { viewModel.setSweepScale($0) },
+                            step: { viewModel.stepSweepScale(up: $0) })
+                    }
+                    // Sections that never turn have no corner to shape.
+                    sweepPicker(L("Corner Type"), "SweepCorner", choices.corner, SweepCorner.allCases,
+                                title: \.title) { picked in viewModel.updateSweepDesign { $0.corner = picked } }
+                        .disabled(choices.orientation == .parallelToProfile)
+                }
+            }
+            resultChips(selected: outline.booleanOverride)
+        }
+        .disabled(viewModel.isComputingSweepCommit)
+    }
+
+    private func sweepPicker<Choice: Hashable>(
+        _ label: String, _ identifier: String, _ selected: Choice, _ choices: [Choice],
+        title: @escaping (Choice) -> String, pick: @escaping (Choice) -> Void
+    ) -> some View {
+        OptionRow(label) {
+            Picker(label, selection: Binding(get: { selected }, set: pick)) {
+                ForEach(choices, id: \.self) { Text(title($0)).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityIdentifier(identifier)
+        }
+    }
+
+    /// A capsule naming one pick, with an x when it can be taken back.
+    private func optionChip(_ text: String, clear: String = "", identifier: String = "",
+                            action: (() -> Void)? = nil) -> some View {
+        HStack(spacing: 4) {
+            Text(text).lineLimit(1)
+            if let action {
+                Button(action: action) { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(clear)
+                    .accessibilityIdentifier(identifier + "-Clear")
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
     }
 
     private func loftOptions(_ outline: EditorViewModel.ToolOutline) -> some View {

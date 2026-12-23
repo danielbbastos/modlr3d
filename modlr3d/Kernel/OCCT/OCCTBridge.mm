@@ -2564,6 +2564,216 @@ static void M3DFillLoftHistory(OCCTShapeHistory *history,
     }
 }
 
+/// The exact spine of a designed sweep (see `pipedShapeWithOuterLoop:` for
+/// the records). A null wire on any bad piece.
+static TopoDS_Wire M3DSweepPathWire(NSData *path) {
+    const double *p = (const double *)path.bytes;
+    const size_t total = path.length / sizeof(double);
+    BRepBuilderAPI_MakeWire mw;
+    size_t i = 0;
+    auto at = [&](size_t k) { return gp_Pnt(p[k], p[k + 1], p[k + 2]); };
+    while (i < total) {
+        const int kind = (int)p[i++];
+        TopoDS_Edge edge;
+        if (kind == 0) {
+            if (i + 6 > total) return TopoDS_Wire();
+            BRepBuilderAPI_MakeEdge me(at(i), at(i + 3));
+            if (!me.IsDone()) return TopoDS_Wire();
+            edge = me.Edge();
+            i += 6;
+        } else if (kind == 1) {
+            if (i + 9 > total) return TopoDS_Wire();
+            GC_MakeArcOfCircle arc(at(i), at(i + 3), at(i + 6));
+            if (!arc.IsDone()) return TopoDS_Wire();
+            BRepBuilderAPI_MakeEdge me(arc.Value());
+            if (!me.IsDone()) return TopoDS_Wire();
+            edge = me.Edge();
+            i += 9;
+        } else {
+            if (i >= total) return TopoDS_Wire();
+            const size_t spans = (size_t)p[i++];
+            if (spans < 1 || i + spans + 3 * (3 * spans + 1) > total) return TopoDS_Wire();
+            const double *intervals = p + i;
+            i += spans;
+            TColgp_Array1OfPnt poles(1, (Standard_Integer)(3 * spans + 1));
+            for (size_t k = 0; k < 3 * spans + 1; ++k) {
+                poles.SetValue((Standard_Integer)k + 1, at(i + 3 * k));
+            }
+            i += 3 * (3 * spans + 1);
+            TColStd_Array1OfReal knots(1, (Standard_Integer)(spans + 1));
+            TColStd_Array1OfInteger mults(1, (Standard_Integer)(spans + 1));
+            double t = 0;
+            knots.SetValue(1, 0.0);
+            mults.SetValue(1, 4);
+            for (size_t k = 0; k < spans; ++k) {
+                t += std::max(std::fabs(intervals[k]), 1e-9);
+                knots.SetValue((Standard_Integer)k + 2, t);
+                mults.SetValue((Standard_Integer)k + 2, k + 1 == spans ? 4 : 3);
+            }
+            Handle(Geom_BSplineCurve) curve = new Geom_BSplineCurve(poles, knots, mults, 3);
+            // Smooth joints lose their extra knots; a real kink keeps them.
+            for (Standard_Integer k = curve->NbKnots() - 1; k >= 2; --k) {
+                try { curve->RemoveKnot(k, 2, 1.0e-6); } catch (...) {}
+            }
+            BRepBuilderAPI_MakeEdge me(curve);
+            if (!me.IsDone()) return TopoDS_Wire();
+            edge = me.Edge();
+        }
+        mw.Add(edge);
+        if (!mw.IsDone()) return TopoDS_Wire();
+    }
+    return mw.IsDone() ? mw.Wire() : TopoDS_Wire();
+}
+
+/// `shape` (drawn on z = 0) placed by an affine map of 9 doubles: origin,
+/// image of x, image of y. A rigid turn with an even scale stays a gp_Trsf,
+/// which keeps lines and circles; anything else goes through splines.
+static TopoDS_Shape M3DPlaceSection(const TopoDS_Shape &shape, const double *m) {
+    const gp_Vec x(m[3], m[4], m[5]), y(m[6], m[7], m[8]);
+    const double lx = x.Magnitude(), ly = y.Magnitude();
+    if (!(lx > 1e-9) || !(ly > 1e-9)) return TopoDS_Shape();
+    const gp_Vec cross = x.Crossed(y);
+    if (!(cross.Magnitude() > 1e-9 * lx * ly)) return TopoDS_Shape();
+    const gp_Vec n = cross.Normalized() * lx;
+    if (std::fabs(lx - ly) < 1e-9 * lx && std::fabs(x.Dot(y)) < 1e-9 * lx * ly) {
+        gp_Trsf t;
+        t.SetValues(x.X(), y.X(), n.X(), m[0], x.Y(), y.Y(), n.Y(), m[1], x.Z(), y.Z(), n.Z(), m[2]);
+        return BRepBuilderAPI_Transform(shape, t, Standard_True).Shape();
+    }
+    gp_GTrsf g;
+    for (int r = 1; r <= 3; ++r) {
+        g.SetValue(r, 1, x.Coord(r));
+        g.SetValue(r, 2, y.Coord(r));
+        g.SetValue(r, 3, n.Coord(r));
+        g.SetValue(r, 4, m[r - 1]);
+    }
+    return BRepBuilderAPI_GTransform(shape, g, Standard_True).Shape();
+}
+
++ (nullable OCCTShape *)pipedShapeWithOuterLoop:(NSData *)outerLoop
+                                     outerConic:(nullable NSData *)outerConic
+                                  outerSegments:(nullable NSData *)outerSegments
+                                          basis:(OCCTPlaneBasis *)basis
+                                           path:(NSData *)path
+                                          fixed:(BOOL)fixed
+                                   roundCorners:(BOOL)roundCorners
+                                        history:(nullable OCCTShapeHistory *)history {
+    try {
+        const TopoDS_Face face = M3DProfileFace(outerLoop, outerConic, @[], nil,
+                                                 outerSegments, nil, 0.0);
+        if (face.IsNull()) return nil;
+        BRepBuilderAPI_Transform placer(face, M3DBasisTransform(basis), Standard_True);
+        const TopoDS_Wire section = BRepTools::OuterWire(TopoDS::Face(placer.Shape()));
+        const TopoDS_Wire spine = M3DSweepPathWire(path);
+        if (section.IsNull() || spine.IsNull()) return nil;
+        BRepOffsetAPI_MakePipeShell mk(spine);
+        if (fixed) {
+            mk.SetMode(gp_Ax2(gp_Pnt(basis->_o[0], basis->_o[1], basis->_o[2]),
+                              gp_Dir(basis->_n[0], basis->_n[1], basis->_n[2]),
+                              gp_Dir(basis->_x[0], basis->_x[1], basis->_x[2])));
+            // The section never turns, so neighbouring pieces already meet.
+            mk.SetTransitionMode(BRepBuilderAPI_Transformed);
+        } else {
+            mk.SetMode(Standard_False);
+            mk.SetTransitionMode(roundCorners ? BRepBuilderAPI_RoundCorner : BRepBuilderAPI_RightCorner);
+        }
+        mk.Add(section, Standard_False, Standard_False);
+        mk.Build();
+        if (!mk.IsDone() || !mk.MakeSolid()) return nil;
+        const TopoDS_Shape solid = mk.Shape();
+        if (solid.IsNull()) return nil;
+        M3DFillSweepHistory(history, mk, placer, face, solid, nullptr,
+                             M3DCapFace(solid, mk.FirstShape()), M3DCapFace(solid, mk.LastShape()));
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = solid;
+        return out;
+    } catch (...) {
+        return nil;
+    }
+}
+
++ (nullable OCCTShape *)skinnedShapeWithOuterLoop:(NSData *)outerLoop
+                                       outerConic:(nullable NSData *)outerConic
+                                    outerSegments:(nullable NSData *)outerSegments
+                                         sections:(NSData *)sections
+                                            ruled:(BOOL)ruled {
+    const size_t count = sections.length / (9 * sizeof(double));
+    if (count < 2) return nil;
+    const double *m = (const double *)sections.bytes;
+    try {
+        const TopoDS_Face face = M3DProfileFace(outerLoop, outerConic, @[], nil,
+                                                 outerSegments, nil, 0.0);
+        if (face.IsNull()) return nil;
+        const TopoDS_Wire wire = BRepTools::OuterWire(face);
+        BRepOffsetAPI_ThruSections mk(Standard_True, ruled ? Standard_True : Standard_False);
+        // Every section is the same wire: matching them up again could only
+        // turn one against the next.
+        mk.CheckCompatibility(Standard_False);
+        for (size_t i = 0; i < count; ++i) {
+            const TopoDS_Shape placed = M3DPlaceSection(wire, m + 9 * i);
+            if (placed.IsNull()) return nil;
+            mk.AddWire(TopoDS::Wire(placed));
+        }
+        mk.Build();
+        if (!mk.IsDone() || mk.Shape().IsNull()) return nil;
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = mk.Shape();
+        return out;
+    } catch (...) {
+        return nil;
+    }
+}
+
++ (nullable OCCTShape *)bendShapeWithOuterLoop:(NSData *)outerLoop
+                                    outerConic:(nullable NSData *)outerConic
+                                 outerSegments:(nullable NSData *)outerSegments
+                                       section:(NSData *)section
+                                          bend:(NSData *)bend
+                                         angle:(double)angle
+                                         empty:(BOOL *)empty {
+    *empty = NO;
+    if (section.length < 9 * sizeof(double) || bend.length < 9 * sizeof(double)) return nil;
+    const double *b = (const double *)bend.bytes;
+    try {
+        const TopoDS_Face face = M3DProfileFace(outerLoop, outerConic, @[], nil,
+                                                 outerSegments, nil, 0.0);
+        if (face.IsNull()) return nil;
+        const TopoDS_Shape placed = M3DPlaceSection(face, (const double *)section.bytes);
+        if (placed.IsNull()) return nil;
+        Bnd_Box box;
+        BRepBndLib::Add(placed, box);
+        const gp_Pnt pivot(b[0], b[1], b[2]);
+        box.Add(pivot);
+        const double reach = 2.0 * std::sqrt(box.SquareExtent()) + 1.0;
+        const gp_Vec axis = gp_Vec(gp_Dir(b[3], b[4], b[5])) * reach;
+        const gp_Vec outward = gp_Vec(gp_Dir(b[6], b[7], b[8])) * reach;
+        BRepBuilderAPI_MakePolygon half;
+        half.Add(pivot.Translated(-axis));
+        half.Add(pivot.Translated(axis));
+        half.Add(pivot.Translated(axis + outward));
+        half.Add(pivot.Translated(outward - axis));
+        half.Close();
+        BRepBuilderAPI_MakeFace halfFace(half.Wire(), Standard_True);
+        if (!halfFace.IsDone()) return nil;
+        BRepAlgoAPI_Common common(placed, halfFace.Face());
+        if (!common.IsDone()) return nil;
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(common.Shape(), props);
+        if (std::fabs(props.Mass()) < 1e-9) {
+            *empty = YES;
+            return nil;
+        }
+        BRepPrimAPI_MakeRevol mk(common.Shape(), gp_Ax1(pivot, gp_Dir(b[3], b[4], b[5])), angle);
+        mk.Build();
+        if (!mk.IsDone() || mk.Shape().IsNull()) return nil;
+        OCCTShape *out = [OCCTShape new];
+        out->_shape = mk.Shape();
+        return out;
+    } catch (...) {
+        return nil;
+    }
+}
+
 /// One screw-swept wire: a pipe shell along the exact helix with a CONSTANT
 /// binormal equal to the axis. OCCT keeps the angular relation between the
 /// section and that trihedron (T, N = axis x T, B = T x N) constant; on a

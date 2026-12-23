@@ -29,7 +29,8 @@ final class SweepLoftUITests: XCTestCase {
 
         // Circle left of center on the ground plane.
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        startSketchTool(app, "Circle")
+        app.buttons["SketchGroup"].tap() // enters a sketch
+        tapRailItem(app, id: "Circle")
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
         sleep(2) // camera animation
         lookAtSketch(app)
@@ -52,13 +53,14 @@ final class SweepLoftUITests: XCTestCase {
         app.buttons["ExitSketchButton"].tap()
 
         // Tap the circle fill → Extrude tool with a Sweep option.
+        sleep(1)
         circleCenter.tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5),
                       "Tapping a filled profile should start the profile tool")
 
         app.buttons["Sweep"].firstMatch.tap()
         XCTAssertTrue(
-            app.staticTexts["Tap sketch lines to build the sweep path"].waitForExistence(timeout: 3),
+            app.staticTexts["Tap sketch lines or arcs to build the path"].waitForExistence(timeout: 3),
             "Sweep should prompt for path entities"
         )
 
@@ -70,12 +72,32 @@ final class SweepLoftUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["2 path segments"].waitForExistence(timeout: 3),
                       "The second tapped line should chain onto the path")
 
-        // Commit: the swept body is created and selected.
+        // The settings float: they stay put while the twist arrow, which
+        // carries their button, moves; and they can be dragged by the header.
+        XCTAssertTrue(app.descendants(matching: .any)["SweepTwistHandle"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["ToolOptionsButton"].firstMatch.tap()
+        let title = app.staticTexts["ToolOptionsWindowTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        let before = title.frame
+        let pill = app.buttons["SweepTwistValue"].firstMatch
+        let pillBefore = pill.frame
+        for _ in 0..<3 { app.buttons["SweepTwistPlus"].firstMatch.tap() }
+        XCTAssertEqual(pill.value as? String, "15°")
+        XCTAssertNotEqual(pill.frame, pillBefore, "the arrow turned")
+        XCTAssertEqual(title.frame, before, "the window did not follow it")
+        let grip = title.coordinate(withNormalizedOffset: CGVector(dx: 1.5, dy: 0.5))
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: -60, dy: 90)))
+        XCTAssertEqual(title.frame.minX, before.minX - 60, accuracy: 12)
+        for _ in 0..<3 { app.buttons["SweepTwistMinus"].firstMatch.tap() }
+        app.buttons["ToolOptionsClose"].firstMatch.tap()
+        XCTAssertFalse(title.waitForExistence(timeout: 1))
+
+        // Commit: the tool closes on the swept body. Done waits for the exact
+        // build off the main thread.
         app.buttons["ToolApplyButton"].tap()
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 5))
-        XCTAssertTrue(deleteButton.isEnabled, "Swept body should be selected")
-        XCTAssertFalse(app.staticTexts["Tap sketch lines to build the sweep path"].exists)
+        XCTAssertTrue(app.buttons["ToolApplyButton"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Something Went Wrong"].exists)
+        XCTAssertFalse(app.staticTexts["Tap sketch lines or arcs to build the path"].exists)
 
         // Four undoable commands: circle, line 1, line 2, sweep body.
         let undo = app.buttons["UndoButton"]

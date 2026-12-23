@@ -20,7 +20,7 @@ extension EditorViewModel {
     /// A Done is computing: the "Computing…" card is up.
     var isComputingCommit: Bool {
         isComputingBoolean || isComputingFaceCommit || isComputingBlendCommit
-            || isComputingShellCommit || isComputingRevolveCommit
+            || isComputingShellCommit || isComputingRevolveCommit || isComputingSweepCommit
     }
 
     /// Something is still on its way into the document.

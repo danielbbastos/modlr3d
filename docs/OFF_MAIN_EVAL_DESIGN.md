@@ -328,9 +328,8 @@ holds the ticket of the stage now queued or running).
   through `DocumentSession.enqueueWork`: a snapshot on main in the queue's turn,
   the work detached, the landing on main inside the slot. Asked for from a
   request's `then` (the fallback after a failed replay) it goes to the front, so
-  an Undo tapped meanwhile waits behind it. A target that moved
-  or changed while its boolean ran is computed again, never overwritten with a
-  stale mesh.
+  an Undo tapped meanwhile waits behind it. A target that moved or changed while
+  its boolean ran is computed again, never overwritten with a stale mesh.
 - **Undo order.** A sketch edit, a drag included, is in the document at once and
   its rebuild waits (`editApplied`). Those rebuilds run before anything else
   waiting, and a request whose landing finds one waiting gives way to it: work
@@ -339,10 +338,10 @@ holds the ticket of the stage now queued or running).
   solids stay in the edit's own steps, never in the Done's, whether it was made
   before or after an Undo tapped meanwhile.
 - **Drags.** No queued result lands while a drag, or the open Rotate around Axis
-  tool, is changing the document (`EditorViewModel.isDraggingDocument`): the drag amends the top
-  undo step on every move, and a live preview puts the bodies back at its end.
-  The landing waits for the drag's end (`holdDuringDrag`).
-  An Undo tapped while that tool holds a Done closes the tool.
+  tool, is changing the document (`EditorViewModel.isDraggingDocument`): the
+  drag amends the top undo step on every move, and a live preview puts the
+  bodies back at its end. The landing waits for that (`holdDuringDrag`). An Undo
+  tapped while that tool holds a Done closes the tool.
 - **Cancel** works through every stage: the search, the replay and the mesh
   boolean. `cancelRebuild` drops the request, stops the kernel through its
   cancel token and records nothing. A stopped warm-up never joins the memo,
@@ -388,3 +387,23 @@ Still open:
   without the result until it is opened again: nothing draws without a screen.
 - A cut through bodies with and without history makes the meshes, then replays.
   A body without history moved during that replay is put back where it was cut.
+
+## Sweep's live preview (2026-12-23)
+
+The Sweep tool works as Revolve does: a light mesh at once on the main actor,
+the exact solid off it.
+
+- **Mesh** (`ApproximateSweep`): sections along the path from `SweepLayout`,
+  which the exact solid is built from too, so both agree on where the profile
+  sits, how it turns at corners and where it starts. While the twist arrow is
+  dragged it has half the fineness and a cap of 60k triangles, and no kernel
+  job starts; a pause validates the twist once.
+- **Exact solid** (`SweepSolidKit`): one job at a time through
+  `PreviewJobQueue` under `PreviewKernelGate`, cancelled by a newer value or by
+  closing the tool. It replaces the mesh only if path and settings still match.
+  A refusal keeps the last good solid on screen and says why.
+- **Done** reuses the exact solid, or waits for it under the "Computing…"
+  panel, then looks for touched bodies with it (the search above).
+- **Edges and facets:** a twisted flat side is split across its width, since
+  the display edges are creases over 20° and one wide facet per section would
+  draw as lines. A committed new body shows this light mesh.

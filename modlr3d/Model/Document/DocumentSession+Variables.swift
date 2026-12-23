@@ -51,6 +51,14 @@ extension DocumentSession {
             guard a != nil || e != nil else { return nil }
             return .revolve(profile: profile, plane: plane, axis: axis, angle: a ?? angle,
                             boolean: boolean, elevation: e ?? elevation)
+        case let .sweep(profile, plane, spine, boolean, helix, design?):
+            let twist = updated(design.twist), scale = updated(design.scale)
+            guard twist != nil || scale != nil else { return nil }
+            var next = design
+            next.twist = twist ?? design.twist
+            next.scale = scale ?? design.scale
+            return .sweep(profile: profile, plane: plane, spine: spine, boolean: boolean,
+                          helix: helix, design: next)
         case let .pushPull(face, distance, mode):
             guard let d = updated(distance) else { return nil }
             return .pushPull(face: face, distance: d, mode: mode)
@@ -72,6 +80,7 @@ extension DocumentSession {
         switch kind {
         case let .extrude(_, _, distance, _, _, _): exprs = [distance]
         case let .revolve(_, _, _, angle, _, elevation): exprs = [angle] + [elevation].compactMap { $0 }
+        case let .sweep(_, _, _, _, _, design?): exprs = [design.twist, design.scale]
         case let .pushPull(_, distance, _): exprs = [distance]
         case let .scaleFace(_, factor): exprs = [factor]
         case let .rotateFace(_, angle, _): exprs = [angle]
