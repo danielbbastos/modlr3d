@@ -29,6 +29,14 @@ final class ExtrudeFlowUITests: XCTestCase {
         start.press(forDuration: 0.15, thenDragTo: end)
 
         app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app)
+    }
+
+    /// The extruded bodies in the Items panel, which this opens.
+    private func listedBodies(in app: XCUIApplication) -> XCUIElementQuery {
+        app.buttons["ItemsButton"].tap()
+        XCTAssertTrue(app.staticTexts["Bodies"].waitForExistence(timeout: 3))
+        return app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'ItemRow-Extrude'"))
     }
 
     func testTapProfileThenExtrudeButton() throws {
@@ -48,11 +56,10 @@ final class ExtrudeFlowUITests: XCTestCase {
         // Arming starts at zero height — type one to commit.
         typeExtrudeHeight(app)
 
-        // Commit selects the new body: Delete lights up, extrude bar dismisses.
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
-        XCTAssertTrue(deleteButton.isEnabled)
+        // Commit closes the tool, leaves nothing selected and adds the body.
         XCTAssertFalse(app.staticTexts["Extrude"].exists)
+        XCTAssertFalse(app.buttons["DeleteButton"].isEnabled, "A finished tool leaves nothing selected")
+        XCTAssertEqual(listedBodies(in: app).count, 1, "The extrude should add one body")
     }
 
     func testSymmetricToggleCommitsExtrude() throws {
@@ -69,18 +76,25 @@ final class ExtrudeFlowUITests: XCTestCase {
 
         // Symmetric sides: distance is per-side, the solid grows both ways
         // (total depth 2× — asserted at the kernel level in ProfileTests).
-        let symmetric = app.buttons["Symmetric"].firstMatch
-        XCTAssertTrue(symmetric.waitForExistence(timeout: 3), "Extrude bar shows the Symmetric toggle")
-        symmetric.tap()
+        openToolOptions(app)
+        let symmetric = app.switches["ExtrudeSymmetricToggle"].firstMatch
+        XCTAssertTrue(symmetric.waitForExistence(timeout: 3), "Extrude's settings show the Symmetric toggle")
+        XCTAssertEqual(symmetric.value as? String, "0")
+        symmetric.switches.firstMatch.tap()
+        XCTAssertEqual(symmetric.value as? String, "1")
 
         typeExtrudeHeight(app)
 
-        // Commit selects the new body; two undoable commands (sketch + extrude).
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
-        XCTAssertTrue(deleteButton.isEnabled)
+        // The committed extrude is symmetric, in History as well.
         XCTAssertFalse(app.staticTexts["Extrude"].exists)
+        app.buttons["HistoryButton"].firstMatch.tap()
+        let recorded = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryOption-symmetric-'")).firstMatch
+        XCTAssertTrue(recorded.waitForExistence(timeout: 4), "History should list the extrude")
+        XCTAssertEqual(recorded.value as? String, "on")
+        app.buttons["HistoryButton"].firstMatch.tap()
 
+        // Two undoable commands (sketch + extrude).
         let undo = app.buttons["UndoButton"]
         XCTAssertTrue(undo.isEnabled)
         undo.tap() // undo symmetric extrude
@@ -106,6 +120,7 @@ final class ExtrudeFlowUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.42))
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.58)))
         app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.37, dy: 0.50)).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         typeExtrudeHeight(app)
@@ -121,26 +136,35 @@ final class ExtrudeFlowUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.60, dy: 0.58))
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.42)))
         app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.50)).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
 
-        // Boolean badge → New Body: the overlap must NOT auto-union.
-        let newBodySegment = app.buttons["New Body"].firstMatch
-        XCTAssertTrue(newBodySegment.waitForExistence(timeout: 3), "Extrude bar shows the boolean badge")
-        newBodySegment.tap()
+        // Result → New Body: the overlap must NOT auto-union.
+        openToolOptions(app)
+        let newBody = app.buttons["ExtrudeResult-New Body"].firstMatch
+        XCTAssertTrue(newBody.waitForExistence(timeout: 3), "Extrude's settings show the Result choices")
+        newBody.tap()
+        XCTAssertTrue(newBody.isSelected)
         typeExtrudeHeight(app)
 
-        // Commit selects the new body — delete it.
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
-        XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
+        // Two bodies now. Select the new one (listed last) and delete it.
+        let bodies = listedBodies(in: app)
+        XCTAssertEqual(bodies.count, 2, "New Body must not join the two")
+        bodies.element(boundBy: 1).tap()
+        let deleteButton = app.buttons["DeleteButton"]
         XCTAssertTrue(deleteButton.isEnabled)
         deleteButton.tap()
+        XCTAssertTrue(bodies.element(boundBy: 1).waitForNonExistence(timeout: 5))
+        XCTAssertEqual(bodies.count, 1)
+        app.buttons["ItemsButton"].tap()
 
-        // Body A must survive as a separate body: tapping its footprint
-        // selects it again. (Had the commit auto-unioned, deleting the result
-        // would have emptied the scene.)
+        // Body A must survive as a separate body: tapping its own part of the
+        // footprint selects it again. (Had the commit auto-unioned, deleting
+        // the result would have emptied the scene.)
         sleep(1)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.37, dy: 0.50)).tap()
+        XCTAssertFalse(deleteButton.isEnabled)
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.50)).tap()
         let predicate = NSPredicate(format: "isEnabled == true")
         expectation(for: predicate, evaluatedWith: deleteButton)
         waitForExpectations(timeout: 5)

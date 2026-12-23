@@ -130,6 +130,7 @@ final class SweepLoftUITests: XCTestCase {
                 window.coordinate(withNormalizedOffset: CGVector(dx: 0.66, dy: 0.54)))
 
         app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app)
 
         // Tap the first fill → Extrude tool with a Loft option.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.48)).tap()
@@ -137,10 +138,11 @@ final class SweepLoftUITests: XCTestCase {
 
         app.buttons["Loft"].firstMatch.tap()
         XCTAssertTrue(
-            app.staticTexts["Tap profile fills to add loft sections"].waitForExistence(timeout: 3),
+            app.staticTexts["1 section — tap more profile fills"].waitForExistence(timeout: 3),
             "Loft should prompt for more sections"
         )
-        XCTAssertTrue(app.staticTexts["1 section — tap more profile fills"].exists)
+        let apply = app.buttons["ToolApplyButton"]
+        XCTAssertFalse(apply.isEnabled, "One section can't loft")
 
         // Add the second rectangle: the section count updates.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.61, dy: 0.49)).tap()
@@ -148,16 +150,23 @@ final class SweepLoftUITests: XCTestCase {
                       "Tapping another fill should append a loft section")
 
         // Commit: coplanar sections can't loft — the tool errors and stays.
-        app.buttons["LoftCommit"].tap()
+        XCTAssertTrue(apply.isEnabled)
+        apply.tap()
         XCTAssertTrue(app.staticTexts["Something Went Wrong"].waitForExistence(timeout: 3),
                       "Coplanar loft sections should be rejected")
         app.buttons["OK"].tap()
 
-        // Cancel back to the extrude bar, then out entirely.
-        app.buttons["Cancel"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 3),
+        XCTAssertTrue(app.staticTexts["2 sections — tap more profile fills"].exists,
+                      "The refused loft keeps its sections")
+
+        // Cancel back to Extrude, then out entirely. (The rail lists Extrude
+        // all along, so the tool pill's instruction tells the two apart.)
+        let cancel = app.buttons["ToolCancelButton"]
+        cancel.tap()
+        XCTAssertTrue(app.staticTexts["Drag the arrow, or type a distance"].waitForExistence(timeout: 3),
                       "Cancelling the loft pick should return to Extrude")
-        app.buttons["Cancel"].firstMatch.tap()
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.staticTexts["Extrude"].exists)
 
         // Only the two sketch entities are undoable.

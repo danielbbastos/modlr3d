@@ -38,6 +38,7 @@ final class NumericFieldSelectUITests: XCTestCase {
         p(0.45, 0.45).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
 
+        openToolOptions(app)
         let field = app.textFields["Distance"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         let seeded = (field.value as? String) ?? ""

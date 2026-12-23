@@ -36,14 +36,9 @@ final class ShellUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         // Type a real height — the 2 mm default extrude leaves nothing for a
         // wall to hollow, so Shell would (correctly) refuse it.
-        let field = app.textFields["Distance"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 3))
-        // The Distance field opens the number pad, not the keyboard;
-        // `replaceText` drives whichever is in front and commits.
-        replaceText(field, with: "30")
+        typeExtrudeHeight(app, "30")
         sleep(1)
-        app.buttons["ViewsMenu"].tap()
-        app.buttons["Isometric"].tap(); sleep(2)
+        isometricView(app)
     }
 
     func testShellOpenFaceRecordsHealthyFeature() throws {
