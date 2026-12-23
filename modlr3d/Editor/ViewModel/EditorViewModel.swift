@@ -2358,6 +2358,24 @@ final class EditorViewModel {
         let failure: String?
     }
     var blendDragRestore: BlendDragRestore?
+    /// The kind and size this drag began at, when the release before it was
+    /// still settling: not known to build yet, so going back to it rebuilds
+    /// it, with `blendDragRestore` (the last good state) behind it.
+    var blendDragUnconfirmedStart: (kind: BlendKind, value: Double)?
+    /// A release whose size grid snapping rounded UP while the largest size
+    /// was still being computed: that maximum decides where it settles.
+    /// `refused`: the rounded size did not build, so the settle waits for it.
+    struct BlendDragRoundedRelease {
+        let kind: BlendKind
+        /// The size under the finger, before snapping.
+        let raw: Double
+        var refused = false
+    }
+    var blendDragRoundedRelease: BlendDragRoundedRelease?
+    /// The size under the finger at the drag's latest move, before snapping.
+    var blendDragLastRaw: Double?
+    /// Kinds whose largest size is still being computed for this drag.
+    var blendDragCapPending: Set<BlendKind> = []
     /// The drag's latest delta, to re-evaluate when its cap lands after
     /// the finger stopped moving.
     var blendDragLastDelta: Double?
@@ -2457,6 +2475,7 @@ final class EditorViewModel {
         static var previewJobsInFlight: Int { inFlight.withLock { $0 } }
         nonisolated(unsafe) static var previewBuildDelay: Double = 0
         nonisolated(unsafe) static var commitBuildDelay: Double = 0
+        nonisolated(unsafe) static var capDelay: Double = 0
         static func record() {
             let onMain = Thread.isMainThread
             state.withLock { $0.all += 1; if onMain { $0.main += 1 } }
@@ -2471,6 +2490,7 @@ final class EditorViewModel {
             mainCaps.withLock { $0 = 0 }
             previewBuildDelay = 0
             commitBuildDelay = 0
+            capDelay = 0
         }
     }
     #endif
@@ -2698,6 +2718,7 @@ final class EditorViewModel {
             if blendEditingFeature != nil, blendValue <= 1e-6 { return true }
             return !blendSelectedEdges.isEmpty && blendValue > 1e-6
                 && blendPreview != nil && !blendDragPastLimit
+                && blendDragRoundedRelease?.refused != true
         }
         return false
     }

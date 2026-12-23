@@ -204,10 +204,19 @@ final class BlendUITests: XCTestCase {
             _ = field.waitForNonExistence(timeout: 3)
             return value
         }
-        let before = readSize()
+        let initial = readSize()
         XCTAssertTrue(app.pullArrowHandle.waitForExistence(timeout: 3),
                       "the size arrow rides the picked edge")
         shot("past-armed")
+
+        // First a drag that stays below the maximum: the arrow does move the
+        // size, so an unchanged size below means it went back.
+        let grab = app.pullArrowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grab.press(forDuration: 0.3, thenDragTo: grab.withOffset(CGVector(dx: 8, dy: 16)),
+                   withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 0.5)
+        sleep(1)
+        let before = readSize()
+        XCTAssertNotEqual(before, initial, "a drag below the maximum changes the size")
 
         // Let go past the maximum, slowly and in a flick: the red arrow goes
         // back to where the drag started, however fast the drag was.

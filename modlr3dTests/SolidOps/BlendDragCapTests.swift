@@ -528,6 +528,134 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
     }
 
+    func testASettleThatTimesOutGoesBackToTheStart() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        let initialBrep = try XCTUnwrap(vm.blendPreview?.brep)
+
+        EditorViewModel.BlendPreviewDebug.capDelay = 1
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.5
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 2)
+        vm.endBlendDrag()
+        XCTAssertTrue(vm.isSettlingBlendDrag)
+        XCTAssertEqual(vm.blendValue, 3, accuracy: 1e-9)
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0
+
+        // The settling build comes back as a time-out: not a final refusal.
+        // (The waiting job is the validated one; finish the running one first.)
+        let request = vm.blendInputs(.fillet, source: body, skipValidation: false)
+        let first = try XCTUnwrap(vm.blendPreviewJobs.running)
+        vm.finishBlendPreviewJob(.init(id: first, request: request),
+                                 built: (nil, "the operation exceeded the kernel deadline", false))
+        XCTAssertFalse(vm.isSettlingBlendDrag)
+        XCTAssertFalse(vm.isDraggingBlendSize)
+        XCTAssertEqual(vm.blendValue, 1, accuracy: 1e-9, "size and preview agree again")
+        XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
+        XCTAssertTrue(vm.canCommitBlend)
+        waitUntil("drained") { vm.blendPreviewJobs.isIdle }
+        XCTAssertEqual(vm.blendValue, 1, accuracy: 1e-9)
+        XCTAssertTrue(vm.blendPreview?.brep === initialBrep, "a late result is not shown")
+    }
+
+    func testARegrabDuringTheSettleGoesBackToTheSizeLetGoAt() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.3
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 2)
+        vm.endBlendDrag()
+        XCTAssertTrue(vm.isSettlingBlendDrag)
+
+        // Grabbed again before 3 mm has built, and let go while red.
+        XCTAssertTrue(vm.beginBlendDrag())
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0
+        waitUntil("cap known") { vm.blendDragMax != nil }
+        vm.updateBlendDrag(delta: try XCTUnwrap(vm.blendDragMax) + 3)
+        XCTAssertTrue(vm.blendDragPastLimit)
+        vm.endBlendDrag()
+        XCTAssertFalse(vm.blendDragPastLimit)
+        XCTAssertEqual(vm.blendValue, 3, accuracy: 1e-9, "where THIS drag started")
+        waitUntil("settled") { !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize }
+        XCTAssertEqual(vm.blendValue, 3, accuracy: 1e-9)
+        XCTAssertEqual(vm.blendLastBuilt?.value ?? -1, 3, accuracy: 1e-9)
+        XCTAssertTrue(vm.canCommitBlend)
+    }
+
+    func testARegrabFromASizeThatDoesNotBuildGoesBackToTheLastGoodState() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        let initialBrep = try XCTUnwrap(vm.blendPreview?.brep)
+
+        // Let go at 100 mm before anything says it is too much, then again.
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 99)
+        vm.endBlendDrag()
+        XCTAssertTrue(vm.isSettlingBlendDrag)
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: 5)
+        vm.endBlendDrag()
+        waitUntil("back to the last good state") {
+            !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize && vm.blendValue == 1
+        }
+        XCTAssertTrue(vm.blendPreview?.brep === initialBrep)
+    }
+
+    /// 11.x mm under the finger rounds up past what the edge takes, and the
+    /// finger lifts before the maximum is known.
+    private func releaseRoundedUp(capDelay: Double, buildDelay: Double,
+                                  apply: Bool = false) throws -> (EditorViewModel, Double) {
+        let prior = AppSettings.shared.snapToGrid
+        defer { AppSettings.shared.snapToGrid = prior }
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        let brep = try XCTUnwrap(body.brep)
+        let mids = vm.blendSelectedEdges.map {
+            SIMD3(Double($0.midpoint.x), Double($0.midpoint.y), Double($0.midpoint.z))
+        }
+        let cap = OCCTKernel.maxFilletRadius(brep, at: mids, tolerance: OCCTKernel.matchTolerance(for: brep))
+        AppSettings.shared.snapToGrid = true
+        let raw = cap - 0.02
+        try XCTSkipUnless(vm.gridSnappedLength(raw) > cap + 1e-6, "the grid step must round past the maximum")
+
+        EditorViewModel.BlendPreviewDebug.capDelay = capDelay
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = buildDelay
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.updateBlendDrag(delta: raw - 1)
+        XCTAssertGreaterThan(vm.blendValue, cap)
+        vm.endBlendDrag()
+        if apply { vm.commitBlend() }
+        return (vm, cap)
+    }
+
+    func testAReleaseRoundedPastTheMaximumWaitsForItAndSettlesThere() throws {
+        // The refusal comes first; the maximum after it.
+        let (vm, cap) = try releaseRoundedUp(capDelay: 0.6, buildDelay: 0)
+        waitUntil("the rounded size is refused") { vm.blendDragRoundedRelease?.refused == true }
+        XCTAssertTrue(vm.isSettlingBlendDrag, "still waiting for the maximum")
+        XCTAssertFalse(vm.canCommitBlend)
+        waitUntil("settled") { !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize }
+        XCTAssertEqual(vm.blendValue, cap, accuracy: 0.01, "the maximum, not the start")
+        XCTAssertEqual(vm.blendLastBuilt?.value ?? -1, vm.blendValue, accuracy: 1e-9)
+        XCTAssertTrue(vm.canCommitBlend)
+        XCTAssertNil(vm.blendDragRoundedRelease)
+    }
+
+    func testAReleaseRoundedPastTheMaximumSettlesThereWhenItComesFirst() throws {
+        let (vm, cap) = try releaseRoundedUp(capDelay: 0, buildDelay: 0.6, apply: true)
+        waitUntil("settled") { !vm.isSettlingBlendDrag && !vm.isDraggingBlendSize }
+        XCTAssertEqual(vm.blendValue, cap, accuracy: 0.01)
+        XCTAssertFalse(vm.isComputingBlendCommit, "no Apply left waiting")
+        XCTAssertTrue(vm.canCommitBlend)
+    }
+
     func testOpenPickCrossingToAFilletPastItsCapRestoresTheStartKind() throws {
         let snap = withoutGridSnapping()
         defer { AppSettings.shared.snapToGrid = snap }
