@@ -27,8 +27,14 @@ extension EditorViewModel {
     private var hasUnlandedWork: Bool { isComputingCommit || session.isRebuildPending }
 
     /// The screen is gone: save, run `recordVersion` and give up the design,
-    /// at once or when what is still computing has landed.
+    /// at once or when what is still computing has landed. Rotate around Axis
+    /// closes first: its angle was never applied, so it is neither saved nor
+    /// what a landing result is computed against.
     func close(then recordVersion: @escaping @MainActor () -> Void) {
+        if rotateAxisState != nil {
+            cancelRotateAxis()
+            session.save()
+        }
         guard hasUnlandedWork else {
             recordVersion()
             session.close()

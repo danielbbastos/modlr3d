@@ -356,6 +356,8 @@ holds the ticket of the stage now queued or running).
   keeps the writer lock, saves the result and a version when it lands, and only
   then gives the design up. Opening the design again meanwhile picks up that
   same editor. Deleting it, or restoring one of its versions, drops the result.
+  An open Rotate around Axis closes on leaving, so an angle never applied is
+  neither saved nor cut against.
 - The card fades in after a quarter of a second, so a Done that lands at once
   never flashes it.
 
@@ -385,6 +387,7 @@ Still open:
 - A Done still computing when the system ends the app is lost.
 - After leaving during a Done, the design's picture in the gallery shows it
   without the result until it is opened again: nothing draws without a screen.
+  For the same reason it can show a rotation dropped on leaving.
 - A cut through bodies with and without history makes the meshes, then replays.
   A body without history moved during that replay is put back where it was cut.
 

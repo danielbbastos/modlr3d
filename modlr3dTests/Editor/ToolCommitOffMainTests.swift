@@ -633,6 +633,38 @@ final class ToolCommitOffMainTests: XCTestCase {
         }
     }
 
+    /// Home with an angle set in Rotate around Axis but not applied: the tool
+    /// closes, and neither the design nor a landing cut has the rotation.
+    func testLeavingDropsAnUnappliedRotation() throws {
+        for computing in [true, false] {
+            EditorViewModel.MeshCommitDebug.reset()
+            let vm = try makeViewModel()
+            let mesh = addMeshBox(vm, x: 4, z: -2)
+            if computing {
+                try arm(.extrude, vm)
+                vm.setBooleanOverride(.subtract)
+                EditorViewModel.MeshCommitDebug.delay = 0.2
+                vm.commitTool()
+                waitUntil("the boolean starts") { EditorViewModel.MeshCommitDebug.counts.all == 1 }
+            }
+            vm.selection = [mesh]
+            vm.beginRotateAxisPick()
+            vm.setRotateWorldAxis(.y)
+            vm.setRotateAngle(90)
+            let turned = try XCTUnwrap(vm.session.document.body(with: mesh)).transform
+            XCTAssertNotEqual(turned, .identity, "previewed")
+            vm.session.save()
+            vm.close {}
+            XCTAssertNil(vm.rotateAxisState)
+            waitUntil("closed") { vm.session.isReadOnly }
+            XCTAssertEqual(try savedVolume(vm, mesh), computing ? 32 : 64, accuracy: 0.05)
+            let saved = DocumentSession(project: vm.session.project,
+                                        modelContext: try XCTUnwrap(vm.session.project.modelContext))
+            defer { saved.close() }
+            XCTAssertEqual(try XCTUnwrap(saved.document.body(with: mesh)).transform, .identity)
+        }
+    }
+
     // MARK: A target that changes meanwhile
 
     func testATargetMovedDuringTheMeshBooleanIsCutWhereItIsNow() throws {
