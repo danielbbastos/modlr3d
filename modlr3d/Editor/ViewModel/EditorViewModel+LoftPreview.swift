@@ -819,20 +819,27 @@ extension EditorViewModel {
         abandonFaceCommit()
     }
 
-    /// After a loft's Done: a result that is a mesh is never silent.
+    /// After a loft's Done: a result that is a mesh is never silent. A cut
+    /// through several bodies is one step per body, recorded in a row.
     func noteLoftCommitResult() {
         guard OCCTKernel.useOCCTAsSourceOfTruth, let design = toolContext?.loftDesign else { return }
-        let node = session.document.features.nodes.last {
-            if case let .loft(_, _, recorded?) = $0.kind { return recorded == design }
+        func isThisLoft(_ node: FeatureNode) -> Bool {
+            if case let .loft(_, _, recorded?) = node.kind { return recorded == design }
             return false
         }
-        guard let node, case let .loft(_, boolean, _) = node.kind,
-              let id = FeatureGraph.loftResultBodyID(node, boolean: boolean) else {
+        let steps = session.document.features.nodes.reversed()
+            .drop { !isThisLoft($0) }.prefix(while: isThisLoft)
+        guard !steps.isEmpty else {
             showNotice(LoftSolidKit.meshFallbackWarning)
             return
         }
-        guard let body = session.document.body(with: id), body.brep == nil else { return }
-        showNotice(session.lastEvalWarnings[node.id] ?? LoftSolidKit.meshResultWarning)
+        for node in steps {
+            guard case let .loft(_, boolean, _) = node.kind,
+                  let id = FeatureGraph.loftResultBodyID(node, boolean: boolean),
+                  let body = session.document.body(with: id), body.brep == nil else { continue }
+            showNotice(session.lastEvalWarnings[node.id] ?? LoftSolidKit.meshResultWarning)
+            return
+        }
     }
 
     // MARK: Reset

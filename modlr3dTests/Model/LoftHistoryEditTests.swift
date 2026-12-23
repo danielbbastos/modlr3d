@@ -237,6 +237,110 @@ final class LoftHistoryEditTests: XCTestCase {
                        [sketches[0]!.id, sketches[20]!.id, sketches[10]!.id])
     }
 
+    /// Box B's top is a section; a later step used B up as a union's tool.
+    func testAFaceOfABodyALaterStepUsedUpIsTakenOut() throws {
+        let (vm, _, _) = try makeViewModel()
+        func box(_ x: Double, _ body: BodyID) -> FeatureNode {
+            var placement = Transform3D.identity
+            placement.translation = SIMD3(x, -4, -2)
+            return FeatureNode(name: "Box", kind: .primitive(
+                spec: .box(width: 4, depth: 4, height: 4), placement: placement), outputBodyIDs: [body])
+        }
+        let a = BodyID(), b = BodyID()
+        let boxA = box(19, a), boxB = box(22, b)
+        vm.session.recordAndRebuild([boxA, boxB], title: "Boxes") {}
+        settle(vm)
+        let s10 = square(10, u: 40)
+        vm.session.perform(AddSketchCommand(sketch: s10))
+        let body = try XCTUnwrap(vm.session.document.body(with: b))
+        let hit = try XCTUnwrap(HitTester.pickBody(ray: down(23, -2), in: vm.scene))
+        XCTAssertEqual(hit.bodyID, b)
+        let top = try XCTUnwrap(vm.planarFaceRef(on: body, seedTriangle: hit.triangleIndex,
+                                                 bodyRef: BodyRef(producer: boxB.id, bodyID: b)))
+        let loft = FeatureNode(name: "Loft", kind: .designedLoft(
+            LoftDesign(sections: [.face(top), .profile(ref(s10, u: 40))]),
+            boolean: BooleanIntent(op: .newBody, resolvedTargets: [])), outputBodyIDs: [BodyID()])
+        let union = FeatureNode(name: "Union", kind: .boolean(
+            kind: .union, target: BodyRef(producer: boxA.id, bodyID: a),
+            tools: [BodyRef(producer: boxB.id, bodyID: b)]), outputBodyIDs: [a])
+        vm.session.recordAndRebuild([loft, union], title: "Loft and union") {}
+        settle(vm)
+        XCTAssertNil(vm.session.lastEvalErrors[loft.id])
+        XCTAssertNil(vm.session.document.body(with: b), "used up by the union")
+
+        XCTAssertTrue(vm.beginReferenceEdit(loft.id))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+        vm.handle(.tap(ray: down(23, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 1, "B's top is out")
+        XCTAssertNil(vm.notice)
+        vm.handle(.tap(ray: down(23, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, b, "and back in")
+        vm.handle(.tap(ray: down(18, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, a, "A is still picked where it was")
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+    }
+
+    /// A cutter a later step used up is not on screen: it covers nothing.
+    func testAUsedUpCutterDoesNotCoverTheFaceBehindIt() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let plate = BodyID(), cutter = BodyID()
+        func box(_ y: Double, _ width: Double, _ body: BodyID) -> FeatureNode {
+            var placement = Transform3D.identity
+            placement.translation = SIMD3(30, y, -2)
+            return FeatureNode(name: "Box", kind: .primitive(
+                spec: .box(width: width, depth: width, height: 4), placement: placement), outputBodyIDs: [body])
+        }
+        // Plate top at y 0; the cutter sticks out of it, up to y 2.
+        let plateNode = box(-4, 10, plate), cutterNode = box(-2, 4, cutter)
+        let loft = try XCTUnwrap(vm.session.document.features.node(id))
+        let second = FeatureNode(name: "Loft 2", kind: loft.kind, outputBodyIDs: [BodyID()])
+        let cut = FeatureNode(name: "Cut", kind: .boolean(
+            kind: .subtract, target: BodyRef(producer: plateNode.id, bodyID: plate),
+            tools: [BodyRef(producer: cutterNode.id, bodyID: cutter)]), outputBodyIDs: [plate])
+        vm.session.recordAndRebuild([plateNode, cutterNode, second, cut], title: "Pocket") {}
+        settle(vm)
+        XCTAssertNil(vm.session.document.body(with: cutter))
+        XCTAssertTrue(vm.beginReferenceEdit(second.id))
+        XCTAssertNotNil(vm.loftSectionEdit?.before.bodies[cutter])
+        vm.handle(.tap(ray: down(30, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, plate)
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+    }
+
+    func testChangingTheLoftsOwnSettingsKeepsTheSectionPick() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        vm.setLoftContinuity(id, .end, title: LoftContinuity.normal.title)
+        settle(vm)
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+        XCTAssertEqual(vm.mode, .pickingFeatureProfile(id))
+    }
+
+    func testAnUndoDuringTheSectionPickLeavesNoStaleSections() throws {
+        let (vm, id, _, sketches) = try lofted(through: [0, 10])
+        let sketch = sketches[10]!, before = sketch.entities[0]
+        vm.session.perform(UpdateSketchEntityCommand(
+            sketchID: sketch.id, before: before,
+            after: .rect(id: before.id, min: SIMD2(0, 0), max: SIMD2(6, 4))))
+        settle(vm)
+        func width(_ edit: LoftSectionEdit?) -> Double? {
+            edit?.sections.last?.input.profile.loop.map(\.x).max()
+        }
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        XCTAssertEqual(try XCTUnwrap(width(vm.loftSectionEdit)), 6, accuracy: 1e-9)
+        vm.undo()
+        settle(vm)
+        XCTAssertNil(vm.loftSectionEdit, "the pick held the old shape: closed")
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        XCTAssertEqual(try XCTUnwrap(width(vm.loftSectionEdit)), 4, accuracy: 1e-9)
+        vm.undo()
+        settle(vm)
+        XCTAssertNil(vm.session.document.features.node(id))
+        XCTAssertNil(vm.loftSectionEdit, "its loft is gone")
+        XCTAssertNotEqual(vm.mode, .pickingFeatureProfile(id))
+    }
+
     func testCancelLeavesEverythingAsItWas() throws {
         let (vm, id, _, _) = try lofted(through: [0, 10])
         let before = String(describing: kind(vm, id))

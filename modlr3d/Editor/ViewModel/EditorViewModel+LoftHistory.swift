@@ -68,7 +68,7 @@ extension EditorViewModel {
             errorMessage = LoftLayout.Problem.periodicNeedsThree.message
             return
         }
-        prepareForHistoryChange()
+        prepareForHistoryChange(keepsLoftSectionPick: true)
         session.editFeature(id, to: .designedLoft(after, boolean: boolean)) { [weak self] in
             self?.session.save()
         }
@@ -136,11 +136,7 @@ extension EditorViewModel {
             return
         }
         let profile = profileHit(ray: ray, includeHidden: true)
-        // Only what was there before the loft can be a section, so the loft
-        // and anything made after it never cover one.
-        let visible = Set(scene.bodies.filter { !$0.isTranslucent }.map(\.id))
-        let face = HitTester.pickBody(ray: ray, in: Self.pickScene(
-            edit.before.bodies.values.filter { visible.contains($0.id) }))
+        let face = loftEditFaceHit(edit, ray: ray, overProfile: profile != nil)
         if let face, profile.map({ face.distance < $0.distance - 1e-4 }) ?? true {
             toggleLoftEditFace(&edit, hit: face)
             loftSectionEdit = edit
@@ -161,6 +157,25 @@ extension EditorViewModel {
                 sketchID: hit.sketchID))
         }
         loftSectionEdit = edit
+    }
+
+    /// The face under a tap. Only what was there before the loft can be a
+    /// section, so the loft and anything made after it never cover one. A
+    /// body a later step used up is not on screen itself: its face counts
+    /// where it still shows, where it is a section now, or where the tap
+    /// finds nothing else.
+    private func loftEditFaceHit(_ edit: LoftSectionEdit, ray: Ray, overProfile: Bool) -> PickHit? {
+        let visible = Set(scene.bodies.filter { !$0.isTranslucent }.map(\.id))
+        let onScreen = HitTester.pickBody(ray: ray, in: Self.pickScene(
+            edit.before.bodies.values.filter { visible.contains($0.id) }))
+        let usedUp = HitTester.pickBody(ray: ray, in: Self.pickScene(
+            edit.before.bodies.values.filter { session.document.body(with: $0.id) == nil }))
+        guard let usedUp, onScreen.map({ usedUp.distance < $0.distance }) ?? true else { return onScreen }
+        let shows = HitTester.pickBody(ray: ray, in: scene).map { abs($0.distance - usedUp.distance) < 1e-3 } ?? false
+        let isSection = edit.sections.contains {
+            $0.bodyID == usedUp.bodyID && $0.faceTriangles.contains(usedUp.triangleIndex)
+        }
+        return shows || isSection || (onScreen == nil && !overProfile) ? usedUp : onScreen
     }
 
     /// Bodies as they were before the loft, to pick on: the ones on screen

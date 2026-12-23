@@ -295,7 +295,11 @@ extension EditorViewModel {
     /// the preview; restoring it AFTER the history change would silently
     /// re-apply pre-change transforms the undo/rollback just removed
     /// (2026-08-25 review, finding C3).
-    func prepareForHistoryChange() {
+    ///
+    /// A loft's section pick holds geometry from before the change, so it
+    /// closes, except for a change to that loft's own settings.
+    func prepareForHistoryChange(keepsLoftSectionPick: Bool = false) {
+        if loftSectionEdit != nil, !keepsLoftSectionPick { cancelFeatureProfilePick() }
         settleFacePreviewJobs()
         cancelSymmetryAxisPick()
         retainedCircleCenterReadoutID = nil

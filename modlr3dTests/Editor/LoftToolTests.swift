@@ -299,6 +299,51 @@ final class LoftToolTests: XCTestCase {
         XCTAssertEqual(vm.notice, LoftSolidKit.meshFallbackWarning)
     }
 
+    /// A cut through two bodies: the first already a mesh, the last exact.
+    func testACutThatLeavesOneOfTwoBodiesAMeshWarns() throws {
+        let vm = try makeViewModel()
+        let low = square(2, u: -2, side: 4), high = square(3, u: -2, side: 4)
+        for sketch in [low, high] { vm.session.perform(AddSketchCommand(sketch: sketch)) }
+        func ref(_ sketch: Sketch) -> ProfileRef {
+            ProfileRef(sketchID: sketch.id, entityIDs: sketch.entities.map(\.id), holeEntityIDs: [],
+                       seedPoint: SIMD2(0, 2))
+        }
+        let mesh = BodyID(), exact = BodyID()
+        LoftSolidKit.debugForceKernelFailure = true
+        vm.session.recordAndRebuild([FeatureNode(name: "Loft", kind: .designedLoft(
+            LoftDesign(sections: [.profile(ref(low)), .profile(ref(high))]),
+            boolean: BooleanIntent(op: .newBody, resolvedTargets: [])), outputBodyIDs: [mesh])], title: "Loft") {}
+        waitUntil("mesh body") { !vm.session.isRebuildPending && vm.session.document.body(with: mesh) != nil }
+        LoftSolidKit.debugForceKernelFailure = false
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(0, 6, -2)
+        vm.session.recordAndRebuild([FeatureNode(name: "Box", kind: .primitive(
+            spec: .box(width: 4, depth: 4, height: 1), placement: placement), outputBodyIDs: [exact])], title: "Box") {}
+        waitUntil("box") { !vm.session.isRebuildPending && vm.session.document.body(with: exact) != nil }
+        XCTAssertNil(vm.session.document.body(with: mesh)?.brep)
+
+        // The loft runs over x 0…4, so it takes half of each body.
+        vm.session.perform(AddSketchCommand(sketch: square(0)))
+        vm.session.perform(AddSketchCommand(sketch: square(10)))
+        vm.startExtrude(with: try XCTUnwrap(vm.profileHit(ray: up(3, -2))))
+        vm.beginLoftProfilePick()
+        vm.handle(.tap(ray: down(3, -2)))
+        vm.setBooleanOverride(.subtract)
+        XCTAssertEqual(vm.toolContext?.loftSections.count, 2)
+        waitUntil("the exact lands") { self.showsExact(vm) }
+        vm.notice = nil
+        vm.commitTool()
+        waitUntil("cut") { vm.toolContext == nil && !vm.session.isRebuildPending }
+        let lofts = vm.session.document.features.nodes.filter {
+            if case let .loft(_, boolean, _) = $0.kind { return boolean.op == .subtract }
+            return false
+        }
+        XCTAssertEqual(lofts.count, 2, "one step per body")
+        XCTAssertNil(vm.session.document.body(with: mesh)?.brep)
+        XCTAssertNotNil(vm.session.document.body(with: exact)?.brep)
+        XCTAssertNotNil(vm.notice, "one of them is a mesh")
+    }
+
     // MARK: Done
 
     func testDoneWhileTheBuildRunsWaitsThenCommitsTheExactBRep() throws {
