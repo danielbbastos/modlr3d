@@ -103,6 +103,9 @@ final class DocumentSession {
     /// primitive changed since (`SavedGeometry.matches`).
     var savedGeometry: [UUID: SavedGeometry] = [:]
     var lastEvalErrors: [FeatureID: FeatureError] = [:]
+    /// Features that built with a warning (a loft shown as a mesh), from
+    /// the same replays as `lastEvalErrors`.
+    var lastEvalWarnings: [FeatureID: String] = [:]
     /// `FeatureGraph.evalInputsKey` of the state `lastEvalErrors` was
     /// computed for; nil when unknown. Undo/redo skip the badge replay when
     /// the key is unchanged: undoing a line in a sketch no feature reads
@@ -471,6 +474,31 @@ final class DocumentSession {
         return result.bodies.first { $0.id == bodyID }
     }
 
+    /// Everything a feature reads, as it was just before it ran: the live
+    /// bodies with their face tables, for resolving references against. Read
+    /// only, like `inputBody(for:bodyID:)`.
+    func stateBefore(_ featureID: FeatureID) -> EvalState? {
+        var graph = document.features
+        guard let index = graph.index(of: featureID) else { return nil }
+        graph.rollbackIndex = index
+        // Revisions no live body has, so nothing mistakes these for its own.
+        var counter = Self.reserveScratchRevisions()
+        var scratch = evalCache
+        let result = graph.evaluate(
+            sketches: document.sketches,
+            planes: document.planes,
+            naming: naming,
+            nextRevision: { counter &+= 1; return counter },
+            cache: &scratch
+        )
+        var state = EvalState(sketches: document.sketches, planes: document.planes, naming: naming)
+        for body in result.bodies {
+            state.put(body, table: result.faceTables[body.id] ?? FaceTable(entries: []))
+            state.kernelNames[body.id] = result.kernelNames[body.id]
+        }
+        return state
+    }
+
     /// The bodies the history would produce with feature `id` changed to
     /// `kind`, without touching the document or the memo: the live preview of
     /// editing a feature that later features build on, so a chamfer made
@@ -805,6 +833,7 @@ final class DocumentSession {
     /// What an off-main badge replay hands back to the main actor.
     nonisolated struct BadgeReplayResult: Sendable {
         var errors: [FeatureID: FeatureError]
+        var warnings: [FeatureID: String] = [:]
         var key: UInt64?
         var memo: EvalCache
         var bodies: [Body]

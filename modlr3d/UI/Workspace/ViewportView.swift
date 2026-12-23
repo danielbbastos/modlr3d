@@ -188,6 +188,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var revolveDragActive = false
     /// A drag turning Sweep's twist arrow (its tangent is `revolveDragTangent`).
     private var sweepTwistDragActive = false
+    /// A loft end's magnitude arrow is being dragged, along this screen direction.
+    private var loftMagnitudeDragActive = false
+    private var loftArrowDirection = CGVector(dx: 0, dy: -1)
     /// The ring's tangent at the grabbed arrow, on screen (unit): the
     /// edge-on fallback measures the drag along it.
     private var revolveDragTangent = CGVector(dx: 1, dy: 0)
@@ -604,9 +607,28 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sweepTwistDragActive = true
             return true
         }
-        // Waiting for loft-section taps: stray drags orbit.
+        // Loft: a drag starting on an end's arrow sets its magnitude; any
+        // other orbits, and taps go on picking sections.
         if case .pickingLoftProfiles = viewModel.mode {
-            return false
+            var best: (side: LoftEndSide, handle: LoftEndHandle, distance: CGFloat)?
+            for handle in viewModel.loftEndHandles {
+                guard let grab = LoftGizmoOverlay.arrowScreenPoint(handle, control: self) else { continue }
+                let d = hypot(point.x - grab.x, point.y - grab.y)
+                if d <= Self.pullHandleTouchRadius, best == nil || d < best!.distance {
+                    best = (handle.side, handle, d)
+                }
+            }
+            guard let best, viewModel.beginLoftMagnitudeDrag(best.side, ray: ray) else { return false }
+            loftArrowDirection = CGVector(dx: 0, dy: -1)
+            if let tip = best.handle.tip, let direction = best.handle.direction,
+               let a = worldToScreenPoint(tip),
+               let b = worldToScreenPoint(tip + direction * max(best.handle.unit * 0.1, 1e-3)) {
+                let dx = b.x - a.x, dy = b.y - a.y
+                let len = hypot(dx, dy)
+                if len > 1e-3 { loftArrowDirection = CGVector(dx: dx / len, dy: dy / len) }
+            }
+            loftMagnitudeDragActive = true
+            return true
         }
 
         // Rotate Around Axis: once the axis is set, drags scrub the angle;
@@ -902,6 +924,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if loftMagnitudeDragActive {
+            let along = Double((point.x - dragStartPoint.x) * loftArrowDirection.dx
+                               + (point.y - dragStartPoint.y) * loftArrowDirection.dy) * worldPerPoint
+            viewModel.updateLoftMagnitudeDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
         if sweepTwistDragActive {
             let along = Double((point.x - dragStartPoint.x) * revolveDragTangent.dx
                                + (point.y - dragStartPoint.y) * revolveDragTangent.dy) * worldPerPoint
@@ -1013,6 +1042,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if revolveDragActive {
             revolveDragActive = false
             viewModel.endRevolveDrag()
+            sceneDidChange()
+            return
+        }
+        if loftMagnitudeDragActive {
+            loftMagnitudeDragActive = false
+            viewModel.endLoftMagnitudeDrag()
             sceneDidChange()
             return
         }

@@ -91,6 +91,7 @@ nonisolated enum CommandAvailability {
         }
         if creators.contains(id) {
             guard context.visibleProfileSketches == 0 else { return nil }
+            if id == "model.loft", context.hasFaceSelection { return nil }
             if context.hiddenProfileSketches > 0 {
                 let which = context.hiddenProfileSketches == 1 ? L("The one sketch with a closed profile is hidden")
                     : L("All \(context.hiddenProfileSketches) sketches with a closed profile are hidden")

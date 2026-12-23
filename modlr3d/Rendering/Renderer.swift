@@ -377,6 +377,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             encoder.setRenderPipelineState(pipelines.thickLine)
             encoder.setDepthStencilState(pipelines.depthReadOnly)
             for batch in scene.sketchLines where !batch.segments.isEmpty {
+                encoder.setDepthStencilState(batch.onTop ? pipelines.depthIgnore : pipelines.depthReadOnly)
                 var body = BodyUniforms()
                 body.modelMatrix = matrix_identity_float4x4
                 body.baseColor = batch.color

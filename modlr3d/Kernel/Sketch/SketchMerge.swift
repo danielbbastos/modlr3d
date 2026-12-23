@@ -251,8 +251,9 @@ nonisolated enum SketchMerge {
                 if flips(pl) { return .failure(.featureCannotFlip) }
                 out.nodes[i].kind = .sweep(profile: profile(p), plane: plane(pl), spine: spine,
                                            boolean: boolean, helix: helix, design: design)
-            case let .loft(sections, boolean):
-                out.nodes[i].kind = .loft(sections: sections.map(profile), boolean: boolean)
+            case let .loft(sections, boolean, design):
+                out.nodes[i].kind = .loft(sections: sections.map(profile), boolean: boolean,
+                                          design: design?.mapped(profile: profile, face: { $0 }))
             case let .mirror(body, pl, keep):
                 // A mirror plane is the same plane whichever way it faces.
                 out.nodes[i].kind = .mirror(body: body, plane: plane(pl), keepOriginal: keep)

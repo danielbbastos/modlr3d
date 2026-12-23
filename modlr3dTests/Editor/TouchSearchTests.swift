@@ -133,7 +133,9 @@ final class TouchSearchTests: XCTestCase {
             vm.beginLoftProfilePick()
             XCTAssertEqual(vm.mode, .pickingLoftProfiles)
             vm.handle(.tap(ray: down(2, -2)))
-            XCTAssertEqual(vm.toolContext?.loftProfiles.count, 2)
+            XCTAssertEqual(vm.toolContext?.loftSections.count, 2)
+            // The exact loft is built off the main actor.
+            waitUntil("the loft is built") { vm.toolContext?.preview != nil }
         }
         XCTAssertNotNil(vm.toolContext?.preview)
     }
@@ -400,8 +402,8 @@ final class TouchSearchTests: XCTestCase {
         addSketch(vm, .offsetGround(y: 20), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
         EditorViewModel.TouchSearchDebug.delay = 0.5
         vm.commitTool()
-        vm.pickLoftProfile(ray: Ray(origin: SIMD3(2, 30, -2), direction: SIMD3(0, -1, 0)))
-        XCTAssertEqual(vm.toolContext?.loftProfiles.count, 2, "fixed meanwhile")
+        vm.pickLoftSection(ray: Ray(origin: SIMD3(2, 30, -2), direction: SIMD3(0, -1, 0)))
+        XCTAssertEqual(vm.toolContext?.loftSections.count, 2, "fixed meanwhile")
         XCTAssertTrue(vm.isComputingFaceCommit)
         waitDone(vm)
     }

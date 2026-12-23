@@ -302,6 +302,7 @@ extension DocumentSession {
         guard !document.features.nodes.isEmpty else {
             evalStateStamp &+= 1
             lastEvalErrors = [:]
+            lastEvalWarnings = [:]
             lastEvalErrorsKey = nil
             return
         }
@@ -321,8 +322,8 @@ extension DocumentSession {
                 nextRevision: { counter &+= 1; return counter },
                 cache: &scratch
             )
-            await self?.adoptLoadEvalResult(result.errors, memo: scratch, bodies: result.bodies,
-                                             key: key, generation: generation)
+            await self?.adoptLoadEvalResult(result.errors, warnings: result.warnings, memo: scratch,
+                                             bodies: result.bodies, key: key, generation: generation)
         }
     }
 
@@ -370,7 +371,8 @@ extension DocumentSession {
 
     /// The main-actor half of `scheduleLoadEvalRefresh`: keep the replay's
     /// errors only if no edit has happened since it was scheduled.
-    func adoptLoadEvalResult(_ errors: [FeatureID: FeatureError], memo: EvalCache, bodies: [Body],
+    func adoptLoadEvalResult(_ errors: [FeatureID: FeatureError], warnings: [FeatureID: String] = [:],
+                             memo: EvalCache, bodies: [Body],
                                      key: UInt64?, generation: Int) {
         // An edit since may still leave everything a replay reads as it was
         // (a sketch line no feature uses): the errors are then still right,
@@ -381,6 +383,7 @@ extension DocumentSession {
         guard changeCount == generation || stillCurrent else { return }
         evalStateStamp &+= 1
         lastEvalErrors = errors
+        lastEvalWarnings = warnings
         lastEvalErrorsKey = key
         guard stillCurrent, evalCache.entries.isEmpty,
               Self.replayMatchesDocument(bodies, document.bodies) else { return }
@@ -405,7 +408,8 @@ extension DocumentSession {
             nextRevision: { counter &+= 1; return counter }, cache: &scratch,
             isCancelled: isCancelled)
         if result.wasCancelled || isCancelled() { return nil }
-        return BadgeReplayResult(errors: result.errors, key: key, memo: scratch, bodies: result.bodies)
+        return BadgeReplayResult(errors: result.errors, warnings: result.warnings, key: key,
+                                 memo: scratch, bodies: result.bodies)
     }
 
     /// Recompute `lastEvalErrors` WITHOUT touching any body, off the main
@@ -419,6 +423,7 @@ extension DocumentSession {
         guard !document.features.nodes.isEmpty else {
             evalStateStamp &+= 1
             lastEvalErrors = [:]
+            lastEvalWarnings = [:]
             lastEvalErrorsKey = nil
             return
         }
@@ -458,6 +463,7 @@ extension DocumentSession {
         case .apply: break
         }
         lastEvalErrors = result.errors
+        lastEvalWarnings = result.warnings
         lastEvalErrorsKey = result.key
         guard Self.replayMatchesDocument(result.bodies, document.bodies) else { return }
         evalCache = result.memo

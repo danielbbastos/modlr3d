@@ -14,6 +14,13 @@ import SwiftUI
 /// Where the window goes. Values in, values out.
 nonisolated enum ToolOptionsWindowLayout {
     static let width: CGFloat = 300
+    /// Loft's continuity names need the room.
+    static let loftWidth: CGFloat = 340
+
+    @MainActor static func width(for viewModel: EditorViewModel) -> CGFloat {
+        viewModel.toolOutline?.loftChoices == nil ? width : loftWidth
+    }
+
     static let margin: CGFloat = 8
     /// Between the options button and the window that opens beside it.
     static let gap: CGFloat = 16
@@ -86,7 +93,7 @@ struct ToolOptionsWindow: View {
                 let area = proxy.size
                 let height = min(contentHeight,
                                  max(80, area.height - Self.headerHeight - 2 * ToolOptionsWindowLayout.margin))
-                let size = CGSize(width: ToolOptionsWindowLayout.width, height: height + Self.headerHeight)
+                let size = CGSize(width: ToolOptionsWindowLayout.width(for: viewModel), height: height + Self.headerHeight)
                 let frame = proxy.frame(in: .global)
                 let rest = ToolOptionsWindowLayout.origin(
                     size: size, area: area,

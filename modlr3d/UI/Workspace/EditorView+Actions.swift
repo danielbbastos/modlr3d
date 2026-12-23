@@ -870,6 +870,7 @@ extension EditorView {
                     ExtrudeGizmoOverlay(viewModel: viewModel)
                     RevolveGizmoOverlay(viewModel: viewModel)
                     SweepGizmoOverlay(viewModel: viewModel)
+                    LoftGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)
                     PinnedMeasurementsOverlay(viewModel: viewModel)
@@ -1497,6 +1498,13 @@ extension EditorView {
                         icon: "pencil.and.outline",
                         text: viewModel.featureProfilePickPrompt ?? L("Tap the profile")
                     ) {
+                        if viewModel.loftSectionEdit != nil {
+                            Button("Done") { viewModel.commitLoftSectionEdit() }
+                                .controlSize(.small)
+                                .buttonStyle(.borderedProminent)
+                                .keyboardShortcut(.defaultAction)
+                                .accessibilityIdentifier("LoftSectionEditDone")
+                        }
                         Button("Cancel") {
                             viewModel.cancelFeatureProfilePick()
                             viewModel.finishToolCancel()
@@ -1536,7 +1544,7 @@ extension EditorView {
                     statusPill(
                         icon: "square.stack.3d.up",
                         text: count < 2
-                            ? L("Tap profile fills to add loft sections")
+                            ? L("Tap profiles or flat faces to add loft sections")
                             : L("Loft: \(count) sections in tap order")
                     ) {
                         Button("Cancel") {
@@ -1669,6 +1677,8 @@ extension EditorView {
                                 viewModel.cancelShellCommit()
                             } else if viewModel.isComputingRevolveCommit {
                                 viewModel.cancelRevolveCommit()
+                            } else if viewModel.isComputingLoftCommit {
+                                viewModel.cancelLoftCommit()
                             } else if viewModel.isComputingSweepCommit {
                                 viewModel.cancelSweepCommit()
                             } else {

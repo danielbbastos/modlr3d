@@ -718,6 +718,7 @@ extension DocumentSession {
         )
         evalStateStamp &+= 1
         lastEvalErrors = plan.errors
+        lastEvalWarnings = plan.warnings
         lastEvalErrorsKey = editedGraph.evalInputsKey(
             sketches: sketches ?? document.sketches, planes: document.planes)
         lastFaceTables = plan.faceTables

@@ -976,19 +976,16 @@ extension EditorViewModel {
         )
     }
 
-    /// Build a `.loft` feature node from the ordered loft sections, each pinned
-    /// to its own sketch profile. Nil unless the context is a loft with the ≥2
-    /// sections the evaluator requires.
+    /// Build a `.loft` feature node from the Loft tool's design (its
+    /// sections' refs and end settings). Nil unless the context is a loft
+    /// with the >= 2 sections the evaluator requires.
     func loftFeatureNode(
         context: ToolContext, boolean: BooleanIntent, outputBodyIDs: [BodyID]
     ) -> FeatureNode? {
-        guard case .loft = context.kind, context.loftProfiles.count >= 2 else { return nil }
-        let sections = context.loftProfiles.map {
-            profileRef(profile: $0.profile, holes: $0.holes, sketchID: $0.sketchID)
-        }
+        guard case .loft(let design) = context.kind, design.sections.count >= 2 else { return nil }
         return FeatureNode(
             name: L("Loft"),
-            kind: .loft(sections: sections, boolean: boolean),
+            kind: .designedLoft(design, boolean: boolean),
             outputBodyIDs: outputBodyIDs
         )
     }
@@ -1110,6 +1107,8 @@ extension EditorViewModel {
                               value: .choice(selected: design.corner.title,
                                              choices: SweepCorner.allCases.map(\.title))),
             ]
+        case let .loft(sections, _, design):
+            return loftOptions(loftDesign(sections: sections, design: design))
         default:
             return []
         }
@@ -1142,6 +1141,8 @@ extension EditorViewModel {
                 FeatureScalar(key: .twist, label: L("Twist"), unit: "°", value: design.twist.value),
                 FeatureScalar(key: .endScale, label: L("Scale"), unit: "×", value: design.scale.value),
             ]
+        case let .loft(sections, _, design):
+            return loftScalars(loftDesign(sections: sections, design: design))
         case let .chamfer(_, _, setback):
             return [FeatureScalar(key: .primary, label: L("Setback"), unit: "mm", value: setback.value)]
         case let .fillet(_, _, radius):
@@ -1495,6 +1496,10 @@ extension EditorViewModel {
             editSweepDesign(id) { design in
                 if key == .twist { design.twist = Expr(value: value) } else { design.scale = Expr(value: value) }
             }
+        case .loftStartMagnitude:
+            setLoftMagnitude(id, .start, value)
+        case .loftEndMagnitude:
+            setLoftMagnitude(id, .end, value)
         case .rotateAngle:
             guard let node = session.document.features.node(id),
                   case let .rotateFace(face, angle, axis) = node.kind
@@ -1512,6 +1517,9 @@ extension EditorViewModel {
     /// kind does not have, or a value it already has, changes nothing.
     func setFeatureOption(_ id: FeatureID, key: FeatureOptionKey, toggle on: Bool) {
         guard let node = session.document.features.node(id) else { return }
+        if key == .loftPeriodic, case .loft = node.kind {
+            return editLoftDesign(id) { $0.periodic = on }
+        }
         let after: FeatureKind
         switch (key, node.kind) {
         case let (.symmetric, .extrude(profile, plane, distance, symmetric, boolean, extras)):
@@ -1563,7 +1571,11 @@ extension EditorViewModel {
         case .sweepCorner:
             guard let picked = SweepCorner.allCases.first(where: { $0.title == choice }) else { return }
             return editSweepDesign(id) { $0.corner = picked }
-        case .symmetric, .keepOriginal, .booleanKind: break
+        case .loftStartContinuity:
+            return setLoftContinuity(id, .start, title: choice)
+        case .loftEndContinuity:
+            return setLoftContinuity(id, .end, title: choice)
+        case .symmetric, .keepOriginal, .booleanKind, .loftPeriodic: break
         }
         guard key == .booleanKind,
               let node = session.document.features.node(id),

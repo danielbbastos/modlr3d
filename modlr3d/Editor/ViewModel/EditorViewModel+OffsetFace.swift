@@ -757,7 +757,12 @@ extension EditorViewModel {
     /// `finishToolCommit` when the commit's tool is still the one up;
     /// otherwise only the save it owes.
     func finishToolCommitIfCurrent(_ current: Bool) {
-        if current { finishToolCommit() } else { session.scheduleSave() }
+        if current {
+            noteLoftCommitResult()
+            finishToolCommit()
+        } else {
+            session.scheduleSave()
+        }
     }
 
     /// The tool is down. Nothing stays selected — the tap that ended it
@@ -880,7 +885,8 @@ extension EditorViewModel {
         // A sketch with other regions left (overlapping or touching shapes,
         // one region extruded) stays visible so those regions can be
         // extruded or edited next.
-        if let id = context.sketchID,
+        // A loft hides its sections' sketches below, and only those.
+        if context.loftDesign == nil, let id = context.sketchID,
            let sketch = session.document.sketches.first(where: { $0.id == id }) {
             // Used = this tool's regions plus every region an earlier feature
             // built from the same sketch (its recorded seed point).
@@ -895,8 +901,8 @@ extension EditorViewModel {
                 ids.append(id)
             }
         }
-        for entry in context.loftProfiles where !ids.contains(entry.sketchID) {
-            ids.append(entry.sketchID)
+        for id in context.loftSections.compactMap(\.sketchID) where !ids.contains(id) {
+            ids.append(id)
         }
         if !context.sweepPathEntityIDs.isEmpty {
             for sketch in session.document.sketches

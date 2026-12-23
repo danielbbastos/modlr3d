@@ -1,0 +1,378 @@
+//
+//  LoftHistoryEditTests.swift
+//  modlr3dTests
+//
+//  A loft step edited from History: its settings as one undo step each, its
+//  sections re-picked (add, remove, reorder, cancel, refusals), a face
+//  section on the body the loft joined, an old loft kept as it was until its
+//  first edit, and the warning a mesh result leaves on its row.
+//
+//  The squares are 4 x 4 over world x 0…4, z -4…0 at y 0, 10 and 20: two
+//  of them loft at G0 to a 160 prism.
+//
+
+import SwiftData
+import XCTest
+import simd
+@testable import modlr3d
+
+@MainActor
+final class LoftHistoryEditTests: XCTestCase {
+    private static var retained: [EditorViewModel] = []
+
+    override func tearDown() {
+        #if DEBUG
+        LoftSolidKit.debugForceKernelFailure = false
+        #endif
+        super.tearDown()
+    }
+
+    private func waitUntil(_ what: String, timeout: TimeInterval = 20, _ done: @escaping () -> Bool) {
+        let landed = expectation(description: what)
+        func poll() {
+            if done() { landed.fulfill() } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [landed], timeout: timeout)
+    }
+
+    private func makeViewModel() throws -> (EditorViewModel, Project, ModelContext) {
+        let schema = Schema([Project.self, PersistedBody.self, PersistedSketch.self,
+                             PersistedPlane.self, PersistedImage.self, PersistedSymbol.self])
+        let container = try ModelContainer(
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "Loft History")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retained.append(vm)
+        return (vm, project, context)
+    }
+
+    private func square(_ y: Double, u: Double = 0) -> Sketch {
+        Sketch(name: "S\(Int(y))", plane: .offsetGround(y: y),
+               entities: [.rect(id: UUID(), min: SIMD2(u, 0), max: SIMD2(u + 4, 4))])
+    }
+
+    private func ref(_ sketch: Sketch, u: Double = 0) -> ProfileRef {
+        ProfileRef(sketchID: sketch.id, entityIDs: sketch.entities.map(\.id), holeEntityIDs: [],
+                   seedPoint: SIMD2(u + 2, 2))
+    }
+
+    private func down(_ x: Double, _ z: Double) -> Ray {
+        Ray(origin: SIMD3(Float(x), 40, Float(z)), direction: SIMD3(0, -1, 0))
+    }
+
+    private func up(_ x: Double, _ z: Double) -> Ray {
+        Ray(origin: SIMD3(Float(x), -40, Float(z)), direction: SIMD3(0, 1, 0))
+    }
+
+    private func settle(_ vm: EditorViewModel) {
+        waitUntil("rebuilt") { !vm.session.isRebuildPending }
+    }
+
+    private func kind(_ vm: EditorViewModel, _ id: FeatureID) -> FeatureKind? {
+        vm.session.document.features.node(id)?.kind
+    }
+
+    private func design(_ vm: EditorViewModel, _ id: FeatureID) -> LoftDesign? {
+        guard case let .loft(_, _, design)? = kind(vm, id) else { return nil }
+        return design
+    }
+
+    /// Squares at y 0, 10 and 20 and a loft through the given ones.
+    private func lofted(through ys: [Double], designed: Bool = true)
+        throws -> (EditorViewModel, FeatureID, BodyID, [Double: Sketch]) {
+        let (vm, _, _) = try makeViewModel()
+        var sketches: [Double: Sketch] = [:]
+        for y in [0.0, 10, 20] {
+            let sketch = square(y)
+            vm.session.perform(AddSketchCommand(sketch: sketch))
+            sketches[y] = sketch
+        }
+        let refs = ys.map { ref(sketches[$0]!) }
+        let boolean = BooleanIntent(op: .newBody, resolvedTargets: [])
+        let body = BodyID()
+        let kind: FeatureKind = designed
+            ? .designedLoft(LoftDesign(sections: refs.map { .profile($0) }), boolean: boolean)
+            : .loft(sections: refs, boolean: boolean)
+        let node = FeatureNode(name: "Loft", kind: kind, outputBodyIDs: [body])
+        vm.session.recordAndRebuild([node], title: "Loft") {}
+        settle(vm)
+        XCTAssertNil(vm.session.lastEvalErrors[node.id])
+        return (vm, node.id, body, sketches)
+    }
+
+    private func row(_ vm: EditorViewModel, _ id: FeatureID) throws -> EditorViewModel.FeatureRow {
+        try XCTUnwrap(vm.historyRows.first { $0.id == id })
+    }
+
+    // MARK: Settings
+
+    func testTheRowShowsTheSettingsAndMagnitudesOnlyPastG0() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let options = try row(vm, id).options
+        XCTAssertEqual(options.map(\.key), [.loftPeriodic, .loftStartContinuity, .loftEndContinuity])
+        XCTAssertEqual(options[0].value, .toggle(false))
+        XCTAssertEqual(options[1].value, .choice(selected: LoftContinuity.positional.title,
+                                                 choices: LoftContinuity.allCases.map(\.title)))
+        XCTAssertTrue(try row(vm, id).scalars.isEmpty, "no magnitude at G0")
+
+        vm.setFeatureOption(id, key: .loftEndContinuity, choice: LoftContinuity.normal.title)
+        settle(vm)
+        XCTAssertEqual(try row(vm, id).scalars.map(\.key), [.loftEndMagnitude])
+        XCTAssertEqual(try row(vm, id).scalars.first?.value, 1)
+    }
+
+    func testEachSettingIsOneUndoStep() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10, 20])
+        let start = vm.session.undoStack.undoCommands.count
+
+        vm.setFeatureOption(id, key: .loftPeriodic, toggle: true)
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.periodic, true)
+        vm.setFeatureOption(id, key: .loftStartContinuity, choice: LoftContinuity.tangent.title)
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.start.continuity, .tangent)
+        vm.editFeatureScalar(id, key: .loftStartMagnitude, value: 2.5)
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.start.magnitude.value, 2.5)
+        vm.editFeatureScalar(id, key: .loftEndMagnitude, value: 50)
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.end.magnitude.value, LoftDesign.maxMagnitude, "clamped to the range")
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, start + 4)
+
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.end.magnitude.value, 1)
+        XCTAssertEqual(design(vm, id)?.start.magnitude.value, 2.5)
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.start.magnitude.value, 1)
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.start.continuity, .positional)
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.periodic, false)
+    }
+
+    func testAClosedLoftWithTwoSectionsIsRefused() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let before = String(describing: kind(vm, id))
+        vm.setFeatureOption(id, key: .loftPeriodic, toggle: true)
+        XCTAssertEqual(vm.errorMessage, LoftLayout.Problem.periodicNeedsThree.message)
+        XCTAssertEqual(String(describing: kind(vm, id)), before)
+    }
+
+    func testAnOldLoftStaysAsItWasUntilItsFirstEdit() throws {
+        let (vm, id, _, sketches) = try lofted(through: [0, 10], designed: false)
+        let options = try row(vm, id).options
+        XCTAssertEqual(options.count, 3, "the same settings, at their defaults")
+        XCTAssertEqual(options[0].value, .toggle(false))
+        XCTAssertNil(design(vm, id), "showing the row changes nothing")
+
+        vm.setFeatureOption(id, key: .loftEndContinuity, choice: LoftContinuity.normal.title)
+        settle(vm)
+        let converted = try XCTUnwrap(design(vm, id))
+        XCTAssertEqual(converted.sections, [.profile(ref(sketches[0]!)), .profile(ref(sketches[10]!))])
+        XCTAssertEqual(converted.end.continuity, .normal)
+
+        vm.session.undo()
+        settle(vm)
+        XCTAssertNil(design(vm, id), "undo gives the old loft back")
+    }
+
+    // MARK: Sections
+
+    func testSectionsAreAddedRemovedAndReorderedAsOneEdit() throws {
+        let (vm, id, body, sketches) = try lofted(through: [0, 10])
+        XCTAssertEqual(vm.referenceEditLabel(id), "Edit Sections")
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        XCTAssertEqual(vm.mode, .pickingFeatureProfile(id))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2, "starts from its sections")
+        XCTAssertFalse(vm.scene.profileFills.isEmpty, "highlighted")
+
+        vm.handle(.tap(ray: down(2, -2)))   // S20, above the loft
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+        vm.handle(.tap(ray: down(2, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2, "a second tap takes it out")
+        vm.handle(.tap(ray: up(2, -2)))     // S0, from below
+        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID }, [sketches[10]!.id])
+        vm.handle(.tap(ray: up(2, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID }, [sketches[10]!.id, sketches[0]!.id])
+        XCTAssertEqual(try XCTUnwrap(design(vm, id)).sections.count, 2, "nothing applied before Done")
+
+        let undoBefore = vm.session.undoStack.undoCommands.count
+        vm.commitLoftSectionEdit()
+        settle(vm)
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertNil(vm.loftSectionEdit)
+        XCTAssertEqual(design(vm, id)?.sections.compactMap(\.profileRef).map(\.sketchID),
+                       [sketches[10]!.id, sketches[0]!.id])
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore + 1)
+        XCTAssertNil(vm.session.lastEvalErrors[id])
+        let brep = try XCTUnwrap(vm.session.document.body(with: body)?.brep)
+        XCTAssertEqual(OCCTKernel.volume(brep), 160, accuracy: 0.05)
+
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.sections.compactMap(\.profileRef).map(\.sketchID),
+                       [sketches[0]!.id, sketches[10]!.id])
+    }
+
+    func testCancelLeavesEverythingAsItWas() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let before = String(describing: kind(vm, id))
+        let undoBefore = vm.session.undoStack.undoCommands.count
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        vm.handle(.tap(ray: down(2, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+        vm.cancelFeatureProfilePick()
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertNil(vm.loftSectionEdit)
+        XCTAssertEqual(String(describing: kind(vm, id)), before)
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore)
+    }
+
+    func testFewerThanTwoSectionsAreRefusedWithTheReason() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let before = String(describing: kind(vm, id))
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        vm.handle(.tap(ray: up(2, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 1)
+        vm.commitLoftSectionEdit()
+        XCTAssertEqual(vm.errorMessage, LoftLayout.Problem.tooFewSections.message)
+        XCTAssertEqual(String(describing: kind(vm, id)), before)
+        XCTAssertEqual(vm.mode, .pickingFeatureProfile(id), "still picking, to fix it")
+    }
+
+    func testAFaceOfTheLoftOrOfALaterBodyIsRefused() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        // A box made after the loft, over x 10…14.
+        let later = BodyID()
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(12, 2, -2)
+        vm.session.recordAndRebuild([FeatureNode(
+            name: "Box", kind: .primitive(spec: .box(width: 4, depth: 4, height: 4), placement: placement),
+            outputBodyIDs: [later])], title: "Box") {}
+        settle(vm)
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+
+        // The loft's own side, square on from +z: no sketch lies across it.
+        vm.handle(.tap(ray: Ray(origin: SIMD3(2, 5, 40), direction: SIMD3(0, 0, -1))))
+        XCTAssertEqual(vm.notice, EditorViewModel.loftCycleNotice)
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+
+        vm.notice = nil
+        vm.handle(.tap(ray: down(12, -2)))
+        XCTAssertEqual(vm.notice, EditorViewModel.loftCycleNotice, "made after the loft")
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+    }
+
+    /// A 4-cube with its top at y 0 over x 20…24, z -4…0, a square at y 10
+    /// over x 26…30, and a loft from the top face to the square that joined
+    /// the cube.
+    func testAFaceOnTheBodyTheLoftJoinedResolvesAgainstThatBodyBeforeTheLoft() throws {
+        let (vm, _, _) = try makeViewModel()
+        let box = BodyID()
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(22, -4, -2)
+        vm.session.recordAndRebuild([FeatureNode(
+            name: "Box", kind: .primitive(spec: .box(width: 4, depth: 4, height: 4), placement: placement),
+            outputBodyIDs: [box])], title: "Box") {}
+        settle(vm)
+        let s10 = square(10, u: 26)
+        vm.session.perform(AddSketchCommand(sketch: s10))
+        let s20 = square(20, u: 26)
+        vm.session.perform(AddSketchCommand(sketch: s20))
+
+        let cube = try XCTUnwrap(vm.session.document.body(with: box))
+        let hit = try XCTUnwrap(HitTester.pickBody(ray: down(22, -2), in: vm.scene))
+        XCTAssertEqual(hit.bodyID, box)
+        let boxNode = try XCTUnwrap(vm.session.document.features.nodes.first)
+        let top = try XCTUnwrap(vm.planarFaceRef(on: cube, seedTriangle: hit.triangleIndex,
+                                                 bodyRef: BodyRef(producer: boxNode.id, bodyID: box)))
+        let design = LoftDesign(sections: [.face(top), .profile(ref(s10, u: 26))])
+        let loft = FeatureNode(name: "Loft", kind: .designedLoft(design, boolean: BooleanIntent(
+            op: .union, resolvedTargets: [BodyRef(producer: boxNode.id, bodyID: box)])), outputBodyIDs: [BodyID()])
+        vm.session.recordAndRebuild([loft], title: "Loft") {}
+        settle(vm)
+        XCTAssertNil(vm.session.lastEvalErrors[loft.id])
+        let joined = try XCTUnwrap(vm.session.document.body(with: box)?.brep)
+        XCTAssertEqual(OCCTKernel.volume(joined), 64 + 160, accuracy: 0.05)
+
+        XCTAssertTrue(vm.beginReferenceEdit(loft.id))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2, "the face resolves on the cube before the loft")
+        XCTAssertEqual(vm.loftSectionEdit?.sections.first?.bodyID, box)
+        // On screen the loft's wall is over the cube's top here: the pick
+        // still finds the top as it was before the loft.
+        vm.handle(.tap(ray: down(22, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 1, "the face it already had: out")
+        vm.handle(.tap(ray: down(22, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, box, "and back in, last")
+        vm.handle(.tap(ray: down(28, -2)))  // S20 over the square at y 10
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+        vm.handle(.tap(ray: down(28, -2)))
+        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+        vm.commitLoftSectionEdit()
+        settle(vm)
+        XCTAssertNil(vm.errorMessage)
+        guard case let .loft(_, _, edited?)? = kind(vm, loft.id) else { return XCTFail("a designed loft") }
+        XCTAssertNotNil(edited.sections[0].profileRef)
+        XCTAssertNotNil(edited.sections[1].faceRef)
+        XCTAssertNil(vm.session.lastEvalErrors[loft.id])
+        let rejoined = try XCTUnwrap(vm.session.document.body(with: box)?.brep)
+        XCTAssertEqual(OCCTKernel.volume(rejoined), 64 + 160, accuracy: 0.05)
+    }
+
+    func testAnOldLoftIsConvertedByASectionEdit() throws {
+        let (vm, id, _, sketches) = try lofted(through: [0, 10], designed: false)
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        vm.commitLoftSectionEdit()
+        settle(vm)
+        XCTAssertNil(design(vm, id), "Done with the same sections changes nothing")
+
+        XCTAssertTrue(vm.beginReferenceEdit(id))
+        vm.handle(.tap(ray: down(2, -2)))
+        vm.commitLoftSectionEdit()
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.sections.compactMap(\.profileRef).map(\.sketchID),
+                       [sketches[0]!.id, sketches[10]!.id, sketches[20]!.id])
+    }
+
+    // MARK: Warning
+
+    #if DEBUG
+    func testAMeshLoftWarnsOnItsRowThroughUndoRedoAndReopenUntilItBuildsExact() throws {
+        LoftSolidKit.debugForceKernelFailure = true
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        var shown = try row(vm, id)
+        XCTAssertFalse(shown.hasError)
+        XCTAssertEqual(shown.warningText, LoftSolidKit.meshFallbackWarning)
+
+        vm.session.undo()
+        settle(vm)
+        XCTAssertNil(vm.historyRows.first { $0.id == id })
+        vm.session.redo()
+        settle(vm)
+        waitUntil("the warning comes back") { vm.session.lastEvalWarnings[id] != nil }
+        shown = try row(vm, id)
+        XCTAssertEqual(shown.warningText, LoftSolidKit.meshFallbackWarning)
+
+        vm.session.save()
+        let reopened = EditorViewModel(project: vm.session.project, modelContext: vm.session.modelContext)
+        Self.retained.append(reopened)
+        waitUntil("the reopened document replays") { reopened.session.lastEvalWarnings[id] != nil }
+        XCTAssertEqual(try row(reopened, id).warningText, LoftSolidKit.meshFallbackWarning)
+
+        LoftSolidKit.debugForceKernelFailure = false
+        vm.setLoftMagnitude(id, .end, 2)
+        settle(vm)
+        XCTAssertNil(vm.session.lastEvalWarnings[id])
+        XCTAssertNil(try row(vm, id).warningText)
+    }
+    #endif
+}

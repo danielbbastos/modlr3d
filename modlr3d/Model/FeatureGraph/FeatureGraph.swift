@@ -224,7 +224,11 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// helices, agent sweeps and documents written before it existed.
     case sweep(profile: ProfileRef, plane: PlaneRef, spine: [PointWrapper], boolean: BooleanIntent,
                helix: HelixSpec?, design: SweepDesign? = nil)
-    case loft(sections: [ProfileRef], boolean: BooleanIntent)
+    /// `design` is the Loft tool's sections and end settings (`LoftDesign`),
+    /// which then decide the solid; `sections` then holds its sketch profiles
+    /// only (made together by `designedLoft`). Nil on agent lofts and
+    /// documents written before it existed, which build as they always did.
+    case loft(sections: [ProfileRef], boolean: BooleanIntent, design: LoftDesign? = nil)
     case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef])
     case transform(body: BodyRef, delta: Transform3D)
     case mirror(body: BodyRef, plane: PlaneRef, keepOriginal: Bool)
@@ -317,7 +321,7 @@ extension FeatureKind {
         case let .draftExtrude(profile, _, _, _, _, _): return [profile]
         case let .revolve(profile, _, _, _, _, _): return [profile]
         case let .sweep(profile, _, _, _, _, _): return [profile]
-        case let .loft(sections, _): return sections
+        case let .loft(sections, _, _): return sections
         default: return []
         }
     }
@@ -373,7 +377,7 @@ nonisolated extension FeatureNode {
         case let .sweep(profile, plane, _, _, _, _):
             ids.insert(profile.sketchID)
             addPlane(plane)
-        case let .loft(sections, _):
+        case let .loft(sections, _, _):
             for ref in sections { ids.insert(ref.sketchID) }
         case let .mirror(_, plane, _):
             addPlane(plane)
@@ -416,9 +420,15 @@ nonisolated extension FeatureNode {
         case .primitive:
             return []
         case let .extrude(_, _, _, _, boolean, _), let .draftExtrude(_, _, _, _, _, boolean),
-             let .revolve(_, _, _, _, boolean, _), let .sweep(_, _, _, boolean, _, _),
-             let .loft(_, boolean):
+             let .revolve(_, _, _, _, boolean, _), let .sweep(_, _, _, boolean, _, _):
             return boolean.resolvedTargets.map(\.bodyID)
+        case let .loft(_, boolean, design):
+            // A face section reads its body: the memo must see it change.
+            var ids = boolean.resolvedTargets.map(\.bodyID)
+            for section in design?.sections ?? [] {
+                if case let .face(face) = section, !ids.contains(face.body.bodyID) { ids.append(face.body.bodyID) }
+            }
+            return ids
         case let .boolean(_, target, tools):
             return [target.bodyID] + tools.map(\.bodyID)
         case let .transform(body, _), let .mirror(body, _, _), let .pattern(body, _),
@@ -499,6 +509,9 @@ nonisolated struct EvalResult: Sendable {
     /// only `performRebuild` acts on them, inside its own undo step.
     var proposedUpgrades: [FeatureID: FeatureKind]
     var errors: [FeatureID: FeatureError]
+    /// Features that built, but not as well as asked (a loft that fell back
+    /// to a mesh). Shown to the user; never stops the replay.
+    var warnings: [FeatureID: String]
     var wasCancelled: Bool
 
     init(
@@ -507,6 +520,7 @@ nonisolated struct EvalResult: Sendable {
         kernelNames: [BodyID: [Int: ElementName]] = [:],
         proposedUpgrades: [FeatureID: FeatureKind] = [:],
         errors: [FeatureID: FeatureError] = [:],
+        warnings: [FeatureID: String] = [:],
         wasCancelled: Bool = false
     ) {
         self.bodies = bodies
@@ -514,6 +528,7 @@ nonisolated struct EvalResult: Sendable {
         self.kernelNames = kernelNames
         self.proposedUpgrades = proposedUpgrades
         self.errors = errors
+        self.warnings = warnings
         self.wasCancelled = wasCancelled
     }
 }
@@ -624,6 +639,7 @@ nonisolated extension FeatureGraph {
                     return .put(body, table, kernelNames: state.kernelNames[body.id])
                 }
                 recorded.error = state.errors[node.id]
+                recorded.warning = state.warnings[node.id]
                 delta = recorded
                 next.lastRan += 1
             }
@@ -663,6 +679,7 @@ nonisolated extension FeatureGraph {
             kernelNames: state.kernelNames,
             proposedUpgrades: state.proposedUpgrades,
             errors: state.errors,
+            warnings: state.warnings,
             wasCancelled: false
         )
     }
@@ -738,8 +755,12 @@ nonisolated extension FeatureGraph {
             evalSweep(
                 node, profileRef: profile, planeRef: plane, spine: spine,
                 boolean: boolean, helix: helix, design: design, into: &state, next: nextRevision)
-        case let .loft(sections, boolean):
-            evalLoft(node, sectionRefs: sections, boolean: boolean, into: &state, next: nextRevision)
+        case let .loft(sections, boolean, design):
+            if let design {
+                evalDesignedLoft(node, design: design, boolean: boolean, into: &state, next: nextRevision)
+            } else {
+                evalLoft(node, sectionRefs: sections, boolean: boolean, into: &state, next: nextRevision)
+            }
         case let .mirror(body, plane, keepOriginal):
             evalMirror(
                 node, bodyRef: body, planeRef: plane, keepOriginal: keepOriginal,
@@ -857,6 +878,7 @@ nonisolated struct EvalState {
     /// load/undo error replay, which must never mutate the document.
     var proposedUpgrades: [FeatureID: FeatureKind] = [:]
     var errors: [FeatureID: FeatureError] = [:]
+    var warnings: [FeatureID: String] = [:]
 
     // MARK: Memo instrumentation (docs/INCREMENTAL_EVAL_DESIGN.md)
 
@@ -909,6 +931,7 @@ nonisolated struct EvalState {
             }
         }
         if let error = delta.error { errors[node] = error }
+        if let warning = delta.warning { warnings[node] = warning }
     }
 
     // MARK: Reference resolution

@@ -399,7 +399,7 @@ enum ToolPillState {
         switch vm.mode {
         case .pickingRevolveAxis: return L("Tap a line, edge or axis to revolve around")
         case .pickingSweepPath: return sweepText(outline, vm)
-        case .pickingLoftProfiles: return loftText(outline)
+        case .pickingLoftProfiles: return loftText(outline, vm)
         default: break
         }
         switch outline.kind {
@@ -410,7 +410,7 @@ enum ToolPillState {
             return L("Face selected — drag it to push or pull")
         case .revolve: return vm.revolveInvalidReason ?? L("Drag the ring to turn, or the arrow to raise")
         case .sweep: return sweepText(outline, vm)
-        case .loft: return loftText(outline)
+        case .loft: return loftText(outline, vm)
         }
     }
 
@@ -420,10 +420,9 @@ enum ToolPillState {
         return vm.sweepInvalidReason ?? L("Drag the arrow to twist, or tap lines to change the path")
     }
 
-    private static func loftText(_ outline: EditorViewModel.ToolOutline) -> String {
-        let count = outline.loftProfileCount
-        return LCount(count, one: "\(count) section — tap more profile fills",
-                      other: "\(count) sections — tap more profile fills")
+    private static func loftText(_ outline: EditorViewModel.ToolOutline, _ vm: EditorViewModel) -> String {
+        if outline.loftProfileCount < 2 { return vm.loftHint }
+        return vm.loftInvalidReason ?? vm.loftHint
     }
 
     /// Apply needs something to apply: a path for Sweep, two sections for
@@ -433,14 +432,14 @@ enum ToolPillState {
         switch vm.mode {
         case .pickingRevolveAxis: return false
         case .pickingSweepPath: return outline.sweepPathCount > 0
-        case .pickingLoftProfiles: return outline.loftProfileCount >= 2
+        case .pickingLoftProfiles: return outline.loftProfileCount >= 2 && vm.loftInvalidReason == nil
         default: break
         }
         switch outline.kind {
         // Outside the pick a sweep always has its path, even when its Done
         // was cancelled.
         case .sweep: return true
-        case .loft: return outline.loftProfileCount >= 2
+        case .loft: return outline.loftProfileCount >= 2 && vm.loftInvalidReason == nil
         default: return true
         }
     }

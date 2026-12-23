@@ -16,12 +16,13 @@ import ImageIO
 extension EditorViewModel {
     /// Re-enter a profile pick for an existing extrude / draft extrude /
     /// revolve / sweep node: the next tapped sketch fill becomes its profile.
-    /// False for other kinds (a loft's sections are several — not yet).
+    /// A loft re-picks all its sections, applied on Done. False for other kinds.
     @discardableResult
     func beginFeatureProfileEdit(_ id: FeatureID) -> Bool {
         guard let node = session.document.features.node(id) else { return false }
         switch node.kind {
         case .extrude, .draftExtrude, .revolve, .sweep: break
+        case .loft: return beginLoftSectionEdit(id)
         default: return false
         }
         cancelTransientPicks()
@@ -32,6 +33,7 @@ extension EditorViewModel {
     }
 
     func cancelFeatureProfilePick() {
+        loftSectionEdit = nil
         if case .pickingFeatureProfile = mode { mode = .idle }
     }
 
@@ -45,6 +47,7 @@ extension EditorViewModel {
 
     func handleFeatureProfileTap(featureID: FeatureID, ray: Ray) {
         guard let node = session.document.features.node(featureID) else { cancelFeatureProfilePick(); return }
+        if case .loft = node.kind { return handleLoftSectionEditTap(featureID: featureID, ray: ray) }
         // Hidden sketches count too: the sketch an extrude consumed is usually
         // hidden, and the whole point is to point the node at a profile again.
         guard let hit = profileHit(ray: ray, includeHidden: true) else { return }
@@ -725,9 +728,9 @@ extension EditorViewModel {
             refreshSweepPreview(&context)
             return
         case .loft:
-            mesh = KernelOps.loft(
-                profiles: context.loftProfiles.map { ($0.profile, $0.holes, $0.plane) }
-            )
+            // The Loft tool's own preview: the mesh at once, the exact off-main.
+            refreshLoftPreview(&context)
+            return
         }
         updatePendingValidity(&context, toolMesh: mesh)
         guard !mesh.polygons.isEmpty else {
@@ -1103,7 +1106,8 @@ extension EditorViewModel {
     }
 
     func setBooleanOverride(_ result: BooleanOverride) {
-        guard !isComputingFaceCommit, !isComputingRevolveCommit, !isComputingSweepCommit else { return }
+        guard !isComputingFaceCommit, !isComputingRevolveCommit, !isComputingSweepCommit,
+              !isComputingLoftCommit else { return }
         guard var context = toolContext, context.booleanOverride != result else { return }
         context.booleanOverride = result
         context.resultSettled = true
@@ -1138,8 +1142,8 @@ extension EditorViewModel {
         let handlesOwnJobs: Bool
         if let context = toolContext, context.isFaceOperation, case .extrude = context.kind {
             handlesOwnJobs = true
-        } else if toolContext?.angle != nil || toolContext?.sweepDesign != nil {
-            // Revolve and Sweep wait for their own exact build without blocking.
+        } else if toolContext?.angle != nil || toolContext?.sweepDesign != nil || toolContext?.loftDesign != nil {
+            // Revolve, Sweep and Loft wait for their own exact build without blocking.
             handlesOwnJobs = true
         } else {
             handlesOwnJobs = false
@@ -1157,7 +1161,7 @@ extension EditorViewModel {
         case .sweep:
             commitSweepWhenReady()
         case .loft:
-            commitLoft(context)
+            commitLoftWhenReady()
         }
     }
 }

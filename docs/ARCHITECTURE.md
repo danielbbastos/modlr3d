@@ -22,7 +22,7 @@ modlr3d/
 │   ├── OCCT/             # OCCTBridge split by domain + OCCTKernel, ShapeAncestry, ShapeHealth
 │   ├── ConstraintSolver/ # 2D sketch solver & linear algebra
 │   ├── Sketch/           # SketchTypes, Connectivity, Offset, Mirror, Transform, Spline, Profile*, Text
-│   ├── SolidOps/         # Extrude*, OffsetFace, ReplaceFace, DeleteFace, Shell, Split, Pattern, Imprint, Wrap, SweepLoft, Sweep* (design, exact solid), ApproximateRevolve, ApproximateSweep, RevolveValidity
+│   ├── SolidOps/         # Extrude*, OffsetFace, ReplaceFace, DeleteFace, Shell, Split, Pattern, Imprint, Wrap, SweepLoft, Sweep* and Loft* (design, exact solid), ApproximateRevolve, ApproximateSweep, ApproximateLoft, RevolveValidity
 │   ├── Construction/     # Planes, Axes, Projection, Section*, Measure*
 │   ├── Drawing/          # DrawingSheet, Views, Annotations, Projection, Export, SymbolKit
 │   ├── IO/               # STEP, STL, OBJ, 3MF, GLB, USDZ, SVG, DXF, Blend, FreeCAD, Slicer, MeshImport
@@ -46,7 +46,7 @@ modlr3d/
     ├── Gallery/          # ProjectGalleryView, ProjectVersionsView, WelcomeView, TutorialOverlay
     ├── Panels/           # History, Items, Variables, Measure, Visualization, Assistant, CommandSearch
     ├── Sheets/           # Material, Settings, TextTool, AccuracyReport, MeshUnitPrompt, FieldOfView, Shortcuts
-    ├── Overlays/         # Extrude/Revolve/Sweep/Move/Rotation gizmos, Sketch*Overlays, SnapChip, PinnedMeasurements
+    ├── Overlays/         # Extrude/Revolve/Sweep/Loft/Move/Rotation gizmos, Sketch*Overlays, SnapChip, PinnedMeasurements
     ├── Forms/            # ToolOptions* (the settings float in ToolOptionsWindow), BodyToolOptionsForm, ExpressionValueField, Numeric*
     ├── Drawing/          # DrawingSheetView, DrawingLogoImage
     └── Shared/           # Icons, DismissibleSheet, RailOverflow, ActivityShareSheet, MacWindowTitle

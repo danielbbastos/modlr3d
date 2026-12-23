@@ -185,7 +185,9 @@ When any feature failed to replay, the state also carries `evalErrors` — one
 `{featureID, feature, error}` row per failing node, in graph order: the same
 signal the History badges render, so a session that drove the UI (not
 `/v1/exec`) can still see WHICH feature failed and why. Absent when everything
-built.
+built. Beside it, `evalWarnings` lists `{featureID, feature, warning}` for
+features that built but not as asked — a loft that is a mesh rather than an
+exact solid — the History panel's amber mark.
 
 Verify geometry here, not in a screenshot: an image cannot show that a boolean
 produced a 0 mm³ body.
@@ -436,7 +438,7 @@ graph, and shows up in History like any other feature.
 | `feature.extrude` | `sketchID`, `seedPoint`, `distance`; optional `symmetric`, `taperDegrees` (±89; non-zero = a DRAFT extrude, walls sloped, positive contracts; holes draft the opposite way and are subtracted), `boolean`, `booleanTargets` |
 | `feature.revolve` | `sketchID`, `seedPoint`, `axisPoint`, `axisDirection`; optional `angleDegrees` (360; negative turns the other way; past ±360 only with elevation, up to ±36000), `elevation` (0; mm along `axisDirection` over the whole sweep, signed: a coil whose pitch must exceed the profile's height along the axis, profile clear of the axis), `boolean`, `booleanTargets` |
 | `feature.pattern` | `bodyID`, `count`; optional `kind` (circular), `axis`, `center`, `spacing`, `totalAngleDegrees`, `rotateInstances` |
-| `feature.loft` | `sections[]` (≥2 `{sketchID, seedPoint}`, each a profile on its OWN sketch plane, lofted in order); optional `boolean`, `booleanTargets` |
+| `feature.loft` | `sections[]` (≥2, lofted in order: `{sketchID, seedPoint}`, a profile on its OWN sketch plane, or `{body, face}`, a planar face by its 1-based index from `faces`); optional `periodic` (false; closes back to the first section, needs ≥3), `startContinuity` / `endContinuity` (`"G0"` default, `"G1"`, `"normal"`), `startMagnitude` / `endMagnitude` (1, 0.1–10; no effect at G0), `boolean`, `booleanTargets`. Always recorded with these settings, so holes loft exactly; sections with different numbers of holes are refused with a message (extra holes used to be dropped silently). A loft the kernel cannot make exact is a mesh and the reply carries `warning` |
 | `feature.pushPull` | `bodyID`, `face` (one 1-based index from `/v1/faces`), `distance` (mm, negative pushes in); optional `mode` (`planarAxial` default / `cylinderRadial`) |
 | `feature.moveFace` | `bodyID`, `face`, `delta` `[du, dv, dn]` in the face's own basis (mm — du/dv shear, dn along the normal) |
 | `feature.scaleFace` | `bodyID`, `face`, `factor` (>0; scales the face about its centre, tapering the solid) |
@@ -523,6 +525,9 @@ Two behaviours worth knowing:
   `meshRevision` on nodes it did not semantically touch, so a failed feature
   can still appear to have changed something. The silent no-op is exactly what
   this endpoint exists to make visible.
+- If THIS node built but not as asked (a loft the kernel could not make exact,
+  so its body is a mesh), the reply carries a `warning` with the text instead,
+  and no `failed`.
 
 ### `GET /v1/screenshot?w=&h=[&format=png|jpeg][&maxBytes=]`
 

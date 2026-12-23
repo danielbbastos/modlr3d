@@ -50,11 +50,11 @@ nonisolated struct AgentExecError: Error, Sendable, Equatable {
 
 // MARK: - What was asked for
 
-/// One ordered section of a loft: which sketch, and a seed point inside the
-/// closed region on it. A struct (not a tuple) so `AgentExecOp` stays `Equatable`.
-nonisolated struct LoftSection: Sendable, Equatable {
-    let sketch: SketchID
-    let seed: SIMD2<Double>
+/// One ordered section of a loft: a closed region on a sketch (found by a
+/// seed point inside it), or a planar body face by its 1-based kernel index.
+nonisolated enum LoftSection: Sendable, Equatable {
+    case profile(sketch: SketchID, seed: SIMD2<Double>)
+    case face(body: BodyID, face: Int)
 }
 
 nonisolated enum AgentExecOp: Sendable, Equatable {
@@ -112,8 +112,11 @@ nonisolated enum AgentExecOp: Sendable, Equatable {
     /// ≥2 ordered sections, each a (sketch, seed) that resolves to a profile
     /// on that sketch's plane; OCCT lofts a solid through them in order. Each
     /// section is on its OWN sketch/plane — that is the whole point of a loft.
+    /// `periodic` closes the loft back to its first section; `start` / `end`
+    /// are the ends' continuity and magnitude.
     case loft(sections: [LoftSection],
-              boolean: BooleanIntent.Op, targets: [BodyID])
+              boolean: BooleanIntent.Op, targets: [BodyID],
+              periodic: Bool, start: LoftEnd, end: LoftEnd)
     /// Push/pull one planar (or cylindrical) face by `distance` mm — the
     /// direct-modeling move that grows or shrinks the solid. Face is a 1-based
     /// kernel index from `GET /v1/faces?body=`. `radial` picks the
@@ -650,20 +653,72 @@ nonisolated enum AgentExec {
             guard let raw = a["sections"] as? [[String: Any]], raw.count >= 2 else {
                 return .failure(.init(code: "missing_sections",
                                       message: "args.sections must be ≥2 "
-                                      + #"{"sketchID":…,"seedPoint":[x,y]} entries."#))
+                                      + #"{"sketchID":…,"seedPoint":[x,y]} or {"body":…,"face":n} entries."#))
             }
             var sections: [LoftSection] = []
             for (i, s) in raw.enumerated() {
                 do {
-                    sections.append(LoftSection(sketch: SketchID(raw: try uuid(s, "sketchID")),
-                                                seed: try vector2(s, "seedPoint")))
+                    if s["sketchID"] == nil, s["body"] != nil || s["face"] != nil {
+                        let one = s["face"] as? Int
+                        let faces = try one.map { [$0] } ?? edgeIndices(s, "face", allowEmpty: false)
+                        guard faces.allSatisfy({ $0 >= 1 }) else {
+                            throw AgentExecError(code: "bad_index",
+                                                 message: "args.face indices are 1-based; 0 or negative is a typo.")
+                        }
+                        guard faces.count == 1 else {
+                            throw AgentExecError(code: "one_face_only",
+                                                 message: "a face section names exactly one \"face\".")
+                        }
+                        sections.append(.face(body: BodyID(raw: try uuid(s, "body")), face: faces[0]))
+                    } else {
+                        sections.append(.profile(sketch: SketchID(raw: try uuid(s, "sketchID")),
+                                                 seed: try vector2(s, "seedPoint")))
+                    }
                 } catch let e as AgentExecError {
                     return .failure(.init(code: e.code, message: "sections[\(i)]: \(e.message)"))
                 }
             }
+            let periodic: Bool
+            switch a["periodic"] {
+            case nil: periodic = false
+            case let flag as Bool: periodic = flag
+            default:
+                return .failure(.init(code: "bad_periodic", message: "args.periodic must be true or false."))
+            }
+            if periodic, sections.count < 3 {
+                return .failure(.init(code: "periodic_needs_three",
+                                      message: "args.periodic needs at least 3 sections."))
+            }
+            let start = try loftEnd(a, continuity: "startContinuity", magnitude: "startMagnitude")
+            let end = try loftEnd(a, continuity: "endContinuity", magnitude: "endMagnitude")
             let (op, targets) = try booleanIntent(a)
-            return .success(.loft(sections: sections, boolean: op, targets: targets))
+            return .success(.loft(sections: sections, boolean: op, targets: targets,
+                                  periodic: periodic, start: start, end: end))
         } catch let e as AgentExecError { return .failure(e) } catch { return .failure(unexpected) }
+    }
+
+    /// One loft end: "G0" (default), "G1" or "normal", and a magnitude in
+    /// 0.1…10 (default 1).
+    private static func loftEnd(_ a: [String: Any], continuity key: String, magnitude mKey: String) throws -> LoftEnd {
+        var end = LoftEnd()
+        if let raw = a[key] {
+            switch raw as? String {
+            case "G0": end.continuity = .positional
+            case "G1": end.continuity = .tangent
+            case "normal": end.continuity = .normal
+            default:
+                throw AgentExecError(code: "bad_\(key)",
+                                     message: "args.\(key) must be \"G0\", \"G1\" or \"normal\".")
+            }
+        }
+        if let m = try optionalDouble(a, mKey) {
+            guard m >= LoftDesign.minMagnitude, m <= LoftDesign.maxMagnitude else {
+                throw AgentExecError(code: "\(mKey)_out_of_range",
+                                     message: "args.\(mKey) = \(m) is outside 0.1…10.")
+            }
+            end.magnitude = Expr(value: m)
+        }
+        return end
     }
 
     private static func parsePushPull(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {

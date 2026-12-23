@@ -1154,6 +1154,32 @@ typedef NS_ENUM(NSInteger, OCCTOpCode) {
                          deadlineSeconds:(double)deadlineSeconds;
 #endif
 
+/// A loft's solid straight from its wall surfaces (OCCTBridge+Loft.mm).
+/// `walls`: one packed surface each — doubles `uDegree, vDegree, uBreakCount,
+/// vKnotCount, uPoleCount, vPoleCount`, the u breaks, the full v knot vector,
+/// then `vPoleCount · uPoleCount` homogeneous poles `x·w y·w z·w w`, v-major.
+/// `caps`: one packed planar cap each — `nx ny nz ox oy oz loopCount`, then
+/// per loop `curveCount` and per curve `degree breakCount breaks…
+/// poleCount poles…` (homogeneous). The first loop is the outer.
+/// `faceIndices` receives, per wall then per cap, the 1-based index of the
+/// face it became in the result (0 when lost). Nil when the faces do not
+/// close into a solid.
++ (nullable OCCTShape *)loftShapeWithWalls:(NSArray<NSData *> *)walls
+                                      caps:(NSArray<NSData *> *)caps
+                                 tolerance:(double)tolerance
+                               faceIndices:(NSData * _Nullable * _Nullable)faceIndices;
+
+/// A planar face's boundary for a loft section: doubles `nx ny nz ox oy oz
+/// xx xy xz` (outward normal, a point on it, an in-plane axis), `wireCount`
+/// (outer wire first), then per wire `edgeCount` and per edge: `kind`
+/// (0 line, 1 arc, 2 whole circle, 3 other curve), `pointCount` points
+/// along it in wire order (line 2, arc start/mid/end, circle centre then a
+/// rim point then radius as x, other: samples), then `sampleCount` samples
+/// of `point tangent neighbourNormal` (the neighbouring face's normal there,
+/// zero where there is none). Nil when the face is not planar.
++ (nullable NSData *)loftFaceBoundaryOfShape:(OCCTShape *)shape
+                                   faceIndex:(NSInteger)faceIndex;
+
 @end
 
 NS_ASSUME_NONNULL_END
