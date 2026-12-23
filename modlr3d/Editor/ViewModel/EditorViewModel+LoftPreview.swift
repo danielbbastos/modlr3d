@@ -819,10 +819,16 @@ extension EditorViewModel {
         abandonFaceCommit()
     }
 
+    /// Why a commit made as meshes left one: the loft itself, or combining it.
+    static func loftMeshWarning(_ context: ToolContext) -> String {
+        context.preview?.brep == nil ? LoftSolidKit.meshFallbackWarning : LoftSolidKit.meshResultWarning
+    }
+
     /// After a loft's Done: a result that is a mesh is never silent. A cut
     /// through several bodies is one step per body, recorded in a row.
     func noteLoftCommitResult() {
-        guard OCCTKernel.useOCCTAsSourceOfTruth, let design = toolContext?.loftDesign else { return }
+        guard OCCTKernel.useOCCTAsSourceOfTruth, let context = toolContext,
+              let design = context.loftDesign else { return }
         func isThisLoft(_ node: FeatureNode) -> Bool {
             if case let .loft(_, _, recorded?) = node.kind { return recorded == design }
             return false
@@ -830,7 +836,7 @@ extension EditorViewModel {
         let steps = session.document.features.nodes.reversed()
             .drop { !isThisLoft($0) }.prefix(while: isThisLoft)
         guard !steps.isEmpty else {
-            showNotice(LoftSolidKit.meshFallbackWarning)
+            showNotice(Self.loftMeshWarning(context))
             return
         }
         for node in steps {

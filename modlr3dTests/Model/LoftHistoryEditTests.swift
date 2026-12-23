@@ -307,6 +307,19 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
     }
 
+    func testChangingAnotherLoftsSettingsClosesTheSectionPick() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let loft = try XCTUnwrap(vm.session.document.features.node(id))
+        let second = FeatureNode(name: "Loft 2", kind: loft.kind, outputBodyIDs: [BodyID()])
+        vm.session.recordAndRebuild([second], title: "Loft") {}
+        settle(vm)
+        XCTAssertTrue(vm.beginReferenceEdit(second.id))
+        vm.setLoftContinuity(id, .end, title: LoftContinuity.normal.title)
+        settle(vm)
+        XCTAssertNil(vm.loftSectionEdit, "it may hold what the other loft made")
+        XCTAssertEqual(vm.mode, .idle)
+    }
+
     func testChangingTheLoftsOwnSettingsKeepsTheSectionPick() throws {
         let (vm, id, _, _) = try lofted(through: [0, 10])
         XCTAssertTrue(vm.beginReferenceEdit(id))

@@ -724,22 +724,18 @@ extension EditorViewModel {
             // a SINGLE feature-owned target — the evaluators apply one boolean
             // into one target, so a multi-body cut or a non-feature target
             // couldn't be faithfully replayed.
-            if targets.count == 1,
-               let targetOwner = featureNode(owning: targets[0].target.id),
-               let node = toolFeatureNode(
-                   context: context,
-                   boolean: BooleanIntent(
-                       op: kind.featureOp,
-                       resolvedTargets: [BodyRef(
-                           producer: targetOwner.id, bodyID: targets[0].target.id)]),
-                   outputBodyIDs: [targets[0].target.id]) {
-                commands.append(AppendFeatureCommand(node: node))
-            }
+            let node = targets.count == 1 ? ownedNode(for: targets[0].target) : nil
+            if let node { commands.append(AppendFeatureCommand(node: node)) }
             if commands.count == 1 {
                 session.perform(commands[0])
             } else {
                 // Multi-body cut is one undo step.
                 session.perform(CompositeCommand(title: title, commands: commands))
+            }
+            // The step is recorded without a replay, which is what would have
+            // left the warning on its row.
+            if let node, context.loftDesign != nil, session.document.body(with: targets[0].target.id)?.brep == nil {
+                session.lastEvalWarnings[node.id] = Self.loftMeshWarning(context)
             }
             finishToolCommitIfCurrent(ui)
         }

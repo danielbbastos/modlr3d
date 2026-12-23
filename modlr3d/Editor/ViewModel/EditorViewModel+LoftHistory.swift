@@ -68,7 +68,7 @@ extension EditorViewModel {
             errorMessage = LoftLayout.Problem.periodicNeedsThree.message
             return
         }
-        prepareForHistoryChange(keepsLoftSectionPick: true)
+        prepareForHistoryChange(keepsLoftSectionPick: id == loftSectionEdit?.featureID)
         session.editFeature(id, to: .designedLoft(after, boolean: boolean)) { [weak self] in
             self?.session.save()
         }

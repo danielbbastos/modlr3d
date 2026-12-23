@@ -299,6 +299,56 @@ final class LoftToolTests: XCTestCase {
         XCTAssertEqual(vm.notice, LoftSolidKit.meshFallbackWarning)
     }
 
+    /// A cut into a body whose own step no longer rebuilds: the replay
+    /// fails and the cut is made on the mesh. Its row says so at once.
+    private func cutMadeOnTheMesh(owned: Bool = true) throws -> (EditorViewModel, FeatureNode?) {
+        let vm = try armed()
+        var body = Body(name: "Block", euclidMesh: Mesh.cube(center: Vector(0, 5, -2), size: Vector(4, 2, 4)), revision: 1)
+        body.brep = nil
+        vm.session.perform(AddBodyCommand(body: body))
+        if owned {
+            let gone = ProfileRef(sketchID: SketchID(), entityIDs: [UUID()], holeEntityIDs: [], seedPoint: .zero)
+            vm.session.perform(AppendFeatureCommand(node: FeatureNode(name: "Lost", kind: .designedLoft(
+                LoftDesign(sections: [.profile(gone), .profile(gone)]),
+                boolean: BooleanIntent(op: .newBody, resolvedTargets: [])), outputBodyIDs: [body.id])))
+        }
+        vm.handle(.tap(ray: down(3, -2)))
+        XCTAssertEqual(vm.toolContext?.loftSections.count, 2)
+        vm.setBooleanOverride(.subtract)
+        waitUntil("the build lands") { vm.loftPreviewJobs.isIdle && vm.loftPreview.exact != nil }
+        vm.notice = nil
+        vm.commitTool()
+        waitUntil("cut") { vm.toolContext == nil && !vm.session.isRebuildPending }
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertNil(try XCTUnwrap(vm.session.document.body(with: body.id)).brep)
+        let node = vm.session.document.features.nodes.last {
+            if case let .loft(_, boolean, _) = $0.kind { return boolean.op == .subtract }
+            return false
+        }
+        XCTAssertEqual(node != nil, owned)
+        return (vm, node)
+    }
+
+    func testACutMadeOnTheMeshWarnsOnItsRowAtOnce() throws {
+        let (vm, node) = try cutMadeOnTheMesh()
+        let row = try XCTUnwrap(vm.historyRows.first { $0.id == node?.id })
+        XCTAssertEqual(row.warningText, LoftSolidKit.meshResultWarning, "the loft was exact")
+        XCTAssertEqual(vm.notice, LoftSolidKit.meshResultWarning)
+    }
+
+    func testAMeshLoftCutOnTheMeshNamesTheLoft() throws {
+        LoftSolidKit.debugForceKernelFailure = true
+        let (vm, node) = try cutMadeOnTheMesh()
+        let row = try XCTUnwrap(vm.historyRows.first { $0.id == node?.id })
+        XCTAssertEqual(row.warningText, LoftSolidKit.meshFallbackWarning)
+        XCTAssertEqual(vm.notice, LoftSolidKit.meshFallbackWarning)
+    }
+
+    func testAnExactLoftCutIntoABodyWithoutHistoryDoesNotBlameTheLoft() throws {
+        let (vm, _) = try cutMadeOnTheMesh(owned: false)
+        XCTAssertEqual(vm.notice, LoftSolidKit.meshResultWarning)
+    }
+
     /// A cut through two bodies: the first already a mesh, the last exact.
     func testACutThatLeavesOneOfTwoBodiesAMeshWarns() throws {
         let vm = try makeViewModel()
