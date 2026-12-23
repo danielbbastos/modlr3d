@@ -341,7 +341,7 @@ struct ToolPaletteView: View {
     private var submenuEntries: [PaletteEntry] {
         guard let outline = viewModel.toolOutline else { return bodyToolSubmenuEntries }
         let picking = isPickingRevolveAxis || isPickingSweepPath || isPickingLoftProfiles
-        // Revolve, Sweep, Loft and Helix start from a plain profile extrude;
+        // Revolve, Sweep and Loft start from a plain profile extrude;
         // a built Revolve / Sweep / Loft first returns to it.
         let isProfileKind = outline.kind != .offsetPlane
         let canSwitch = ToolRailRules.canSwitchProfileTool(
@@ -389,10 +389,6 @@ struct ToolPaletteView: View {
                 if loftActive { back() }
                 else if canSwitch { back(); viewModel.beginLoftProfilePick() }
             })
-        let helix = ToolItem(
-            id: "Helix", label: L("Helix"), icon: "tornado",
-            enabled: canSwitch, active: viewModel.showHelixOptions, accessibilityID: "HelixButton",
-            run: { back(); viewModel.showHelixOptions = true })
 
         // Chamfer … Intersect: end the armed tool, then begin theirs exactly
         // as the main flyout does.
@@ -404,7 +400,7 @@ struct ToolPaletteView: View {
         }
 
         return [.item(extrude), .item(offsetFace), .item(revolve), .item(sweep),
-                .item(loft), .item(helix)] + rest
+                .item(loft)] + rest
     }
 
     /// The submenu while a Modify-group body tool (Chamfer … Imprint Edge)
@@ -416,7 +412,6 @@ struct ToolPaletteView: View {
             modifyItem(L("Revolve"), "arrow.trianglehead.2.clockwise.rotate.90", .revolve, "RevolveButton"),
             modifyItem(L("Sweep"), "scribble.variable", .sweep, "SweepButton"),
             modifyItem(L("Loft"), "square.stack.3d.up", .loft, "LoftButton"),
-            modifyItem(L("Helix"), "tornado", .helix, "HelixButton"),
         ]
         let offsetFace = ToolItem(
             id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
@@ -621,7 +616,6 @@ struct ToolPaletteView: View {
             modifyItem(L("Revolve"), "arrow.trianglehead.2.clockwise.rotate.90", .revolve, "RevolveButton"),
             modifyItem(L("Sweep"), "scribble.variable", .sweep, "SweepButton"),
             modifyItem(L("Loft"), "square.stack.3d.up", .loft, "LoftButton"),
-            modifyItem(L("Helix"), "tornado", .helix, "HelixButton"),
         ] + modifyEditItems, iconKind: .railModify)
     }
 

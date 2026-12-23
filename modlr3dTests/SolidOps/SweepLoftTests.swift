@@ -2,8 +2,8 @@
 //  SweepLoftTests.swift
 //  modlr3dTests
 //
-//  KernelOps.sweep / KernelOps.loft / HelixKit: transported sweep sections,
-//  mitred corners, loft resampling, helix spine generation.
+//  KernelOps.sweep / KernelOps.loft: transported sweep sections, mitred
+//  corners, loft resampling, sweeps along an exact helix.
 //
 
 import XCTest
@@ -362,60 +362,14 @@ final class SweepLoftTests: XCTestCase {
         XCTAssertGreaterThan(SweepLoftKit.bandSlices(a, c, count: 4), 1)
     }
 
-    // MARK: - Helix
-
-    func testHelixPointCountPitchAndRadius() {
-        let path = HelixKit.path(
-            radius: 2, pitch: 1, turns: 2, in: xyPlane, segmentsPerTurn: 48
-        )
-        XCTAssertEqual(path.count, 97) // 2 × 48 segments + 1
-
-        // Starts on the plane at angle 0, ends after 2 turns at height 2.
-        XCTAssertEqual(path[0].x, 2, accuracy: 1e-12)
-        XCTAssertEqual(path[0].y, 0, accuracy: 1e-12)
-        XCTAssertEqual(path[0].z, 0, accuracy: 1e-12)
-        XCTAssertEqual(path[96].x, 2, accuracy: 1e-9)
-        XCTAssertEqual(path[96].y, 0, accuracy: 1e-9)
-        XCTAssertEqual(path[96].z, 2, accuracy: 1e-9)
-
-        for (i, p) in path.enumerated() {
-            // Constant radius about the plane normal through the origin.
-            let radial = (p.x * p.x + p.y * p.y).squareRoot()
-            XCTAssertEqual(radial, 2, accuracy: 1e-9)
-            // Height climbs pitch per turn.
-            XCTAssertEqual(p.z, Double(i) / 48.0, accuracy: 1e-9)
-        }
-
-        // Counter-clockwise by default (as seen down +normal); clockwise
-        // flips the coil direction.
-        XCTAssertGreaterThan(path[1].y, 0)
-        let cw = HelixKit.path(
-            radius: 2, pitch: 1, turns: 2, clockwise: true, in: xyPlane,
-            segmentsPerTurn: 48
-        )
-        XCTAssertEqual(cw.count, 97)
-        XCTAssertLessThan(cw[1].y, 0)
-    }
-
-    func testHelixFractionalTurnsEndsAtExactHeight() {
-        let path = HelixKit.path(
-            radius: 1, pitch: 4, turns: 1.5, in: xyPlane, segmentsPerTurn: 48
-        )
-        XCTAssertEqual(path.count, 73) // ceil(1.5 × 48) + 1
-        // 1.5 turns from angle 0 ends at angle π: (-1, 0), height 6.
-        let last = path[path.count - 1]
-        XCTAssertEqual(last.x, -1, accuracy: 1e-9)
-        XCTAssertEqual(last.y, 0, accuracy: 1e-9)
-        XCTAssertEqual(last.z, 6, accuracy: 1e-9)
-    }
-
     // MARK: - Sweep along helix
 
     func testSweepCircleAlongHelixMakesThread() {
         // Small circular profile at the helix start, swept two coils.
-        let spine = HelixKit.path(
-            radius: 2, pitch: 1, turns: 2, in: xyPlane, segmentsPerTurn: 48
-        )
+        let spine = HelixSpec(
+            axisPoint: .zero, axisDirection: SIMD3(0, 0, 1),
+            referenceDirection: SIMD3(1, 0, 0), radius: 2, pitch: 1, turns: 2
+        ).sampledSpine(perTurn: 48)
         let profile = circleProfile(
             center: SIMD2(2, 0), radius: 0.2, segments: 16
         )
@@ -471,30 +425,15 @@ final class SweepLoftTests: XCTestCase {
         let mid = rightFrames[rightFrames.count / 2]
         let expectedMidU = SIMD3(-rightFrames[0].u.x, -rightFrames[0].u.y, rightFrames[0].u.z)
         XCTAssertLessThan(simd_length(mid.u - expectedMidU), 1e-6)
-
-        // In-plane axis helper derives radius from centroid distance.
-        let axis = RevolveAxis(point: SIMD2(0, 0), direction: SIMD2(0, 1))
-        let inPlane = EditorViewModel.helixSpec(
-            profileCentroid: SIMD2(4, 3), in: xyPlane,
-            radius: 99, pitch: 2, turns: 2, leftHanded: true, axis: axis
-        )
-        XCTAssertNotNil(inPlane)
-        XCTAssertEqual(inPlane?.radius ?? 0, 4, accuracy: 1e-9)
-        XCTAssertEqual(inPlane?.leftHanded, true)
-        XCTAssertEqual(inPlane?.point(at: 0).x ?? 0, 4, accuracy: 1e-9)
-        XCTAssertEqual(inPlane?.point(at: 0).y ?? 0, 3, accuracy: 1e-9)
-        XCTAssertNil(EditorViewModel.helixSpec(
-            profileCentroid: SIMD2(0, 5), in: xyPlane,
-            radius: 99, pitch: 2, turns: 2, axis: axis
-        ), "profile centroid on the axis must be rejected")
     }
 
-    func testSweepSquareAlongHelixWithInPlaneAxisIsWatertightAndOutward() throws {
-        let axis = RevolveAxis(point: .zero, direction: SIMD2(0, 1))
-        let spec = try XCTUnwrap(EditorViewModel.helixSpec(
-            profileCentroid: SIMD2(5, 0), in: xyPlane,
-            radius: 1, pitch: 2, turns: 1.5, leftHanded: true, axis: axis
-        ))
+    func testSweepSquareAlongHelixWithInPlaneAxisIsWatertightAndOutward() {
+        // Coils about the in-plane Y axis, through the profile centroid.
+        let spec = HelixSpec(
+            axisPoint: .zero, axisDirection: SIMD3(0, 1, 0),
+            referenceDirection: SIMD3(1, 0, 0), radius: 5, pitch: 2, turns: 1.5,
+            leftHanded: true
+        )
         let profile = squareProfile(center: SIMD2(5, 0), halfSize: 0.4)
         let mesh = KernelOps.sweep(profile: profile, in: xyPlane,
                                    alongPath: spec.sampledSpine(perTurn: 48), helix: spec)

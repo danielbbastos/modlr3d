@@ -539,7 +539,6 @@ extension EditorViewModel {
         case .revolve: beginRevolveAxisPick()
         case .sweep:   beginSweepPathPick()
         case .loft:    beginLoftProfilePick()
-        case .helix:   showHelixOptions = true
         }
     }
 
@@ -729,18 +728,10 @@ extension EditorViewModel {
             // The ring's own preview: the mesh at once, the exact off-main.
             refreshRevolvePreview(&context)
             return
-        case .sweep(_, _, _?):
+        case .sweep:
             // The Sweep tool's own preview: the mesh at once, the exact off-main.
             refreshSweepPreview(&context)
             return
-        case .sweep(let spine, let helix, nil):
-            mesh = KernelOps.sweep(
-                profile: context.profile,
-                holes: context.holes,
-                in: context.plane,
-                alongPath: spine,
-                helix: helix
-            )
         case .loft:
             mesh = KernelOps.loft(
                 profiles: context.loftProfiles.map { ($0.profile, $0.holes, $0.plane) }
@@ -1169,10 +1160,8 @@ extension EditorViewModel {
             commitRevolveWhenReady()
         case .offsetPlane(let distance):
             commitOffsetPlane(context, distance: distance)
-        case .sweep(_, _, _?):
+        case .sweep:
             commitSweepWhenReady()
-        case .sweep(let spine, _, nil):
-            commitSweep(context, spine: spine)
         case .loft:
             commitLoft(context)
         }

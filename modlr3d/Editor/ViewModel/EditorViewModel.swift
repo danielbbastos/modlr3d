@@ -1115,7 +1115,7 @@ final class EditorViewModel {
         }
 
         // Sweep: the picked path, over the preview it makes.
-        if case .sweep(let spine, _, _?)? = toolContext?.kind, spine.count >= 2 {
+        if case .sweep(let spine, _)? = toolContext?.kind, spine.count >= 2 {
             let points = spine.map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }
             scene.sketchLines.append(SketchLineBatch(
                 segments: zip(points, points.dropFirst()).flatMap { [$0, $1] }, color: SIMD4(0.16, 0.55, 1.0, 1)))
@@ -3723,10 +3723,9 @@ final class EditorViewModel {
             case revolve(axis: RevolveAxis, angle: Double, elevation: Double)
             /// Offset construction plane pulled off a face along its normal.
             case offsetPlane(distance: Double)
-            /// Sweep the profile along a world-space polyline spine (plan §B1),
-            /// with an optional exact `HelixSpec` for helical sweeps. The Sweep
-            /// tool itself always has a `design`, which decides the solid.
-            case sweep(spine: [SIMD3<Double>], helix: HelixSpec? = nil, design: SweepDesign? = nil)
+            /// Sweep the profile along a world-space polyline spine (plan §B1);
+            /// the `design` decides the solid.
+            case sweep(spine: [SIMD3<Double>], design: SweepDesign)
             /// Loft through `loftProfiles` in selection order (plan §B2).
             case loft
         }
@@ -3855,9 +3854,9 @@ final class EditorViewModel {
             return nil
         }
 
-        /// The Sweep tool's path and settings (nil for a helix).
+        /// The Sweep tool's path and settings (nil for any other tool).
         var sweepDesign: SweepDesign? {
-            if case .sweep(_, _, let design) = kind { return design }
+            if case .sweep(_, let design) = kind { return design }
             return nil
         }
     }
@@ -3939,8 +3938,25 @@ final class EditorViewModel {
     var revolveLiftDrag: RevolveLiftDrag?
     /// The turns a coil had when its elevation went to 0 (which shows ±360),
     /// given back if the elevation leaves 0 again. The options field applies
-    /// every keystroke, so typing "0.5" passes through 0.
+    /// every keystroke, so typing "0.5" passes through 0. Also the turns
+    /// typed while flat, which wait here for a pitch.
     var revolveAngleBeforeFlat: Double?
+    /// Whether `revolveAngleBeforeFlat` was typed while flat, rather than
+    /// saved from a coil. Means nothing while that is nil.
+    var revolveFlatTurnsTyped = false
+    /// The pitch typed or kept while the turns read 0, where the angle and
+    /// elevation cannot hold one; used by the next turns value. Cleared when
+    /// the angle or elevation is set any other way.
+    var revolveHeldPitch: Double?
+    /// Whether the options read the revolve as angle and elevation or as
+    /// pitch and turns. Kept for the app session, across tools and axis picks.
+    /// Switching drops turns typed while flat, which the Angle row can't show.
+    /// A flattened coil's own turns stay, for when its elevation comes back.
+    var revolveEntry: RevolveEntry = .angle {
+        didSet {
+            if revolveEntry != oldValue, revolveFlatTurnsTyped { revolveAngleBeforeFlat = nil }
+        }
+    }
     var isDraggingRevolve: Bool { revolveRingDrag != nil || revolveLiftDrag != nil }
     /// The handle last dragged or typed into: it is drawn blue, the other light.
     var revolveActiveHandle: RevolveHandle = .angle
@@ -4051,9 +4067,6 @@ final class EditorViewModel {
     /// waiting for the user to tap a sketch region to apply it (pick
     /// the tool, then the profile). Consumed by the next viewport tap.
     var pendingCreateTool: CreateTool?
-    /// Present the Helix options sheet — hoisted from `NumericInputBar` so the
-    /// Modify group can trigger it after arming a profile.
-    var showHelixOptions = false
 
     /// The tool options window (`ToolOptionsWindow`) is open. Closed
     /// whenever the armed tool goes away (`toolContext`'s didSet).
@@ -4597,8 +4610,6 @@ final class EditorViewModel {
     // MARK: - Sweep path picking (plan §B1, spec §4.11)
 
     // MARK: - Loft (plan §B2, spec §4.5 profiles-only)
-
-    // MARK: - Helix (plan §B16, spec §1.17 minimal: a helix drives a sweep)
 
     // MARK: - Tool drag (extrude: pull along the plane normal)
 

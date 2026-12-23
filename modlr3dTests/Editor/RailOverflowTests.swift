@@ -121,7 +121,7 @@ final class SketchRailLayoutTests: XCTestCase {
 }
 
 final class ModifyRailLayoutTests: XCTestCase {
-    private let rows = ["Extrude", "OffsetFace", "Revolve", "Sweep", "Loft", "Helix",
+    private let rows = ["Extrude", "OffsetFace", "Revolve", "Sweep", "Loft",
                         "Chamfer", "Fillet", "Shell", "ReplaceFace", "DeleteFace", "Imprint",
                         "Union", "Subtract", "Intersect"]
     private let pitch: CGFloat = 50
@@ -138,7 +138,7 @@ final class ModifyRailLayoutTests: XCTestCase {
     }
 
     func testEverythingFitsHasNoMore() {
-        let s = ModifyRailLayout.split(rows: rows, available: height(rows: 15), active: "Chamfer",
+        let s = ModifyRailLayout.split(rows: rows, available: height(rows: 14), active: "Chamfer",
                                        rowPitch: pitch, fixedHeight: fixed)
         XCTAssertEqual(s.rail, rows)
         XCTAssertEqual(s.more, [])
@@ -156,8 +156,8 @@ final class ModifyRailLayoutTests: XCTestCase {
     }
 
     func testMarginsAreHeldBack() {
-        // Without the margins all fifteen rows would fit.
-        let tight = CGFloat(15) * pitch + fixed
+        // Without the margins all fourteen rows would fit.
+        let tight = CGFloat(14) * pitch + fixed
         let s = ModifyRailLayout.split(rows: rows, available: tight, active: nil,
                                        rowPitch: pitch, fixedHeight: fixed)
         XCTAssertTrue(s.showsMore)
@@ -170,7 +170,7 @@ final class ModifyRailLayoutTests: XCTestCase {
                                        rowPitch: pitch, fixedHeight: fixed)
         XCTAssertEqual(s.rail.last, "Subtract")
         XCTAssertEqual(s.rail.count, 9)
-        XCTAssertTrue(s.more.contains("Shell"))
+        XCTAssertTrue(s.more.contains("ReplaceFace"))
         XCTAssertFalse(s.more.contains("Subtract"))
         XCTAssertEqual(Set(s.rail + s.more), Set(rows))
     }

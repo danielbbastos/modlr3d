@@ -876,5 +876,277 @@ final class RevolvePreviewTests: XCTestCase {
         vm.commitTool()
         waitDone(vm)
     }
+
+    // MARK: Pitch and turns
+
+    /// 2 turns over 40 mm: a pitch of 20.
+    private func twoTurnCoil() throws -> EditorViewModel {
+        let vm = try armed()
+        vm.setRevolveElevation(40)
+        vm.setRevolveAngle(720)
+        XCTAssertEqual(vm.revolveTurns, 2)
+        XCTAssertEqual(try XCTUnwrap(vm.revolvePitch), 20, accuracy: 1e-9)
+        return vm
+    }
+
+    func testTurnsKeepThePitchAndPitchKeepsTheTurns() throws {
+        let vm = try twoTurnCoil()
+        vm.setRevolveTurns(3)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(vm.toolContext?.elevation, 60)
+        XCTAssertEqual(vm.revolveActiveHandle, .angle)
+        XCTAssertNotNil(vm.approximateRevolvePreview, "one refresh for both values")
+        XCTAssertEqual(vm.approximateRevolvePreview?.angle, 1080)
+        XCTAssertEqual(vm.approximateRevolvePreview?.elevation, 60)
+        vm.setRevolvePitch(25)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(vm.toolContext?.elevation, 75)
+        XCTAssertEqual(vm.revolveActiveHandle, .elevation)
+        vm.setRevolveTurns(.nan)
+        vm.setRevolvePitch(.infinity)
+        XCTAssertEqual(vm.toolContext?.angle, 1080, "non-finite is ignored")
+        XCTAssertEqual(vm.toolContext?.elevation, 75)
+    }
+
+    /// Typing "0.5" turns passes through 0, where no pitch can be held by
+    /// the angle and elevation.
+    func testTypingTurnsThroughZeroKeepsThePitch() throws {
+        let vm = try twoTurnCoil()
+        vm.setRevolveTurns(0)
+        XCTAssertEqual(vm.toolContext?.angle, 0)
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        XCTAssertEqual(vm.revolvePitch, 20, "held")
+        vm.setRevolveTurns(0.5)
+        XCTAssertEqual(vm.toolContext?.angle, 180)
+        XCTAssertEqual(vm.toolContext?.elevation, 10)
+        XCTAssertNil(vm.revolveHeldPitch)
+        // A pitch typed at 0 turns is held too.
+        vm.setRevolveTurns(0)
+        vm.setRevolvePitch(8)
+        XCTAssertEqual(vm.revolvePitch, 8)
+        vm.setRevolveTurns(2)
+        XCTAssertEqual(vm.toolContext?.elevation, 16)
+        // Set any other way, the held pitch is gone.
+        vm.setRevolveTurns(0)
+        XCTAssertNotNil(vm.revolveHeldPitch)
+        vm.setRevolveElevation(5)
+        XCTAssertNil(vm.revolveHeldPitch)
+        vm.setRevolveTurns(0)
+        vm.setRevolveAngle(90)
+        XCTAssertNil(vm.revolveHeldPitch)
+        vm.setRevolveTurns(0)
+        XCTAssertTrue(vm.beginRevolveDrag(ray: try ringRay(vm, 0)))
+        vm.endRevolveDrag()
+        XCTAssertNil(vm.revolveHeldPitch)
+    }
+
+    /// Typing pitch "0.5" passes through 0, which goes flat and clamps the
+    /// angle; the next pitch rides the turns from before, not the clamp.
+    func testTypingPitchThroughZeroKeepsTheTurns() throws {
+        let vm = try armed()
+        vm.setRevolveElevation(200)
+        vm.setRevolveAngle(3600)
+        vm.setRevolvePitch(0)
+        XCTAssertEqual(vm.toolContext?.angle, 360, "flat: a full turn")
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        vm.setRevolvePitch(0.5)
+        XCTAssertEqual(vm.toolContext?.angle, 3600)
+        XCTAssertEqual(vm.toolContext?.elevation, 5)
+        // Turns set while flat are the ones that count.
+        vm.setRevolvePitch(0)
+        vm.setRevolveTurns(0.5)
+        XCTAssertEqual(vm.toolContext?.angle, 180)
+        XCTAssertNil(vm.revolveAngleBeforeFlat)
+        vm.setRevolvePitch(4)
+        XCTAssertEqual(vm.toolContext?.angle, 180)
+        XCTAssertEqual(vm.toolContext?.elevation, 2)
+    }
+
+    func testTurnsClampAndThePitchHolds() throws {
+        let vm = try armed()
+        vm.setRevolvePitch(2)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertEqual(vm.toolContext?.elevation, 2)
+        vm.setRevolveTurns(150)
+        XCTAssertEqual(vm.toolContext?.angle, RevolveValidity.maxDegrees)
+        XCTAssertEqual(vm.toolContext?.elevation, 200)
+        XCTAssertEqual(try XCTUnwrap(vm.revolvePitch), 2, accuracy: 1e-9)
+        // Flat, the turns clamp to one either way, as the Angle row does.
+        vm.setRevolvePitch(0)
+        vm.setRevolveTurns(5)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertEqual(vm.toolContext?.elevation, 0)
+        vm.setRevolveTurns(-5)
+        XCTAssertEqual(vm.toolContext?.angle, -360)
+    }
+
+    /// Turns first, then the pitch: the turns wait while the revolve is flat.
+    func testTurnsTypedWhileFlatWaitForThePitch() throws {
+        let vm = try armed()
+        vm.setRevolveTurns(5)
+        XCTAssertEqual(vm.toolContext?.angle, 360, "flat: one turn at most")
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 1800)
+        XCTAssertEqual(vm.toolContext?.elevation, 100)
+        vm.setRevolvePitch(0)
+        vm.setRevolveTurns(-500)
+        vm.setRevolvePitch(2)
+        XCTAssertEqual(vm.toolContext?.angle, -RevolveValidity.maxDegrees, "clamped to the most turns")
+        XCTAssertEqual(vm.toolContext?.elevation, 200)
+        // A turn or less needs no pitch, so nothing waits.
+        vm.setRevolvePitch(0)
+        vm.setRevolveTurns(5)
+        vm.setRevolveTurns(1)
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+    }
+
+    /// The field sets only a value that differs from the one it shows, so the
+    /// turns row must show the waiting turns for typing 1 to take them back.
+    func testWaitingTurnsAreShownAndCanBeTakenBack() throws {
+        let vm = try armed()
+        vm.revolveEntry = .turns
+        func type(_ turns: Double) { if turns != vm.revolveTurns { vm.setRevolveTurns(turns) } }
+        type(5)
+        XCTAssertEqual(vm.revolveTurns, 5)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        type(1)
+        XCTAssertEqual(vm.revolveTurns, 1)
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertEqual(vm.toolContext?.elevation, 20)
+        // The steppers go on from the waiting turns.
+        vm.setRevolvePitch(0)
+        type(5)
+        vm.stepRevolveTurns(up: true)
+        XCTAssertEqual(vm.revolveTurns, 6)
+        vm.stepRevolveTurns(up: false)
+        XCTAssertEqual(vm.revolveTurns, 5)
+        // The Angle row can't show them, so switching drops them.
+        vm.revolveEntry = .angle
+        XCTAssertEqual(vm.revolveTurns, 1)
+        vm.setRevolveElevation(20)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+    }
+
+    /// Unlike turns typed while flat, a coil's own turns come back after a
+    /// switch, whichever row flattened it.
+    func testSwitchingTheEntryKeepsAFlattenedCoilsTurns() throws {
+        let vm = try twoTurnCoil()
+        vm.setRevolveElevation(0)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        vm.revolveEntry = vm.revolveEntry == .angle ? .turns : .angle
+        XCTAssertEqual(vm.revolveTurns, 2)
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 720)
+        XCTAssertEqual(vm.toolContext?.elevation, 40)
+
+        // Turns typed at a pitch belong to the coil, not to the wait.
+        vm.revolveEntry = .turns
+        vm.setRevolveTurns(3)
+        vm.setRevolvePitch(0)
+        vm.revolveEntry = .angle
+        vm.setRevolveElevation(60)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(vm.toolContext?.elevation, 60)
+    }
+
+    /// An angle left at 0 has no pitch of its own: Turns takes the one from
+    /// before, and an elevation set at 0 counts as one turn's rise.
+    func testTurnsAfterAZeroAngleKeepTheRise() throws {
+        let vm = try twoTurnCoil()
+        vm.setRevolveAngle(0)
+        XCTAssertEqual(vm.toolContext?.elevation, 40)
+        XCTAssertEqual(try XCTUnwrap(vm.revolvePitch), 20, accuracy: 1e-9)
+        vm.setRevolveTurns(3)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(try XCTUnwrap(vm.toolContext?.elevation), 60, accuracy: 1e-9)
+        vm.setRevolveAngle(0)
+        vm.setRevolveElevation(30)
+        vm.setRevolveTurns(2)
+        XCTAssertEqual(vm.toolContext?.angle, 720)
+        XCTAssertEqual(vm.toolContext?.elevation, 60)
+    }
+
+    func testNegativeTurnsAndPitch() throws {
+        let vm = try twoTurnCoil()
+        vm.setRevolveTurns(-2)
+        XCTAssertEqual(vm.toolContext?.angle, -720)
+        XCTAssertEqual(vm.toolContext?.elevation, 40, "the other way, still rising")
+        XCTAssertEqual(vm.revolveTurns, -2)
+        XCTAssertEqual(try XCTUnwrap(vm.revolvePitch), 20, accuracy: 1e-9)
+        vm.setRevolvePitch(-10)
+        XCTAssertEqual(vm.toolContext?.angle, -720)
+        XCTAssertEqual(vm.toolContext?.elevation, -20)
+    }
+
+    func testPitchAndTurnsSteppers() throws {
+        XCTAssertEqual(EditorViewModel.steppedRevolveAngle(2.5, up: true, limit: 100, step: 1), 3)
+        XCTAssertEqual(EditorViewModel.steppedRevolveAngle(1, up: false, limit: 100, step: 1), -1, "skips 0")
+        XCTAssertEqual(EditorViewModel.steppedRevolveAngle(100, up: true, limit: 100, step: 1), 100)
+
+        let vm = try twoTurnCoil()
+        vm.stepRevolveTurns(up: true)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(vm.toolContext?.elevation, 60)
+        XCTAssertEqual(vm.revolveActiveHandle, .angle)
+        vm.stepRevolvePitch(up: false)
+        let pitch = EditorViewModel.steppedRevolveElevation(20, up: false, step: vm.dragStepMM)
+        XCTAssertEqual(try XCTUnwrap(vm.toolContext?.elevation), pitch * 3, accuracy: 1e-9)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(vm.revolveActiveHandle, .elevation)
+        // Flat: one turn at most.
+        vm.setRevolvePitch(0)
+        vm.setRevolveTurns(1)
+        vm.stepRevolveTurns(up: true)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+    }
+
+    func testPitchAndTurnsAreFixedWhileADoneWaits() throws {
+        let vm = try armed()
+        EditorViewModel.RevolvePreviewDebug.buildDelay = 0.3
+        vm.setRevolveElevation(20)
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        vm.setRevolveTurns(3)
+        vm.setRevolvePitch(5)
+        vm.stepRevolveTurns(up: true)
+        vm.stepRevolvePitch(up: true)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        XCTAssertEqual(vm.toolContext?.elevation, 20)
+        waitCommitted(vm)
+        let committed = try XCTUnwrap(committedRevolve(vm))
+        XCTAssertEqual(committed.angle, 360)
+        XCTAssertEqual(committed.elevation, 20)
+    }
+
+    func testTheEntryOutlivesAnAxisRepickAndTheTool() throws {
+        let vm = try armed()
+        vm.revolveEntry = .turns
+        vm.reopenRevolveAxisPick()
+        vm.handle(.tap(ray: ray(u: 20, v: 5)))
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(vm.revolveEntry, .turns)
+        vm.cancelTool()
+        XCTAssertEqual(vm.revolveEntry, .turns)
+    }
+
+    /// Pitch 2, 10 turns: stored as angle 3600 and elevation 20. The 1 mm
+    /// section clears the 2 mm pitch.
+    func testACoilEnteredAsPitchAndTurnsCommitsAngleAndElevation() throws {
+        let vm = try armed(section: .circle(id: UUID(), center: SIMD2(10, 5), radius: 0.5))
+        vm.revolveEntry = .turns
+        vm.setRevolvePitch(2)
+        vm.setRevolveTurns(10)
+        XCTAssertEqual(vm.toolContext?.angle, 3600)
+        XCTAssertEqual(vm.toolContext?.elevation, 20)
+        waitUntil("exact 3600 / 20 lands") { self.showsExact(vm, 3600, elevation: 20) }
+        XCTAssertNil(vm.revolveInvalidReason)
+        vm.commitTool()
+        waitDone(vm)
+        let committed = try XCTUnwrap(committedRevolve(vm))
+        XCTAssertEqual(committed.angle, 3600)
+        XCTAssertEqual(committed.elevation, 20)
+    }
     #endif
 }
