@@ -239,29 +239,37 @@ final class ApproximateBlendDragTests: XCTestCase {
         XCTAssertEqual(ApproximatePreview.Debug.blendStripCount, 2)
     }
 
-    func testRefusalHoldFollowedByValidDragSettlesAtValidValue() throws {
+    func testRefusalThenBackBelowItSettlesAtTheValidValue() throws {
+        let snap = AppSettings.shared.snapToGrid
+        AppSettings.shared.snapToGrid = false
+        defer { AppSettings.shared.snapToGrid = snap }
         let (vm, body) = try editor()
         try pickTopFrontEdge(vm, body: body, kind: .fillet)
         EditorViewModel.approxPauseDelay = 0.05
         XCTAssertTrue(vm.beginBlendDrag())
         EditorViewModel.BlendPreviewDebug.reset()
 
-        vm.blendValue = 2.0
+        vm.updateBlendDrag(delta: 1.0)
         waitUntil("2.0 pause lands") {
-            vm.blendPreview != nil && !vm.blendPreviewHeld
+            vm.blendPreview != nil && !vm.blendDragPastLimit
         }
 
-        vm.blendValue = 100.0
-        waitUntil("refusal hold lands") {
-            vm.blendPreviewHeld && vm.approximateBlendPreview == nil
+        vm.updateBlendDrag(delta: 99.0)
+        waitUntil("refusal turns the arrow red") {
+            vm.blendDragPastLimit && vm.approximateBlendPreview == nil
         }
+        XCTAssertNil(vm.blendPreview)
+        XCTAssertEqual(vm.pullArrowState?.isValid, false)
 
         EditorViewModel.approxPauseDelay = 10
-        vm.blendValue = 3.0
+        vm.updateBlendDrag(delta: 2.0)
+        XCTAssertFalse(vm.blendDragPastLimit)
+        XCTAssertEqual(vm.blendValue, 3.0, accuracy: 1e-9)
         XCTAssertNotNil(vm.approximateBlendPreview)
+        XCTAssertEqual(vm.pullArrowState?.isValid, true)
         vm.endBlendDrag()
         waitUntil("valid release settles") {
-            !vm.isSettlingBlendDrag && vm.blendValue == 3.0 && !vm.blendPreviewHeld
+            !vm.isSettlingBlendDrag && vm.blendValue == 3.0 && !vm.isDraggingBlendSize
         }
         XCTAssertNil(vm.approximateBlendPreview)
         XCTAssertNotNil(vm.blendPreview?.brep)

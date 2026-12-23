@@ -173,6 +173,67 @@ final class BlendUITests: XCTestCase {
         XCTAssertEqual(errors.count, 0, "the two-edge chamfer must evaluate cleanly")
     }
 
+    func testDragPastTheMaximumGoesBackToTheStartingSize() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launch()
+        let window = app.windows.firstMatch
+        XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
+
+        // 8 mm high: room for a drag that stays well below the maximum, and
+        // for one that ends far past it.
+        extrudeBox(app, window, height: "8")
+
+        tapPaletteTool(app, group: "Modify", id: "ChamferButton")
+        XCTAssertTrue(app.buttons["BlendApply"].waitForExistence(timeout: 3))
+
+        func p(_ dx: CGFloat, _ dy: CGFloat) -> XCUICoordinate {
+            window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
+        }
+        // Pick one edge → the drag arrow appears on it.
+        p(0.396, 0.472).tap(); sleep(1)
+        XCTAssertTrue(app.staticTexts["1 edge selected"].waitForExistence(timeout: 3))
+        // The size field lives in the tool options popover: open it to read
+        // the value, then close it so the arrow can be dragged.
+        let options = app.buttons["ToolOptionsButton"].firstMatch
+        let field = app.textFields["BlendValueField"]
+        func readSize() -> String {
+            options.tap()
+            _ = field.waitForExistence(timeout: 3)
+            let value = (field.value as? String) ?? ""
+            options.tap()
+            _ = field.waitForNonExistence(timeout: 3)
+            return value
+        }
+        let initial = readSize()
+        XCTAssertTrue(app.pullArrowHandle.waitForExistence(timeout: 3),
+                      "the size arrow rides the picked edge")
+        shot("past-armed")
+
+        // First a drag that stays below the maximum: the arrow does move the
+        // size, so an unchanged size below means it went back.
+        let grab = app.pullArrowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grab.press(forDuration: 0.3, thenDragTo: grab.withOffset(CGVector(dx: 12, dy: 24)),
+                   withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 0.5)
+        sleep(1)
+        let before = readSize()
+        XCTAssertNotEqual(before, initial, "a drag below the maximum changes the size")
+
+        // Let go past the maximum, slowly and in a flick: the red arrow goes
+        // back to where the drag started, however fast the drag was.
+        for (speed, name) in [(60, "slow"), (1500, "fast")] {
+            let handle = app.pullArrowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            handle.press(forDuration: 0.3, thenDragTo: handle.withOffset(CGVector(dx: 90, dy: 180)),
+                         withVelocity: XCUIGestureVelocity(CGFloat(speed)), thenHoldForDuration: 0.5)
+            sleep(1)
+            shot("past-\(name)")
+            XCTAssertEqual(readSize(), before, "a \(name) drag past the maximum keeps the starting size")
+            XCTAssertEqual(app.pullArrowHandle.value as? String, "valid")
+            XCTAssertTrue(app.buttons["BlendApply"].isEnabled)
+        }
+    }
+
     func testDragArrowScrubsBlendSize() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
@@ -182,7 +243,7 @@ final class BlendUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
 
         // Thick enough that the drag below stays well inside what the edge can
-        // take: past that limit the size depends on how fast the drag was.
+        // take: let go past that and the size goes back to where it started.
         extrudeBox(app, window, height: "8")
 
         tapPaletteTool(app, group: "Modify", id: "ChamferButton")

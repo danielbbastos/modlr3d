@@ -133,8 +133,8 @@ struct ToolPillContent {
             setStatus(bodyStatus(tool, vm))
             if content.statusIsFailure { content.statusID = "BlendFailureHint" }
             content.description = BodyToolText.blendInstruction(kindTitle: kind.title, edgeCount: count)
-            // The ceiling a drag is clamped to: in the pill, not only the
-            // window, so a stop at it never reads as a stuck gesture.
+            // The largest size a drag builds (past it the arrow turns red):
+            // in the pill, not only the window.
             if let cap = vm.blendDragMax {
                 let shown = AppSettings.shared.unit.display(fromMM: cap)
                 content.note = L("max \(shown.formatted(.number.precision(.fractionLength(0...1))))")
