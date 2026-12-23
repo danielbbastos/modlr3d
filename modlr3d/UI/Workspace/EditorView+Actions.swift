@@ -195,8 +195,10 @@ extension EditorView {
     /// The tool pill hung from the top edge in the top bar's row, placed the
     /// way the sketch hint is: centred on one line when that clears both
     /// groups of buttons, else as wide as the free middle with its segments
-    /// wrapped (`ToolPillLayout`). Before the bar is measured it is centred
-    /// at the top.
+    /// wrapped (`ToolPillLayout`). When the middle cannot hold its head or
+    /// actions (an iPhone in portrait) it hangs below the bar, left of the
+    /// view cube, and the chrome on that side starts under it
+    /// (`toolPillBottom`). Before the bar is measured it is centred at the top.
     @ViewBuilder
     func topBarToolPill(_ viewModel: EditorViewModel) -> some View {
         if toolPillShowing(viewModel) {
@@ -207,29 +209,38 @@ extension EditorView {
                 let inset: CGFloat = 24
                 let gapMin = measured ? toolbarLeadingFrame.maxX - frame.minX + inset : 16
                 let gapMax = measured ? frame.width - toolbarTrailingReach - inset : frame.width - 16
-                let mid = frame.width / 2
-                let half = min(mid - gapMin, gapMax - mid)
                 let w = toolPillWidths
                 let padding = 2 * ToolPill.horizontalPadding
                 let spacing = ToolPill.segmentSpacing
-                // The description always sits under the head and actions.
-                let idealWidth = max(w.head + w.actions + spacing, w.description) + padding
-                let centred = w.isMeasured && idealWidth <= half * 2
-                let width = centred ? idealWidth : max(0, gapMax - gapMin)
+                let cubeMinX = OrientationCube.minX(viewWidth: frame.width + proxy.safeAreaInsets.trailing)
+                let place = ToolPillLayout.placement(
+                    container: frame.width, gapMin: gapMin, gapMax: gapMax, cubeMinX: cubeMinX,
+                    head: w.head, actions: w.actions, description: w.description,
+                    padding: padding, spacing: spacing)
+                // Unmeasured, the bar's offset is unknown: stay at the top.
+                let below = measured && place.belowBar
+                let width = place.width
                 let arrangement: ToolPillLayout.Arrangement = w.isMeasured
                     ? ToolPillLayout.arrangement(available: width - padding, head: w.head,
                                                  actions: w.actions, description: w.description,
                                                  spacing: spacing)
                     : .twoLines
-                let centerX = centred ? mid : (gapMin + gapMax) / 2
-                ToolPill(viewModel: viewModel, arrangement: arrangement, width: width)
+                let barTop = max(0, toolbarLeadingFrame.midY - frame.minY - 22)
+                ToolPill(viewModel: viewModel, arrangement: arrangement, width: width, wraps: below)
                     // The pill lies under the navigation bar, which would
                     // take every tap on Cancel and Apply.
                     .background(NavigationBarTouchPassthrough())
-                    .offset(x: centerX - width / 2)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+                        toolPillBottom = below ? $0 : 0
+                    }
+                    .onChange(of: below) { if !below { toolPillBottom = 0 } }
+                    .onDisappear { toolPillBottom = 0 }
+                    .offset(x: place.centerX - width / 2)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                    // Level with the top bar's 44 pt glass capsules.
-                    .padding(.top, measured ? max(0, toolbarLeadingFrame.midY - frame.minY - 22) : 8)
+                    // Level with the top bar's 44 pt glass capsules, or under
+                    // them (their half height plus a gap).
+                    .padding(.top, !measured ? 8
+                             : below ? toolbarLeadingFrame.midY - frame.minY + 22 + 8 : barTop)
                     .background(alignment: .topLeading) {
                         ToolPillMeasure(viewModel: viewModel, widths: $toolPillWidths)
                     }
@@ -966,6 +977,13 @@ extension EditorView {
             }
     }
 
+    /// How far below the viewport's top the chrome under the tool pill
+    /// starts: `margin`, or clear of the pill while it hangs below the bar.
+    func chromeTop(_ margin: CGFloat) -> CGFloat {
+        ToolPillLayout.chromeTop(margin: margin, pillBottom: toolPillBottom,
+                                 safeTop: safeAreaBottomY - viewportHeight)
+    }
+
     /// Side panels and the deviation key over the viewport.
     func chromeSideStage(_ content: some View, _ viewModel: EditorViewModel) -> some View {
         content
@@ -1015,7 +1033,7 @@ extension EditorView {
                     // the Items panel it may reach down beside them.
                     AssistantPanelView(session: assistant) { withAnimation(Self.panelAnimation) { showAssistantPanel = false } }
                         .padding(.trailing, 14)
-                        .padding(.top, 8)
+                        .padding(.top, chromeTop(8))
                         .padding(.bottom, 8)
                 } else if showItemsPanel {
                     // Full height down to the bottom bars; drag the left edge.
@@ -1024,7 +1042,7 @@ extension EditorView {
                         ItemsPanelView(viewModel: viewModel)
                     }
                     .padding(.trailing, 14)
-                    .padding(.top, 8)
+                    .padding(.top, chromeTop(8))
                     .padding(.bottom, rightClusterRestingBottom)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -1039,7 +1057,7 @@ extension EditorView {
                         HistoryPanelView(viewModel: viewModel)
                     }
                     .padding(.leading, 14)
-                    .padding(.top, 8)
+                    .padding(.top, chromeTop(8))
                     .padding(.bottom, leftClusterBottom)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 }
@@ -1048,8 +1066,9 @@ extension EditorView {
             .overlay(alignment: settings.paletteOnRight ? .trailing : .leading) {
                 // Visualization is a space of its own: no modelling tools.
                 if !viewModel.visualizeActive {
+                let paletteTop = settings.paletteOnRight ? Self.paletteTopMargin : chromeTop(Self.paletteTopMargin)
                 ToolPaletteView(viewModel: viewModel,
-                                availableHeight: max(viewportHeight - Self.paletteTopMargin
+                                availableHeight: max(viewportHeight - paletteTop
                                                      - aboveCornerCluster - Self.paletteBottomMargin, 0))
                     // The column itself (flyouts are overlays, outside it).
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -1066,7 +1085,7 @@ extension EditorView {
                     // A tall rail (the Modify submenu in landscape) keeps a
                     // clear margin above and below instead of running edge
                     // to edge.
-                    .padding(.top, Self.paletteTopMargin)
+                    .padding(.top, paletteTop)
                     // ...and clear of the corner cluster on its side.
                     .padding(.bottom, aboveCornerCluster + Self.paletteBottomMargin)
                 }

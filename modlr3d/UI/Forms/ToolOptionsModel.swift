@@ -69,6 +69,69 @@ nonisolated enum ToolPillLayout {
         if row([head, actions]) <= available { return description > 0 ? .twoLines : .oneLine }
         return .threeLines
     }
+
+    /// Kept clear left of the view cube: its axis letters reach past it.
+    static let cubeGap: CGFloat = 20
+
+    struct Placement: Equatable, Sendable {
+        /// Hung under the top bar's row, left of the view cube.
+        var belowBar: Bool
+        var width: CGFloat
+        var centerX: CGFloat
+    }
+
+    /// Where the pill goes. In the bar: centred at its ideal width when that
+    /// clears both groups of buttons, else as wide as the free gap
+    /// [`gapMin`, `gapMax`]. When that gap cannot hold the head or the
+    /// actions (an iPhone in portrait), it hangs below the bar in the strip
+    /// from `margin` to just left of the view cube (`cubeMinX`). `padding` is
+    /// both sides' together.
+    static func placement(container: CGFloat, gapMin: CGFloat, gapMax: CGFloat, cubeMinX: CGFloat,
+                          head: CGFloat, actions: CGFloat, description: CGFloat, padding: CGFloat,
+                          spacing: CGFloat = 12, margin: CGFloat = 12) -> Placement {
+        let mid = container / 2
+        let ideal = max(head + actions + spacing, description) + padding
+        let measured = head > 0 && actions > 0
+        if measured, ideal <= 2 * min(mid - gapMin, gapMax - mid) {
+            return Placement(belowBar: false, width: ideal, centerX: mid)
+        }
+        let gap = max(0, gapMax - gapMin)
+        let tooNarrow = measured ? gap - padding < max(head, actions) : gap - padding <= 0
+        guard tooNarrow else {
+            return Placement(belowBar: false, width: gap, centerX: (gapMin + gapMax) / 2)
+        }
+        let stripMax = cubeMinX - cubeGap
+        let strip = max(0, stripMax - margin)
+        let width = max(0, min(measured ? ideal : strip, strip))
+        // Centred if that clears the cube, else ending at the strip's end.
+        let centerX = mid + width / 2 <= stripMax ? mid : max(margin + width / 2, stripMax - width / 2)
+        return Placement(belowBar: true, width: width, centerX: centerX)
+    }
+
+    /// Greedy line breaking of `widths`, in order: each row takes items
+    /// while they fit `available`, and at least one.
+    static func rows(widths: [CGFloat], available: CGFloat, spacing: CGFloat) -> [Range<Int>] {
+        var rows: [Range<Int>] = []
+        var start = 0
+        var used: CGFloat = 0
+        for (i, w) in widths.enumerated() {
+            if i > start, used + spacing + w > available {
+                rows.append(start..<i)
+                start = i
+                used = w
+            } else {
+                used += (i > start ? spacing : 0) + w
+            }
+        }
+        if start < widths.count { rows.append(start..<widths.count) }
+        return rows
+    }
+
+    /// How far below the safe area's top the chrome under a pill hung below
+    /// the bar starts (`pillBottom` global, 0: no such pill).
+    static func chromeTop(margin: CGFloat, pillBottom: CGFloat, safeTop: CGFloat, gap: CGFloat = 8) -> CGFloat {
+        pillBottom <= 0 ? margin : max(margin, pillBottom - safeTop + gap)
+    }
 }
 
 /// What the pill and the rail say about the armed tool and its picks.

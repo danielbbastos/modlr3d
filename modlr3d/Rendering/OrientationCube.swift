@@ -43,9 +43,12 @@ nonisolated enum OrientationCube {
         ("X", SIMD3(1, 0, 0)), ("Y", SIMD3(0, 1, 0)), ("Z", SIMD3(0, 0, 1)),
     ]
 
+    /// The cube's left edge in a full-bleed view `viewWidth` wide.
+    static func minX(viewWidth: CGFloat) -> CGFloat { viewWidth - trailingInset - sizePoints }
+
     static func rect(in viewSize: CGSize) -> CGRect {
         CGRect(
-            x: viewSize.width - trailingInset - sizePoints,
+            x: minX(viewWidth: viewSize.width),
             y: topInset,
             width: sizePoints,
             height: sizePoints
