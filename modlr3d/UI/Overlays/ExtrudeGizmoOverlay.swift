@@ -146,22 +146,17 @@ struct ExtrudeGizmoOverlay: View {
         .ignoresSafeArea()
         // Tells the options button whether the value pill is really up (it
         // is not without an arrow, nor while the arrow's field is open).
-        // A Bool, so a drag writes nothing. Held while the options popover
-        // is open, so its button does not jump to the top pill mid-edit;
-        // caught up when the popover closes.
+        // A Bool, so a drag writes nothing.
         .onChange(of: valuePillDrawn, initial: true) { _, drawn in
             syncValuePill(drawn)
-        }
-        .onChange(of: viewModel.showToolOptions) { _, _ in
-            syncValuePill(valuePillDrawn)
         }
         .onDisappear { if viewModel.valuePillOnScreen { viewModel.valuePillOnScreen = false } }
     }
 
     private func syncValuePill(_ drawn: Bool) {
-        // Revolve's pill is `RevolveGizmoOverlay`'s to report.
-        guard viewModel.toolOutline?.kind != .revolve else { return }
-        guard !viewModel.showToolOptions, viewModel.valuePillOnScreen != drawn else { return }
+        // Revolve's and Sweep's pills are their own overlays' to report.
+        let kind = viewModel.toolOutline?.kind
+        guard kind != .revolve, kind != .sweep, viewModel.valuePillOnScreen != drawn else { return }
         viewModel.valuePillOnScreen = drawn
     }
 
@@ -293,7 +288,7 @@ struct ExtrudeGizmoOverlay: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ExtrudeArrowValue")
-                // Options (Distance, End, Result…) in a popover, when the
+                // Opens the options window (Distance, End, Result…), when the
                 // setting puts the button beside the value. An overlay past
                 // the trailing edge, so the value stays centred on the arrow.
                 .overlay(alignment: .trailing) {

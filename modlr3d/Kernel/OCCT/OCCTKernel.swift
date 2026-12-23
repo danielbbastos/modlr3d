@@ -540,6 +540,67 @@ nonisolated enum OCCTKernel {
             spine: spineData, helix: helixData, history: history).map(BRepHandle.init)
     }
 
+    /// One loop swept along an exact path; `start` is the section where the
+    /// path begins, already in place (see the bridge). Nil when OCCT refuses.
+    static func pipeSolid(loop: Profile, start: SketchPlane, path: [SweepPathSegment],
+                          fixed: Bool, roundCorners: Bool,
+                          history: OCCTShapeHistory? = nil) -> BRepHandle? {
+        var flat: [Double] = []
+        for segment in path {
+            switch segment.shape {
+            case .line: flat.append(0)
+            case .arc: flat.append(1)
+            case .spline:
+                let spans = (segment.points.count - 1) / 3
+                flat += [2, Double(spans)]
+                flat += segment.intervals ?? Array(repeating: 1, count: spans)
+            }
+            for p in segment.points { flat += [p.x, p.y, p.z] }
+        }
+        let p = packedProfile(loop, holes: [])
+        return OCCTBridge.pipedShape(
+            withOuterLoop: p.loop, outerConic: p.conic, outerSegments: p.segments,
+            basis: planeBasis(start), path: flat.withUnsafeBytes { Data($0) },
+            fixed: fixed, roundCorners: roundCorners, history: history).map(BRepHandle.init)
+    }
+
+    /// One loop skinned through placed (turned, scaled, sheared) copies of itself.
+    static func skinSolid(loop: Profile, sections: [SweepLayout.Section], ruled: Bool) -> BRepHandle? {
+        let p = packedProfile(loop, holes: [])
+        return OCCTBridge.skinnedShape(
+            withOuterLoop: p.loop, outerConic: p.conic, outerSegments: p.segments,
+            sections: packSections(sections), ruled: ruled).map(BRepHandle.init)
+    }
+
+    enum BendResult {
+        case solid(BRepHandle)
+        /// No part of the loop lies outside the bend: nothing to add.
+        case nothing
+        case failed
+    }
+
+    /// The rounded outside of a sweep corner for one loop.
+    static func bendSolid(loop: Profile, bend: SweepLayout.Bend) -> BendResult {
+        let p = packedProfile(loop, holes: [])
+        let b = [bend.pivot, bend.axis, bend.outward].flatMap { [$0.x, $0.y, $0.z] }
+        var empty = ObjCBool(false)
+        let shape = OCCTBridge.bendShape(
+            withOuterLoop: p.loop, outerConic: p.conic, outerSegments: p.segments,
+            section: packSections([bend.section]), bend: b.withUnsafeBytes { Data($0) },
+            angle: bend.angle, empty: &empty)
+        if let shape { return .solid(BRepHandle(shape)) }
+        return empty.boolValue ? .nothing : .failed
+    }
+
+    private static func packSections(_ sections: [SweepLayout.Section]) -> Data {
+        var flat: [Double] = []
+        flat.reserveCapacity(sections.count * 9)
+        for s in sections {
+            for p in [s.origin, s.u, s.v] { flat += [p.x, p.y, p.z] }
+        }
+        return flat.withUnsafeBytes { Data($0) }
+    }
+
     /// Turn resolved profile holes into extrude boundaries, keeping the ones
     /// that are circles analytic. One place, because both the new-body and the
     /// boolean-into-target paths need it and they must not disagree.

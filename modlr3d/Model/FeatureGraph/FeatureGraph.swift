@@ -219,9 +219,11 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// `helix`, when present, is the EXACT spine the B-rep follows; `spine`
     /// stays the sampled polyline the render mesh sweeps along (and is what
     /// documents written before helices carried — they decode with `helix`
-    /// absent, i.e. nil). See `HelixSpec`.
+    /// absent, i.e. nil). See `HelixSpec`. `design` is the Sweep tool's exact
+    /// path and settings (`SweepDesign`), which then decides the solid; nil on
+    /// helices, agent sweeps and documents written before it existed.
     case sweep(profile: ProfileRef, plane: PlaneRef, spine: [PointWrapper], boolean: BooleanIntent,
-               helix: HelixSpec?)
+               helix: HelixSpec?, design: SweepDesign? = nil)
     case loft(sections: [ProfileRef], boolean: BooleanIntent)
     case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef])
     case transform(body: BodyRef, delta: Transform3D)
@@ -314,7 +316,7 @@ extension FeatureKind {
         case let .extrude(profile, _, _, _, _, extras): return [profile] + extras
         case let .draftExtrude(profile, _, _, _, _, _): return [profile]
         case let .revolve(profile, _, _, _, _, _): return [profile]
-        case let .sweep(profile, _, _, _, _): return [profile]
+        case let .sweep(profile, _, _, _, _, _): return [profile]
         case let .loft(sections, _): return sections
         default: return []
         }
@@ -368,7 +370,7 @@ nonisolated extension FeatureNode {
             ids.insert(profile.sketchID)
             addPlane(plane)
             addAxis(axis)
-        case let .sweep(profile, plane, _, _, _):
+        case let .sweep(profile, plane, _, _, _, _):
             ids.insert(profile.sketchID)
             addPlane(plane)
         case let .loft(sections, _):
@@ -394,7 +396,7 @@ nonisolated extension FeatureNode {
         }
         switch kind {
         case let .extrude(_, plane, _, _, _, _), let .draftExtrude(_, plane, _, _, _, _),
-             let .revolve(_, plane, _, _, _, _), let .sweep(_, plane, _, _, _),
+             let .revolve(_, plane, _, _, _, _), let .sweep(_, plane, _, _, _, _),
              let .mirror(_, plane, _):
             add(plane)
         case .primitive, .loft, .boolean, .transform, .pattern, .pushPull, .moveFace,
@@ -414,7 +416,7 @@ nonisolated extension FeatureNode {
         case .primitive:
             return []
         case let .extrude(_, _, _, _, boolean, _), let .draftExtrude(_, _, _, _, _, boolean),
-             let .revolve(_, _, _, _, boolean, _), let .sweep(_, _, _, boolean, _),
+             let .revolve(_, _, _, _, boolean, _), let .sweep(_, _, _, boolean, _, _),
              let .loft(_, boolean):
             return boolean.resolvedTargets.map(\.bodyID)
         case let .boolean(_, target, tools):
@@ -732,10 +734,10 @@ nonisolated extension FeatureGraph {
                 node, profileRef: profile, planeRef: plane, axisRef: axis,
                 angle: angle, boolean: boolean, elevation: elevation,
                 into: &state, next: nextRevision)
-        case let .sweep(profile, plane, spine, boolean, helix):
+        case let .sweep(profile, plane, spine, boolean, helix, design):
             evalSweep(
                 node, profileRef: profile, planeRef: plane, spine: spine,
-                boolean: boolean, helix: helix, into: &state, next: nextRevision)
+                boolean: boolean, helix: helix, design: design, into: &state, next: nextRevision)
         case let .loft(sections, boolean):
             evalLoft(node, sectionRefs: sections, boolean: boolean, into: &state, next: nextRevision)
         case let .mirror(body, plane, keepOriginal):

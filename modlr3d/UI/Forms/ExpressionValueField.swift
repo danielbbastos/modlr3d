@@ -109,5 +109,6 @@ struct ExpressionValueField: View {
                 onSubmit()
             }
             .accessibilityIdentifier(identifier)
+            .preference(key: NumberEntryActiveKey.self, value: focused || padOpen)
     }
 }

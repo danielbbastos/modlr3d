@@ -125,6 +125,8 @@ final class TouchSearchTests: XCTestCase {
             XCTAssertEqual(vm.mode, .pickingSweepPath)
             vm.handle(.tap(ray: Ray(origin: SIMD3(2, 5, 20), direction: SIMD3(0, 0, -1))))
             guard case .sweep = vm.toolContext?.kind else { return XCTFail("no path") }
+            // The exact sweep is built off the main actor.
+            waitUntil("the sweep is built") { vm.toolContext?.preview != nil }
         case .loft:
             addSketch(vm, .offsetGround(y: 10), [.rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4))])
             try armProfile(vm)

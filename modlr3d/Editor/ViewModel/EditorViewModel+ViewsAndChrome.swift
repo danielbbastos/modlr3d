@@ -224,6 +224,9 @@ extension EditorViewModel {
         // Native body-name history deselects; do not change active tool history.
         switch mode {
         case .selected, .editingPrimitive, .idle:
+            // A size still being typed is dropped: committed here, it would be
+            // the step this Undo takes back, and would empty Redo.
+            loadPrimitiveDraft()
             selection.removeAll()
             mode = .idle
         default:

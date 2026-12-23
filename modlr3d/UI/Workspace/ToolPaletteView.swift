@@ -459,6 +459,9 @@ struct ToolPaletteView: View {
             }
             .fixedSize()
             .frame(height: frame.height)
+            // Something drawn behind it, however faint: without it a tap on
+            // the button goes through to the canvas, which closes the tool.
+            .background(Color.black.opacity(0.01))
             .offset(x: paletteOnRight ? -(paletteSize.width + 8) : paletteSize.width + 8, y: frame.minY)
         }
     }

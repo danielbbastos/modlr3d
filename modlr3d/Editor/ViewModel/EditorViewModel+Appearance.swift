@@ -504,6 +504,8 @@ extension EditorViewModel {
             scaleEntryActive = false
             scaleCopyOnCommit = false
         }
+        // Sizes typed in the options window, before the tap ends the edit.
+        commitPrimitiveDraft()
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
             // One finger tap on the canvas does nothing — on a solid,

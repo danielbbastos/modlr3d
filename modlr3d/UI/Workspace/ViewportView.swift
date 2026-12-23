@@ -185,6 +185,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var shellDragActive = false
     /// A drag turning Revolve's ring arrow.
     private var revolveDragActive = false
+    /// A drag turning Sweep's twist arrow (its tangent is `revolveDragTangent`).
+    private var sweepTwistDragActive = false
     /// The ring's tangent at the grabbed arrow, on screen (unit): the
     /// edge-on fallback measures the drag along it.
     private var revolveDragTangent = CGVector(dx: 1, dy: 0)
@@ -456,6 +458,17 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         return Double(dx * ux + dy * uy) * worldPerPoint
     }
 
+    /// The way a ring's arrow moves on screen as its angle grows (unit).
+    private func ringTangentOnScreen(_ handle: RevolveHandleState) -> CGVector {
+        let tip = handle.handlePoint + handle.tangent(atDegrees: handle.angle) * max(handle.radius * 0.05, 1e-6)
+        guard let a = worldToScreenPoint(handle.handlePoint), let b = worldToScreenPoint(tip) else {
+            return CGVector(dx: 1, dy: 0)
+        }
+        let dx = b.x - a.x, dy = b.y - a.y
+        let len = hypot(dx, dy)
+        return len > 1e-3 ? CGVector(dx: dx / len, dy: dy / len) : CGVector(dx: 1, dy: 0)
+    }
+
     /// A Measure point is being dragged to another notable point.
     private var measurePointDragActive = false
     /// A selected spline's design point dragged outside sketch mode.
@@ -465,6 +478,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         TouchKindTracker.install(on: view?.window)
         dragStartPoint = point
         pullActive = false
+        // Sizes typed in the options window count before a handle moves them.
+        viewModel.commitPrimitiveDraft()
         if isPencil { viewModel.sawApplePencil = true }
 
         // Orientation cube = universal orbit control (spec §7.2): a drag that
@@ -561,13 +576,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             }
             guard ringDistance <= Self.pullHandleTouchRadius,
                   viewModel.beginRevolveDrag(ray: ray) else { return false }
-            revolveDragTangent = CGVector(dx: 1, dy: 0)
-            let tip = handle.handlePoint + handle.tangent(atDegrees: handle.angle) * max(handle.radius * 0.05, 1e-6)
-            if let a = worldToScreenPoint(handle.handlePoint), let b = worldToScreenPoint(tip) {
-                let dx = b.x - a.x, dy = b.y - a.y
-                let len = hypot(dx, dy)
-                if len > 1e-3 { revolveDragTangent = CGVector(dx: dx / len, dy: dy / len) }
-            }
+            revolveDragTangent = ringTangentOnScreen(handle)
             revolveDragActive = true
             return true
         }
@@ -583,10 +592,18 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return false
         }
 
-        // Waiting for sweep-path / loft-section taps: stray drags orbit.
+        // Sweep: a drag starting on the twist arrow turns it; any other
+        // orbits, and taps go on picking the path.
         if case .pickingSweepPath = viewModel.mode {
-            return false
+            guard let handle = viewModel.sweepHandleState,
+                  let grab = RevolveGizmoOverlay.handleScreenPoint(handle, control: self),
+                  hypot(point.x - grab.x, point.y - grab.y) <= Self.pullHandleTouchRadius,
+                  viewModel.beginSweepTwistDrag(ray: ray) else { return false }
+            revolveDragTangent = ringTangentOnScreen(handle)
+            sweepTwistDragActive = true
+            return true
         }
+        // Waiting for loft-section taps: stray drags orbit.
         if case .pickingLoftProfiles = viewModel.mode {
             return false
         }
@@ -861,6 +878,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if sweepTwistDragActive {
+            let along = Double((point.x - dragStartPoint.x) * revolveDragTangent.dx
+                               + (point.y - dragStartPoint.y) * revolveDragTangent.dy) * worldPerPoint
+            viewModel.updateSweepTwistDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
         if pullActive {
             let screenDelta = Double(dragStartPoint.y - point.y) * worldPerPoint
             viewModel.updateToolDrag(ray: ray, screenDeltaWorld: screenDelta)
@@ -959,6 +983,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if revolveDragActive {
             revolveDragActive = false
             viewModel.endRevolveDrag()
+            sceneDidChange()
+            return
+        }
+        if sweepTwistDragActive {
+            sweepTwistDragActive = false
+            viewModel.endSweepTwistDrag()
             sceneDidChange()
             return
         }

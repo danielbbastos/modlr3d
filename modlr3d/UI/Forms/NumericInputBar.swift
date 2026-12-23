@@ -35,14 +35,14 @@ struct NumericInputBar: View {
         // user is looking.)
         if viewModel.activeBodyTool != nil {
             // Scale, Rotate, Pattern and the primitive edit draw no bar:
-            // the top tool pill and the options popover
+            // the top tool pill and the options window
             // (`BodyToolOptionsForm`).
             EmptyView()
         } else if let image = viewModel.selectedImage {
             imageBar(image)
         } else if viewModel.toolOutline != nil {
             // Extrude, Offset Face, Diameter, Revolve, Offset Plane, Sweep and
-            // Loft draw no bar: their controls are the options popover
+            // Loft draw no bar: their controls are the options window
             // (`ToolOptionsForm`) and the top tool pill, so nothing here lifts
             // the palette or the corner clusters.
             EmptyView()
@@ -281,6 +281,7 @@ struct ExtrudeDistanceField: View {
             .focused($focused)
             .onAppear { entry.text = NumericInputBar.extrudeDistanceDisplay(viewModel.toolContext?.distance) }
             .onChange(of: focused) { _, now in entry.isFocused = now }
+            .preference(key: NumberEntryActiveKey.self, value: focused || entry.padOpen)
             // Applied live, like every other bar field: the preview follows
             // the typing and Apply can never commit a stale number.
             .onChange(of: entry.text) { _, new in

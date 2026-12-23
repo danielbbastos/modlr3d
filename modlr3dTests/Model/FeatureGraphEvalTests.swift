@@ -1305,7 +1305,7 @@ final class FeatureGraphEvalTests: XCTestCase {
         let encoded = try JSONEncoder().encode(node)
         XCTAssertTrue(try XCTUnwrap(String(data: encoded, encoding: .utf8)).contains("\"helix\""),
                       "the helix is written when present")
-        guard case let .sweep(_, _, _, _, kept) = try JSONDecoder().decode(FeatureNode.self, from: encoded).kind else {
+        guard case let .sweep(_, _, _, _, kept, _) = try JSONDecoder().decode(FeatureNode.self, from: encoded).kind else {
             return XCTFail("round trip lost the sweep")
         }
         XCTAssertEqual(kept?.turns, 3, "a helix round-trips")
@@ -1323,7 +1323,7 @@ final class FeatureGraphEvalTests: XCTestCase {
         let legacy = try JSONSerialization.data(
             withJSONObject: stripped(JSONSerialization.jsonObject(with: encoded)))
         let decoded = try JSONDecoder().decode(FeatureNode.self, from: legacy)
-        guard case let .sweep(_, _, spine, _, helix) = decoded.kind else {
+        guard case let .sweep(_, _, spine, _, helix, _) = decoded.kind else {
             return XCTFail("a pre-helix sweep failed to decode: \(decoded.kind)")
         }
         XCTAssertNil(helix)

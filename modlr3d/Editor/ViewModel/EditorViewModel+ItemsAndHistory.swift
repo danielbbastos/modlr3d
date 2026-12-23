@@ -950,7 +950,7 @@ extension EditorViewModel {
     func sweepFeatureNode(
         context: ToolContext, boolean: BooleanIntent, outputBodyIDs: [BodyID]
     ) -> FeatureNode? {
-        guard case .sweep(let spine, let helix) = context.kind,
+        guard case .sweep(let spine, let helix, let design) = context.kind,
               let sketchID = context.sketchID
         else { return nil }
         let outer = profileRef(profile: context.profile, holes: context.holes, sketchID: sketchID)
@@ -961,7 +961,8 @@ extension EditorViewModel {
                 plane: PlaneRef(source: .sketch(sketchID)),
                 spine: spine.map { PointWrapper($0) },
                 boolean: boolean,
-                helix: helix
+                helix: helix,
+                design: design
             ),
             outputBodyIDs: outputBodyIDs
         )
@@ -1089,6 +1090,18 @@ extension EditorViewModel {
             let selected = booleanKindChoices.first { $0.kind == booleanKind }?.label ?? L("Union")
             return [FeatureOption(key: .booleanKind, label: L("Type"),
                                   value: .choice(selected: selected, choices: booleanKindChoices.map(\.label)))]
+        case let .sweep(_, _, _, _, _, design?):
+            return [
+                FeatureOption(key: .sweepPosition, label: L("Profile Position"),
+                              value: .choice(selected: design.position.title,
+                                             choices: SweepPosition.allCases.map(\.title))),
+                FeatureOption(key: .sweepOrientation, label: L("Orientation"),
+                              value: .choice(selected: design.orientation.title,
+                                             choices: SweepOrientation.allCases.map(\.title))),
+                FeatureOption(key: .sweepCorner, label: L("Corner Type"),
+                              value: .choice(selected: design.corner.title,
+                                             choices: SweepCorner.allCases.map(\.title))),
+            ]
         default:
             return []
         }
@@ -1115,6 +1128,11 @@ extension EditorViewModel {
                 FeatureScalar(key: .primary, label: L("Angle"), unit: "°", value: angle.value),
                 FeatureScalar(key: .elevation, label: L("Elevation"), unit: "mm",
                               value: elevation?.value ?? 0),
+            ]
+        case let .sweep(_, _, _, _, _, design?):
+            return [
+                FeatureScalar(key: .twist, label: L("Twist"), unit: "°", value: design.twist.value),
+                FeatureScalar(key: .endScale, label: L("Scale"), unit: "×", value: design.scale.value),
             ]
         case let .chamfer(_, _, setback):
             return [FeatureScalar(key: .primary, label: L("Setback"), unit: "mm", value: setback.value)]
@@ -1464,6 +1482,10 @@ extension EditorViewModel {
             session.editFeature(id, to: after) { [weak self] in
                 self?.session.save()
             }
+        case .twist, .endScale:
+            editSweepDesign(id) { design in
+                if key == .twist { design.twist = Expr(value: value) } else { design.scale = Expr(value: value) }
+            }
         case .rotateAngle:
             guard let node = session.document.features.node(id),
                   case let .rotateFace(face, angle, axis) = node.kind
@@ -1503,9 +1525,37 @@ extension EditorViewModel {
         }
     }
 
+    /// Change a recorded sweep's settings; nothing happens when they end up
+    /// the same or the node is not a sweep with settings.
+    private func editSweepDesign(_ id: FeatureID, _ change: (inout SweepDesign) -> Void) {
+        guard case let .sweep(profile, plane, spine, boolean, helix, before?)?
+                = session.document.features.node(id)?.kind else { return }
+        var after = before
+        change(&after)
+        guard after != before else { return }
+        prepareForHistoryChange()
+        session.editFeature(id, to: .sweep(profile: profile, plane: plane, spine: spine, boolean: boolean,
+                                           helix: helix, design: after)) { [weak self] in
+            self?.session.save()
+        }
+    }
+
     /// Pick one of a feature's choice options by its label (History row
-    /// menus). Today that is a boolean node's type; its operands are kept.
+    /// menus): a boolean node's type (its operands are kept), or a sweep's
+    /// settings.
     func setFeatureOption(_ id: FeatureID, key: FeatureOptionKey, choice: String) {
+        switch key {
+        case .sweepPosition:
+            guard let picked = SweepPosition.allCases.first(where: { $0.title == choice }) else { return }
+            return editSweepDesign(id) { $0.position = picked }
+        case .sweepOrientation:
+            guard let picked = SweepOrientation.allCases.first(where: { $0.title == choice }) else { return }
+            return editSweepDesign(id) { $0.orientation = picked }
+        case .sweepCorner:
+            guard let picked = SweepCorner.allCases.first(where: { $0.title == choice }) else { return }
+            return editSweepDesign(id) { $0.corner = picked }
+        case .symmetric, .keepOriginal, .booleanKind: break
+        }
         guard key == .booleanKind,
               let node = session.document.features.node(id),
               case let .boolean(current, target, tools) = node.kind,

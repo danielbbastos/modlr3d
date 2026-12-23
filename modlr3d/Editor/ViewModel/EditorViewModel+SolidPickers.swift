@@ -119,15 +119,21 @@ extension EditorViewModel {
         return simd_length(p - (a + ab * t))
     }
 
-    /// "Sweep" in the extrude bar: subsequent taps on open sketch entities
-    /// (lines/arcs, any visible sketch) chain into the sweep spine.
+    /// Sweep: taps on open sketch entities (lines, arcs, splines; any visible
+    /// sketch) add them to the path or take them off, and the sweep shows as
+    /// it is built (`EditorViewModel+SweepPreview`).
     func beginSweepPathPick() {
-        guard case .extruding = mode, let context = toolContext,
+        guard case .extruding = mode, var context = toolContext,
               context.sketchID != nil
         else { return }
         // A Done still looking for touched bodies belongs to the tool as it was.
         abandonFaceCommit()
         resetExtrudeEntryClaim()
+        context.kind = .sweep(spine: [], design: SweepDesign(path: []))
+        context.sweepPathEntityIDs = []
+        context.preview = nil
+        refreshSweepPreview(&context)
+        toolContext = context
         mode = .pickingSweepPath
     }
 
@@ -146,17 +152,18 @@ extension EditorViewModel {
         mode = .extruding
     }
 
-    /// Tap while picking the sweep path: the nearest open entity chains onto
-    /// the spine; tapping empty space commits a nonempty path (extrude's rule).
+    /// Tap while sweeping: the nearest open entity joins the path or leaves
+    /// it; tapping empty space commits a nonempty path (extrude's rule).
     func pickSweepPathEntity(ray: Ray) {
-        // A Done is looking for touched bodies: the path is fixed meanwhile.
-        guard !isComputingFaceCommit else { return }
-        guard var context = toolContext else {
+        // A Done is under way: the path is fixed meanwhile.
+        guard !isComputingSweepCommit else { return }
+        guard let context = toolContext else {
             cancelTool()
             return
         }
+        if sweepPicksProfile { return pickSweepProfile(ray: ray) }
         let tolerance = SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
-        var best: (entity: SketchEntity, plane: SketchPlane, distance: Double)?
+        var best: (id: UUID, distance: Double)?
         for sketch in session.document.sketches where !sketch.isHidden {
             guard let local = localPoint(of: ray, on: sketch.plane) else { continue }
             for entity in sketch.entities {
@@ -169,37 +176,15 @@ extension EditorViewModel {
                     )
                 }
                 if distance <= tolerance, best == nil || distance < best!.distance {
-                    best = (entity, sketch.plane, distance)
+                    best = (entity.id, distance)
                 }
             }
         }
-        guard let hit = best else {
-            if case .sweep = context.kind { commitTool() }
+        guard let best else {
+            if !context.sweepPathEntityIDs.isEmpty { commitTool() }
             return
         }
-        guard !context.sweepPathEntityIDs.contains(hit.entity.id),
-              let localPolyline = Self.sweepPathPolyline(of: hit.entity)
-        else { return }
-
-        let segment = localPolyline.map { hit.plane.toWorld($0) }
-        let spine: [SIMD3<Double>]
-        if case .sweep(let existing, _) = context.kind, existing.count >= 2 {
-            guard let joined = Self.chainedSpine(existing, adding: segment) else {
-                errorMessage = L("That segment doesn't connect to the end of the path.")
-                return
-            }
-            spine = joined
-        } else {
-            // First segment: start at the endpoint nearest the profile.
-            let anchor = context.plane.toWorld(context.profile.centroid)
-            spine = simd_length(segment.last! - anchor) < simd_length(segment.first! - anchor)
-                ? segment.reversed()
-                : segment
-        }
-        context.sweepPathEntityIDs.append(hit.entity.id)
-        context.kind = .sweep(spine: spine)
-        rebuildToolPreview(&context)
-        toolContext = context
+        toggleSweepPathEntity(best.id)
     }
 
     /// Plane-local polyline of an OPEN entity (lines/arcs); closed entities
@@ -226,23 +211,6 @@ extension EditorViewModel {
         }
     }
 
-    /// Append `segment` to `spine`, reversed so its nearer endpoint meets the
-    /// spine's end; nil when neither endpoint is within `tolerance`. The
-    /// junction point is dropped so tiny gaps close onto the spine end.
-    nonisolated static func chainedSpine(
-        _ spine: [SIMD3<Double>],
-        adding segment: [SIMD3<Double>],
-        tolerance: Double = 0.75
-    ) -> [SIMD3<Double>]? {
-        guard let end = spine.last, let first = segment.first, let last = segment.last
-        else { return nil }
-        let dFirst = simd_length(first - end)
-        let dLast = simd_length(last - end)
-        guard min(dFirst, dLast) <= tolerance else { return nil }
-        let oriented: [SIMD3<Double>] = dLast < dFirst ? segment.reversed() : segment
-        return spine + oriented.dropFirst()
-    }
-
     /// Ray → plane-local point on an arbitrary plane.
     func localPoint(of ray: Ray, on plane: SketchPlane) -> SIMD2<Double>? {
         let planePoint = SIMD3<Float>(
@@ -257,6 +225,7 @@ extension EditorViewModel {
         return plane.toLocal(SIMD3(Double(world.x), Double(world.y), Double(world.z)))
     }
 
+    /// A helix's commit (the Sweep tool's own is `commitSweepWhenReady`).
     func commitSweep(_ context: ToolContext, spine: [SIMD3<Double>]) {
         guard spine.count >= 2, let preview = context.preview else {
             cancelTool()
@@ -264,7 +233,7 @@ extension EditorViewModel {
         }
         // Like revolve: no push/pull direction — union overlapping bodies,
         // otherwise a new body.
-        let helix: HelixSpec? = if case .sweep(_, let spec) = context.kind { spec } else { nil }
+        let helix: HelixSpec? = if case .sweep(_, let spec, _) = context.kind { spec } else { nil }
         let outer = context.profile, holes = context.holes, plane = context.plane
         let exact = OCCTKernel.useOCCTAsSourceOfTruth
         commitFindingTouched(preview: preview, sample: nil, title: L("Sweep"), context: context) {

@@ -2,7 +2,7 @@
 //  BodyToolOptionsForm.swift
 //  modlr3d
 //
-//  The options popover's content for the body tools (`BodyTool`): the
+//  The options window's content for the body tools (`BodyTool`): the
 //  parameters their bottom bars used to carry — a blend's size, Shell's
 //  thickness, Axis and Plane's construction and values, Scale's factor,
 //  Rotate's angle, Pattern's layout and the primitive edit's dimensions.
@@ -47,8 +47,8 @@ struct BodyToolOptionsForm: View {
                         .disabled(viewModel.isComputingBlendCommit)
                 }
             }
-            // (The drag's ceiling, "max N", shows in the tool pill, which
-            // stays visible while the popover is closed for a drag.)
+            // (The drag's ceiling, "max N", shows in the tool pill, which is
+            // there whether or not this window is open.)
         }
     }
 
@@ -157,6 +157,7 @@ struct BodyToolOptionsForm: View {
                         .multilineTextAlignment(.trailing)
                         .keyboardType(.decimalPad)
                         .accessibilityIdentifier("AxisLengthField")
+                        .reportsNumberEntry()
                     Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -192,6 +193,7 @@ struct BodyToolOptionsForm: View {
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneOffsetField")
+                            .reportsNumberEntry()
                         Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -208,6 +210,7 @@ struct BodyToolOptionsForm: View {
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneAngleField")
+                            .reportsNumberEntry()
                         Text("°").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -224,6 +227,7 @@ struct BodyToolOptionsForm: View {
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.decimalPad)
                             .accessibilityIdentifier("PlaneCurvePositionField")
+                            .reportsNumberEntry()
                         Text("%").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -398,7 +402,7 @@ struct BodyToolOptionsForm: View {
     // MARK: Primitive edit
 
     /// The primitive's dimensions. Typed values sit in
-    /// `EditorViewModel.primitiveDraft`; Return, closing the popover or the
+    /// `EditorViewModel.primitiveDraft`; Return, closing the window or the
     /// pill's Done pushes them as one resize.
     @ViewBuilder
     private var primitiveOptions: some View {
