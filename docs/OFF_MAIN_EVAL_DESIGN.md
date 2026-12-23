@@ -314,6 +314,64 @@ tool meets. Extrude, Revolve, Sweep and Loft share one search for that
 Main-actor time of Done against a coil (iPad simulator, Debug): 3.5 s at 14k
 triangles and 10 s at 46k before; under 5 ms after, for all three tools.
 
-Still on the main actor, after the search: the mesh boolean
-`commitToolResult` falls back to when the replay fails, and, for a cut through
-several bodies by anything but Revolve, the meshes it makes before the replay.
+## Done after the search: the replay and the mesh boolean (2026-12-23)
+
+`commitToolResult` and `addStandaloneToolBody` land through the rebuild queue,
+and the "Computing…" card stays up until they do (`EditorViewModel.toolCommit`
+holds the ticket of the stage now queued or running).
+
+- **Exact replay first.** A cut through several bodies that history owns is
+  replayed first by every tool, as only Revolve did; the meshes are made only
+  if the replay fails. Bodies without history still need theirs up front.
+- **Mesh booleans off the main actor.** `ToolMeshCommit` is a pure value: the
+  targets as they are live, the tool's mesh and, for Extrude, its prism. It runs
+  through `DocumentSession.enqueueWork`: a snapshot on main in the queue's turn,
+  the work detached, the landing on main inside the slot. Asked for from a
+  request's `then` (the fallback after a failed replay) it goes to the front, so
+  an Undo or a sketch edit made meanwhile waits behind it. A target that moved
+  or changed while its boolean ran is computed again, never overwritten with a
+  stale mesh.
+- **Undo order.** A sketch edit applies at once and its rebuild waits. A step
+  recorded by such a landing makes that rebuild land as its own step above it
+  instead of folding into the edit below, which would run undo out of order.
+  The reverse holds for the replay a mixed cut records after its meshes: it goes
+  before an Undo tapped meanwhile but behind the rebuilds of sketch edits already
+  in the document, or it would record their changes in the cut's own step.
+- **Cancel** works through every stage: the search, the replay and the mesh
+  boolean. `cancelRebuild` drops the request, stops the kernel through its
+  cancel token and records nothing. A stopped warm-up never joins the memo,
+  because its nodes failed only for having been stopped. The tool and its
+  preview stay, so Done can be pressed again. An Undo queued right behind the
+  cancelled Done was meant for it and undoes nothing.
+- **Leaving the tool.** The tool's own Cancel, and switching the same tool to
+  something else (a path, axis or section pick, back to Extrude), stop its Done
+  too. A tool closed because the person moved on keeps it, as before.
+- The card fades in after a quarter of a second, so a Done that lands at once
+  never flashes it.
+
+Subtract against a coil, Debug build, iPad simulator on a busy Mac. "Blocked" is
+the main actor's longest stall, "no card" the time with nothing on screen:
+
+| Subtract | Tool | Blocked before | No card before | Now, card up throughout |
+|---|---|---|---|---|
+| Swallows a 3-turn coil (replay fails) | Extrude | 0.02 s | 0.05 s | 0.2 s |
+| | Sweep | 2.53 s | 2.57 s | 2.6 s |
+| | Loft | 2.52 s | 2.55 s | 2.7 s |
+| Through two 3-turn coils | Extrude | 3.76 s | 14.98 s | 13.8 s |
+| | Sweep | 7.71 s | 18.65 s | 11.5 s |
+| | Loft | 7.38 s | 18.20 s | 11.4 s |
+| Through one 10-turn coil | Sweep | 0.00 s | 15.42 s | 17.3 s |
+
+Now no stall and no gap without the card reaches 0.02 s in any of them. The two
+coils are quicker for Sweep and Loft because their meshes are no longer made.
+
+In the app, against a 25-turn coil, the longest main-thread pass from Done to
+the result was 71 ms for Loft and 78 ms for Revolve (`/v1/latency`).
+
+Still open:
+
+- Checking that a replay which left a mesh-only body didn't tear it open
+  (`replayIsSound`) runs on the main actor. Bodies with an exact solid skip it.
+- Closing the design saves it at once and lets go of it, so a Done still
+  computing is lost. That was so for a replay; it now holds for the mesh
+  boolean too, which used to block the app until it was in the document.

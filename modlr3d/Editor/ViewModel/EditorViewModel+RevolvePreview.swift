@@ -665,7 +665,7 @@ extension EditorViewModel {
             cancelTool()
             return
         }
-        guard !(toolCommitOutstanding && session.isRebuildPending) else { return }
+        guard !isRunningToolCommit else { return }
         let override = context.booleanOverride
         // A little wider than the display mesh, which cuts corners on curves:
         // by at most the sagitta of its coarsest ring step.
@@ -700,10 +700,16 @@ extension EditorViewModel {
 
     /// Cancel on the "Computing…" panel: forget the waiting Done, keep the
     /// tool and its preview.
-    func cancelRevolveCommit() { revolvePreviewSession.abandonCommit() }
+    func cancelRevolveCommit() {
+        revolvePreviewSession.abandonCommit()
+        cancelToolReplay()
+    }
 
-    /// Whether a Done is waiting for the exact build.
-    var isComputingRevolveCommit: Bool { revolvePreviewSession.isComputingCommit }
+    /// Whether a Done is waiting for the exact build, the touch search, or
+    /// its result (the replay, or the mesh boolean after it).
+    var isComputingRevolveCommit: Bool {
+        revolvePreviewSession.isComputingCommit || (isRunningToolCommit && toolContext?.angle != nil)
+    }
 
     /// The value pill's typed entry: the same arithmetic as Extrude's pill,
     /// then Done. One pill edits at a time.
@@ -762,7 +768,7 @@ extension EditorViewModel {
         if !revolvePreviewJobs.isIdle { PreviewKernelGate.revoke() }
         revolvePreviewJobs.discardAll()
         revolvePreviewSession.clearLatestRequest()
-        revolvePreviewSession.abandonCommit()
+        cancelRevolveCommit()
         revolvePlanCache = nil
         approximateRevolvePreview = nil
         revolveExact = nil

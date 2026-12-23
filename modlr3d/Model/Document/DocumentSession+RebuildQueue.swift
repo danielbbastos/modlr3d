@@ -22,18 +22,79 @@ extension DocumentSession {
     /// from inside a slot; otherwise it queues. `.detached` warms the memo
     /// off the main actor first (`warmRebuild`) and then applies on main,
     /// where every node is a cache hit.
+    ///
+    /// `ahead`, from inside a slot: queue it before whatever was asked for
+    /// meanwhile (a step the running request's `then` decided on), except the
+    /// rebuilds of sketch edits already in the document (`editApplied`):
+    /// evaluated first, it would record their changes in its own undo step.
+    /// `undoes` marks an undo (see `cancelRebuild`).
     @discardableResult
-    func enqueueRebuild(_ mode: RebuildMode, then: (@MainActor () -> Void)? = nil,
+    func enqueueRebuild(_ mode: RebuildMode, ahead: Bool = false, undoes: Bool = false,
+                        editApplied: Bool = false,
+                        then: (@MainActor () -> Void)? = nil,
                         _ build: @escaping @MainActor () -> RebuildRequest?) -> RebuildTicket {
         let ticket = RebuildTicket()
+        let pending = PendingRebuild(mode: mode, build: build, then: then, ticket: ticket, undoes: undoes,
+                                     editApplied: editApplied)
         if mode == .inline, slotDepth > 0 || !rebuildQueueBusy {
-            runInlineSlot(PendingRebuild(mode: mode, build: build, then: then, ticket: ticket))
+            runInlineSlot(pending)
             return ticket
         }
-        rebuildQueue.append(PendingRebuild(mode: mode, build: build, then: then, ticket: ticket))
+        queue(pending, ahead: ahead)
+        return ticket
+    }
+
+    /// Something computed off the main actor in the queue's turn, that then
+    /// changes the document itself. `snapshot` runs on main inside the slot
+    /// when its turn comes and returns the work; the work runs detached,
+    /// under the kernel's cancel token, and returns the landing, which runs
+    /// on main inside the slot. Requests made meanwhile (undo among them)
+    /// wait behind it. From inside a slot it goes first, so a fallback a
+    /// request's `then` decides on runs before whatever was asked for since.
+    @discardableResult
+    func enqueueWork(
+        _ snapshot: @escaping @MainActor () -> @Sendable (CancelToken) -> @MainActor () -> Void
+    ) -> RebuildTicket {
+        let ticket = RebuildTicket()
+        queue(PendingRebuild(mode: .detached, build: { nil }, then: nil, ticket: ticket, work: snapshot),
+              ahead: true)
+        return ticket
+    }
+
+    private func queue(_ pending: PendingRebuild, ahead: Bool) {
+        if ahead, slotDepth > 0 {
+            // Work evaluates no sketch, so nothing has to land before it.
+            let first = pending.work != nil ? 0
+                : rebuildQueue.firstIndex { !$0.editApplied } ?? rebuildQueue.count
+            rebuildQueue.insert(pending, at: first)
+        } else {
+            rebuildQueue.append(pending)
+        }
         isRebuildPending = true
         pumpRebuildQueue()
-        return ticket
+    }
+
+    /// Stop a request that has not landed: nothing it would record is
+    /// recorded and its `then` never runs. An undo queued right behind it was
+    /// meant to take it back, so it takes back nothing instead (its `then`
+    /// still runs) — otherwise it would undo the step before.
+    func cancelRebuild(_ ticket: RebuildTicket) {
+        guard slotDepth == 0, !ticket.isLanded else { return }
+        let after: Int
+        if let index = rebuildQueue.firstIndex(where: { $0.ticket === ticket }) {
+            rebuildQueue.remove(at: index)
+            after = index
+        } else if inFlightRebuild?.ticket === ticket {
+            clearInFlight(cancelling: true)
+            after = 0
+        } else {
+            return
+        }
+        if rebuildQueue.indices.contains(after), rebuildQueue[after].undoes {
+            rebuildQueue[after].build = { nil }
+        }
+        ticket.markLanded()
+        pumpRebuildQueue()
     }
 
     /// Returns once nothing is queued or in flight.
@@ -77,6 +138,14 @@ extension DocumentSession {
             return
         }
         let next = rebuildQueue.removeFirst()
+        if let snapshot = next.work {
+            inFlightRebuild = next
+            slotDepth += 1
+            let work = snapshot()
+            slotDepth -= 1
+            launchWork(work)
+            return
+        }
         switch next.mode {
         case .inline:
             runInlineSlot(next)
@@ -94,10 +163,44 @@ extension DocumentSession {
         }
     }
 
-    func launchWarm(_ request: RebuildRequest, attempt: Int) {
-        inFlightWarmTask?.cancel()
+    func launchWork(_ work: @escaping @Sendable (CancelToken) -> @MainActor () -> Void) {
         inFlightWarmToken &+= 1
         let token = inFlightWarmToken
+        let generation = rebuildGeneration
+        let cancel = CancelToken()
+        inFlightCancelToken = cancel
+        inFlightWarmTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let land = OCCTKernel.withCancelToken(cancel.occtToken) { work(cancel) }
+            await self?.landWork(land, generation: generation, token: token, cancel: cancel)
+        }
+    }
+
+    func landWork(_ land: @MainActor () -> Void, generation: Int, token: Int, cancel: CancelToken) {
+        guard !Task.isCancelled, !cancel.isCancelled,
+              generation == rebuildGeneration,
+              token == inFlightWarmToken,
+              let pending = inFlightRebuild else { return }
+        slotDepth += 1
+        landedStepBelowTop = nil
+        // A sketch edit made meanwhile has its rebuild waiting: a step
+        // recorded here must not have that rebuild fold in below it.
+        tookBackStepBelowEdits = !rebuildQueue.isEmpty
+        land()
+        landedStepBelowTop = nil
+        tookBackStepBelowEdits = false
+        slotDepth -= 1
+        clearInFlight()
+        pending.ticket.markLanded()
+        if slotDepth == 0 { pumpRebuildQueue() }
+    }
+
+    func launchWarm(_ request: RebuildRequest, attempt: Int) {
+        inFlightWarmTask?.cancel()
+        inFlightCancelToken?.isCancelled = true
+        inFlightWarmToken &+= 1
+        let token = inFlightWarmToken
+        let cancel = CancelToken()
+        inFlightCancelToken = cancel
         let graph = request.editedGraph
         let sketches = request.sketches ?? document.sketches
         let planes = document.planes
@@ -115,9 +218,11 @@ extension DocumentSession {
         }
         pendingSketchEditsDuringInFlight = 0
         inFlightWarmTask = Task.detached(priority: .userInitiated) { [weak self] in
-            let warmed = Self.warmRebuild(graph: graph, sketches: sketches, planes: planes,
-                                          naming: naming, cache: cache,
-                                          isCancelled: { Task.isCancelled })
+            let warmed = OCCTKernel.withCancelToken(cancel.occtToken) {
+                Self.warmRebuild(graph: graph, sketches: sketches, planes: planes,
+                                 naming: naming, cache: cache,
+                                 isCancelled: { Task.isCancelled || cancel.isCancelled })
+            }
             await self?.landWarm(warmed, changeCountAtSnapshot: count, evaluatedKey: key,
                                  generation: generation, attempt: attempt, token: token)
         }
@@ -125,6 +230,8 @@ extension DocumentSession {
 
     func landWarm(_ warmed: EvalCache, changeCountAtSnapshot: Int, evaluatedKey: UInt64?,
                           generation: Int, attempt: Int, token: Int) {
+        // A cancelled warm never merges: its nodes failed only because the
+        // kernel was stopped (`cancelRebuild` moves the token on).
         guard !Task.isCancelled,
               generation == rebuildGeneration,
               token == inFlightWarmToken,
@@ -181,15 +288,25 @@ extension DocumentSession {
         landedStepBelowTop = nil
         tookBackStepBelowEdits = false
         slotDepth -= 1
+        clearInFlight()
+        pending.ticket.markLanded()
+        if slotDepth == 0 { pumpRebuildQueue() }
+    }
+
+    /// Forget the in-flight request; `cancelling` also stops its task.
+    func clearInFlight(cancelling: Bool = false) {
+        if cancelling {
+            inFlightWarmTask?.cancel()
+            inFlightCancelToken?.isCancelled = true
+        }
         inFlightRebuild = nil
         inFlightRequest = nil
         inFlightWarmTask = nil
         inFlightWarmToken &+= 1
+        inFlightCancelToken = nil
         inFlightSnapshotSketches = nil
         inFlightExpectedChangeCount = 0
         pendingSketchEditsDuringInFlight = 0
-        pending.ticket.markLanded()
-        if slotDepth == 0 { pumpRebuildQueue() }
     }
 
     /// `load()`: forget every pending request (their tickets complete so
@@ -198,16 +315,9 @@ extension DocumentSession {
         cancelLiveSketchRebuild()
         rebuildGeneration &+= 1
         undoResetGeneration &+= 1
-        inFlightWarmTask?.cancel()
-        inFlightWarmTask = nil
-        inFlightWarmToken &+= 1
         let dropped = rebuildQueue.map(\.ticket) + [inFlightRebuild?.ticket].compactMap { $0 }
         rebuildQueue = []
-        inFlightRebuild = nil
-        inFlightRequest = nil
-        inFlightSnapshotSketches = nil
-        inFlightExpectedChangeCount = 0
-        pendingSketchEditsDuringInFlight = 0
+        clearInFlight(cancelling: true)
         isRebuildPending = false
         dropped.forEach { $0.markLanded() }
         let waiters = settleWaiters
@@ -351,7 +461,7 @@ extension DocumentSession {
             ticket.markLanded()
             return ticket
         }
-        return enqueueRebuild(mode, then: then) { [weak self] in
+        return enqueueRebuild(mode, editApplied: true, then: then) { [weak self] in
             guard let self, !self.isRebuilding else { return nil }
             guard self.document.features.nodes.contains(where: {
                 !$0.referencedSketchIDs.isDisjoint(with: sketchIDs)

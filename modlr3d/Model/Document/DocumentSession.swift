@@ -342,7 +342,7 @@ final class DocumentSession {
     /// tail so they undo what the user perceives as the last action; idle
     /// or inside a slot they run synchronously as before.
     func undo(then: (@MainActor () -> Void)? = nil) {
-        enqueueRebuild(.inline, then: then) { [weak self] in
+        enqueueRebuild(.inline, undoes: true, then: then) { [weak self] in
             self?.undoNow()
             return nil
         }
@@ -519,9 +519,9 @@ final class DocumentSession {
     /// also brings the sketch back.
     @discardableResult
     func recordAndRebuild(_ nodes: [FeatureNode], extra: [DocumentCommand] = [], title: String,
-                          mode: RebuildMode = .detached,
+                          mode: RebuildMode = .detached, ahead: Bool = false,
                           then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
-        enqueueRebuild(mode, then: then) { [weak self] in
+        enqueueRebuild(mode, ahead: ahead, then: then) { [weak self] in
             guard let self, !nodes.isEmpty else { return nil }
             var editedGraph = self.document.features
             editedGraph.nodes.append(contentsOf: nodes)
@@ -691,9 +691,16 @@ final class DocumentSession {
 
     struct PendingRebuild {
         let mode: RebuildMode
-        let build: @MainActor () -> RebuildRequest?
+        var build: @MainActor () -> RebuildRequest?
         let then: (@MainActor () -> Void)?
         let ticket: RebuildTicket
+        /// An undo: `cancelRebuild` empties one queued right behind the
+        /// request it cancels, which it was meant to take back.
+        var undoes = false
+        /// The rebuild of a sketch edit that is already in the document.
+        var editApplied = false
+        /// `enqueueWork`'s snapshot; nil for a rebuild.
+        var work: (@MainActor () -> @Sendable (CancelToken) -> @MainActor () -> Void)? = nil
     }
 
     /// Requests waiting their turn, in call order.
@@ -703,6 +710,8 @@ final class DocumentSession {
     @ObservationIgnored var inFlightRequest: RebuildRequest?
     @ObservationIgnored var inFlightWarmTask: Task<Void, Never>?
     @ObservationIgnored var inFlightWarmToken: Int = 0
+    /// Stops the in-flight warm or work inside the kernel (`cancelRebuild`).
+    @ObservationIgnored var inFlightCancelToken: CancelToken?
     /// Sketches snapshotted at `launchWarm` when `request.sketches == nil`,
     /// used to commute pure sketch edits that arrive while warming.
     @ObservationIgnored var inFlightSnapshotSketches: [Sketch]?
@@ -712,7 +721,10 @@ final class DocumentSession {
     /// rebuild recorded (sketch edits it commuted below), nil when it recorded
     /// none. See `rollBackLandedStep`.
     @ObservationIgnored var landedStepBelowTop: Int?
-    /// During a request's `then`: it took its step back from below a sketch edit.
+    /// During a request's `then`: it took its step back from below a sketch
+    /// edit. During an `enqueueWork` landing: requests were queued meanwhile
+    /// (a sketch edit's rebuild among them), so a step it records must land
+    /// below that rebuild's, not have the rebuild fold into an older step.
     @ObservationIgnored var tookBackStepBelowEdits = false
     /// Monotonic append count (`perform`) and reset generation (`amend`/undo/redo/load),
     /// so a deferred sketch rebuild folds into its exact undo step even when
@@ -759,7 +771,7 @@ final class DocumentSession {
         evalCache.alternates[id]?.map(\.fingerprint) ?? []
     }
 
-    nonisolated static let debugWarmDelaySeconds: TimeInterval = {
+    nonisolated(unsafe) static var debugWarmDelaySeconds: TimeInterval = {
         let ms = Double(ProcessInfo.processInfo.environment["M3D_DEBUG_REBUILD_WARM_DELAY_MS"] ?? "") ?? 0
         return ms > 0 ? ms / 1000.0 : 0
     }()

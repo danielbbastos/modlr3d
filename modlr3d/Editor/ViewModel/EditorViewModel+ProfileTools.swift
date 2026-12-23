@@ -445,6 +445,7 @@ extension EditorViewModel {
         case .tool:
             // Closing the tool leaves nothing selected; the pick sub-steps
             // above only step back inside the tool.
+            cancelToolCommit()
             cancelTool()
             finishToolCancel()
         }
@@ -457,6 +458,7 @@ extension EditorViewModel {
             cancelBodyTool()
             return
         }
+        cancelToolCommit()
         cancelTool()
         deselectAfterModification()
     }

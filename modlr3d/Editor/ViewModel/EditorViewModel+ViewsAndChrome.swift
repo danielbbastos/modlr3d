@@ -168,7 +168,7 @@ extension EditorViewModel {
         }
         // Behind a queued rebuild the command being undone is not yet the
         // last one: read it inside the slot, right before the undo runs.
-        session.enqueueRebuild(.inline, then: { [weak self] in
+        session.enqueueRebuild(.inline, undoes: true, then: { [weak self] in
             self?.sanitizeAfterHistoryChange()
         }) { [weak self] in
             guard let self else { return nil }
