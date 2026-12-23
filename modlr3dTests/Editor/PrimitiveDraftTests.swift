@@ -73,6 +73,24 @@ final class PrimitiveDraftTests: XCTestCase {
         XCTAssertEqual(size(vm, a), plain)
     }
 
+    /// Undo and Redo of a rename end the edit: they act on the rename, not on
+    /// the size being typed.
+    func testUndoAndRedoOfARenameDropWhatWasTyped() throws {
+        let (vm, a, _) = try editing()
+        func name() -> String? { vm.session.document.body(with: a)?.name }
+        vm.renameItem(.body(a), to: "Lid")
+        XCTAssertEqual(vm.mode, .editingPrimitive(a))
+        vm.primitiveDraft[0] = 5
+        vm.undo()
+        XCTAssertEqual(name(), "A")
+        XCTAssertEqual(size(vm, a), plain)
+        vm.selectItemBody(a)
+        vm.primitiveDraft[0] = 5
+        vm.redo()
+        XCTAssertEqual(name(), "Lid")
+        XCTAssertEqual(size(vm, a), plain)
+    }
+
     func testNothingTypedAddsNoStep() throws {
         let (vm, _, b) = try editing()
         let steps = vm.session.document.features.nodes.count

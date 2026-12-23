@@ -523,9 +523,12 @@ nonisolated struct SweepLayout: Sendable {
         let centroid = plane.toWorld(profile.centroid)
         var anchor = findAnchor(samples, path: path, position: design.position,
                                 plane: plane, normal: normal, centroid: centroid)
-        if pathCloses, angle(samples[samples.count - 1].tangent, samples[0].tangent) > smoothJoint {
+        // The ends meet only at the same size and angle.
+        let endsMatch = abs(scale - 1) <= 1e-9 && abs(remainder(design.twist.value, 360)) <= 1e-6
+        if pathCloses, endsMatch, angle(samples[samples.count - 1].tangent, samples[0].tangent) > smoothJoint {
             // Closed at a corner: started mid-piece instead, that corner is
-            // one like the others.
+            // one like the others. Not when the ends differ: the step between
+            // them stays at the profile, which the sizes count from.
             (path, anchor) = restarted(path, anchor)
             samples = sample(path, maxTurn: maxTurn, maxStep: maxStep)
             length = samples[samples.count - 1].s

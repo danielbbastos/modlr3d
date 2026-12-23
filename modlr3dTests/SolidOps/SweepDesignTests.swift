@@ -293,6 +293,22 @@ final class SweepDesignTests: XCTestCase {
         try check(SweepDesign(path: lens), volume: nil)
     }
 
+    /// Ends that differ can't meet, so such a sweep starts at the profile, at
+    /// the profile's own size and angle.
+    func testAClosedPathWithDifferentEndsStartsAtTheProfile() throws {
+        let (outer, _) = try profiles([square])
+        let plan = try XCTUnwrap(ApproximateSweep.plan(profile: outer, holes: [], plane: .ground))
+        for design in [SweepDesign(path: frame, scale: Expr(value: 2)),
+                       SweepDesign(path: frame, twist: Expr(value: 45))] {
+            let layout = try ApproximateSweep.layout(plan, design: design).get()
+            XCTAssertFalse(layout.isClosed)
+            let section = try XCTUnwrap(layout.runs.first?.sections.first)
+            for corner in outer.loop {
+                XCTAssertLessThan(simd_distance(section.place(corner), SketchPlane.ground.toWorld(corner)), 1e-9)
+            }
+        }
+    }
+
     func testSplittingAPieceKeepsTheCurve() {
         for piece in frame + bend + curve {
             let (a, b, u) = piece.split()
