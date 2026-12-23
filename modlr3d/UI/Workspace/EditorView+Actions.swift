@@ -1795,17 +1795,6 @@ extension EditorView {
             .onChange(of: viewModel.editingPrimitiveBody?.primitive, initial: true) { _, _ in
                 viewModel.loadPrimitiveDraft()
             }
-            .dismissibleSheet(isPresented: Bindable(viewModel).showHelixOptions) {
-                HelixOptionsSheet(
-                    axes: viewModel.availableHelixAxes,
-                    profileCentroid: viewModel.toolContext?.profile.centroid ?? .zero
-                ) { radius, pitch, turns, leftHanded, axis in
-                    viewModel.commitHelixSweep(
-                        radius: radius, pitch: pitch, turns: turns,
-                        leftHanded: leftHanded, axis: axis
-                    )
-                }
-            }
             .dismissibleSheet(isPresented: $showSettings) {
                 SettingsView(settings: AppSettings.shared)
             }

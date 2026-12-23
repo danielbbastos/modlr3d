@@ -950,18 +950,18 @@ extension EditorViewModel {
     func sweepFeatureNode(
         context: ToolContext, boolean: BooleanIntent, outputBodyIDs: [BodyID]
     ) -> FeatureNode? {
-        guard case .sweep(let spine, let helix, let design) = context.kind,
+        guard case .sweep(let spine, let design) = context.kind,
               let sketchID = context.sketchID
         else { return nil }
         let outer = profileRef(profile: context.profile, holes: context.holes, sketchID: sketchID)
         return FeatureNode(
-            name: helix != nil ? L("Helix") : L("Sweep"),
+            name: L("Sweep"),
             kind: .sweep(
                 profile: outer,
                 plane: PlaneRef(source: .sketch(sketchID)),
                 spine: spine.map { PointWrapper($0) },
                 boolean: boolean,
-                helix: helix,
+                helix: nil,
                 design: design
             ),
             outputBodyIDs: outputBodyIDs

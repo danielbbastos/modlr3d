@@ -449,28 +449,6 @@ final class TouchSearchTests: XCTestCase {
         XCTAssertEqual(vm.session.document.bodies.count, 1)
         XCTAssertEqual(try bodyVolume(vm, a), 96 + 64 - 16, accuracy: 1e-3)
     }
-
-    // MARK: Helix
-
-    func testAHelixSweepCommitsOverABodyAndAppliesAgainAfterCancel() throws {
-        let vm = try makeViewModel()
-        // The profile u 0…2, v 0…2 (world x 0…2, z -2…0) sits inside this box.
-        let box = addBox(vm, x: 1, z: -1, side: 4, height: 2, base: -1)
-        try armProfile(vm, max: SIMD2(2, 2))
-        EditorViewModel.TouchSearchDebug.delay = 0.5
-        vm.commitHelixSweep(radius: 5, pitch: 4, turns: 1)
-        XCTAssertTrue(vm.isComputingFaceCommit)
-        vm.cancelFaceCommit()
-        waitUntil("the search ends") { EditorViewModel.TouchSearchDebug.searchesEnded == 1 }
-        XCTAssertNotNil(vm.toolContext)
-        XCTAssertEqual(vm.mode, .extruding)
-        XCTAssertTrue(ToolPillState.canApply(vm), "a helix has no picked path but can still apply")
-        EditorViewModel.TouchSearchDebug.delay = 0
-        vm.commitTool()
-        waitDone(vm)
-        XCTAssertEqual(vm.session.document.bodies.count, 1, "joined")
-        XCTAssertGreaterThan(try bodyVolume(vm, box), 32 + 1)
-    }
     #endif
 
     // MARK: The search as a value

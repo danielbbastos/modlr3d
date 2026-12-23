@@ -187,7 +187,10 @@ nonisolated enum Localization {
         LMark("View", context: "category"), LMark("Edit", context: "category"),
         LMark("Project", context: "category"),
         // CreateTool
-        LMark("Extrude"), LMark("Revolve"), LMark("Sweep"), LMark("Loft"), LMark("Helix"),
+        LMark("Extrude"), LMark("Revolve"), LMark("Sweep"), LMark("Loft"),
+        // Saved designs hold features and bodies named "Helix" (sweeps along
+        // a helix), so the name stays translatable.
+        LMark("Helix"),
     ]
 
     /// Puts `arguments` into `format`: `%@` takes the next one, `%2$@` the

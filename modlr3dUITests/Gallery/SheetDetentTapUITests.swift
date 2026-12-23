@@ -332,36 +332,6 @@ final class SheetDetentTapUITests: XCTestCase {
                         options: ["Helvetica", "Georgia"])
     }
 
-    func testHelixTurnsField() {
-        let app = launch(seeded: false)
-        let window = app.windows.firstMatch
-        XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        startSketchTool(app, "Rect")
-        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
-        sleep(2)
-        lookAtSketch(app)
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.34, dy: 0.40))
-            .press(forDuration: 0.15, thenDragTo:
-                window.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.56)))
-        app.buttons["ExitSketchButton"].tap()
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.48)).tap()
-        XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
-        app.buttons["Helix"].firstMatch.tap()
-        let turns = app.textFields["HelixTurns"]
-        XCTAssertTrue(turns.waitForExistence(timeout: 3))
-        // The tappable box is the 90 pt field at the row's trailing end.
-        let point = CGPoint(x: turns.frame.maxX - 45, y: turns.frame.midY)
-        let pad = app.buttons["KeypadCommit"]
-        probe(app, sheet: "helix", navTitle: "Helix",
-              fire: { tap(app, at: point) },
-              landed: { pad.exists },
-              reset: { took in
-                  guard took else { return }
-                  pad.tap()
-                  XCTAssertTrue(poll(3) { !pad.exists }, "helix: the pad should close")
-              })
-    }
-
     func testScreenshotGridSwitch() {
         let app = launch(seeded: true)
         let menu = app.buttons["ExportMenu"]
