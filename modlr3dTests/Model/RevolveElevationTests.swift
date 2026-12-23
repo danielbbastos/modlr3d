@@ -128,6 +128,38 @@ final class RevolveElevationTests: XCTestCase {
                        .kernelFailure(RevolveValidity.message(.tooMuchTurnWithoutElevation)!))
     }
 
+    // No known real input makes OCCT refuse a flat revolve whose mesh is
+    // non-empty, so the decision is tested directly as a value.
+    func testRevolveFailureDecision() throws {
+        let s = circleSection()
+        let outer = try XCTUnwrap(ProfileDetector.profiles(at: SIMD2(10, 0), in: s.sketch).first)
+        let ax = RevolveAxis(point: .zero, direction: SIMD2(0, 1))
+        let mesh = KernelOps.revolve(profile: outer, in: plane, axis: ax, angle: 90)
+        XCTAssertFalse(mesh.polygons.isEmpty)
+        let brep = try XCTUnwrap(OCCTKernel.revolveSolid(
+            outer: outer, holes: [], plane: plane, axisOrigin: .zero,
+            axisDirection: SIMD3(0, 1, 0), angleRadians: .pi / 2))
+        XCTAssertNil(FeatureGraph.revolveFailure(mesh: mesh, brep: brep))
+        XCTAssertEqual(FeatureGraph.revolveFailure(mesh: Euclid.Mesh([]), brep: nil), .emptyGeometry)
+        XCTAssertEqual(FeatureGraph.revolveFailure(mesh: mesh, brep: nil),
+                       .kernelFailure(L("The revolved body wouldn't be valid.")))
+    }
+
+    func testAFlatRevolveCrossingTheAxisIsEmpty() {
+        let id = SketchID(), rect = UUID()
+        let crossing = Section(
+            sketch: Sketch(id: id, name: "S", plane: plane,
+                           entities: [.rect(id: rect, min: SIMD2(-2, -2), max: SIMD2(4, 2))]),
+            profile: ProfileRef(sketchID: id, entityIDs: [rect], holeEntityIDs: [], seedPoint: SIMD2(1, 0)),
+            area: 24, centroidRadius: 1)
+        let flat = evaluate(crossing, angle: 90, elevation: nil)
+        XCTAssertEqual(flat.result.errors[flat.feature], .emptyGeometry)
+        XCTAssertTrue(flat.result.bodies.isEmpty)
+        let zero = evaluate(crossing, angle: 90, elevation: Expr(value: 0))
+        XCTAssertEqual(zero.result.errors[zero.feature], .emptyGeometry)
+        XCTAssertTrue(zero.result.bodies.isEmpty)
+    }
+
     func testNoElevationAndZeroElevationBuildTheFlatRevolve() throws {
         let s = holedSection()
         let expected = s.area * 2 * .pi * s.centroidRadius / 4
