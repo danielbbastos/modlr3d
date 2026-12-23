@@ -89,6 +89,13 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// 1px, which reads as a hairline; sketch strokes are chunky.
     static let sketchStrokeWidthPixels: Float = 6
 
+    /// Visible body-edge weight, in drawable pixels: thick enough to read and
+    /// to aim a pencil at. About the weight of a sketch stroke on screen:
+    /// `vertex_thickLine` offsets by half its nominal width, so a stroke
+    /// covers about 3px. Hidden edges stay 1px hairlines (overlapping
+    /// translucent quads would dot their joints).
+    static let edgeStrokeWidthPixels: Float = 3
+
     /// One gizmo unit as a fraction of the half view height. 0.24 drew the
     /// move gizmo about twice too big (owner, 2026-12-03); origin
     /// tiles share the unit and double `originTileGizmoUnits` to stay put.
@@ -311,18 +318,17 @@ final class Renderer: NSObject, MTKViewDelegate {
         // 3. Feature edges (+ optional hidden-edge pass, reversed depth test).
         // Visualization shows the surfaces alone.
         if mode != .shadedNoEdges, scene.visualization == nil {
-            encoder.setRenderPipelineState(pipelines.edge)
             encoder.setDepthStencilState(pipelines.depthReadOnly)
             func edged(_ drawable: BodyDrawable) -> Bool { !drawable.isTranslucent }
             for drawable in scene.bodies where edged(drawable) {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
-                drawEdges(drawable, encoder: encoder)
+                drawEdges(drawable, encoder: encoder, thick: true)
             }
             let sceneHidden = scene.showHiddenEdges
             for drawable in scene.bodies
             where edged(drawable) && drawable.drawsHiddenEdges(sceneWide: sceneHidden) {
                 encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                drawEdges(drawable, encoder: encoder, alphaScale: 0.25)
+                drawEdges(drawable, encoder: encoder, alphaScale: 0.25, thick: false)
             }
         }
 
@@ -435,13 +441,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         // opaque result).
         if mode != .shadedNoEdges, scene.visualization == nil,
            scene.bodies.contains(where: { $0.isGhost }) {
-            encoder.setRenderPipelineState(pipelines.edge)
             for drawable in scene.bodies where drawable.isGhost {
                 encoder.setDepthStencilState(pipelines.depthReadOnly)
-                drawEdges(drawable, encoder: encoder, alphaScale: 0.85)
+                drawEdges(drawable, encoder: encoder, alphaScale: 0.85, thick: true)
                 if drawable.drawsHiddenEdges(sceneWide: scene.showHiddenEdges) {
                     encoder.setDepthStencilState(pipelines.depthGreaterReadOnly)
-                    drawEdges(drawable, encoder: encoder, alphaScale: 0.3)
+                    drawEdges(drawable, encoder: encoder, alphaScale: 0.3, thick: false)
                 }
             }
         }
@@ -861,7 +866,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     private func drawEdges(
         _ drawable: BodyDrawable,
         encoder: MTLRenderCommandEncoder,
-        alphaScale: Float = 1
+        alphaScale: Float = 1,
+        thick: Bool
     ) {
         guard let resources = cache.resources(for: drawable.id),
               let edgeBuffer = resources.edgeVertexBuffer,
@@ -873,12 +879,23 @@ final class Renderer: NSObject, MTKViewDelegate {
             ? makeFrameUniforms().accentColor
             : SIMD4(0.13, 0.15, 0.17, 1)
         body.baseColor.w *= alphaScale
+        // Each draw sets its own pipeline: thick and hairline passes alternate
+        // inside the same loops.
+        encoder.setRenderPipelineState(thick ? context.pipelines.thickEdge : context.pipelines.edge)
+        if thick { body.lineHalfWidthPx = Self.edgeStrokeWidthPixels / 2 }
         encoder.setVertexBuffer(edgeBuffer, offset: 0, index: Int(BufferIndexPositions.rawValue))
         encoder.setVertexBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
                                index: Int(BufferIndexBodyUniforms.rawValue))
         encoder.setFragmentBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
                                  index: Int(BufferIndexBodyUniforms.rawValue))
-        encoder.drawPrimitives(type: .line, vertexStart: 0, vertexCount: resources.edgeVertexCount)
+        if thick {
+            // 2 endpoints per segment → 6 quad vertices per segment.
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0,
+                                   vertexCount: resources.edgeVertexCount / 2 * 6)
+        } else {
+            encoder.drawPrimitives(type: .line, vertexStart: 0,
+                                   vertexCount: resources.edgeVertexCount)
+        }
     }
 
     // MARK: - Uniforms

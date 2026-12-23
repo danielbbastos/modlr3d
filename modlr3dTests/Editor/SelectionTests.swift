@@ -229,6 +229,166 @@ final class SelectionTests: XCTestCase {
         XCTAssertNil(vm.blendBodyID)
     }
 
+    // MARK: - Touch edge reach and taps beside a body
+
+    /// A Pencil reaches an edge from farther in than a pointer (10 pt vs 5),
+    /// on a face wide enough for it.
+    func testPencilReachesAnEdgeFartherThanAPointer() throws {
+        let vm = try makeViewModel()
+        let box = addBox(to: vm, name: "Block", at: .zero)   // x,z in −1…1, y in 0…2
+        let ray = Ray(origin: SIMD3(0.92, 10, 0.3), direction: SIMD3(0, -1, 0))   // 8 pt inside +x
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        vm.handle(.tap(ray: ray))
+        XCTAssertEqual(vm.mode, .pickingBlendEdges(.fillet), "\(vm.mode)")
+        XCTAssertEqual(vm.blendSelectedEdges.count, 1)
+
+        vm.cancelBlend()
+        vm.tapInput = .pointer
+        vm.handle(.tap(ray: ray))
+        XCTAssertEqual(vm.mode, .faceSelected(box.id), "\(vm.mode)")
+    }
+
+    /// The middle of a narrow face is the face even for a Pencil: its reach
+    /// there is a quarter of the face's width, floored at the pointer's.
+    func testPencilTapMidNarrowFaceIsTheFace() throws {
+        let vm = try makeViewModel()
+        var document = vm.session.document
+        let slab = Body(name: "Slab",
+                        euclidMesh: .primitive(.box(width: 0.16, depth: 2, height: 2)),
+                        revision: document.nextRevision())
+        vm.session.perform(AddBodyCommand(body: slab))
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        // 8 pt from both long edges of a 16 pt wide top face.
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 10, 0.3), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.mode, .faceSelected(slab.id), "\(vm.mode)")
+    }
+
+    func testTouchEdgeReachIsAQuarterOfTheFaceClamped() {
+        XCTAssertEqual(EditorViewModel.touchEdgeReach(faceWidth: 2, base: 0.05, maximum: 0.1), 0.1)
+        XCTAssertEqual(EditorViewModel.touchEdgeReach(faceWidth: 0.16, base: 0.05, maximum: 0.1), 0.05)
+        XCTAssertEqual(EditorViewModel.touchEdgeReach(faceWidth: 0.32, base: 0.05, maximum: 0.1),
+                       0.08, accuracy: 1e-12)
+        XCTAssertEqual(EditorViewModel.touchEdgeReach(faceWidth: nil, base: 0.05, maximum: 0.1), 0.05)
+    }
+
+    func testChordWidthAcrossASquareWithAHole() {
+        let square: [SIMD2<Double>] = [SIMD2(0, 0), SIMD2(4, 0), SIMD2(4, 4), SIMD2(0, 4)]
+        let hole: [SIMD2<Double>] = [SIMD2(2, 1), SIMD2(3, 1), SIMD2(3, 3), SIMD2(2, 3)]
+        XCTAssertEqual(try XCTUnwrap(EditorViewModel.chordWidth(
+            through: SIMD2(1, 2), direction: SIMD2(1, 0), loops: [square])), 4, accuracy: 1e-12)
+        // The hole bounds the chord: from x = 0 to the hole's side at x = 2.
+        XCTAssertEqual(try XCTUnwrap(EditorViewModel.chordWidth(
+            through: SIMD2(1, 2), direction: SIMD2(1, 0), loops: [square, hole])), 2, accuracy: 1e-12)
+        XCTAssertNil(EditorViewModel.chordWidth(
+            through: SIMD2(9, 9), direction: SIMD2(1, 0), loops: [square]))
+    }
+
+    func testRayClosestApproachToASegment() {
+        let c = EditorViewModel.rayClosestApproach(
+            origin: SIMD3(0.5, 5, 1), direction: SIMD3(0, -1, 0),
+            start: SIMD3(0, 0, 0), end: SIMD3(2, 0, 0))
+        XCTAssertEqual(c.distance, 1, accuracy: 1e-5)
+        XCTAssertEqual(c.rayParameter, 5, accuracy: 1e-5)
+        XCTAssertEqual(c.segmentPoint.x, 0.5, accuracy: 1e-5)
+    }
+
+    /// A Pencil tap just off the body beside a top edge picks that edge
+    /// (only the top one, though the bottom edge lies right below it); far
+    /// off it deselects.
+    func testPencilTapJustOutsideATopEdgePicksIt() throws {
+        let vm = try makeViewModel()
+        let box = addBox(to: vm, name: "Block", at: .zero)
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        vm.handle(.tap(ray: Ray(origin: SIMD3(1.06, 10, 0.3), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.mode, .pickingBlendEdges(.fillet), "\(vm.mode)")
+        XCTAssertEqual(vm.blendBodyID, box.id)
+        XCTAssertEqual(vm.blendSelectedEdges.count, 1)
+        let edge = try XCTUnwrap(vm.blendSelectedEdges.first)
+        XCTAssertEqual(edge.midpoint.y, 2, accuracy: 1e-4, "the top edge, nearer the eye")
+        XCTAssertEqual(edge.midpoint.x, 1, accuracy: 1e-4)
+
+        vm.cancelBlend()
+        vm.handle(.tap(ray: Ray(origin: SIMD3(1.2, 10, 0.3), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.mode, .idle, "\(vm.mode)")
+        XCTAssertTrue(vm.selection.isEmpty)
+    }
+
+    /// In the blend pick, a tap just off another edge adds it rather than
+    /// finishing the tool.
+    func testBlendPickTapJustOutsideAnotherEdgeAddsIt() throws {
+        let vm = try makeViewModel()
+        addBox(to: vm, name: "Block", at: .zero)
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0.97, 10, 0.3), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.blendSelectedEdges.count, 1)
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        vm.handle(.tap(ray: Ray(origin: SIMD3(-1.03, 10, 0.3), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.mode, .pickingBlendEdges(.fillet), "\(vm.mode)")
+        XCTAssertEqual(vm.blendSelectedEdges.count, 2)
+    }
+
+    /// A tap just off a body only adds to the blend pick: beside the edge
+    /// already picked, or beside another body, it is the empty tap that ends
+    /// the tool.
+    func testBlendPickTapJustOffAPickedEdgeOrAnotherBodyEndsTheTool() throws {
+        let vm = try makeViewModel()
+        addBox(to: vm, name: "A", at: .zero)
+        addBox(to: vm, name: "B", at: SIMD3(10, 0, 0))   // x in 9…11
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        for x: Float in [1.06, 8.94] {
+            vm.handle(.tap(ray: Ray(origin: SIMD3(0.97, 10, 0.3), direction: SIMD3(0, -1, 0))))
+            XCTAssertEqual(vm.blendSelectedEdges.count, 1)
+            vm.handle(.tap(ray: Ray(origin: SIMD3(x, 10, 0.3), direction: SIMD3(0, -1, 0))))
+            XCTAssertEqual(vm.mode, .idle, "x = \(x): \(vm.mode)")
+        }
+    }
+
+    /// With Click Adds, a tap just off a body beside its edge adds or takes
+    /// away that body, as one just inside the edge does; empty space clears.
+    func testClickAddsTapJustOutsideAnEdgeTogglesTheBody() throws {
+        let saved = AppSettings.shared.selectionExtension
+        defer { AppSettings.shared.selectionExtension = saved }
+        AppSettings.shared.selectionExtension = .click
+        let vm = try makeViewModel()
+        let a = addBox(to: vm, name: "A", at: .zero)
+        let b = addBox(to: vm, name: "B", at: SIMD3(10, 0, 0))
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        func tap(_ x: Float) {
+            vm.handle(.tap(ray: Ray(origin: SIMD3(x, 10, 0.3), direction: SIMD3(0, -1, 0))))
+        }
+        tap(0)
+        tap(8.94)   // 6 pt outside B
+        XCTAssertEqual(vm.selection, [a.id, b.id])
+        tap(1.06)   // 6 pt outside A
+        XCTAssertEqual(vm.selection, [b.id])
+        XCTAssertNil(vm.blendBodyID, "no blend armed")
+        tap(5)
+        XCTAssertTrue(vm.selection.isEmpty)
+    }
+
+    /// A cylinder seen from the side, tapped just above its rim: the rim,
+    /// though the moved ray lands on the curved wall.
+    func testPencilTapJustAboveACylinderRimPicksTheRim() throws {
+        let vm = try makeViewModel()
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 1.5, height: 2), placement: .identity))
+        let drum = try XCTUnwrap(STEPKit.body(from: brep, name: "Drum", revision: 1))
+        vm.session.perform(AddBodyCommand(body: drum))
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        vm.handle(.tap(ray: Ray(origin: SIMD3(10, 2.05, 0), direction: SIMD3(-1, 0, 0))))
+        XCTAssertEqual(vm.mode, .pickingBlendEdges(.fillet), "\(vm.mode)")
+        XCTAssertEqual(vm.blendBodyID, drum.id)
+        XCTAssertFalse(vm.blendSelectedEdges.isEmpty)
+        XCTAssertTrue(vm.blendSelectedEdges.allSatisfy { abs($0.midpoint.y - 2) < 1e-3 },
+                      "the top rim")
+    }
+
     /// Select Through on a curved wall lists the wall faces, the
     /// body and the sketch profile behind (observed 2026-09-13). The clone
     /// used to keep only the body for a curved hit; choosing the wall now
