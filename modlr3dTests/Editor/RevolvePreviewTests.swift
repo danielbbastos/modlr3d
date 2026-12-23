@@ -28,6 +28,7 @@ final class RevolvePreviewTests: XCTestCase {
         }
         EditorViewModel.approxPauseDelay = 0.2
         EditorViewModel.RevolvePreviewDebug.reset()
+        EditorViewModel.TouchSearchDebug.reset()
         OCCTKernel.debugRenderDeadline = 0
         #endif
         super.tearDown()
@@ -851,7 +852,7 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertFalse(vm.isComputingRevolveCommit)
         // Nothing else changes until the search is over, so only the cancel
         // can stop its result.
-        waitUntil("the search ends") { EditorViewModel.RevolvePreviewDebug.searchesEnded == 1 }
+        waitUntil("the search ends") { EditorViewModel.TouchSearchDebug.searchesEnded == 1 }
         XCTAssertFalse(vm.session.isRebuildPending)
         XCTAssertNotNil(vm.toolContext, "the tool stays")
         XCTAssertNil(vm.errorMessage)

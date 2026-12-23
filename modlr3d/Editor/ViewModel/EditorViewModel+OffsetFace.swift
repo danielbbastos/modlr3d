@@ -458,17 +458,16 @@ extension EditorViewModel {
         return false
     }
 
-    /// Shared commit tail: honor the Boolean badge override, or scan candidate
-    /// bodies for an automatic boolean (inside `sample` → subtract,
-    /// overlapping → union), else add a new stand-alone body from the preview.
+    /// Shared commit tail: honor the Boolean badge override with the bodies
+    /// the tool touches (`TouchSearch`, found before this is called; one
+    /// pushed into on Auto → subtract, else union), or add a new stand-alone
+    /// body from the preview.
     func commitToolResult(
         preview: Body,
         mergeTool: Euclid.Mesh,
-        sample: Vector?,
         title: String,
         context: ToolContext,
-        presetTouched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)]? = nil,
-        kernelIntersectScan: Bool = true
+        touched: [TouchedBody]
     ) {
         // A commit whose replay is still queued or in flight owns the tool
         // until its `then` lands; a second commit meanwhile is ignored.
@@ -477,49 +476,11 @@ extension EditorViewModel {
             addStandaloneToolBody(preview: preview, title: title, context: context)
             return
         }
-        // Intersect asks the kernel, in the background, which body the tool
-        // really meets; the scan below would run a mesh intersection per
-        // body on the main actor.
-        if presetTouched == nil, kernelIntersectScan, context.booleanOverride == .intersect,
-           beginIntersectScan(preview: preview, mergeTool: mergeTool, sample: sample,
-                              title: title, context: context) {
-            return
-        }
-
-        // Scan: which bodies does the tool touch, and does it push into any?
-        // "Touch" requires REAL overlap volume — a body merely flush against
-        // the tool (shared wall) intersects into zero-volume slivers and must
-        // stay untouched, or extrudes would grab adjacent bodies.
-        //
-        // An EXPLICIT Union is the exception: a boss sketched on a face and
-        // extruded away from it touches the body only along that face — zero
-        // overlap volume — and "Union" is the user saying "join it anyway".
-        // Found building a part by touch (2026-09-04):
-        // the stepped tower extruded off the base's face with Result = Union
-        // came back as a SECOND body. The flush contact leaves zero-volume
-        // sliver polygons in the intersection (the very signal Auto had to
-        // stop trusting), so an explicit union accepts contact as touching.
-        // AABB gate before any CSG: bodies nowhere near the tool cost
-        // nothing. Inflated a hair so flush contact (explicit Union) passes.
+        // Inflated a hair so a heavy mesh in flush contact is still named.
         let toolBounds = mergeTool.bounds
         let gate = Euclid.Bounds(
             min: toolBounds.min - Vector(1e-3, 1e-3, 1e-3),
             max: toolBounds.max + Vector(1e-3, 1e-3, 1e-3))
-        var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = presetTouched ?? []
-        for target in presetTouched == nil ? booleanCandidates(for: context) : [] {
-            guard context.sourceBody == target.id
-                    || gate.intersects(Self.worldBounds(of: target)) else { continue }
-            let worldTarget = target.euclidMesh().transformed(by: target.transform.euclid)
-            let pushesIn = sample.map { worldTarget.intersects($0) } ?? false
-            let overlap = worldTarget.intersection(mergeTool)
-            let touches = pushesIn
-                || context.sourceBody == target.id
-                || KernelOps.volume(of: overlap) > 1e-4
-                || (context.booleanOverride == .union && !overlap.polygons.isEmpty)
-            if touches {
-                touched.append((target, worldTarget, pushesIn))
-            }
-        }
 
         // An explicit boolean aimed at a heavy mesh gets told why nothing
         // happened, instead of a silent stand-alone body or a stall.
@@ -776,70 +737,9 @@ extension EditorViewModel {
         }
     }
 
-    /// An Extrude Intersect's scan, off the main actor: the first body near
-    /// the tool whose kernel intersection with it is not empty, then the
-    /// usual commit with that body (none near: the usual "empty" refusal).
-    /// A body the kernel declines (an empty or multi-solid result, a failure)
-    /// goes to the mesh scan, which tells those apart. False when the kernel
-    /// cannot answer at all (a mesh-only body near the tool, no OCCT).
-    func beginIntersectScan(preview: Body, mergeTool: Euclid.Mesh, sample: Vector?,
-                                    title: String, context: ToolContext) -> Bool {
-        guard OCCTKernel.useOCCTAsSourceOfTruth,
-              case .extrude(let distance) = context.kind, abs(distance) > 1e-4 else { return false }
-        let toolBounds = mergeTool.bounds
-        let gate = Euclid.Bounds(
-            min: toolBounds.min - Vector(1e-3, 1e-3, 1e-3),
-            max: toolBounds.max + Vector(1e-3, 1e-3, 1e-3))
-        let candidates = booleanCandidates(for: context).filter {
-            context.sourceBody == $0.id || gate.intersects(Self.worldBounds(of: $0))
-        }
-        guard candidates.allSatisfy({ $0.brep != nil }) else { return false }
-        let outer = context.profile, holes = context.holes, plane = context.plane
-        let extras = context.extraProfiles.map { (profile: $0.profile, holes: $0.holes) }
-        let symmetric = context.symmetric
-        let token = facePreviewSession.beginDetachedCommit()
-        let dispatchedChangeCount = session.changeCount
-        Task { [weak self] in
-            // `.none`: bodies near the tool, but the kernel built none.
-            let scan: BodyID?? = await Task.detached(priority: .userInitiated) {
-                OCCTKernel.withCancelToken(token.occtToken) { () -> BodyID?? in
-                    for target in candidates {
-                        if case .cut = ExtrudeCutKit.cut(
-                            target, outer: outer, holes: holes, extras: extras, plane: plane,
-                            distance: distance, symmetric: symmetric, kind: .intersect) {
-                            return .some(target.id)
-                        }
-                    }
-                    // Bodies near the tool, none built: let the mesh scan
-                    // say whether they miss it or the kernel gave up.
-                    return candidates.isEmpty ? .some(nil) : .none
-                }
-            }.value
-            guard let self, self.facePreviewSession.finishDetachedCommit(token) else { return }
-            guard let current = self.toolContext, current.instance == context.instance,
-                  current.booleanOverride == .intersect, current.symmetric == symmetric,
-                  case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
-                  self.session.changeCount == dispatchedChangeCount else { return }
-            guard let found = scan else {
-                self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: sample,
-                                      title: title, context: current, kernelIntersectScan: false)
-                return
-            }
-            var touched: [(target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)] = []
-            if let hit = found, let live = self.session.document.body(with: hit) {
-                touched = [(live, live.euclidMesh().transformed(by: live.transform.euclid), false)]
-            }
-            self.commitToolResult(preview: preview, mergeTool: mergeTool, sample: sample,
-                                  title: title, context: current, presetTouched: touched)
-        }
-        return true
-    }
-
     /// A replayed cut left its body whole: a solid, or a mesh that wasn't
     /// torn open (the evaluator's fallback when OCCT declines).
-    func replayIsSound(
-        _ entry: (target: Body, worldTarget: Euclid.Mesh, pushesIn: Bool)
-    ) -> Bool {
+    func replayIsSound(_ entry: TouchedBody) -> Bool {
         guard let after = session.document.body(with: entry.target.id) else { return true }
         if after.brep != nil { return true }
         return !MeshSeamKit.boolean(

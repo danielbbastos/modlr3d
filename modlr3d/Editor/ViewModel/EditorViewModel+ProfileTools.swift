@@ -963,7 +963,7 @@ extension EditorViewModel {
 
     /// World-space AABB from the render mesh's local AABB (cheap — no Euclid
     /// mesh rebuild).
-    static func worldBounds(of body: Body) -> Euclid.Bounds {
+    nonisolated static func worldBounds(of body: Body) -> Euclid.Bounds {
         let aabb = body.render.localAABB
         var lo = SIMD3<Double>(.infinity, .infinity, .infinity)
         var hi = -lo
@@ -986,6 +986,8 @@ extension EditorViewModel {
     /// While extruding a sketch profile, tapping another fill in the same
     /// sketch adds it to the tool (multi-profile extrude).
     func addProfileToExtrude(ray: Ray) -> Bool {
+        // A Done is looking for touched bodies: the profiles are fixed meanwhile.
+        guard !isComputingFaceCommit else { return false }
         guard var context = toolContext, case .extrude = context.kind,
               let sketchID = context.sketchID,
               let hit = profileHit(ray: ray),

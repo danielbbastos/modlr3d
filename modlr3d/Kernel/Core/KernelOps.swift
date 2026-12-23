@@ -128,6 +128,17 @@ nonisolated enum KernelOps {
         return solid
     }
 
+    /// The extent along the plane normal that `overlapExtrudeTool` covers,
+    /// pad included: an exact solid over this range meets exactly what that
+    /// mesh does, flush contact through the pad too.
+    static func overlapExtrudeRange(distance: Double, symmetric: Bool) -> (zMin: Double, zMax: Double) {
+        if symmetric {
+            let half = abs(distance) + 0.001
+            return (-half, half)
+        }
+        return distance >= 0 ? (-0.001, distance + 0.001) : (distance - 0.001, 0.001)
+    }
+
     private static func extrudeLoop(_ profile: Profile, depth: Double) -> Euclid.Mesh {
         let path = closedPath(for: profile)
         return Euclid.Mesh.extrude(path, depth: depth)

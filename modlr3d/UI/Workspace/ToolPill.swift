@@ -435,7 +435,9 @@ enum ToolPillState {
         default: break
         }
         switch outline.kind {
-        case .sweep: return outline.sweepPathCount > 0
+        // Outside the pick a sweep always has its path: a helix has no
+        // picked segments, and its Done may have been cancelled.
+        case .sweep: return true
         case .loft: return outline.loftProfileCount >= 2
         default: return true
         }

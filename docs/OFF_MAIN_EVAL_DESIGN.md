@@ -286,3 +286,29 @@ or edit now await `rebuildsSettled()`. Not yet measured with `sample` on the 20-
   resets `AppSettings.shared` on test-host launch (`modlr3dApp.init()`).
   `RebuildResponsivenessUITests` verifies `ViewsMenu` opens while a 5.0 s
   `warmRebuild` (`M3D_DEBUG_REBUILD_WARM_DELAY_MS`) runs off-main.
+
+## Done's search for touched bodies (2026-12-22)
+
+Before a profile tool's commit is recorded, Done has to know which bodies the
+tool meets. Extrude, Revolve, Sweep and Loft share one search for that
+(`TouchSearch`, `EditorViewModel+TouchSearch.swift`), run detached under the
+"Computing…" panel:
+
+- **Kernel first:** distance, then common, then cut, against the tool's exact
+  solid. A mesh intersection runs only when the kernel can't answer (a
+  mesh-only body, a loft whose sections have holes). With no body near on Auto
+  there is nothing to find and Done commits at once.
+- **Same choices as the old scan:** Extrude searches with the padded prism the
+  mesh cut uses (`KernelOps.overlapExtrudeRange`), so a sketch on a face pulled
+  away still joins its body on Auto; one body pushed into still makes Auto a
+  cut of every body met; an explicit Union still accepts flush contact.
+- **Dropped, never applied late:** Cancel, closing or switching the tool, or a
+  change to the document discards the result. Cancel and a document change
+  leave the tool up.
+
+Main-actor time of Done against a coil (iPad simulator, Debug): 3.5 s at 14k
+triangles and 10 s at 46k before; under 5 ms after, for all three tools.
+
+Still on the main actor, after the search: the mesh boolean
+`commitToolResult` falls back to when the replay fails, and, for a cut through
+several bodies by anything but Revolve, the meshes it makes before the replay.
