@@ -535,6 +535,77 @@ vertex UnlitOut vertex_thickLine(
     return out;
 }
 
+// MARK: - Thick body edges
+
+/// A body's feature edges as screen-space quads, so they read (and can be
+/// aimed at with a pencil) better than the 1px `.line` primitive. Same
+/// endpoint-pair buffer and 6-vertices-per-segment draw as `vertex_thickLine`,
+/// but:
+/// - the depth bias is the plain edge bias: a larger one lets hidden edges
+///   near a silhouette corner show through the solid;
+/// - the segment is clipped to the near plane before the divide, because a
+///   long edge seen zoomed in runs behind the camera and the divide would
+///   flip its screen direction;
+/// - ends get square caps, so box corners close without a notch.
+/// `lineHalfWidthPx` is in drawable pixels here.
+vertex UnlitOut vertex_thickEdge(
+    uint vid [[vertex_id]],
+    const device float3 *positions [[buffer(BufferIndexPositions)]],
+    constant FrameUniforms &frame [[buffer(BufferIndexFrameUniforms)]],
+    constant BodyUniforms &body [[buffer(BufferIndexBodyUniforms)]]
+) {
+    uint segment = vid / 6u;
+    uint corner = vid % 6u;
+    const float2 layout[6] = {
+        float2(0.0, -1.0), float2(1.0, -1.0), float2(1.0, 1.0),
+        float2(0.0, -1.0), float2(1.0, 1.0), float2(0.0, 1.0)
+    };
+    float2 pick = layout[corner];
+
+    float4 worldA = body.modelMatrix * float4(positions[segment * 2u], 1.0);
+    float4 worldB = body.modelMatrix * float4(positions[segment * 2u + 1u], 1.0);
+    float4 clipA = frame.viewProjectionMatrix * worldA;
+    float4 clipB = frame.viewProjectionMatrix * worldB;
+
+    UnlitOut out;
+    if (clipA.z < 0.0 && clipB.z < 0.0) {
+        // Wholly behind the near plane: emit a vertex the clipper drops.
+        out.position = float4(0.0, 0.0, -1.0, 1.0);
+        out.worldPosition = worldA.xyz;
+        return out;
+    }
+    if (clipA.z < 0.0) {
+        float t = clipA.z / (clipA.z - clipB.z);
+        clipA = mix(clipA, clipB, t);
+        worldA = mix(worldA, worldB, t);
+    } else if (clipB.z < 0.0) {
+        float t = clipB.z / (clipB.z - clipA.z);
+        clipB = mix(clipB, clipA, t);
+        worldB = mix(worldB, worldA, t);
+    }
+
+    float2 viewport = max(float2(frame.viewportWidth, frame.viewportHeight), float2(1.0));
+    float2 screenA = clipA.xy / max(clipA.w, 1e-6) * viewport * 0.5;
+    float2 screenB = clipB.xy / max(clipB.w, 1e-6) * viewport * 0.5;
+    float2 delta = screenB - screenA;
+    float len = length(delta);
+    float2 dir = len > 1e-6 ? delta / len : float2(1.0, 0.0);
+    float2 normal = float2(-dir.y, dir.x);
+
+    bool useB = pick.x > 0.5;
+    float4 clip = useB ? clipB : clipA;
+    float3 world = useB ? worldB.xyz : worldA.xyz;
+
+    float halfWidth = max(body.lineHalfWidthPx, 0.5);
+    float2 offsetPx = normal * pick.y * halfWidth + dir * (useB ? halfWidth : -halfWidth);
+    clip.xy += offsetPx * 2.0 / viewport * clip.w;
+    clip.z -= frame.edgeDepthBiasNDC * clip.w;
+
+    out.position = clip;
+    out.worldPosition = world;
+    return out;
+}
+
 // MARK: - Sketch-plane / ground grid (procedural, anti-aliased)
 
 struct GridOut {

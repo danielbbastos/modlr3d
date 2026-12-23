@@ -51,6 +51,13 @@ as the orientation cube), wait 0.8 s, then `view.fit`. `GET /v1/sketches`
 dumps every sketch's plane and entities in sketch (u, v) mm — the truth
 behind a drawn profile.
 
+A tap picks a body edge, not the face beside it, within **10 pt** of the edge
+for a finger or the Pencil and **5 pt** for a pointer. On a flat face the
+touch reach is at most a quarter of the face's width there (never under
+5 pt), so aim face taps at the middle. The reach also covers empty space just
+outside a silhouette edge: to deselect, or to finish a Fillet or Chamfer, tap
+well clear of the body.
+
 ## Sketching rules that cost a screenshot each to learn
 
 - Grid snap is a fixed **0.5 mm in the sketch's local frame**; existing

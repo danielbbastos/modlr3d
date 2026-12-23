@@ -3120,13 +3120,23 @@ final class EditorViewModel {
         return false
     }
 
-    /// Distance from a point to a segment (both body-local).
     /// Screen-sized edge target for a plain tap: within `edgeTapPoints` of
-    /// a sharp edge the tap means that edge, not the face beside it. Kept
-    /// tight (a thin wall at model-mode zoom is only a few points tall, and
-    /// its centre must still read as the wall — CylinderGrowShotUITests),
-    /// and limited to sharp dihedrals so tessellation seams never count.
+    /// a sharp edge the tap means that edge, not the face beside it. This is
+    /// the pointer's reach and every input's floor, kept tight (a thin wall
+    /// at model-mode zoom is only a few points tall, and its centre must
+    /// still read as the wall — CylinderGrowShotUITests); limited to sharp
+    /// dihedrals so tessellation seams never count.
     static let edgeTapPoints: Double = 5
+    /// Pencil and finger reach for the same target: a tip is less precise
+    /// than a pointer. On a face it is capped at a quarter of the face's
+    /// width there (`touchEdgeReach`), so the middle of a face stays the face.
+    static let edgeTapTouchPoints: Double = 10
+    /// How far a tap just outside a body is moved into it, past the edge it
+    /// was aimed at, so the re-cast ray lands on the solid (`edgeBesideBody`).
+    static let edgeBesideNudgePoints: Double = 0.1
+    /// Edges this close in reach are a tie (front and back edges coincide
+    /// seen square on); the one nearer the eye wins.
+    static let edgeBesideTiePoints: Double = 1
     static let edgeTapMinimumDihedralDegrees: Float = 45
 
     // MARK: - Imprint Edge (spec §4.17)

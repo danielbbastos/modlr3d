@@ -24,6 +24,8 @@ final class PipelineStore {
     let edge: MTLRenderPipelineState
     /// Sketch strokes expanded to screen-space quads (Metal lines are 1px).
     let thickLine: MTLRenderPipelineState
+    /// Visible body edges, expanded the same way with the plain edge bias.
+    let thickEdge: MTLRenderPipelineState
     let grid: MTLRenderPipelineState
     let texturedQuad: MTLRenderPipelineState // Insert Image reference quads
     let blobShadow: MTLRenderPipelineState   // cheap planar ground shadows
@@ -97,6 +99,9 @@ final class PipelineStore {
             let thickLine = makePipeline(
                 vertex: "vertex_thickLine", fragment: "fragment_flatColorClipped", blended: true
             ),
+            let thickEdge = makePipeline(
+                vertex: "vertex_thickEdge", fragment: "fragment_flatColorClipped", blended: true
+            ),
             let grid = makePipeline(vertex: "vertex_grid", fragment: "fragment_grid", blended: true),
             let texturedQuad = makePipeline(
                 vertex: "vertex_texturedQuad", fragment: "fragment_texturedQuad", blended: true
@@ -114,6 +119,7 @@ final class PipelineStore {
         else { return nil }
 
         self.thickLine = thickLine
+        self.thickEdge = thickEdge
         self.background = background
         self.lit = lit
         self.litTextured = litTextured

@@ -969,13 +969,18 @@ extension EditorViewModel {
     /// the pick on that body (a blend stays single-body).
     func handleBlendEdgeTap(ray: Ray, kind: BlendKind) {
         guard !isComputingBlendCommit else { return }
-        guard let hit = HitTester.pickBody(ray: ray, in: scene) else {
+        // A tap just off a body beside an edge picks that edge, as on it.
+        let picked = HitTester.pickBody(ray: ray, in: scene).map { (ray: ray, hit: $0) }
+            ?? edgeBesideBody(ray: ray)
+        guard let picked else {
             // A tap in empty space finishes the tool: apply what is showing,
             // or leave when there is nothing to apply. Not while a release
             // still settles: what it settles at may be applicable.
             if canCommitBlend { commitBlend() } else if !isSettlingBlendDrag { cancelBlend() }
             return
         }
+        let ray = picked.ray
+        let hit = picked.hit
         // While editing, edges must come from the body the feature CONSUMED —
         // the document's copy already carries the blend, so its edges are the
         // rounded ones, which are not what the feature names.

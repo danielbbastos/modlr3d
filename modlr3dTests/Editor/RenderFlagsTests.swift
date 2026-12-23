@@ -204,6 +204,69 @@ final class RenderFlagsTests: XCTestCase {
         return renderer
     }
 
+    private static var edgeRenderer: Renderer?
+
+    /// Visible body edges are drawn as quads `edgeStrokeWidthPixels` wide,
+    /// not 1px lines: a box seen straight down shows its top edges wider
+    /// than a hairline.
+    func testVisibleBodyEdgesAreThick() throws {
+        let renderer: Renderer
+        if let existing = Self.edgeRenderer {
+            renderer = existing
+        } else {
+            guard let context = RenderContext() else { throw XCTSkip("Metal unavailable") }
+            renderer = Renderer(context: context)
+            Self.edgeRenderer = renderer
+        }
+        let body = Body(name: "Cube", euclidMesh: .primitive(.box(width: 4, depth: 4, height: 4)),
+                        revision: 1)
+        var scene = ViewportScene()
+        scene.bodies = [BodyDrawable(
+            id: body.id, renderMesh: body.render, edges: body.edges,
+            meshRevision: body.meshRevision, modelMatrix: matrix_identity_float4x4,
+            baseColor: SIMD4(0.9, 0.9, 0.9, 1))]
+        renderer.scene = scene
+        var camera = TurntableCamera()
+        camera.target = SIMD3(0, 4, 0)
+        camera.distance = 20
+        camera.azimuth = 0
+        camera.elevation = .pi / 2
+        camera.projection = .orthographic
+        renderer.camera = camera
+
+        let side = 200
+        let png = try XCTUnwrap(renderer.makeThumbnailPNG(
+            width: side, height: side, transparentBackground: false, showGrid: false))
+        let cg = try XCTUnwrap(UIImage(data: png)?.cgImage)
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(
+                data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        XCTAssertTrue(drawn)
+        // Ink across the −x edge on the middle row (left half), summed as
+        // coverage: a 2 px line between pixel centres is one full pixel and
+        // two halves, so counting dark pixels would depend on where it lands.
+        let row = side / 2
+        let lum = (0..<(side / 2)).map { x -> Double in
+            let i = (row * side + x) * 4
+            return Double(Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2])) / 3
+        }
+        let darkest = try XCTUnwrap(lum.indices.min { lum[$0] < lum[$1] })
+        let window = (darkest - 5)...(darkest + 5)
+        XCTAssertTrue(lum.indices.contains(window.lowerBound) && lum.indices.contains(window.upperBound))
+        let ink = 255 * 0.15   // the edge colour's grey
+        let width = window.reduce(0.0) { sum, x in
+            let surround = x < darkest ? lum[window.lowerBound] : lum[window.upperBound]
+            return sum + max(0, (surround - lum[x]) / (surround - ink))
+        }
+        XCTAssertEqual(width, Double(Renderer.edgeStrokeWidthPixels), accuracy: 0.5)
+    }
+
     func testDisplayModesAndFlagsChangeOffscreenOutput() throws {
         let renderer = try makeCubeRenderer()
 
