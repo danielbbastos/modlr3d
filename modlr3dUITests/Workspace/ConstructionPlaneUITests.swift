@@ -47,8 +47,10 @@ final class ConstructionPlaneUITests: XCTestCase {
 
         // The flat top cap.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
-        XCTAssertTrue(app.staticTexts["Offset Plane"].waitForExistence(timeout: 3),
-                      "With its face picked the bar names the construction")
+        XCTAssertTrue(app.staticTexts["Drag the arrow, or type a distance"].waitForExistence(timeout: 3),
+                      "With its face picked the bar asks for the distance")
+        XCTAssertTrue(app.descendants(matching: .any)["PullArrowHandle"].exists,
+                      "The offset is driven by the pull arrow")
         XCTAssertTrue(app.buttons["PlaneApply"].isEnabled)
         app.buttons["PlaneApply"].tap()
         XCTAssertFalse(app.buttons["PlaneApply"].exists, "Apply disarms the tool")

@@ -106,7 +106,6 @@ struct ToolOptionsForm: View {
                     extrudeOptions(outline)
                 }
             case .revolve: revolveOptions
-            case .offsetPlane: offsetPlaneOptions
             case .sweep: sweepOptions(outline)
             case .loft: loftOptions(outline)
             }
@@ -443,22 +442,6 @@ struct ToolOptionsForm: View {
             }
             .accessibilityLabel(increase)
             .accessibilityIdentifier(prefix + "Plus")
-        }
-    }
-
-    private var offsetPlaneOptions: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            OptionGroup {
-                OptionRow(L("Distance")) {
-                    ToolNumberField(
-                        placeholder: L("Distance"), kind: .length, width: 90, identifier: "OffsetPlaneDistanceField",
-                        get: { viewModel.toolContext?.distance ?? 0 },
-                        set: { viewModel.setOffsetPlaneDistance($0) },
-                        onSubmit: { viewModel.commitTool() }
-                    )
-                }
-            }
-            note(L("Drag the arrow, or type a distance"))
         }
     }
 

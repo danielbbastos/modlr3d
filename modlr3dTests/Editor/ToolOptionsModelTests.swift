@@ -126,14 +126,9 @@ final class ToolOptionsModelTests: XCTestCase {
 
     func testCanSwitchProfileTool() {
         typealias R = ToolRailRules
-        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isProfileKind: true, extruding: true, picking: false))
-        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isProfileKind: false, extruding: false, picking: true))
-        // A built revolve / sweep / loft is a profile kind: it can switch
-        // (back through the plain extrude).
-        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, isProfileKind: true, extruding: true, picking: false))
-        // Offset Plane is not.
-        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: true, isProfileKind: false, extruding: true, picking: false))
-        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: false, isProfileKind: true, extruding: true, picking: false))
+        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, extruding: true, picking: false))
+        XCTAssertTrue(R.canSwitchProfileTool(hasSketch: true, extruding: false, picking: true))
+        XCTAssertFalse(R.canSwitchProfileTool(hasSketch: false, extruding: true, picking: false))
     }
 
     func testShowsExtrudeDistanceOnlyForPlainExtrude() {
@@ -233,6 +228,17 @@ final class BodyToolModelTests: XCTestCase {
         }
         XCTAssertFalse(BodyTool.imprint.usesToolPill)
         XCTAssertTrue(BodyTool.chamfer.usesToolPill)
+    }
+
+    func testShellAndOffsetPlaneCarryAValuePill() {
+        XCTAssertTrue(BodyTool.shell.hasValuePill)
+        XCTAssertTrue(BodyTool.plane.hasValuePill, "Offset Plane's distance rides its arrow")
+        for tool: BodyTool in [.chamfer, .fillet, .axis, .scale, .rotate, .pattern, .primitive] {
+            XCTAssertFalse(tool.hasValuePill, "\(tool)")
+        }
+        // Only while the pill is drawn.
+        XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: true), .valuePill)
+        XCTAssertEqual(BodyTool.plane.optionsLocation(.valuePill, pillOnScreen: false), .topPill)
     }
 
     func testOptions() {

@@ -352,7 +352,6 @@ enum ToolPillState {
             if outline.cylinderRadius != nil { return L("Diameter") }
             return L("Extrude")
         case .revolve: return L("Revolve")
-        case .offsetPlane: return L("Offset Plane")
         case .sweep: return L("Sweep")
         case .loft: return L("Loft")
         }
@@ -374,7 +373,6 @@ enum ToolPillState {
             if outline.offsetFace { return nil } // the custom glyph
             return outline.cylinderRadius != nil ? "circle.dashed" : "arrow.up.to.line"
         case .revolve: return "arrow.trianglehead.2.clockwise.rotate.90"
-        case .offsetPlane: return "square.3.layers.3d.top.filled"
         case .sweep: return "scribble.variable"
         case .loft: return "square.stack.3d.up"
         }
@@ -411,7 +409,6 @@ enum ToolPillState {
             if vm.mode == .extruding { return L("Drag the arrow, or type a distance") }
             return L("Face selected — drag it to push or pull")
         case .revolve: return vm.revolveInvalidReason ?? L("Drag the ring to turn, or the arrow to raise")
-        case .offsetPlane: return L("Drag the arrow, or type a distance")
         case .sweep: return sweepText(outline, vm)
         case .loft: return loftText(outline)
         }

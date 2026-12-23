@@ -902,22 +902,39 @@ extension EditorViewModel {
 
     func beginPlaneTool(_ construction: PlaneConstruction) {
         // A face already selected seeds a face-first construction, the
-        // manual's "select, then choose the tool" route.
+        // manual's "select, then choose the tool" route. A curved region has
+        // no plane to offer.
         var seed: ConstructionPick?
+        var seedReference: PlaneOffsetReference?
         if construction.slots.first == .face, case .faceSelected = mode, let context = toolContext,
-           context.sourceBody != nil {
-            let n = simd_normalize(context.plane.normal)
-            seed = .face(origin: context.plane.toWorld(context.profile.centroid), normal: n)
+           !context.curvedRegion, let bodyID = context.sourceBody,
+           let body = session.document.body(with: bodyID) {
+            let reference = Self.bodyFaceReference(context: context, body: body)
+            seed = .face(origin: reference.origin, normal: reference.normal)
+            seedReference = reference
         }
         cancelTool()
         cancelTransientPicks()
         planeConstruction = construction
         planePicks = seed.map { [$0] } ?? []
+        planeOffsetReference = construction == .offset ? seedReference : nil
+        // Whichever tool's pill was open: its field must not carry over.
+        editingExtrudeArrow = false
+        planeOffsetDragAnchor = nil
+        planeOffsetDragStart = nil
+        planeOffsetDistance = Self.defaultPlaneOffset(gridSpacingMM: cameraControl != nil ? gridSpacingMM : nil)
         planeDisplaySize = Self.defaultAxisLength(for: session.document) / 1.5 * 0.8
         if planeDisplaySize < 1e-6 || session.document.bodies.isEmpty { planeDisplaySize = 80 }
         selection.removeAll()
         mode = .pickingPlaneReferences
         recomputePlanePreview()
+    }
+
+    /// Offset Plane opens a few grid steps off its reference, never at 0:
+    /// five grid spacings with a viewport, 10 mm without one.
+    nonisolated static func defaultPlaneOffset(gridSpacingMM: Double?) -> Double {
+        guard let grid = gridSpacingMM, grid > 0, grid.isFinite else { return 10 }
+        return grid * 5
     }
 
     func cancelPlaneTool() {
@@ -928,30 +945,72 @@ extension EditorViewModel {
     /// Start the picks over without leaving the tool.
     func clearPlanePicks() {
         planePicks = []
+        planeOffsetReference = nil
+        endPlaneArrowEdit()
         recomputePlanePreview()
+    }
+
+    /// Call before deleting or hiding `items`: Offset Plane lets go of a
+    /// reference among them and asks for another, rather than offsetting
+    /// from something no longer there.
+    func dropPlaneOffsetReference(among items: some Sequence<DocumentItemKey>) {
+        let key: DocumentItemKey
+        switch planeOffsetReference?.source {
+        case .constructionPlane(let id): key = .plane(id)
+        case .bodyFace(let id, _, _): key = .body(id)
+        case .originPlane, nil: return
+        }
+        if items.contains(key) { clearPlanePicks() }
     }
 
     /// State only — never writes `selection` (gotcha 7).
     func resetPlaneState() {
         planePicks = []
+        planeOffsetReference = nil
+        planeOffsetDragAnchor = nil
+        planeOffsetDragStart = nil
         pendingPlanePreview = nil
+        endPlaneArrowEdit()
+    }
+
+    /// The on-arrow pill is shared with the other tools: only the plane
+    /// tool's own edit is dropped here.
+    func endPlaneArrowEdit() {
+        if case .pickingPlaneReferences = mode { editingExtrudeArrow = false }
     }
 
     func handlePlaneReferenceTap(ray: Ray) {
-        // Every slot filled: a further tap starts a fresh set rather than
-        // being ignored (the same rule as Add Axis).
-        if planeNextSlot == nil { planePicks = [] }
-        guard let kind = planeNextSlot else { return }
-        guard let pick = constructionPick(kind, ray: ray) else {
+        // Every slot filled: a further tap starts a fresh set when it lands
+        // on something the first slot takes; a miss changes nothing (the
+        // same rule as Add Axis, without losing the plane on a stray tap).
+        let full = planeNextSlot == nil
+        guard let kind = full ? planeConstruction.slots.first : planeNextSlot else { return }
+        var reference: PlaneOffsetReference?
+        let pick: ConstructionPick?
+        if planeConstruction == .offset, kind == .face {
+            // Anchored on the reference itself, not on the tapped point.
+            reference = faceReferenceHit(ray: ray)?.reference
+            pick = reference.map { .face(origin: $0.origin, normal: $0.normal) }
+        } else {
+            pick = constructionPick(kind, ray: ray)
+        }
+        guard let pick else {
             switch kind {
             // A hint, not an alert: a near miss is part of picking.
             case .point: showNotice(L("Tap a corner, a sketch point, or a surface"))
-            case .face: showNotice(L("Tap a flat face or a construction plane"))
+            // The origin planes count too, so the prompt's own words.
+            case .face: showNotice(kind.prompt)
             case .edge: showNotice(L("Tap a straight edge"))
             case .curve: showNotice(L("Tap an edge or a curve on a body"))
             }
             return
         }
+        if full {
+            planePicks = []
+            endPlaneArrowEdit()
+        }
+        // A new reference keeps the distance already chosen.
+        planeOffsetReference = reference
         planePicks.append(pick)
         if case let .curve(points, at) = pick {
             planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
@@ -968,15 +1027,187 @@ extension EditorViewModel {
             pendingPlanePreview = nil
             return
         }
-        pendingPlanePreview = ConstructionPlane(plane: plane, size: planeDisplaySize)
+        let size = planeConstruction == .offset
+            ? (planeOffsetReference?.size ?? planeDisplaySize) : planeDisplaySize
+        pendingPlanePreview = ConstructionPlane(plane: plane, size: size)
     }
 
     func commitPlane() {
-        guard case .pickingPlaneReferences = mode, let plane = pendingPlanePreview else { return }
+        guard case .pickingPlaneReferences = mode, canCommitPlane,
+              let plane = pendingPlanePreview else { return }
         session.perform(AddConstructionPlaneCommand(plane: plane, title: planeConstruction.title))
         resetPlaneState()
         mode = .idle
         session.save()
+    }
+
+    // MARK: Offset Plane reference, arrow and drag
+
+    /// The face or plane under a tap, with the tapped world point: the
+    /// nearest origin tile or construction plane that no body hides, else
+    /// the body's flat face. The plane tool draws the origin tiles over the
+    /// model (as for a sketch plane), so there no body hides them; the axis
+    /// tool doesn't draw them. Never a free point or the grid.
+    func faceReferenceHit(ray: Ray) -> (reference: PlaneOffsetReference, tapped: SIMD3<Double>)? {
+        func double(_ p: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
+        let bodyHit = HitTester.pickBody(ray: ray, in: scene)
+        func hidden(_ distance: Float) -> Bool { bodyHit.map { distance > $0.distance + 1e-3 } ?? false }
+        let tilesOnTop = mode == .pickingPlaneReferences
+        let originHit = PlanePicking.pick(ray: ray, tiles: worldPlaneTiles)
+            .flatMap { tilesOnTop || !hidden($0.distance) ? $0 : nil }
+        let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles)
+            .flatMap { hidden($0.distance) ? nil : $0 }
+        if let origin = originHit, planeHit == nil || origin.distance < planeHit!.distance {
+            // `localMax` is the tile's outer edge, resolved on screen: twice
+            // it spans the tile's own reach about the origin. The model's
+            // extent only counts when there is one; the fixed size of an
+            // empty design would bury the other tiles.
+            let span = 2 * origin.tile.localMax.x
+            let size = session.document.bodies.isEmpty ? span : max(planeDisplaySize, span)
+            return (PlaneOffsetReference(
+                origin: .zero, normal: simd_normalize(origin.tile.plane.normal),
+                size: size, source: .originPlane),
+                double(ray.point(at: origin.distance)))
+        }
+        if let planeHit, let id = planeHit.tile.planeID,
+           let plane = session.document.planes.first(where: { $0.id == id }) {
+            return (PlaneOffsetReference(
+                origin: plane.plane.origin, normal: simd_normalize(plane.plane.normal),
+                size: plane.size, source: .constructionPlane(id)),
+                double(ray.point(at: planeHit.distance)))
+        }
+        guard let bodyHit, let body = session.document.body(with: bodyHit.bodyID),
+              worldFacePlane(bodyID: bodyHit.bodyID, triangleIndex: bodyHit.triangleIndex) != nil,
+              let face = FaceTopology.planarFace(in: body.render, seedTriangle: bodyHit.triangleIndex)
+        else { return nil }
+        let reference = Self.bodyFaceReference(context: faceContext(body: body, face: face), body: body)
+        return (reference, double(bodyHit.worldPoint))
+    }
+
+    /// A body face as an offset reference: centred on its outline's
+    /// centroid, normal outward, drawn 2.5 times the outline's radius.
+    static func bodyFaceReference(context: ToolContext, body: Body) -> PlaneOffsetReference {
+        let centroid = context.profile.centroid
+        var radius = 1.0
+        for p in context.profile.loop {
+            radius = max(radius, simd_length(p - centroid))
+        }
+        return PlaneOffsetReference(
+            origin: context.plane.toWorld(centroid), normal: simd_normalize(context.plane.normal),
+            size: radius * 2.5,
+            source: .bodyFace(body.id, triangles: context.faceTriangles, meshRevision: body.meshRevision))
+    }
+
+    /// Offset Plane's pull arrow: from its reference along the normal to
+    /// the distance. Nil until a reference is picked.
+    var planeOffsetArrowState: PullArrowState? {
+        guard case .pickingPlaneReferences = mode, planeConstruction == .offset,
+              let reference = planeOffsetReference else { return nil }
+        let n = reference.normal
+        let tip = reference.origin + n * planeOffsetDistance
+        return PullArrowState(
+            origin: SIMD3<Float>(tip),
+            direction: SIMD3<Float>(n),
+            base: SIMD3<Float>(reference.origin))
+    }
+
+    func beginPlaneOffsetDrag(ray: Ray) -> Bool {
+        guard let reference = planeOffsetReference, planeOffsetArrowState != nil else { return false }
+        planeOffsetDragAnchor = Self.pullDragAnchor(origin: reference.origin, direction: reference.normal, ray: ray)
+        planeOffsetDragStart = planeOffsetDistance
+        return true
+    }
+
+    /// `screenDeltaWorld` as for `updateToolDrag`: the head-on fallback.
+    /// Signed and free to cross zero; whole grid steps.
+    func updatePlaneOffsetDrag(ray: Ray, screenDeltaWorld: Double) {
+        guard let start = planeOffsetDragStart, let reference = planeOffsetReference else { return }
+        guard let raw = Self.pullDragValue(
+            start: start, anchor: planeOffsetDragAnchor, origin: reference.origin,
+            direction: reference.normal, ray: ray, screenDeltaWorld: screenDeltaWorld)
+        else { return }
+        planeOffsetDistance = gridSnappedLength(raw)
+    }
+
+    func endPlaneOffsetDrag() {
+        planeOffsetDragAnchor = nil
+        planeOffsetDragStart = nil
+    }
+
+    /// A typed value from the arrow's pill, in the display unit, its sign as
+    /// typed; then applied (a typed 0 only sets it, like Shell's).
+    func commitPlaneOffsetArrowEdit(_ text: String) {
+        guard let typed = ExpressionEvaluator.evaluate(text) else { return }
+        let value = AppSettings.shared.unit.mm(fromDisplay: typed)
+        planeOffsetDistance = value == 0 ? 0 : value
+        guard abs(planeOffsetDistance) >= 1e-4 else { return }
+        applyBodyTool()
+    }
+
+    /// The picked reference drawn as selected: a body face filled like
+    /// Shell's open faces, a construction plane as a blue quad, an origin
+    /// tile in the selection blue.
+    func appendPlaneOffsetReferenceHighlight(into scene: inout ViewportScene) {
+        guard planeConstruction == .offset, let reference = planeOffsetReference else { return }
+        let blue = SIMD4<Float>(0.16, 0.55, 1.0, 0.72)
+        switch reference.source {
+        case .originPlane:
+            let n = reference.normal
+            if let index = scene.planePickers.firstIndex(where: {
+                $0.planeID == nil && simd_length(simd_normalize($0.plane.normal) - n) < 1e-6
+            }) {
+                scene.planePickers[index].color = SIMD4(0.0, 0.52, 1.0, 0.6)
+            }
+        case .constructionPlane(let id):
+            guard let plane = session.document.planes.first(where: { $0.id == id }) else { return }
+            appendPlaneQuad(plane.plane, size: plane.size,
+                            fill: SIMD4(0.0, 0.52, 1.0, 0.32), border: SIMD4(0.0, 0.52, 1.0, 1),
+                            into: &scene)
+        case let .bodyFace(bodyID, triangles, revision):
+            guard let body = session.document.body(with: bodyID), body.meshRevision == revision else { return }
+            let world = Self.worldTriangles(of: body, triangles: triangles)
+            if !world.isEmpty {
+                scene.profileFills.append(SketchFillBatch(triangles: world, color: blue))
+            }
+        }
+    }
+
+    /// World-space corners of `triangles` (indices into the body's render
+    /// mesh), three per triangle, for a face highlight fill.
+    nonisolated static func worldTriangles(of body: Body, triangles: [Int]) -> [SIMD3<Float>] {
+        let matrix = body.transform.matrixFloat
+        var out: [SIMD3<Float>] = []
+        out.reserveCapacity(triangles.count * 3)
+        for t in triangles where t >= 0 && t < body.render.triangleCount {
+            for k in 0..<3 {
+                let index = Int(body.render.indices[t * 3 + k])
+                let world = matrix * SIMD4(body.render.positions[index], 1)
+                out.append(SIMD3(world.x, world.y, world.z))
+            }
+        }
+        return out
+    }
+
+    /// A pull drag's grab on its axis, or nil head-on (the screen-space
+    /// fallback then drives it). Shared by the extrude and plane arrows.
+    nonisolated static func pullDragAnchor(origin: SIMD3<Double>, direction: SIMD3<Double>, ray: Ray) -> Float? {
+        let d = SIMD3<Float>(direction)
+        guard abs(simd_dot(ray.direction, d)) < 0.95 else { return nil }
+        return LineMath.closestParamOnLine(origin: SIMD3<Float>(origin), direction: d, to: ray)
+    }
+
+    /// The raw (unsnapped) value a pull drag reaches: along the axis from
+    /// the grab, or by the screen delta when it began head-on. Nil when the
+    /// ray has no closest point on the axis.
+    nonisolated static func pullDragValue(
+        start: Double, anchor: Float?, origin: SIMD3<Double>, direction: SIMD3<Double>,
+        ray: Ray, screenDeltaWorld: Double
+    ) -> Double? {
+        guard let anchor else { return start + screenDeltaWorld }
+        guard let param = LineMath.closestParamOnLine(
+            origin: SIMD3<Float>(origin), direction: SIMD3<Float>(direction), to: ray
+        ) else { return nil }
+        return start + Double(param - anchor)
     }
 
     /// Reads a tap as one kind of construction reference, in world space, or
@@ -996,16 +1227,10 @@ extension EditorViewModel {
             // The grid: snapped to its spacing, like Translate's free point.
             return translateSnapPoint(to: ray).map(ConstructionPick.point)
         case .face:
-            let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles + worldPlaneTiles)
-            let planeFirst = planeHit != nil && (bodyHit == nil || planeHit!.distance <= bodyHit!.distance + 1e-3)
-            if let planeHit, planeFirst {
-                return .face(origin: double(ray.point(at: Float(planeHit.distance))),
-                             normal: planeHit.tile.plane.normal)
-            }
-            guard let bodyHit,
-                  let plane = worldFacePlane(bodyID: bodyHit.bodyID, triangleIndex: bodyHit.triangleIndex)
-            else { return nil }
-            return .face(origin: double(bodyHit.worldPoint), normal: plane.normal)
+            // The tapped point on the face or plane (Offset anchors on the
+            // reference instead, in `handlePlaneReferenceTap`).
+            guard let hit = faceReferenceHit(ray: ray) else { return nil }
+            return .face(origin: hit.tapped, normal: hit.reference.normal)
         case .edge, .curve:
             guard let bodyHit, let body = session.document.body(with: bodyHit.bodyID),
                   let chain = edgeChain(on: body, worldHit: bodyHit.worldPoint,
@@ -1067,4 +1292,21 @@ extension EditorViewModel {
         return ConstructionPlaneKit.polyline(
             from: chain.map { (world($0.start), world($0.end)) }, tolerance: scale * 1e-6)
     }
+}
+
+/// Offset Plane's reference: what the new plane is offset from, where it is
+/// anchored, and how big it is drawn.
+nonisolated struct PlaneOffsetReference: Equatable {
+    enum Source: Equatable {
+        /// One of the three origin planes (its normal says which).
+        case originPlane
+        case constructionPlane(ConstructionPlaneID)
+        /// A flat face of a body: its triangles, valid for that mesh.
+        case bodyFace(BodyID, triangles: [Int], meshRevision: UInt64)
+    }
+    var origin: SIMD3<Double>
+    /// Unit normal (outward on a body face).
+    var normal: SIMD3<Double>
+    var size: Double
+    var source: Source
 }

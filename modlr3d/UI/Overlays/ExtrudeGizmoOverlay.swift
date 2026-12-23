@@ -150,6 +150,11 @@ struct ExtrudeGizmoOverlay: View {
         .onChange(of: valuePillDrawn, initial: true) { _, drawn in
             syncValuePill(drawn)
         }
+        // Make Offset Plane goes from the face's pill straight to the plane's:
+        // closing the face tool cleared the flag with a pill still drawn.
+        .onChange(of: viewModel.planeOffsetReference != nil) { _, _ in
+            syncValuePill(valuePillDrawn)
+        }
         .onDisappear { if viewModel.valuePillOnScreen { viewModel.valuePillOnScreen = false } }
     }
 
@@ -223,11 +228,14 @@ struct ExtrudeGizmoOverlay: View {
         }
     }
 
-    /// Shell's arrow lies flat on the open face, whose selection tint is the
-    /// handle's own blue: a white rim keeps it visible there.
+    /// Shell's arrow lies flat on the open face, and Offset Plane's stands
+    /// over its picked face, whose selection tint is the handle's own blue:
+    /// a white rim keeps it visible there.
     private var outlinesHandle: Bool {
-        if case .pickingShellFaces = viewModel.mode { return true }
-        return false
+        switch viewModel.mode {
+        case .pickingShellFaces, .pickingPlaneReferences: return true
+        default: return false
+        }
     }
 
     /// The handle's colours: the move gizmo's lit blue (a bright top, walls

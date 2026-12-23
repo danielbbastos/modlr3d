@@ -554,16 +554,8 @@ extension EditorViewModel {
     }
 
     func rebuildToolPreview(_ context: inout ToolContext) {
-        if case .offsetPlane = context.kind {
-            // The pending plane renders as a quad, not a preview body.
-            context.preview = nil
-            context.isPendingValid = true
-            return
-        }
         let mesh: Euclid.Mesh
         switch context.kind {
-        case .offsetPlane:
-            return // handled above
         case .extrude(let distance):
             if !faceDragInBackground {
                 clearApproximateFacePreview()
@@ -1026,6 +1018,10 @@ extension EditorViewModel {
     /// (Enter commits the feature, matching the bottom bar).
     func commitExtrudeArrowEdit(_ text: String) {
         defer { editingExtrudeArrow = false }
+        if case .pickingPlaneReferences = mode {
+            commitPlaneOffsetArrowEdit(text)
+            return
+        }
         if case .pickingShellFaces = mode {
             commitShellArrowEdit(text)
             return
@@ -1158,8 +1154,6 @@ extension EditorViewModel {
             commitExtrude(context, distance: distance)
         case .revolve:
             commitRevolveWhenReady()
-        case .offsetPlane(let distance):
-            commitOffsetPlane(context, distance: distance)
         case .sweep:
             commitSweepWhenReady()
         case .loft:

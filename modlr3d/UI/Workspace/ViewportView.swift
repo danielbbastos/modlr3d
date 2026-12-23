@@ -183,6 +183,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var blendDragActive = false
     /// A drag scrubbing Shell's signed wall thickness on its face arrow.
     private var shellDragActive = false
+    private var planeOffsetDragActive = false
     /// A drag turning Revolve's ring arrow.
     private var revolveDragActive = false
     /// A drag turning Sweep's twist arrow (its tangent is `revolveDragTangent`).
@@ -639,8 +640,25 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             return false
         }
 
+        // Offset Plane: once its reference is picked, grabbing the arrow
+        // scrubs the distance and any other drag orbits; before that the
+        // Section View arrow may still be dragged.
+        if case .pickingPlaneReferences = viewModel.mode {
+            if let arrow = viewModel.planeOffsetArrowState {
+                guard hitsPullArrowScreen(point: point, arrow: arrow),
+                      viewModel.beginPlaneOffsetDrag(ray: ray) else { return false }
+                planeOffsetDragActive = true
+                return true
+            }
+            if viewModel.beginSectionDrag(ray: ray) {
+                sectionDragActive = true
+                return true
+            }
+            return false
+        }
+
         // Section View active: a drag starting on the pull arrow moves the
-        // plane along its normal (offset-plane pattern); elsewhere orbits.
+        // plane along its normal; elsewhere orbits.
         if viewModel.beginSectionDrag(ray: ray) {
             sectionDragActive = true
             return true
@@ -864,6 +882,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if planeOffsetDragActive {
+            let screenDelta = Double(dragStartPoint.y - point.y) * worldPerPoint
+            viewModel.updatePlaneOffsetDrag(ray: ray, screenDeltaWorld: screenDelta)
+            sceneDidChange()
+            return
+        }
         if revolveLiftDragActive {
             let along = Double((point.x - dragStartPoint.x) * revolveLiftDirection.dx
                                + (point.y - dragStartPoint.y) * revolveLiftDirection.dy) * worldPerPoint
@@ -977,6 +1001,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if shellDragActive {
             shellDragActive = false
             viewModel.endShellDrag()
+            sceneDidChange()
+            return
+        }
+        if planeOffsetDragActive {
+            planeOffsetDragActive = false
+            viewModel.endPlaneOffsetDrag()
             sceneDidChange()
             return
         }
