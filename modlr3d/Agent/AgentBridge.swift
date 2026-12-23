@@ -562,7 +562,7 @@ final class AgentBridge {
                     return execMissing("item", raw.uuidString)
                 }
             }
-            for item in items { session.perform(SetItemVisibilityCommand(item: item, isHidden: hidden)) }
+            for item in items { viewModel.setItemHidden(item, hidden: hidden) }
             return await execOK(viewModel, ["count": items.count, "undoSteps": items.count])
 
         case let .rename(id, name):

@@ -307,6 +307,7 @@ extension EditorViewModel {
         let tree = itemFolderTree
         guard tree.folder(id) != nil else { return }
         let keys = tree.keys(inSubtree: id)
+        dropPlaneOffsetReference(among: keys)
         var bodyIDs = Set<BodyID>()
         // Leave any state that points at a doomed item BEFORE snapshotting
         // the document for the delete commands (finishing a sketch can edit it).
@@ -398,6 +399,7 @@ extension EditorViewModel {
     /// The folder eye: hide everything inside, or show everything inside,
     /// as one undo step.
     func setItemFolderHidden(_ id: ItemFolderID, hidden: Bool) {
+        if hidden { dropPlaneOffsetReference(among: itemFolderTree.keys(inSubtree: id)) }
         var commands: [DocumentCommand] = []
         for key in itemFolderTree.keys(inSubtree: id) {
             guard let current = isItemHidden(key), current != hidden else { continue }
@@ -480,6 +482,13 @@ extension EditorViewModel {
     }
 
     func setItemHidden(_ item: DocumentItemRef, hidden: Bool) {
+        if hidden {
+            switch item {
+            case .body(let id): dropPlaneOffsetReference(among: [.body(id)])
+            case .plane(let id): dropPlaneOffsetReference(among: [.plane(id)])
+            case .sketch: break
+            }
+        }
         session.perform(SetItemVisibilityCommand(item: item, isHidden: hidden))
     }
 
@@ -535,6 +544,7 @@ extension EditorViewModel {
             session.perform(command)
         case .plane(let id):
             guard let command = DeletePlaneCommand(id: id, document: session.document) else { return }
+            dropPlaneOffsetReference(among: [.plane(id)])
             session.perform(command)
         }
         session.save()
@@ -1310,6 +1320,7 @@ extension EditorViewModel {
         guard !bodies.isEmpty else { return }
         // A body that hides leaves the selection, and an edit on it ends.
         let hiding = Set(bodies.filter { !$0.isHidden }.map(\.id))
+        dropPlaneOffsetReference(among: hiding.map { .body($0) })
         if !hiding.isDisjoint(with: selection) || toolContext.map({ $0.sourceBody.map(hiding.contains) ?? false }) == true {
             cancelTool()
             selection.subtract(hiding)

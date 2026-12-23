@@ -950,6 +950,19 @@ extension EditorViewModel {
         recomputePlanePreview()
     }
 
+    /// Call before deleting or hiding `items`: Offset Plane lets go of a
+    /// reference among them and asks for another, rather than offsetting
+    /// from something no longer there.
+    func dropPlaneOffsetReference(among items: some Sequence<DocumentItemKey>) {
+        let key: DocumentItemKey
+        switch planeOffsetReference?.source {
+        case .constructionPlane(let id): key = .plane(id)
+        case .bodyFace(let id, _, _): key = .body(id)
+        case .originPlane, nil: return
+        }
+        if items.contains(key) { clearPlanePicks() }
+    }
+
     /// State only — never writes `selection` (gotcha 7).
     func resetPlaneState() {
         planePicks = []
@@ -1030,17 +1043,21 @@ extension EditorViewModel {
 
     // MARK: Offset Plane reference, arrow and drag
 
-    /// The face or plane under a tap, with the tapped world point. Origin
-    /// tiles win outright while the plane tool draws them over the model (as
-    /// for a sketch plane); the axis tool doesn't draw them, so there they
-    /// only win when not behind a body, like a construction plane. Else the
-    /// body's flat face. Never a free point or the grid.
+    /// The face or plane under a tap, with the tapped world point: the
+    /// nearest origin tile or construction plane that no body hides, else
+    /// the body's flat face. The plane tool draws the origin tiles over the
+    /// model (as for a sketch plane), so there no body hides them; the axis
+    /// tool doesn't draw them. Never a free point or the grid.
     func faceReferenceHit(ray: Ray) -> (reference: PlaneOffsetReference, tapped: SIMD3<Double>)? {
         func double(_ p: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)
+        func hidden(_ distance: Float) -> Bool { bodyHit.map { distance > $0.distance + 1e-3 } ?? false }
         let tilesOnTop = mode == .pickingPlaneReferences
-        if let origin = PlanePicking.pick(ray: ray, tiles: worldPlaneTiles),
-           tilesOnTop || bodyHit == nil || origin.distance <= bodyHit!.distance + 1e-3 {
+        let originHit = PlanePicking.pick(ray: ray, tiles: worldPlaneTiles)
+            .flatMap { tilesOnTop || !hidden($0.distance) ? $0 : nil }
+        let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles)
+            .flatMap { hidden($0.distance) ? nil : $0 }
+        if let origin = originHit, planeHit == nil || origin.distance < planeHit!.distance {
             // `localMax` is the tile's outer edge, resolved on screen: twice
             // it spans the tile's own reach about the origin. The model's
             // extent only counts when there is one; the fixed size of an
@@ -1052,9 +1069,7 @@ extension EditorViewModel {
                 size: size, source: .originPlane),
                 double(ray.point(at: origin.distance)))
         }
-        if let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
-           bodyHit == nil || planeHit.distance <= bodyHit!.distance + 1e-3,
-           let id = planeHit.tile.planeID,
+        if let planeHit, let id = planeHit.tile.planeID,
            let plane = session.document.planes.first(where: { $0.id == id }) {
             return (PlaneOffsetReference(
                 origin: plane.plane.origin, normal: simd_normalize(plane.plane.normal),

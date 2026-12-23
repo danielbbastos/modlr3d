@@ -130,6 +130,120 @@ final class OffsetPlaneToolTests: XCTestCase {
         XCTAssertEqual(origin.y, top, accuracy: 1e-4)
     }
 
+    /// A 20 mm construction plane `y` above the ground, over the origin tiles.
+    private func addLevelPlane(_ vm: EditorViewModel, y: Double) -> ConstructionPlane {
+        let ground = SketchPlane.ground
+        let plane = ConstructionPlane(
+            plane: SketchPlane(origin: SIMD3(0, y, 0), xAxis: ground.xAxis, yAxis: ground.yAxis), size: 20)
+        vm.session.perform(AddConstructionPlaneCommand(plane: plane))
+        return plane
+    }
+
+    func testTheNearerOfAConstructionPlaneAndAnOriginTileWins() throws {
+        let vm = try makeViewModel()
+        let above = addLevelPlane(vm, y: 10)
+        vm.beginPlaneTool(.offset)
+        vm.handle(.tap(ray: down(2.0, -0.6)))
+        XCTAssertEqual(vm.planeOffsetReference?.source, .constructionPlane(above.id), "in front of the tile")
+
+        let fromBelow = Ray(origin: SIMD3(2.0, -50, -0.6), direction: SIMD3(0, 1, 0))
+        vm.handle(.tap(ray: fromBelow))
+        XCTAssertEqual(vm.planeOffsetReference?.source, .originPlane, "from below the tile is in front")
+    }
+
+    /// The axis tool draws no origin tiles, so one behind a construction
+    /// plane must not take its tap.
+    func testTheAxisToolPicksTheConstructionPlaneInFrontOfAnUndrawnOriginPlane() throws {
+        let vm = try makeViewModel()
+        _ = addLevelPlane(vm, y: 10)
+        vm.mode = .pickingAxisReferences
+        guard case let .face(origin, _)? = vm.constructionPick(.face, ray: down(2.0, -0.6)) else {
+            return XCTFail("no pick")
+        }
+        XCTAssertEqual(origin.y, 10, accuracy: 1e-4)
+    }
+
+    /// A construction plane buried in a body can't be seen; the tile behind
+    /// it is drawn over that body and can.
+    func testATileWinsOverAConstructionPlaneBuriedInABody() throws {
+        let vm = try makeViewModel()
+        let box = try addBox(vm, at: .zero)
+        let bounds = box.render.localAABB
+        _ = addLevelPlane(vm, y: Double(bounds.max.y) / 2)
+        vm.beginPlaneTool(.offset)
+        vm.handle(.tap(ray: down(2.0, -0.6)))
+        XCTAssertEqual(vm.planeOffsetReference?.source, .originPlane)
+    }
+
+    // MARK: The reference is deleted or hidden
+
+    private func assertReferenceDropped(_ vm: EditorViewModel, _ message: String,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(vm.mode, .pickingPlaneReferences, "\(message): still asking", file: file, line: line)
+        XCTAssertNil(vm.planeOffsetReference, message, file: file, line: line)
+        XCTAssertTrue(vm.planePicks.isEmpty, message, file: file, line: line)
+        XCTAssertNil(vm.pendingPlanePreview, message, file: file, line: line)
+        XCTAssertNil(vm.pullArrowState, message, file: file, line: line)
+        XCTAssertFalse(vm.canCommitPlane, message, file: file, line: line)
+    }
+
+    func testDeletingOrHidingThePickedPlaneDropsIt() throws {
+        let changes: [(String, (EditorViewModel, ConstructionPlaneID) -> Void)] = [
+            ("delete", { $0.deleteItem(.plane($1)) }),
+            ("hide", { $0.setItemHidden(.plane($1), hidden: true) }),
+        ]
+        for (name, change) in changes {
+            let vm = try makeViewModel()
+            let plane = addLevelPlane(vm, y: 10)
+            let other = addLevelPlane(vm, y: -30)
+            vm.beginPlaneTool(.offset)
+            vm.handle(.tap(ray: down(2.0, -0.6)))
+            XCTAssertEqual(vm.planeOffsetReference?.source, .constructionPlane(plane.id))
+            change(vm, other.id)
+            XCTAssertNotNil(vm.planeOffsetReference, "\(name): another plane changes nothing")
+            vm.setItemHidden(.plane(plane.id), hidden: false)
+            XCTAssertNotNil(vm.planeOffsetReference, "showing it changes nothing")
+            change(vm, plane.id)
+            assertReferenceDropped(vm, name)
+        }
+    }
+
+    func testDeletingOrHidingThePickedPlanesFolderDropsIt() throws {
+        let changes: [(String, (EditorViewModel, ItemFolderID) -> Void)] = [
+            ("delete folder", { $0.deleteItemFolderAndItems($1) }),
+            ("hide folder", { $0.setItemFolderHidden($1, hidden: true) }),
+        ]
+        for (name, change) in changes {
+            let vm = try makeViewModel()
+            let plane = addLevelPlane(vm, y: 10)
+            let folder = vm.createItemFolder(containing: [.plane(plane.id)])
+            vm.beginPlaneTool(.offset)
+            vm.handle(.tap(ray: down(2.0, -0.6)))
+            XCTAssertNotNil(vm.planeOffsetReference)
+            change(vm, folder)
+            assertReferenceDropped(vm, name)
+        }
+    }
+
+    func testHidingThePickedBodyDropsIt() throws {
+        let changes: [(String, (EditorViewModel, BodyID) -> Void)] = [
+            ("hide", { $0.setItemHidden(.body($1), hidden: true) }),
+            ("invert visibility", { vm, _ in vm.invertBodyVisibility() }),
+            ("delete", { $0.deleteItem(.body($1)) }),
+        ]
+        for (name, change) in changes {
+            let vm = try makeViewModel()
+            let box = try addBox(vm, at: SIMD3(40, 0, 0))
+            let bounds = box.render.localAABB
+            let centre = SIMD3<Double>((bounds.min + bounds.max) / 2)
+            vm.beginPlaneTool(.offset)
+            vm.handle(.tap(ray: down(centre.x + 2, centre.z + 1)))
+            XCTAssertNotNil(vm.planeOffsetReference)
+            change(vm, box.id)
+            assertReferenceDropped(vm, name)
+        }
+    }
+
     // MARK: Construction planes and faces
 
     func testConstructionPlaneIsItsOwnReference() throws {
