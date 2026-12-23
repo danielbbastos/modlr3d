@@ -61,11 +61,17 @@ behind a drawn profile.
 - A face sketch's plane origin is the face centroid (arbitrary fraction),
   its axes rotated: read `/v1/sketches` and convert. World-exact half-mm
   positions are reachable only to within that fraction (0.02 mm here).
-- **Origin plane picker tiles are 2 × 2 mm** at the origin: tapping "the
-  grid" picks a plane only when zoomed in near the origin. To re-enter an
-  existing plane sketch: arm a sketch tool, `view.front`, tap the blue tile
-  (screenshot it), then pinch out. A sketch tool tap on a plane coincident
-  with an existing sketch CONTINUES that sketch.
+- **Origin plane picker tiles keep a constant size on screen**, at the
+  origin, whatever the zoom. For a sketch or a construction plane, a tap on
+  one wins over a body in front of it. To re-enter an existing plane sketch:
+  arm a sketch tool, `view.front`, tap the blue tile (screenshot it), then
+  pinch out. A sketch tool tap on a plane coincident with an existing sketch
+  CONTINUES that sketch.
+- **Offset Plane** (Reference ▸ Plane) always needs a face or plane: tap an
+  origin tile, a construction plane or a flat face; empty space only shows a
+  hint. The new plane is centred on that reference, not on the tap. Drag the
+  arrow (grid steps, either side), or tap its value and type one (confirming
+  applies it). Tapping another reference keeps the distance.
 - A hidden (consumed) sketch cannot be tapped for Extrude: show it from
   the Items panel (773,54) → its eye icon.
 - Drawing with the Circle/Rect tool: the touch-down point is the anchor.

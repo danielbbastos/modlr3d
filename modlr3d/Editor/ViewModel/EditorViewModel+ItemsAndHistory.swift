@@ -895,7 +895,7 @@ extension EditorViewModel {
     /// Build the history node for the committing tool, dispatching on
     /// `context.kind`: extrude (tranche 1) OR revolve / sweep / loft (tranche 2).
     /// Returns nil when the operation isn't a recordable sketch feature (face
-    /// push/pull, offset plane, or a builder's preconditions aren't met) — the
+    /// push/pull, or a builder's preconditions aren't met) — the
     /// caller then records no node rather than a broken one.
     func toolFeatureNode(
         context: ToolContext, boolean: BooleanIntent, outputBodyIDs: [BodyID]
@@ -913,8 +913,6 @@ extension EditorViewModel {
         case .loft:
             return loftFeatureNode(
                 context: context, boolean: boolean, outputBodyIDs: outputBodyIDs)
-        case .offsetPlane:
-            return nil
         }
     }
 

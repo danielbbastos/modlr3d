@@ -344,19 +344,11 @@ extension EditorViewModel {
         // its preview lagged must not make the next drag rebuild on release.
         facePreviewIsStale = false
         switch context.kind {
-        case .extrude(let distance), .offsetPlane(let distance):
-            let centroid = context.profile.centroid
-            let world = context.plane.toWorld(centroid)
-            let n = context.plane.normal
-            let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
-            let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-            if abs(simd_dot(ray.direction, axisDirection)) < 0.95 {
-                extrudeDragAnchor = LineMath.closestParamOnLine(
-                    origin: axisOrigin, direction: axisDirection, to: ray
-                )
-            } else {
-                extrudeDragAnchor = nil // head-on: screen-space fallback
-            }
+        case .extrude(let distance):
+            // Nil head-on: the screen-space fallback drives it.
+            extrudeDragAnchor = Self.pullDragAnchor(
+                origin: context.plane.toWorld(context.profile.centroid),
+                direction: context.plane.normal, ray: ray)
             toolDragStartValue = distance
         case .revolve:
             return false // the ring handle (`beginRevolveDrag`)
@@ -372,28 +364,14 @@ extension EditorViewModel {
     func updateToolDrag(ray: Ray, screenDeltaWorld: Double) {
         guard let context = toolContext else { return }
         switch context.kind {
-        case .extrude, .offsetPlane:
-            let raw: Double
-            if let anchor = extrudeDragAnchor {
-                let centroid = context.profile.centroid
-                let world = context.plane.toWorld(centroid)
-                let n = context.plane.normal
-                let axisOrigin = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
-                let axisDirection = SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z))
-                guard let param = LineMath.closestParamOnLine(
-                    origin: axisOrigin, direction: axisDirection, to: ray
-                ) else { return }
-                raw = toolDragStartValue + Double(param - anchor)
-            } else {
-                raw = toolDragStartValue + screenDeltaWorld
-            }
+        case .extrude:
+            guard let raw = Self.pullDragValue(
+                start: toolDragStartValue, anchor: extrudeDragAnchor,
+                origin: context.plane.toWorld(context.profile.centroid),
+                direction: context.plane.normal, ray: ray, screenDeltaWorld: screenDeltaWorld)
+            else { return }
             // Whole steps of the grid size.
-            let value = gridSnappedLength(raw)
-            if case .offsetPlane = context.kind {
-                setOffsetPlaneDistance(value)
-            } else {
-                setExtrudeDistance(value)
-            }
+            setExtrudeDistance(gridSnappedLength(raw))
         case .revolve, .sweep, .loft:
             break // the ring drags a revolve; sweep and loft have no drag
         }

@@ -343,10 +343,8 @@ struct ToolPaletteView: View {
         let picking = isPickingRevolveAxis || isPickingSweepPath || isPickingLoftProfiles
         // Revolve, Sweep and Loft start from a plain profile extrude;
         // a built Revolve / Sweep / Loft first returns to it.
-        let isProfileKind = outline.kind != .offsetPlane
         let canSwitch = ToolRailRules.canSwitchProfileTool(
-            hasSketch: outline.hasSketch, isProfileKind: isProfileKind,
-            extruding: viewModel.mode == .extruding, picking: picking)
+            hasSketch: outline.hasSketch, extruding: viewModel.mode == .extruding, picking: picking)
         let back = { viewModel.returnToProfileExtrude() }
 
         let extrudeActive = ToolRailRules.extrudeActive(

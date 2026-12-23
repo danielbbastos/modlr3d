@@ -386,7 +386,8 @@ extension EditorViewModel {
     /// axis parameter of the grab. Shared by `beginSectionDrag` and the
     /// press-and-hold gate.
     func sectionArrowHit(ray: Ray) -> Float? {
-        guard let section = sectionState, toolContext == nil else { return nil }
+        // Offset Plane's arrow takes over while it is up.
+        guard let section = sectionState, toolContext == nil, planeOffsetArrowState == nil else { return nil }
         let plane = section.plane
         let n = simd_normalize(section.basePlane.normal)
         let axisOrigin = SIMD3<Float>(

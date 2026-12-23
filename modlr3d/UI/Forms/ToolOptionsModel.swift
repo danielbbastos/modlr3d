@@ -116,11 +116,8 @@ nonisolated enum ToolRailRules {
     /// reachable from it, from another of their picks, or from a built
     /// Revolve / Sweep / Loft on the same profile (each first returns to the
     /// plain extrude, `EditorViewModel.returnToProfileExtrude`).
-    /// `isProfileKind`: the tool is an extrude, revolve, sweep or loft (not
-    /// an Offset Plane).
-    static func canSwitchProfileTool(hasSketch: Bool, isProfileKind: Bool,
-                                     extruding: Bool, picking: Bool) -> Bool {
-        hasSketch && ((isProfileKind && extruding) || picking)
+    static func canSwitchProfileTool(hasSketch: Bool, extruding: Bool, picking: Bool) -> Bool {
+        hasSketch && (extruding || picking)
     }
 
     /// The armed tool shows the Extrude Distance field (a plain extrude, not
@@ -208,8 +205,8 @@ nonisolated enum BodyTool: Equatable, Sendable {
     }
 
     /// The tool's arrow carries a value pill (Shell's thickness, once a face
-    /// is open).
-    var hasValuePill: Bool { self == .shell }
+    /// is open; Offset Plane's distance, once its reference is picked).
+    var hasValuePill: Bool { self == .shell || self == .plane }
 
     /// Where the options button goes for these tools: beside the value pill
     /// only while Shell's is drawn, and the rail label needs a lit rail row

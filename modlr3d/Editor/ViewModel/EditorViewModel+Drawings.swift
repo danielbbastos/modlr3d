@@ -847,7 +847,7 @@ extension EditorViewModel {
     }
 
     /// Translucent bordered quad for a plane (construction planes and the
-    /// pending offset plane), drawn via the fill/line batches.
+    /// pending Construct ▸ Plane preview), drawn via the fill/line batches.
     func appendPlaneQuad(
         _ plane: SketchPlane, size: Double,
         fill: SIMD4<Float>, border: SIMD4<Float>,

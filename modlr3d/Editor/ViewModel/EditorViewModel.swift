@@ -436,7 +436,10 @@ final class EditorViewModel {
         if visualizeActive { return nil }
         // Picking the revolve axis: only the pick, not Extrude's arrow.
         if case .pickingRevolveAxis = mode { return nil }
-        // Armed profile tool (extrude / revolve / offset plane). Suppressed
+        // Offset Plane with its reference picked: its own arrow, ahead of
+        // the Section View arrow (a section can be up with no tool armed).
+        if let arrow = planeOffsetArrowState { return arrow }
+        // Armed profile tool (extrude / revolve). Suppressed
         // while a face Move/Scale/Rotate tool is armed: then only that gizmo
         // shows, and drags reach it (shear/taper) instead of the arrow.
         if let context = toolContext, !context.curvedRegion || context.isOffsetFace,
@@ -454,14 +457,6 @@ final class EditorViewModel {
                 )
             case .revolve:
                 return nil // the ring handle (`revolveHandleState`)
-            case .offsetPlane(let distance):
-                let n = context.plane.normal
-                let tip = centroid + n * distance
-                return PullArrowState(
-                    origin: SIMD3(Float(tip.x), Float(tip.y), Float(tip.z)),
-                    direction: SIMD3(Float(n.x), Float(n.y), Float(n.z)),
-                    base: SIMD3(Float(centroid.x), Float(centroid.y), Float(centroid.z))
-                )
             case .sweep, .loft:
                 break // no drag-editable parameter → no arrow
             }
@@ -940,17 +935,7 @@ final class EditorViewModel {
         // editing — the document's copy is already hollow). Hidden while the
         // arrow is dragged so the wall can be read.
         if case .pickingShellFaces = mode, !shellDragActive, let body = shellSourceBody {
-            let matrix = body.transform.matrixFloat
-            var triangles: [SIMD3<Float>] = []
-            for face in shellSelectedFaces {
-                for t in face.triangles where t < body.render.triangleCount {
-                    for k in 0..<3 {
-                        let index = Int(body.render.indices[t * 3 + k])
-                        let world = matrix * SIMD4(body.render.positions[index], 1)
-                        triangles.append(SIMD3(world.x, world.y, world.z))
-                    }
-                }
-            }
+            let triangles = Self.worldTriangles(of: body, triangles: shellSelectedFaces.flatMap(\.triangles))
             if !triangles.isEmpty {
                 scene.profileFills.append(SketchFillBatch(
                     triangles: triangles,
@@ -1503,17 +1488,6 @@ final class EditorViewModel {
             }
         }
 
-        // Pending offset plane: accent quad tracking the pull.
-        if let context = toolContext, case .offsetPlane(let distance) = context.kind {
-            let pending = offsetPlanePreview(context, distance: distance)
-            appendPlaneQuad(
-                pending.plane, size: pending.size,
-                fill: SIMD4(0.0, 0.52, 1.0, 0.20),
-                border: SIMD4(0.0, 0.52, 1.0, 0.9),
-                into: &scene
-            )
-        }
-
         // Inserted reference images (plan §B10): textured quads, plus an
         // accent outline around the selected one.
         for image in session.document.images where !image.isHidden {
@@ -1557,6 +1531,14 @@ final class EditorViewModel {
             // Origin tiles go in unscaled: the renderer resolves their size
             // per frame from its camera (see `worldPlaneTiles`).
             scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
+        case .pickingPlaneReferences where (planeNextSlot ?? planeConstruction.slots.first) == .face:
+            // Construct ▸ Plane waiting for a face or plane: the origin
+            // tiles, so an origin plane is something seen, never a guess.
+            // Construction planes are already drawn as quads above.
+            scene.planePickers = PlanePicking.originTiles
+            appendPlaneOffsetReferenceHighlight(into: &scene)
+        case .pickingPlaneReferences:
+            appendPlaneOffsetReferenceHighlight(into: &scene)
         default:
             break
         }
@@ -3721,8 +3703,6 @@ final class EditorViewModel {
             /// elevation in mm along the axis direction over the whole turn
             /// (signed, 0 = a flat revolve).
             case revolve(axis: RevolveAxis, angle: Double, elevation: Double)
-            /// Offset construction plane pulled off a face along its normal.
-            case offsetPlane(distance: Double)
             /// Sweep the profile along a world-space polyline spine (plan §B1);
             /// the `design` decides the solid.
             case sweep(spine: [SIMD3<Double>], design: SweepDesign)
@@ -3837,7 +3817,7 @@ final class EditorViewModel {
 
         var distance: Double? {
             switch kind {
-            case .extrude(let distance), .offsetPlane(let distance):
+            case .extrude(let distance):
                 return distance
             case .revolve, .sweep, .loft:
                 return nil
@@ -4002,7 +3982,7 @@ final class EditorViewModel {
     /// numbers themselves (`toolContext.distance`, the angle) belong in the
     /// small views that show them.
     struct ToolOutline: Equatable {
-        enum Kind: Equatable { case extrude, revolve, offsetPlane, sweep, loft }
+        enum Kind: Equatable { case extrude, revolve, sweep, loft }
         var kind: Kind
         /// The profile came from a sketch (not a face of a body).
         var hasSketch: Bool
@@ -4035,7 +4015,6 @@ final class EditorViewModel {
             switch context.kind {
             case .extrude: kind = .extrude
             case .revolve: kind = .revolve
-            case .offsetPlane: kind = .offsetPlane
             case .sweep: kind = .sweep
             case .loft: kind = .loft
             }
@@ -4130,9 +4109,8 @@ final class EditorViewModel {
         return !outline.curvedRegion || outline.offsetFace
     }
 
-    /// The row the rail lights for the armed tool, if it has one (Offset
-    /// Plane has none).
-    var toolHasActiveRailRow: Bool { toolOutline.map { $0.kind != .offsetPlane } ?? false }
+    /// The row the rail lights for the armed tool, if it has one.
+    var toolHasActiveRailRow: Bool { toolOutline != nil }
 
     /// Where the options button is, after the fallbacks.
     var toolOptionsLocation: ModifyToolOptionsLocation {
@@ -4192,6 +4170,14 @@ final class EditorViewModel {
 
     /// The editable value pill riding the extrude/diameter arrow, or nil.
     var extrudeArrowLabel: ExtrudeArrowLabel? {
+        if let arrow = planeOffsetArrowState, let base = arrow.base {
+            // Signed, like Shell: which side of the reference is the choice.
+            let mid = (arrow.origin + base) / 2
+            return ExtrudeArrowLabel(
+                world: SIMD3(Double(mid.x), Double(mid.y), Double(mid.z)),
+                text: AppSettings.shared.unit.compactLengthString(fromMM: planeOffsetDistance),
+                isDiameter: false, symmetric: false, hasExtent: false)
+        }
         if let arrow = shellArrowState {
             // Signed: in (positive) or out (negative) is the whole choice.
             return ExtrudeArrowLabel(
@@ -4235,7 +4221,7 @@ final class EditorViewModel {
         )
     }
 
-    // MARK: - Offset construction plane (spec §6.1, Offset)
+    // MARK: - Face preview debug
 
     #if DEBUG
     /// Test hook: how many face-preview kernel builds ran, and how many of
@@ -5333,12 +5319,24 @@ final class EditorViewModel {
         didSet {
             guard oldValue != planeConstruction else { return }
             planePicks = []
+            planeOffsetReference = nil
+            endPlaneArrowEdit()
             recomputePlanePreview()
         }
     }
 
     /// The references picked so far, in slot order.
     var planePicks: [ConstructionPick] = []
+
+    /// Offset Plane's picked face or plane: where the new plane is anchored
+    /// (not the tapped point), how big it is drawn, and what to highlight.
+    /// Kept in step with `planePicks`.
+    var planeOffsetReference: PlaneOffsetReference?
+
+    /// Offset Plane's arrow drag: the grab's parameter on the normal (nil
+    /// head-on) and the distance when it began (nil when not dragging).
+    var planeOffsetDragAnchor: Float?
+    var planeOffsetDragStart: Double?
 
     /// Offset Plane's distance along the face normal (signed).
     var planeOffsetDistance: Double = 10 {
@@ -5376,20 +5374,27 @@ final class EditorViewModel {
                 ? L("\(next.prompt) (\(planePicks.count + 1) of \(slots.count))")
                 : next.prompt
         }
-        return pendingPlanePreview == nil
-            ? L("These references don't define a plane")
-            : planeConstruction.title
+        if pendingPlanePreview == nil { return L("These references don't define a plane") }
+        if planeConstruction == .offset, planeOffsetReference != nil {
+            return L("Drag the arrow, or type a distance")
+        }
+        return planeConstruction.title
     }
 
-    var canCommitPlane: Bool { pendingPlanePreview != nil }
+    var canCommitPlane: Bool {
+        guard pendingPlanePreview != nil else { return false }
+        // An offset of nothing is the reference itself.
+        return planeConstruction != .offset || abs(planeOffsetDistance) >= 1e-4
+    }
 
     /// World points the plane tool draws a marker at: point picks, and the
     /// tapped spot on faces, edges and curves.
     var planePickMarkers: [SIMD3<Double>] {
-        planePicks.map {
+        planePicks.compactMap {
             switch $0 {
             case let .point(p): return p
-            case let .face(origin, _): return origin
+            // Offset's reference is highlighted whole instead.
+            case let .face(origin, _): return planeConstruction == .offset ? nil : origin
             case let .edge(_, _, at): return at
             case let .curve(_, at): return at
             }

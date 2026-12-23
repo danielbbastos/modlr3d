@@ -2,7 +2,7 @@
 //  EditorViewModel+OffsetAndPreviews.swift
 //  modlr3d
 //
-//  Extracted from EditorViewModel.swift: Offset construction plane, background face previews.
+//  Extracted from EditorViewModel.swift: Make Offset Plane, background face previews.
 //
 
 import Foundation
@@ -14,55 +14,11 @@ import Euclid
 import ImageIO
 
 extension EditorViewModel {
-    /// "Offset Plane" on a selected face: switch the pull to dragging a copy
-    /// of the face plane along its normal.
+    /// "Make Offset Plane" on a selected face: Construct ▸ Plane ▸ Offset
+    /// Plane, with that face already picked as its reference.
     func beginOffsetPlane() {
-        guard case .faceSelected = mode, var context = toolContext else { return }
-        clearApproximateFacePreview(dropLoop: true)
-        context.kind = .offsetPlane(distance: 2)
-        context.preview = nil
-        toolContext = context
-    }
-
-    func setOffsetPlaneDistance(_ distance: Double) {
-        guard var context = toolContext, case .offsetPlane = context.kind else { return }
-        context.kind = .offsetPlane(distance: distance)
-        toolContext = context
-    }
-
-    /// The dragged plane: the face plane shifted along its normal, sized to
-    /// cover the face outline with a margin.
-    func offsetPlanePreview(
-        _ context: ToolContext, distance: Double
-    ) -> (plane: SketchPlane, size: Double) {
-        let n = simd_normalize(context.plane.normal)
-        let centroid = context.profile.centroid
-        let origin = context.plane.toWorld(centroid) + n * distance
-        var radius = 1.0
-        for p in context.profile.loop {
-            radius = max(radius, simd_length(p - centroid))
-        }
-        // Offset from a body face: lay the new plane out like a face sketch
-        // (see `SketchPlane.readable`); offset from a sketch keeps its axes.
-        let plane = context.sourceBody != nil
-            ? SketchPlane.readable(origin: origin, normal: context.plane.normal)
-            : SketchPlane(origin: origin, xAxis: context.plane.xAxis, yAxis: context.plane.yAxis)
-        return (plane, radius * 2.5)
-    }
-
-    func commitOffsetPlane(_ context: ToolContext, distance: Double) {
-        guard abs(distance) > 1e-4 else {
-            cancelTool()
-            return
-        }
-        let pending = offsetPlanePreview(context, distance: distance)
-        session.perform(AddConstructionPlaneCommand(
-            plane: ConstructionPlane(plane: pending.plane, size: pending.size)
-        ))
-        toolContext = nil
-        selection.removeAll()
-        mode = .idle
-        session.scheduleSave()
+        guard case .faceSelected = mode, !isComputingFaceCommit else { return }
+        beginPlaneTool(.offset)
     }
 
     func commitExtrude(_ context: ToolContext, distance: Double) {
