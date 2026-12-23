@@ -165,6 +165,34 @@ final class ApproximateBlendDragTests: XCTestCase {
         XCTAssertNotNil(vm.blendPreview?.brep)
     }
 
+    /// The mesh result stays up while a slow release settles. A tap just off
+    /// the body beside another edge then still adds that edge.
+    func testTapBesideAnotherEdgeWhileTheReleaseSettlesAddsIt() throws {
+        let (vm, body) = try editor()
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        EditorViewModel.approxPauseDelay = 10
+        XCTAssertTrue(vm.beginBlendDrag())
+        vm.blendValue = 2.0
+        waitUntil("the mesh result shows") { vm.approximateBlendResult != nil }
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0.3
+        defer { EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0 }
+        vm.endBlendDrag()
+        EditorViewModel.BlendPreviewDebug.previewBuildDelay = 0
+        XCTAssertTrue(vm.isSettlingBlendDrag)
+        XCTAssertNotNil(vm.approximateBlendResult, "the mesh result is still up")
+
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        // 6 pt outside the right face (x = 15), from above.
+        vm.handle(.tap(ray: Ray(origin: SIMD3(15.06, 30, 0), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.blendSelectedEdges.count, 2)
+        XCTAssertEqual(vm.blendSelectedEdges.last?.midpoint.x ?? 0, 15, accuracy: 1e-3)
+        waitUntil("both edges are built") { !vm.isSettlingBlendDrag && vm.blendPreview != nil }
+        XCTAssertNil(vm.approximateBlendResult)
+        XCTAssertTrue(vm.canCommitBlend)
+        XCTAssertEqual(vm.blendValue, 2.0, accuracy: 1e-9)
+    }
+
     func testCommitDuringApproximateFrameCommitsExactBRep() throws {
         let (vm, body) = try editor()
         let before = try bodyVolume(vm, body.id)

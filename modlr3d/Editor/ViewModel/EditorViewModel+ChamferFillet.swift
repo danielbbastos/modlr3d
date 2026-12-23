@@ -1070,7 +1070,7 @@ extension EditorViewModel {
         // round's border, which can lie closer to the opposite edge.
         var unblended = scene
         if let source = blendSource {
-            unblended.bodies.removeAll { $0.id == source.id }
+            unblended.bodies.removeAll { $0.id == source.id || $0.id == approxBlendPreviewID }
             unblended.bodies.append(BodyDrawable(
                 id: source.id,
                 renderMesh: source.render,

@@ -2392,7 +2392,7 @@ final class EditorViewModel {
     /// The approximate drag-preview prism drawable ID (distinct from `facePullGhostID`).
     private let approxFacePreviewID = BodyID()
     /// The approximate drag-preview blend strip drawable ID (distinct from `blendGhostID`).
-    private let approxBlendPreviewID = BodyID()
+    let approxBlendPreviewID = BodyID()
 
     /// The feature being re-edited, when the pick was entered from a History
     /// row rather than from the Modify palette. Nil for a fresh blend.
