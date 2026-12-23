@@ -449,13 +449,14 @@ extension EditorViewModel {
         quickFaceMeasure = []
         // Selection Extension (spec §8.1): Shift-click — or, set to "Click
         // Adds", a plain click — extends the selection the way the Select
-        // chip does. A click on empty space still clears, unless Shift asks
-        // to extend.
+        // chip does, and so does one just off a body beside its edge. A click
+        // on empty space still clears, unless Shift asks to extend.
         var extending = false
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
             extending = AppSettings.shared.selectionExtension.extends(shift: tapShiftHeld)
-                && (tapShiftHeld || HitTester.pickBody(ray: ray, in: scene) != nil)
+                && (tapShiftHeld || HitTester.pickBody(ray: ray, in: scene) != nil
+                    || (!visualizeActive && bodyToExtendBeside(ray: ray) != nil))
         default:
             break
         }
@@ -669,10 +670,11 @@ extension EditorViewModel {
         // whole bodies in and out of the selection; an empty tap keeps the
         // selection (Shift-click convention) instead of clearing it.
         if selectionAdditive {
-            if let hit = bodyHit, toggleOffsetFace(hit: hit) {
+            let hit = bodyHit ?? bodyToExtendBeside(ray: ray)
+            if let hit, toggleOffsetFace(hit: hit) {
                 return
             }
-            if let hit = bodyHit {
+            if let hit {
                 toggleSelection(of: hit.bodyID)
             } else {
                 // Select-mode taps also gather sketch entities (spec §8.2),
@@ -746,19 +748,7 @@ extension EditorViewModel {
             // "Chamfer/Fillet (F)"). Here that is the blend pick with the edge
             // already chosen; the info bar reads the edge count and length.
             if tapIsNearBodyEdge(hit: hit, body: body) {
-                // The edge where a fillet meets its neighbour is that
-                // fillet's: reopen it to resize (to zero removes it), as a
-                // tap on its round does — not a new blend that can't build.
-                if beginBlendEditFromTangentEdge(body: body, hit: hit) { return }
-                beginBlend(.fillet)
-                handleBlendEdgeTap(ray: ray, kind: .fillet)
-                // Picked straight off the body: the first drag decides
-                // between fillet and chamfer (see `blendKindOpen`), so
-                // nothing is cut until then.
-                if case .pickingBlendEdges = mode, !blendSelectedEdges.isEmpty {
-                    blendKindOpen = true
-                    blendValue = 0
-                }
+                selectTappedBodyEdge(body: body, hit: hit, ray: ray)
                 return
             }
 
@@ -834,6 +824,18 @@ extension EditorViewModel {
             return
         }
 
+        // Just off a body, beside one of its edges: that edge, as if the
+        // tap had landed on the body by it (half a silhouette edge's target
+        // lies outside the body). The moved ray may land on a curved wall
+        // (a rim seen from the side), so the face test is not asked again.
+        if let beside = edgeBesideBody(ray: ray),
+           let body = session.document.body(with: beside.hit.bodyID) {
+            cancelTool()
+            selection = [body.id]
+            selectTappedBodyEdge(body: body, hit: beside.hit, ray: beside.ray)
+            return
+        }
+
         // Tapping a construction plane starts a new sketch on it.
         if let hit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles) {
             cancelTool()
@@ -845,5 +847,36 @@ extension EditorViewModel {
         cancelTool()
         selection.removeAll()
         mode = .idle
+    }
+
+    /// The body an extending tap just off it, beside one of its edges, adds
+    /// or takes away. Nil when the tap means something else there: a sketch
+    /// line, a fill or an image under it, or finishing a face pull.
+    private func bodyToExtendBeside(ray: Ray) -> PickHit? {
+        if case .faceSelected = mode, let distance = toolContext?.distance, abs(distance) > 1e-4 {
+            return nil
+        }
+        guard imageHit(ray: ray) == nil, profileHit(ray: ray) == nil,
+              sketchOutlineHit(ray: ray, occluderDepth: .infinity) == nil
+        else { return nil }
+        return edgeBesideBody(ray: ray)?.hit
+    }
+
+    /// A tap on (or just beside) a body edge: the blend pick armed with that
+    /// edge, or the fillet it belongs to reopened.
+    func selectTappedBodyEdge(body: Body, hit: PickHit, ray: Ray) {
+        // The edge where a fillet meets its neighbour is that
+        // fillet's: reopen it to resize (to zero removes it), as a
+        // tap on its round does — not a new blend that can't build.
+        if beginBlendEditFromTangentEdge(body: body, hit: hit) { return }
+        beginBlend(.fillet)
+        handleBlendEdgeTap(ray: ray, kind: .fillet)
+        // Picked straight off the body: the first drag decides
+        // between fillet and chamfer (see `blendKindOpen`), so
+        // nothing is cut until then.
+        if case .pickingBlendEdges = mode, !blendSelectedEdges.isEmpty {
+            blendKindOpen = true
+            blendValue = 0
+        }
     }
 }

@@ -831,29 +831,201 @@ extension EditorViewModel {
         let inverse = simd_inverse(body.transform.matrixFloat)
         let local4 = inverse * SIMD4(hit.worldPoint, 1)
         let local = SIMD3<Float>(local4.x, local4.y, local4.z)
-        let tolerance = Float(Self.edgeTapPoints * worldPerPoint / max(body.transform.scale, 1e-9))
+        let perPoint = worldPerPoint / max(body.transform.scale, 1e-9)
+        let baseReach = Float(Self.edgeTapPoints * perPoint)
+        let maxReach = Float(edgeTapReachPoints * perPoint)
 
+        var nearest: (distance: Float, start: SIMD3<Float>, end: SIMD3<Float>)?
+        func consider(_ a: SIMD3<Float>, _ b: SIMD3<Float>) {
+            let d = Self.pointSegmentDistance(local, a, b)
+            if d < (nearest?.distance ?? .infinity) { nearest = (d, a, b) }
+        }
         // A B-rep body already carries the kernel's edges (seams omitted);
         // test those segments directly instead of rebuilding selectableEdges
         // over the render mesh on every tap.
         if let segments = body.render.kernelEdgeSegments {
-            guard !segments.isEmpty else { return false }
             var i = 0
             while i + 1 < segments.count {
-                if Self.pointSegmentDistance(local, segments[i], segments[i + 1]) <= tolerance {
-                    return true
-                }
+                consider(segments[i], segments[i + 1])
                 i += 2
             }
-            return false
+        } else {
+            let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
+            for edge in EdgeTopology.selectableEdges(from: body.render)
+            where simd_dot(edge.normalA, edge.normalB) <= flattest {
+                consider(edge.start, edge.end)
+            }
         }
+        guard let nearest, nearest.distance <= maxReach else { return false }
+        if nearest.distance <= baseReach { return true }
 
-        let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
-        let sharp = EdgeTopology.selectableEdges(from: body.render).filter {
-            simd_dot($0.normalA, $0.normalB) <= flattest
+        // Past the pointer's reach (touch only): no more than a quarter of
+        // the face's width there, so a narrow face keeps the pointer's reach.
+        guard let face = FaceTopology.planarFace(in: body.render, seedTriangle: hit.triangleIndex)
+        else { return false }
+        let width = Self.faceChordWidth(face: face, localPoint: local,
+                                        edgeDirection: nearest.end - nearest.start)
+        let reach = Self.touchEdgeReach(faceWidth: width, base: Double(baseReach),
+                                        maximum: Double(maxReach))
+        return Double(nearest.distance) <= reach
+    }
+
+    /// The edge reach of the current tap, in points: wider for a Pencil or
+    /// finger than for a pointer.
+    var edgeTapReachPoints: Double {
+        tapInput == .pointer ? Self.edgeTapPoints : Self.edgeTapTouchPoints
+    }
+
+    /// A touch tap's edge reach on a face `faceWidth` wide (same units as
+    /// `base`/`maximum`): a quarter of the width, never below `base` nor
+    /// above `maximum`. No width known keeps `base`.
+    nonisolated static func touchEdgeReach(faceWidth: Double?, base: Double, maximum: Double) -> Double {
+        guard let faceWidth else { return base }
+        return min(maximum, max(base, faceWidth / 4))
+    }
+
+    /// Width of `face` through `localPoint`, measured perpendicular to an
+    /// edge running along `edgeDirection` (body-local). Nil when the chord
+    /// does not cross the boundary on both sides.
+    nonisolated static func faceChordWidth(
+        face: PlanarFace, localPoint: SIMD3<Float>, edgeDirection: SIMD3<Float>
+    ) -> Double? {
+        let p = SIMD3<Double>(localPoint) - face.origin
+        let d = SIMD3<Double>(edgeDirection)
+        let point = SIMD2(simd_dot(p, face.basisX), simd_dot(p, face.basisY))
+        let along = SIMD2(simd_dot(d, face.basisX), simd_dot(d, face.basisY))
+        guard simd_length(along) > 1e-12 else { return nil }
+        let unit = simd_normalize(along)
+        return chordWidth(through: point, direction: SIMD2(-unit.y, unit.x),
+                          loops: [face.outline] + face.holes)
+    }
+
+    /// Length of the chord of the region bounded by `loops` (closed
+    /// polygons) along the line through `point` in `direction`: from the
+    /// nearest boundary crossing on one side to the nearest on the other.
+    nonisolated static func chordWidth(
+        through point: SIMD2<Double>, direction: SIMD2<Double>, loops: [[SIMD2<Double>]]
+    ) -> Double? {
+        let dirLength = simd_length(direction)
+        guard dirLength > 1e-12 else { return nil }
+        let u = direction / dirLength
+        var ahead = Double.infinity
+        var behind = -Double.infinity
+        for loop in loops where loop.count >= 2 {
+            for i in 0..<loop.count {
+                let a = loop[i]
+                let b = loop[(i + 1) % loop.count]
+                let e = b - a
+                // Solve point + s·u = a + t·e.
+                let denom = u.x * e.y - u.y * e.x
+                guard abs(denom) > 1e-12 else { continue }
+                let w = a - point
+                let s = (w.x * e.y - w.y * e.x) / denom
+                let t = (w.x * u.y - w.y * u.x) / denom
+                guard t >= 0, t <= 1 else { continue }
+                if s >= 0 { ahead = min(ahead, s) } else { behind = max(behind, s) }
+            }
         }
-        guard !sharp.isEmpty else { return false }
-        return sharp.contains { Self.pointSegmentDistance(local, $0.start, $0.end) <= tolerance }
+        guard ahead.isFinite, behind.isFinite else { return nil }
+        return ahead - behind
+    }
+
+    /// A tap that just missed a body beside one of its edges: the nearest
+    /// sharp (or kernel) edge within the tap's reach of the ray, and a ray
+    /// in the same direction moved to pass a hair inside the solid at that
+    /// edge, with its hit. Without this, half of a silhouette edge's target
+    /// lies off the body and a tap there deselects. Nil when no edge is in
+    /// reach or the moved ray does not land on that body by that edge
+    /// (an edge hidden behind the body). `pickScene` searches other bodies
+    /// than the ones on screen.
+    func edgeBesideBody(
+        ray: Ray, in pickScene: ViewportScene? = nil
+    ) -> (ray: Ray, hit: PickHit, edge: SelectableEdge)? {
+        let scene = pickScene ?? self.scene
+        struct Candidate {
+            var bodyID: BodyID
+            var distance: Float
+            var depth: Float
+            var edgePoint: SIMD3<Float>
+            var target: SIMD3<Float>
+            var edge: SelectableEdge
+        }
+        let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
+        let reachWorld = Float(edgeTapReachPoints * worldPerPoint)
+        let nudgeWorld = Float(Self.edgeBesideNudgePoints * worldPerPoint)
+        var candidates: [Candidate] = []
+        for drawable in scene.bodies where !drawable.isTranslucent {
+            let matrix = drawable.modelMatrix
+            let scale = simd_length(SIMD3(matrix.columns.0.x, matrix.columns.0.y, matrix.columns.0.z))
+            guard scale > 1e-9 else { continue }
+            let reach = reachWorld / scale
+            let localRay = ray.transformed(by: simd_inverse(matrix))
+            let mesh = drawable.renderMesh
+            let aabb = mesh.localAABB
+            let grow = SIMD3<Float>(repeating: reach)
+            guard HitTester.slabTest(ray: localRay, min: aabb.min - grow, max: aabb.max + grow)
+            else { continue }
+            let isKernel = mesh.kernelEdgeSegments != nil
+            for edge in EdgeTopology.selectableEdges(from: mesh)
+            where isKernel || simd_dot(edge.normalA, edge.normalB) <= flattest {
+                let closest = Self.rayClosestApproach(
+                    origin: localRay.origin, direction: localRay.direction,
+                    start: edge.start, end: edge.end)
+                guard closest.distance <= reach else { continue }
+                let inward = -(edge.normalA + edge.normalB)
+                let inwardLength = simd_length(inward)
+                guard inwardLength > 1e-6 else { continue }
+                let target = closest.segmentPoint + inward / inwardLength * (nudgeWorld / scale)
+                let edge4 = matrix * SIMD4(closest.segmentPoint, 1)
+                let target4 = matrix * SIMD4(target, 1)
+                candidates.append(Candidate(
+                    bodyID: drawable.id,
+                    distance: closest.distance * scale,
+                    depth: closest.rayParameter * scale,
+                    edgePoint: SIMD3(edge4.x, edge4.y, edge4.z),
+                    target: SIMD3(target4.x, target4.y, target4.z),
+                    edge: edge))
+            }
+        }
+        guard let best = candidates.map(\.distance).min() else { return nil }
+        let tie = best + Float(Self.edgeBesideTiePoints * worldPerPoint)
+        guard let chosen = candidates.filter({ $0.distance <= tie }).min(by: { $0.depth < $1.depth })
+        else { return nil }
+
+        let along = simd_dot(chosen.target - ray.origin, ray.direction)
+        let moved = Ray(origin: chosen.target - ray.direction * along, direction: ray.direction)
+        guard let hit = HitTester.pickBody(ray: moved, in: scene), hit.bodyID == chosen.bodyID,
+              simd_length(hit.worldPoint - chosen.edgePoint) <= max(reachWorld, nudgeWorld * 20)
+        else { return nil }
+        return (moved, hit, chosen.edge)
+    }
+
+    /// Closest approach between a ray (parameter ≥ 0) and a segment: the
+    /// gap, the ray parameter, and the point on the segment.
+    nonisolated static func rayClosestApproach(
+        origin: SIMD3<Float>, direction: SIMD3<Float>,
+        start: SIMD3<Float>, end: SIMD3<Float>
+    ) -> (distance: Float, rayParameter: Float, segmentPoint: SIMD3<Float>) {
+        let v = end - start
+        let w = origin - start
+        let b = simd_dot(direction, v)
+        let c = simd_dot(v, v)
+        let d = simd_dot(direction, w)
+        let e = simd_dot(v, w)
+        var s: Float = 0
+        if c > 1e-12 {
+            let denom = c - b * b   // |direction| = 1
+            s = denom > 1e-9 * c ? (e - d * b) / denom : e / c
+            s = max(0, min(1, s))
+        }
+        // Clamp the ray, then re-solve the segment for that ray point.
+        var t = max(0, simd_dot(start + v * s - origin, direction))
+        if c > 1e-12 {
+            s = max(0, min(1, simd_dot(origin + direction * t - start, v) / c))
+            t = max(0, simd_dot(start + v * s - origin, direction))
+        }
+        let onSegment = start + v * s
+        return (simd_length(origin + direction * t - onSegment), t, onSegment)
     }
 
     static func pointSegmentDistance(

@@ -970,7 +970,10 @@ extension EditorViewModel {
     /// the pick on that body (a blend stays single-body).
     func handleBlendEdgeTap(ray: Ray, kind: BlendKind) {
         guard !isComputingBlendCommit else { return }
-        guard let hit = HitTester.pickBody(ray: ray, in: scene) else {
+        // A tap just off a body beside an edge adds that edge, as on it.
+        let onBody = HitTester.pickBody(ray: ray, in: scene)
+        let beside = onBody == nil ? blendEdgeToAddBeside(ray: ray) : nil
+        guard let hit = onBody ?? beside?.hit else {
             // A tap in empty space finishes the tool: apply what is showing,
             // or leave when there is nothing to apply. Not while a release
             // still settles: what it settles at may be applicable.
@@ -1009,22 +1012,19 @@ extension EditorViewModel {
         // selected that instead, so it read as a mis-hit rather than as a
         // missing feature.
         let edges = EdgeTopology.selectableEdges(from: body.render)
-        guard let nearest = edges.min(by: {
+        guard let nearest = beside?.edge ?? edges.min(by: {
             Self.pointSegmentDistance(localPoint, $0.start, $0.end)
                 < Self.pointSegmentDistance(localPoint, $1.start, $1.end)
         }) else { return }
 
-        func isSelected(_ edge: SelectableEdge) -> Int? {
-            blendSelectedEdges.firstIndex {
-                simd_length($0.midpoint - edge.midpoint) < 1e-4
-            }
-        }
+        func isSelected(_ edge: SelectableEdge) -> Int? { blendSelectionIndex(of: edge) }
 
         // A tap on the FACE — well clear of every edge — blends every edge of
         // that planar face at once (bug report e07493b5: "tap the top of a
         // cube and chamfer all four corners of that side"); near an edge the
-        // tap still means that one edge, as it always has.
-        if let faceEdges = blendFaceEdges(
+        // tap still means that one edge, as it always has. So does a tap beside
+        // the body.
+        if onBody != nil, let faceEdges = blendFaceEdges(
             body: body, hit: hit, ray: ray, nearest: nearest, edges: edges) {
             // Toggle the face's edges as a unit: all selected → deselect all.
             if faceEdges.allSatisfy({ isSelected($0) != nil }) {
@@ -1058,6 +1058,40 @@ extension EditorViewModel {
         }
         blendSelectionBRepID = blendSelectedEdges.isEmpty ? nil : body.brep.map(ObjectIdentifier.init)
         updateBlendPreview()
+    }
+
+    /// The edge a tap just off a body adds to the blend. Such a tap only ever
+    /// adds: beside an edge already picked, or beside another body while edges
+    /// are picked, it is nil and the tap is the empty one that finishes the
+    /// tool. Taking an edge away, or starting over on another body, needs a
+    /// tap on the body itself.
+    private func blendEdgeToAddBeside(ray: Ray) -> (hit: PickHit, edge: SelectableEdge)? {
+        // Look on the body as it was before the blend, whose edges are the
+        // ones picked. Beside a wide round the preview's nearest edge is the
+        // round's border, which can lie closer to the opposite edge.
+        var unblended = scene
+        if let source = blendSource {
+            unblended.bodies.removeAll { $0.id == source.id || $0.id == approxBlendPreviewID }
+            unblended.bodies.append(BodyDrawable(
+                id: source.id,
+                renderMesh: source.render,
+                edges: source.edges,
+                meshRevision: source.meshRevision,
+                modelMatrix: source.transform.matrixFloat,
+                baseColor: SIMD4(repeating: 1),
+                selectionState: SelectionStateNone.rawValue
+            ))
+        }
+        guard let beside = edgeBesideBody(ray: ray, in: unblended) else { return nil }
+        if blendEditingFeature != nil || !blendSelectedEdges.isEmpty {
+            guard beside.hit.bodyID == blendBodyID, blendSelectionIndex(of: beside.edge) == nil
+            else { return nil }
+        }
+        return (beside.hit, beside.edge)
+    }
+
+    private func blendSelectionIndex(of edge: SelectableEdge) -> Int? {
+        blendSelectedEdges.firstIndex { simd_length($0.midpoint - edge.midpoint) < 1e-4 }
     }
 
     /// The selectable edges bounding the planar face under a tap, when the
