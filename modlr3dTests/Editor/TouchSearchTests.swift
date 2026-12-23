@@ -204,6 +204,38 @@ final class TouchSearchTests: XCTestCase {
         }
     }
 
+    /// Sharing only an edge (the box's x = 4, z = 0) or a corner is not
+    /// contact a Union joins across.
+    func testAnEdgeOrACornerDoesNotJoinOnAnExplicitUnion() throws {
+        for tool in Tool.allCases {
+            for base in [3.0, 10] {
+                let vm = try makeViewModel()
+                let beside = addBox(vm, x: 6, z: 2, base: base)
+                try arm(tool, vm)
+                vm.setBooleanOverride(.union)
+                vm.commitTool()
+                waitDone(vm)
+                XCTAssertEqual(vm.session.document.bodies.count, 2, "\(tool) \(base)")
+                XCTAssertEqual(try bodyVolume(vm, beside), 64, accuracy: 1e-6, "\(tool) \(base)")
+            }
+        }
+    }
+
+    /// A body met only along an edge comes first in the document: Union still
+    /// joins the one the tool runs into.
+    func testUnionPassesOverAnEdgeForTheBodyItOverlaps() throws {
+        for tool in Tool.allCases {
+            let vm = try makeViewModel()
+            let edge = addBox(vm, x: 6, z: 2), a = addBox(vm, x: 4, z: -2)
+            try arm(tool, vm)
+            vm.setBooleanOverride(.union)
+            vm.commitTool()
+            waitDone(vm)
+            XCTAssertEqual(try bodyVolume(vm, edge), 64, accuracy: 1e-6, "\(tool)")
+            XCTAssertEqual(try bodyVolume(vm, a), 192, accuracy: 1e-3, "\(tool)")
+        }
+    }
+
     func testSubtractCutsEveryBodyItMeetsInOneUndoStep() throws {
         for tool in Tool.allCases {
             let vm = try makeViewModel()

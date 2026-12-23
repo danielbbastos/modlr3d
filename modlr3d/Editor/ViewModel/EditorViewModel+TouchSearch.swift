@@ -85,9 +85,9 @@ nonisolated struct TouchSearch {
     }
 
     /// Whether the tool shares volume with `target` or, for an explicit Union
-    /// (`countsContact`), at least touches it. The kernel answers when both
-    /// are exact; the mesh intersection, slow against a coil, only when it
-    /// can't.
+    /// (`countsContact`), at least shares a face with it. The kernel answers
+    /// when both are exact; the mesh intersection, slow against a coil, only
+    /// when it can't, or to tell what kind of contact a Union has.
     ///
     /// "Touch" needs real overlap volume: a body merely flush against the
     /// tool (a shared wall) intersects into zero-volume slivers and must stay
@@ -102,19 +102,22 @@ nonisolated struct TouchSearch {
     ) -> Bool {
         if let tool, let brep = target.brep,
            let world = OCCTKernel.transformed(brep, by: target.transform) {
-            if let gap = OCCTKernel.minimumDistance(world, tool) {
-                if gap > 1e-4 { return false }
-                if countsContact { return true }
-            }
+            if let gap = OCCTKernel.minimumDistance(world, tool), gap > 1e-4 { return false }
+            var shared: Double?
             if case let .success(outcome) = OCCTKernel.booleanResult(
                 world, tool, op: OCCTKernel.booleanOp(.intersect)) {
-                return OCCTKernel.volume(outcome.handle) > 1e-4
-            }
-            // No common solid: flush contact, or an intersection the kernel got
-            // wrong. A cut tells which by what it takes off the body.
-            if case let .success(outcome) = OCCTKernel.booleanResult(
+                shared = OCCTKernel.volume(outcome.handle)
+            } else if case let .success(outcome) = OCCTKernel.booleanResult(
                 world, tool, op: OCCTKernel.booleanOp(.subtract)) {
-                return OCCTKernel.volume(world) - OCCTKernel.volume(outcome.handle) > 1e-4
+                // No common solid: flush contact, or an intersection the kernel
+                // got wrong. A cut tells which by what it takes off the body.
+                shared = OCCTKernel.volume(world) - OCCTKernel.volume(outcome.handle)
+            }
+            if let shared {
+                if shared > 1e-4 { return true }
+                if !countsContact { return false }
+                // Contact only: the meshes below tell a shared face, which a
+                // Union joins, from a mere edge or corner, which it must not.
             }
         }
         #if DEBUG
