@@ -55,7 +55,9 @@ extension EditorViewModel {
         case .scale: cancelScaleEntry()
         case .rotate: cancelRotateAxis()
         case .pattern: cancelPattern()
-        case .primitive: finishEditing()
+        case .primitive:
+            loadPrimitiveDraft() // what was typed is not wanted
+            finishEditing()
         case nil: break
         }
     }
@@ -84,14 +86,31 @@ extension EditorViewModel {
     /// The primitive edit's fields (W/D/H, R/H or R), as typed in the options
     /// window, pushed as one undoable resize when they differ from the body.
     func commitPrimitiveDraft() {
-        guard let spec = editingPrimitiveBody?.primitive,
+        guard let id = mode.primitiveBodyID else { return }
+        commitPrimitiveDraft(for: id)
+        // The draft follows what the body now is (a clamp to 0.01, say).
+        loadPrimitiveDraft()
+    }
+
+    func loadPrimitiveDraft() {
+        primitiveDraftBase = editingPrimitiveBody?.primitive
+        primitiveDraft = primitiveDraftBase.map(PrimitiveFields.values(for:)) ?? []
+    }
+
+    /// `mode` left or changed the primitive being edited, whatever did it (a
+    /// row in Items, another tool): sizes typed so far count, as with Done.
+    func primitiveEditChanged(from old: EditorMode) {
+        if let id = old.primitiveBodyID { commitPrimitiveDraft(for: id) }
+        loadPrimitiveDraft()
+    }
+
+    private func commitPrimitiveDraft(for id: BodyID) {
+        guard let spec = session.document.body(with: id)?.primitive, spec == primitiveDraftBase,
               let newSpec = PrimitiveFields.spec(from: primitiveDraft, like: spec)
         else { return }
-        // Nothing typed (or a stale draft equal to the body): no resize, so
-        // opening and closing the window never adds an undo step.
-        if newSpec != spec { commitPrimitiveSpec(newSpec) }
-        // The draft follows what the body now is (a clamp to 0.01, say).
-        primitiveDraft = PrimitiveFields.values(for: editingPrimitiveBody?.primitive ?? newSpec)
+        // Nothing typed: no resize, so opening and closing the window never
+        // adds an undo step.
+        if newSpec != spec { commitPrimitiveSpec(newSpec, for: id) }
     }
 }
 

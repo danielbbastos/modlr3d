@@ -102,6 +102,7 @@ final class EditorViewModel {
             if mode.sketchID != oldValue.sketchID { pendingSketchMirrorIDs = [] }
             // An Items plane selection lives only while idle.
             if mode != .idle { selectedPlaneID = nil; modelSketchMoveToolArmed = false }
+            if mode.primitiveBodyID != oldValue.primitiveBodyID { primitiveEditChanged(from: oldValue) }
         }
     }
     var selection: Set<BodyID> = []
@@ -4069,6 +4070,9 @@ final class EditorViewModel {
     /// The primitive edit's field values while the options window edits
     /// them (`commitPrimitiveDraft`); reset whenever the edited body changes.
     var primitiveDraft: [Double] = []
+    /// The size the draft was filled in from. When the body has another one
+    /// by now (an undo, a drag), the draft is stale and is not pushed.
+    var primitiveDraftBase: PrimitiveSpec?
 
     /// What is typed in the Extrude Distance field. Held here, not in the
     /// window, so the top pill's Apply can settle typed text before it

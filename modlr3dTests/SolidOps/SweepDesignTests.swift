@@ -246,6 +246,65 @@ final class SweepDesignTests: XCTestCase {
         XCTAssertEqual(box.max.y, 10, accuracy: 1e-3)
     }
 
+    // MARK: Closed paths
+
+    /// Four sides of a 20 x 20 frame, from the corner the profile sits on.
+    private var frame: [SweepPathSegment] {
+        let q: [SIMD3<Double>] = [.zero, SIMD3(0, 20, 0), SIMD3(20, 20, 0), SIMD3(20, 0, 0)]
+        return (0..<4).map { line(q[$0], q[($0 + 1) % 4]) }
+    }
+
+    /// The corner a closed path starts at is a corner like the others: no
+    /// notch outside it, no caps left inside.
+    func testAFrameIsMitredWhereItStarts() throws {
+        for design in [SweepDesign(path: frame), SweepDesign(path: frame, position: .closestEndpoint)] {
+            let solid = try check(design, volume: 4 * 80, tolerance: 1e-6)
+            let box = try XCTUnwrap(OCCTKernel.bounds(solid))
+            XCTAssertEqual(box.min.x, -1, accuracy: 1e-3)
+            XCTAssertEqual(box.min.y, -1, accuracy: 1e-3)
+            XCTAssertEqual(box.max.x, 21, accuracy: 1e-3)
+            let (outer, _) = try profiles([square])
+            let plan = try XCTUnwrap(ApproximateSweep.plan(profile: outer, holes: [], plane: .ground))
+            let layout = try ApproximateSweep.layout(plan, design: design).get()
+            XCTAssertTrue(layout.isClosed)
+            let points = ApproximateSweep.euclidMesh(plan, layout: layout).polygons.flatMap { $0.vertices.map(\.position) }
+            XCTAssertTrue(points.contains { ($0 - Vector(-1, -1, 1)).length < 1e-6 }, "the corner's outer point")
+            let lines = ApproximateSweep.build(plan, layout: layout).edges.segments
+            for i in stride(from: 0, to: lines.count - 1, by: 2) {
+                XCTAssertFalse(abs(lines[i].y - 10) < 1e-3 && abs(lines[i + 1].y - 10) < 1e-3, "no seam line mid-side")
+            }
+            // Four walls on five pieces (one side is begun in its middle).
+            XCTAssertEqual(OCCTKernel.faceInfo(solid).count, 20, "no caps in the exact solid either")
+            let named = try SweepSolidKit.build(profile: outer, holes: [], plane: .ground, design: design,
+                                                node: FeatureID()).get().names
+            XCTAssertEqual(Set(named.values).count, named.count, "no shared names")
+            XCTAssertEqual(named.count, 20, "every face named")
+        }
+    }
+
+    func testClosedPathsBuildEveryWay() throws {
+        try check(SweepDesign(path: frame, corner: .round), volume: nil, meshTolerance: 0.03)
+        try check(SweepDesign(path: frame, twist: Expr(value: 360)), volume: nil, meshTolerance: 0.03)
+        try check(SweepDesign(path: frame, twist: Expr(value: 45), scale: Expr(value: 1.2)), volume: nil,
+                  meshTolerance: 0.03)
+        // Two arcs meeting at two corners.
+        let lens = [SweepPathSegment(shape: .arc, points: [.zero, SIMD3(4, 10, 0), SIMD3(0, 20, 0)]),
+                    SweepPathSegment(shape: .arc, points: [SIMD3(0, 20, 0), SIMD3(-4, 10, 0), .zero])]
+        try check(SweepDesign(path: lens), volume: nil)
+    }
+
+    func testSplittingAPieceKeepsTheCurve() {
+        for piece in frame + bend + curve {
+            let (a, b, u) = piece.split()
+            XCTAssertEqual(simd_distance(a.end, b.start), 0)
+            let whole = SweepCurve(piece), first = SweepCurve(a), second = SweepCurve(b)
+            for t in [0.0, 0.3, 0.8, 1] {
+                XCTAssertLessThan(simd_distance(first.point(t), whole.point(u * t)), 1e-9)
+                XCTAssertLessThan(simd_distance(second.point(t), whole.point(u + (1 - u) * t)), 1e-9)
+            }
+        }
+    }
+
     // MARK: Refusals
 
     func testWhatCannotBeBuiltSaysWhy() throws {
@@ -264,6 +323,18 @@ final class SweepDesignTests: XCTestCase {
         // Half a turn tighter than the profile is wide.
         let tight = SweepPathSegment(shape: .arc, points: [.zero, SIMD3(0.5, 0.5, 0), SIMD3(1, 0, 0)])
         XCTAssertEqual(problem(SweepDesign(path: [tight])), .tooTight)
+        // A mitre whose point would be ten times as long as the profile.
+        let sharp = [line(.zero, SIMD3(0, 20, 0)), line(SIMD3(0, 20, 0), SIMD3(3, 1, 0))]
+        XCTAssertEqual(problem(SweepDesign(path: sharp)), .tooTight)
+        XCTAssertNil(problem(SweepDesign(path: sharp, corner: .round)))
+        // Fixed sections: up and over, up and sideways, and back down.
+        let arch = [SweepPathSegment(shape: .arc, points: [.zero, SIMD3(20, 20, 0), SIMD3(40, 0, 0)])]
+        XCTAssertEqual(problem(SweepDesign(path: arch, orientation: .parallelToProfile)), .turnsBack)
+        XCTAssertNil(problem(SweepDesign(path: arch)))
+        XCTAssertEqual(problem(SweepDesign(path: corner, orientation: .parallelToProfile)), .alongProfilePlane)
+        XCTAssertEqual(problem(SweepDesign(path: frame, orientation: .parallelToProfile)), .turnsBack)
+        // Ending level is fine: the walls still rise all the way.
+        XCTAssertNil(problem(SweepDesign(path: bend, orientation: .parallelToProfile, twist: Expr(value: 5000))))
     }
 
     // MARK: Files

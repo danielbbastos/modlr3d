@@ -157,6 +157,7 @@ struct BodyToolOptionsForm: View {
                         .multilineTextAlignment(.trailing)
                         .keyboardType(.decimalPad)
                         .accessibilityIdentifier("AxisLengthField")
+                        .reportsNumberEntry()
                     Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -192,6 +193,7 @@ struct BodyToolOptionsForm: View {
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneOffsetField")
+                            .reportsNumberEntry()
                         Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -208,6 +210,7 @@ struct BodyToolOptionsForm: View {
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneAngleField")
+                            .reportsNumberEntry()
                         Text("°").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -224,6 +227,7 @@ struct BodyToolOptionsForm: View {
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.decimalPad)
                             .accessibilityIdentifier("PlaneCurvePositionField")
+                            .reportsNumberEntry()
                         Text("%").font(.caption).foregroundStyle(.secondary)
                     }
                 }

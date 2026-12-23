@@ -196,6 +196,10 @@ nonisolated enum ApproximateSweep {
             }
             out.append(Band(rings: fan))
         }
+        // A ring closes on the very same points.
+        if layout.isClosed, let first = out.first, let last = out.indices.last {
+            for l in first.rings.indices { out[last].rings[l][out[last].rings[l].count - 1] = first.rings[l][0] }
+        }
         return out
     }
 
@@ -247,7 +251,7 @@ nonisolated enum ApproximateSweep {
         _ plan: Plan, _ layout: SweepLayout,
         emit: (_ corners: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>), _ normal: SIMD3<Double>) -> Void
     ) {
-        guard let first = layout.runs.first?.sections.first,
+        guard !layout.isClosed, let first = layout.runs.first?.sections.first,
               let last = layout.runs.last?.sections.last else { return }
         for (section, atEnd) in [(first, false), (last, true)] {
             let up = unit(simd_cross(section.u, section.v))
@@ -313,8 +317,9 @@ nonisolated enum ApproximateSweep {
                         segments.append(f(rings[j + 1][i]))
                     }
                 }
-                if b == 0 { ring(rings[0]) }
-                if b == bands.count - 1 || !rounded { ring(rings[rings.count - 1]) }
+                let isLast = b == bands.count - 1
+                if b == 0, !layout.isClosed { ring(rings[0]) }
+                if isLast ? !layout.isClosed : !rounded { ring(rings[rings.count - 1]) }
             }
         }
         return (RenderMesh(positions: positions, normals: normals, indices: indices),

@@ -281,9 +281,8 @@ extension EditorViewModel {
         updateModeForSelection(anchor: id)
     }
 
-    func commitPrimitiveSpec(_ newSpec: PrimitiveSpec) {
-        guard case .editingPrimitive(let id) = mode,
-              let body = session.document.body(with: id),
+    func commitPrimitiveSpec(_ newSpec: PrimitiveSpec, for id: BodyID) {
+        guard let body = session.document.body(with: id),
               let currentSpec = body.primitive,
               currentSpec != newSpec
         else { return }

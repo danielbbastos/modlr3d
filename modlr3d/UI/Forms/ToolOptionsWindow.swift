@@ -56,6 +56,21 @@ struct NumberEntryActiveKey: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+/// For a plain `TextField` in the window (the shared number fields report
+/// themselves): it writes its value only when Return or leaving it ends the
+/// typing, so Return must not reach Apply before that.
+private struct ReportsNumberEntry: ViewModifier {
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content.focused($focused).preference(key: NumberEntryActiveKey.self, value: focused)
+    }
+}
+
+extension View {
+    func reportsNumberEntry() -> some View { modifier(ReportsNumberEntry()) }
+}
+
 struct ToolOptionsWindow: View {
     @Bindable var viewModel: EditorViewModel
 

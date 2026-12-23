@@ -75,6 +75,38 @@ nonisolated struct SweepPathSegment: Codable, Hashable, Sendable {
     func translated(by delta: SIMD3<Double>) -> SweepPathSegment {
         SweepPathSegment(shape: shape, points: points.map { $0 + delta }, intervals: intervals)
     }
+
+    /// The same curve in two pieces, cut about halfway: at the parameter `u`.
+    func split() -> (first: SweepPathSegment, second: SweepPathSegment, u: Double) {
+        let curve = SweepCurve(self)
+        switch shape {
+        case .line:
+            let middle = curve.point(0.5)
+            return (SweepPathSegment(shape: .line, points: [start, middle]),
+                    SweepPathSegment(shape: .line, points: [middle, end]), 0.5)
+        case .arc:
+            let middle = curve.point(0.5)
+            return (SweepPathSegment(shape: .arc, points: [start, curve.point(0.25), middle]),
+                    SweepPathSegment(shape: .arc, points: [middle, curve.point(0.75), end]), 0.5)
+        case .spline:
+            let spans = (points.count - 1) / 3
+            if spans > 1 {
+                let k = spans / 2
+                return (SweepPathSegment(shape: .spline, points: Array(points[...(3 * k)]),
+                                         intervals: intervals.map { Array($0[..<k]) }),
+                        SweepPathSegment(shape: .spline, points: Array(points[(3 * k)...]),
+                                         intervals: intervals.map { Array($0[k...]) }),
+                        Double(k) / Double(spans))
+            }
+            func middle(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> { (a + b) / 2 }
+            let ab = middle(points[0], points[1]), bc = middle(points[1], points[2])
+            let cd = middle(points[2], points[3])
+            let abc = middle(ab, bc), bcd = middle(bc, cd), cut = middle(abc, bcd)
+            let half = intervals.map { $0.map { $0 / 2 } }
+            return (SweepPathSegment(shape: .spline, points: [points[0], ab, abc, cut], intervals: half),
+                    SweepPathSegment(shape: .spline, points: [cut, bcd, cd, points[3]], intervals: half), 0.5)
+        }
+    }
 }
 
 nonisolated struct SweepDesign: Codable, Hashable, Sendable {
@@ -368,6 +400,7 @@ nonisolated struct SweepLayout: Sendable {
     enum Problem: Error, Equatable, Sendable {
         case noPath
         case alongProfilePlane
+        case turnsBack
         case badScale
         case badTwist
         case tooTight
@@ -377,6 +410,8 @@ nonisolated struct SweepLayout: Sendable {
             case .noPath: return L("Pick at least one line, arc or spline for the path.")
             case .alongProfilePlane:
                 return L("The path runs along the profile's plane. Set Orientation to Normal to Path.")
+            case .turnsBack:
+                return L("The path turns back past the profile's plane. Set Orientation to Normal to Path.")
             case .badScale: return L("The end scale must be between 0.01 and 100.")
             case .badTwist: return L("That is too much twist. The most is 100 turns.")
             case .tooTight: return L("The path bends too tightly for this profile.")
@@ -427,6 +462,9 @@ nonisolated struct SweepLayout: Sendable {
     /// Whether `u` x `v` points along the path (false: the profile's normal
     /// points against it, and loops wind the other way).
     var facesForward: Bool
+    /// The path ends where it began and the last section is the first one:
+    /// a ring, with no caps.
+    var isClosed: Bool
     /// The section at the far end before any twist, for the handle.
     var untwistedEnd: Section
     /// What a twist turns about at the far end.
@@ -437,6 +475,11 @@ nonisolated struct SweepLayout: Sendable {
     /// Direction change below which a joint counts as smooth (the kernel's
     /// own pipe tolerance is about the same).
     static let smoothJoint = 0.5 * Double.pi / 180
+    /// A path whose ends are this close is closed.
+    private static let closedGap = 1e-4
+    /// cos of half the sharpest turn a mitre can take (about 169 degrees):
+    /// past it the corner's point runs off to nowhere.
+    private static let sharpestMitre = 0.1
 
     private struct Sample {
         var segment: Int
@@ -458,6 +501,11 @@ nonisolated struct SweepLayout: Sendable {
         guard twist.isFinite, abs(design.twist.value) <= SweepDesign.maxTwist else { return .failure(.badTwist) }
         var path = design.path.filter(\.isUsable)
         guard !path.isEmpty, profile.loop.count >= 3 else { return .failure(.noPath) }
+        let parallel = design.orientation == .parallelToProfile
+        let last = path.count - 1
+        let pathCloses = !parallel && (last > 0 || path[0].shape == .spline)
+            && simd_distance(path[0].start, path[last].end) <= closedGap
+        if pathCloses { path[last].points[path[last].points.count - 1] = path[0].start }
 
         var samples = sample(path, maxTurn: maxTurn)
         var length = samples[samples.count - 1].s
@@ -475,8 +523,17 @@ nonisolated struct SweepLayout: Sendable {
         let centroid = plane.toWorld(profile.centroid)
         var anchor = findAnchor(samples, path: path, position: design.position,
                                 plane: plane, normal: normal, centroid: centroid)
-        // The sweep starts at whichever end is nearer along the path.
-        if anchor.s > length / 2 + 1e-9 {
+        if pathCloses, angle(samples[samples.count - 1].tangent, samples[0].tangent) > smoothJoint {
+            // Closed at a corner: started mid-piece instead, that corner is
+            // one like the others.
+            (path, anchor) = restarted(path, anchor)
+            samples = sample(path, maxTurn: maxTurn, maxStep: maxStep)
+            length = samples[samples.count - 1].s
+            if let before = samples.last(where: { $0.segment == anchor.segment && $0.u <= anchor.u }) {
+                anchor.s = before.s + simd_distance(before.point, anchor.point)
+            }
+        } else if anchor.s > length / 2 + 1e-9 {
+            // The sweep starts at whichever end is nearer along the path.
             path = path.reversed().map { $0.reversed() }
             let old = anchor
             samples = sample(path, maxTurn: maxTurn, maxStep: maxStep)
@@ -498,19 +555,23 @@ nonisolated struct SweepLayout: Sendable {
         let anchorIndex = insert(anchor, delta: delta, into: &samples, path: path)
         let anchorTangent = samples[anchorIndex].tangent
 
-        let parallel = design.orientation == .parallelToProfile
-        let along = simd_dot(normal, anchorTangent)
         let forward: Bool
         if parallel {
-            // The side the path leaves on decides which way loops face.
-            var side = 0.0
-            for sample in samples { side += simd_dot(sample.tangent, normal) }
-            guard samples.contains(where: { abs(simd_dot($0.tangent, normal)) > 1e-3 }) else {
-                return .failure(.alongProfilePlane)
+            // Sections that never turn must keep moving to one side of the
+            // profile's plane: along it the walls have no thickness, and back
+            // through it they overlap, which the kernel does not notice.
+            var rises = false, falls = false, flat = false
+            for (a, b) in zip(samples, samples.dropFirst()) {
+                let step = b.point - a.point, size = simd_length(step)
+                guard size > 1e-9 else { continue }
+                let height = simd_dot(step, normal)
+                if abs(height) <= 1e-6 * size { flat = true } else if height > 0 { rises = true } else { falls = true }
             }
-            forward = side >= 0
+            if rises && falls { return .failure(.turnsBack) }
+            if flat || !(rises || falls) { return .failure(.alongProfilePlane) }
+            forward = rises
         } else {
-            forward = along >= 0
+            forward = simd_dot(normal, anchorTangent) >= 0
         }
 
         // Unscaled, untwisted frames: square to the path by minimal turning
@@ -537,13 +598,19 @@ nonisolated struct SweepLayout: Sendable {
         var runRanges: [Range<Int>] = []
         var runStart = 0
         for i in 1..<samples.count where samples[i].segment != samples[i - 1].segment {
-            let cosine = simd_dot(samples[i].tangent, samples[i - 1].tangent)
-            if acos(min(max(cosine, -1), 1)) > smoothJoint {
+            if angle(samples[i].tangent, samples[i - 1].tangent) > smoothJoint {
                 runRanges.append(runStart..<i)
                 runStart = i
             }
         }
         runRanges.append(runStart..<samples.count)
+        let mitred = !parallel && design.corner == .mitre
+        if mitred {
+            for range in runRanges.dropFirst() {
+                let into = samples[range.lowerBound - 1].tangent, out = samples[range.lowerBound].tangent
+                guard cos(angle(into, out) / 2) >= sharpestMitre else { return .failure(.tooTight) }
+            }
+        }
 
         let anchorS = samples[anchorIndex].s
         func twistAxis(_ i: Int) -> SIMD3<Double> {
@@ -564,16 +631,13 @@ nonisolated struct SweepLayout: Sendable {
         /// Along-path shift per unit of (unscaled frame) offset at a mitre.
         func shear(_ i: Int, toward other: SIMD3<Double>) -> SIMD2<Double> {
             let t = samples[i].tangent
-            let sum = t + other
-            guard simd_length(sum) > 1e-6 else { return .zero }
-            let b = simd_normalize(sum)
-            let tb = max(simd_dot(t, b), 0.1)
+            let b = simd_normalize(t + other)
+            let tb = simd_dot(t, b)
             return SIMD2(-simd_dot(us[i], b) / tb, -simd_dot(vs[i], b) / tb)
         }
         for (r, range) in runRanges.enumerated() {
             let first = range.lowerBound, last = range.upperBound - 1
             let s0 = samples[first].s, s1 = samples[last].s
-            let mitred = !parallel && design.corner == .mitre
             let startShear = mitred && r > 0
                 ? shear(first, toward: samples[first - 1].tangent) : .zero
             let endShear = mitred && r + 1 < runRanges.count
@@ -627,12 +691,17 @@ nonisolated struct SweepLayout: Sendable {
                     outward: simd_length(inward) > 1e-9 ? -simd_normalize(inward) : us[last]))
             }
         }
+        var isClosed = false
+        if pathCloses, let a = runs.first?.sections.first, let b = runs.last?.sections.last {
+            let reach = profile.loop.map { simd_distance(a.place($0), b.place($0)) }.max() ?? 0
+            isClosed = reach <= closedGap
+        }
         let end = samples.count - 1
         let endU = us[end] * scale, endV = vs[end] * scale
         let untwisted = Section(origin: samples[end].point - endU * local.x - endV * local.y,
                                 u: endU, v: endV, tangent: samples[end].tangent)
         return .success(SweepLayout(
-            path: path, runs: runs, bends: bends, length: length, facesForward: forward,
+            path: path, runs: runs, bends: bends, length: length, facesForward: forward, isClosed: isClosed,
             untwistedEnd: untwisted, twistAxis: twistAxis(end), twistsOrScales: twists, design: design))
     }
 
@@ -640,6 +709,31 @@ nonisolated struct SweepLayout: Sendable {
     var startPlane: SketchPlane {
         let s = runs[0].sections[0]
         return SketchPlane(origin: s.origin, xAxis: s.u, yAxis: s.v)
+    }
+
+    private static func angle(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        acos(min(max(simd_dot(a, b), -1), 1))
+    }
+
+    // MARK: Closed paths
+
+    /// A closed path begun in the middle of one of its pieces (a line when it
+    /// has one), with `anchor` at the same place on it.
+    private static func restarted(_ path: [SweepPathSegment],
+                                  _ anchor: Anchor) -> ([SweepPathSegment], Anchor) {
+        let k = path.firstIndex { $0.shape == .line } ?? 0
+        let (first, second, cut) = path[k].split()
+        var moved = anchor
+        if anchor.segment != k {
+            moved.segment = (anchor.segment - k + path.count) % path.count
+        } else if anchor.u < cut {
+            moved.segment = path.count
+            moved.u = anchor.u / cut
+        } else {
+            moved.segment = 0
+            moved.u = (anchor.u - cut) / (1 - cut)
+        }
+        return ([second] + path[(k + 1)...] + path[..<k] + [first], moved)
     }
 
     // MARK: Sampling

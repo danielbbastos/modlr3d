@@ -1790,8 +1790,7 @@ extension EditorView {
             // The draft follows the edited body and its size (another body,
             // an undo, a drag), so a stale draft is never pushed back.
             .onChange(of: viewModel.editingPrimitiveBody?.primitive, initial: true) { _, _ in
-                viewModel.primitiveDraft = viewModel.editingPrimitiveBody?.primitive
-                    .map(PrimitiveFields.values(for:)) ?? []
+                viewModel.loadPrimitiveDraft()
             }
             .dismissibleSheet(isPresented: Bindable(viewModel).showHelixOptions) {
                 HelixOptionsSheet(
