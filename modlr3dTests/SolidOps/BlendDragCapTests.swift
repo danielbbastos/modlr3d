@@ -256,21 +256,42 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertLessThan(try bodyVolume(vm, body.id), before)
     }
 
-    /// The same tap with a round so wide that the opposite edge is nearer to
-    /// it than the edge being rounded: it applies, and adds no edge.
+    /// The same tap with a round so wide that its lower border is nearer to
+    /// the opposite edge than to the one being rounded: it applies, and adds
+    /// no edge. On a tall body, and on a plate thinner than the tap's reach.
     func testTapJustOffTheBodyBesideAWideRoundAppliesTheBlend() throws {
-        let (vm, body) = try editor()   // 12 mm tall
-        let before = try bodyVolume(vm, body.id)
-        try pickTopFrontEdge(vm, body: body, kind: .fillet)
-        vm.blendValue = 8.0
-        XCTAssertTrue(vm.canCommitBlend)
-        vm.tapInput = .pencil
-        defer { vm.tapInput = .pointer }
-        vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 15.06), direction: SIMD3(0, -1, 0))))
-        if case .pickingBlendEdges = vm.mode {
-            XCTFail("the tap must apply the blend; edges picked: \(vm.blendSelectedEdges.count)")
+        for (height, radius) in [(12.0, 8.0), (0.08, 0.06)] {
+            let (vm, body) = try editor(height: height)
+            let before = try bodyVolume(vm, body.id)
+            try pickTopFrontEdge(vm, body: body, kind: .fillet)
+            vm.blendValue = radius
+            XCTAssertTrue(vm.canCommitBlend, "height \(height)")
+            vm.tapInput = .pencil
+            defer { vm.tapInput = .pointer }
+            vm.handle(.tap(ray: Ray(origin: SIMD3(0, 30, 15.06), direction: SIMD3(0, -1, 0))))
+            if case .pickingBlendEdges = vm.mode {
+                XCTFail("height \(height): must apply; edges picked: \(vm.blendSelectedEdges.count)")
+            }
+            XCTAssertLessThan(try bodyVolume(vm, body.id), before, "height \(height)")
         }
-        XCTAssertLessThan(try bodyVolume(vm, body.id), before)
+    }
+
+    /// Beside an edge that is not picked, the tap adds it while a wide round
+    /// is showing, also on a plate thinner than the tap's reach.
+    func testTapJustOffTheBodyBesideAnotherEdgeAddsItToAWideRound() throws {
+        for (height, radius) in [(12.0, 8.0), (0.08, 0.06)] {
+            let (vm, body) = try editor(height: height)
+            try pickTopFrontEdge(vm, body: body, kind: .fillet)
+            vm.blendValue = radius
+            vm.tapInput = .pencil
+            defer { vm.tapInput = .pointer }
+            // 6 pt outside the right face (x = 15), from above.
+            vm.handle(.tap(ray: Ray(origin: SIMD3(15.06, 30, 0), direction: SIMD3(0, -1, 0))))
+            XCTAssertEqual(vm.blendSelectedEdges.count, 2, "height \(height)")
+            let added = try XCTUnwrap(vm.blendSelectedEdges.last).midpoint
+            XCTAssertEqual(added.x, 15, accuracy: 1e-3)
+            XCTAssertEqual(added.y, Float(height), accuracy: 1e-3, "the top edge, height \(height)")
+        }
     }
 
     func testBlendCommitDuringSettleWaitsAndCanBeCancelled() throws {

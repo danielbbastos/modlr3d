@@ -936,14 +936,19 @@ extension EditorViewModel {
     /// edge, with its hit. Without this, half of a silhouette edge's target
     /// lies off the body and a tap there deselects. Nil when no edge is in
     /// reach or the moved ray does not land on that body by that edge
-    /// (an edge hidden behind the body).
-    func edgeBesideBody(ray: Ray) -> (ray: Ray, hit: PickHit)? {
+    /// (an edge hidden behind the body). `pickScene` searches other bodies
+    /// than the ones on screen.
+    func edgeBesideBody(
+        ray: Ray, in pickScene: ViewportScene? = nil
+    ) -> (ray: Ray, hit: PickHit, edge: SelectableEdge)? {
+        let scene = pickScene ?? self.scene
         struct Candidate {
             var bodyID: BodyID
             var distance: Float
             var depth: Float
             var edgePoint: SIMD3<Float>
             var target: SIMD3<Float>
+            var edge: SelectableEdge
         }
         let flattest = cos(Self.edgeTapMinimumDihedralDegrees * .pi / 180)
         let reachWorld = Float(edgeTapReachPoints * worldPerPoint)
@@ -978,7 +983,8 @@ extension EditorViewModel {
                     distance: closest.distance * scale,
                     depth: closest.rayParameter * scale,
                     edgePoint: SIMD3(edge4.x, edge4.y, edge4.z),
-                    target: SIMD3(target4.x, target4.y, target4.z)))
+                    target: SIMD3(target4.x, target4.y, target4.z),
+                    edge: edge))
             }
         }
         guard let best = candidates.map(\.distance).min() else { return nil }
@@ -991,7 +997,7 @@ extension EditorViewModel {
         guard let hit = HitTester.pickBody(ray: moved, in: scene), hit.bodyID == chosen.bodyID,
               simd_length(hit.worldPoint - chosen.edgePoint) <= max(reachWorld, nudgeWorld * 20)
         else { return nil }
-        return (moved, hit)
+        return (moved, hit, chosen.edge)
     }
 
     /// Closest approach between a ray (parameter ≥ 0) and a segment: the

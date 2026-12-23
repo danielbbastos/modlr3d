@@ -971,15 +971,14 @@ extension EditorViewModel {
         guard !isComputingBlendCommit else { return }
         // A tap just off a body beside an edge adds that edge, as on it.
         let onBody = HitTester.pickBody(ray: ray, in: scene)
-        guard let picked = onBody.map({ (ray: ray, hit: $0) }) ?? blendEdgeToAddBeside(ray: ray) else {
+        let beside = onBody == nil ? blendEdgeToAddBeside(ray: ray) : nil
+        guard let hit = onBody ?? beside?.hit else {
             // A tap in empty space finishes the tool: apply what is showing,
             // or leave when there is nothing to apply. Not while a release
             // still settles: what it settles at may be applicable.
             if canCommitBlend { commitBlend() } else if !isSettlingBlendDrag { cancelBlend() }
             return
         }
-        let ray = picked.ray
-        let hit = picked.hit
         // While editing, edges must come from the body the feature CONSUMED —
         // the document's copy already carries the blend, so its edges are the
         // rounded ones, which are not what the feature names.
@@ -1012,7 +1011,10 @@ extension EditorViewModel {
         // selected that instead, so it read as a mis-hit rather than as a
         // missing feature.
         let edges = EdgeTopology.selectableEdges(from: body.render)
-        guard let nearest = Self.nearestEdge(to: localPoint, in: edges) else { return }
+        guard let nearest = beside?.edge ?? edges.min(by: {
+            Self.pointSegmentDistance(localPoint, $0.start, $0.end)
+                < Self.pointSegmentDistance(localPoint, $1.start, $1.end)
+        }) else { return }
 
         func isSelected(_ edge: SelectableEdge) -> Int? { blendSelectionIndex(of: edge) }
 
@@ -1062,31 +1064,29 @@ extension EditorViewModel {
     /// are picked, it is nil and the tap is the empty one that finishes the
     /// tool. Taking an edge away, or starting over on another body, needs a
     /// tap on the body itself.
-    private func blendEdgeToAddBeside(ray: Ray) -> (ray: Ray, hit: PickHit)? {
-        guard let beside = edgeBesideBody(ray: ray) else { return nil }
+    private func blendEdgeToAddBeside(ray: Ray) -> (hit: PickHit, edge: SelectableEdge)? {
+        // Look on the body as it was before the blend, whose edges are the
+        // ones picked. Beside a wide round the preview's nearest edge is the
+        // round's border, which can lie closer to the opposite edge.
+        var unblended = scene
+        if let source = blendSource {
+            unblended.bodies.removeAll { $0.id == source.id }
+            unblended.bodies.append(BodyDrawable(
+                id: source.id,
+                renderMesh: source.render,
+                edges: source.edges,
+                meshRevision: source.meshRevision,
+                modelMatrix: source.transform.matrixFloat,
+                baseColor: SIMD4(repeating: 1),
+                selectionState: SelectionStateNone.rawValue
+            ))
+        }
+        guard let beside = edgeBesideBody(ray: ray, in: unblended) else { return nil }
         if blendEditingFeature != nil || !blendSelectedEdges.isEmpty {
-            guard beside.hit.bodyID == blendBodyID else { return nil }
+            guard beside.hit.bodyID == blendBodyID, blendSelectionIndex(of: beside.edge) == nil
+            else { return nil }
         }
-        let source = blendEditingFeature != nil
-            ? blendEditSource : session.document.body(with: beside.hit.bodyID)
-        guard let body = source else { return nil }
-        let local4 = simd_inverse(body.transform.matrixFloat) * SIMD4(beside.hit.worldPoint, 1)
-        let local = SIMD3<Float>(local4.x, local4.y, local4.z)
-        // The preview's own edges (a round's borders) are not the body's: the
-        // body's edge must be in reach too, or beside a wide round the nearest
-        // one is the opposite edge.
-        let reach = Float(edgeTapReachPoints * worldPerPoint / max(body.transform.scale, 1e-9))
-        guard let nearest = Self.nearestEdge(to: local, in: EdgeTopology.selectableEdges(from: body.render)),
-              Self.pointSegmentDistance(local, nearest.start, nearest.end) <= reach,
-              blendSelectionIndex(of: nearest) == nil
-        else { return nil }
-        return beside
-    }
-
-    private static func nearestEdge(to point: SIMD3<Float>, in edges: [SelectableEdge]) -> SelectableEdge? {
-        edges.min {
-            pointSegmentDistance(point, $0.start, $0.end) < pointSegmentDistance(point, $1.start, $1.end)
-        }
+        return (beside.hit, beside.edge)
     }
 
     private func blendSelectionIndex(of edge: SelectableEdge) -> Int? {

@@ -375,10 +375,9 @@ final class SelectionTests: XCTestCase {
     /// though the moved ray lands on the curved wall.
     func testPencilTapJustAboveACylinderRimPicksTheRim() throws {
         let vm = try makeViewModel()
-        let spec = PrimitiveSpec.cylinder(radius: 1.5, height: 2)
-        var document = vm.session.document
-        let drum = Body(name: "Drum", transform: .identity, primitive: spec,
-                        euclidMesh: .primitive(spec), revision: document.nextRevision())
+        let brep = try XCTUnwrap(OCCTKernel.primitiveShape(
+            .cylinder(radius: 1.5, height: 2), placement: .identity))
+        let drum = try XCTUnwrap(STEPKit.body(from: brep, name: "Drum", revision: 1))
         vm.session.perform(AddBodyCommand(body: drum))
         vm.tapInput = .pencil
         defer { vm.tapInput = .pointer }
