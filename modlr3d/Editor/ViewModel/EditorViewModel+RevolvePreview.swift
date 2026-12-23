@@ -487,7 +487,10 @@ extension EditorViewModel {
               let angle = toolContext?.angle, let current = toolContext?.elevation else { return }
         revolveHeldPitch = nil
         if elevation == 0 {
-            if current != 0, abs(angle) > 360 { revolveAngleBeforeFlat = angle }
+            if current != 0, abs(angle) > 360 {
+                revolveAngleBeforeFlat = angle
+                revolveFlatTurnsTyped = false
+            }
             applyRevolveValue(angle: angle, elevation: 0)
         } else {
             applyRevolveValue(angle: revolveAngleBeforeFlat ?? angle, elevation: elevation)
@@ -563,6 +566,7 @@ extension EditorViewModel {
         let next = RevolvePitch.revolve(turns: turns, pitch: pitch)
         let most = RevolveValidity.maxDegrees
         revolveAngleBeforeFlat = pitch == 0 && abs(turns) > 1 ? min(max(turns * 360, -most), most) : nil
+        revolveFlatTurnsTyped = true
         applyRevolveValue(angle: next.angle, elevation: next.elevation)
         // Typing "0.5" passes through 0 turns, which holds no pitch.
         revolveHeldPitch = next.angle == 0 ? pitch : nil
@@ -583,6 +587,8 @@ extension EditorViewModel {
             return
         }
         revolveHeldPitch = nil
+        // Turns already waiting stay as they were, typed or not.
+        if revolveAngleBeforeFlat == nil { revolveFlatTurnsTyped = false }
         revolveAngleBeforeFlat = pitch == 0 && abs(turnsAngle) > 360 ? turnsAngle : nil
         let next = RevolvePitch.revolve(turns: RevolvePitch.turns(angle: turnsAngle), pitch: pitch)
         applyRevolveValue(angle: next.angle, elevation: next.elevation)

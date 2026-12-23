@@ -3941,15 +3941,21 @@ final class EditorViewModel {
     /// every keystroke, so typing "0.5" passes through 0. Also the turns
     /// typed while flat, which wait here for a pitch.
     var revolveAngleBeforeFlat: Double?
+    /// Whether `revolveAngleBeforeFlat` was typed while flat, rather than
+    /// saved from a coil. Means nothing while that is nil.
+    var revolveFlatTurnsTyped = false
     /// The pitch typed or kept while the turns read 0, where the angle and
     /// elevation cannot hold one; used by the next turns value. Cleared when
     /// the angle or elevation is set any other way.
     var revolveHeldPitch: Double?
     /// Whether the options read the revolve as angle and elevation or as
     /// pitch and turns. Kept for the app session, across tools and axis picks.
-    /// Switching drops turns waiting for a pitch: the Angle row can't show them.
+    /// Switching drops turns typed while flat, which the Angle row can't show.
+    /// A flattened coil's own turns stay, for when its elevation comes back.
     var revolveEntry: RevolveEntry = .angle {
-        didSet { if revolveEntry != oldValue { revolveAngleBeforeFlat = nil } }
+        didSet {
+            if revolveEntry != oldValue, revolveFlatTurnsTyped { revolveAngleBeforeFlat = nil }
+        }
     }
     var isDraggingRevolve: Bool { revolveRingDrag != nil || revolveLiftDrag != nil }
     /// The handle last dragged or typed into: it is drawn blue, the other light.

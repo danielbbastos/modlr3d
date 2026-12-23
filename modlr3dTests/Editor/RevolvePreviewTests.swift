@@ -1029,6 +1029,28 @@ final class RevolvePreviewTests: XCTestCase {
         XCTAssertEqual(vm.toolContext?.angle, 360)
     }
 
+    /// Unlike turns typed while flat, a coil's own turns come back after a
+    /// switch, whichever row flattened it.
+    func testSwitchingTheEntryKeepsAFlattenedCoilsTurns() throws {
+        let vm = try twoTurnCoil()
+        vm.setRevolveElevation(0)
+        XCTAssertEqual(vm.toolContext?.angle, 360)
+        vm.revolveEntry = vm.revolveEntry == .angle ? .turns : .angle
+        XCTAssertEqual(vm.revolveTurns, 2)
+        vm.setRevolvePitch(20)
+        XCTAssertEqual(vm.toolContext?.angle, 720)
+        XCTAssertEqual(vm.toolContext?.elevation, 40)
+
+        // Turns typed at a pitch belong to the coil, not to the wait.
+        vm.revolveEntry = .turns
+        vm.setRevolveTurns(3)
+        vm.setRevolvePitch(0)
+        vm.revolveEntry = .angle
+        vm.setRevolveElevation(60)
+        XCTAssertEqual(vm.toolContext?.angle, 1080)
+        XCTAssertEqual(vm.toolContext?.elevation, 60)
+    }
+
     /// An angle left at 0 has no pitch of its own: Turns takes the one from
     /// before, and an elevation set at 0 counts as one turn's rise.
     func testTurnsAfterAZeroAngleKeepTheRise() throws {
