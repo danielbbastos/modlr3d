@@ -160,6 +160,15 @@ nonisolated extension FeatureGraph {
         if !resultNames.isEmpty { state.kernelNames[result.id] = resultNames }
     }
 
+    /// What a revolve without a B-rep reports: nothing to build, or a body
+    /// OCCT refused. Nil when the brep exists.
+    static func revolveFailure(mesh: Euclid.Mesh, brep: BRepHandle?) -> FeatureError? {
+        guard brep == nil else { return nil }
+        return mesh.polygons.isEmpty
+            ? .emptyGeometry
+            : .kernelFailure(L("The revolved body wouldn't be valid."))
+    }
+
     func evalRevolve(
         _ node: FeatureNode,
         profileRef: ProfileRef,
@@ -213,7 +222,7 @@ nonisolated extension FeatureGraph {
             mesh = ApproximateRevolve.euclidMesh(plan, angleDegrees: angle.value,
                                                  elevation: elevation.value)
             if OCCTKernel.useOCCTAsSourceOfTruth {
-                let coil = elevation.value == 0
+                brep = elevation.value == 0
                     ? OCCTKernel.revolveSolid(
                         outer: outer, holes: holes, plane: plane,
                         axisOrigin: axisWorldOrigin, axisDirection: axisWorldDirection,
@@ -223,19 +232,12 @@ nonisolated extension FeatureGraph {
                         axisOrigin: axisWorldOrigin, axisDirection: axisWorldDirection,
                         angleRadians: angle.value * .pi / 180, elevation: elevation.value,
                         history: history)
-                // A coil the guard passed but OCCT refused is an error, not a
-                // mesh-only body that would silently lose STEP and blends.
-                guard coil != nil || elevation.value == 0 else {
-                    state.errors[node.id] = .kernelFailure(L("The revolved body wouldn't be valid."))
-                    return
-                }
-                brep = coil
             } else {
                 brep = nil
             }
         } else {
             // KernelOps.revolve returns an EMPTY mesh when the profile crosses/collapses
-            // onto the axis — emitFullSolid maps that to .emptyGeometry.
+            // onto the axis — reported as .emptyGeometry.
             mesh = KernelOps.revolve(
                 profile: outer, holes: holes, in: plane, axis: axis, angle: angle.value)
             // Analytic revolve: a revolved circle is a torus, not 48 flat strips —
@@ -249,6 +251,13 @@ nonisolated extension FeatureGraph {
                     angleRadians: angle.value * .pi / 180,
                     history: history)
                 : nil
+        }
+        // A revolve OCCT refused, flat or elevated, is an error before any
+        // boolean, not a mesh-only body that would silently lose STEP and blends.
+        if OCCTKernel.useOCCTAsSourceOfTruth,
+           let failure = Self.revolveFailure(mesh: mesh, brep: brep) {
+            state.errors[node.id] = failure
+            return
         }
         let names = (brep != nil ? history : nil).map {
             ElementNaming.extrudeNames(creator: node.id,
