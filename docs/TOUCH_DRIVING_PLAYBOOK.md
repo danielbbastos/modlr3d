@@ -15,7 +15,7 @@ pt = px × 0.688. Always pass `udid`.
 
 Palette, body mode (top to bottom; positions follow the rail's vertical
 centring, so find them by id): Sketch (`SketchGroup`), Modify (`ModifyGroup`:
-Extrude, Revolve, Sweep, Loft, Helix, Chamfer, Fillet, Shell, Replace Face,
+Extrude, Revolve, Sweep, Loft, Chamfer, Fillet, Shell, Replace Face,
 Imprint Edge, Delete Face, then Union, Subtract and Intersect), Transform
 (`TransformGroup`), Reference (`ConstructGroup`) and Measure
 (`MeasureButton`). Bottom-left corner: History (`HistoryButton`) and

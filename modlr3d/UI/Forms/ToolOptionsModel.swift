@@ -112,7 +112,7 @@ nonisolated enum ToolRailRules {
         return .tool
     }
 
-    /// Revolve, Sweep, Loft and Helix start from a plain profile extrude:
+    /// Revolve, Sweep and Loft start from a plain profile extrude:
     /// reachable from it, from another of their picks, or from a built
     /// Revolve / Sweep / Loft on the same profile (each first returns to the
     /// plain extrude, `EditorViewModel.returnToProfileExtrude`).
