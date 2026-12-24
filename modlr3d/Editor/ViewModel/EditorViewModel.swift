@@ -112,7 +112,10 @@ final class EditorViewModel {
     /// The WHOLE bodies selected. Edges and faces picked alongside them are
     /// in `mixedPick`.
     var selection: Set<BodyID> = [] {
-        didSet { selectionChanged(from: oldValue) }
+        didSet {
+            selectionChanged(from: oldValue)
+            if !oldValue.isEmpty, selection.isEmpty { dropCopyIfNothingCopyable() }
+        }
     }
     /// `selection` in the order it was picked: what stays keeps its place,
     /// what comes in is appended in document order.
@@ -1917,8 +1920,11 @@ final class EditorViewModel {
     /// box, which itself shifts as an asymmetric body turns.
     var moveRotationPivot: SIMD3<Double>?
 
-    /// Copy badge (spec §5.1): when on, the next gizmo drag duplicates the
-    /// selection and moves the copy. Resets after each drag.
+    /// Copy pill (spec §5.1, `GizmoOptionsOverlay`): while on, every gizmo
+    /// drag or typed move duplicates the selection and moves the copy (the
+    /// selection becomes the copy). Stays on until switched off, until
+    /// nothing copyable is selected any more (`dropCopyIfNothingCopyable`),
+    /// or a face drag / the sketch Move or rotate tool ends it.
     var copyOnDrag = false {
         didSet {
             // A sketch rotation previews the copy it will commit.
@@ -1928,13 +1934,52 @@ final class EditorViewModel {
         }
     }
 
+    /// Copy switches itself off once nothing copyable (body, image, sketch
+    /// shape) is selected. Called from the selection properties' didSets on
+    /// a change to empty, so going from a body to its copy keeps it on.
+    func dropCopyIfNothingCopyable() {
+        guard copyOnDrag, !holdsCopyDuringSwitch, selection.isEmpty, selectedImageID == nil,
+              selectedSketchEntityIDs.isEmpty else { return }
+        copyOnDrag = false
+    }
+
+    /// What is selected is being switched: Copy waits for the outcome.
+    @ObservationIgnored private var holdsCopyDuringSwitch = false
+
+    /// A tap or an Items row clears one kind of selection before it sets
+    /// another: run it here, so Copy is judged on what ends up selected.
+    func switchingSelection(_ change: () -> Void) {
+        let outer = holdsCopyDuringSwitch
+        holdsCopyDuringSwitch = true
+        change()
+        holdsCopyDuringSwitch = outer
+        dropCopyIfNothingCopyable()
+    }
+
+    /// The duplicates the drag in flight made (Copy on), and what was
+    /// selected before: a drag that moves nothing takes them back.
+    struct DragCopy {
+        var bodies: Set<BodyID> = []
+        var image: InsertedImageID?
+        var selection: Set<BodyID>
+        var selectionOrder: [BodyID]
+        var pick: MixedPick
+        var mode: EditorMode
+        var selectedImageID: InsertedImageID?
+    }
+    @ObservationIgnored var dragCopy: DragCopy?
+
     /// Transform ▸ Move is armed for the sketch entities picked in model mode
     /// (set by `beginMoveTool` and Exit Sketch): the Move/Rotate gizmo is up
     /// and the palette shows the tool as selected. Cleared when the selection
     /// empties or another mode starts.
     var modelSketchMoveToolArmed = false {
-        // However the sketch Move tool ends, its Copy badge ends with it.
-        didSet { if oldValue, !modelSketchMoveToolArmed { copyOnDrag = false } }
+        // However the sketch Move tool ends, its Copy ends with it, unless a
+        // body or an image is what is selected now: Copy goes on with that.
+        didSet {
+            if oldValue, !modelSketchMoveToolArmed, !holdsCopyDuringSwitch,
+               selection.isEmpty, selectedImageID == nil { copyOnDrag = false }
+        }
     }
 
     /// A palette group (by id, e.g. "Transform") the tool palette should open
@@ -2183,6 +2228,10 @@ final class EditorViewModel {
 
         func apply(_ p: SIMD3<Double>) -> SIMD3<Double> {
             pivot + rotation.act(p - pivot) + translation
+        }
+        /// Moves nothing (a drag that snapped back to where it began).
+        var isIdentity: Bool {
+            simd_length(translation) < 1e-9 && simd_length(rotation.imag) < 1e-9
         }
         func applyDirection(_ d: SIMD3<Double>) -> SIMD3<Double> { rotation.act(d) }
     }
@@ -4031,6 +4080,9 @@ final class EditorViewModel {
             // leave the face-drag throttle on for the next tool: a typed value
             // there would hit a skipped frame with no drag end to catch up.
             if toolContext == nil {
+                // Its arrow's text field goes too (Shell and Offset Plane
+                // use the flag with no context of their own).
+                if oldValue != nil { editingExtrudeArrow = false }
                 showToolOptions = false
                 valuePillOnScreen = false
                 resetExtrudeEntryClaim()
@@ -5135,6 +5187,7 @@ final class EditorViewModel {
         didSet {
             reconcileSketchSelectionOrder(added: selectedSketchEntityIDs.subtracting(oldValue))
             if selectedSketchEntityIDs.isEmpty { modelSketchMoveToolArmed = false }
+            if !oldValue.isEmpty, selectedSketchEntityIDs.isEmpty { dropCopyIfNothingCopyable() }
             retainedCircleCenterReadoutID = nil
             // A spline point is picked without selecting its spline; only
             // deselecting that spline drops the pick.
@@ -6975,7 +7028,8 @@ final class EditorViewModel {
             let wanted: [MeasureRow.Kind] = [.parallelDistance, .minDistance, .centralDistance, .angle]
             quickFaceRows = wanted.compactMap { kind in
                 rows.first { $0.kind == kind }.map {
-                    MeasurementRow(label: $0.title, value: Self.formattedReading($0.value, quantity: $0.quantity))
+                    MeasurementRow(label: $0.title, value: Self.formattedReading($0.value, quantity: $0.quantity),
+                                   rank: MeasurementRow.rank(for: $0.kind))
                 }
             }
             quickFaceSpan = rows.first { $0.kind == .parallelDistance && $0.points.count == 2 }?.points
@@ -7062,9 +7116,47 @@ final class EditorViewModel {
     // MARK: - Selection info bar (spec §16.3: selection info at screen bottom)
 
     struct MeasurementRow: Identifiable {
+        /// How useful a row is as the ONE reading a folded info bar shows
+        /// (`keyReading(of:)`): lower ranks first.
+        enum Rank: Int {
+            /// A distance between two picked items.
+            case pairDistance = 0
+            /// An ordinary value (area, length, volume, angle…).
+            case value = 1
+            /// A count ("Edges", "Selected").
+            case count = 2
+        }
         let label: String
         let value: String
+        var rank: Rank = .value
         var id: String { label }
+
+        /// The distance kinds a two-item reading ranks first by.
+        nonisolated static let pairDistanceKinds: Set<MeasureRow.Kind> =
+            [.minDistance, .centralDistance, .parallelDistance]
+        nonisolated static func rank(for kind: MeasureRow.Kind) -> Rank {
+            pairDistanceKinds.contains(kind) ? .pairDistance : .value
+        }
+
+        /// The row a one-value summary shows: the best rank, first in
+        /// order among equals; nil for no rows.
+        nonisolated static func keyReading(of rows: [MeasurementRow]) -> MeasurementRow? {
+            rows.enumerated().min { a, b in
+                a.element.rank.rawValue != b.element.rank.rawValue
+                    ? a.element.rank.rawValue < b.element.rank.rawValue : a.offset < b.offset
+            }?.element
+        }
+    }
+
+    /// "W × D × H unit" for a world box size, in the display unit (the
+    /// info bar's and Measure's Bounds reading).
+    static func formattedBounds(_ size: SIMD3<Double>) -> String {
+        let u = AppSettings.shared.unit
+        return String(
+            format: "%.2f × %.2f × %.2f %@",
+            u.display(fromMM: Double(size.x)),
+            u.display(fromMM: Double(size.y)),
+            u.display(fromMM: Double(size.z)), u.symbol)
     }
 
     var exactMetricsRevision: UInt64 = 0
@@ -7077,7 +7169,7 @@ final class EditorViewModel {
         _ = exactMetricsRevision
         // An Items-selected construction plane reads "1 plane".
         if selectedPlane != nil {
-            return [MeasurementRow(label: L("Selected"), value: L("1 plane"))]
+            return [MeasurementRow(label: L("Selected"), value: L("1 plane"), rank: .count)]
         }
         switch mode {
         case .idle where selection.isEmpty && selectedImage == nil:
@@ -7095,7 +7187,7 @@ final class EditorViewModel {
                 }
             }
             return [
-                MeasurementRow(label: L("Edges"), value: "\(edges)"),
+                MeasurementRow(label: L("Edges"), value: "\(edges)", rank: .count),
                 MeasurementRow(label: entities.count == 1 ? L("Length") : L("Total Length"),
                     value: Self.formattedLength(entities.reduce(0.0) { $0 + MeasureKit.length(of: $1) })),
             ]
@@ -7132,18 +7224,9 @@ final class EditorViewModel {
                     : []
                 return [
                     MeasurementRow(label: L("Selected"), value: SelectionCountText.text(
-                        edges: livePick.edgeCount, faces: livePick.faceCount, bodies: bodies.count) ?? ""),
-                    MeasurementRow(
-                        label: L("Bounds"),
-                        value: {
-                            let u = AppSettings.shared.unit
-                            return String(
-                                format: "%.2f × %.2f × %.2f %@",
-                                u.display(fromMM: Double(size.x)),
-                                u.display(fromMM: Double(size.y)),
-                                u.display(fromMM: Double(size.z)), u.symbol)
-                        }()
-                    ),
+                        edges: livePick.edgeCount, faces: livePick.faceCount, bodies: bodies.count) ?? "",
+                                   rank: .count),
+                    MeasurementRow(label: L("Bounds"), value: Self.formattedBounds(size)),
                 ] + apart
             }
             guard let body = session.document.body(with: id) else { return [] }
@@ -7156,17 +7239,7 @@ final class EditorViewModel {
             let size = box.max - box.min
             return [
                 MeasurementRow(label: L("Volume"), value: Self.formattedVolume(volume)),
-                MeasurementRow(
-                    label: L("Bounds"),
-                    value: {
-                            let u = AppSettings.shared.unit
-                            return String(
-                                format: "%.2f × %.2f × %.2f %@",
-                                u.display(fromMM: Double(size.x)),
-                                u.display(fromMM: Double(size.y)),
-                                u.display(fromMM: Double(size.z)), u.symbol)
-                        }()
-                ),
+                MeasurementRow(label: L("Bounds"), value: Self.formattedBounds(size)),
             ]
         case .sketching:
             let entities = activeSketch?.entities.filter {
@@ -7186,12 +7259,14 @@ final class EditorViewModel {
                     ? [.radius, .diameter, .angle] : [.angle, .minDistance]
                 rows += MeasureQuery.rows(for: items.count <= 2 ? items : [], deltas: false)
                     .filter { kinds.contains($0.kind) && !($0.kind == .minDistance && $0.value < 1e-9) }
-                    .map { MeasurementRow(label: $0.title, value: Self.formattedReading($0.value, quantity: $0.quantity)) }
+                    .map { MeasurementRow(label: $0.title, value: Self.formattedReading($0.value, quantity: $0.quantity),
+                                          rank: MeasurementRow.rank(for: $0.kind)) }
             }
             // Two parallel lines: the readout adds the distance between them
             // ("2 edges  279,925.293 mm  22,558.0444 mm").
             if let distance = Self.parallelLineDistance(entities) {
-                rows.append(MeasurementRow(label: L("Distance"), value: Self.formattedLength(distance)))
+                rows.append(MeasurementRow(label: L("Distance"), value: Self.formattedLength(distance),
+                                           rank: .pairDistance))
             }
             return rows
         case .pickingBlendEdges:
@@ -7202,7 +7277,7 @@ final class EditorViewModel {
             let total = blendSelectedEdges.reduce(0.0) { $0 + Double($1.length) } * scale
             let count = blendSelectedEdgeCount
             return [
-                MeasurementRow(label: L("Edges"), value: "\(count)"),
+                MeasurementRow(label: L("Edges"), value: "\(count)", rank: .count),
                 MeasurementRow(
                     label: count == 1 ? L("Length") : L("Total Length"),
                     value: Self.formattedLength(total)
@@ -7212,12 +7287,12 @@ final class EditorViewModel {
             // Shell pick (Phase E): open-face count while faces are toggled.
             guard !shellSelectedFaces.isEmpty else { return [] }
             return [
-                MeasurementRow(label: L("Open Faces"), value: "\(shellSelectedFaces.count)"),
+                MeasurementRow(label: L("Open Faces"), value: "\(shellSelectedFaces.count)", rank: .count),
             ]
         case .pickingDeleteFaces:
             guard !deleteFaceTargets.isEmpty else { return [] }
             return [
-                MeasurementRow(label: L("Faces"), value: "\(deleteFaceTargets.count)"),
+                MeasurementRow(label: L("Faces"), value: "\(deleteFaceTargets.count)", rank: .count),
             ]
         case .pickingReplaceFace:
             guard let face = replaceSourceFace else { return [] }
@@ -7245,7 +7320,9 @@ final class EditorViewModel {
     // MARK: - Insert Image (plan §B10, spec §6.3)
 
     /// Selected inserted image; shows the gizmo + image bar while idle.
-    var selectedImageID: InsertedImageID?
+    var selectedImageID: InsertedImageID? {
+        didSet { if oldValue != nil, selectedImageID == nil { dropCopyIfNothingCopyable() } }
+    }
 
     /// Picked image bytes awaiting a plane tap (`.pickingImagePlane`).
     var pendingImageData: Data?

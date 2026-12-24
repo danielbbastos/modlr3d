@@ -31,11 +31,8 @@ final class ImportPickerUITests: XCTestCase {
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
 
-        let importMenu = app.buttons["ImportMenu"]
-        XCTAssertTrue(importMenu.waitForExistence(timeout: 15))
-
         for entry in ["ImportSTL", "ImportDXF", "ImportSTEP", "ImportFreeCAD"] {
-            importMenu.tap()
+            tapMoreMenu(app, "ImportMenu")
             let item = app.buttons[entry]
             XCTAssertTrue(item.waitForExistence(timeout: 5), "\(entry) must be in the menu")
             item.tap()
@@ -47,11 +44,10 @@ final class ImportPickerUITests: XCTestCase {
                           "\(entry) must open a document picker; a stacked "
                           + ".fileImporter silently does nothing at all")
 
-            // Leave without picking anything: the picker's leading button is
-            // its close control. Assert on the picker being GONE, not on the
-            // editor being back — `ImportMenu` still `exists` underneath a
+            // Leave without picking anything, by the picker's Cancel. Assert on the picker being GONE, not on the
+            // editor being back — `MoreMenu` still `exists` underneath a
             // modal, so waiting for it would pass with the picker still up.
-            app.buttons.firstMatch.tap()
+            app.buttons["Cancel"].firstMatch.tap()
             XCTAssertTrue(app.staticTexts["On My iPad"].waitForNonExistence(timeout: 10),
                           "the picker must close before the next entry is tried")
         }

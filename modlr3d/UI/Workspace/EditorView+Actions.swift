@@ -31,10 +31,31 @@ extension EditorView {
         lifts ? bottomBarHeight + 8 : 14 - bottomSafeInset
     }
 
-    /// The right cluster also clears the bottom-trailing gizmo badges
-    /// (`chromeBottomStage`) while they are up.
-    func rightClusterBottom(_ viewModel: EditorViewModel) -> CGFloat {
-        viewModel.gizmoOrigin != nil ? bottomBarInset + 52 : rightClusterRestingBottom
+    /// The selection readings (`SelectionInfoBar`), in the free gap between
+    /// the two corner clusters, centred on the Undo row. Apart from the bottom
+    /// bars' stack, so they never lift the corners, palette or panels; the
+    /// bar folds to fit the gap instead. Hidden in visualization and while
+    /// an input bar shows.
+    @ViewBuilder
+    func selectionReadingsOverlay(_ viewModel: EditorViewModel) -> some View {
+        if !viewModel.visualizeActive, !bottomBarShowing {
+            GeometryReader { geo in
+                let frame = geo.frame(in: .global)
+                let leading = (leftClusterFrame.map { $0.maxX + 12 } ?? frame.minX + 20) - frame.minX
+                let trailing = frame.maxX - (rightClusterFrame.map { $0.minX - 12 } ?? frame.maxX - 20)
+                let width = max(0, frame.width - leading - trailing)
+                SelectionInfoBar(viewModel: viewModel)
+                    .frame(width: width, height: 44)
+                    .position(x: leading + width / 2,
+                              y: geo.size.height - readingsBottomPadding - 22)
+            }
+        }
+    }
+
+    /// The readings' bottom padding: the corner clusters' resting one
+    /// (compact width keeps clear of the home indicator).
+    var readingsBottomPadding: CGFloat {
+        horizontalSizeClass == .compact ? bottomBarPadding : cornerClusterBottom(lifts: false)
     }
 
     /// What the left side's chrome is pushed in by: the History panel plus
@@ -886,6 +907,7 @@ extension EditorView {
                     LoftGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)
+                    GizmoOptionsOverlay(viewModel: viewModel)
                     PinnedMeasurementsOverlay(viewModel: viewModel)
                     TutorialOverlay(viewModel: viewModel)
                     RotationOrbitOverlay(viewModel: viewModel)
@@ -916,9 +938,9 @@ extension EditorView {
                 // Visualization shows the model alone (spec §14).
                 if !viewModel.visualizeActive {
                 VStack(spacing: 10) {
-                    // Selection info strip sits above the numeric bar when
-                    // both are visible (spec §16.3).
-                    SelectionInfoBar(viewModel: viewModel)
+                    // (The selection readings live in their own overlay,
+                    // `selectionReadingsOverlay`: they never lift the
+                    // corners.)
                     // (Chamfer, Fillet, Shell, Replace / Delete Face, Plane,
                     // Axis, Scale, Rotate, Pattern and the primitive edit draw
                     // no bar: the top tool pill and the options window.)
@@ -940,6 +962,9 @@ extension EditorView {
                 .padding(.trailing, max(20, rightInset(viewModel)))
                 .padding(.bottom, bottomBarPadding)
                 }
+            }
+            .overlay {
+                selectionReadingsOverlay(viewModel)
             }
             .onChange(of: viewModel.itemsRevealRequest) { _, _ in
                 withAnimation(Self.panelAnimation) { showItemsPanel = true }
@@ -1109,7 +1134,7 @@ extension EditorView {
                             rightClusterFrame = $0
                         }
                         .padding(.trailing, rightInset(viewModel))
-                        .padding(.bottom, rightClusterBottom(viewModel))
+                        .padding(.bottom, rightClusterRestingBottom)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -1258,82 +1283,9 @@ extension EditorView {
     func chromeBottomStage(_ content: some View, _ viewModel: EditorViewModel) -> some View {
         content
             .overlay(alignment: .bottomTrailing) {
-                // Copy badge (spec §5.1): next gizmo drag moves a duplicate.
-                if viewModel.gizmoOrigin != nil || viewModel.isRotatingModelSketches {
-                  HStack(spacing: 10) {
-                    if viewModel.gizmoOrigin != nil {
-                    // "Move the gizmo" mode (tap the pivot): say what a touch
-                    // does now, and how to leave (iPad, 2026-09-14).
-                    if viewModel.gizmoRepositionArmed {
-                        Text("Tap or drag where the gizmo should sit")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color.orange, in: Capsule())
-                            .accessibilityIdentifier("GizmoRepositionHint")
-                    }
-                    // Recenter: back to the selection's centre once the gizmo
-                    // has been dropped elsewhere (Jason, iPad, 2026-09-14).
-                    if viewModel.gizmoRepositionArmed, viewModel.gizmoPivotIsOffset {
-                        Button {
-                            viewModel.recenterGizmoPivot()
-                        } label: {
-                            Label("Recenter", systemImage: "arrow.counterclockwise")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(Color.secondary)
-                        .background(.regularMaterial, in: Capsule())
-                        .accessibilityIdentifier("RecenterBadge")
-                    }
-                    // Reposition badge: the same mode a tap on the pivot
-                    // enters, from a button that is easy to hit (the pivot
-                    // dot was still too small a target — Jason, iPad,
-                    // 2026-09-14). Reads "Done" while the mode is on.
-                    Button {
-                        viewModel.toggleGizmoReposition()
-                    } label: {
-                        Label(viewModel.gizmoRepositionArmed ? "Done" : "Reposition",
-                              systemImage: viewModel.gizmoRepositionArmed ? "checkmark" : "scope")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(viewModel.gizmoRepositionArmed ? Color.orange : Color.secondary)
-                    .background(.regularMaterial, in: Capsule())
-                    .accessibilityIdentifier("RepositionBadge")
-                    // Orient badge (Auto-Orient, spec §5.1): line the
-                    // gizmo up with the selection's own axes. Offered only
-                    // when that differs from the world's.
-                    if viewModel.gizmoCanAutoOrient || viewModel.gizmoAutoOrient {
-                        Button {
-                            viewModel.toggleGizmoAutoOrient()
-                        } label: {
-                            Label("Orient", systemImage: "move.3d")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(viewModel.gizmoAutoOrient ? Color.blue : Color.secondary)
-                        .background(.regularMaterial, in: Capsule())
-                        .accessibilityIdentifier("OrientBadge")
-                        .accessibilityValue(viewModel.gizmoAutoOrient ? "on" : "off")
-                    }
-                    }
-                    Button {
-                        viewModel.copyOnDrag.toggle()
-                    } label: {
-                        Label("Copy", systemImage: "plus.square.on.square")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(viewModel.copyOnDrag ? Color.blue : Color.secondary)
-                    .background(.regularMaterial, in: Capsule())
-                    .accessibilityIdentifier("CopyBadge")
-                  }
-                    // Beside an open Items/Assistant panel, not on top of it.
-                    .padding(.trailing, rightInset(viewModel) + 2)
-                    .padding(.bottom, bottomBarInset)
-                } else if viewModel.sectionState != nil {
+                // (The gizmo's Copy / Orient / Recenter pills ride with the
+                // gizmo itself: `GizmoOptionsOverlay`.)
+                if viewModel.sectionState != nil {
                     // Section badges (spec §16.1): Flip switches the visible
                     // side; Off restores the full model.
                     HStack(spacing: 8) {

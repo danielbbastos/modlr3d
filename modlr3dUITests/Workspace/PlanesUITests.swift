@@ -62,18 +62,24 @@ final class PlanesUITests: XCTestCase {
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        for y in [CGFloat(0.45), CGFloat(0.65)] {
-            startSketchTool(app, "Line")
-            XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
-            lookAtSketch(app)
-            sleep(1)
-            p(0.40, y).press(forDuration: 0.15, thenDragTo: p(0.60, y))
-            app.buttons["ExitSketchButton"].tap()
-        }
+        startSketchTool(app, "Line")
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
+        sleep(2) // head-on camera flight
+        p(0.40, 0.45).press(forDuration: 0.15, thenDragTo: p(0.60, 0.45))
+        // The plane's own sketch reopens on it, so a second one is asked for.
+        app.buttons["SketchMenuButton"].tap()
+        let newSketch = app.buttons["NewSketchHereButton"]
+        XCTAssertTrue(newSketch.waitForExistence(timeout: 3))
+        newSketch.tap()
+        sleep(1)
+        startSketchTool(app, "Line")
+        p(0.40, 0.65).press(forDuration: 0.15, thenDragTo: p(0.60, 0.65))
+        app.buttons["ExitSketchButton"].tap()
+        dropSketchSelection(app)
         app.buttons["ItemsButton"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["ItemName-Sketch 1"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertTrue(app.descendants(matching: .any)["ItemName-Sketch 2"].firstMatch.exists,
-                      "Starting on the same plane must not silently append to Sketch 1")
+                      "New Sketch on Same Plane must not append to Sketch 1")
         attach(app, "independent-coplanar-items")
         let first = app.otherElements["ItemRow-Sketch 1"].firstMatch
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).tap()
@@ -136,7 +142,7 @@ final class PlanesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
         sleep(2) // camera fit settles
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.29, dy: 0.48)).doubleTap()
-        XCTAssertTrue(app.staticTexts["Drag to orbit — pick a tool to draw"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 4))
     }
 
     /// Named views while sketching (QA-03): the sketch's own
@@ -163,6 +169,7 @@ final class PlanesUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(app.buttons["ExitSketchButton"].exists, "Top keeps a ground sketch")
         XCTAssertFalse(app.buttons["LookAtSketch"].exists)
+        closeViewPanel(app)
 
         // A free orbit keeps the sketch and offers Look at Sketch.
         app.typeKey("l", modifierFlags: []) // disarm Line: tapping the armed button opens its mode menu
@@ -199,20 +206,11 @@ final class PlanesUITests: XCTestCase {
 
         let window = app.windows.firstMatch
 
-        // Deselect the seeded box, then tap its top face.
+        // Deselect the seeded box, then double-tap its top face to sketch ON it.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.85)).tap()
         sleep(1) // stay clear of the double-tap window
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
-        XCTAssertTrue(
-            app.staticTexts["Face selected — drag it to push or pull"].waitForExistence(timeout: 3)
-        )
-
-        // A sketch tool with a face selected sketches ON that face.
-        startSketchTool(app, "Rect")
-        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
-                      "Sketch tools should start on the selected face's plane")
-        lookAtSketch(app)
-        sleep(2) // head-on camera animation
+        startSketchOnFace(app, at: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+                          tool: "Rect")
 
         // Draw a rectangle on the face.
         let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.42))
@@ -227,15 +225,14 @@ final class PlanesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5),
                       "The profile drawn on the face should be tappable for extrude")
 
-        // Boolean badge → New Body so the result stays separate from the box.
-        let newBodySegment = app.buttons["New Body"].firstMatch
-        XCTAssertTrue(newBodySegment.waitForExistence(timeout: 3))
-        newBodySegment.tap()
+        // Result → New Body so the result stays separate from the box.
+        chooseExtrudeResult(app, "New Body")
         typeExtrudeHeight(app)
 
-        // The new body is selected; delete it — the box must survive as a
-        // separate body (two bodies existed).
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        // Delete the new body — the box must survive as a separate body (two
+        // bodies existed).
+        selectListedBody(app, at: 1)
+        let deleteButton = app.buttons["DeleteButton"]
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
         XCTAssertTrue(deleteButton.isEnabled)
         deleteButton.tap()

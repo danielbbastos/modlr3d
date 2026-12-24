@@ -347,6 +347,7 @@ extension EditorViewModel {
     /// `redo()` rolls back `document`, so any open drag/preview restores its
     /// baseline and clears its in-flight state cleanly.
     func cancelActiveDragsForHistoryChange() {
+        dragCopy = nil
         if let before = moveBefore {
             moveBefore = nil
             moveRotationPivot = nil
@@ -415,6 +416,7 @@ extension EditorViewModel {
         resetPlaneState()
         clearSplinePlacement()
         axisEntryPart = nil
+        cancelAngleEntry()
         scaleEntryActive = false
         // Pending sketch state may reference entities that no longer exist.
         clearChain()

@@ -65,7 +65,9 @@ final class ItemsFolderUITests: XCTestCase {
         let moveMenu = app.collectionViews.buttons["Move to Folder"]
         XCTAssertTrue(moveMenu.waitForExistence(timeout: 3), "Row menu should offer Move to Folder")
         moveMenu.tap()
-        let target = app.collectionViews.buttons["Folder 1"]
+        // Folder names are indented by depth in the submenu.
+        let target = app.collectionViews.buttons.matching(
+            NSPredicate(format: "label ENDSWITH 'Folder 1'")).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 3), "Submenu should list the folder")
         if target.isEnabled { target.tap() } else { app.tap() }
         XCTAssertTrue(app.descendants(matching: .any)["ItemName-Extrude"].firstMatch.waitForExistence(timeout: 3))

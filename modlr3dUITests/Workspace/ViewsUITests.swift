@@ -56,29 +56,23 @@ final class ViewsUITests: XCTestCase {
         app.buttons["ExitSketchButton"].firstMatch.tap()
     }
 
-    /// View ▸ Field of View…: dragging the slider to 0 reads Orthographic,
-    /// and Nearest Ortho View runs from the same menu.
+    /// View & Appearance ▸ View: dragging Field of View to 0 reads
+    /// Orthographic, and Nearest Ortho View runs from the same tab.
     func testFieldOfViewReachesOrthographic() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
-        let viewsButton = app.buttons["ViewsMenu"]
-        XCTAssertTrue(viewsButton.waitForExistence(timeout: 10))
+        openViewPanel(app, tab: "View")
+        viewPanelRow(app, app.buttons["NearestOrthoView"]).tap()
 
-        viewsButton.tap()
-        XCTAssertTrue(app.buttons["Nearest Ortho View"].waitForExistence(timeout: 3))
-        app.buttons["Nearest Ortho View"].tap()
-
-        viewsButton.tap()
-        app.buttons["Field of View…"].tap()
+        let slider = viewPanelRow(app, app.sliders["FieldOfViewSlider"])
         let value = app.staticTexts["FieldOfViewValue"]
         XCTAssertTrue(value.waitForExistence(timeout: 3))
         XCTAssertEqual(value.label, "40°", "Starts at the default perspective")
-        app.sliders["FieldOfViewSlider"].adjust(toNormalizedSliderPosition: 0)
-        XCTAssertTrue(app.staticTexts["Orthographic"].waitForExistence(timeout: 3),
-                      "0° is orthographic")
-        app.buttons["Done"].firstMatch.tap()
+        slider.adjust(toNormalizedSliderPosition: 0)
+        expectation(for: NSPredicate(format: "label == 'Orthographic'"), evaluatedWith: value)
+        waitForExpectations(timeout: 3)
     }
 }

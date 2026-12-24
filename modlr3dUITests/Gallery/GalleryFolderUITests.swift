@@ -38,7 +38,7 @@ final class GalleryFolderUITests: XCTestCase {
 
         // M3D_FRESH opens a new design ("Untitled") at the root; go back.
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        app.buttons["Designs"].firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.buttons["NewFolderButton"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Untitled"].waitForExistence(timeout: 3))
 
@@ -62,7 +62,7 @@ final class GalleryFolderUITests: XCTestCase {
         // A design created here lands in the folder.
         app.buttons["New Design"].firstMatch.tap()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        app.buttons["Brackets"].firstMatch.tap() // back button carries the folder's name
+        goHome(app)
         XCTAssertTrue(app.staticTexts["Untitled 2"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.navigationBars["Brackets"].exists, "Leaving the editor returns to the folder")
 

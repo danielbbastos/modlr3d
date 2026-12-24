@@ -49,8 +49,11 @@ final class ItemsUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts["Face selected — drag it to push or pull"].waitForExistence(timeout: 3)
         )
-        app.buttons["Offset Plane"].tap()
-        let addPlane = app.buttons["Add Plane"]
+        openToolOptions(app)
+        let makePlane = app.buttons["MakeOffsetPlaneButton"]
+        for _ in 0..<4 where !makePlane.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        makePlane.tap()
+        let addPlane = app.buttons["PlaneApply"].firstMatch
         XCTAssertTrue(addPlane.waitForExistence(timeout: 3))
         addPlane.tap()
 
@@ -155,7 +158,7 @@ final class ItemsUITests: XCTestCase {
         menu.tap()
         XCTAssertFalse(app.buttons["Show Hidden Bodies"].isEnabled, "Nothing is hidden yet")
         app.buttons["Invert Body Visibility"].tap()
-        XCTAssertFalse(app.staticTexts["Volume"].exists, "The box hid and left the selection")
+        XCTAssertFalse(app.buttons["CopyBadge"].exists, "The box hid and left the selection")
 
         menu.tap()
         XCTAssertTrue(app.buttons["Show Hidden Bodies"].isEnabled)

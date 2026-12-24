@@ -41,7 +41,7 @@ final class RectangleToolSelectUITests: XCTestCase {
 
         // A tap on the existing rectangle's top edge selects it, tool armed:
         // its resize arrow appears.
-        p(0.50, 0.304).tap()
+        p(0.50, 0.32).tap()
         XCTAssertTrue(app.descendants(matching: .any)["SketchRectangleEdgeHandle"]
                         .waitForExistence(timeout: 3),
                       "a tap with the Rectangle tool selects the edge for resizing")
@@ -97,10 +97,10 @@ final class RectangleToolSelectUITests: XCTestCase {
 
         // Pick the left edge, then drag it outward: the edge arrow is up and
         // the rectangle widens, still one rectangle.
-        let left = CGPoint(x: window.frame.minX + window.frame.width * 0.30 + 2,
+        let left = CGPoint(x: try XCTUnwrap(markers.map(\.x).min()),
                            y: window.frame.minY + window.frame.height * 0.50)
         at(left).tap()
-        let handle = app.descendants(matching: .any)["SketchRectangleEdgeHandle"]
+        let handle = app.descendants(matching: .any)["SketchRectangleEdgeHandle"].firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout: 3), "the tapped edge is selected for resizing")
         let handleBefore = handle.frame.midX
         at(left).press(forDuration: 0.2, thenDragTo: at(CGPoint(x: left.x - 60, y: left.y)))

@@ -67,13 +67,14 @@ final class HeavyMeshGuardTests: XCTestCase {
         let cameraless = PlanePicking.worldTiles
         XCTAssertEqual(cameraless[0].localMax.x, PlanePicking.worldTileMax, accuracy: 1e-9)
         XCTAssertEqual(cameraless[0].localMin.x, PlanePicking.worldTileMin, accuracy: 1e-9)
-        // Zoomed out on a metre-scale scan (gizmo unit 400 mm) a tile is
-        // 800 mm; zoomed into a part at a 1 mm gizmo unit it is 2 mm — the
-        // same size on screen both times (2 gizmo units since the gizmo grew
-        // by half, 2026-12-04).
-        XCTAssertEqual(PlanePicking.originTileScale(gizmoUnit: 400), 800, accuracy: 1e-9)
-        XCTAssertEqual(unit[0].scaled(by: PlanePicking.originTileScale(gizmoUnit: 1)).localMax.x, 2.0, accuracy: 1e-9)
-        XCTAssertEqual(unit[0].scaled(by: PlanePicking.originTileScale(gizmoUnit: 1)).localMin.x, 2.0 * PlanePicking.worldTileMin / PlanePicking.worldTileMax, accuracy: 1e-9)
+        // A tile is a fixed number of gizmo units, zoomed out on a
+        // metre-scale scan (gizmo unit 400 mm) or into a part (1 mm): the
+        // same size on screen both times. With the gizmo's own fraction of
+        // the view that is 0.36 of the half height, however big the gizmo is.
+        let units = 0.36 / Double(Renderer.gizmoViewFraction)
+        XCTAssertEqual(PlanePicking.originTileScale(gizmoUnit: 400), 400 * units, accuracy: 1e-3)
+        XCTAssertEqual(unit[0].scaled(by: PlanePicking.originTileScale(gizmoUnit: 1)).localMax.x, units, accuracy: 1e-6)
+        XCTAssertEqual(unit[0].scaled(by: PlanePicking.originTileScale(gizmoUnit: 1)).localMin.x, units * PlanePicking.worldTileMin / PlanePicking.worldTileMax, accuracy: 1e-6)
     }
 
     // MARK: Heavy meshes stay out of booleans

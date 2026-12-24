@@ -45,9 +45,7 @@ final class BooleanFlowUITests: XCTestCase {
             // The profile overlaps the body already there, so the extrude
             // offers a boolean: keep them separate, or there is nothing to
             // subtract later.
-            let segment = app.buttons["New Body"].firstMatch
-            XCTAssertTrue(segment.waitForExistence(timeout: 3))
-            segment.tap()
+            chooseExtrudeResult(app, "New Body")
         }
         typeExtrudeHeight(app)
         // The commit dismisses the keyboard + extrude bar, and the tool

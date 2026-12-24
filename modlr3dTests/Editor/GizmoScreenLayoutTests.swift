@@ -185,6 +185,17 @@ final class GizmoScreenLayoutTests: XCTestCase {
         XCTAssertTrue(GizmoScreenLayout.hitsPivot(at: p, armed: true, project: project))
     }
 
+    /// The unarmed pivot is a 44pt tap target at reference size.
+    func testThePivotTapTargetIs44Points() {
+        XCTAssertTrue(GizmoScreenLayout.hitsPivot(at: CGPoint(x: 520, y: 500), armed: false, project: project))
+        XCTAssertFalse(GizmoScreenLayout.hitsPivot(at: CGPoint(x: 524, y: 500), armed: false, project: project))
+    }
+
+    /// Bigger gizmo, same origin tiles: the tile size product stays 0.36.
+    func testOriginTileSizeSurvivesTheGizmoResize() {
+        XCTAssertEqual(PlanePicking.originTileGizmoUnits * Double(Renderer.gizmoViewFraction), 0.36, accuracy: 1e-6)
+    }
+
     func testThePivotIsHitDeadCentre() {
         let centre = project(.zero)!
         XCTAssertTrue(GizmoScreenLayout.hitsPivot(at: centre, armed: false, project: project))

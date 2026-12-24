@@ -941,10 +941,45 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(simd_distance(p, SIMD2(0, 5)), 0, accuracy: 1e-9)
         XCTAssertEqual(simd_distance(q, SIMD2(4, 5)), 0, accuracy: 1e-9)
         XCTAssertEqual(vm.selectedSketchEntityIDs, [copyID])
-        XCTAssertFalse(vm.copyOnDrag, "the badge resets after the drag")
+        XCTAssertTrue(vm.copyOnDrag, "Copy stays on after the drag")
         XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth + 1)
         vm.undo()
         XCTAssertEqual(try sketch(vm, s.id), s)
+    }
+
+    func testCopyStaysOnForSketchShapesAcrossTwoDragsThenOffOnDeselect() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(0, 0), SIMD2(4, 0))
+        let b = line(SIMD2(0, 3), SIMD2(4, 3))
+        let s = seed(vm, [a, b])
+        vm.selectedSketchEntityIDs = [a.id]
+        vm.copyOnDrag = true
+        for _ in 0..<2 {
+            vm.beginMove()
+            vm.updateMove(delta: SIMD3(0, 0, -5))
+            vm.endMove()
+        }
+        XCTAssertEqual(try sketch(vm, s.id).entities.count, 4, "each drag adds a copy")
+        XCTAssertTrue(vm.copyOnDrag)
+        XCTAssertFalse(vm.selectedSketchEntityIDs.contains(a.id))
+        vm.selectedSketchEntityIDs = []
+        XCTAssertFalse(vm.copyOnDrag, "nothing copyable is selected")
+    }
+
+    func testASketchDragThatMovesNothingLeavesNoCopy() throws {
+        let (vm, _) = try makeViewModel()
+        let a = line(SIMD2(0, 0), SIMD2(4, 0))
+        let s = seed(vm, [a, line(SIMD2(0, 3), SIMD2(4, 3))])
+        vm.selectedSketchEntityIDs = [a.id]
+        vm.copyOnDrag = true
+        let depth = vm.session.undoStack.undoCommands.count
+        vm.beginMove()
+        vm.updateMove(delta: SIMD3(0, 0, -5))
+        vm.updateMove(delta: .zero)
+        vm.endMove()
+        XCTAssertEqual(try sketch(vm, s.id), s)
+        XCTAssertEqual(vm.selectedSketchEntityIDs, [a.id])
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, depth)
     }
 
     func testCopyOnGizmoMoveOfAWholeSketchAddsANewSketch() throws {

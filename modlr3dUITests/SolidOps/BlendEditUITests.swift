@@ -42,8 +42,7 @@ final class BlendEditUITests: XCTestCase {
         p(0.45, 0.45).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         typeExtrudeHeight(app); sleep(1)
-        app.buttons["ViewsMenu"].tap()
-        app.buttons["Isometric"].tap(); sleep(2)
+        isometricView(app)
     }
 
     private func filletRows(_ app: XCUIApplication) -> XCUIElementQuery {
@@ -68,7 +67,9 @@ final class BlendEditUITests: XCTestCase {
         tapPaletteTool(app, group: "Modify", id: "FilletButton")
         let apply = app.buttons["BlendApply"]
         XCTAssertTrue(apply.waitForExistence(timeout: 3))
-        for pt in [(0.42, 0.34), (0.37, 0.27), (0.65, 0.26), (0.59, 0.45)] {
+        // Middles of the top face's front edges. A tap off the body ends the
+        // tool, so stay on it.
+        for pt in [(0.397, 0.527), (0.669, 0.508)] {
             p(CGFloat(pt.0), CGFloat(pt.1)).tap()
             sleep(1)
             if apply.isEnabled { break }

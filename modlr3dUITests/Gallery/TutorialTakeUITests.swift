@@ -90,8 +90,8 @@ final class TutorialTakeUITests: XCTestCase {
                 XCTAssertTrue(card.waitForExistence(timeout: 5))
                 card.tap()
                 XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 20))
-            case "back":                              // back:Demos (the folder's name)
-                app.buttons[arg.isEmpty ? "Designs" : arg].firstMatch.tap()
+            case "back":                              // the editor's Home button
+                goHome(app)
             case "sketch_tool":                       // sketch_tool:Rect
                 startSketchTool(app, arg)
             case "palette":                           // palette:Modify/ShellButton

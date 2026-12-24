@@ -286,6 +286,15 @@ extension EditorViewModel {
     /// Live drag preview, outside the undo stack like the body gizmo's.
     func previewModelSketchMotion(_ motion: ModelSketchMotion, title: String) {
         guard var move = modelSketchMove else { return }
+        // A copy that hasn't moved would sit unseen on its original.
+        if move.copy, motion.isIdentity {
+            if move.result != nil {
+                restoreModelSketchBaselines(move.baselines)
+                move.result = nil
+                modelSketchMove = move
+            }
+            return
+        }
         move.title = move.copy ? L("Copy") : title
         switch transformedModelSketches(motion, baselines: move.baselines, copy: move.copy) {
         case let .sketches(updated, added):

@@ -8,7 +8,7 @@ final class TwoShapeReproUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    func testToggleOffAndExitDismissPendingDimensionEditor() throws {
+    func testToolSwitchAndExitDismissPendingDimensionEditor() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
@@ -28,8 +28,9 @@ final class TwoShapeReproUITests: XCTestCase {
         XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
         initialBadge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForExistence(timeout: 3))
-        app.buttons["Rect"].firstMatch.tap()
-        XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
+        // Another tool: tapping the armed one opens its mode menu instead.
+        app.buttons["Circle"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["DimensionField"].firstMatch.waitForNonExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Keypad-7"].firstMatch.exists)
         XCTAssertTrue(app.buttons["ExitSketchButton"].exists)
         // Reopen a candidate's editor, then exit with it still open.
