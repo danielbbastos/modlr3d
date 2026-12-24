@@ -18,7 +18,9 @@ extension EditorViewModel {
     /// which becomes the axis of revolution.
     func beginRevolveAxisPick() {
         guard case .extruding = mode, let context = toolContext,
-              context.sketchID != nil, !context.spansSketches
+              context.sketchID != nil, !context.spansSketches,
+              // An edited step only re-picks the axis of a revolve.
+              context.stepEdit == nil || context.angle != nil
         else { return }
         // A Done still looking for touched bodies belongs to the tool as it was.
         abandonFaceCommit()
@@ -60,7 +62,8 @@ extension EditorViewModel {
                     label: construction ? L("Construction line") : L("Sketch line")))
             }
         }
-        for body in session.document.bodies where !body.isHidden {
+        // As drawn: a step being edited never offers its own old result.
+        for body in sceneBodies where !body.isHidden {
             for edge in RevolveAxisPicker.straightEdges(
                 kernelSegments: body.render.kernelEdgeSegments, kernelIDs: body.render.kernelEdgeIDs,
                 meshSegments: body.edges.segments, transform: body.transform.matrixFloat) {
@@ -91,7 +94,8 @@ extension EditorViewModel {
     }
 
     /// Commit a chosen revolve axis into the live tool context at a full
-    /// turn, or report the one failure and stay in the pick.
+    /// turn (a step edited from History keeps its angle and elevation), or
+    /// report the one failure and stay in the pick.
     func applyRevolveAxis(_ axis: RevolveAxis, label: String? = nil, context: ToolContext) {
         guard ApproximateRevolve.plan(profile: context.profile, holes: context.holes,
                                       plane: context.plane, axis: axis) != nil else {
@@ -102,7 +106,11 @@ extension EditorViewModel {
         // A new axis starts again: no job, mesh or result of the old one.
         resetRevolveState()
         var candidate = context
-        candidate.kind = .revolve(axis: axis, angle: 360, elevation: 0)
+        if context.stepEdit != nil, case let .revolve(_, angle, elevation) = context.kind {
+            candidate.kind = .revolve(axis: axis, angle: angle, elevation: elevation)
+        } else {
+            candidate.kind = .revolve(axis: axis, angle: 360, elevation: 0)
+        }
         rebuildToolPreview(&candidate)
         revolveAxisLabel = label
         toolContext = candidate
@@ -124,7 +132,7 @@ extension EditorViewModel {
     /// it is built (`EditorViewModel+SweepPreview`).
     func beginSweepPathPick() {
         guard case .extruding = mode, var context = toolContext,
-              context.sketchID != nil, !context.spansSketches
+              context.sketchID != nil, !context.spansSketches, context.stepEdit == nil
         else { return }
         // A Done still looking for touched bodies belongs to the tool as it was.
         abandonFaceCommit()
@@ -141,6 +149,12 @@ extension EditorViewModel {
     func cancelSweepPathPick() {
         guard case .pickingSweepPath = mode else { return }
         resetExtrudeEntryClaim()
+        // An edited sweep step closes unchanged: an extrude here could be
+        // committed as a new step.
+        if toolContext?.stepEdit != nil {
+            cancelTool()
+            return
+        }
         guard var context = toolContext else {
             mode = .idle
             return
@@ -164,7 +178,10 @@ extension EditorViewModel {
         if sweepPicksProfile { return pickSweepProfile(ray: ray) }
         let tolerance = SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
         var best: (id: UUID, distance: Double)?
-        for sketch in session.document.sketches where !sketch.isHidden {
+        // An edited step's sketches are drawn even when hidden.
+        let editedSketchIDs = stepEditSketchIDs
+        for sketch in session.document.sketches
+        where !sketch.isHidden || editedSketchIDs.contains(sketch.id) {
             guard let local = localPoint(of: ray, on: sketch.plane) else { continue }
             for entity in sketch.entities {
                 guard let points = Self.sweepPathPolyline(of: entity) else { continue }
@@ -237,6 +254,8 @@ extension EditorViewModel {
         case .extruding: break
         default: return
         }
+        // A step edited from History stays the tool it was recorded with.
+        guard toolContext?.stepEdit == nil else { return }
         guard var context = toolContext, context.sketchID != nil else { return }
         switch context.kind {
         case .revolve, .sweep, .loft: break

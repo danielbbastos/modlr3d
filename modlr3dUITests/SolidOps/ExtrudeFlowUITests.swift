@@ -88,10 +88,15 @@ final class ExtrudeFlowUITests: XCTestCase {
         // The committed extrude is symmetric, in History as well.
         XCTAssertFalse(app.staticTexts["Extrude"].exists)
         app.buttons["HistoryButton"].firstMatch.tap()
-        let recorded = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryOption-symmetric-'")).firstMatch
-        XCTAssertTrue(recorded.waitForExistence(timeout: 4), "History should list the extrude")
-        XCTAssertEqual(recorded.value as? String, "on")
+        // Its row reopens it in the Extrude tool, symmetric.
+        let line = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryLine-'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 4), "History should list the extrude")
+        line.tap()
+        let recorded = app.switches["ExtrudeSymmetricToggle"].firstMatch
+        XCTAssertTrue(recorded.waitForExistence(timeout: 4), "the Extrude tool opens on the step")
+        XCTAssertEqual(recorded.value as? String, "1")
+        app.buttons["ToolCancelButton"].firstMatch.tap()
         app.buttons["HistoryButton"].firstMatch.tap()
 
         // Two undoable commands (sketch + extrude).

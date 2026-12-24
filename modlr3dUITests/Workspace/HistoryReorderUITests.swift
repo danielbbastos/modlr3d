@@ -43,7 +43,7 @@ final class HistoryReorderUITests: XCTestCase {
         // Two independent extrudes → two history rows (both "Extrude").
         // DIFFERENT heights on purpose: both features are named "Extrude", so
         // `HistoryRow-<name>` is identical for the two rows and cannot tell you
-        // which one is on top. The row's own distance field can.
+        // which one is on top. The row line's label, which ends in its value, can.
         extrudeRect(app, window,
                     from: CGVector(dx: 0.30, dy: 0.40), to: CGVector(dx: 0.44, dy: 0.56),
                     tapInside: CGVector(dx: 0.37, dy: 0.48), height: "2")
@@ -65,10 +65,8 @@ final class HistoryReorderUITests: XCTestCase {
         // test failed at the very end with "1 row" and no clue why. (This was
         // the long-serial-run flake.) One retry, then a failure that says what
         // actually went wrong.
-        func topDistance() -> String {
-            (rows.element(boundBy: 0).textFields["HistoryDistanceField"]
-                .firstMatch.value as? String) ?? ""
-        }
+        // The top row's line reads its value ("Extrude, Base, 2 mm").
+        func topDistance() -> String { line(0).label }
         let topBefore = topDistance()
         func reorderLanded() -> Bool {
             let deadline = Date().addingTimeInterval(6)
@@ -78,22 +76,20 @@ final class HistoryReorderUITests: XCTestCase {
             }
             return false
         }
-        // Press the row's reorder GRIP, not the row: the row carries a
-        // context menu, and a 1 s press on it opens that menu instead of
-        // lifting a drag (the retry then found the rows covered — "Not
-        // hittable"). The grip has no menu, so the press always lifts.
-        func grip(_ index: Int) -> XCUIElement {
+        // The whole row drags: it has no long-press menu any more (its items
+        // are in the selected row's ⋯), so a press always lifts the drag.
+        func line(_ index: Int) -> XCUIElement {
             rows.element(boundBy: index).descendants(matching: .any)
-                .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryDragHandle-'"))
+                .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryLine-'"))
                 .firstMatch
         }
-        XCTAssertTrue(grip(1).waitForExistence(timeout: 3), "each row has a reorder grip")
-        grip(1).press(forDuration: 0.8, thenDragTo: rows.element(boundBy: 0))
+        XCTAssertTrue(line(1).waitForExistence(timeout: 3), "each row has its line")
+        line(1).press(forDuration: 0.8, thenDragTo: line(0))
         if !reorderLanded() {
-            grip(1).press(forDuration: 1.2, thenDragTo: rows.element(boundBy: 0))
+            line(1).press(forDuration: 1.2, thenDragTo: line(0))
             XCTAssertTrue(reorderLanded(),
-                          "the drag never reordered the rows — the top row still reads "
-                          + "\(topBefore) mm, so the Undo below would undo the extrude instead")
+                          "the drag never reordered the rows — the top row is still "
+                          + "\(topBefore), so the Undo below would undo the extrude instead")
         }
         let att1 = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         att1.name = "after-reorder"; att1.lifetime = .keepAlways; add(att1)

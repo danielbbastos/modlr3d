@@ -488,6 +488,8 @@ extension EditorViewModel {
         context: ToolContext,
         touched: [TouchedBody]
     ) {
+        // A step edited from History is written into that step, never added.
+        guard context.stepEdit == nil else { cancelTool(); return }
         // A commit whose replay or mesh boolean is still queued or running
         // owns the tool until it lands; a second commit meanwhile is ignored.
         guard !isRunningToolCommit else { return }
@@ -793,6 +795,7 @@ extension EditorViewModel {
 
     /// New stand-alone body from the preview, pivot at the profile centroid.
     func addStandaloneToolBody(preview: Body, title: String, context: ToolContext) {
+        guard context.stepEdit == nil else { cancelTool(); return }
         let bodyID = BodyID()
         let hides = consumedSketchHideCommands(context)
         let generation = toolGeneration

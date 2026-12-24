@@ -296,10 +296,17 @@ extension EditorViewModel {
     /// re-apply pre-change transforms the undo/rollback just removed
     /// (2026-08-25 review, finding C3).
     ///
-    /// A loft being edited in the Loft tool holds geometry from before the
-    /// change, so it closes with nothing changed.
+    /// A step being edited in its tool holds geometry from before the
+    /// change, and its old values (a variable's among them), so it closes
+    /// with nothing changed. An Apply has read what it needs before this.
     func prepareForHistoryChange() {
-        if toolContext?.loftEdit != nil { cancelTool() }
+        if toolContext?.stepEdit != nil { cancelTool() }
+        if blendEditingFeature != nil || shellEditingFeature != nil || deleteFaceEditingFeature != nil {
+            resetBlendState()
+            resetShellState()
+            resetDeleteFaceState()
+            selection = []
+        }
         settleFacePreviewJobs()
         cancelSymmetryAxisPick()
         retainedCircleCenterReadoutID = nil
@@ -401,6 +408,9 @@ extension EditorViewModel {
     }
 
     func sanitizeAfterHistoryChange() {
+        // The selected History row goes with its node (deleted, undone away),
+        // never merely because its step was edited.
+        if let id = historySelection, session.document.features.node(id) == nil { historySelection = nil }
         // Face/tool contexts reference geometry that may have changed.
         cancelTool()
         // A blend/shell/offset/axis pick references geometry that may have changed.

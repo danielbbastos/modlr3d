@@ -362,8 +362,9 @@ struct ToolPaletteView: View {
         let picking = isPickingRevolveAxis || isPickingSweepPath || isPickingLoftProfiles
         // Revolve, Sweep and Loft start from a plain profile extrude;
         // a built Revolve / Sweep / Loft first returns to it.
+        // A step edited from History stays the tool it was recorded with.
         let canSwitch = ToolRailRules.canSwitchProfileTool(
-            hasSketch: outline.hasSketch, extruding: viewModel.mode == .extruding, picking: picking)
+            hasSketch: outline.hasSketch, extruding: viewModel.mode == .extruding, picking: picking) && !outline.editsStep
         let back = { viewModel.returnToProfileExtrude() }
         // Profiles of several sketches only loft; Revolve and Sweep take one.
         let canSwitchOne = canSwitch && !outline.spansSketches
@@ -371,12 +372,12 @@ struct ToolPaletteView: View {
         let extrudeActive = ToolRailRules.extrudeActive(
             isExtrudeKind: outline.kind == .extrude, offsetFace: outline.offsetFace, picking: picking)
         let extrude = ToolItem(
-            id: "Extrude", label: L("Extrude"), icon: "arrow.up.to.line",
-            // A loft step being edited stays a loft.
-            enabled: !outline.editsLoft, active: extrudeActive, accessibilityID: "ExtrudeButton",
+            id: "Extrude", label: L("Extrude"), icon: ToolGlyphs.extrude,
+            // A step being edited stays the tool it was recorded with.
+            enabled: !outline.editsStep, active: extrudeActive, accessibilityID: "ExtrudeButton",
             run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { back() } })
         let offsetFace = ToolItem(
-            id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
+            id: "OffsetFace", label: L("Offset Face"), icon: ToolGlyphs.offsetFaceSymbol,
             enabled: ToolRailRules.offsetFaceEnabled(offsetFace: outline.offsetFace,
                                                     canOffsetFace: outline.canOffsetFace),
             active: outline.offsetFace && !picking, accessibilityID: "OffsetFaceButton",
@@ -387,7 +388,7 @@ struct ToolPaletteView: View {
         // or from the built tool); another row switches through it.
         let revolveActive = outline.kind == .revolve || isPickingRevolveAxis
         let revolve = ToolItem(
-            id: "Revolve", label: L("Revolve"), icon: "arrow.trianglehead.2.clockwise.rotate.90",
+            id: "Revolve", label: L("Revolve"), icon: ToolGlyphs.revolve,
             enabled: canSwitchOne || revolveActive, active: revolveActive, accessibilityID: "RevolveButton",
             run: {
                 if revolveActive { back() }
@@ -395,7 +396,7 @@ struct ToolPaletteView: View {
             })
         let sweepActive = outline.kind == .sweep || isPickingSweepPath
         let sweep = ToolItem(
-            id: "Sweep", label: L("Sweep"), icon: "scribble.variable",
+            id: "Sweep", label: L("Sweep"), icon: ToolGlyphs.sweep,
             enabled: canSwitchOne || sweepActive, active: sweepActive, accessibilityID: "SweepButton",
             run: {
                 if sweepActive { back() }
@@ -405,7 +406,7 @@ struct ToolPaletteView: View {
         // A flat face selected starts a loft from that face.
         let loftFromFace = viewModel.canStartLoftFromFace
         let loft = ToolItem(
-            id: "Loft", label: L("Loft"), icon: "square.stack.3d.up",
+            id: "Loft", label: L("Loft"), icon: ToolGlyphs.loft,
             enabled: canSwitch || loftActive || loftFromFace, active: loftActive, accessibilityID: "LoftButton",
             run: {
                 if loftActive { back() }
@@ -431,13 +432,13 @@ struct ToolPaletteView: View {
     /// edit tools with the armed one lit (tapping it cancels it).
     private var bodyToolSubmenuEntries: [PaletteEntry] {
         let profileTools = [
-            modifyItem(L("Extrude"), "arrow.up.to.line", .extrude, "ExtrudeButton"),
-            modifyItem(L("Revolve"), "arrow.trianglehead.2.clockwise.rotate.90", .revolve, "RevolveButton"),
-            modifyItem(L("Sweep"), "scribble.variable", .sweep, "SweepButton"),
-            modifyItem(L("Loft"), "square.stack.3d.up", .loft, "LoftButton"),
+            modifyItem(L("Extrude"), ToolGlyphs.extrude, .extrude, "ExtrudeButton"),
+            modifyItem(L("Revolve"), ToolGlyphs.revolve, .revolve, "RevolveButton"),
+            modifyItem(L("Sweep"), ToolGlyphs.sweep, .sweep, "SweepButton"),
+            modifyItem(L("Loft"), ToolGlyphs.loft, .loft, "LoftButton"),
         ]
         let offsetFace = ToolItem(
-            id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
+            id: "OffsetFace", label: L("Offset Face"), icon: ToolGlyphs.offsetFaceSymbol,
             enabled: false, accessibilityID: "OffsetFaceButton", iconKind: .offsetFace)
         // Leave the armed tool before beginning another one.
         // One boolean to another keeps the picks (`armBoolean` reads them).
@@ -636,12 +637,12 @@ struct ToolPaletteView: View {
 
     private var modifyGroup: ToolGroup {
         ToolGroup(id: "Modify", label: L("Modify"), icon: "cube", items: [
-            modifyItem(L("Extrude"), "arrow.up.to.line", .extrude, "ExtrudeButton"),
+            modifyItem(L("Extrude"), ToolGlyphs.extrude, .extrude, "ExtrudeButton"),
             // Offset Face lives in the Modify submenu only: it needs a face
             // already picked, which this flyout never has.
-            modifyItem(L("Revolve"), "arrow.trianglehead.2.clockwise.rotate.90", .revolve, "RevolveButton"),
-            modifyItem(L("Sweep"), "scribble.variable", .sweep, "SweepButton"),
-            modifyItem(L("Loft"), "square.stack.3d.up", .loft, "LoftButton"),
+            modifyItem(L("Revolve"), ToolGlyphs.revolve, .revolve, "RevolveButton"),
+            modifyItem(L("Sweep"), ToolGlyphs.sweep, .sweep, "SweepButton"),
+            modifyItem(L("Loft"), ToolGlyphs.loft, .loft, "LoftButton"),
         ] + modifyEditItems, iconKind: .railModify)
     }
 
@@ -649,42 +650,42 @@ struct ToolPaletteView: View {
     /// sit in the main flyout and, after a cancel, in the submenu.
     private var modifyEditItems: [ToolItem] {
         [
-            toggleItem(L("Chamfer"), "square.on.circle", "ChamferButton",
+            toggleItem(L("Chamfer"), ToolGlyphs.chamfer, "ChamferButton",
                        active: isMode { if case .pickingBlendEdges(.chamfer) = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginBlend(.chamfer) }, cancel: { viewModel.cancelBlend() }),
-            toggleItem(L("Fillet"), "circle.circle", "FilletButton",
+            toggleItem(L("Fillet"), ToolGlyphs.fillet, "FilletButton",
                        active: isMode { if case .pickingBlendEdges(.fillet) = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginBlend(.fillet) }, cancel: { viewModel.cancelBlend() }),
-            toggleItem(L("Shell"), "cube.transparent", "ShellButton",
+            toggleItem(L("Shell"), ToolGlyphs.shell, "ShellButton",
                        active: isMode { if case .pickingShellFaces = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginShell() }, cancel: { viewModel.cancelShell() }),
-            toggleItem(L("Replace Face"), "arrow.up.and.down.square", "ReplaceFaceButton",
+            toggleItem(L("Replace Face"), ToolGlyphs.replaceFace, "ReplaceFaceButton",
                        active: isMode { if case .pickingReplaceFace = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginReplaceFace() },
                        cancel: { viewModel.cancelReplaceFace() }),
-            toggleItem(L("Delete Face"), "square.slash", "DeleteFaceButton",
+            toggleItem(L("Delete Face"), ToolGlyphs.deleteFace, "DeleteFaceButton",
                        active: isMode { if case .pickingDeleteFaces = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginDeleteFace() },
                        cancel: { viewModel.cancelDeleteFace() }),
-            toggleItem(L("Imprint Edge"), "square.dashed.inset.filled", "ImprintButton",
+            toggleItem(L("Imprint Edge"), ToolGlyphs.imprint, "ImprintButton",
                        active: isMode { if case .pickingImprintSketch = $0 { return true }; return false },
                        enabled: viewModel.selection.count == 1,
                        begin: { viewModel.beginImprint() },
                        cancel: { viewModel.cancelImprint() }),
-            booleanItem(L("Union"), "plus.square.on.square", .union),
-            booleanItem(L("Subtract"), "minus.square", .subtract),
-            booleanItem(L("Intersect"), "square.on.square.intersection.dashed", .intersect),
+            booleanItem(L("Union"), ToolGlyphs.union, .union),
+            booleanItem(L("Subtract"), ToolGlyphs.subtract, .subtract),
+            booleanItem(L("Intersect"), ToolGlyphs.intersect, .intersect),
         ]
     }
 
     private var transformGroup: ToolGroup {
         ToolGroup(id: "Transform", label: L("Transform"), icon: "move.3d", items: [
-            toggleItem(L("Scale"), "arrow.down.left.and.arrow.up.right", "ScaleButton",
+            toggleItem(L("Scale"), ToolGlyphs.scale, "ScaleButton",
                        active: viewModel.isScaleToolActive,
                        enabled: !viewModel.selection.isEmpty,
                        begin: { viewModel.beginScaleTool() }, cancel: { viewModel.cancelScaleTool() }),
@@ -692,16 +693,16 @@ struct ToolPaletteView: View {
             // face / plane menu either way.
             // Nothing selected: Mirror asks what to mirror, then the plane.
             viewModel.canMirrorFromModelView
-                ? ToolItem(id: "Mirror", label: L("Mirror"), icon: "rectangle.on.rectangle", menu: .mirror)
-                : toggleItem(L("Mirror"), "rectangle.on.rectangle", "MirrorButton",
+                ? ToolItem(id: "Mirror", label: L("Mirror"), icon: ToolGlyphs.mirror, menu: .mirror)
+                : toggleItem(L("Mirror"), ToolGlyphs.mirror, "MirrorButton",
                              active: viewModel.isMirrorPickActive, enabled: true,
                              begin: { viewModel.beginMirror() },
                              cancel: { viewModel.cancelPlanePickPrompt() }),
-            toggleItem(L("Move"), "arrow.up.and.down.and.arrow.left.and.right", "TranslateButton",
+            toggleItem(L("Move"), ToolGlyphs.move, "TranslateButton",
                        active: viewModel.isMoveToolActive,
                        enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches,
                        begin: { viewModel.beginMoveTool() }, cancel: { viewModel.cancelMoveTool() }),
-            toggleItem(L("Rotate"), "arrow.clockwise", "RotateAxisButton",
+            toggleItem(L("Rotate"), ToolGlyphs.rotate, "RotateAxisButton",
                        active: viewModel.isRotateToolActive,
                        enabled: !viewModel.selection.isEmpty || viewModel.canTransformModelSketches,
                        begin: { viewModel.beginRotateTool() }, cancel: { viewModel.cancelRotateTool() }),
@@ -713,7 +714,7 @@ struct ToolPaletteView: View {
                        active: isMode { if case .pickingSplitCutter = $0 { return true }; return false },
                        enabled: viewModel.selection.count == 1,
                        begin: { viewModel.beginSplitCutterPick() }, cancel: { viewModel.cancelSplitCutterPick() }),
-            toggleItem(L("Pattern"), "square.grid.3x3", "PatternButton",
+            toggleItem(L("Pattern"), ToolGlyphs.pattern, "PatternButton",
                        active: isMode { if case .patterning = $0 { return true }; return false },
                        enabled: viewModel.canBeginPattern,
                        begin: { viewModel.beginPattern() }, cancel: { viewModel.cancelPattern() }),
@@ -770,7 +771,7 @@ struct ToolPaletteView: View {
     /// Sketch ▸ Mirror: select shapes, tap Mirror, then tap the line to
     /// mirror them across (tap again to cancel the pick).
     private var sketchMirrorItem: ToolItem {
-        ToolItem(id: "SketchMirror", label: L("Mirror"), icon: "rectangle.on.rectangle",
+        ToolItem(id: "SketchMirror", label: L("Mirror"), icon: ToolGlyphs.mirror,
                  enabled: viewModel.isPickingSketchMirrorAxis || !viewModel.sketchMirrorSourceIDs.isEmpty,
                  active: viewModel.isPickingSketchMirrorAxis, accessibilityID: "SketchMirrorButton",
                  run: {
@@ -1147,7 +1148,7 @@ struct ToolPaletteView: View {
             Toggle("Keep Originals", isOn: $viewModel.mirrorKeepsOriginals)
                 .accessibilityIdentifier("MirrorKeepOriginals")
         } label: {
-            paletteIcon("rectangle.on.rectangle", label: L("Mirror"))
+            paletteIcon(ToolGlyphs.mirror, label: L("Mirror"))
                 .foregroundStyle(Color.primary)
         }
         .disabled(!viewModel.canMirrorFromModelView)

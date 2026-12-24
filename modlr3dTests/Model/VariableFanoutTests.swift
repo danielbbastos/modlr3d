@@ -67,4 +67,28 @@ final class VariableFanoutTests: XCTestCase {
         XCTAssertEqual(distance.value, 10, "h*2 with h=5 → 10")
         XCTAssertEqual(distance.formula, "h * 2")
     }
+
+    /// Every kind the History field takes a variable for follows it.
+    func testEveryKindThatTakesAFormulaFollowsItsVariable() throws {
+        let body = BodyRef(producer: FeatureID(), bodyID: BodyID())
+        let profile = ProfileRef(sketchID: SketchID(), entityIDs: [], holeEntityIDs: [], seedPoint: nil)
+        let boolean = BooleanIntent(op: .newBody, resolvedTargets: [])
+        let driven = Expr(value: 1, formula: "h")
+        let kinds: [FeatureKind] = [
+            .fillet(body: body, edges: [], radius: driven),
+            .chamfer(body: body, edges: [], setback: driven),
+            .shell(body: body, openFaces: [], thickness: driven, corner: .round),
+            .offsetFace(body: body, faces: [], distance: driven),
+            .blendRadius(body: body, faces: [], radius: driven),
+            .draftExtrude(profile: profile, plane: PlaneRef(source: .ground), distance: driven,
+                          taperAngle: Expr(value: 5), symmetric: false, boolean: boolean),
+        ]
+        for kind in kinds {
+            XCTAssertEqual(DocumentSession.formulas(of: kind), ["h"], "\(kind)")
+            XCTAssertNil(DocumentSession.reevaluatedKind(kind, with: ["h": 1]), "nothing changed")
+            let next = try XCTUnwrap(DocumentSession.reevaluatedKind(kind, with: ["h": 3]), "\(kind)")
+            let expected = try XCTUnwrap(EditorViewModel.kind(kind, replacingExpr: Expr(value: 3, formula: "h")))
+            XCTAssertTrue(EditorViewModel.sameKind(next, expected), "\(next)")
+        }
+    }
 }

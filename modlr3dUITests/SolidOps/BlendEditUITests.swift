@@ -83,20 +83,18 @@ final class BlendEditUITests: XCTestCase {
         XCTAssertTrue(filletRows(app).firstMatch.waitForExistence(timeout: 3))
         XCTAssertEqual(filletRows(app).count, 1, "one fillet so far")
 
-        // Re-open it: long-press the row for its context menu, then Edit Edges.
-        filletRows(app).firstMatch.press(forDuration: 1.0)
-        let editEdges = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'EditEdges-'")).firstMatch
-        XCTAssertTrue(editEdges.waitForExistence(timeout: 5),
-                      "a blend row must offer Edit Edges")
-        shot("02-context-menu")
-        editEdges.tap(); sleep(2)
+        // Re-open it: a tap on the row opens the step in the Fillet tool.
+        let filletLine = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryLine-Fillet'")).firstMatch
+        XCTAssertTrue(filletLine.waitForExistence(timeout: 5), "the fillet row has its line")
+        filletLine.tap(); sleep(2)
+        shot("02-row-tapped")
 
         // The blend bar is back, and Apply is already enabled because the
         // feature's existing edges were re-selected for us — an empty seed
         // would leave it disabled.
         XCTAssertTrue(apply.waitForExistence(timeout: 5),
-                      "Edit Edges must re-enter edge picking")
+                      "a tap on the fillet row must re-enter edge picking")
         XCTAssertTrue(apply.isEnabled,
                       "the fillet's existing edges should already be selected")
         shot("03-reopened")

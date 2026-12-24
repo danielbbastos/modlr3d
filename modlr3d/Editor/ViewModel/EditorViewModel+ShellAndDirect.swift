@@ -245,8 +245,13 @@ extension EditorViewModel {
                 Self.shellFaceRef(face: $0, bodyRef: bodyRef, creator: bodyRef.producer,
                                   elementName: mintElementName(body: input, triangle: $0.triangles.first))
             }
+            // A thickness left as it was keeps its variable.
+            var wall = Expr(value: shellThickness)
+            if case let .shell(_, _, old, _)? = session.document.features.node(featureID)?.kind {
+                wall = old.setting(shellThickness)
+            }
             let after = FeatureKind.shell(
-                body: bodyRef, openFaces: faceRefs, thickness: Expr(value: shellThickness),
+                body: bodyRef, openFaces: faceRefs, thickness: wall,
                 corner: shellCorner)
             prepareForHistoryChange()
             resetShellState()

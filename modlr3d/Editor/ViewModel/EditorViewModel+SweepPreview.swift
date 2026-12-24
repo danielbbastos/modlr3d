@@ -189,6 +189,8 @@ extension EditorViewModel {
     /// The options' Profile "Change": the next tap picks the profile. Again
     /// (or a tap on nothing): back to the path.
     func toggleSweepProfilePick() {
+        // A step edited from History keeps its profile.
+        guard toolContext?.stepEdit == nil else { return }
         guard !isComputingSweepCommit, toolContext?.sweepDesign != nil else { return }
         sweepPicksProfile.toggle()
     }
@@ -196,6 +198,7 @@ extension EditorViewModel {
     /// Sweep another profile along the same path, with the same settings.
     func pickSweepProfile(ray: Ray) {
         sweepPicksProfile = false
+        guard toolContext?.stepEdit == nil else { return }
         guard let before = toolContext, let design = before.sweepDesign,
               let hit = profileHit(ray: ray) else { return }
         startExtrude(with: hit)
@@ -554,6 +557,7 @@ extension EditorViewModel {
     /// Done: commit the exact result, waiting for it off the main actor when
     /// it is still being built. Can't be built: say why and stay in the tool.
     func commitSweepWhenReady() {
+        if toolContext?.stepEdit != nil { return commitStepEdit() }
         guard !isComputingSweepCommit, !isDraggingSweepTwist, var context = toolContext,
               let input = currentSweepInput else { return }
         guard !input.design.path.isEmpty else {
@@ -566,19 +570,26 @@ extension EditorViewModel {
             errorMessage = reason
             return
         }
-        if let preview = context.preview,
-           !OCCTKernel.useOCCTAsSourceOfTruth || sweepPreview.exact?.input == input {
-            // The bodies it meets are looked for with the solid already built.
-            commitFindingTouched(preview: preview, sample: nil, title: L("Sweep"), context: context) {
-                (preview.brep, preview.euclidMesh())
-            }
-            return
+        guard !sweepCommitWaits(context), let preview = context.preview else { return }
+        // The bodies it meets are looked for with the solid already built.
+        commitFindingTouched(preview: preview, sample: nil, title: L("Sweep"), context: context) {
+            (preview.brep, preview.euclidMesh())
         }
+    }
+
+    /// Whether a Done on `context` has to wait for its exact result: still
+    /// building, it is waited for without blocking and
+    /// `commitSweepWhenReady` runs again. False for any other tool.
+    func sweepCommitWaits(_ context: ToolContext) -> Bool {
+        guard context.sweepDesign != nil, let input = currentSweepInput else { return false }
+        if context.preview != nil,
+           !OCCTKernel.useOCCTAsSourceOfTruth || sweepPreview.exact?.input == input { return false }
         if sweepPreviewJobs.isIdle, let plan = sweepPlan(for: context) {
             submitSweepPreview(plan, holes: context.holes, input: input)
         }
         editingSweepTwist = false
         sweepPreviewSession.deferCommitUntilIdle(input)
+        return true
     }
 
     /// Cancel on the "Computing…" panel: forget the waiting Done, keep the tool.

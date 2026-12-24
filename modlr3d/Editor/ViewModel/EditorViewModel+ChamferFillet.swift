@@ -124,9 +124,13 @@ extension EditorViewModel {
         }
         var seenIndices = Set<Int>()
         var selected: [SelectableEdge] = []
+        var resolvedAll = true
         for ref in refs {
             guard let resolved = EdgeTopology.resolve(ref.signature, in: available, sizeScale: scale)
-            else { continue }
+            else {
+                resolvedAll = false
+                continue
+            }
             if let id = resolved.kernelEdge, let group = byKernelEdge[id] {
                 for idx in group where seenIndices.insert(idx).inserted {
                     selected.append(available[idx])
@@ -145,7 +149,7 @@ extension EditorViewModel {
         blendValue = amount
         blendPreview = nil
         mode = .pickingBlendEdges(kind)
-        updateBlendPreview()
+        updateBlendPreview(asRecorded: resolvedAll)
         return true
     }
 
@@ -685,7 +689,9 @@ extension EditorViewModel {
     }
 
     /// Recompute the live blend preview (edge toggles and size edits call this).
-    func updateBlendPreview() {
+    /// `asRecorded`: the edit has just opened with nothing changed, so the
+    /// document already shows what the whole history makes of it.
+    func updateBlendPreview(asRecorded: Bool = false) {
         guard case .pickingBlendEdges(let kind) = mode, let source = blendSource else {
             clearApproximateBlendPreview(dropEdges: true)
             settleBlendPreviewJobs()
@@ -753,6 +759,12 @@ extension EditorViewModel {
         // history with the new size, not the blend alone on its input body,
         // which dropped every later feature (a chamfer made after this
         // fillet vanished while the fillet was selected).
+        if asRecorded, blendPreview != nil, wholeHistory, !session.isRebuildPending,
+           session.lastEvalErrors.isEmpty, var full = session.document.body(with: source.id) {
+            full.meshRevision = Self.blendPreviewRevisionBase | blendPreviewRevision
+            blendPreview = full
+            return
+        }
         if blendPreview != nil, wholeHistory, let featureID = blendEditingFeature,
            let after = editedBlendKind(kind, source: source),
            let bodies = session.previewBodies(editing: featureID, to: after),
@@ -1233,9 +1245,15 @@ extension EditorViewModel {
     func editedBlendKind(_ kind: BlendKind, source: Body) -> FeatureKind? {
         guard let bodyRef = blendEditBodyRef else { return nil }
         let edgeRefs = mintedEdgeRefs(for: blendSelectedEdges, bodyRef: bodyRef, source: source)
+        // A size left as it was keeps its variable.
+        let size: Expr
+        switch blendEditingFeature.flatMap({ session.document.features.node($0)?.kind }) {
+        case let .fillet(_, _, old)?, let .chamfer(_, _, old)?: size = old.setting(blendValue)
+        default: size = Expr(value: blendValue)
+        }
         return kind == .fillet
-            ? .fillet(body: bodyRef, edges: edgeRefs, radius: Expr(value: blendValue))
-            : .chamfer(body: bodyRef, edges: edgeRefs, setback: Expr(value: blendValue))
+            ? .fillet(body: bodyRef, edges: edgeRefs, radius: size)
+            : .chamfer(body: bodyRef, edges: edgeRefs, setback: size)
     }
 
     /// Whether any active feature comes after `id` in the history.

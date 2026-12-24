@@ -823,6 +823,97 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertNotNil(vm.blendEditingFeature)
     }
 
+    /// Opened with nothing changed, the preview is the document's own body:
+    /// replaying every later step for it held up the tap.
+    func testAFilletRowWithLaterStepsOpensWithoutReplayingThem() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, _) = try editor(featureOwned: true)
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 2
+        vm.commitBlend()
+        let fillet = try XCTUnwrap(vm.session.document.features.nodes.last)
+        let sketch = Sketch(name: "Later", plane: .offsetGround(y: 0),
+                            entities: [.rect(id: UUID(), min: SIMD2(60, 60), max: SIMD2(64, 64))])
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        vm.session.recordAndRebuild([FeatureNode(name: "Extrude", kind: .extrude(
+            profile: ProfileRef(sketchID: sketch.id, entityIDs: [sketch.entities[0].id], holeEntityIDs: [],
+                                seedPoint: SIMD2(62, 62)),
+            plane: PlaneRef(source: .sketch(sketch.id)), distance: Expr(value: 3), symmetric: false,
+            boolean: BooleanIntent(op: .newBody, resolvedTargets: []), extraProfiles: []),
+            outputBodyIDs: [BodyID()])], title: "Extrude") {}
+        waitUntil("rebuilt") { !vm.session.isRebuildPending }
+        XCTAssertEqual(vm.session.document.bodies.count, 2)
+
+        vm.selectHistoryRow(fillet.id)
+        XCTAssertEqual(vm.blendEditingFeature, fillet.id)
+        XCTAssertTrue(vm.showToolOptions)
+        XCTAssertTrue(vm.bodyToolChangeKeepsOptions(), "opened from its row, the window stays")
+        let shown = try XCTUnwrap(vm.session.document.body(with: body.id)?.brep)
+        XCTAssertTrue(vm.blendPreview?.brep === shown)
+
+        vm.blendValue = 3
+        let resized = try XCTUnwrap(vm.blendPreview?.brep)
+        XCTAssertFalse(resized === shown, "a new size is built")
+        vm.cancelBlend()
+    }
+
+    func testAVariableDrivenSizeStaysDrivenWhenUntouched() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        for kind in [BlendKind.fillet, .chamfer] {
+            let (vm, _) = try editor(featureOwned: true)
+            try pickTopFrontEdge(vm, body: try XCTUnwrap(vm.session.document.bodies.first), kind: kind)
+            vm.blendValue = 2
+            vm.commitBlend()
+            let id = try XCTUnwrap(vm.session.document.features.nodes.last).id
+            func size() -> Expr? {
+                switch vm.session.document.features.node(id)?.kind {
+                case let .fillet(_, _, size)?, let .chamfer(_, _, size)?: return size
+                default: return nil
+                }
+            }
+            let sizeName = try XCTUnwrap(vm.createVariable(holding: "3", preferredName: "size"))
+            vm.editFeatureExpr(id, text: sizeName)
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 3, formula: sizeName))
+
+            vm.selectHistoryRow(id)
+            XCTAssertEqual(vm.blendEditingFeature, id)
+            vm.commitBlend()
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 3, formula: sizeName), "applied unchanged")
+
+            let variable = try XCTUnwrap(vm.session.document.variables.first)
+            let drawn = vm.session.document.bodies.first?.meshRevision
+            vm.setVariable(variable.id, name: variable.name, expression: "4")
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 4, formula: sizeName), "follows its variable")
+            XCTAssertNotEqual(vm.session.document.bodies.first?.meshRevision, drawn, "and the body is rebuilt")
+
+            // Changed while the step is open: the tool holds the old size.
+            vm.selectHistoryRow(id)
+            XCTAssertEqual(vm.blendValue, 4)
+            vm.setVariable(variable.id, name: variable.name, expression: "3")
+            XCTAssertNil(vm.blendEditingFeature)
+            XCTAssertEqual(vm.mode, .idle)
+            vm.commitBlend()
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 3, formula: sizeName))
+
+            vm.selectHistoryRow(id)
+            vm.blendValue = 2
+            vm.showToolOptions = false
+            vm.selectHistoryRow(id)
+            XCTAssertEqual(vm.blendValue, 2, "its row tapped again keeps what is not applied yet")
+            XCTAssertTrue(vm.showToolOptions, "and shows its options")
+            vm.commitBlend()
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 2), "a new size is a plain number")
+        }
+    }
+
     func testBlendPreviewRevisionsNeverMeetScratchRevisions() throws {
         let base = EditorViewModel.blendPreviewRevisionBase
         for n: UInt64 in [0, 1, 2, 1000, 1 << 40] {

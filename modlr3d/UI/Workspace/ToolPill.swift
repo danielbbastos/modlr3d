@@ -131,7 +131,7 @@ struct ToolPillContent {
         case .chamfer, .fillet:
             let kind: BlendKind = tool == .chamfer ? .chamfer : .fillet
             let count = vm.blendSelectedEdges.isEmpty ? 0 : vm.blendSelectedEdgeCount
-            content.glyph = .system(kind == .chamfer ? "square.on.circle" : "circle.circle")
+            content.glyph = .system(kind == .chamfer ? ToolGlyphs.chamfer : ToolGlyphs.fillet)
             content.title = kind.title
             setStatus(bodyStatus(tool, vm))
             if content.statusIsFailure { content.statusID = "BlendFailureHint" }
@@ -146,7 +146,7 @@ struct ToolPillContent {
             content.cancelID = "BlendCancel"
             content.applyID = "BlendApply"
         case .shell:
-            content.glyph = .system("cube.transparent")
+            content.glyph = .system(ToolGlyphs.shell)
             content.title = L("Shell")
             setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.shellInstruction(
@@ -154,7 +154,7 @@ struct ToolPillContent {
             content.cancelID = "ShellCancel"
             content.applyID = "ShellApply"
         case .replaceFace:
-            content.glyph = .system("arrow.up.and.down.square")
+            content.glyph = .system(ToolGlyphs.replaceFace)
             content.title = L("Replace Face")
             setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.replaceFaceInstruction(
@@ -167,7 +167,7 @@ struct ToolPillContent {
                                                 action: { vm.replaceFaceFlip.toggle() })]
             }
         case .deleteFace:
-            content.glyph = .system("square.slash")
+            content.glyph = .system(ToolGlyphs.deleteFace)
             content.title = L("Delete Face")
             setStatus(bodyStatus(tool, vm))
             content.description = BodyToolText.deleteFaceInstruction(hasBody: vm.deleteFaceBodyID != nil)
@@ -191,14 +191,14 @@ struct ToolPillContent {
                                                 action: { vm.clearPlanePicks() })]
             }
         case .scale:
-            content.glyph = .system("arrow.down.left.and.arrow.up.right")
+            content.glyph = .system(ToolGlyphs.scale)
             content.title = L("Scale")
             content.description = L("Uniform, about the body pivot")
             content.cancelID = "ScaleCancel"
             content.applyID = "ScaleApply"
         case .rotate:
             let hasAxis = vm.rotateAxisState?.hasAxis == true
-            content.glyph = .system("arrow.clockwise")
+            content.glyph = .system(ToolGlyphs.rotate)
             content.title = L("Rotate")
             content.description = BodyToolText.rotateInstruction(hasAxis: hasAxis)
             content.cancelID = "RotateAxisCancel"
@@ -211,7 +211,7 @@ struct ToolPillContent {
                 ]
             }
         case .pattern:
-            content.glyph = .system("square.grid.3x3")
+            content.glyph = .system(ToolGlyphs.pattern)
             content.title = L("Pattern")
             content.description = L("Set the pattern in the options, then Apply")
             content.cancelID = "PatternCancel"
@@ -377,23 +377,23 @@ enum ToolPillState {
     }
 
     static func systemImage(_ vm: EditorViewModel) -> String? {
-        if vm.faceMoveActive { return "arrow.up.and.down.and.arrow.left.and.right" }
-        if vm.faceScaleActive { return "arrow.down.left.and.arrow.up.right" }
-        if vm.faceRotateActive { return "arrow.clockwise" }
+        if vm.faceMoveActive { return ToolGlyphs.move }
+        if vm.faceScaleActive { return ToolGlyphs.scale }
+        if vm.faceRotateActive { return ToolGlyphs.rotate }
         guard let outline = vm.toolOutline else { return nil }
         switch vm.mode {
-        case .pickingRevolveAxis: return "arrow.trianglehead.2.clockwise.rotate.90"
-        case .pickingSweepPath: return "scribble.variable"
-        case .pickingLoftProfiles: return "square.stack.3d.up"
+        case .pickingRevolveAxis: return ToolGlyphs.revolve
+        case .pickingSweepPath: return ToolGlyphs.sweep
+        case .pickingLoftProfiles: return ToolGlyphs.loft
         default: break
         }
         switch outline.kind {
         case .extrude:
             if outline.offsetFace { return nil } // the custom glyph
-            return outline.cylinderRadius != nil ? "circle.dashed" : "arrow.up.to.line"
-        case .revolve: return "arrow.trianglehead.2.clockwise.rotate.90"
-        case .sweep: return "scribble.variable"
-        case .loft: return "square.stack.3d.up"
+            return outline.cylinderRadius != nil ? ToolGlyphs.diameter : ToolGlyphs.extrude
+        case .revolve: return ToolGlyphs.revolve
+        case .sweep: return ToolGlyphs.sweep
+        case .loft: return ToolGlyphs.loft
         }
     }
 

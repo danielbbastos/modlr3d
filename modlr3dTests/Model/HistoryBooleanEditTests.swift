@@ -553,6 +553,8 @@ final class HistoryBooleanEditTests: XCTestCase {
         XCTAssertEqual(vm.booleanTool?.secondary, [b.body])
         vm.armBoolean(.union)
         XCTAssertEqual(vm.booleanTool?.primary, [a.body, b.body])
+        vm.selectHistoryRow(step)
+        XCTAssertEqual(vm.mode, .pickingBooleanTool(.union), "its row tapped again keeps what is not applied yet")
         await previewLands(vm)
         XCTAssertEqual(volume(try XCTUnwrap(vm.booleanCurrentResult?.bodies?.first)), 1500, accuracy: 1)
         vm.applyBodyTool()

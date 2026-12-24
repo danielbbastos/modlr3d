@@ -261,10 +261,11 @@ extension EditorViewModel {
     /// The profile (with holes) under the ray, across all sketches, with the
     /// world-space hit distance (rays are unit-direction).
     func profileHit(
-        ray: Ray, includeHidden: Bool = false
+        ray: Ray, includeHidden: Bool = false, in only: SketchID? = nil
     ) -> (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)? {
         var best: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)?
-        for sketch in session.document.sketches where includeHidden || !sketch.isHidden {
+        for sketch in session.document.sketches
+        where (includeHidden || !sketch.isHidden) && (only == nil || only == sketch.id) {
             let plane = sketch.plane
             let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
             let n = plane.normal
@@ -860,6 +861,10 @@ extension EditorViewModel {
     func addProfileToExtrude(ray: Ray) -> Bool {
         // A Done is looking for touched bodies: the profiles are fixed meanwhile.
         guard !isComputingFaceCommit else { return false }
+        if toolContext?.stepEdit != nil {
+            toggleStepEditProfile(ray: ray)
+            return true
+        }
         guard var context = toolContext, case .extrude(let distance) = context.kind,
               let sketchID = context.sketchID, context.sourceBody == nil,
               let hit = profileHit(ray: ray),
@@ -996,14 +1001,15 @@ extension EditorViewModel {
         return ExtrudeEndKit.resolve(end, plane: context.plane, seed: context.profile.centroid,
                                      direction: sign * context.plane.normal,
                                      symmetric: context.symmetric,
-                                     bodies: session.document.bodies) != nil
+                                     bodies: sceneBodies) != nil
     }
 
     /// Extrude end condition (Through All / Up To Next): resolve it against
-    /// the document's bodies from the profile's centroid along the current
-    /// direction, apply it as the tool's distance and return the value in
-    /// mm (signed like the current distance). nil when nothing lies ahead —
-    /// the caller tells the person and leaves the distance alone.
+    /// the bodies drawn (a step being edited never measures its own result)
+    /// from the profile's centroid along the current direction, apply it as
+    /// the tool's distance and return the value in mm (signed like the
+    /// current distance). nil when nothing lies ahead — the caller tells the
+    /// person and leaves the distance alone.
     @discardableResult
     func resolveExtrudeEnd(_ end: ExtrudeEnd) -> Double? {
         guard let context = toolContext, case .extrude(let current) = context.kind else { return nil }
@@ -1011,7 +1017,7 @@ extension EditorViewModel {
         let direction = sign * context.plane.normal
         guard let mm = ExtrudeEndKit.resolve(end, plane: context.plane, seed: context.profile.centroid,
                                              direction: direction, symmetric: context.symmetric,
-                                             bodies: session.document.bodies) else {
+                                             bodies: sceneBodies) else {
             errorMessage = L("\(end.title): nothing ahead of the sketch along the extrude direction.")
             return nil
         }
@@ -1033,6 +1039,8 @@ extension EditorViewModel {
     }
 
     func setBooleanOverride(_ result: BooleanOverride) {
+        // A step edited from History keeps its recorded Result.
+        guard toolContext?.stepEdit == nil else { return }
         guard !isComputingFaceCommit, !isComputingRevolveCommit, !isComputingSweepCommit,
               !isComputingLoftCommit else { return }
         guard var context = toolContext, context.booleanOverride != result else { return }
@@ -1058,6 +1066,13 @@ extension EditorViewModel {
 
     /// Commits whichever profile tool is active (extrude or revolve).
     func commitTool() {
+        // A step edited from History: Done, the typed pill, Return and Apply
+        // (and a sweep's empty tap; an extrude's or revolve's does nothing)
+        // all write into that step. Never a new one.
+        if toolContext?.stepEdit != nil {
+            commitStepEdit()
+            return
+        }
         // A commit already waiting for the kernel: further input is ignored.
         guard !isComputingFaceCommit else { return }
         cancelApproxPauseTimer()
