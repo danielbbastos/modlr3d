@@ -67,7 +67,7 @@ final class ModifyGroupUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Tap a sketch region to Revolve"].waitForExistence(timeout: 3))
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.51, dy: 0.49)).tap()
         XCTAssertTrue(
-            app.staticTexts["Tap a sketch line to set the revolve axis"].waitForExistence(timeout: 5),
+            app.staticTexts["Tap a line, edge or axis to revolve around"].waitForExistence(timeout: 5),
             "Revolve should arm the axis pick once the region is chosen"
         )
     }

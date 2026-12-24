@@ -602,7 +602,8 @@ extension EditorViewModel {
             moveDragDelta = nil
             // Copy stays on: every drag while it is on adds another copy.
             if copyOnDrag {
-                var copy = DragCopy(selection: selection, mode: mode, selectedImageID: selectedImageID)
+                var copy = DragCopy(selection: selection, selectionOrder: selectionOrder, pick: mixedPick,
+                                mode: mode, selectedImageID: selectedImageID)
                 duplicateSelectedImageForDrag()
                 copy.image = selectedImageID
                 dragCopy = copy
@@ -632,7 +633,8 @@ extension EditorViewModel {
         scaleEntryActive = false
         moveDragDelta = nil
         if copyOnDrag {
-            var copy = DragCopy(selection: selection, mode: mode, selectedImageID: selectedImageID)
+            var copy = DragCopy(selection: selection, selectionOrder: selectionOrder, pick: mixedPick,
+                                mode: mode, selectedImageID: selectedImageID)
             duplicateSelectionForDrag()
             copy.bodies = selection
             dragCopy = copy
@@ -904,9 +906,14 @@ extension EditorViewModel {
             if let add = command as? AddImageCommand { return add.image.id == copy.image }
             return false
         }) else { return }
-        // The originals first, so Copy never sees an empty selection.
+        // The originals first, so Copy never sees an empty selection; with
+        // the edges and faces picked beside them, in the order picked.
+        mixedPickWriting = true
         selection = copy.selection
+        selectionOrder = copy.selectionOrder
+        mixedPick = copy.pick
         mode = copy.mode
+        mixedPickWriting = false
         selectedImageID = copy.selectedImageID
         session.rollBackTopSteps(steps)
     }
@@ -975,6 +982,9 @@ extension EditorViewModel {
 
     func beginAxisDistanceEntry(_ part: GizmoPart) {
         guard part.isArrow, gizmoOrigin != nil else { return }
+        // One value entry at a time, as in `beginAngleEntry`: an open angle
+        // field stayed up behind the distance one.
+        cancelAngleEntry()
         scaleEntryActive = false
         axisEntryPart = part
     }

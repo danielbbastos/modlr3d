@@ -34,7 +34,7 @@ extension EditorViewModel {
             mode = .idle
             return
         }
-        let id = anchor.flatMap { selection.contains($0) ? $0 : nil } ?? selection.first!
+        let id = anchor.flatMap { selection.contains($0) ? $0 : nil } ?? selectionOrder.last ?? selection.first!
         if selection.count == 1, session.document.body(with: id)?.primitive != nil {
             mode = .editingPrimitive(id)
         } else {
@@ -313,39 +313,6 @@ extension EditorViewModel {
     func finishEditing() {
         mode = .idle
         selection.removeAll()
-    }
-
-    func armBoolean(_ kind: BooleanKind) {
-        guard selection.count == 1, let target = selection.first else { return }
-        cancelTransientPicks()
-        cancelTool()
-        mode = .pickingBooleanTool(kind, target: target)
-    }
-
-    /// Re-enter the tool pick for an existing boolean, on its target. False
-    /// when the node is not a boolean or its target body is gone.
-    @discardableResult
-    func beginBooleanEdit(_ id: FeatureID) -> Bool {
-        guard let node = session.document.features.node(id),
-              case let .boolean(kind, target, _) = node.kind
-        else { return false }
-        guard session.document.body(with: target.bodyID) != nil else {
-            errorMessage = L("The target body of this \(LKey(kind.rawValue)) is gone — re-pick is not possible.")
-            return false
-        }
-        cancelTransientPicks()
-        cancelTool()
-        booleanEditingFeature = id
-        selection = [target.bodyID]
-        mode = .pickingBooleanTool(kind, target: target.bodyID)
-        return true
-    }
-
-    func cancelBooleanPicking() {
-        booleanEditingFeature = nil
-        if case .pickingBooleanTool = mode {
-            mode = .idle
-        }
     }
 
     /// Re-enter a body pick for an existing mirror / pattern / transform node:

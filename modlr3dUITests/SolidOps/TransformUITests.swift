@@ -65,12 +65,12 @@ final class TransformUITests: XCTestCase {
         arrowStart.press(forDuration: 0.1, thenDragTo: arrowEnd)
 
         // The moved copy is selected: delete it.
-        let delete = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        let delete = app.buttons["DeleteButton"]
         XCTAssertTrue(delete.isEnabled, "Copy should be selected after the drag")
         delete.tap()
 
         // The untouched original is still there: select it and delete it too.
-        selectBody(app, at: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        selectBody(app, atCorner: window.coordinate(withNormalizedOffset: CGVector(dx: 0.551, dy: 0.745)))
         XCTAssertTrue(delete.isEnabled, "Original should still exist and be selectable")
         delete.tap()
         XCTAssertFalse(delete.isEnabled, "Both bodies deleted — nothing left to delete")

@@ -75,12 +75,20 @@ final class CommandAvailabilityTests: XCTestCase {
         XCTAssertNil(blocker("model.offsetFace") { $0.bodyCount = 1; $0.hasFaceSelection = true })
     }
 
-    func testBooleansAndImprintNeedExactlyOneBodySelected() {
-        for id in ["bool.union", "bool.subtract", "bool.intersect", "model.imprint"] {
-            XCTAssertEqual(blocker(id)?.code, "needs_one_body_selected", id)
-            XCTAssertTrue(blocker(id)?.message.contains("nothing is selected") ?? false, id)
-            XCTAssertTrue(blocker(id) { $0.selectionCount = 3 }?.message.contains("3 are selected") ?? false, id)
-            XCTAssertNil(blocker(id) { $0.selectionCount = 1 }, id)
+    func testImprintNeedsExactlyOneBodySelected() {
+        let id = "model.imprint"
+        XCTAssertEqual(blocker(id)?.code, "needs_one_body_selected")
+        XCTAssertTrue(blocker(id)?.message.contains("nothing is selected") ?? false)
+        XCTAssertTrue(blocker(id) { $0.selectionCount = 3 }?.message.contains("3 are selected") ?? false)
+        XCTAssertNil(blocker(id) { $0.selectionCount = 1 })
+    }
+
+    func testBooleansNeedTwoBodiesOnScreenWhateverIsSelected() {
+        for id in ["bool.union", "bool.subtract", "bool.intersect"] {
+            XCTAssertEqual(blocker(id)?.code, "needs_two_bodies", id)
+            XCTAssertEqual(blocker(id) { $0.visibleBodyCount = 1; $0.selectionCount = 1 }?.code, "needs_two_bodies", id)
+            XCTAssertNil(blocker(id) { $0.visibleBodyCount = 2 }, id)
+            XCTAssertNil(blocker(id) { $0.visibleBodyCount = 3; $0.selectionCount = 3 }, id)
         }
         // The armed boolean can always be put down again, and only that one.
         XCTAssertNil(blocker("bool.subtract") { $0.armedBoolean = "bool.subtract" })

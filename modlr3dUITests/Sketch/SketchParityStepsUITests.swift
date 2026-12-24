@@ -174,7 +174,7 @@ final class SketchParityStepsUITests: XCTestCase {
         sleep(1)
         XCTAssertFalse(app.buttons["KeypadDelete"].exists, "release must not auto-open the pad")
 
-        let circle = app.buttons.containing(.staticText, identifier: "Circle").firstMatch
+        let circle = app.buttons["Circle"].firstMatch
         print("PARITY circle tool hittable=\(circle.isHittable) frame=\(circle.frame)")
         shot(app, "readouts-visible-tool-switch")
         XCTAssertTrue(circle.isHittable,

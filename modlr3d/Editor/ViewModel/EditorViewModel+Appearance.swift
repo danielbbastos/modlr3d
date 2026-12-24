@@ -232,6 +232,7 @@ extension EditorViewModel {
     func enterIsolate() {
         guard !selection.isEmpty else { return }
         isolatedBodyIDs = selection
+        pruneBooleanTool()
     }
 
     func exitIsolate() {
@@ -444,6 +445,7 @@ extension EditorViewModel {
         cancelAngleEntry()
         editingExtrudeArrow = false
         selectedPlaneID = nil
+        mixedPickBeforeTap = nil
         switchingSelection { routeTap(ray: ray) }
     }
 
@@ -514,6 +516,8 @@ extension EditorViewModel {
         }
         // Sizes typed in the options window, before the tap ends the edit.
         commitPrimitiveDraft()
+        // Several bodies, edges and faces picked together.
+        if handleMixedPickTap(ray: ray) { return }
         switch mode {
         case .idle, .editingPrimitive, .selected, .faceSelected:
             // One finger tap on the canvas does nothing — on a solid,
@@ -533,8 +537,8 @@ extension EditorViewModel {
             pickSweepPathEntity(ray: ray)
         case .pickingLoftProfiles:
             pickLoftSection(ray: ray)
-        case .pickingBooleanTool(let kind, let targetID):
-            handleBooleanToolTap(kind: kind, targetID: targetID, ray: ray)
+        case .pickingBooleanTool:
+            handleBooleanToolTap(ray: ray)
         case .pickingFeatureBody(let featureID):
             handleFeatureBodyTap(featureID: featureID, ray: ray)
         case .pickingFeatureFace(let featureID):
@@ -618,6 +622,8 @@ extension EditorViewModel {
             handlePlanePick(ray: ray, tool: tool)
             return
         }
+        // Extending: the whole body joins or leaves the pick.
+        if handleMixedPickDoubleTap(ray: ray) { return }
         // A Pencil double-tap on a sketch line enters that sketch (no tool, the
         // camera stays) with its whole contour selected.
         if tapInput == .pencil, !selectionAdditive {
@@ -862,7 +868,7 @@ extension EditorViewModel {
     /// The body an extending tap just off it, beside one of its edges, adds
     /// or takes away. Nil when the tap means something else there: a sketch
     /// line, a fill or an image under it, or finishing a face pull.
-    private func bodyToExtendBeside(ray: Ray) -> PickHit? {
+    func bodyToExtendBeside(ray: Ray) -> PickHit? {
         if case .faceSelected = mode, let distance = toolContext?.distance, abs(distance) > 1e-4 {
             return nil
         }

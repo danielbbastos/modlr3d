@@ -59,24 +59,10 @@ final class SheetDetentTapUITests: XCTestCase {
             .withOffset(CGVector(dx: point.x, dy: point.y)).tap()
     }
 
-    /// Opens main Settings on either device. On an iPad the gear is in the
-    /// editor's toolbar. On a phone the toolbar folds into a "…" menu, and
-    /// the Settings row there has no `SettingsButton` identifier, so it is
-    /// found by its title (gotcha 58).
+    /// Opens main Settings, from the editor's "…" menu.
     private func openSettings(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10), "editor should be up")
-        let gear = app.buttons["SettingsButton"]
-        if gear.exists && gear.isHittable {
-            gear.tap()
-        } else {
-            let overflow = app.navigationBars.buttons.matching(
-                NSPredicate(format: "label CONTAINS[c] 'more'")).firstMatch
-            XCTAssertTrue(overflow.waitForExistence(timeout: 5), "the toolbar should offer a \"…\" menu")
-            overflow.tap()
-            let row = app.buttons["Settings"].firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 5), "Settings should be in the \"…\" menu")
-            row.tap()
-        }
+        openSettingsSheet(app)
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Settings should open")
     }
 
@@ -269,7 +255,7 @@ final class SheetDetentTapUITests: XCTestCase {
     func testGalleryMovePickerBottomRow() {
         let app = launch(seeded: false)
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        app.buttons["Designs"].firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.buttons["NewFolderButton"].waitForExistence(timeout: 5))
         for index in 1...5 {
             app.buttons["NewFolderButton"].tap()
@@ -334,9 +320,7 @@ final class SheetDetentTapUITests: XCTestCase {
 
     func testScreenshotGridSwitch() {
         let app = launch(seeded: true)
-        let menu = app.buttons["ExportMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        menu.tap()
+        tapMoreMenu(app, "ExportMenu")
         let entry = app.buttons["PNG Screenshot…"]
         XCTAssertTrue(entry.waitForExistence(timeout: 3))
         entry.tap()
@@ -346,9 +330,7 @@ final class SheetDetentTapUITests: XCTestCase {
 
     func testMeshExportPerBodySwitch() {
         let app = launch(seeded: true)
-        let menu = app.buttons["ExportMenu"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 10))
-        menu.tap()
+        tapMoreMenu(app, "ExportMenu")
         XCTAssertTrue(app.buttons["GLB"].waitForExistence(timeout: 3))
         app.buttons["GLB"].tap()
         probeSwitch(app, sheet: "meshexport", navTitle: "GLB Export",

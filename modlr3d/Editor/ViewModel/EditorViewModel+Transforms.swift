@@ -866,14 +866,14 @@ extension EditorViewModel {
     /// any surface that takes over — palette tools, the Items panel, measure,
     /// sketching, import. Notably reverts the rotate preview, which mutates
     /// transforms outside the undo stack until committed.
-    func cancelTransientPicks() {
+    func cancelTransientPicks(keepingBooleanTool: Bool = false) {
         cancelSymmetryAxisPick()
         cancelRotateAxis()
         cancelTranslate()
         cancelAlign()
         cancelPattern()
         cancelSplitCutterPick()
-        cancelBooleanPicking()
+        if !keepingBooleanTool { cancelBooleanPicking() }
         cancelFeatureBodyPick()
         cancelFeatureFacePick()
         cancelFeatureProfilePick()

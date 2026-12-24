@@ -28,7 +28,58 @@ struct BodyToolOptionsForm: View {
         case .rotate: rotateOptions
         case .pattern: patternOptions
         case .primitive: primitiveOptions
+        case .union, .subtract, .intersect: booleanOptions(tool.booleanKind ?? .union)
         case .replaceFace, .deleteFace, .imprint: EmptyView()
+        }
+    }
+
+    // MARK: Union, Subtract, Intersect
+
+    /// The sets as removable chips named after the bodies, and whether each
+    /// set is kept. No count: the chips are the count.
+    private func booleanOptions(_ kind: BooleanKind) -> some View {
+        let state = viewModel.armedBooleanTool
+        return OptionSection(title: L("Shape")) {
+            OptionGroup {
+                booleanList(kind, primary: true, ids: state?.primary ?? [])
+                if kind != .union {
+                    booleanList(kind, primary: false, ids: state?.secondary ?? [])
+                }
+                booleanKeep(kind, primary: true, isOn: state?.keepPrimary ?? false)
+                if kind != .union {
+                    booleanKeep(kind, primary: false, isOn: state?.keepSecondary ?? false)
+                }
+            }
+        }
+        .disabled(viewModel.isComputingBoolean)
+    }
+
+    private func booleanList(_ kind: BooleanKind, primary: Bool, ids: [BodyID]) -> some View {
+        let prefix = primary ? "BooleanPrimary" : "BooleanSecondary"
+        return VStack(alignment: .leading, spacing: 0) {
+            OptionRow(BooleanToolText.listTitle(kind, primary: primary)) {
+                if ids.isEmpty {
+                    Text(BooleanToolText.emptyList(kind, primary: primary))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(prefix + "Empty")
+                }
+            }
+            if !ids.isEmpty {
+                OptionChipList(names: viewModel.booleanBodyNames(ids), clear: L("Remove body"),
+                               identifier: prefix + "Chip") { index in
+                    guard ids.indices.contains(index) else { return }
+                    viewModel.removeBooleanBody(ids[index])
+                }
+            }
+        }
+    }
+
+    private func booleanKeep(_ kind: BooleanKind, primary: Bool, isOn: Bool) -> some View {
+        let title = BooleanToolText.keepTitle(kind, primary: primary)
+        return OptionRow(title) {
+            Toggle(title, isOn: Binding(get: { isOn }, set: { viewModel.setBooleanKeep(primary: primary, $0) }))
+                .labelsHidden()
+                .accessibilityIdentifier(primary ? "BooleanKeepPrimary" : "BooleanKeepSecondary")
         }
     }
 
@@ -59,12 +110,13 @@ struct BodyToolOptionsForm: View {
                 if count == 0 {
                     Text(L("None"))
                         .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("ShellOpenFacesChip")
+                        .accessibilityIdentifier("ShellOpenFacesCount")
                 } else {
-                    OptionChip(text: LCount(count, one: "\(count) face", other: "\(count) faces"),
-                               clear: L("Clear open faces"), identifier: "ShellOpenFacesChip") {
-                        viewModel.clearShellFaces()
-                    }
+                    OptionCount(LCount(count, one: "\(count) face", other: "\(count) faces"),
+                                identifier: "ShellOpenFacesCount")
+                    Button(L("Clear")) { viewModel.clearShellFaces() }
+                        .accessibilityHint(L("Clear open faces"))
+                        .accessibilityIdentifier("ShellClearFaces")
                 }
             }
             OptionRow(L("Thickness")) {

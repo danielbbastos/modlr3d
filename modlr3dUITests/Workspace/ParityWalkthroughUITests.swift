@@ -116,6 +116,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Front"].waitForExistence(timeout: 3))
         snap("11-views-menu")
         app.buttons["Front"].tap()
+        closeViewPanel(app)
         sleep(1)
         snap("12-front-view")
     }
@@ -170,12 +171,12 @@ final class ParityWalkthroughUITests: XCTestCase {
 
         app.buttons["Revolve"].firstMatch.tap()
         XCTAssertTrue(
-            app.staticTexts["Tap a sketch line to set the revolve axis"].waitForExistence(timeout: 3)
+            app.staticTexts["Tap a line, edge or axis to revolve around"].waitForExistence(timeout: 3)
         )
         snap("15-revolve-axis-pill")
 
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.48)).tap()
-        XCTAssertTrue(app.staticTexts["Angle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["RevolveAngleValue"].waitForExistence(timeout: 5))
         snap("16-revolve-preview-angle-bar")
 
         app.buttons["Cancel"].firstMatch.tap()
@@ -190,10 +191,8 @@ final class ParityWalkthroughUITests: XCTestCase {
         sleep(1)
 
         // Views → Section arms the plane picker.
-        app.buttons["ViewsMenu"].tap()
-        let section = app.buttons["Section"]
-        XCTAssertTrue(section.waitForExistence(timeout: 3))
-        section.tap()
+        openViewPanel(app, tab: "View")
+        viewPanelRow(app, app.buttons["Section"]).tap()
         XCTAssertTrue(app.staticTexts["Choose a section plane"].waitForExistence(timeout: 3))
         snap("17-section-plane-pickers")
 
@@ -226,13 +225,7 @@ final class ParityWalkthroughUITests: XCTestCase {
         sleep(1)
 
         // Views → Display → X-Ray.
-        app.buttons["ViewsMenu"].tap()
-        let displayShaded = app.buttons["Display: Shaded"]
-        XCTAssertTrue(displayShaded.waitForExistence(timeout: 3))
-        displayShaded.tap()
-        let xray = app.buttons["X-Ray"]
-        XCTAssertTrue(xray.waitForExistence(timeout: 3))
-        xray.tap()
+        chooseAppearance(app, "Display", "X-Ray")
         sleep(1)
         snap("19-xray-display-mode")
     }
@@ -435,7 +428,8 @@ final class ParityWalkthroughUITests: XCTestCase {
         XCTAssertEqual(centers.count, 4)
         let pairs = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
         let horizontal = pairs
-            .filter { abs(centers[$0.0].y - centers[$0.1].y) < 30 }
+            // The other line starts 0.02 of the height (24 pt) lower: stay below.
+            .filter { abs(centers[$0.0].y - centers[$0.1].y) < 8 }
             .max {
                 abs(centers[$0.0].x - centers[$0.1].x)
                     < abs(centers[$1.0].x - centers[$1.1].x)
@@ -467,8 +461,9 @@ final class ParityWalkthroughUITests: XCTestCase {
         XCTAssertFalse(concentric.isEnabled,
                        "Concentric needs two circles — disabled for two lines")
         snap("28-constraint-menu-adaptive")
-        // Dismiss the More menu without choosing anything.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap()
+        // Close the More column without choosing anything; a tap on the canvas
+        // would clear the selection.
+        more.tap()
         sleep(1)
 
         // Lock both lines: all four endpoints fixed → 0 DOF → fully defined.

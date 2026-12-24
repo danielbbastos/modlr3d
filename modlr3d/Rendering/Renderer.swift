@@ -90,11 +90,11 @@ final class Renderer: NSObject, MTKViewDelegate {
     static let sketchStrokeWidthPixels: Float = 6
 
     /// Visible body-edge weight, in drawable pixels: thick enough to read and
-    /// to aim a pencil at. About the weight of a sketch stroke on screen:
-    /// `vertex_thickLine` offsets by half its nominal width, so a stroke
-    /// covers about 3px. Hidden edges stay 1px hairlines (overlapping
-    /// translucent quads would dot their joints).
-    static let edgeStrokeWidthPixels: Float = 3
+    /// to aim a pencil at, lighter than a sketch stroke (which covers about
+    /// 3px: `vertex_thickLine` offsets by half its nominal width). Hidden
+    /// edges stay 1px hairlines (overlapping translucent quads would dot
+    /// their joints).
+    static let edgeStrokeWidthPixels: Float = 2
 
     /// One gizmo unit as a fraction of the half view height. 0.24 drew the
     /// move gizmo about twice too big (owner, 2026-12-03); origin
@@ -419,7 +419,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 : mode == .xray ? 0.35 : nil
             var shown = drawable
             if drawable.isGhost {
-                shown.baseColor = Self.ghostColor
+                shown.baseColor = drawable.ghostTint ?? Self.ghostColor
                 shown.material = nil
             }
             // A ghost loses every depth tie with the shape it shares faces
@@ -884,6 +884,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         body.baseColor = selected
             ? makeFrameUniforms().accentColor
             : SIMD4(0.13, 0.15, 0.17, 1)
+        // A tinted ghost's edges take its colour, darker, to read over it.
+        if let tint = drawable.ghostTint { body.baseColor = SIMD4(tint.x * 0.6, tint.y * 0.6, tint.z * 0.6, 1) }
         body.baseColor.w *= alphaScale
         // Each draw sets its own pipeline: thick and hairline passes alternate
         // inside the same loops.

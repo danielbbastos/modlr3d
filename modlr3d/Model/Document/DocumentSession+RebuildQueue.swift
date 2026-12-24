@@ -794,6 +794,20 @@ extension DocumentSession {
         }
     }
 
+    /// `editFeature` for an edit that may also change which bodies the step
+    /// owns: kind and outputs swap in the rebuild's own undo step.
+    @discardableResult
+    func editFeature(_ id: FeatureID, to newKind: FeatureKind, outputs: [BodyID],
+                     mode: RebuildMode = .detached, then: (@MainActor () -> Void)? = nil) -> RebuildTicket {
+        enqueueRebuild(mode, then: then) { [weak self] in
+            guard let self, let node = self.document.features.node(id) else { return nil }
+            guard outputs != node.outputBodyIDs else {
+                return self.editRequest(EditFeatureCommand(featureID: id, before: node.kind, after: newKind))
+            }
+            return self.outputsEditRequest(node, to: newKind, outputs: outputs)
+        }
+    }
+
     /// Edit a pattern feature's `PatternSpec` and rebuild everything downstream in
     /// one undo step. Unlike `editFeature`, a pattern edit can change how many
     /// instance bodies the node owns (its `count`), so this resizes the node's
@@ -835,22 +849,20 @@ extension DocumentSession {
             while afterOutputs.count < desiredCopies { afterOutputs.append(BodyID()) }
         }
 
-        let afterKind = FeatureKind.pattern(body: bodyRef, spec: spec)
-        let cmd = EditFeatureOutputsCommand(
-            featureID: id,
-            beforeKind: node.kind,
-            afterKind: afterKind,
-            beforeOutputs: node.outputBodyIDs,
-            afterOutputs: afterOutputs
-        )
+        return outputsEditRequest(node, to: .pattern(body: bodyRef, spec: spec), outputs: afterOutputs)
+    }
 
-        // Graph copy with the new spec AND resized ids so `evaluate` sees the new
-        // parameters and has exactly enough ids to emit `desiredCopies` copies —
+    private func outputsEditRequest(_ node: FeatureNode, to newKind: FeatureKind, outputs: [BodyID]) -> RebuildRequest {
+        let cmd = EditFeatureOutputsCommand(
+            featureID: node.id, beforeKind: node.kind, afterKind: newKind,
+            beforeOutputs: node.outputBodyIDs, afterOutputs: outputs)
+        // Graph copy with the new kind AND ids, so `evaluate` sees the new
+        // parameters and has exactly enough ids for what the step emits —
         // mirroring `rebuildFrom`'s edited-graph pattern.
         var editedGraph = document.features
-        if let index = editedGraph.index(of: id) {
-            editedGraph.nodes[index].kind = afterKind
-            editedGraph.nodes[index].outputBodyIDs = afterOutputs
+        if let index = editedGraph.index(of: node.id) {
+            editedGraph.nodes[index].kind = newKind
+            editedGraph.nodes[index].outputBodyIDs = outputs
         }
         return RebuildRequest(editedGraph: editedGraph, leadingCommands: [cmd], title: cmd.title)
     }

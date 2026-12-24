@@ -49,8 +49,11 @@ final class ItemsUITests: XCTestCase {
         XCTAssertTrue(
             app.staticTexts["Face selected — drag it to push or pull"].waitForExistence(timeout: 3)
         )
-        app.buttons["Offset Plane"].tap()
-        let addPlane = app.buttons["Add Plane"]
+        openToolOptions(app)
+        let makePlane = app.buttons["MakeOffsetPlaneButton"]
+        for _ in 0..<4 where !makePlane.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        makePlane.tap()
+        let addPlane = app.buttons["PlaneApply"].firstMatch
         XCTAssertTrue(addPlane.waitForExistence(timeout: 3))
         addPlane.tap()
 

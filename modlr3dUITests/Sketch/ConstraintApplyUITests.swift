@@ -3,9 +3,8 @@
 //  modlr3dUITests
 //
 //  Applying sketch constraints from the palette (plan §C3). Draws geometry,
-//  selects it, opens the adaptive Constraints menu, and applies a constraint —
-//  asserting the operation is a single undoable step and that re-applying it to
-//  the now-satisfied sketch stays stable (a second solve does not drift).
+//  selects it, and applies a constraint from the Constraints rail, asserting
+//  the operation is a single undoable step that can't be added twice.
 //
 
 import XCTest
@@ -58,8 +57,13 @@ final class ConstraintApplyUITests: XCTestCase {
         let undo = app.buttons["UndoButton"]
         XCTAssertTrue(undo.isEnabled, "Drawing two lines should push undoable steps")
 
-        // The last drawn line is selected; add the first line to the pair.
-        p(0.42, 0.45).tap()
+        // Pick the two ends that nearly meet.
+        app.typeKey("l", modifierFlags: []) // disarm Line
+        p(0.35, 0.75).tap()
+        sleep(1)
+        p(0.55, 0.45).tap()
+        sleep(1)
+        p(0.57, 0.47).tap()
         sleep(1)
 
         // Apply Coincident: the corner snaps together (one undo step).
@@ -67,13 +71,12 @@ final class ConstraintApplyUITests: XCTestCase {
         sleep(1)
         XCTAssertTrue(undo.isEnabled, "Applying Coincident should push an undoable step")
 
-        // Re-apply to the now-satisfied sketch: a second solve must stay stable
-        // (no crash, still a valid one-step command).
-        applyRailConstraint(app, kind: "coincident", title: "Coincident")
-        sleep(1)
+        // The ends stay picked, and the same constraint can't be added twice.
+        XCTAssertTrue(app.buttons["ConstraintRail-fixed"].isEnabled)
+        XCTAssertFalse(app.buttons["ConstraintRail-coincident"].isEnabled)
 
-        // Two line draws + two coincident applications = exactly four steps.
-        XCTAssertEqual(drainUndo(app), 4,
+        // Two line draws + one coincident application = exactly three steps.
+        XCTAssertEqual(drainUndo(app), 3,
                        "Each draw and each constraint application is one undo step")
         XCTAssertFalse(undo.isEnabled)
     }

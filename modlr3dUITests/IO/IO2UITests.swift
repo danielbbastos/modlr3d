@@ -27,9 +27,7 @@ final class IO2UITests: XCTestCase {
         app.launch()
 
         // Export menu: the new interchange formats sit beside the old ones.
-        let exportMenu = app.buttons["ExportMenu"]
-        XCTAssertTrue(exportMenu.waitForExistence(timeout: 10))
-        exportMenu.tap()
+        tapMoreMenu(app, "ExportMenu")
         XCTAssertTrue(app.buttons["GLB"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["DXF"].exists)
         XCTAssertTrue(app.buttons["STL"].exists)
@@ -61,9 +59,7 @@ final class IO2UITests: XCTestCase {
         )
 
         // Import menu lists the DXF and STEP entries next to STL.
-        let importMenu = app.buttons["ImportMenu"]
-        XCTAssertTrue(importMenu.waitForExistence(timeout: 5))
-        importMenu.tap()
+        tapMoreMenu(app, "ImportMenu")
         XCTAssertTrue(app.buttons["ImportDXF"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["ImportSTEP"].exists)
         XCTAssertTrue(app.buttons["STL File…"].exists)
@@ -73,7 +69,7 @@ final class IO2UITests: XCTestCase {
         app.windows.firstMatch
             .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
             .tap()
-        XCTAssertTrue(exportMenu.waitForExistence(timeout: 3))
-        XCTAssertTrue(importMenu.exists)
+        XCTAssertTrue(app.buttons["ImportDXF"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["MoreMenu"].isHittable)
     }
 }

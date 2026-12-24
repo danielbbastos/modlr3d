@@ -43,16 +43,17 @@ final class FilletLeakUITests: XCTestCase {
 
         // Box 1, top-left of the ground.
         drawBox(app, window, 0.22, 0.30, 0.46, 0.52, tapAt: (0.34, 0.41))
-        app.buttons["ViewsMenu"].tap(); app.buttons["Isometric"].tap(); sleep(2)
+        isometricView(app)
 
         // Fillet an edge of box 1.
         tapPaletteTool(app, group: "Modify", id: "FilletButton")
         XCTAssertTrue(app.buttons["BlendApply"].waitForExistence(timeout: 3))
         let apply = app.buttons["BlendApply"]
-        // Start on the rendered top/front edge. A face-interior tap selects
+        // Middles of the top face's front edges; a tap off the body ends the
+        // tool. A face-interior tap selects
         // the whole face, whose four-edge 1 mm preview is invalid on this
         // 1.5 mm-wide box.
-        for pt in [(0.36, 0.30), (0.30, 0.27), (0.48, 0.28), (0.44, 0.40)] {
+        for pt in [(0.362, 0.462), (0.535, 0.447)] {
             p(window, CGFloat(pt.0), CGFloat(pt.1)).tap(); sleep(1)
             if apply.isEnabled { break }
         }
@@ -61,7 +62,7 @@ final class FilletLeakUITests: XCTestCase {
 
         // Now draw a SECOND box, well away (bottom-right).
         drawBox(app, window, 0.60, 0.60, 0.84, 0.82, tapAt: (0.72, 0.71))
-        app.buttons["ViewsMenu"].tap(); app.buttons["Isometric"].tap(); sleep(2)
+        isometricView(app)
 
         // History must contain exactly ONE Fillet — not two.
         app.buttons["HistoryButton"].firstMatch.tap(); sleep(1)

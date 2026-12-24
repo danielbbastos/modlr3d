@@ -32,8 +32,10 @@ off-axis. Read the header from a screenshot before tapping.
 Leaving a sketch with whole closed shapes selected (a shape just drawn still
 is) arms Extrude on them; with one shape, the first tap on it keeps the tool. Open
 lines and arcs go to Move/Rotate instead. Extrude, Revolve, Sweep and Loft
-picked from Modify start on the closed shapes already selected. A tap on the
-fill around a hole just drawn takes that fill, with the hole, instead.
+picked from Modify start on the closed shapes already selected. Loft also
+starts from flat faces picked on several bodies, as its sections in tap order;
+Cancel goes back to those faces. A tap on the fill around a hole just drawn
+takes that fill, with the hole, instead.
 
 Tool options float in a window 380 pt wide, opened with `ToolOptionsButton`.
 The Result is a row of icons (`ExtrudeResult-Auto`, `-New Body`, `-Union`,
@@ -47,6 +49,22 @@ OUT of the body; the origin front plane's is +z).
 
 Fillet/Chamfer: the size field (`BlendValueField`), applied live. Cancel and
 Apply are in the pill at the top for every tool.
+
+Union, Subtract and Intersect start with any number of bodies selected (two
+must be on screen). A tap on a body, or on its row in Items, adds or removes
+it. Subtract and Intersect have two sets: the first body goes in the first,
+later ones in the second, and the round badge on each body
+(`BooleanBadge-<name>`) moves it to the other. The result previews live; a
+toggle per set (`BooleanKeepPrimary`, `BooleanKeepSecondary`; Union has only
+the first) keeps the originals. Union needs all its bodies to hang together.
+Changing the picks while "Computing…" shows drops the waiting Apply. In Edit
+Tool, picking another of the three changes the step's kind; it closes, with
+nothing applied, when that step or any before it in the history changes.
+
+Several edges, faces and bodies can be selected at once: once something is
+picked, touch taps add and remove; body rows in Items always do, except that
+the only thing picked stays. The rail counts them under Cancel selection
+(`CancelSelectionButton`), always in the order edges, faces, bodies.
 
 ## Aiming
 
@@ -89,7 +107,11 @@ beside one already picked, it applies the tool like any tap on empty space.
   applies it). Tapping another reference keeps the distance.
 - A hidden (consumed) sketch cannot be tapped for Extrude: show it from
   the Items panel (773,54) → its eye icon.
-- Drawing with the Circle/Rect tool: the touch-down point is the anchor.
+- The sketch plane's origin has a dot and is a snap point on every plane,
+  with guide points off too.
+- Drawing with the Circle/Rect tool: the touch-down point is the anchor, and
+  the Rectangle opens on **Center**: that point is its middle. Pick
+  `RectangleType-diagonal` in the column beside the rail to drag corner to corner.
   Starting a drag ON an existing entity (within the pick tolerance, several
   mm at part zoom) EDITS it instead; a selected entity's gizmo ring (~66 pt
   around it) rotates. Deselect (tap empty), and start new geometry well

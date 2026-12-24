@@ -23,7 +23,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
     private func type(_ app: XCUIApplication, _ name: String) {
-        // The rectangle mode column (Diagonal/Center/Three-Point) sits beside the rail.
+        // The rectangle mode column (Center/Diagonal/Three-Point) sits beside the rail.
         chooseSketchMode(app, rail: "Rect", cell: "RectangleType-" + name)
         sleep(1) // column dismissal completes before the first canvas point
     }
@@ -131,11 +131,12 @@ final class RectangleWorkflowUITests: XCTestCase {
         let app = start()
         p(app, 0.35, 0.35).press(forDuration: 0.15, thenDragTo: p(app, 0.55, 0.48))
         app.buttons["ExitSketchButton"].tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.navigationBars["Designs"].waitForExistence(timeout: 5))
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "M3D_FRESH")
         app.launchEnvironment.removeValue(forKey: "M3D_RESET_STORE")
+        app.launchArguments += ["-mdlr.hasSeenWelcome", "YES"] // keep the welcome sheet away
         app.launch()
         let card = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Untitled'")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5))
@@ -625,21 +626,17 @@ final class RectangleWorkflowUITests: XCTestCase {
         attach(app, "short-height-edge-dimension-editor")
     }
 
-    func testThreePointTapsAndCancelDoNotLeaveStrayBaseline() {
+    func testThreePointCancelDoesNotLeaveStrayBaseline() {
         let app = start()
         type(app, "threePoint")
-        p(app, 0.35, 0.38).tap()
-        XCTAssertTrue(app.buttons["CancelRectangle"].waitForExistence(timeout: 3))
-        p(app, 0.64, 0.46).tap()
+        p(app, 0.35, 0.38).press(forDuration: 0.15, thenDragTo: p(app, 0.64, 0.46))
         XCTAssertTrue(app.staticTexts["Draw the perpendicular height"].waitForExistence(timeout: 3))
         app.buttons["CancelRectangle"].tap()
         XCTAssertFalse(app.buttons["CancelRectangle"].exists)
-        // A fresh three-tap construction is one completed rectangle.
-        p(app, 0.35, 0.38).tap()
-        XCTAssertTrue(app.buttons["CancelRectangle"].waitForExistence(timeout: 3))
-        p(app, 0.64, 0.46).tap()
+        // A fresh construction, baseline then height, is one rectangle.
+        p(app, 0.35, 0.38).press(forDuration: 0.15, thenDragTo: p(app, 0.64, 0.46))
         XCTAssertTrue(app.staticTexts["Draw the perpendicular height"].waitForExistence(timeout: 3))
-        p(app, 0.58, 0.65).tap()
+        p(app, 0.64, 0.46).press(forDuration: 0.15, thenDragTo: p(app, 0.58, 0.65))
         XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.textFields["DimensionField"].firstMatch.exists)
         app.buttons["ExitSketchButton"].tap()

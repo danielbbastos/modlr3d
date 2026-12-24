@@ -167,4 +167,33 @@ final class SnapKindTests: XCTestCase {
         let onEdge = SnapEngine.gridAlongEdge(SIMD2(23, 0), SIMD2(0, 0), SIMD2(100, 0), step: 10)
         XCTAssertEqual(onEdge.x, 20, accuracy: 1e-12)
     }
+
+    // MARK: - Where the axes meet
+
+    func testTheOriginSnapsInAnEmptySketch() {
+        var options = SnapOptions()
+        options.origin = .zero
+        let near = SnapEngine.snap(SIMD2(0.2, -0.15), in: nil, options: options, tolerance: 0.35)
+        XCTAssertEqual(near.kind, .origin)
+        XCTAssertEqual(near.point, .zero)
+        let far = SnapEngine.snap(SIMD2(3.1, 0), in: nil, options: options, tolerance: 0.35)
+        XCTAssertEqual(far.kind, .grid)
+        options.grid = false
+        options.sketchGuidepoints = false
+        XCTAssertEqual(SnapEngine.snap(SIMD2(0.2, 0), in: nil, options: options, tolerance: 0.35).kind, .origin,
+                       "with every other snap off")
+    }
+
+    func testTheNearerOfAnEndpointAndTheOriginWins() {
+        var options = SnapOptions()
+        options.origin = .zero
+        let sketch = Sketch(name: "S", plane: .ground, entities: [
+            .line(id: UUID(), a: SIMD2(0.3, 0), b: SIMD2(5, 0))])
+        XCTAssertEqual(SnapEngine.snap(SIMD2(0.05, 0), in: sketch, options: options, tolerance: 0.35).kind, .origin)
+        XCTAssertEqual(SnapEngine.snap(SIMD2(0.28, 0), in: sketch, options: options, tolerance: 0.35).kind, .endpoint)
+    }
+
+    func testRectanglesStartFromTheCenterByDefault() {
+        XCTAssertEqual(RectangleType.allCases, [.center, .diagonal, .threePoint])
+    }
 }

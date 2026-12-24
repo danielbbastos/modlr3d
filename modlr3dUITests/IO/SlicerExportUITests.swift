@@ -22,8 +22,7 @@ final class SlicerExportUITests: XCTestCase {
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
-        app.buttons["ExportMenu"].tap()
+        tapMoreMenu(app, "ExportMenu")
         let slicer = app.buttons["ExportToSlicerButton"]
         XCTAssertTrue(slicer.waitForExistence(timeout: 3))
         slicer.tap()

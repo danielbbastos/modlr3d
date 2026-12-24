@@ -70,6 +70,26 @@ final class GizmoTypedCopyTests: XCTestCase {
         XCTAssertEqual(vm.session.undoStack.undoCommands.count - undoBefore, 2)
     }
 
+    /// Tapping an arrow while a ring's angle field is open swaps the field;
+    /// both number pads used to stay up, one over the other.
+    func testOnlyOneValueEntryIsOpenAtATime() throws {
+        let vm = try makeViewModel()
+        let box = addBox(to: vm, name: "Block")
+        vm.selection = [box.id]
+        vm.mode = .selected(box.id)
+
+        vm.beginAngleEntry(.yRing)
+        XCTAssertEqual(vm.angleEntryPart, .yRing)
+        vm.beginAxisDistanceEntry(.zAxis)
+        XCTAssertEqual(vm.axisEntryPart, .zAxis)
+        XCTAssertNil(vm.angleEntryPart)
+        XCTAssertNil(vm.rotationOrbit)
+
+        vm.beginAngleEntry(.xRing)
+        XCTAssertEqual(vm.angleEntryPart, .xRing)
+        XCTAssertNil(vm.axisEntryPart)
+    }
+
     func testTypedDistanceWithCopyOffMovesTheOriginal() throws {
         let vm = try makeViewModel()
         let box = addBox(to: vm, name: "Block")
@@ -190,6 +210,30 @@ final class GizmoTypedCopyTests: XCTestCase {
         vm.applyRotation(part: .yRing, degrees: 30)
         vm.endMove()
         XCTAssertEqual(vm.session.document.bodies.count, 4)
+    }
+
+    /// Taking back an unmoved copy brings the whole pick back: the order the
+    /// bodies were picked in, and the faces picked beside them.
+    func testTakingBackACopyRestoresTheMixedPick() throws {
+        let vm = try makeViewModel()
+        let a = addBox(to: vm, name: "A")
+        let b = addBox(to: vm, name: "B")
+        let c = addBox(to: vm, name: "C")
+        vm.selection = [b.id]
+        vm.selection.insert(a.id)
+        vm.mode = .selected(a.id)
+        let pick = MixedPick(faces: [.init(bodyID: c.id, meshRevision: c.meshRevision, triangles: [0])])
+        vm.mixedPick = pick
+        XCTAssertEqual(vm.selectionOrder, [b.id, a.id])
+        vm.copyOnDrag = true
+        vm.beginMove()
+        XCTAssertEqual(vm.session.document.bodies.count, 5)
+        vm.endMove()
+        XCTAssertEqual(vm.session.document.bodies.map(\.id), [a.id, b.id, c.id])
+        XCTAssertEqual(vm.selectionOrder, [b.id, a.id])
+        XCTAssertEqual(vm.mixedPick, pick)
+        XCTAssertEqual(vm.mode, .selected(a.id))
+        XCTAssertTrue(vm.copyOnDrag)
     }
 
     /// Items rows and a Pencil double-tap switch the kind of selection too.

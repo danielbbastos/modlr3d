@@ -207,8 +207,8 @@ final class MaterialTests: XCTestCase {
     }
 
     /// Combine builds its result as a fresh Body from the CSG mesh — no
-    /// material — and BooleanCommand wrote it verbatim: a painted target
-    /// went grey on Union/Subtract/Intersect (and again on redo).
+    /// material — and writing it verbatim would turn a painted target
+    /// grey on Union/Subtract/Intersect (and again on redo).
     func testBooleanKeepsTheTargetMaterialAndUndoRestoresTheTool() {
         var document = makeDocument()
         let brass = preset("Brass"), rubber = preset("Rubber")
@@ -219,8 +219,9 @@ final class MaterialTests: XCTestCase {
                           euclidMesh: .primitive(.box(width: 2, depth: 1, height: 1)), revision: 0)
         XCTAssertNil(result.material, "the scenario: the CSG result carries no paint")
 
-        let command = BooleanCommand(kind: .union, targetBefore: target, toolIndex: 1,
-                                     toolBefore: tool, result: result)
+        let command = CombineBodiesCommand(
+            title: "Union", targetsBefore: [target], toolsBefore: [tool], results: [target.id: result],
+            keepTargets: false, keepTools: false, orderBefore: [target.id, tool.id])
         command.apply(to: &document)
         XCTAssertEqual(document.bodies.map(\.id), [target.id], "the tool is consumed")
         XCTAssertEqual(document.bodies[0].material, brass, "the target keeps its paint")

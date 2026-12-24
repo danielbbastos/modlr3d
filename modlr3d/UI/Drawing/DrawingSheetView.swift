@@ -409,7 +409,7 @@ struct DrawingSheetView: View {
                 }
                 if viewModel.drawingOptions.titleBlock != .none {
                     logoRow
-                    ForEach($viewModel.drawingOptions.titleCustomFields) { $field in
+                    ForEach($viewModel.drawingOptions.titleCustomFields.elementsByID) { $field in
                         HStack {
                             TextField("Label", text: $field.label)
                                 .font(.subheadline.weight(.semibold))
@@ -543,7 +543,7 @@ struct DrawingSheetView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            ForEach($viewModel.drawingAnnotations) { $annotation in
+            ForEach($viewModel.drawingAnnotations.elementsByID) { $annotation in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Image(systemName: annotation.kind == .note ? "text.bubble"
@@ -677,7 +677,7 @@ struct DrawingSheetView: View {
 
     private var sectionViews: some View {
         Section("Section Views") {
-            ForEach($viewModel.drawingSections) { $section in
+            ForEach($viewModel.drawingSections.elementsByID) { $section in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Section \(section.label)-\(section.label)").font(.subheadline.weight(.semibold))
@@ -719,7 +719,7 @@ struct DrawingSheetView: View {
 
     private var detailViews: some View {
         Section("Detail Views") {
-            ForEach($viewModel.drawingDetails) { $detail in
+            ForEach($viewModel.drawingDetails.elementsByID) { $detail in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Detail \(detail.label)").font(.subheadline.weight(.semibold))
@@ -764,6 +764,24 @@ struct DrawingSheetView: View {
                 Label("Add Detail View", systemImage: "plus.magnifyingglass")
             }
             .accessibilityIdentifier("DrawingAddDetail")
+        }
+    }
+}
+
+extension Binding where Value: MutableCollection & RandomAccessCollection, Value.Element: Identifiable {
+    /// One binding per element, found again by id at every read and write.
+    /// `ForEach($array)` binds by index, and a control of a row on its way out
+    /// can still read it once more: showing another sheet, or deleting a row,
+    /// then read past the end of the shorter list and crashed. A row whose
+    /// element is gone keeps its last value and writes nothing.
+    var elementsByID: [Binding<Value.Element>] {
+        wrappedValue.map { element in
+            Binding<Value.Element>(
+                get: { wrappedValue.first { $0.id == element.id } ?? element },
+                set: { newValue in
+                    guard let index = wrappedValue.firstIndex(where: { $0.id == element.id }) else { return }
+                    wrappedValue[index] = newValue
+                })
         }
     }
 }

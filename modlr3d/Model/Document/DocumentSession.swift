@@ -232,6 +232,9 @@ final class DocumentSession {
     /// cancel cleanly before state rolls back.
     @ObservationIgnored var onWillUndoOrRedo: (() -> Void)?
 
+    /// Invoked after every document change, previews included.
+    @ObservationIgnored var onDidChange: (() -> Void)?
+
     /// Whether a drag is changing the document live; nothing computed off the
     /// main actor lands until it is over (`holdDuringDrag`). Reads
     /// observable state only.
@@ -417,6 +420,7 @@ final class DocumentSession {
         if autosave {
             scheduleAutosave()
         }
+        onDidChange?()
     }
 
     // MARK: - Feature graph (Phase D, Task C1)
@@ -427,7 +431,7 @@ final class DocumentSession {
     /// When a feature is born alongside geometry (a primitive box, a new-body
     /// extrude), the editor bundles `AppendFeatureCommand` into the SAME
     /// `CompositeCommand` as the geometry command (`AddBodyCommand`,
-    /// `BooleanCommand`, …) and performs that — so one undo drops both the mesh
+    /// `CombineBodiesCommand`, …) and performs that — so one undo drops both the mesh
     /// and the node. `record(_:)` is the standalone convenience for a node that
     /// has no paired geometry command; routing it through `perform` keeps it
     /// undoable and never leaves an orphan node behind on undo.

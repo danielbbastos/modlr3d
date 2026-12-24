@@ -12,13 +12,13 @@ final class ConstraintRailUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         verifyRail()
     }
-    func testPerpendicularApplicationAndHistoryDeselectOperands() {
+    func testPerpendicularApplicationAndHistoryKeepOperandsSelected() {
         verifyRail(perpendicular: true)
     }
-    func testMidpointApplicationAndHistoryDeselectMixedOperands() {
+    func testMidpointApplicationAndHistoryKeepMixedOperandsSelected() {
         verifyRail(midpoint: true)
     }
-    func testCoincidentPointOnLineAppliesAndHistoryDeselects() {
+    func testCoincidentPointOnLineAppliesAndHistoryKeepsSelection() {
         verifyRail(coincident: true)
     }
     func testCircleSymmetryChoosesAxisAfterOperandsAndCancels() {
@@ -150,27 +150,19 @@ final class ConstraintRailUITests: XCTestCase {
             waitForExpectations(timeout: 3)
             XCTAssertFalse(horizontal.isEnabled) // One point, not its entire line.
             p(0.40, 0.42).tap() // Last Selected anchors the target line.
-            expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: horizontal)
+            // The target was drawn level, so it is Horizontal already;
+            // Coincident is what a point and a line offer.
+            expectation(for: NSPredicate(format: "enabled == true"),
+                        evaluatedWith: app.buttons["ConstraintRail-coincident"])
             waitForExpectations(timeout: 3)
             if !coincident { app.buttons["ConstraintRailMore"].tap() }
             let control = coincident ? app.buttons["ConstraintRail-coincident"] : app.buttons["Midpoint"].firstMatch
             XCTAssertTrue(control.waitForExistence(timeout: 3))
             XCTAssertTrue(control.isEnabled)
             control.tap()
-            expectation(for: NSPredicate(format: "enabled == false"), evaluatedWith: horizontal)
-            waitForExpectations(timeout: 3)
-            p(0.40, 0.42).tap()
             let glyph = app.buttons.matching(NSPredicate(format:
                 "identifier == 'ConstraintGlyph' AND label == %@", coincident ? "⌖" : "M")).firstMatch
-            XCTAssertTrue(glyph.waitForExistence(timeout: 3))
-            app.buttons["Undo"].firstMatch.tap()
-            XCTAssertFalse(horizontal.isEnabled)
-            XCTAssertFalse(glyph.exists)
-            p(0.40, 0.42).tap()
-            app.buttons["Redo"].firstMatch.tap()
-            XCTAssertFalse(horizontal.isEnabled)
-            p(0.40, 0.42).tap()
-            XCTAssertTrue(glyph.waitForExistence(timeout: 3))
+            verifySelectionSurvives(app, glyph: glyph)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = coincident ? "coincident-point-line-history-reselected" : "midpoint-history-reselected"; shot.lifetime = .keepAlways; add(shot)
             return
@@ -185,42 +177,32 @@ final class ConstraintRailUITests: XCTestCase {
             let control = app.buttons["ConstraintRail-perpendicular"]
             XCTAssertTrue(control.isEnabled)
             control.tap()
-            let horizontal = app.buttons["ConstraintRail-horizontal"]
-            expectation(for: NSPredicate(format: "enabled == false"), evaluatedWith: horizontal)
-            waitForExpectations(timeout: 3)
-            p(0.45, 0.42).tap() // First Selected keeps this operand stationary.
             let glyph = app.buttons.matching(NSPredicate(format:
                 "identifier == 'ConstraintGlyph' AND label == '⊥'")).firstMatch
-            XCTAssertTrue(glyph.waitForExistence(timeout: 3))
-            app.buttons["Undo"].firstMatch.tap()
-            XCTAssertFalse(horizontal.isEnabled)
-            XCTAssertFalse(glyph.exists)
-            p(0.45, 0.42).tap()
-            app.buttons["Redo"].firstMatch.tap()
-            XCTAssertFalse(horizontal.isEnabled)
-            p(0.45, 0.42).tap()
-            XCTAssertTrue(glyph.waitForExistence(timeout: 3))
+            verifySelectionSurvives(app, glyph: glyph)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "perpendicular-history-reselected"; shot.lifetime = .keepAlways; add(shot)
             return
         }
         parallel.tap()
-        let horizontal = app.buttons["ConstraintRail-horizontal"]
-        expectation(for: NSPredicate(format: "enabled == false"), evaluatedWith: horizontal)
-        waitForExpectations(timeout: 3)
-        p(0.45, 0.42).tap() // Last Selected is the stationary upper operand.
         let glyph = app.buttons.matching(NSPredicate(format:
             "identifier == 'ConstraintGlyph' AND label == '∥'")).firstMatch
-        XCTAssertTrue(glyph.waitForExistence(timeout: 3))
-        app.buttons["Undo"].firstMatch.tap()
-        XCTAssertFalse(horizontal.isEnabled)
-        XCTAssertFalse(glyph.exists)
-        p(0.45, 0.42).tap()
-        app.buttons["Redo"].firstMatch.tap()
-        XCTAssertFalse(horizontal.isEnabled)
-        p(0.45, 0.42).tap()
-        XCTAssertTrue(glyph.waitForExistence(timeout: 3))
+        verifySelectionSurvives(app, glyph: glyph)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "parallel-from-visible-rail"; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    /// Applying a constraint, undoing it and redoing it all keep the operands
+    /// selected, so the next constraint can follow at once.
+    private func verifySelectionSurvives(_ app: XCUIApplication, glyph: XCUIElement) {
+        let lock = app.buttons["ConstraintRail-fixed"]
+        XCTAssertTrue(glyph.waitForExistence(timeout: 3))
+        XCTAssertTrue(lock.isEnabled, "The operands stay selected after applying")
+        app.buttons["Undo"].firstMatch.tap()
+        XCTAssertTrue(glyph.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(lock.isEnabled, "Undo keeps the operands selected")
+        app.buttons["Redo"].firstMatch.tap()
+        XCTAssertTrue(glyph.waitForExistence(timeout: 3))
+        XCTAssertTrue(lock.isEnabled, "Redo keeps the operands selected")
     }
 }

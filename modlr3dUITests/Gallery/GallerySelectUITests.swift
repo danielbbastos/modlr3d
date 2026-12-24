@@ -23,13 +23,13 @@ final class GallerySelectUITests: XCTestCase {
         app.launch()
         // M3D_FRESH opens a fresh design; return to the gallery.
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        app.navigationBars.buttons.firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.navigationBars["Designs"].waitForExistence(timeout: 5))
 
         // A second design via "+", then back again.
         app.buttons["New Design"].tap()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        app.navigationBars.buttons.firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.navigationBars["Designs"].waitForExistence(timeout: 5))
 
         // The two newest cards are ours (the grid sorts by modifiedAt desc);
@@ -67,7 +67,7 @@ final class GallerySelectUITests: XCTestCase {
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
-        app.navigationBars.buttons.firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.navigationBars["Designs"].waitForExistence(timeout: 5))
 
         let cards = app.staticTexts.matching(

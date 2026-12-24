@@ -23,13 +23,8 @@ final class IOUITests: XCTestCase {
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
 
-        // Import lives in its own toolbar menu.
-        XCTAssertTrue(app.buttons["ImportMenu"].waitForExistence(timeout: 10))
-
         // Export menu lists every format plus the screenshot entry.
-        let exportMenu = app.buttons["ExportMenu"]
-        XCTAssertTrue(exportMenu.waitForExistence(timeout: 10))
-        exportMenu.tap()
+        tapMoreMenu(app, "ExportMenu")
         XCTAssertTrue(app.buttons["STL"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["OBJ"].exists)
         XCTAssertTrue(app.buttons["3MF"].exists)

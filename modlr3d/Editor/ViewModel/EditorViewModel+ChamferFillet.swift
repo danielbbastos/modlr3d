@@ -17,6 +17,9 @@ extension EditorViewModel {
     /// Arm Chamfer/Fillet from the Modify palette: the next taps toggle the
     /// convex edges of a body. A body must already be selected or tappable.
     func beginBlend(_ kind: BlendKind) {
+        // Edges picked on one body are where the blend starts.
+        let picked = livePick.edges
+        let pickedBody = Set(picked.map(\.bodyID)).count == 1 ? picked.first?.bodyID : nil
         cancelTransientPicks()
         cancelTool()
         blendSelectedEdges = []
@@ -32,6 +35,12 @@ extension EditorViewModel {
         blendValue = 1
         blendPreview = nil
         mode = .pickingBlendEdges(kind)
+        if let id = pickedBody, let body = session.document.body(with: id) {
+            blendBodyID = id
+            blendSelectedEdges = picked.flatMap(\.edges)
+            blendSelectionBRepID = body.brep.map(ObjectIdentifier.init)
+            updateBlendPreview()
+        }
     }
 
     /// The face under `seedTriangle` (its smooth region when curved, its

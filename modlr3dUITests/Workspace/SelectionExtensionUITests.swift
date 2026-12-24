@@ -93,6 +93,7 @@ final class SelectionExtensionUITests: XCTestCase {
         // A tap on empty space (a corner, clear of the boxes and of the move
         // gizmo that sits between them) clears.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)).tap()
+        sleep(1)
         let state = try call("/v1/state")
         XCTAssertEqual((state["selection"] as? [Any])?.count, 0, "empty space deselects; mode \(state["mode"] ?? "?")")
     }

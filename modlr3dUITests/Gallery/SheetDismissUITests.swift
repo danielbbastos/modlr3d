@@ -28,11 +28,8 @@ final class SheetDismissUITests: XCTestCase {
 
     func testSettingsClosesFromDone() throws {
         let app = launch()
-        let gear = app.buttons["SettingsButton"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 20))
-        gear.tap()
+        openSettingsSheet(app)
         let done = app.buttons["SettingsDone"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "Settings should open")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done should close Settings")
     }

@@ -23,10 +23,7 @@ final class GalleryFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
 
         // Navigate back to the gallery — triggers thumbnail capture + save.
-        // The back button carries the previous screen's title.
-        let backButton = app.buttons["Designs"].firstMatch
-        XCTAssertTrue(backButton.waitForExistence(timeout: 5), "Back button should exist")
-        backButton.tap()
+        goHome(app)
 
         XCTAssertTrue(app.buttons["SketchGroup"].waitForNonExistence(timeout: 5),
                       "Editor chrome should be gone after popping to the gallery")

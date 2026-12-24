@@ -27,17 +27,16 @@ final class DeviationPreviewUITests: XCTestCase {
         return app
     }
 
-    private func openViewsMenu(_ app: XCUIApplication) {
-        let views = app.buttons["ViewsMenu"]
-        XCTAssertTrue(views.waitForExistence(timeout: 10))
-        views.tap()
+    /// A row of View & Appearance ▸ Appearance ▸ Analysis.
+    private func analysisRow(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        openViewPanel(app, tab: "Appearance")
+        return viewPanelRow(app, app.buttons[id])
     }
 
     func testViewsMenuTurnsThePreviewOnAndDoneEndsIt() throws {
         let app = launch()
-        openViewsMenu(app)
-        let entry = app.buttons["DeviationPreviewButton"]
-        XCTAssertTrue(entry.waitForExistence(timeout: 5), "two bodies make the entry available")
+        let entry = analysisRow(app, "DeviationPreviewButton")
+        XCTAssertTrue(entry.isEnabled, "two bodies make the entry available")
         entry.tap()
 
         let legend = app.descendants(matching: .any)["DeviationLegend"]
@@ -48,12 +47,11 @@ final class DeviationPreviewUITests: XCTestCase {
         XCTAssertTrue(stats.waitForExistence(timeout: 5))
         XCTAssertTrue(stats.label.contains("within tolerance"), "the legend carries the numbers: \(stats.label)")
 
-        openViewsMenu(app)
-        let hide = app.buttons["DeviationPreviewButton"]
-        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        let hide = analysisRow(app, "DeviationPreviewButton")
         XCTAssertEqual(hide.label, "Hide Deviation Preview", "the entry reads as a toggle while the preview is on")
-        // Close the menu without choosing; Done is the way out under test.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+        // Close the panel without choosing; Done is the way out under test.
+        app.buttons["ViewsMenu"].tap()
+        XCTAssertTrue(hide.waitForNonExistence(timeout: 3))
 
         done.tap()
         XCTAssertTrue(legend.waitForNonExistence(timeout: 5), "Done ends the preview")
@@ -61,10 +59,7 @@ final class DeviationPreviewUITests: XCTestCase {
 
     func testAccuracyReportSheetRowOpensThePreview() throws {
         let app = launch()
-        openViewsMenu(app)
-        let report = app.buttons["AccuracyReportButton"]
-        XCTAssertTrue(report.waitForExistence(timeout: 5))
-        report.tap()
+        analysisRow(app, "AccuracyReportButton").tap()
 
         let compare = app.buttons["AccuracyCompareButton"]
         XCTAssertTrue(compare.waitForExistence(timeout: 10), "the sheet picks the two boxes by default")

@@ -1150,8 +1150,11 @@ final class ConstraintApplyTests: XCTestCase {
         XCTAssertTrue(vm.updateLinePreview(ray: nil))
         XCTAssertNil(vm.activeSnapLabel)
         settings.snapToSketchGuidepoints = false
-        _ = vm.updateLinePreview(ray: ray(0))
+        _ = vm.updateLinePreview(ray: ray(10))
         XCTAssertNil(vm.activeSnapLabel)
+        // Where the axes meet snaps whatever the settings.
+        _ = vm.updateLinePreview(ray: ray(0))
+        XCTAssertEqual(vm.activeSnapLabel?.text, "Origin")
         vm.session.undo()
         XCTAssertNil(vm.activeSketch, "Hover must not add an undoable edit")
     }
