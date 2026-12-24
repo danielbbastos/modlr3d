@@ -197,6 +197,25 @@ final class SweepDesignTests: XCTestCase {
         }
     }
 
+    /// The flat side over a line and a tangent arc shows the joint between
+    /// them, but is picked and named as the one face it always was.
+    func testDivisionsDoNotSplitAFlatSide() throws {
+        let (outer, _) = try profiles([square])
+        let plan = try XCTUnwrap(ApproximateSweep.plan(profile: outer, holes: [], plane: .ground))
+        let layout = try ApproximateSweep.layout(plan, design: SweepDesign(path: bend)).get()
+        let render = ApproximateSweep.displayMesh(plan, layout: layout).render
+        var plain = render
+        plain.faceRegions = nil
+        XCTAssertGreaterThan(FeatureEdgeExtractor.edges(from: render).segmentCount,
+                             FeatureEdgeExtractor.edges(from: plain).segmentCount, "the joint shows")
+        for mesh in [render, try MeshBlob.decode(MeshBlob.encode(render))] {
+            for seed in 0..<mesh.triangleCount {
+                XCTAssertEqual(FaceTopology.planarFace(in: mesh, seedTriangle: seed)?.triangles,
+                               FaceTopology.planarFace(in: plain, seedTriangle: seed)?.triangles)
+            }
+        }
+    }
+
     /// A profile with one sharp corner is a single wall that meets itself
     /// there: that corner still shows.
     func testALoneSharpCornerStillShows() throws {

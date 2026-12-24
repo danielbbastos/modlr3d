@@ -56,10 +56,14 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     /// Per-triangle face id, present on a body whose faces carry an Imprint
     /// Edge (spec §4.17), the OCCT face each triangle tessellates, and on a
     /// sweep shown by its light mesh, the wall and path piece it lies on.
-    /// Face picking stops at a change of id, so an imprinted region is its own
-    /// face even though it is coplanar with its neighbour. Every op that
-    /// rebuilds the mesh drops it, as it does `texcoords`.
+    /// An edge is drawn where it changes. Every op that rebuilds the mesh
+    /// drops it, as it does `texcoords`.
     var faceRegions: [UInt32]? = nil { didSet { derivedMemo = DerivedMemo() } }
+    /// Whether face picking and naming stop at a change of region too: an
+    /// imprinted region is its own face even though it is coplanar with its
+    /// neighbour. Not on a sweep, whose flat side over several path pieces is
+    /// one face, as saved references to it know it.
+    var regionsBoundFaces = true { didSet { derivedMemo = DerivedMemo() } }
     /// The B-rep's own edges as a line list `[a0, b0, a1, b1, …]` of mesh
     /// vertex positions, present only on a body tessellated from OCCT. When
     /// present it decides which mesh edges are drawn and pickable, instead
@@ -112,6 +116,7 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     static func == (lhs: RenderMesh, rhs: RenderMesh) -> Bool {
         lhs.indices == rhs.indices && lhs.positions == rhs.positions && lhs.normals == rhs.normals
             && lhs.texcoords == rhs.texcoords && lhs.faceRegions == rhs.faceRegions
+            && lhs.regionsBoundFaces == rhs.regionsBoundFaces
     }
 
     /// `faceRegions` when it is usable — one entry per triangle.
@@ -209,8 +214,9 @@ nonisolated enum MeshQuantize {
 /// indices (u32 × indexCount).
 ///
 /// A mesh with `faceRegions` appends a trailer after everything else: "FREG"
-/// then one u32 per triangle. Builds with `MDLR` support that predate
-/// `faceRegions` stop reading before it (they just lose the imprint).
+/// then one u32 per triangle, or "EREG" for regions that bound no faces.
+/// Builds with `MDLR` support that predate either stop reading before it (they
+/// just lose the imprint, or a sweep's divisions).
 nonisolated enum MeshBlob {
     static let magic: UInt32 = 0x4D444C52 // "MDLR"
     /// v1: positions, normals, indices. v2 (2026-09-04) appends per-vertex
@@ -220,6 +226,7 @@ nonisolated enum MeshBlob {
     static let version: UInt32 = 1
     static let texturedVersion: UInt32 = 2
     static let faceRegionMagic: UInt32 = 0x46524547 // "FREG"
+    static let edgeRegionMagic: UInt32 = 0x45524547 // "EREG"
 
     /// Compares two encoded `MeshBlob` payloads, requiring both to carry `magic`.
     static func sameEncodedGeometry(_ lhs: Data, _ rhs: Data) -> Bool {
@@ -271,7 +278,8 @@ nonisolated enum MeshBlob {
             }
         }
         if let regions = mesh.validFaceRegions {
-            withUnsafeBytes(of: faceRegionMagic.littleEndian) { data.append(contentsOf: $0) }
+            let magic = mesh.regionsBoundFaces ? faceRegionMagic : edgeRegionMagic
+            withUnsafeBytes(of: magic.littleEndian) { data.append(contentsOf: $0) }
             regions.withUnsafeBytes { data.append(contentsOf: $0) }
         }
         return data
@@ -345,11 +353,13 @@ nonisolated enum MeshBlob {
         // Optional trailer; anything that is not exactly one well-formed
         // region table is ignored rather than failing the whole mesh.
         let regionBytes = 4 + mesh.triangleCount * 4
-        if data.count - offset == regionBytes, (try? read(UInt32.self)) == faceRegionMagic {
+        if data.count - offset == regionBytes, let kind = try? read(UInt32.self),
+           kind == faceRegionMagic || kind == edgeRegionMagic {
             var regions = [UInt32]()
             regions.reserveCapacity(mesh.triangleCount)
             for _ in 0..<mesh.triangleCount { regions.append(try read(UInt32.self)) }
             mesh.faceRegions = regions
+            mesh.regionsBoundFaces = kind == faceRegionMagic
         }
         return mesh
     }

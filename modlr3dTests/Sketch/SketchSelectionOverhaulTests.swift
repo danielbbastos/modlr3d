@@ -247,6 +247,53 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertEqual(context.extraProfiles.map(\.profile.sourceEntityIDs), [[ellipse.id]])
     }
 
+    func testTappingAroundTheHoleJustDrawnTakesTheRing() throws {
+        let (vm, _) = try makeViewModel()
+        let hole = SketchEntity.circle(id: UUID(), center: SIMD2(5, 5), radius: 2)
+        let outline = square(0, 0, 10, 10)
+        let s = seed(vm, outline + [hole])
+        vm.openItemSketch(s.id)
+        vm.selectSketchEntitiesInOrder([hole.id])
+        vm.exitSketch()
+        XCTAssertEqual(vm.toolContext?.profile.sourceEntityIDs, [hole.id])
+        vm.handle(.tap(ray: oblique(SIMD2(1, 1))))
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(vm.toolContext?.profile.sourceEntityIDs, Set(outline.map(\.id)))
+        XCTAssertEqual(vm.toolContext?.holes.map(\.sourceEntityIDs), [[hole.id]], "the hole stays a hole")
+        XCTAssertEqual(vm.toolContext?.extraProfiles.count, 0)
+    }
+
+    func testAShapesHoleIsNoSweepPath() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 10, 10) + square(4, 4, 2, 2))
+        vm.mode = .idle
+        vm.selectSketchEntitiesInOrder(s.entities.map(\.id))
+        vm.beginCreate(.sweep)
+        XCTAssertEqual(vm.mode, .pickingSweepPath)
+        XCTAssertEqual(vm.toolContext?.holes.count, 1)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, [])
+    }
+
+    func testLoftTakesTheSelectedShapesInPickOrder() throws {
+        let (vm, _) = try makeViewModel()
+        let circles = (0..<3).map { SketchEntity.circle(id: UUID(), center: .zero, radius: 5 - Double($0)) }
+        for (k, circle) in circles.enumerated() {
+            let plane = SketchPlane(origin: SIMD3(0, 10 * Double(k), 0),
+                                    xAxis: SketchPlane.ground.xAxis, yAxis: SketchPlane.ground.yAxis)
+            vm.session.perform(AddSketchCommand(sketch: Sketch(name: "L\(k)", plane: plane, entities: [circle])))
+        }
+        vm.mode = .idle
+        vm.selectSketchEntitiesInOrder([circles[2].id, circles[0].id, circles[1].id])
+        vm.beginCreate(.loft)
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles)
+        let picked = [[circles[2].id], [circles[0].id], [circles[1].id]].map(Set.init)
+        XCTAssertEqual(vm.toolContext?.loftSections.map(\.input.profile.sourceEntityIDs), picked)
+        vm.cancelLoftProfilePick()
+        XCTAssertEqual(vm.toolContext?.pickedProfiles.map(\.input.profile.sourceEntityIDs), picked,
+                       "Cancel keeps them picked")
+        XCTAssertEqual(vm.toolContext?.distance, 0)
+    }
+
     func testSweepTakesTheSelectedShapeAndPath() throws {
         let (vm, _) = try makeViewModel()
         let ellipse = SketchEntity.ellipse(id: UUID(), center: .zero, radiusX: 2, radiusY: 1, rotation: 0)

@@ -281,7 +281,7 @@ struct ToolOptionsForm: View {
     /// the signed angle (5° steps) and elevation (drag step), or as the
     /// pitch (drag step) and signed turns (whole turns). Pitch leads, as more
     /// than one turn needs one; two rows either way, so the form keeps its
-    /// height. Then the same Result chips as Extrude.
+    /// height. Then the same Result as Extrude.
     private var revolveOptions: some View {
         VStack(alignment: .leading, spacing: 14) {
             OptionSection(title: L("Rotation")) {

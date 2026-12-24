@@ -32,7 +32,8 @@ off-axis. Read the header from a screenshot before tapping.
 Leaving a sketch with whole closed shapes selected (a shape just drawn still
 is) arms Extrude on them; with one shape, the first tap on it keeps the tool. Open
 lines and arcs go to Move/Rotate instead. Extrude, Revolve, Sweep and Loft
-picked from Modify start on the closed shapes already selected.
+picked from Modify start on the closed shapes already selected. A tap on the
+fill around a hole just drawn takes that fill, with the hole, instead.
 
 Tool options float in a window 380 pt wide, opened with `ToolOptionsButton`.
 The Result is a row of icons (`ExtrudeResult-Auto`, `-New Body`, `-Union`,

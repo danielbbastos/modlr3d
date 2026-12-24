@@ -577,6 +577,12 @@ extension EditorViewModel {
             .filter { !$0.shapes.isEmpty }
         guard let first = found.first else { return false }
         let count = found.reduce(0) { $0 + $1.shapes.count }
+        // What a shape is made of (its holes, and shapes already used up) is
+        // no path.
+        let outlines = Set(picks.flatMap { pick in
+            ProfileDetector.detectProfiles(in: pick.sketch).map(\.sourceEntityIDs)
+                .filter { $0.isSubset(of: pick.ids) }.joined()
+        })
         switch tool {
         case .extrude:
             guard found.count == 1 else { return false }
@@ -587,13 +593,20 @@ extension EditorViewModel {
         case .sweep:
             guard count == 1, startExtrude(shapes: first.shapes, of: first.sketch) else { return false }
             beginSweepPathPick()
-            addSweepPath(order.filter { !first.shapes[0].profile.sourceEntityIDs.contains($0) })
+            addSweepPath(order.filter { !outlines.contains($0) })
         case .loft:
-            guard startExtrude(shapes: Array(first.shapes.prefix(1)), of: first.sketch) else { return false }
+            // The sections in the order their shapes were picked.
+            func rank(_ section: LoftToolSection) -> Int {
+                order.firstIndex { section.input.profile.sourceEntityIDs.contains($0) } ?? order.count
+            }
+            let sections = found.flatMap { pick in
+                pick.shapes.map { loftToolSection(($0.profile, $0.holes, pick.sketch.plane, pick.sketch.id, 0)) }
+            }.sorted { rank($0) < rank($1) }
+            guard startExtrude(shapes: first.shapes, of: first.sketch), var context = toolContext else { return false }
+            context.pickedProfiles = sections
+            armFirstPicked(&context)
+            toolContext = context
             beginLoftProfilePick()
-            addLoftSections(found.flatMap { pick in pick.shapes.map { (pick.sketch, $0) } }.dropFirst().map {
-                loftToolSection(($1.profile, $1.holes, $0.plane, $0.id, 0))
-            })
         }
         return true
     }
@@ -1077,7 +1090,15 @@ extension EditorViewModel {
             }
             // A single pick, or one at a distance, falls through to commit.
             guard atZero, context.pickedProfiles.count > 1 else { return false }
-            unpickProfile(at: index, in: &context)
+            context.pickedProfiles.remove(at: index)
+            armFirstPicked(&context)
+        } else if context.armedFromSelection, atZero, context.pickedProfiles.count == 1,
+                  hit.sketchID == sketchID,
+                  hit.holes.contains(where: { $0.sourceEntityIDs == context.profile.sourceEntityIDs }) {
+            // The shape just drawn is this fill's hole: both together would
+            // fill it, so the tap goes over to the fill.
+            context.pickedProfiles = [loftToolSection(hit)]
+            armFirstPicked(&context)
         } else if hit.sketchID == sketchID {
             // Tapping an already-included fill falls through to commit.
             guard context.profile.sourceEntityIDs != ids,
@@ -1093,14 +1114,14 @@ extension EditorViewModel {
                hit.distance > body.distance * 1.001 + 1e-2 { return false }
             context.pickedProfiles.append(loftToolSection(hit))
         }
+        context.armedFromSelection = false
         rebuildToolPreview(&context)
         toolContext = context
         return true
     }
 
-    /// Take a picked profile out; the first one out re-arms from the next.
-    private func unpickProfile(at index: Int, in context: inout ToolContext) {
-        context.pickedProfiles.remove(at: index)
+    /// Arm the tool on the first picked profile, with the others of its sketch.
+    private func armFirstPicked(_ context: inout ToolContext) {
         guard let first = context.pickedProfiles.first else { return }
         context.profile = first.input.profile
         context.holes = first.input.holes

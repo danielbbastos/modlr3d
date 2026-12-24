@@ -353,7 +353,10 @@ nonisolated enum ApproximateSweep {
     static func displayMesh(_ plan: Plan, layout: SweepLayout) -> SweepSolidKit.DisplayMesh {
         let (mesh, regions) = solidMesh(plan, layout: layout)
         var render = EuclidBridge.renderMesh(from: mesh)
-        if regions.count == render.triangleCount { render.faceRegions = regions }
+        if regions.count == render.triangleCount {
+            render.faceRegions = regions
+            render.regionsBoundFaces = false
+        }
         return SweepSolidKit.DisplayMesh(euclid: mesh, render: render)
     }
 

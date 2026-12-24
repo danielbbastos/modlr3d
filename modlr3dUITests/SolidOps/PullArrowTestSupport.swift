@@ -206,9 +206,8 @@ extension XCTestCase {
         tapPaletteTool(app, group: "Sketch", label: label)
     }
 
-    /// Exit Sketch keeps what was just drawn selected, with the Move gizmo on
-    /// it: a tap on the fill can land on the gizmo instead of picking the
-    /// profile. An empty tap first drops that selection. `point` (normalized)
+    /// Exit Sketch arms Extrude on the closed shape just drawn, and the Move
+    /// gizmo on open lines. An empty tap first drops either. `point` (normalized)
     /// must be clear of every sketch and body.
     func dropSketchSelection(_ app: XCUIApplication, at point: CGVector = CGVector(dx: 0.70, dy: 0.70)) {
         sleep(1) // the sketch chrome leaves

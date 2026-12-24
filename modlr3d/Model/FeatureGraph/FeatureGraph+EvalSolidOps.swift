@@ -45,9 +45,10 @@ nonisolated extension FeatureGraph {
                 state.errors[node.id] = .brokenRef("node has no output BodyID")
                 return
             }
-            var body = Body(
-                id: id, name: node.name, transform: .identity, primitive: nil,
-                euclidMesh: mesh, revision: nextRevision())
+            let revision = nextRevision()
+            var body = render.map {
+                Body(id: id, name: node.name, euclidMesh: mesh, render: $0, revision: revision)
+            } ?? Body(id: id, name: node.name, euclidMesh: mesh, revision: revision)
             if OCCTKernel.useOCCTAsSourceOfTruth, let brep {
                 // ASSIGN, do not adopt. Adopting would replace the render with
                 // OCCT's own tessellation, and for a revolved circle that is
@@ -62,13 +63,7 @@ nonisolated extension FeatureGraph {
                 // user already saw. Same split the box primitive uses.
                 body.brep = brep
             }
-            // Named before `render` is taken on: its regions would cut the
-            // faces finer than saved references know them.
             let table = state.naming.faceTable(for: body, createdBy: node.id, scheme: scheme)
-            if let render {
-                body.render = render
-                body.edges = FeatureEdgeExtractor.edges(from: render)
-            }
             state.put(body, table: table)
             // The COMPOSABLE identity layer (kernel-face indices → names).
             // No table attach here: the render is NOT the kernel
