@@ -261,7 +261,10 @@ extension EditorViewModel {
                 return
             }
             let refs = context.pickedProfiles.compactMap(\.ref.profileRef)
-            guard let main = refs.first else { return }
+            guard let main = refs.first else {
+                errorMessage = L("Tap a profile")
+                return
+            }
             after = .extrude(profile: main, plane: planeRef, distance: oldDistance.setting(distance),
                              symmetric: context.symmetric, boolean: edit.boolean,
                              extraProfiles: Array(refs.dropFirst()))

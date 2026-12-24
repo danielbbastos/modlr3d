@@ -239,6 +239,19 @@ final class HistoryStepEditTests: XCTestCase {
         XCTAssertEqual(extras.first?.entityIDs, [f.sketch.entities[1].id])
     }
 
+    func testDoneWithNoProfileSaysSoAndKeepsTheStep() throws {
+        let f = try extruded()
+        let vm = f.vm
+        let before = encoded(vm, f.base)
+        vm.selectHistoryRow(f.base)
+        vm.toolContext?.pickedProfiles = []
+        vm.commitStepEdit()
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, f.base, "still open to pick one")
+        vm.cancelTool()
+        XCTAssertEqual(encoded(vm, f.base), before)
+    }
+
     /// The step's own old result is not there to extrude up to.
     func testTheEndNeverMeasuresTheStepsOwnResult() throws {
         let f = try extruded()
@@ -492,6 +505,41 @@ final class HistoryStepEditTests: XCTestCase {
         XCTAssertTrue(vm.scene.bodies.contains { $0.id == merged.body })
         XCTAssertFalse(vm.scene.bodies.contains { $0.id == inner.body }, "already part of it")
         vm.cancelTool()
+    }
+
+    /// Which bodies a step affects and which are merged away, as plain values.
+    func testAffectedAndAbsorbedBodiesFollowTheLaterSteps() {
+        let owner = FeatureID()
+        func ref(_ id: BodyID) -> BodyRef { BodyRef(producer: owner, bodyID: id) }
+        func combine(_ kind: BooleanKind, _ target: BodyID, _ tool: BodyID) -> FeatureNode {
+            FeatureNode(name: "Step", kind: .boolean(kind: kind, target: ref(target), tools: [ref(tool)]),
+                        outputBodyIDs: [target])
+        }
+        let base = BodyID(), merged = BodyID(), inner = BodyID(), cutter = BodyID()
+        let far = BodyID(), farTool = BodyID(), copy = BodyID()
+        let step = FeatureNode(name: "Box", kind: .primitive(
+            spec: .box(width: 1, depth: 1, height: 1), placement: .identity), outputBodyIDs: [base])
+        let mirror = FeatureNode(name: "Mirror", kind: .mirror(
+            body: ref(base), plane: PlaneRef(source: .ground), keepOriginal: true), outputBodyIDs: [copy])
+        let nodes = [step, combine(.union, merged, inner), combine(.union, base, merged),
+                     combine(.subtract, base, cutter), combine(.union, far, farTool), mirror]
+        var document = DesignDocument()
+        document.features = FeatureGraph(nodes: nodes)
+        let affected = EditorViewModel.stepAffectedBodies(step.id, in: document.features)
+        XCTAssertEqual(affected, [base, copy])
+        func absorbed() -> Set<BodyID> {
+            EditorViewModel.stepAbsorbedBodies(step.id, affected: affected, in: document)
+        }
+        XCTAssertTrue(absorbed().isSuperset(of: [merged, inner]), "through the merged body too")
+        XCTAssertTrue(absorbed().isDisjoint(with: [cutter, far, farTool]), "not a cutter, nor another merge")
+        document.features.rollbackIndex = 2
+        XCTAssertTrue(absorbed().isDisjoint(with: [merged, inner]), "rolled back to before the merge")
+    }
+
+    func testAnUnchangedNumberKeepsItsFormula() {
+        let driven = Expr(value: 3, formula: "size")
+        XCTAssertEqual(driven.setting(3), driven)
+        XCTAssertEqual(driven.setting(4), Expr(value: 4))
     }
 
     func testABodyTheStepReadIsStillFoundOnceItIsUsedUpElsewhere() {
