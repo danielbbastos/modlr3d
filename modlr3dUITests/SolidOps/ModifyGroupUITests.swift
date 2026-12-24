@@ -25,7 +25,7 @@ final class ModifyGroupUITests: XCTestCase {
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.40, dy: 0.40))
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.58)))
         app.buttons["ExitSketchButton"].tap()
-        sleep(1)
+        dropSketchSelection(app)
     }
 
     func testModifyExtrudeFromPalette() throws {

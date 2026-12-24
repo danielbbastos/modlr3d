@@ -74,7 +74,7 @@ final class SweepDesignTests: XCTestCase {
         }
         let shown = try XCTUnwrap(SweepSolidKit.displayMesh(solid: built.solid, plan: plan, design: design),
                                   file: file, line: line)
-        XCTAssertEqual(KernelOps.volume(of: shown), exact, accuracy: exact * meshTolerance, "display mesh", file: file, line: line)
+        XCTAssertEqual(KernelOps.volume(of: shown.euclid), exact, accuracy: exact * meshTolerance, "display mesh", file: file, line: line)
         let render = ApproximateSweep.build(plan, layout: layout)
         XCTAssertFalse(render.mesh.positions.isEmpty, file: file, line: line)
         return built.solid
@@ -169,12 +169,65 @@ final class SweepDesignTests: XCTestCase {
         for degrees in [90.0, 180, -720] {
             let layout = try ApproximateSweep.layout(
                 plan, design: SweepDesign(path: bend, twist: Expr(value: degrees), scale: Expr(value: 1.1))).get()
-            let mesh = ApproximateSweep.euclidMesh(plan, layout: layout)
-            XCTAssertTrue(mesh.isWatertight)
-            let body = Body(name: "T", transform: .identity, euclidMesh: mesh, revision: 1)
+            let mesh = ApproximateSweep.displayMesh(plan, layout: layout)
+            XCTAssertTrue(mesh.euclid.isWatertight)
             let meant = ApproximateSweep.build(plan, layout: layout).edges.segments.count
-            XCTAssertEqual(body.edges.segments.count, meant, "\(degrees)")
+            XCTAssertEqual(FeatureEdgeExtractor.edges(from: mesh.render).segments.count, meant, "\(degrees)")
         }
+    }
+
+    /// An ellipse's narrow ends turn more than the crease angle from one facet
+    /// to the next. Only the caps and the joints between path pieces may show,
+    /// and they are what can be picked, also after a save.
+    func testAnEllipseShowsOnlyItsPathPieces() throws {
+        let ellipse = SketchEntity.ellipse(id: UUID(), center: .zero, radiusX: 3, radiusY: 0.75, rotation: 0)
+        let (outer, _) = try profiles([ellipse])
+        let plan = try XCTUnwrap(ApproximateSweep.plan(profile: outer, holes: [], plane: .ground))
+        let around = plan.loops[0].points.count
+        for twist in [0.0, 90] {
+            let design = SweepDesign(path: bend, twist: Expr(value: twist))
+            let layout = try ApproximateSweep.layout(plan, design: design).get()
+            let solid = try SweepSolidKit.build(profile: outer, holes: [], plane: .ground, design: design).get().solid
+            let render = try XCTUnwrap(SweepSolidKit.displayMesh(solid: solid, plan: plan, design: design)).render
+            XCTAssertEqual(FeatureEdgeExtractor.edges(from: render).segmentCount, 3 * around, "two caps and one joint")
+            XCTAssertEqual(ApproximateSweep.build(plan, layout: layout).edges.segmentCount, 3 * around, "the preview")
+            XCTAssertEqual(EdgeTopology.selectableEdges(from: render).count, 3 * around, "what can be picked")
+            let reopened = try MeshBlob.decode(MeshBlob.encode(render))
+            XCTAssertEqual(FeatureEdgeExtractor.edges(from: reopened).segmentCount, 3 * around, "reopened")
+        }
+    }
+
+    /// The flat side over a line and a tangent arc shows the joint between
+    /// them, but is picked and named as the one face it always was.
+    func testDivisionsDoNotSplitAFlatSide() throws {
+        let (outer, _) = try profiles([square])
+        let plan = try XCTUnwrap(ApproximateSweep.plan(profile: outer, holes: [], plane: .ground))
+        let layout = try ApproximateSweep.layout(plan, design: SweepDesign(path: bend)).get()
+        let render = ApproximateSweep.displayMesh(plan, layout: layout).render
+        var plain = render
+        plain.faceRegions = nil
+        XCTAssertGreaterThan(FeatureEdgeExtractor.edges(from: render).segmentCount,
+                             FeatureEdgeExtractor.edges(from: plain).segmentCount, "the joint shows")
+        for mesh in [render, try MeshBlob.decode(MeshBlob.encode(render))] {
+            for seed in 0..<mesh.triangleCount {
+                XCTAssertEqual(FaceTopology.planarFace(in: mesh, seedTriangle: seed)?.triangles,
+                               FaceTopology.planarFace(in: plain, seedTriangle: seed)?.triangles)
+            }
+        }
+    }
+
+    /// A profile with one sharp corner is a single wall that meets itself
+    /// there: that corner still shows.
+    func testALoneSharpCornerStillShows() throws {
+        let drop = [SketchEntity.line(id: UUID(), a: SIMD2(0, 3), b: SIMD2(-1, 0)),
+                    SketchEntity.arc(id: UUID(), center: SIMD2(0, 0), radius: 1, startAngle: .pi, endAngle: 2 * .pi),
+                    SketchEntity.line(id: UUID(), a: SIMD2(1, 0), b: SIMD2(0, 3))]
+        let (outer, _) = try profiles(drop)
+        let plan = try XCTUnwrap(ApproximateSweep.plan(profile: outer, holes: [], plane: .ground))
+        let layout = try ApproximateSweep.layout(plan, design: SweepDesign(path: bend)).get()
+        let mesh = ApproximateSweep.displayMesh(plan, layout: layout)
+        XCTAssertEqual(FeatureEdgeExtractor.edges(from: mesh.render).segmentCount,
+                       ApproximateSweep.build(plan, layout: layout).edges.segmentCount)
     }
 
     func testManyTurnsStayWithinTheMeshLimit() throws {

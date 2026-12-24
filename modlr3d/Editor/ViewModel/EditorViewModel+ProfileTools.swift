@@ -488,20 +488,52 @@ extension EditorViewModel {
                 let holes = ProfileDetector.holes(of: innermost, among: all)
                 // A used-up region is not drawn outside its sketch, so it is
                 // not there to tap either (re-picks pass includeHidden).
-                if !includeHidden, !mode.isSketching, featureSeeds(of: sketch.id).contains(where: { seed in
-                    innermost.contains(seed) && !holes.contains { $0.contains(seed) }
-                }) { continue }
+                if !includeHidden, !mode.isSketching,
+                   isUsedUp(innermost, holes: holes, sketchID: sketch.id) { continue }
                 best = (innermost, holes, plane, sketch.id, t)
             }
         }
         return best
     }
 
+    /// Whether a live feature was built from this region.
+    private func isUsedUp(_ profile: Profile, holes: [Profile], sketchID: SketchID) -> Bool {
+        featureSeeds(of: sketchID).contains { seed in
+            profile.contains(seed) && !holes.contains { $0.contains(seed) }
+        }
+    }
+
+    /// The closed shapes picked whole among `picked`, as a tap on each one's
+    /// fill would give them: a picked shape directly inside another picked one
+    /// is its hole, and regions a feature was built from are left out.
+    func closedShapes(_ picked: Set<UUID>, in sketch: Sketch) -> [(profile: Profile, holes: [Profile])] {
+        let all = ProfileDetector.detectProfiles(in: sketch)
+        var shapes: [(profile: Profile, holes: [Profile])] = []
+        for profile in all.sorted(by: { abs($0.area) > abs($1.area) })
+        where !profile.sourceEntityIDs.isEmpty && profile.sourceEntityIDs.isSubset(of: picked)
+            && !shapes.contains(where: { $0.holes.contains { $0.id == profile.id } }) {
+            shapes.append((profile, ProfileDetector.holes(of: profile, among: all)))
+        }
+        return shapes.filter { !isUsedUp($0.profile, holes: $0.holes, sketchID: sketch.id) }
+    }
+
+    /// Arm Extrude on closed shapes of one sketch, all of them at once.
+    /// False when there are none.
+    @discardableResult
+    func startExtrude(shapes: [(profile: Profile, holes: [Profile])], of sketch: Sketch) -> Bool {
+        guard let first = shapes.first else { return false }
+        startExtrude(with: (first.profile, first.holes, sketch.plane, sketch.id, 0),
+                     extras: Array(shapes.dropFirst()))
+        toolContext?.armedFromSelection = true
+        return true
+    }
+
     /// Tap on a filled profile arms the Extrude command at ZERO distance:
     /// just the pull arrow + numeric bar, no geometry until the user drags
     /// the arrow or types a height. Committing at 0 cancels.
     func startExtrude(
-        with hit: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)
+        with hit: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float),
+        extras: [(profile: Profile, holes: [Profile])] = []
     ) {
         selection.removeAll()
         var context = ToolContext(
@@ -511,19 +543,72 @@ extension EditorViewModel {
             sketchID: hit.sketchID,
             kind: .extrude(distance: 0)
         )
-        context.pickedProfiles = [loftToolSection(hit)]
+        context.extraProfiles = extras
+        context.pickedProfiles = [loftToolSection(hit)] + extras.map {
+            loftToolSection(($0.profile, $0.holes, hit.plane, hit.sketchID, 0))
+        }
         rebuildToolPreview(&context)
         toolContext = context
         mode = .extruding
     }
 
-    /// Body-mode "Modify" group: arm a 3D-create operation (the tool is picked
-    /// first). The next viewport tap on a sketch region applies it.
+    /// Body-mode "Modify" group: arm a 3D-create operation. It starts on the
+    /// closed shapes already selected; with none, the next viewport tap on a
+    /// sketch region applies it.
     func beginCreate(_ tool: CreateTool) {
         cancelTransientPicks()
+        let picks = modelSketchSelection, order = selectedSketchEntityOrder
         cancelTool()
         selection.removeAll()
-        pendingCreateTool = tool
+        if startCreate(tool, from: picks, order: order) {
+            selectedSketchEntityIDs.removeAll()
+        } else {
+            pendingCreateTool = tool
+        }
+    }
+
+    /// Begin `tool` on a selection made before it. Extrude takes every closed
+    /// shape of one sketch, Loft every one as a section; Revolve and Sweep
+    /// take a single one, and Sweep the open lines and curves as its path.
+    /// False when the selection does not say what to build.
+    private func startCreate(_ tool: CreateTool, from picks: [(sketch: Sketch, ids: Set<UUID>)],
+                             order: [UUID]) -> Bool {
+        let found = picks.map { (sketch: $0.sketch, shapes: closedShapes($0.ids, in: $0.sketch)) }
+            .filter { !$0.shapes.isEmpty }
+        guard let first = found.first else { return false }
+        let count = found.reduce(0) { $0 + $1.shapes.count }
+        // What a shape is made of (its holes, and shapes already used up) is
+        // no path.
+        let outlines = Set(picks.flatMap { pick in
+            ProfileDetector.detectProfiles(in: pick.sketch).map(\.sourceEntityIDs)
+                .filter { $0.isSubset(of: pick.ids) }.joined()
+        })
+        switch tool {
+        case .extrude:
+            guard found.count == 1 else { return false }
+            return startExtrude(shapes: first.shapes, of: first.sketch)
+        case .revolve:
+            guard count == 1, startExtrude(shapes: first.shapes, of: first.sketch) else { return false }
+            beginRevolveAxisPick()
+        case .sweep:
+            guard count == 1, startExtrude(shapes: first.shapes, of: first.sketch) else { return false }
+            beginSweepPathPick()
+            addSweepPath(order.filter { !outlines.contains($0) })
+        case .loft:
+            // The sections in the order their shapes were picked.
+            func rank(_ section: LoftToolSection) -> Int {
+                order.firstIndex { section.input.profile.sourceEntityIDs.contains($0) } ?? order.count
+            }
+            let sections = found.flatMap { pick in
+                pick.shapes.map { loftToolSection(($0.profile, $0.holes, pick.sketch.plane, pick.sketch.id, 0)) }
+            }.sorted { rank($0) < rank($1) }
+            guard startExtrude(shapes: first.shapes, of: first.sketch), var context = toolContext else { return false }
+            context.pickedProfiles = sections
+            armFirstPicked(&context)
+            toolContext = context
+            beginLoftProfilePick()
+        }
+        return true
     }
 
     func cancelCreate() { pendingCreateTool = nil }
@@ -999,9 +1084,21 @@ extension EditorViewModel {
             $0.sketchID == hit.sketchID && $0.input.profile.sourceEntityIDs == ids
                 && $0.input.profile.contains(hit.profile.interiorPoint)
         }) {
+            if context.armedFromSelection, atZero, context.pickedProfiles.count == 1 {
+                toolContext?.armedFromSelection = false
+                return true
+            }
             // A single pick, or one at a distance, falls through to commit.
             guard atZero, context.pickedProfiles.count > 1 else { return false }
-            unpickProfile(at: index, in: &context)
+            context.pickedProfiles.remove(at: index)
+            armFirstPicked(&context)
+        } else if context.armedFromSelection, atZero, context.pickedProfiles.count == 1,
+                  hit.sketchID == sketchID,
+                  hit.holes.contains(where: { $0.sourceEntityIDs == context.profile.sourceEntityIDs }) {
+            // The shape just drawn is this fill's hole: both together would
+            // fill it, so the tap goes over to the fill.
+            context.pickedProfiles = [loftToolSection(hit)]
+            armFirstPicked(&context)
         } else if hit.sketchID == sketchID {
             // Tapping an already-included fill falls through to commit.
             guard context.profile.sourceEntityIDs != ids,
@@ -1017,14 +1114,14 @@ extension EditorViewModel {
                hit.distance > body.distance * 1.001 + 1e-2 { return false }
             context.pickedProfiles.append(loftToolSection(hit))
         }
+        context.armedFromSelection = false
         rebuildToolPreview(&context)
         toolContext = context
         return true
     }
 
-    /// Take a picked profile out; the first one out re-arms from the next.
-    private func unpickProfile(at index: Int, in context: inout ToolContext) {
-        context.pickedProfiles.remove(at: index)
+    /// Arm the tool on the first picked profile, with the others of its sketch.
+    private func armFirstPicked(_ context: inout ToolContext) {
         guard let first = context.pickedProfiles.first else { return }
         context.profile = first.input.profile
         context.holes = first.input.holes

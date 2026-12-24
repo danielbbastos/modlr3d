@@ -122,6 +122,9 @@ nonisolated enum EdgeTopology {
 
         // 2. Map each undirected topo edge → its adjacent faces.
         var edgeFaces = [EdgeKey: [EdgeSide]]()
+        // As `FeatureEdgeExtractor`: what is drawn is what can be picked.
+        let regions = mesh.kernelEdgeSegments == nil ? mesh.validFaceRegions : nil
+        var edgeRegions = [EdgeKey: [RegionSide]]()
         var triangle = 0
         while triangle < mesh.triangleCount {
             let i0 = Int(mesh.indices[triangle * 3])
@@ -138,6 +141,12 @@ nonisolated enum EdgeTopology {
             edgeFaces[EdgeKey(t0, t1), default: []].append(EdgeSide(normal: normal, forward: t0 < t1))
             edgeFaces[EdgeKey(t1, t2), default: []].append(EdgeSide(normal: normal, forward: t1 < t2))
             edgeFaces[EdgeKey(t2, t0), default: []].append(EdgeSide(normal: normal, forward: t2 < t0))
+            if let regions {
+                for (s, t, i, j) in [(t0, t1, i0, i1), (t1, t2, i1, i2), (t2, t0, i2, i0)] {
+                    edgeRegions[EdgeKey(s, t), default: []].append(RegionSide(
+                        region: regions[triangle - 1], a: UInt32(s < t ? i : j), b: UInt32(s < t ? j : i)))
+                }
+            }
         }
 
         // 3. Keep manifold edges (exactly 2 faces) that are real edges.
@@ -170,7 +179,12 @@ nonisolated enum EdgeTopology {
                 guard let rawID = kernelMap[edge] else { continue }
                 kernelEdge = rawID > 0 ? rawID : nil
             } else {
-                guard simd_dot(sides[0].normal, sides[1].normal) < cosThreshold else { continue }
+                let crease = simd_dot(sides[0].normal, sides[1].normal) < cosThreshold
+                if let sides = edgeRegions[edge], sides.count == 2 {
+                    guard RegionSide.isEdge(sides[0], sides[1], crease: crease) else { continue }
+                } else {
+                    guard crease else { continue }
+                }
                 kernelEdge = nil
             }
             raw.append(RawEdge(

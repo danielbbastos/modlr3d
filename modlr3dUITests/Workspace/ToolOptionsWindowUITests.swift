@@ -38,7 +38,7 @@ final class ToolOptionsWindowUITests: XCTestCase {
                 window.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.56)))
         app.buttons["ExitSketchButton"].tap()
         sleep(1)
-        // The new rectangle is still selected: a tap on its fill would move it.
+        // Leaving the sketch armed Extrude on the new rectangle: drop that first.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.70, dy: 0.70)).tap()
         sleep(1)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.41, dy: 0.48)).tap()

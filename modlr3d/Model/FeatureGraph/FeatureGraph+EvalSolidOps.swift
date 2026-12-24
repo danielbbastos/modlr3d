@@ -27,6 +27,7 @@ nonisolated extension FeatureGraph {
     func emitFullSolid(
         _ node: FeatureNode,
         mesh: Euclid.Mesh,
+        render: RenderMesh? = nil,
         brep: BRepHandle? = nil,
         kernelNames: [Int: ElementName] = [:],
         boolean: BooleanIntent,
@@ -44,9 +45,10 @@ nonisolated extension FeatureGraph {
                 state.errors[node.id] = .brokenRef("node has no output BodyID")
                 return
             }
-            var body = Body(
-                id: id, name: node.name, transform: .identity, primitive: nil,
-                euclidMesh: mesh, revision: nextRevision())
+            let revision = nextRevision()
+            var body = render.map {
+                Body(id: id, name: node.name, euclidMesh: mesh, render: $0, revision: revision)
+            } ?? Body(id: id, name: node.name, euclidMesh: mesh, revision: revision)
             if OCCTKernel.useOCCTAsSourceOfTruth, let brep {
                 // ASSIGN, do not adopt. Adopting would replace the render with
                 // OCCT's own tessellation, and for a revolved circle that is
@@ -363,7 +365,8 @@ nonisolated extension FeatureGraph {
             return
         }
         guard OCCTKernel.useOCCTAsSourceOfTruth else {
-            emitFullSolid(node, mesh: ApproximateSweep.euclidMesh(plan, layout: layout), boolean: boolean,
+            let shown = ApproximateSweep.displayMesh(plan, layout: layout)
+            emitFullSolid(node, mesh: shown.euclid, render: shown.render, boolean: boolean,
                           scheme: .generic, into: &state, next: nextRevision)
             return
         }
@@ -375,7 +378,8 @@ nonisolated extension FeatureGraph {
                 state.errors[node.id] = .kernelFailure(SweepSolidKit.Failure.invalid.message)
                 return
             }
-            emitFullSolid(node, mesh: mesh, brep: solid, kernelNames: names, boolean: boolean,
+            emitFullSolid(node, mesh: mesh.euclid, render: mesh.render, brep: solid, kernelNames: names,
+                          boolean: boolean,
                           scheme: .generic, into: &state, next: nextRevision)
         }
     }

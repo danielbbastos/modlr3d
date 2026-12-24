@@ -71,7 +71,7 @@ struct ToolOptionsForm: View {
     @State private var lastEnd: ExtrudeEnd = .blind
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             if let outline = viewModel.toolOutline {
                 content(outline)
             } else if let tool = viewModel.activeBodyTool {
@@ -81,7 +81,8 @@ struct ToolOptionsForm: View {
         // The window's header is the space above.
         .padding([.horizontal, .bottom], 16)
         .padding(.top, 4)
-        .frame(width: ToolOptionsWindowLayout.width(for: viewModel))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.numberFieldChrome, .well)
         .onDisappear {
             // A field closed with its keyboard up keeps no claim on Apply.
             viewModel.extrudeEntry.isFocused = false
@@ -126,41 +127,40 @@ struct ToolOptionsForm: View {
 
     private func extrudeOptions(_ outline: EditorViewModel.ToolOutline) -> some View {
         let entry = viewModel.extrudeEntry
-        return VStack(alignment: .leading, spacing: 12) {
-            OptionGroup {
-                OptionRow(L("Distance")) {
-                    ExtrudeDistanceField(viewModel: viewModel, entry: entry) { submitExtrudeDistance() }
-                }
-                OptionRow(L("Symmetric")) {
-                    Toggle("Symmetric", isOn: Binding(
-                        get: { viewModel.toolOutline?.symmetric ?? false },
-                        set: { viewModel.setExtrudeSymmetric($0) }))
-                        .labelsHidden()
-                        .accessibilityIdentifier("ExtrudeSymmetricToggle")
-                        .disabled(viewModel.isComputingFaceCommit)
-                }
-                // Through All / Up To Next resolve to a distance from the
-                // bodies in the document and land in the Distance field,
-                // where the person can still change it.
-                OptionRow(L("End")) {
-                    Menu {
-                        ForEach(ExtrudeEnd.allCases, id: \.self) { end in
-                            Button(end.title) { chooseEnd(end) }
-                                // Nothing ahead: Up To Next / Through All
-                                // would have nothing to reach.
-                                .disabled(!viewModel.extrudeEndAvailable(end))
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(lastEnd.title)
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                        }
+        return VStack(alignment: .leading, spacing: 14) {
+            OptionSection(title: L("Size")) {
+                OptionGroup {
+                    OptionRow(L("Distance")) {
+                        ExtrudeDistanceField(viewModel: viewModel, entry: entry) { submitExtrudeDistance() }
                     }
-                    .accessibilityIdentifier("ExtrudeEndMenu")
+                    OptionRow(L("Symmetric")) {
+                        Toggle("Symmetric", isOn: Binding(
+                            get: { viewModel.toolOutline?.symmetric ?? false },
+                            set: { viewModel.setExtrudeSymmetric($0) }))
+                            .labelsHidden()
+                            .accessibilityIdentifier("ExtrudeSymmetricToggle")
+                            .disabled(viewModel.isComputingFaceCommit)
+                    }
+                    // Through All / Up To Next resolve to a distance from the
+                    // bodies in the document and land in the Distance field,
+                    // where the person can still change it.
+                    OptionRow(L("End")) {
+                        Menu {
+                            ForEach(ExtrudeEnd.allCases, id: \.self) { end in
+                                Button(end.title) { chooseEnd(end) }
+                                    // Nothing ahead: Up To Next / Through All
+                                    // would have nothing to reach.
+                                    .disabled(!viewModel.extrudeEndAvailable(end))
+                            }
+                        } label: {
+                            OptionMenuLabel(title: lastEnd.title)
+                        }
+                        .accessibilityIdentifier("ExtrudeEndMenu")
+                    }
                 }
             }
             // The result's Boolean: a manual override (spec §4.1).
-            resultChips(selected: outline.booleanOverride)
+            resultSection(selected: outline.booleanOverride)
             if outline.hasSourceBody {
                 OptionGroup {
                     Button {
@@ -181,33 +181,8 @@ struct ToolOptionsForm: View {
         }
     }
 
-    private func resultChips(selected: BooleanOverride?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            groupCaption(L("Result"))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
-                ForEach(BooleanOverride.allCases, id: \.self) { kind in
-                    resultChip(kind, selected: selected == kind)
-                }
-            }
-        }
-    }
-
-    private func resultChip(_ kind: BooleanOverride, selected: Bool) -> some View {
-        Button {
-            viewModel.setBooleanOverride(kind)
-        } label: {
-            Text(LKey(kind.rawValue))
-                .font(.footnote.weight(selected ? .semibold : .regular))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 32)
-                .foregroundStyle(selected ? Color.white : Color.primary)
-                .background(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("ExtrudeResult-" + kind.rawValue)
+    private func resultSection(selected: BooleanOverride?) -> some View {
+        OptionResultSection(selected: selected) { viewModel.setBooleanOverride($0) }
     }
 
     private func chooseEnd(_ end: ExtrudeEnd) {
@@ -234,23 +209,14 @@ struct ToolOptionsForm: View {
     /// radius or a diameter).
     private func offsetFaceOptions(_ outline: EditorViewModel.ToolOutline) -> some View {
         let type = outline.offsetDistanceType
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
             OptionGroup {
                 if outline.offsetDistanceTypes.count > 1 {
-                    OptionRow(L("Measure as")) {
-                        Picker("Measure as", selection: Binding(
-                            get: { viewModel.toolOutline?.offsetDistanceType ?? .offset },
-                            set: { viewModel.setOffsetDistanceType($0) }
-                        )) {
-                            ForEach(outline.offsetDistanceTypes, id: \.self) { kind in
-                                Text(LKey(kind.rawValue)).tag(kind)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .accessibilityIdentifier("OffsetFaceTypePicker")
-                        .disabled(viewModel.isComputingFaceCommit)
-                    }
+                    OptionPickerRow(L("Measure as"), "OffsetFaceTypePicker", selection: Binding(
+                        get: { viewModel.toolOutline?.offsetDistanceType ?? .offset },
+                        set: { viewModel.setOffsetDistanceType($0) }
+                    ), choices: outline.offsetDistanceTypes) { LKey($0.rawValue) }
+                    .disabled(viewModel.isComputingFaceCommit)
                 }
                 OptionRow(type == .offset ? L("Distance") : LKey(type.rawValue)) {
                     ToolNumberField(
@@ -302,7 +268,7 @@ struct ToolOptionsForm: View {
         OptionGroup {
             OptionRow("⌀ " + L("Diameter")) {
                 ToolNumberField(
-                    placeholder: L("Diameter"), kind: .length, width: 100, identifier: "RadialDiameterField",
+                    placeholder: L("Diameter"), kind: .length, width: 90, identifier: "RadialDiameterField",
                     get: { 2 * (radius + (viewModel.toolContext?.distance ?? 0)) },
                     set: { viewModel.setExtrudeDistance($0 / 2 - radius) },
                     onSubmit: { viewModel.commitTool() }
@@ -315,78 +281,59 @@ struct ToolOptionsForm: View {
     /// the signed angle (5° steps) and elevation (drag step), or as the
     /// pitch (drag step) and signed turns (whole turns). Pitch leads, as more
     /// than one turn needs one; two rows either way, so the form keeps its
-    /// height. Then the same Result chips as Extrude.
+    /// height. Then the same Result as Extrude.
     private var revolveOptions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            OptionGroup {
-                OptionRow(L("Axis")) {
-                    HStack(spacing: 4) {
-                        Text(viewModel.revolveAxisLabel ?? L("Axis"))
-                        Button {
+        VStack(alignment: .leading, spacing: 14) {
+            OptionSection(title: L("Rotation")) {
+                OptionGroup {
+                    OptionRow(L("Axis")) {
+                        OptionChip(text: viewModel.revolveAxisLabel ?? L("Axis"), clear: L("Pick another axis"),
+                                   identifier: "RevolveAxisChip") {
                             viewModel.reopenRevolveAxisPick()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(L("Pick another axis"))
-                        .accessibilityIdentifier("RevolveClearAxis")
                     }
-                    .font(.callout)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("RevolveAxisChip")
-                }
-                OptionRow(L("Measure as")) {
-                    Picker("Measure as", selection: $viewModel.revolveEntry) {
-                        Text(L("Angle")).tag(EditorViewModel.RevolveEntry.angle)
-                        Text(L("Turns")).tag(EditorViewModel.RevolveEntry.turns)
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .accessibilityIdentifier("RevolveEntryPicker")
-                    .disabled(viewModel.isComputingRevolveCommit)
-                }
-                switch viewModel.revolveEntry {
-                case .angle:
-                    OptionRow(L("Angle")) {
-                        valueStepper(
-                            prefix: "RevolveAngle", placeholder: L("Angle"), kind: .plain,
-                            decrease: L("Decrease angle"), increase: L("Increase angle"),
-                            get: { viewModel.toolContext?.angle ?? 360 },
-                            set: { viewModel.setRevolveAngle($0) },
-                            step: { viewModel.stepRevolveAngle(up: $0) })
-                    }
-                    OptionRow(L("Elevation")) {
-                        valueStepper(
-                            prefix: "RevolveElevation", placeholder: L("Elevation"), kind: .length,
-                            decrease: L("Decrease elevation"), increase: L("Increase elevation"),
-                            get: { viewModel.toolContext?.elevation ?? 0 },
-                            set: { viewModel.setRevolveElevation($0) },
-                            step: { viewModel.stepRevolveElevation(up: $0) })
-                    }
-                case .turns:
-                    OptionRow(L("Pitch")) {
-                        valueStepper(
-                            prefix: "RevolvePitch", placeholder: L("Pitch"), kind: .length,
-                            decrease: L("Decrease pitch"), increase: L("Increase pitch"),
-                            get: { viewModel.revolvePitch ?? 0 },
-                            set: { viewModel.setRevolvePitch($0) },
-                            step: { viewModel.stepRevolvePitch(up: $0) })
-                    }
-                    OptionRow(L("Turns")) {
-                        valueStepper(
-                            prefix: "RevolveTurns", placeholder: L("Turns"), kind: .plain,
-                            decrease: L("Decrease turns"), increase: L("Increase turns"),
-                            get: { viewModel.revolveTurns ?? 1 },
-                            set: { viewModel.setRevolveTurns($0) },
-                            step: { viewModel.stepRevolveTurns(up: $0) })
+                    OptionPickerRow(L("Measure as"), "RevolveEntryPicker", selection: $viewModel.revolveEntry,
+                                    choices: [.angle, .turns]) { $0 == .angle ? L("Angle") : L("Turns") }
+                        .disabled(viewModel.isComputingRevolveCommit)
+                    switch viewModel.revolveEntry {
+                    case .angle:
+                        OptionRow(L("Angle")) {
+                            valueStepper(
+                                prefix: "RevolveAngle", placeholder: L("Angle"), kind: .plain,
+                                decrease: L("Decrease angle"), increase: L("Increase angle"),
+                                get: { viewModel.toolContext?.angle ?? 360 },
+                                set: { viewModel.setRevolveAngle($0) },
+                                step: { viewModel.stepRevolveAngle(up: $0) })
+                        }
+                        OptionRow(L("Elevation")) {
+                            valueStepper(
+                                prefix: "RevolveElevation", placeholder: L("Elevation"), kind: .length,
+                                decrease: L("Decrease elevation"), increase: L("Increase elevation"),
+                                get: { viewModel.toolContext?.elevation ?? 0 },
+                                set: { viewModel.setRevolveElevation($0) },
+                                step: { viewModel.stepRevolveElevation(up: $0) })
+                        }
+                    case .turns:
+                        OptionRow(L("Pitch")) {
+                            valueStepper(
+                                prefix: "RevolvePitch", placeholder: L("Pitch"), kind: .length,
+                                decrease: L("Decrease pitch"), increase: L("Increase pitch"),
+                                get: { viewModel.revolvePitch ?? 0 },
+                                set: { viewModel.setRevolvePitch($0) },
+                                step: { viewModel.stepRevolvePitch(up: $0) })
+                        }
+                        OptionRow(L("Turns")) {
+                            valueStepper(
+                                prefix: "RevolveTurns", placeholder: L("Turns"), kind: .plain,
+                                decrease: L("Decrease turns"), increase: L("Increase turns"),
+                                get: { viewModel.revolveTurns ?? 1 },
+                                set: { viewModel.setRevolveTurns($0) },
+                                step: { viewModel.stepRevolveTurns(up: $0) })
+                        }
                     }
                 }
             }
-            resultChips(selected: viewModel.toolOutline?.booleanOverride)
+            resultSection(selected: viewModel.toolOutline?.booleanOverride)
             let reason = viewModel.revolveInvalidReason
             hint(reason ?? L("Drag the ring to turn, or the arrow to raise"), isRefusal: reason != nil,
                  identifier: "Revolve")
@@ -415,30 +362,12 @@ struct ToolOptionsForm: View {
         get: @escaping () -> Double, set: @escaping (Double) -> Void,
         step: @escaping (_ up: Bool) -> Void
     ) -> some View {
-        HStack(spacing: 2) {
-            Button {
-                step(false)
-            } label: {
-                Image(systemName: "minus")
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(decrease)
-            .accessibilityIdentifier(prefix + "Minus")
+        OptionStepper(prefix: prefix, decrease: decrease, increase: increase, step: step) {
             ToolNumberField(
-                placeholder: placeholder, kind: kind, width: 70, identifier: prefix + "Field",
+                placeholder: placeholder, kind: kind, width: 64, identifier: prefix + "Field",
                 get: get, set: set,
                 onSubmit: { viewModel.commitTool() }
             )
-            Button {
-                step(true)
-            } label: {
-                Image(systemName: "plus")
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel(increase)
-            .accessibilityIdentifier(prefix + "Plus")
         }
     }
 
@@ -448,110 +377,87 @@ struct ToolOptionsForm: View {
     /// from the live context by their own fields, so a drag on the twist
     /// arrow leaves the rest of the form alone.
     private func sweepOptions(_ outline: EditorViewModel.ToolOutline) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            OptionGroup {
-                OptionRow(L("Profile")) {
-                    optionChip(viewModel.sweepPicksProfile ? L("Tap a profile") : L("1 profile"))
-                    Button(viewModel.sweepPicksProfile ? L("Done") : L("Change")) {
-                        viewModel.toggleSweepProfilePick()
-                    }
-                    .font(.callout)
-                    .accessibilityIdentifier("SweepProfileEdit")
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    OptionRow(L("Path")) {
-                        if outline.sweepPathCount == 0 {
-                            Text(L("Tap lines or arcs")).font(.callout).foregroundStyle(.secondary)
-                        } else {
-                            Button(L("Clear All")) { viewModel.clearSweepPath() }
-                                .font(.callout)
-                                .accessibilityIdentifier("SweepClearPath")
+        VStack(alignment: .leading, spacing: 14) {
+            OptionSection(title: L("Shape")) {
+                OptionGroup {
+                    OptionRow(L("Profile")) {
+                        OptionChip(text: viewModel.sweepPicksProfile ? L("Tap a profile") : L("1 profile"))
+                        Button(viewModel.sweepPicksProfile ? L("Done") : L("Change")) {
+                            viewModel.toggleSweepProfilePick()
                         }
+                        .accessibilityIdentifier("SweepProfileEdit")
                     }
-                    if outline.sweepPathCount > 0 {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 6)],
-                                  alignment: .leading, spacing: 6) {
-                            ForEach(Array(outline.sweepPathIDs.enumerated()), id: \.element) { index, id in
-                                optionChip(viewModel.sweepPathName(id), clear: L("Remove from path"),
-                                           identifier: "SweepPathChip-\(index)") {
-                                    viewModel.toggleSweepPathEntity(id)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
-                    }
+                    let count = outline.sweepPathCount
+                    picksRow(L("Path"), count: count == 0 ? nil : LCount(count, one: "\(count) segment", other: "\(count) segments"),
+                             empty: L("Tap lines or arcs"), clearIdentifier: "SweepClearPath",
+                             clear: { viewModel.clearSweepPath() },
+                             chips: OptionChipList(names: outline.sweepPathIDs.map { viewModel.sweepPathName($0) },
+                                                   clear: L("Remove from path"), identifier: "SweepPathChip") { index in
+                        guard outline.sweepPathIDs.indices.contains(index) else { return }
+                        viewModel.toggleSweepPathEntity(outline.sweepPathIDs[index])
+                    })
                 }
             }
             if let choices = outline.sweepChoices {
-                OptionGroup {
-                    sweepPicker(L("Profile Position"), "SweepPosition", choices.position, SweepPosition.allCases,
-                                title: \.title) { picked in viewModel.updateSweepDesign { $0.position = picked } }
-                    sweepPicker(L("Orientation"), "SweepOrientation", choices.orientation,
-                                SweepOrientation.allCases, title: \.title) { picked in
-                        viewModel.updateSweepDesign { $0.orientation = picked }
+                OptionSection(title: L("Along the Path")) {
+                    OptionGroup {
+                        optionPicker(L("Position"), "SweepPosition", choices.position, SweepPosition.allCases,
+                                     title: \.title) { picked in viewModel.updateSweepDesign { $0.position = picked } }
+                        optionPicker(L("Orientation"), "SweepOrientation", choices.orientation,
+                                     SweepOrientation.allCases, title: \.title) { picked in
+                            viewModel.updateSweepDesign { $0.orientation = picked }
+                        }
+                        // Sections that never turn have no corner to shape.
+                        optionPicker(L("Corners"), "SweepCorner", choices.corner, SweepCorner.allCases,
+                                     title: \.title) { picked in viewModel.updateSweepDesign { $0.corner = picked } }
+                            .disabled(choices.orientation == .parallelToProfile)
+                        OptionRow(L("Twist")) {
+                            valueStepper(
+                                prefix: "SweepTwist", placeholder: L("Twist"), kind: .plain,
+                                decrease: L("Decrease twist"), increase: L("Increase twist"),
+                                get: { viewModel.toolContext?.sweepDesign?.twist.value ?? 0 },
+                                set: { viewModel.setSweepTwist($0) },
+                                step: { viewModel.stepSweepTwist(up: $0) })
+                        }
+                        OptionRow(L("Scale")) {
+                            valueStepper(
+                                prefix: "SweepScale", placeholder: L("Scale"), kind: .plain,
+                                decrease: L("Decrease scale"), increase: L("Increase scale"),
+                                get: { viewModel.toolContext?.sweepDesign?.scale.value ?? 1 },
+                                set: { viewModel.setSweepScale($0) },
+                                step: { viewModel.stepSweepScale(up: $0) })
+                        }
                     }
-                    OptionRow(L("Twist")) {
-                        valueStepper(
-                            prefix: "SweepTwist", placeholder: L("Twist"), kind: .plain,
-                            decrease: L("Decrease twist"), increase: L("Increase twist"),
-                            get: { viewModel.toolContext?.sweepDesign?.twist.value ?? 0 },
-                            set: { viewModel.setSweepTwist($0) },
-                            step: { viewModel.stepSweepTwist(up: $0) })
-                    }
-                    OptionRow(L("Scale")) {
-                        valueStepper(
-                            prefix: "SweepScale", placeholder: L("Scale"), kind: .plain,
-                            decrease: L("Decrease scale"), increase: L("Increase scale"),
-                            get: { viewModel.toolContext?.sweepDesign?.scale.value ?? 1 },
-                            set: { viewModel.setSweepScale($0) },
-                            step: { viewModel.stepSweepScale(up: $0) })
-                    }
-                    // Sections that never turn have no corner to shape.
-                    sweepPicker(L("Corner Type"), "SweepCorner", choices.corner, SweepCorner.allCases,
-                                title: \.title) { picked in viewModel.updateSweepDesign { $0.corner = picked } }
-                        .disabled(choices.orientation == .parallelToProfile)
                 }
             }
-            resultChips(selected: outline.booleanOverride)
+            resultSection(selected: outline.booleanOverride)
         }
         .disabled(viewModel.isComputingSweepCommit)
     }
 
-    private func sweepPicker<Choice: Hashable>(
+    private func optionPicker<Choice: Hashable>(
         _ label: String, _ identifier: String, _ selected: Choice, _ choices: [Choice],
         title: @escaping (Choice) -> String, pick: @escaping (Choice) -> Void
     ) -> some View {
-        OptionRow(label) {
-            Picker(label, selection: Binding(get: { selected }, set: pick)) {
-                ForEach(choices, id: \.self) { Text(title($0)).tag($0) }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier(identifier)
-        }
+        OptionPickerRow(label, identifier, selection: Binding(get: { selected }, set: pick), choices: choices,
+                        name: title)
     }
 
-    /// A capsule naming one pick, with an x when it can be taken back.
-    private func optionChip(_ text: String, clear: String = "", identifier: String = "",
-                            action: (() -> Void)? = nil) -> some View {
-        HStack(spacing: 4) {
-            Text(text).lineLimit(1)
-            if let action {
-                Button(action: action) { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(clear)
-                    .accessibilityIdentifier(identifier + "-Clear")
+    /// The picks a tool collects: how many and Clear on the row, as Profile's
+    /// Change, then each one on its own under it. `count` is nil with none.
+    private func picksRow(_ title: String, count: String?, empty: String, clearIdentifier: String,
+                          clear: @escaping () -> Void, chips: OptionChipList) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            OptionRow(title) {
+                if let count {
+                    OptionChip(text: count)
+                    Button(L("Clear"), action: clear).accessibilityIdentifier(clearIdentifier)
+                } else {
+                    Text(empty).foregroundStyle(.secondary)
+                }
             }
+            if count != nil { chips }
         }
-        .font(.callout)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(Color.secondary.opacity(0.15)))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(identifier)
     }
 
     /// Loft: the sections in order, then how the loft closes and leaves its
@@ -559,49 +465,32 @@ struct ToolOptionsForm: View {
     /// fields, so a drag on an end's arrow leaves the rest alone.
     private func loftOptions(_ outline: EditorViewModel.ToolOutline) -> some View {
         let count = outline.loftProfileCount
-        return VStack(alignment: .leading, spacing: 12) {
-            OptionGroup {
-                VStack(alignment: .leading, spacing: 0) {
-                    OptionRow(L("Sections")) {
-                        if count == 0 {
-                            Text(L("Tap profiles or flat faces")).font(.callout).foregroundStyle(.secondary)
-                        } else {
-                            Button(L("Clear All")) { viewModel.clearLoftSections() }
-                                .font(.callout)
-                                .accessibilityIdentifier("LoftClearSections")
+        return VStack(alignment: .leading, spacing: 14) {
+            OptionSection(title: L("Shape")) {
+                OptionGroup {
+                    picksRow(L("Sections"), count: count == 0 ? nil : LCount(count, one: "\(count) section", other: "\(count) sections"),
+                             empty: L("Tap profiles or flat faces"), clearIdentifier: "LoftClearSections",
+                             clear: { viewModel.clearLoftSections() },
+                             chips: OptionChipList(names: outline.loftSectionNames, clear: L("Remove section"),
+                                                   identifier: "LoftSectionChip") { viewModel.removeLoftSection(at: $0) })
+                    if outline.loftChoices != nil {
+                        OptionRow(L("Periodic Loft")) {
+                            Toggle(L("Periodic Loft"), isOn: Binding(
+                                get: { viewModel.toolOutline?.loftChoices?.periodic ?? false },
+                                set: { viewModel.setLoftPeriodic($0) }))
+                                .labelsHidden()
+                                .accessibilityIdentifier("LoftPeriodic")
                         }
-                    }
-                    if count > 0 {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)],
-                                  alignment: .leading, spacing: 6) {
-                            ForEach(Array(outline.loftSectionNames.enumerated()), id: \.offset) { index, name in
-                                optionChip(name, clear: L("Remove section"),
-                                           identifier: "LoftSectionChip-\(index)") {
-                                    viewModel.removeLoftSection(at: index)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
+                        .disabled(count < 3)
                     }
                 }
             }
             if let choices = outline.loftChoices {
-                OptionGroup {
-                    OptionRow(L("Periodic Loft")) {
-                        Toggle(L("Periodic Loft"), isOn: Binding(
-                            get: { viewModel.toolOutline?.loftChoices?.periodic ?? false },
-                            set: { viewModel.setLoftPeriodic($0) }))
-                            .labelsHidden()
-                            .accessibilityIdentifier("LoftPeriodic")
-                    }
-                    .disabled(count < 3)
-                }
                 loftEnd(.start, choices.start)
                 loftEnd(.end, choices.end)
             }
             // A loft step being edited keeps its recorded Result.
-            if !outline.editsLoft { resultChips(selected: outline.booleanOverride) }
+            if !outline.editsLoft { resultSection(selected: outline.booleanOverride) }
             if let reason = viewModel.loftInvalidReason {
                 Text(reason)
                     .font(.footnote)
@@ -630,11 +519,10 @@ struct ToolOptionsForm: View {
     /// so it is off there but keeps its value.
     private func loftEnd(_ side: LoftEndSide, _ continuity: LoftContinuity) -> some View {
         let name = side == .start ? "Start" : "End"
-        return VStack(alignment: .leading, spacing: 6) {
-            groupCaption(side == .start ? L("Start") : L("End"))
+        return OptionSection(title: side == .start ? L("Start") : L("End")) {
             OptionGroup {
-                sweepPicker(L("Continuity"), "Loft\(name)Continuity",
-                            continuity, LoftContinuity.allCases, title: \.title) { picked in
+                optionPicker(L("Continuity"), "Loft\(name)Continuity",
+                             continuity, LoftContinuity.allCases, title: \.title) { picked in
                     viewModel.setLoftContinuity(side, picked)
                 }
                 OptionRow(L("Magnitude")) {
@@ -651,68 +539,11 @@ struct ToolOptionsForm: View {
         }
     }
 
-    private func groupCaption(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .padding(.leading, 4)
-    }
-
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.footnote)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-// MARK: - Inset-list pieces
-
-/// Rows on one rounded background, a hairline between them.
-struct OptionGroup<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        rows
-            .background(Color(uiColor: .secondarySystemFill),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    // Group(subviews:) is iOS 18+; the app supports iOS 17, where rows stack without the hairlines.
-    @ViewBuilder private var rows: some View {
-        if #available(iOS 18.0, *) {
-            Group(subviews: content) { subviews in
-                VStack(spacing: 0) {
-                    ForEach(subviews.indices, id: \.self) { index in
-                        if index > 0 { Divider().padding(.leading, 14) }
-                        subviews[index]
-                    }
-                }
-            }
-        } else {
-            VStack(spacing: 0) { content }
-        }
-    }
-}
-
-/// A title on the left, its control on the right.
-struct OptionRow<Trailing: View>: View {
-    let title: String
-    @ViewBuilder var trailing: Trailing
-
-    init(_ title: String, @ViewBuilder trailing: () -> Trailing) {
-        self.title = title
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(title).font(.body)
-            Spacer(minLength: 8)
-            trailing
-        }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
     }
 }

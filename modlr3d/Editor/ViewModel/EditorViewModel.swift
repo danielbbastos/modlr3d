@@ -3857,6 +3857,10 @@ final class EditorViewModel {
         /// first is `profile`, the others of its sketch are also in
         /// `extraProfiles`. Loft starts from all of them.
         var pickedProfiles: [LoftToolSection] = []
+        /// Armed on shapes selected before the tool, not by a tap on a fill.
+        /// With a single shape, the first tap on it is the one that would
+        /// otherwise arm the tool, so it keeps it instead of finishing it.
+        var armedFromSelection = false
         /// The loft step this Loft tool is editing, from its History row.
         var loftEdit: LoftEdit?
         /// Boolean badge: manual result override (auto = sample-point rules).

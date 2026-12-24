@@ -13,15 +13,13 @@ import SwiftUI
 
 /// Where the window goes. Values in, values out.
 nonisolated enum ToolOptionsWindowLayout {
-    static let width: CGFloat = 300
-    /// Loft's continuity names need the room.
-    static let loftWidth: CGFloat = 340
-
-    @MainActor static func width(for viewModel: EditorViewModel) -> CGFloat {
-        viewModel.toolOutline?.loftChoices == nil ? width : loftWidth
-    }
-
+    /// Room for a row's title beside its widest control on one line.
+    static let width: CGFloat = 380
     static let margin: CGFloat = 8
+
+    /// Narrower where the area is (a phone held upright).
+    static func width(in area: CGSize) -> CGFloat { max(0, min(width, area.width - 2 * margin)) }
+
     /// Between the options button and the window that opens beside it.
     static let gap: CGFloat = 16
 
@@ -85,7 +83,7 @@ struct ToolOptionsWindow: View {
     @State private var contentHeight: CGFloat = 0
 
     private static let space = "ToolOptionsArea"
-    private static let headerHeight: CGFloat = 40
+    private static let headerHeight: CGFloat = 50
 
     var body: some View {
         GeometryReader { proxy in
@@ -93,7 +91,7 @@ struct ToolOptionsWindow: View {
                 let area = proxy.size
                 let height = min(contentHeight,
                                  max(80, area.height - Self.headerHeight - 2 * ToolOptionsWindowLayout.margin))
-                let size = CGSize(width: ToolOptionsWindowLayout.width(for: viewModel), height: height + Self.headerHeight)
+                let size = CGSize(width: ToolOptionsWindowLayout.width(in: area), height: height + Self.headerHeight)
                 let frame = proxy.frame(in: .global)
                 let rest = ToolOptionsWindowLayout.origin(
                     size: size, area: area,
@@ -154,7 +152,7 @@ struct ToolOptionsWindow: View {
     private var header: some View {
         HStack {
             Text(ToolPillContent.make(viewModel).title)
-                .font(.subheadline.weight(.semibold))
+                .font(OptionFont.title)
                 .lineLimit(1)
                 .accessibilityIdentifier("ToolOptionsWindowTitle")
             Spacer()
@@ -162,7 +160,7 @@ struct ToolOptionsWindow: View {
                 viewModel.showToolOptions = false
             } label: {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
+                    .font(.system(size: 21))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(.secondary)
                     .frame(width: 36, height: 36)
@@ -172,7 +170,7 @@ struct ToolOptionsWindow: View {
             .accessibilityLabel(L("Close"))
             .accessibilityIdentifier("ToolOptionsClose")
         }
-        .padding(.leading, 18)
+        .padding(.leading, 20)
         .padding(.trailing, 6)
         .frame(height: Self.headerHeight)
         .overlay(alignment: .top) {

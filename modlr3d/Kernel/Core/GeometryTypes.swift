@@ -186,6 +186,21 @@ nonisolated struct Body: Identifiable, Sendable {
         self.meshRevision = revision
     }
 
+    /// Build from a Euclid mesh and the render buffers already made from it.
+    init(
+        id: BodyID,
+        name: String,
+        transform: Transform3D = .identity,
+        primitive: PrimitiveSpec? = nil,
+        euclidMesh: Euclid.Mesh,
+        render: RenderMesh,
+        revision: UInt64
+    ) {
+        self.init(id: id, name: name, transform: transform, primitive: primitive,
+                  render: render, revision: revision)
+        euclid = euclidMesh
+    }
+
     /// Build from persisted render buffers (document load).
     init(
         id: BodyID,

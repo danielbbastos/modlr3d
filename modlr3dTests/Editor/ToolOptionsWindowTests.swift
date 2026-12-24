@@ -49,4 +49,23 @@ final class ToolOptionsWindowTests: XCTestCase {
     func testWithNeitherItIsInTheCorner() {
         XCTAssertEqual(origin(), CGPoint(x: 1180 - 300 - 8, y: 8))
     }
+
+    func testNarrowsToAPhone() {
+        XCTAssertEqual(ToolOptionsWindowLayout.width(in: area), 380)
+        XCTAssertEqual(ToolOptionsWindowLayout.width(in: CGSize(width: 375, height: 700)), 359)
+    }
+
+    func testPicksWrapOntoANewLine() {
+        let pill = CGSize(width: 60, height: 28)
+        let arranged = FlowLayout.arrange(Array(repeating: pill, count: 5), width: 200, spacing: 6)
+        XCTAssertEqual(arranged.origins.map(\.x), [0, 66, 132, 0, 66])
+        XCTAssertEqual(arranged.origins.map(\.y), [0, 0, 0, 34, 34])
+        XCTAssertEqual(arranged.size, CGSize(width: 192, height: 62))
+    }
+
+    func testALongListOfPicksFolds() {
+        XCTAssertEqual(OptionChipList.shownCount(of: 10, showsAll: false), 10)
+        XCTAssertEqual(OptionChipList.shownCount(of: 11, showsAll: false), 8)
+        XCTAssertEqual(OptionChipList.shownCount(of: 11, showsAll: true), 11)
+    }
 }

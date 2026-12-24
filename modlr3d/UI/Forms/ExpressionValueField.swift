@@ -115,9 +115,7 @@ struct ExpressionValueField: View {
         TextField(placeholder, text: $text)
             .keyboardType(.numbersAndPunctuation)
             .autocorrectionDisabled()
-            .textFieldStyle(.roundedBorder)
-            .frame(width: width)
-            .multilineTextAlignment(.trailing)
+            .numberFieldStyle(width: width)
             .focused($focused)
             .allowsHitTesting(usingSystemKeyboard)
             .onAppear { text = display(value) }

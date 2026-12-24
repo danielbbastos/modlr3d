@@ -29,17 +29,24 @@ Exit Sketching is at (603,118) under "Sketching on plane", (686,118) under
 "Sketching on ground plane"; Normal to Sketch (539,118) when the camera is
 off-axis. Read the header from a screenshot before tapping.
 
-Extrude bar: Distance (218,1273) — tap, type `*0+28` (the field opens with
-the old value and the caret at its end; `*0+` makes any prefix vanish), End
-menu (294,1273), Symmetric (378,1273); Result row Auto (124,1317) New Body
-(205,1317) Union (286,1317) Subtract (367,1317) Intersect (448,1317);
-Cancel (866,1273), **Extrude (950,1273)** applies the typed text. Positive
+Leaving a sketch with whole closed shapes selected (a shape just drawn still
+is) arms Extrude on them; with one shape, the first tap on it keeps the tool. Open
+lines and arcs go to Move/Rotate instead. Extrude, Revolve, Sweep and Loft
+picked from Modify start on the closed shapes already selected. A tap on the
+fill around a hole just drawn takes that fill, with the hole, instead.
+
+Tool options float in a window 380 pt wide, opened with `ToolOptionsButton`.
+The Result is a row of icons (`ExtrudeResult-Auto`, `-New Body`, `-Union`,
+`-Subtract`, `-Intersect`); find controls there by id, the window moves.
+
+Extrude: the Distance field (tap, type `*0+28`: it opens with the old value
+and the caret at its end, and `*0+` makes any prefix vanish), End
+(`ExtrudeEndMenu`) and Symmetric (`ExtrudeSymmetricToggle`). Positive
 distance = along the sketch plane's normal (a face sketch's normal points
 OUT of the body; the origin front plane's is +z).
 
-Blend bar (Fillet/Chamfer): value field (531,1317) — **tap its right edge
-(558,1317)** so the caret lands after the old value, type `*0+9`, Apply
-(717,1317), Cancel (640,1317). The field applies live since 2026-09-04.
+Fillet/Chamfer: the size field (`BlendValueField`), applied live. Cancel and
+Apply are in the pill at the top for every tool.
 
 ## Aiming
 

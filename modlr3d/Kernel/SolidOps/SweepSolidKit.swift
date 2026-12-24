@@ -105,18 +105,25 @@ nonisolated enum SweepSolidKit {
         return .success(solid)
     }
 
+    /// A mesh to show and measure the solid by, and its render buffers with
+    /// what they know about its edges.
+    struct DisplayMesh {
+        var euclid: Euclid.Mesh
+        var render: RenderMesh
+    }
+
     /// A body for the tool or the evaluation: the exact solid under the mesh
     /// that is shown for it. The light preview mesh, except at a Round
     /// corner, where that mesh overlaps itself and the kernel's own is used.
     static func displayMesh(solid: BRepHandle, plan: ApproximateSweep.Plan,
-                            design: SweepDesign) -> Euclid.Mesh? {
+                            design: SweepDesign) -> DisplayMesh? {
         if design.corner == .round, design.orientation == .normalToPath {
             var body = Body(id: BodyID(), name: "", transform: .identity, primitive: nil,
                             euclidMesh: Euclid.Mesh([]), revision: 0)
             guard body.adoptBRep(solid, buildingEuclid: true) else { return nil }
-            return body.euclid
+            return body.euclid.map { DisplayMesh(euclid: $0, render: body.render) }
         }
         guard case let .success(layout) = ApproximateSweep.layout(plan, design: design) else { return nil }
-        return ApproximateSweep.euclidMesh(plan, layout: layout)
+        return ApproximateSweep.displayMesh(plan, layout: layout)
     }
 }

@@ -122,7 +122,7 @@ nonisolated enum FaceTopology {
 
         // An imprinted body (spec §4.17) names each triangle's kernel face;
         // the face ends where that changes, coplanar or not.
-        let regions = mesh.validFaceRegions
+        let regions = mesh.regionsBoundFaces ? mesh.validFaceRegions : nil
         let seedRegion = regions?[seedTriangle]
 
         func isCoplanar(_ t: Int) -> Bool {

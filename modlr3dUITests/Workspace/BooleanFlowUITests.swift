@@ -34,8 +34,8 @@ final class BooleanFlowUITests: XCTestCase {
             .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: end))
         app.buttons["ExitSketchButton"].tap()
         // The rectangle just drawn is still selected, so Exit Sketch arms
-        // Transform ▸ Move on it; an empty tap drops that pick, so the tap
-        // inside the profile arms Extrude.
+        // Extrude on it; an empty tap drops that, and the tap inside the
+        // profile arms it again.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         sleep(1)
 

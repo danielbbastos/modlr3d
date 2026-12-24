@@ -61,69 +61,26 @@ struct BodyToolOptionsForm: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("ShellOpenFacesChip")
                 } else {
-                    HStack(spacing: 4) {
-                        Text(LCount(count, one: "\(count) face", other: "\(count) faces"))
-                        Button {
-                            viewModel.clearShellFaces()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(L("Clear open faces"))
-                        .accessibilityIdentifier("ShellClearFaces")
+                    OptionChip(text: LCount(count, one: "\(count) face", other: "\(count) faces"),
+                               clear: L("Clear open faces"), identifier: "ShellOpenFacesChip") {
+                        viewModel.clearShellFaces()
                     }
-                    .font(.callout)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("ShellOpenFacesChip")
                 }
             }
             OptionRow(L("Thickness")) {
-                HStack(spacing: 2) {
-                    Button {
-                        viewModel.stepShellThickness(by: -1)
-                    } label: {
-                        Image(systemName: "minus")
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(L("Decrease thickness"))
-                    .accessibilityIdentifier("ShellThicknessMinus")
-                    // Signed: positive hollows inward, negative grows outward.
+                // Signed: positive hollows inward, negative grows outward.
+                OptionStepper(prefix: "ShellThickness", decrease: L("Decrease thickness"),
+                              increase: L("Increase thickness"),
+                              step: { viewModel.stepShellThickness(by: $0 ? 1 : -1) }) {
                     ExpressionValueField(placeholder: unit.symbol, value: Binding(
                         get: { viewModel.shellThickness },
                         set: { viewModel.shellThickness = $0 }),
-                                         clamp: nil, width: 70, identifier: "ShellThicknessField",
+                                         clamp: nil, width: 64, identifier: "ShellThicknessField",
                                          onSubmit: { viewModel.applyBodyTool() })
-                    Button {
-                        viewModel.stepShellThickness(by: 1)
-                    } label: {
-                        Image(systemName: "plus")
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(L("Increase thickness"))
-                    .accessibilityIdentifier("ShellThicknessPlus")
                 }
             }
-            OptionRow(L("Corners")) {
-                Menu {
-                    ForEach(ShellCorner.allCases, id: \.self) { corner in
-                        Button {
-                            viewModel.shellCorner = corner
-                        } label: {
-                            Label(corner.title,
-                                  systemImage: viewModel.shellCorner == corner ? "checkmark" : "")
-                        }
-                    }
-                } label: {
-                    Text(viewModel.shellCorner.title)
-                }
-                .accessibilityIdentifier("ShellCornerMenu")
-            }
+            OptionPickerRow(L("Corners"), "ShellCornerMenu", selection: $viewModel.shellCorner,
+                            choices: Array(ShellCorner.allCases)) { $0.title }
         }
         .disabled(viewModel.isComputingShellCommit)
     }
@@ -142,23 +99,19 @@ struct BodyToolOptionsForm: View {
                         }
                     }
                 } label: {
-                    Label(viewModel.axisConstruction.menuTitle, systemImage: viewModel.axisConstruction.symbol)
+                    OptionMenuLabel(title: viewModel.axisConstruction.menuTitle, symbol: viewModel.axisConstruction.symbol)
                 }
                 .accessibilityIdentifier("AxisConstructionMenu")
             }
             OptionRow(L("Length")) {
-                HStack(spacing: 4) {
+                OptionUnitWell(unit: unit.symbol) {
                     TextField(unit.symbol, value: unit.binding(Binding(
                         get: { viewModel.axisLength },
                         set: { viewModel.axisLength = max(0.001, $0) })),
                               format: .number.precision(.fractionLength(0...3)))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 72)
-                        .multilineTextAlignment(.trailing)
                         .keyboardType(.decimalPad)
                         .accessibilityIdentifier("AxisLengthField")
                         .reportsNumberEntry()
-                    Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -177,58 +130,46 @@ struct BodyToolOptionsForm: View {
                         }
                     }
                 } label: {
-                    Label(construction.title, systemImage: construction.symbol)
+                    OptionMenuLabel(title: construction.title, symbol: construction.symbol)
                 }
                 .accessibilityIdentifier("PlaneConstructionMenu")
             }
             if construction.usesOffset {
                 OptionRow(L("Offset")) {
-                    HStack(spacing: 4) {
+                    OptionUnitWell(unit: unit.symbol) {
                         TextField(unit.symbol, value: unit.binding(Binding(
                             get: { viewModel.planeOffsetDistance },
                             set: { viewModel.planeOffsetDistance = $0 })),
                                   format: .number.precision(.fractionLength(0...3)))
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 72)
-                            .multilineTextAlignment(.trailing)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneOffsetField")
                             .reportsNumberEntry()
-                        Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
             if construction.usesAngle {
                 OptionRow(L("Angle")) {
-                    HStack(spacing: 4) {
+                    OptionUnitWell(unit: "°") {
                         TextField("°", value: Binding(
                             get: { viewModel.planeAngleDegrees },
                             set: { viewModel.planeAngleDegrees = $0 }),
                                   format: .number.precision(.fractionLength(0...2)))
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 64)
-                            .multilineTextAlignment(.trailing)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneAngleField")
                             .reportsNumberEntry()
-                        Text("°").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
             if construction.usesCurvePosition {
                 OptionRow(L("Position")) {
-                    HStack(spacing: 4) {
+                    OptionUnitWell(unit: "%") {
                         TextField("%", value: Binding(
                             get: { viewModel.planeCurveFraction * 100 },
                             set: { viewModel.planeCurveFraction = min(max($0, 0), 100) / 100 }),
                                   format: .number.precision(.fractionLength(0...1)))
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 64)
-                            .multilineTextAlignment(.trailing)
                             .keyboardType(.decimalPad)
                             .accessibilityIdentifier("PlaneCurvePositionField")
                             .reportsNumberEntry()
-                        Text("%").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -307,7 +248,7 @@ struct BodyToolOptionsForm: View {
                             placeholder: L("Count"),
                             value: Binding(get: { Double(viewModel.patternState?.count ?? 3) },
                                            set: { viewModel.patternState?.count = Int($0.rounded()) }),
-                            kind: .plain, clamp: 1...64, width: 70, identifier: "PatternCount")
+                            kind: .plain, clamp: 1...64, width: 90, identifier: "PatternCount")
                     }
                     if state.kind == .linear {
                         OptionRow(L("Spacing")) {
@@ -348,9 +289,7 @@ struct BodyToolOptionsForm: View {
                     }
                 }
             } label: {
-                Label(currentAxisLabel(), systemImage: "line.diagonal.arrow")
-                    .font(.callout)
-                    .fixedSize()
+                OptionMenuLabel(title: currentAxisLabel(), symbol: "line.diagonal.arrow")
             }
             .accessibilityIdentifier("PatternAxisMenu")
         } else {

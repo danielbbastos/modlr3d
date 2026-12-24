@@ -437,6 +437,9 @@ nonisolated struct SweepLayout: Sendable {
         /// Indices into `path`.
         var segments: Range<Int>
         var sections: [Section]
+        /// Indices into `sections` where one path piece runs smoothly into
+        /// the next.
+        var joints: [Int] = []
         /// Every segment in it is a line.
         var isStraight: Bool
     }
@@ -465,6 +468,9 @@ nonisolated struct SweepLayout: Sendable {
     /// The path ends where it began and the last section is the first one:
     /// a ring, with no caps.
     var isClosed: Bool
+    /// The path was begun in the middle of a piece: its first and last pieces
+    /// are halves of one.
+    var isRestarted: Bool
     /// The section at the far end before any twist, for the handle.
     var untwistedEnd: Section
     /// What a twist turns about at the far end.
@@ -524,12 +530,14 @@ nonisolated struct SweepLayout: Sendable {
         var anchor = findAnchor(samples, path: path, position: design.position,
                                 plane: plane, normal: normal, centroid: centroid)
         // The ends meet only at the same size and angle.
+        var isRestarted = false
         let endsMatch = abs(scale - 1) <= 1e-9 && abs(remainder(design.twist.value, 360)) <= 1e-6
         if pathCloses, endsMatch, angle(samples[samples.count - 1].tangent, samples[0].tangent) > smoothJoint {
             // Closed at a corner: started mid-piece instead, that corner is
             // one like the others. Not when the ends differ: the step between
             // them stays at the profile, which the sizes count from.
             (path, anchor) = restarted(path, anchor)
+            isRestarted = true
             samples = sample(path, maxTurn: maxTurn, maxStep: maxStep)
             length = samples[samples.count - 1].s
             if let before = samples.last(where: { $0.segment == anchor.segment && $0.u <= anchor.u }) {
@@ -645,7 +653,7 @@ nonisolated struct SweepLayout: Sendable {
                 ? shear(first, toward: samples[first - 1].tangent) : .zero
             let endShear = mitred && r + 1 < runRanges.count
                 ? shear(last, toward: samples[last + 1].tangent) : .zero
-            var sections: [Section] = []
+            var sections: [Section] = [], joints: [Int] = []
             func add(_ i: Int, _ j: Int, _ f: Double) {
                 // Between samples i and j (the same direction, or one sample).
                 let point = samples[i].point + (samples[j].point - samples[i].point) * f
@@ -669,6 +677,7 @@ nonisolated struct SweepLayout: Sendable {
             }
             add(first, first, 0)
             for i in stride(from: first + 1, through: last, by: 1) {
+                if samples[i].segment != samples[i - 1].segment { joints.append(sections.count - 1) }
                 let step = samples[i].s - samples[i - 1].s
                 guard step > 1e-12 else { continue }
                 // Twist needs sections between the ends of a line; on a curve
@@ -682,7 +691,7 @@ nonisolated struct SweepLayout: Sendable {
             }
             guard sections.count >= 2 else { return .failure(.noPath) }
             let segments = samples[first].segment..<(samples[last].segment + 1)
-            runs.append(Run(segments: segments, sections: sections,
+            runs.append(Run(segments: segments, sections: sections, joints: joints,
                             isStraight: path[segments].allSatisfy { $0.shape == .line }))
             if !parallel, design.corner == .round, r + 1 < runRanges.count {
                 let t0 = samples[last].tangent, t1 = samples[last + 1].tangent
@@ -705,7 +714,19 @@ nonisolated struct SweepLayout: Sendable {
                                 u: endU, v: endV, tangent: samples[end].tangent)
         return .success(SweepLayout(
             path: path, runs: runs, bends: bends, length: length, facesForward: forward, isClosed: isClosed,
+            isRestarted: isRestarted,
             untwistedEnd: untwisted, twistAxis: twistAxis(end), twistsOrScales: twists, design: design))
+    }
+
+    /// The path piece each step between two sections of `run` lies on; both
+    /// halves of a piece the path was begun in count as one.
+    func pieces(ofRun run: Int) -> [Int] {
+        let run = runs[run]
+        var piece = run.segments.lowerBound, next = 0
+        return (0..<max(0, run.sections.count - 1)).map { step in
+            while next < run.joints.count, run.joints[next] <= step { piece += 1; next += 1 }
+            return isRestarted && piece == path.count - 1 ? 0 : piece
+        }
     }
 
     /// The first section: the profile where the exact pipe starts.
