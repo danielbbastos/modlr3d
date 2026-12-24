@@ -87,8 +87,8 @@ extension EditorViewModel {
     /// A History row's tap: the row stays selected, and a step that
     /// `reopensInTool` opens in its tool with its options window; anything
     /// else (and a skipped or rolled-back step) selects its bodies. A tool
-    /// still open on another step closes first with nothing changed. The one
-    /// place a kind is routed to its tool.
+    /// still open on another step closes first with nothing changed; one open
+    /// on this step stays as it is. The one place a kind is routed to its tool.
     func selectHistoryRow(_ id: FeatureID) {
         // First, whatever the kind: the sketch is left as its own exit does,
         // and what opens below reads it finished.
@@ -97,10 +97,15 @@ extension EditorViewModel {
         guard let node = graph.node(id) else { return }
         historySelection = id
         historyToolRefused = nil
+        // Open already: what was changed in its tool and not applied stays.
+        if openStepID == id {
+            historyOpenedBodyTool = activeBodyTool
+            if toolHasOptions { showToolOptions = true }
+            return
+        }
         // A change still being rebuilt is not in the step yet: opened now, the
-        // tool would show the old values and Done would write them back. (A
-        // step open already keeps what was changed in its tool.)
-        if session.isRebuildPending, toolContext?.stepEdit?.featureID != id {
+        // tool would show the old values and Done would write them back.
+        if session.isRebuildPending {
             closeToolsAndSelectFeature(id)
             openHistoryRowOnceRebuilt(id)
             return
@@ -228,6 +233,17 @@ extension EditorViewModel {
         showToolOptions = true
         if lost > 0 { showNotice(L("Some sections no longer exist. Tap profiles or faces to replace them.")) }
         return true
+    }
+
+    /// The recorded step now open in its tool.
+    var openStepID: FeatureID? {
+        if let id = toolContext?.stepEdit?.featureID { return id }
+        switch activeBodyTool {
+        case .fillet, .chamfer: return blendEditingFeature
+        case .shell: return shellEditingFeature
+        case .deleteFace: return deleteFaceEditingFeature
+        default: return armedBooleanTool == nil ? nil : booleanEditingFeature
+        }
     }
 
     static func booleanOverride(_ op: BooleanIntent.Op) -> BooleanOverride {

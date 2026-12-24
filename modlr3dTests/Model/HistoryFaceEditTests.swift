@@ -147,7 +147,8 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(vm.shellEditingFeature, id)
         XCTAssertEqual(vm.shellThickness, 3)
         tap(vm, from: SIMD3(20, 5, 0), toward: SIMD3(-1, 0, 0)) // open the +x side too
-        XCTAssertEqual(vm.shellSelectedFaces.count, 2)
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.shellSelectedFaces.count, 2, "its row tapped again keeps what is not applied yet")
         vm.commitShell()
         await vm.session.rebuildsSettled()
         guard case let .shell(_, faces, _, _)? = vm.session.document.features.node(id)?.kind else { return XCTFail() }
@@ -177,7 +178,7 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(wall(), Expr(value: 1), "a new thickness is a plain number")
     }
 
-    func testAnOpenDeleteFaceStepClosesOnAHistoryChange() async throws {
+    func testAnOpenDeleteFaceStepKeepsItsPickAndClosesOnAHistoryChange() async throws {
         let vm = try makeViewModel()
         let boxID = ownedBox(vm)
         let name = try XCTUnwrap(vm.createVariable(holding: "3", preferredName: "size"))
@@ -186,8 +187,12 @@ final class HistoryFaceEditTests: XCTestCase {
             body: BodyRef(producer: box.id, bodyID: boxID), faces: []), outputBodyIDs: [boxID])
         vm.session.perform(AppendFeatureCommand(node: node))
         await vm.session.rebuildsSettled()
-        XCTAssertTrue(vm.beginReferenceEdit(node.id))
+        vm.selectHistoryRow(node.id)
         XCTAssertEqual(vm.deleteFaceEditingFeature, node.id)
+        let render = try XCTUnwrap(vm.deleteFaceEditSource).render
+        vm.deleteFaceTargets = [try XCTUnwrap(DeleteFaceKit.target(in: render, seedTriangle: 0))]
+        vm.selectHistoryRow(node.id)
+        XCTAssertEqual(vm.deleteFaceTargets.count, 1, "its row tapped again keeps the pick")
         let variable = try XCTUnwrap(vm.session.document.variables.first)
         vm.setVariable(variable.id, name: name, expression: "2")
         XCTAssertNil(vm.deleteFaceEditingFeature)

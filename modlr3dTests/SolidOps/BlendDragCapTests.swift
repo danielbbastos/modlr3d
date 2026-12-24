@@ -904,6 +904,10 @@ final class BlendBackgroundTests: XCTestCase {
 
             vm.selectHistoryRow(id)
             vm.blendValue = 2
+            vm.showToolOptions = false
+            vm.selectHistoryRow(id)
+            XCTAssertEqual(vm.blendValue, 2, "its row tapped again keeps what is not applied yet")
+            XCTAssertTrue(vm.showToolOptions, "and shows its options")
             vm.commitBlend()
             waitUntil("rebuilt") { !vm.session.isRebuildPending }
             XCTAssertEqual(size(), Expr(value: 2), "a new size is a plain number")
