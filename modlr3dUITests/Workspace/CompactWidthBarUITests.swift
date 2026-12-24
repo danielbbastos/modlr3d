@@ -133,7 +133,7 @@ final class CompactWidthBarUITests: XCTestCase {
         // The Modify submenu never scrolls: rows that do not fit move into
         // More, so Cancel selection and Delete stay reachable.
         XCTAssertTrue(app.buttons["CancelSelectionButton"].isHittable)
-        let delete = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        let delete = app.buttons["DeleteButton"]
         XCTAssertTrue(delete.waitForExistence(timeout: 3))
         XCTAssertTrue(delete.isHittable, "Delete must stay reachable while extruding")
 

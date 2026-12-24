@@ -34,6 +34,7 @@ final class ClipboardUITests: XCTestCase {
         let before = bodyRows(app)
         XCTAssertGreaterThanOrEqual(before, 1)
 
+        wakeKeyboard(app)
         app.typeKey("c", modifierFlags: .command)
         app.typeKey("v", modifierFlags: .command)
         XCTAssertTrue(waitFor { self.bodyRows(app) == before + 1 }, "⌘C ⌘V adds a copy of the body")
@@ -63,10 +64,19 @@ final class ClipboardUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Volume"].waitForExistence(timeout: 10))
         // Keys reach the app once it has taken a touch (as in the test above).
         app.buttons["ItemsButton"].tap()
+        XCTAssertTrue(app.staticTexts["Bodies"].waitForExistence(timeout: 3))
+        wakeKeyboard(app)
         app.typeKey("c", modifierFlags: .command)
         let echo = app.descendants(matching: .any)["TutorialKeyEcho"]
         XCTAssertTrue(echo.waitForExistence(timeout: 2), "the shortcut's keys show")
         XCTAssertTrue(echo.label.contains("C"), echo.label)
+    }
+
+    /// The first key event after launch only attaches the simulated keyboard,
+    /// and a shortcut sent as that event is lost. A hand always presses ⌘
+    /// before the letter, so do the same.
+    private func wakeKeyboard(_ app: XCUIApplication) {
+        app.typeKey(.command, modifierFlags: [])
     }
 
     private func waitFor(_ condition: @escaping () -> Bool, timeout: TimeInterval = 3) -> Bool {

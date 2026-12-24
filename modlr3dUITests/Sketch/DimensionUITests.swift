@@ -309,8 +309,7 @@ final class DimensionUITests: XCTestCase {
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
-        XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         app.segmentedControls["SettingsUnitPicker"].buttons["mm"].tap()
         app.buttons["SettingsDone"].tap()
         let window = app.windows.firstMatch
@@ -321,7 +320,7 @@ final class DimensionUITests: XCTestCase {
         let label = app.buttons.matching(identifier: "DimensionLabel").firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 3))
         let before = label.frame
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         app.segmentedControls["SettingsUnitPicker"].buttons["ft"].tap()
         app.buttons["SettingsDone"].tap()
         let measuredFeet = label.label
@@ -338,7 +337,7 @@ final class DimensionUITests: XCTestCase {
         XCTAssertEqual(label.frame.midX, before.midX, accuracy: 1)
         app.buttons["UndoButton"].tap()
         XCTAssertEqual(label.label, measuredFeet)
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         app.segmentedControls["SettingsUnitPicker"].buttons["in"].tap()
         app.buttons["SettingsDone"].tap()
         let original = label.label
@@ -354,7 +353,7 @@ final class DimensionUITests: XCTestCase {
         app.buttons["UndoButton"].tap()
         XCTAssertEqual(label.label, original)
         XCTAssertEqual(label.frame.midX, before.midX, accuracy: 3)
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         app.segmentedControls["SettingsUnitPicker"].buttons["mm"].tap()
         app.buttons["SettingsDone"].tap()
     }
@@ -583,7 +582,7 @@ final class DimensionUITests: XCTestCase {
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         app.buttons["SettingsCircularAnnotations"].firstMatch.tap()
         app.buttons["Always Radius"].firstMatch.tap()
         app.buttons["SettingsDone"].tap()
@@ -624,7 +623,7 @@ final class DimensionUITests: XCTestCase {
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Circle")
         func choose(_ mode: String) {
-            app.buttons["SettingsButton"].tap()
+            openSettingsSheet(app)
             let picker = app.buttons["SettingsCircularAnnotations"].firstMatch
             for _ in 0..<4 where !picker.isHittable { app.swipeUp() }
             XCTAssertTrue(picker.waitForExistence(timeout: 3))
@@ -666,42 +665,50 @@ final class DimensionUITests: XCTestCase {
         attach(app, "circle-radius-one-point-five-to-diameter-three-editor")
     }
 
-    func testArcTwoTapEndpointsExposeEditableCommittedArc() throws {
+    /// Draw a half-circle arc between (0.3, 0.55) and (0.65, 0.55), bulging up
+    /// to about y 0.42. An arc takes its bend from how the stroke starts, and a
+    /// test can only drag straight, so it leaves the end of a vertical helper
+    /// line, whose direction it continues. The line is then deleted.
+    private func drawHalfCircleArc(_ app: XCUIApplication, _ p: (CGFloat, CGFloat) -> XCUICoordinate) {
+        p(0.3, 0.72).press(forDuration: 0.15, thenDragTo: p(0.3, 0.55))
+        sleep(1)
+        p(0.5, 0.85).tap() // drop the line's selection, so its end can start a stroke
+        sleep(1)
+        chooseLineArcMode(app, "arc")
+        sleep(1)
+        p(0.3, 0.55).press(forDuration: 0.15, thenDragTo: p(0.65, 0.55))
+        sleep(1)
+        disarmDrawTools(app)
+        p(0.5, 0.85).tap()
+        sleep(1)
+        p(0.3, 0.66).tap()
+        sleep(1)
+        app.buttons["DeleteButton"].tap()
+        sleep(1)
+    }
+
+    func testDrawnArcExposesEditableRadiusAndSweep() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
-        chooseLineArcMode(app, "arc")
-        sleep(1) // settle the final Look at Sketch transition before tap acquisition
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        p(0.3, 0.55).tap()
+        drawHalfCircleArc(app, p)
+        attach(app, "arc-drawn")
+        p(0.475, 0.42).tap()
         sleep(1)
-        p(0.65, 0.55).tap()
-        sleep(1)
-        attach(app, "arc-two-tap-pending")
-        let live = app.staticTexts.matching(identifier: "LiveDimension")
-        XCTAssertEqual(live.count, 2, "a pending arc shows radius and sweep")
-        XCTAssertTrue(live.matching(NSPredicate(format: "label BEGINSWITH %@", "R")).firstMatch.exists)
-        XCTAssertTrue(live.matching(NSPredicate(format: "label CONTAINS %@", "°")).firstMatch.exists)
-        p(0.48, 0.35).tap()
-        sleep(1)
-        // Disarm Arc: the "a" shortcut toggles the armed Arc tool off.
-        app.typeKey("a", modifierFlags: [])
-        sleep(1)
-        p(0.48, 0.35).tap()
-        sleep(1)
-        attach(app, "arc-two-tap-reselected")
+        attach(app, "arc-reselected")
         let labels = app.buttons.matching(identifier: "DimensionLabel")
         let radius = labels.matching(NSPredicate(format: "label BEGINSWITH %@", "R")).firstMatch
         XCTAssertTrue(radius.waitForExistence(timeout: 3))
         XCTAssertTrue(labels.matching(NSPredicate(format: "label CONTAINS %@", "°")).firstMatch.exists)
         radius.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.textFields["DimensionField"].waitForExistence(timeout: 3))
-        attach(app, "arc-two-tap-radius-editor")
+        attach(app, "arc-radius-editor")
     }
 
     func testArcSweepBadgeEditAndUndoRetainRadius() throws {
@@ -711,19 +718,11 @@ final class DimensionUITests: XCTestCase {
         app.launch()
         let window = app.windows.firstMatch
         startGroundSketch(app, window: window, tool: "Line")
-        chooseLineArcMode(app, "arc")
         func p(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
         }
-        p(0.3, 0.55).press(forDuration: 0.15, thenDragTo: p(0.65, 0.55))
-        p(0.48, 0.42).tap()
-        sleep(1)
-        if app.buttons["KeypadCommit"].exists { app.buttons["KeypadCommit"].tap() }
-        sleep(1)
-        // Disarm Arc: the "a" shortcut toggles the armed Arc tool off.
-        app.typeKey("a", modifierFlags: [])
-        // The third-point definition point remains on the saved arc and is a
-        // stable reselection target for this fixture.
+        drawHalfCircleArc(app, p)
+        // The top of the arc: a stable reselection target for this fixture.
         let bulgeY: CGFloat = 0.42
         p(0.48, bulgeY).tap()
         sleep(1)
@@ -803,9 +802,16 @@ final class DimensionUITests: XCTestCase {
         disarmDrawTools(app)
         XCTAssertTrue(app.staticTexts["Drag to orbit — pick a tool to draw"]
             .waitForExistence(timeout: 3), "Geometry selection requires every draw tool to be disarmed")
-        // The 90° edit moves the rendered arc away from the construction-time
-        // third point. Select its visible upper-right quadrant instead.
-        p(0.65, 0.405).tap()
+        // The 90° edit moves the rendered arc away from where it was drawn.
+        // It now turns from its top end to its right end about the third
+        // marker, its centre: pick it halfway.
+        let marks = app.descendants(matching: .any).matching(identifier: "SketchPointMarker")
+            .allElementsBoundByIndex.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+        let left = try XCTUnwrap(marks.map(\.x).min()), right = try XCTUnwrap(marks.map(\.x).max())
+        let bottom = try XCTUnwrap(marks.map(\.y).max())
+        window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: left + (right - left) * 0.707 - window.frame.minX,
+            dy: bottom - (right - left) * 0.707 - window.frame.minY)).tap()
         sleep(1)
         let restoredLabels = app.descendants(matching: .any)
             .matching(identifier: "DimensionLabel").allElementsBoundByIndex.map(\.label)
@@ -877,7 +883,7 @@ final class DimensionUITests: XCTestCase {
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         let annotationPicker = app.buttons["SettingsCircularAnnotations"].firstMatch
         XCTAssertTrue(annotationPicker.waitForExistence(timeout: 3))
         annotationPicker.tap()
@@ -974,13 +980,15 @@ final class DimensionUITests: XCTestCase {
         XCTAssertTrue(radialBeforeCommit.waitForExistence(timeout: 3))
         let centerPoint = CGPoint(x: window.frame.minX + window.frame.width * 0.78,
                                   y: window.frame.minY + window.frame.height * 0.65)
-        let radius = max(centerPoint.y - radialBeforeCommit.frame.midY - 30, 8)
+        // Ø5 keeps a rim wide enough to tap beside the center point.
+        let label = app.buttons["DimensionLabel"].firstMatch
+        let drawn = try XCTUnwrap(Double(label.label.dropFirst().split(separator: " ")[0]))
+        let radius = window.frame.height * 0.05 * 5 / drawn
         let reselect = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
             dx: centerPoint.x - radius - window.frame.minX,
             dy: centerPoint.y - window.frame.minY
         ))
-        setDimension(app, to: "1")
-        let label = app.buttons["DimensionLabel"].firstMatch
+        setDimension(app, to: "5")
         XCTAssertFalse(radialBeforeCommit.exists,
                        "Successful numeric commit clears the circle selection")
         reselect.tap()
@@ -997,7 +1005,7 @@ final class DimensionUITests: XCTestCase {
         XCTAssertFalse(lock.isEnabled, "Uncommitted size must not toggle a saved dimension")
         attach(app, "dimension-lock-disabled-for-draft")
         app.buttons["KeypadDelete"].tap()
-        app.buttons["Keypad-1"].tap()
+        app.buttons["Keypad-5"].tap()
         XCTAssertTrue(lock.isEnabled)
         lock.tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 3), "Unlock acts without Commit")
@@ -1005,15 +1013,15 @@ final class DimensionUITests: XCTestCase {
         sleep(1)
         reselect.tap()
         XCTAssertTrue(label.waitForExistence(timeout: 3))
-        XCTAssertEqual(label.label, "Ø1 mm")
+        XCTAssertEqual(label.label, "Ø5 mm")
         let radial = app.descendants(matching: .any).matching(identifier: "SketchCircleRadiusHandle").firstMatch
         XCTAssertTrue(radial.waitForExistence(timeout: 3))
         let grab = radial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         grab.press(forDuration: 0.15, thenDragTo: grab.withOffset(CGVector(dx: 0, dy: -40)))
         sleep(1)
-        XCTAssertNotEqual(label.label, "Ø1 mm", "Immediate unlock must actually free radial sizing")
+        XCTAssertNotEqual(label.label, "Ø5 mm", "Immediate unlock must actually free radial sizing")
         app.buttons["UndoButton"].tap()
-        XCTAssertEqual(label.label, "Ø1 mm")
+        XCTAssertEqual(label.label, "Ø5 mm")
         attach(app, "dimension-unlocked-free-resize-undo")
     }
 
@@ -1235,10 +1243,16 @@ final class DimensionUITests: XCTestCase {
         XCTAssertTrue(label.waitForExistence(timeout: 3))
         XCTAssertEqual(label.frame.midY, defaultFrame.midY, accuracy: 3, "back at the default leader")
 
-        // Driving: the placement is kept and undoable.
+        // Driving: the placement is kept and undoable. The line is shorter
+        // now: pick it a quarter of the way along, clear of its label.
         setDimension(app, to: "5")
+        sleep(1)
+        let ends = markers.allElementsBoundByIndex.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) }
+        XCTAssertEqual(ends.count, 2)
+        let onLine = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: ends[0].x * 0.75 + ends[1].x * 0.25 - window.frame.minX, dy: ends[0].y - window.frame.minY))
         if !label.waitForExistence(timeout: 2) {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+            onLine.tap()
             XCTAssertTrue(label.waitForExistence(timeout: 3))
         }
         let drivenDefault = label.frame
@@ -1249,13 +1263,13 @@ final class DimensionUITests: XCTestCase {
         let dragged = label.frame
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
         XCTAssertTrue(label.waitForNonExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+        onLine.tap()
         XCTAssertTrue(label.waitForExistence(timeout: 3))
         XCTAssertEqual(label.frame.midY, dragged.midY, accuracy: 3, "a driving label keeps its placement")
         attach(app, "linear-label-driven-kept")
         app.buttons["UndoButton"].tap()
         if !label.waitForExistence(timeout: 2) {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+            onLine.tap()
             XCTAssertTrue(label.waitForExistence(timeout: 3))
         }
         XCTAssertEqual(label.frame.midY, drivenDefault.midY, accuracy: 3, "Undo reverts the placement")

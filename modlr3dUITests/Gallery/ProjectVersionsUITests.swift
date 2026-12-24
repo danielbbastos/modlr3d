@@ -27,7 +27,7 @@ final class ProjectVersionsUITests: XCTestCase {
         let delete = app.buttons["DeleteButton"]
         XCTAssertTrue(delete.waitForExistence(timeout: 10))
         delete.tap()
-        app.buttons["Designs"].firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.staticTexts["Untitled"].waitForExistence(timeout: 5))
 
         func openVersions() {
@@ -74,9 +74,9 @@ final class ProjectVersionsUITests: XCTestCase {
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["MoreMenu"].waitForExistence(timeout: 10))
         sleep(2) // version 1, on opening
-        app.buttons["ExportMenu"].tap()
+        tapMoreMenu(app, "ExportMenu")
         let save = app.buttons["SaveVersionButton"]
         XCTAssertTrue(save.waitForExistence(timeout: 3))
         save.tap()
@@ -91,7 +91,7 @@ final class ProjectVersionsUITests: XCTestCase {
         XCTAssertTrue(notice.waitForExistence(timeout: 3))
         XCTAssertEqual(notice.label, "Saved as “Before the fillets”")
 
-        app.buttons["Designs"].firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.staticTexts["Untitled"].waitForExistence(timeout: 5))
         app.staticTexts["Untitled"].press(forDuration: 1.0)
         app.buttons["Versions…"].tap()

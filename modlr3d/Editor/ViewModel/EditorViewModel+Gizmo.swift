@@ -936,6 +936,9 @@ extension EditorViewModel {
 
     func beginAxisDistanceEntry(_ part: GizmoPart) {
         guard part.isArrow, gizmoOrigin != nil else { return }
+        // One value entry at a time, as in `beginAngleEntry`: an open angle
+        // field stayed up behind the distance one.
+        cancelAngleEntry()
         scaleEntryActive = false
         axisEntryPart = part
     }

@@ -42,7 +42,7 @@ final class DragSolveUITests: XCTestCase {
         sleep(2)
         p(0.35, 0.55).press(forDuration: 0.15, thenDragTo: p(0.65, 0.55))
         XCTAssertTrue(app.buttons["DimensionLabel"].firstMatch.waitForExistence(timeout: 3))
-        tapPaletteTool(app, group: "Sketch", label: "Line")
+        app.typeKey("l", modifierFlags: []) // disarm Line: tapping the armed button opens its mode menu
         p(0.5, 0.75).tap()
         sleep(1)
         let drawn = points()

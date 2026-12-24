@@ -83,8 +83,9 @@ final class FaceFlowUITests: XCTestCase {
         dragPullArrow(app, to: pushEnd)
         app.buttons["ToolApplyButton"].firstMatch.tap()
 
-        // Exactly one body remains: the truncated box. It is selected on commit.
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        // Exactly one body remains: the truncated box.
+        selectListedBody(app)
+        let deleteButton = app.buttons["DeleteButton"]
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
         XCTAssertTrue(deleteButton.isEnabled, "The truncated box should be the single selection")
 

@@ -141,11 +141,7 @@ final class ExtrudeFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
 
         // Result → New Body: the overlap must NOT auto-union.
-        openToolOptions(app)
-        let newBody = app.buttons["ExtrudeResult-New Body"].firstMatch
-        XCTAssertTrue(newBody.waitForExistence(timeout: 3), "Extrude's settings show the Result choices")
-        newBody.tap()
-        XCTAssertTrue(newBody.isSelected)
+        chooseExtrudeResult(app, "New Body")
         typeExtrudeHeight(app)
 
         // Two bodies now. Select the new one (listed last) and delete it.

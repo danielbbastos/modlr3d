@@ -40,8 +40,7 @@ final class GalleryArchiveUITests: XCTestCase {
         typeExtrudeHeight(app); sleep(2)
 
         // Remember this project's name from the editor title, then go back.
-        let backButton = app.navigationBars.buttons.firstMatch
-        backButton.tap()
+        goHome(app)
         XCTAssertTrue(app.navigationBars["Designs"].waitForExistence(timeout: 5))
 
         // Long-press the newest card → Duplicate.

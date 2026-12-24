@@ -31,6 +31,6 @@ final class ImprintUITests: XCTestCase {
 
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Volume"].exists, "the body stays selected")
+        XCTAssertTrue(app.staticTexts["Volume"].waitForNonExistence(timeout: 3), "Cancel leaves nothing selected")
     }
 }

@@ -70,6 +70,26 @@ final class GizmoTypedCopyTests: XCTestCase {
         XCTAssertEqual(vm.session.undoStack.undoCommands.count - undoBefore, 2)
     }
 
+    /// Tapping an arrow while a ring's angle field is open swaps the field;
+    /// both number pads used to stay up, one over the other.
+    func testOnlyOneValueEntryIsOpenAtATime() throws {
+        let vm = try makeViewModel()
+        let box = addBox(to: vm, name: "Block")
+        vm.selection = [box.id]
+        vm.mode = .selected(box.id)
+
+        vm.beginAngleEntry(.yRing)
+        XCTAssertEqual(vm.angleEntryPart, .yRing)
+        vm.beginAxisDistanceEntry(.zAxis)
+        XCTAssertEqual(vm.axisEntryPart, .zAxis)
+        XCTAssertNil(vm.angleEntryPart)
+        XCTAssertNil(vm.rotationOrbit)
+
+        vm.beginAngleEntry(.xRing)
+        XCTAssertEqual(vm.angleEntryPart, .xRing)
+        XCTAssertNil(vm.axisEntryPart)
+    }
+
     func testTypedDistanceWithCopyOffMovesTheOriginal() throws {
         let vm = try makeViewModel()
         let box = addBox(to: vm, name: "Block")

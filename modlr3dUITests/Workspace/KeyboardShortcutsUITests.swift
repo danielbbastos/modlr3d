@@ -21,9 +21,7 @@ final class KeyboardShortcutsUITests: XCTestCase {
         // A clean slate whatever an earlier run stored.
         app.launchArguments += ["-mdlr.keyboardShortcuts", "{}"]
         app.launch()
-        XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 15))
-
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         let form = app.collectionViews.firstMatch
         XCTAssertTrue(form.waitForExistence(timeout: 5))
         let link = app.descendants(matching: .any)["SettingsKeyboardShortcuts"]

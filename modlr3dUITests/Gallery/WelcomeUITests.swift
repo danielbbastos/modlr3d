@@ -57,9 +57,9 @@ final class WelcomeUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Mounting Plate"].exists
                       || app.staticTexts["Mounting Plate"].exists)
 
-        // Back to the gallery (the back button carries the folder's name):
+        // Back to the gallery:
         // adding again is idempotent, and Welcome… reopens the sheet.
-        app.buttons["Demos"].firstMatch.tap()
+        goHome(app)
         XCTAssertTrue(app.buttons["NewFolderButton"].waitForExistence(timeout: 5))
         tapMenuItem(app, "AddSampleDesignsButton", label: "Add Sample Designs")
         XCTAssertTrue(app.navigationBars["Demos"].waitForExistence(timeout: 5))

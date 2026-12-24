@@ -72,9 +72,7 @@ final class BugHuntUITests: XCTestCase {
         sleep(1)
         logReadouts(app, "after-extrude")
         // Isometric so the hole is visible.
-        app.buttons["ViewsMenu"].tap()
-        app.buttons["Isometric"].tap()
-        sleep(2)
+        isometricView(app)
         shot("04-extruded-body-iso")
         XCTAssertTrue(app.buttons["UndoButton"].isEnabled, "Extrude should have committed")
 
@@ -172,19 +170,14 @@ final class BugHuntUITests: XCTestCase {
         p(0.5, 0.47).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         typeExtrudeHeight(app); sleep(1)
-        app.buttons["ViewsMenu"].tap(); app.buttons["Isometric"].tap(); sleep(2)
+        isometricView(app)
         logReadouts(app, "base-body"); shot("f01-base-body")
         NSLog("M3D_BUG features-after-base=\(bodyCount())")
 
         // Select the top face and sketch a smaller rectangle on it.
         p(0.85, 0.85).tap(); sleep(1)
-        p(0.5, 0.33).tap() // top face in iso view
-        sleep(1)
-        NSLog("M3D_BUG faceSelected=\(app.staticTexts["Face selected — drag it to push or pull"].exists)")
-        shot("f02-top-face-selected")
-        startSketchTool(app, "Rect")
-        NSLog("M3D_BUG sketchingOnFace=\(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Sketching'")).firstMatch.label)")
-        sleep(2)
+        startSketchOnFace(app, at: p(0.5, 0.33), tool: "Rect") // top face in iso view
+        shot("f02-top-face-sketch")
         p(0.44, 0.30).press(forDuration: 0.15, thenDragTo: p(0.56, 0.42))
         shot("f03-boss-sketch-on-face")
         app.buttons["ExitSketchButton"].tap(); sleep(1)

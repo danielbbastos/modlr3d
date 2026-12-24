@@ -34,12 +34,20 @@ final class TextProjectUITests: XCTestCase {
         lookAtSketch(app)
 
         // Tap-to-place left of center so the 'O' (about 11mm wide at height
-        // 10) stays on screen, then fill in the dialog. Height defaults to
-        // 10mm; content 'OK'.
+        // 10) stays on screen, then fill in the dialog.
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.28, dy: 0.70)).tap()
         let contentField = app.textFields["TextContentField"]
         XCTAssertTrue(contentField.waitForExistence(timeout: 3),
                       "Tapping with the Text tool should present the dialog")
+        // Large, so a stroke can be tapped without hitting its outline. Before
+        // the text: its number pad would cover the Add button.
+        let height = app.textFields["TextHeightField"]
+        height.tap()
+        height.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "30")
+        XCTAssertEqual(height.value as? String, "30")
+        // A tap outside the number pad closes it; it covers the text field.
+        app.navigationBars["Text"].tap()
+        for _ in 0..<15 where !contentField.isHittable { usleep(200_000) }
         contentField.tap()
         contentField.typeText("OK")
         app.buttons["TextAdd"].tap()
@@ -51,16 +59,14 @@ final class TextProjectUITests: XCTestCase {
 
         app.buttons["ExitSketchButton"].tap()
 
-        // Tap the left stroke of the 'O' ring — its fill proves the glyph
-        // loops closed into profiles; Extrude opens. The exact screen spot
-        // depends on font metrics, so probe a few candidates.
+        // Tap the left stroke of the 'O' ring, halfway up — its fill proves the
+        // glyph loops closed into profiles; Extrude opens. The exact screen
+        // spot depends on font metrics, so probe a few candidates.
         let extrudeTitle = app.staticTexts["Extrude"]
         let candidates: [CGVector] = [
-            CGVector(dx: 0.46, dy: 0.20),
-            CGVector(dx: 0.42, dy: 0.20),
-            CGVector(dx: 0.50, dy: 0.20),
-            CGVector(dx: 0.46, dy: 0.27),
-            CGVector(dx: 0.46, dy: 0.13),
+            CGVector(dx: 0.332, dy: 0.55),
+            CGVector(dx: 0.325, dy: 0.55),
+            CGVector(dx: 0.339, dy: 0.55),
         ]
         for candidate in candidates where !extrudeTitle.exists {
             window.coordinate(withNormalizedOffset: candidate).tap()
@@ -69,9 +75,10 @@ final class TextProjectUITests: XCTestCase {
         XCTAssertTrue(extrudeTitle.exists,
                       "Tapping a glyph fill should start the Extrude tool")
 
-        // Type a height (arming starts at zero): a body appears, selected.
+        // Type a height (arming starts at zero): a body appears.
         typeExtrudeHeight(app)
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        selectListedBody(app)
+        let deleteButton = app.buttons["DeleteButton"]
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
         let predicate = NSPredicate(format: "isEnabled == true")
         expectation(for: predicate, evaluatedWith: deleteButton)
