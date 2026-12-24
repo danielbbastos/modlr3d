@@ -98,8 +98,9 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     /// One gizmo unit as a fraction of the half view height. 0.24 drew the
     /// move gizmo about twice too big (owner, 2026-12-03); origin
-    /// tiles share the unit and double `originTileGizmoUnits` to stay put.
-    static let gizmoViewFraction: Float = 0.18
+    /// tiles share the unit and scale `originTileGizmoUnits` to stay put.
+    /// Up 10 % (0.18 -> 0.198, 2026-12-24).
+    static let gizmoViewFraction: Float = 0.198
 
     /// World-units-per-gizmo-unit for constant ~screen size, shared by
     /// rendering and hit-testing.

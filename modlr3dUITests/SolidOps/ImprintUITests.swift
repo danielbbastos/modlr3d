@@ -23,7 +23,7 @@ final class ImprintUITests: XCTestCase {
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"   // a 4 mm box, selected
         app.launch()
-        XCTAssertTrue(app.staticTexts["Volume"].waitForExistence(timeout: 15), "the seeded box arrives selected")
+        XCTAssertTrue(app.buttons["CopyBadge"].waitForExistence(timeout: 15), "the seeded box arrives selected")
 
         tapPaletteTool(app, group: "Modify", id: "ImprintButton")
         let prompt = app.staticTexts["Tap a sketch on the body to imprint its edges"]
@@ -31,6 +31,6 @@ final class ImprintUITests: XCTestCase {
 
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(prompt.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Volume"].waitForNonExistence(timeout: 3), "Cancel leaves nothing selected")
+        XCTAssertTrue(app.buttons["CopyBadge"].waitForNonExistence(timeout: 3), "Cancel leaves nothing selected")
     }
 }

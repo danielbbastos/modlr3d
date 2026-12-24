@@ -1495,10 +1495,10 @@ final class AgentBridge {
 
     // MARK: State snapshot
 
-    /// What the agent can see. Deliberately the same numbers the human sees:
-    /// `selectionMeasurements` is exactly what `SelectionInfoBar` renders, so
-    /// an agent and a person reading over its shoulder never disagree about
-    /// what the model measures.
+    /// What the agent can see. `selectionMeasurements` is the full set of
+    /// readings for the selection; the bottom bar shows a subset of the same
+    /// numbers (`visibleSelectionReadings`), so an agent and a person reading
+    /// over its shoulder never disagree about what the model measures.
     private func snapshot(of viewModel: EditorViewModel) -> [String: Any] {
         let document = viewModel.session.document
 

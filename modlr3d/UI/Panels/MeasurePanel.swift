@@ -155,6 +155,19 @@ struct MeasurePanel: View {
                     readingRow(row)
                 }
             }
+            // Object type with only bodies picked: their combined bounds.
+            if let bounds = viewModel.measureBounds {
+                HStack {
+                    Text("Bounds").font(.subheadline)
+                    Spacer()
+                    Text(bounds)
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .accessibilityIdentifier("MeasureBounds")
+                }
+                .padding(.vertical, 2)
+                .padding(.horizontal, 4)
+            }
             let pins = viewModel.session.document.pinnedMeasurements
             if !pins.isEmpty {
                 Divider()

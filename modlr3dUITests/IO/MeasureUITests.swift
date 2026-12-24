@@ -64,10 +64,10 @@ final class MeasureUITests: XCTestCase {
         let app = launchSeeded()
         let window = app.windows.firstMatch
 
-        // Seeded box arrives selected: the info bar already shows Volume.
+        // Seeded box arrives selected: its gizmo's Copy pill is up.
         XCTAssertTrue(
-            app.staticTexts["Volume"].waitForExistence(timeout: 3),
-            "Whole-body selection should show Volume in the info bar"
+            app.buttons["CopyBadge"].waitForExistence(timeout: 3),
+            "Whole-body selection should put the gizmo up"
         )
 
         // Deselect, then tap the box's top face → face selection.

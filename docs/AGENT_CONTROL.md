@@ -160,7 +160,9 @@ decides. With the gallery on screen the list is the plain catalog.
  "commandSearchActive":false}
 ```
 
-`measurements` is the same array `SelectionInfoBar` renders, so an agent and a
+`measurements` is every reading for the selection. The bar at the bottom of the
+screen shows a subset of the same numbers (a face's or sketch shapes' readings,
+or the distance between two bodies; nothing for one body), so an agent and a
 person reading over its shoulder never disagree about what the model measures.
 `volumeMM3` is the B-rep's exact `BRepGProp` volume whenever `brep` is true —
 a cylinder reads π·r²·h to the mm³, so compare it against analytic values
