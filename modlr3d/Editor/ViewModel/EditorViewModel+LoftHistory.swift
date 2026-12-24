@@ -90,6 +90,9 @@ extension EditorViewModel {
     /// still open on another step closes first with nothing changed. The one
     /// place a kind is routed to its tool.
     func selectHistoryRow(_ id: FeatureID) {
+        // First, whatever the kind: the sketch is left as its own exit does,
+        // and what opens below reads it finished.
+        if case .sketching = mode { finishSketch() }
         let graph = session.document.features
         guard let node = graph.node(id) else { return }
         historySelection = id

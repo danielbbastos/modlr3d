@@ -297,6 +297,23 @@ final class HistoryStepEditTests: XCTestCase {
         }
     }
 
+    func testAHiddenSketchInTheWayNeverTakesAProfileTap() throws {
+        let f = try extruded()
+        let vm = f.vm
+        // Nearer the eye than the edited sketch, over its second square.
+        var over = Sketch(name: "Over", plane: .offsetGround(y: 8),
+                          entities: [.rect(id: UUID(), min: SIMD2(5, -9), max: SIMD2(11, 9))])
+        over.isHidden = true
+        vm.session.perform(AddSketchCommand(sketch: over))
+        vm.selectHistoryRow(f.base)
+        let spot = f.sketch.plane.toWorld(SIMD2(8, 2))
+        vm.toggleStepEditProfile(ray: down(spot.x, spot.z))
+        XCTAssertEqual(vm.toolContext?.pickedProfiles.count, 2, "the second square joined")
+        vm.toggleStepEditProfile(ray: down(spot.x, spot.z))
+        XCTAssertEqual(vm.toolContext?.pickedProfiles.count, 1, "and left again")
+        vm.cancelTool()
+    }
+
     func testAStepWhoseToolCannotOpenKeepsItsFieldsUntilItCan() throws {
         let f = try extruded()
         let vm = f.vm
@@ -450,6 +467,28 @@ final class HistoryStepEditTests: XCTestCase {
         XCTAssertEqual(angle(vm, id), 120)
     }
 
+    func testTheAxisPickIgnoresTheStepsOwnHiddenResult() throws {
+        let (vm, id) = try revolved()
+        let count = nodes(vm)
+        vm.selectHistoryRow(id)
+        vm.reopenRevolveAxisPick()
+        // The 90° end cap's outline, away from the sketch: no line but the
+        // old result's is under this ray.
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        let edge = try XCTUnwrap(RevolveAxisPicker.straightEdges(
+            kernelSegments: body.render.kernelEdgeSegments, kernelIDs: body.render.kernelEdgeIDs,
+            meshSegments: body.edges.segments, transform: body.transform.matrixFloat)
+            .first { abs($0.0.z) > 1.5 && abs($0.1.z) > 1.5 }, "an edge off the sketch's plane")
+        let middle = SIMD3<Float>((edge.0 + edge.1) / 2)
+        let notice = vm.notice
+        vm.pickRevolveAxis(ray: Ray(origin: middle + SIMD3(20, 13, 17),
+                                    direction: simd_normalize(SIMD3(-20, -13, -17))))
+        XCTAssertEqual(vm.mode, .pickingRevolveAxis, "nothing drawn there to pick")
+        XCTAssertEqual(vm.notice, notice, "and nothing said about a line nobody sees")
+        vm.cancelTool()
+        XCTAssertEqual(nodes(vm), count)
+    }
+
     // MARK: Sweep
 
     private func swept(helix: Bool = false, designed: Bool = true) throws -> (EditorViewModel, FeatureID) {
@@ -502,6 +541,22 @@ final class HistoryStepEditTests: XCTestCase {
         vm.session.undo()
         settle(vm)
         XCTAssertEqual(twist(vm, id), 0)
+    }
+
+    func testAHiddenPathSketchCanBePickedAgain() throws {
+        let (vm, id) = try swept()
+        let path = try XCTUnwrap(vm.session.document.sketches.first { $0.name == "Path" })
+        // What Done does to the sketches a sweep used.
+        vm.session.perform(SetItemVisibilityCommand(item: .sketch(path.id), isHidden: true))
+        let ray = Ray(origin: SIMD3(0, 5, 20), direction: SIMD3(0, 0, -1))
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs.count, 1)
+        vm.pickSweepPathEntity(ray: ray)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, [], "the tap took it out, and did not commit")
+        vm.pickSweepPathEntity(ray: ray)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, path.entities.map(\.id), "picked again")
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, id)
+        vm.cancelTool()
     }
 
     func testASweepCancelFromThePathPickClosesUnchanged() throws {

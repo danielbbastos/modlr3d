@@ -261,10 +261,11 @@ extension EditorViewModel {
     /// The profile (with holes) under the ray, across all sketches, with the
     /// world-space hit distance (rays are unit-direction).
     func profileHit(
-        ray: Ray, includeHidden: Bool = false
+        ray: Ray, includeHidden: Bool = false, in only: SketchID? = nil
     ) -> (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)? {
         var best: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)?
-        for sketch in session.document.sketches where includeHidden || !sketch.isHidden {
+        for sketch in session.document.sketches
+        where (includeHidden || !sketch.isHidden) && (only == nil || only == sketch.id) {
             let plane = sketch.plane
             let planePoint = SIMD3<Float>(Float(plane.origin.x), Float(plane.origin.y), Float(plane.origin.z))
             let n = plane.normal
@@ -1065,8 +1066,9 @@ extension EditorViewModel {
 
     /// Commits whichever profile tool is active (extrude or revolve).
     func commitTool() {
-        // A step edited from History: Done, the typed pill, Return, Apply and
-        // an empty tap all write into that step. Never a new one.
+        // A step edited from History: Done, the typed pill, Return and Apply
+        // (and a sweep's empty tap; an extrude's or revolve's does nothing)
+        // all write into that step. Never a new one.
         if toolContext?.stepEdit != nil {
             commitStepEdit()
             return

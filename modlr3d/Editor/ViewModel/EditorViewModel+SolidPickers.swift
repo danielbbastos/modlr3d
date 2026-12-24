@@ -62,7 +62,8 @@ extension EditorViewModel {
                     label: construction ? L("Construction line") : L("Sketch line")))
             }
         }
-        for body in session.document.bodies where !body.isHidden {
+        // As drawn: a step being edited never offers its own old result.
+        for body in sceneBodies where !body.isHidden {
             for edge in RevolveAxisPicker.straightEdges(
                 kernelSegments: body.render.kernelEdgeSegments, kernelIDs: body.render.kernelEdgeIDs,
                 meshSegments: body.edges.segments, transform: body.transform.matrixFloat) {
@@ -172,7 +173,10 @@ extension EditorViewModel {
         if sweepPicksProfile { return pickSweepProfile(ray: ray) }
         let tolerance = SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
         var best: (id: UUID, distance: Double)?
-        for sketch in session.document.sketches where !sketch.isHidden {
+        // An edited step's sketches are drawn even when hidden.
+        let editedSketchIDs = stepEditSketchIDs
+        for sketch in session.document.sketches
+        where !sketch.isHidden || editedSketchIDs.contains(sketch.id) {
             guard let local = localPoint(of: ray, on: sketch.plane) else { continue }
             for entity in sketch.entities {
                 guard let points = Self.sweepPathPolyline(of: entity) else { continue }

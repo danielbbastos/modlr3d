@@ -859,6 +859,40 @@ final class BlendBackgroundTests: XCTestCase {
         vm.cancelBlend()
     }
 
+    func testAVariableDrivenSizeStaysDrivenWhenUntouched() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        for kind in [BlendKind.fillet, .chamfer] {
+            let (vm, _) = try editor(featureOwned: true)
+            try pickTopFrontEdge(vm, body: try XCTUnwrap(vm.session.document.bodies.first), kind: kind)
+            vm.blendValue = 2
+            vm.commitBlend()
+            let id = try XCTUnwrap(vm.session.document.features.nodes.last).id
+            func size() -> Expr? {
+                switch vm.session.document.features.node(id)?.kind {
+                case let .fillet(_, _, size)?, let .chamfer(_, _, size)?: return size
+                default: return nil
+                }
+            }
+            let sizeName = try XCTUnwrap(vm.createVariable(holding: "3", preferredName: "size"))
+            vm.editFeatureExpr(id, text: sizeName)
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 3, formula: sizeName))
+
+            vm.selectHistoryRow(id)
+            XCTAssertEqual(vm.blendEditingFeature, id)
+            vm.commitBlend()
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 3, formula: sizeName), "applied unchanged")
+
+            vm.selectHistoryRow(id)
+            vm.blendValue = 2
+            vm.commitBlend()
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 2), "a new size is a plain number")
+        }
+    }
+
     func testBlendPreviewRevisionsNeverMeetScratchRevisions() throws {
         let base = EditorViewModel.blendPreviewRevisionBase
         for n: UInt64 in [0, 1, 2, 1000, 1 << 40] {

@@ -291,6 +291,24 @@ final class HistoryRowTests: XCTestCase {
         XCTAssertFalse(try row(s.shell).opensInTool, "rolled back")
     }
 
+    func testARowTappedWhileSketchingLeavesTheSketchProperly() async throws {
+        let vm = try makeViewModel()
+        let s = await steps(vm)
+        for id in [s.fillet, s.shell, s.cut] {
+            let sketches = vm.session.document.sketches.count
+            vm.beginSketch(on: .offsetGround(y: 0), tool: .line)
+            guard case .sketching = vm.mode else { return XCTFail("sketching") }
+            XCTAssertEqual(vm.session.document.sketches.count, sketches + 1)
+            vm.selectHistoryRow(id)
+            XCTAssertFalse(vm.mode.isSketching)
+            XCTAssertEqual(vm.session.document.sketches.count, sketches, "the empty sketch is gone")
+            await vm.session.rebuildsSettled()
+            vm.cancelTransientPicks()
+            vm.cancelTool()
+            vm.mode = .idle
+        }
+    }
+
     func testTheMenuOffersReferencesOnlyWhereATapDoesNot() async throws {
         let vm = try makeViewModel()
         let s = await steps(vm)

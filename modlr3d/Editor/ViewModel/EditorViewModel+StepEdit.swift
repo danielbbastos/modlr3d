@@ -41,6 +41,14 @@ nonisolated extension FeatureKind {
     }
 }
 
+nonisolated extension Expr {
+    /// This number after a tool wrote `value`: left as it was, it keeps its
+    /// formula (a variable); changed, it is a plain number.
+    func setting(_ value: Double) -> Expr {
+        abs(value - self.value) < 1e-9 ? self : Expr(value: value)
+    }
+}
+
 extension EditorViewModel {
 
     // MARK: Open
@@ -200,7 +208,8 @@ extension EditorViewModel {
     func toggleStepEditProfile(ray: Ray) {
         guard !isComputingFaceCommit, var context = toolContext, context.stepEdit != nil,
               case .extrude = context.kind, let sketchID = context.sketchID,
-              let hit = profileHit(ray: ray, includeHidden: true), hit.sketchID == sketchID,
+              // Only its sketch: another one here, drawn or not, is not in the way.
+              let hit = profileHit(ray: ray, includeHidden: true, in: sketchID),
               !hit.profile.sourceEntityIDs.isEmpty else { return }
         let ids = hit.profile.sourceEntityIDs
         if let index = context.pickedProfiles.firstIndex(where: {
@@ -231,10 +240,6 @@ extension EditorViewModel {
             cancelTool()
             return
         }
-        // A number left as it was keeps its expression (a variable).
-        func kept(_ value: Double, _ old: Expr) -> Expr {
-            abs(value - old.value) < 1e-9 ? old : Expr(value: value)
-        }
         let after: FeatureKind
         switch (context.kind, recorded) {
         case (.loft, .loft):
@@ -247,7 +252,7 @@ extension EditorViewModel {
             }
             let refs = context.pickedProfiles.compactMap(\.ref.profileRef)
             guard let main = refs.first else { return }
-            after = .extrude(profile: main, plane: planeRef, distance: kept(distance, oldDistance),
+            after = .extrude(profile: main, plane: planeRef, distance: oldDistance.setting(distance),
                              symmetric: context.symmetric, boolean: edit.boolean,
                              extraProfiles: Array(refs.dropFirst()))
         case let (.revolve(axis, angle, elevation),
@@ -268,13 +273,13 @@ extension EditorViewModel {
             let sameAxis = edit.before.resolveAxis(axisRef) == axis
             let lift: Expr?
             if let oldElevation {
-                lift = kept(elevation, oldElevation)
+                lift = oldElevation.setting(elevation)
             } else {
                 lift = elevation == 0 ? nil : Expr(value: elevation)
             }
             after = .revolve(profile: profileRef, plane: planeRef,
                              axis: sameAxis ? axisRef : AxisRef(source: .explicit(axis)),
-                             angle: kept(angle, oldAngle), boolean: edit.boolean, elevation: lift)
+                             angle: oldAngle.setting(angle), boolean: edit.boolean, elevation: lift)
         case let (.sweep(_, design), .sweep(profileRef, planeRef, _, _, _, oldDesign)):
             guard !isComputingSweepCommit, !isDraggingSweepTwist else { return }
             guard !design.path.isEmpty else {
@@ -289,8 +294,8 @@ extension EditorViewModel {
             }
             var written = design
             if let oldDesign {
-                written.twist = kept(design.twist.value, oldDesign.twist)
-                written.scale = kept(design.scale.value, oldDesign.scale)
+                written.twist = oldDesign.twist.setting(design.twist.value)
+                written.scale = oldDesign.scale.setting(design.scale.value)
             }
             // The spine a fresh Sweep records for this design.
             after = .sweep(profile: profileRef, plane: planeRef,

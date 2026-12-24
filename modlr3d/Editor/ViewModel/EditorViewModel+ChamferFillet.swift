@@ -1245,9 +1245,15 @@ extension EditorViewModel {
     func editedBlendKind(_ kind: BlendKind, source: Body) -> FeatureKind? {
         guard let bodyRef = blendEditBodyRef else { return nil }
         let edgeRefs = mintedEdgeRefs(for: blendSelectedEdges, bodyRef: bodyRef, source: source)
+        // A size left as it was keeps its variable.
+        let size: Expr
+        switch blendEditingFeature.flatMap({ session.document.features.node($0)?.kind }) {
+        case let .fillet(_, _, old)?, let .chamfer(_, _, old)?: size = old.setting(blendValue)
+        default: size = Expr(value: blendValue)
+        }
         return kind == .fillet
-            ? .fillet(body: bodyRef, edges: edgeRefs, radius: Expr(value: blendValue))
-            : .chamfer(body: bodyRef, edges: edgeRefs, setback: Expr(value: blendValue))
+            ? .fillet(body: bodyRef, edges: edgeRefs, radius: size)
+            : .chamfer(body: bodyRef, edges: edgeRefs, setback: size)
     }
 
     /// Whether any active feature comes after `id` in the history.

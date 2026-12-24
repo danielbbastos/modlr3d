@@ -125,6 +125,42 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(faces3.count, 1)
     }
 
+    func testAVariableDrivenThicknessStaysDrivenWhenUntouched() async throws {
+        let vm = try makeViewModel()
+        let boxID = ownedBox(vm)
+        await vm.session.rebuildsSettled()
+        vm.toggleSelection(of: boxID)
+        vm.beginShell()
+        tap(vm, from: SIMD3(0, 20, 0), toward: SIMD3(0, -1, 0))
+        vm.commitShell()
+        await vm.session.rebuildsSettled()
+        let id = try XCTUnwrap(vm.session.document.features.nodes.last).id
+        func wall() -> Expr? {
+            guard case let .shell(_, _, wall, _)? = vm.session.document.features.node(id)?.kind else { return nil }
+            return wall
+        }
+        let wallName = try XCTUnwrap(vm.createVariable(holding: "3", preferredName: "size"))
+        vm.editFeatureExpr(id, text: wallName)
+        await vm.session.rebuildsSettled()
+        XCTAssertEqual(wall(), Expr(value: 3, formula: wallName))
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.shellEditingFeature, id)
+        XCTAssertEqual(vm.shellThickness, 3)
+        tap(vm, from: SIMD3(20, 5, 0), toward: SIMD3(-1, 0, 0)) // open the +x side too
+        XCTAssertEqual(vm.shellSelectedFaces.count, 2)
+        vm.commitShell()
+        await vm.session.rebuildsSettled()
+        guard case let .shell(_, faces, _, _)? = vm.session.document.features.node(id)?.kind else { return XCTFail() }
+        XCTAssertEqual(faces.count, 2)
+        XCTAssertEqual(wall(), Expr(value: 3, formula: wallName), "only the faces changed")
+
+        vm.selectHistoryRow(id)
+        vm.shellThickness = 1
+        vm.commitShell()
+        await vm.session.rebuildsSettled()
+        XCTAssertEqual(wall(), Expr(value: 1), "a new thickness is a plain number")
+    }
+
     func testCancelLeavesTheNodeAloneAndTapsElsewhereAreIgnoredWhileEditing() throws {
         let vm = try makeViewModel()
         let boxID = ownedBox(vm)
