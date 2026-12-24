@@ -618,13 +618,14 @@ final class HistoryStepEditTests: XCTestCase {
         let count = nodes(vm)
         vm.selectHistoryRow(id)
         vm.reopenRevolveAxisPick()
-        // The 90° end cap's outline, away from the sketch: no line but the
-        // old result's is under this ray.
+        // The 90° end cap's outline, away from the sketch and above the
+        // ground (its lowest edge lies on the Z axis, which can be hit): no
+        // line but the old result's is under this ray.
         let body = try XCTUnwrap(vm.session.document.bodies.first)
         let edge = try XCTUnwrap(RevolveAxisPicker.straightEdges(
             kernelSegments: body.render.kernelEdgeSegments, kernelIDs: body.render.kernelEdgeIDs,
             meshSegments: body.edges.segments, transform: body.transform.matrixFloat)
-            .first { abs($0.0.z) > 1.5 && abs($0.1.z) > 1.5 }, "an edge off the sketch's plane")
+            .first { abs($0.0.z) > 1.5 && abs($0.1.z) > 1.5 && $0.0.y + $0.1.y > 1 }, "an edge off the sketch's plane")
         let middle = SIMD3<Float>((edge.0 + edge.1) / 2)
         let notice = vm.notice
         vm.pickRevolveAxis(ray: Ray(origin: middle + SIMD3(20, 13, 17),
