@@ -103,7 +103,8 @@ struct OptionMenuLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             if let symbol { Image(systemName: symbol) }
-            Text(title).lineLimit(1)
+            // The longest names shrink a little before they are cut.
+            Text(title).lineLimit(1).minimumScaleFactor(0.8)
             Image(systemName: "chevron.up.chevron.down").font(.caption2)
         }
         .font(OptionFont.row)
@@ -208,6 +209,23 @@ private enum OptionWell {
     })
 }
 
+/// A plain number field with its unit in the same well.
+struct OptionUnitWell<Field: View>: View {
+    let unit: String
+    @ViewBuilder var field: Field
+
+    var body: some View {
+        HStack(spacing: 4) {
+            field.textFieldStyle(.plain).multilineTextAlignment(.trailing)
+            Text(unit).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: 110)
+        .frame(minHeight: NumberFieldChrome.height)
+        .optionWell()
+    }
+}
+
 /// − number + as one control. Identifiers are `prefix` plus Minus and Plus;
 /// the field brings its own.
 struct OptionStepper<Field: View>: View {
@@ -216,9 +234,6 @@ struct OptionStepper<Field: View>: View {
     let increase: String
     let step: (_ up: Bool) -> Void
     @ViewBuilder var field: Field
-
-    /// The field's width inside a stepper.
-    static var fieldWidth: CGFloat { 64 }
 
     var body: some View {
         HStack(spacing: 0) {

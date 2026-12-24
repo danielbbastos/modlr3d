@@ -104,16 +104,14 @@ struct BodyToolOptionsForm: View {
                 .accessibilityIdentifier("AxisConstructionMenu")
             }
             OptionRow(L("Length")) {
-                HStack(spacing: 4) {
+                OptionUnitWell(unit: unit.symbol) {
                     TextField(unit.symbol, value: unit.binding(Binding(
                         get: { viewModel.axisLength },
                         set: { viewModel.axisLength = max(0.001, $0) })),
                               format: .number.precision(.fractionLength(0...3)))
-                        .numberFieldStyle(width: 90)
                         .keyboardType(.decimalPad)
                         .accessibilityIdentifier("AxisLengthField")
                         .reportsNumberEntry()
-                    Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
@@ -138,46 +136,40 @@ struct BodyToolOptionsForm: View {
             }
             if construction.usesOffset {
                 OptionRow(L("Offset")) {
-                    HStack(spacing: 4) {
+                    OptionUnitWell(unit: unit.symbol) {
                         TextField(unit.symbol, value: unit.binding(Binding(
                             get: { viewModel.planeOffsetDistance },
                             set: { viewModel.planeOffsetDistance = $0 })),
                                   format: .number.precision(.fractionLength(0...3)))
-                            .numberFieldStyle(width: 90)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneOffsetField")
                             .reportsNumberEntry()
-                        Text(unit.symbol).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
             if construction.usesAngle {
                 OptionRow(L("Angle")) {
-                    HStack(spacing: 4) {
+                    OptionUnitWell(unit: "°") {
                         TextField("°", value: Binding(
                             get: { viewModel.planeAngleDegrees },
                             set: { viewModel.planeAngleDegrees = $0 }),
                                   format: .number.precision(.fractionLength(0...2)))
-                            .numberFieldStyle(width: 90)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("PlaneAngleField")
                             .reportsNumberEntry()
-                        Text("°").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
             if construction.usesCurvePosition {
                 OptionRow(L("Position")) {
-                    HStack(spacing: 4) {
+                    OptionUnitWell(unit: "%") {
                         TextField("%", value: Binding(
                             get: { viewModel.planeCurveFraction * 100 },
                             set: { viewModel.planeCurveFraction = min(max($0, 0), 100) / 100 }),
                                   format: .number.precision(.fractionLength(0...1)))
-                            .numberFieldStyle(width: 90)
                             .keyboardType(.decimalPad)
                             .accessibilityIdentifier("PlaneCurvePositionField")
                             .reportsNumberEntry()
-                        Text("%").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }

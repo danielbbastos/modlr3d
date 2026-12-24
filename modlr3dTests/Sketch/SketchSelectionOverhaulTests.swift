@@ -221,6 +221,18 @@ final class SketchSelectionOverhaulTests: XCTestCase {
         XCTAssertNil(vm.openPaletteGroupRequest, "the rail shows the Modify submenu")
     }
 
+    func testTheFirstTapOnAnArmedShapeKeepsTheTool() throws {
+        let (vm, _) = try makeViewModel()
+        let s = seed(vm, square(0, 0, 4, 3))
+        vm.openItemSketch(s.id)
+        vm.selectSketchEntitiesInOrder(s.entities.map(\.id))
+        vm.exitSketch()
+        vm.handle(.tap(ray: oblique(SIMD2(2, 1.5))))
+        XCTAssertEqual(vm.mode, .extruding, "the tap that would have armed Extrude")
+        vm.handle(.tap(ray: oblique(SIMD2(2, 1.5))))
+        XCTAssertNotEqual(vm.mode, .extruding, "the next one finishes it, as after a tap on a fill")
+    }
+
     func testExitWithSeveralShapesExtrudesThemTogetherWithHolesCut() throws {
         let (vm, _) = try makeViewModel()
         let hole = SketchEntity.circle(id: UUID(), center: SIMD2(2, 1.5), radius: 0.5)
