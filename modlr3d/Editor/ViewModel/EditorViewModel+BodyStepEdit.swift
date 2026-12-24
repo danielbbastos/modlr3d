@@ -57,11 +57,14 @@ nonisolated struct MoveStepPlacement: Equatable, Sendable {
         axis?.point += shift
     }
 
-    /// Turn the result by `rotation` about `pivot` (a ring drag). The line
-    /// is read again from the new delta.
+    /// Turn the result by `rotation` about `pivot` (a ring drag). A typed
+    /// angle then turns about `pivot` too: a delta that also moves or scales
+    /// has its own line somewhere else, which would carry the body away.
     mutating func rotate(_ rotation: simd_quatd, about pivot: SIMD3<Double>) {
         delta = Self.turn(rotation, about: pivot).composed(onto: delta)
-        if let line = Self.rotationLine(of: delta) { axis = line }
+        if let direction = Self.rotationLine(of: delta)?.direction ?? axis?.direction {
+            axis = Line(point: pivot, direction: direction)
+        }
     }
 
     /// The signed turn about the remembered line, in degrees; nil before

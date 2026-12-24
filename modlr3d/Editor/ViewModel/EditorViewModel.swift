@@ -3770,6 +3770,8 @@ final class EditorViewModel {
 
     /// Hold-to-select works where a touch selects: the passive modes.
     var canHoldSelect: Bool {
+        // A reopened offset step takes taps on its faces only.
+        if isEditingOffsetFaceStep { return false }
         switch mode {
         case .idle, .selected, .editingPrimitive, .faceSelected: return true
         default: return false

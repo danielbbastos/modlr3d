@@ -279,6 +279,25 @@ final class HistoryOffsetFaceEditTests: XCTestCase {
         vm.cancelToolFromPill()
     }
 
+    func testALongPressDoesNothingWhileTheStepIsOpen() throws {
+        let f = try offset()
+        let vm = f.vm
+        let down = Ray(origin: SIMD3(1, 40, 1), direction: SIMD3(0, -1, 0))
+        vm.presentSelectThrough(ray: down)
+        XCTAssertNotNil(vm.selectThroughCandidates, "listed with nothing open")
+        vm.selectThroughCandidates = nil
+        vm.selectHistoryRow(f.offset)
+        XCTAssertFalse(vm.canHoldSelect)
+        vm.presentSelectThrough(ray: down)
+        XCTAssertNil(vm.selectThroughCandidates)
+        vm.beginHoldMarquee(at: .zero)
+        XCTAssertNil(vm.marqueeState, "no selection box either")
+        XCTAssertTrue(vm.isEditingOffsetFaceStep)
+        settle(vm)
+        vm.cancelToolFromPill()
+        XCTAssertTrue(vm.canHoldSelect)
+    }
+
     func testARefusedOffsetKeepsTheToolOpen() throws {
         let f = try offset()
         let vm = f.vm

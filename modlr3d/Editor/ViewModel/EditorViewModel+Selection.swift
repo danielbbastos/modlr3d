@@ -181,12 +181,7 @@ extension EditorViewModel {
     /// (`pickAllBodies`) so occluded bodies stay selectable. No-op while an
     /// active tool owns viewport input.
     func presentSelectThrough(ray: Ray) {
-        switch mode {
-        case .idle, .selected, .editingPrimitive, .faceSelected:
-            break
-        default:
-            return
-        }
+        guard canHoldSelect else { return }
         var candidates: [SelectThroughCandidate] = []
         var seenFaces: Set<String> = []
         for hit in HitTester.pickAllSurfaces(ray: ray, in: scene) {

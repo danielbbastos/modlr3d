@@ -362,15 +362,48 @@ final class HistoryBodyStepEditTests: XCTestCase {
         move.setAngle(degrees: 45)
         XCTAssertEqual(move.angleDegrees ?? .nan, 45, accuracy: 1e-9)
         XCTAssertEqual(move.axis, kept, "typed angles keep the line")
-        if let point = kept?.point {
-            XCTAssertLessThan(simd_distance(move.delta.applying(to: point), point), 1e-9,
-                              "a point on the line stays put")
-        }
+        XCTAssertEqual(kept?.point, SIMD3(9, 9, 0), "the point the ring turned about")
         // Scaled about where the centre lands.
         let fixed = move.delta.applying(to: move.centre)
         move.setFactor(2)
         XCTAssertLessThan(simd_distance(move.delta.applying(to: move.centre), fixed), 1e-9)
         XCTAssertTrue(MoveStepPlacement.same(move.delta, move.delta))
+    }
+
+    /// The ring turns about the gizmo, which sits at the body's centre: a
+    /// typed angle must too, whatever the step moved or scaled already.
+    func testATypedAngleAfterARingDragLeavesTheCentreWhereItIs() {
+        var scaled = shift(-10)
+        scaled.scale = 2
+        for recorded in [shift(100), scaled] {
+            var move = MoveStepPlacement(base: .identity, centre: SIMD3(10, 0, 0), delta: recorded)
+            let centre = move.delta.applying(to: move.centre)
+            move.rotate(simd_quatd(angle: .pi / 18, axis: SIMD3(0, 0, 1)), about: centre)
+            for degrees in [20.0, 0, 135] {
+                move.setAngle(degrees: degrees)
+                XCTAssertEqual(move.angleDegrees ?? .nan, degrees, accuracy: 1e-9)
+                assertClose(move.delta.applying(to: move.centre), centre, "typed \(degrees)")
+            }
+            move.setAngle(degrees: 0)
+            XCTAssertTrue(MoveStepPlacement.same(move.delta, recorded), "0 is the step as recorded")
+            // Moved on, the line goes along.
+            move.translate(by: SIMD3(0, 7, 0))
+            move.setAngle(degrees: 60)
+            assertClose(move.delta.applying(to: move.centre), centre + SIMD3(0, 7, 0), "after a move")
+        }
+    }
+
+    func testATypedAngleAfterARingDragKeepsTheRecordedMove() throws {
+        let f = try moved(shift(100))
+        let vm = f.vm
+        vm.selectHistoryRow(f.move)
+        vm.beginMove()
+        vm.applyRotation(part: .yRing, degrees: 10)
+        vm.endMove()
+        vm.setMoveStepAngle(20)
+        vm.applyBodyTool()
+        settle(vm)
+        assertClose(centre(vm, f.body), f.start + SIMD3(100, 0, 0))
     }
 
     // MARK: Mirror
