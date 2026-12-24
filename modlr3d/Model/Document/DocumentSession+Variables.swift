@@ -75,6 +75,27 @@ extension DocumentSession {
         case let .rotateFace(face, angle, axis):
             guard let a = updated(angle) else { return nil }
             return .rotateFace(face: face, angle: a, axis: axis)
+        case let .fillet(body, edges, radius):
+            guard let r = updated(radius) else { return nil }
+            return .fillet(body: body, edges: edges, radius: r)
+        case let .chamfer(body, edges, setback):
+            guard let s = updated(setback) else { return nil }
+            return .chamfer(body: body, edges: edges, setback: s)
+        case let .shell(body, openFaces, thickness, corner):
+            guard let t = updated(thickness) else { return nil }
+            return .shell(body: body, openFaces: openFaces, thickness: t, corner: corner)
+        // The other kinds the History field takes a variable for
+        // (`EditorViewModel.kind(_:replacingExpr:)`).
+        case let .draftExtrude(profile, plane, distance, taperAngle, symmetric, boolean):
+            guard let d = updated(distance) else { return nil }
+            return .draftExtrude(profile: profile, plane: plane, distance: d, taperAngle: taperAngle,
+                                 symmetric: symmetric, boolean: boolean)
+        case let .offsetFace(body, faces, distance):
+            guard let d = updated(distance) else { return nil }
+            return .offsetFace(body: body, faces: faces, distance: d)
+        case let .blendRadius(body, faces, radius):
+            guard let r = updated(radius) else { return nil }
+            return .blendRadius(body: body, faces: faces, radius: r)
         default:
             return nil
         }
@@ -92,6 +113,9 @@ extension DocumentSession {
         case let .pushPull(_, distance, _): exprs = [distance]
         case let .scaleFace(_, factor): exprs = [factor]
         case let .rotateFace(_, angle, _): exprs = [angle]
+        case let .fillet(_, _, size), let .chamfer(_, _, size), let .shell(_, _, size, _),
+             let .draftExtrude(_, _, size, _, _, _), let .offsetFace(_, _, size), let .blendRadius(_, _, size):
+            exprs = [size]
         default: exprs = []
         }
         return exprs.compactMap(\.formula)

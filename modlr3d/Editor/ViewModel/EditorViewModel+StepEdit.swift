@@ -23,6 +23,9 @@ struct HistoryStepEdit {
     /// Bodies the step made or changed, and every body built on them: drawn
     /// as they were before the step, or not at all, while it is edited.
     var affected: Set<BodyID>
+    /// Bodies the step, or a later one with a body it affects, merged. Gone
+    /// from the document, they too are drawn as before the step.
+    var absorbed: Set<BodyID>
     /// The sketches it reads, shown even when hidden.
     var sketchIDs: Set<SketchID>
 }
@@ -67,9 +70,11 @@ extension EditorViewModel {
 
     private func stepEdit(_ id: FeatureID, before: EvalState, boolean: BooleanIntent,
                           sketchIDs: Set<SketchID>) -> HistoryStepEdit {
-        HistoryStepEdit(featureID: id, before: before, boolean: boolean,
-                        affected: Self.stepAffectedBodies(id, in: session.document.features),
-                        sketchIDs: sketchIDs)
+        let graph = session.document.features
+        let affected = Self.stepAffectedBodies(id, in: graph)
+        return HistoryStepEdit(featureID: id, before: before, boolean: boolean, affected: affected,
+                               absorbed: Self.stepAbsorbedBodies(id, affected: affected, in: graph),
+                               sketchIDs: sketchIDs)
     }
 
     /// Whatever is open closes first, so nothing of it carries over.
@@ -174,7 +179,9 @@ extension EditorViewModel {
 
     /// The sketch entities a recorded path was picked from, in path order:
     /// those whose pieces all lie on it. A piece no entity matches any more
-    /// stays in the path until the path is changed.
+    /// stays in the path until the path is changed. Where the same line is
+    /// drawn twice only one is found, a visible sketch's first: both would
+    /// run the path out and back.
     private func sweepPathEntities(of design: SweepDesign) -> [(id: UUID, sketchID: SketchID)] {
         func same(_ a: SweepPathSegment, _ b: SweepPathSegment) -> Bool {
             guard a.shape == b.shape, a.points.count == b.points.count else { return false }
@@ -185,15 +192,19 @@ extension EditorViewModel {
             return close(a.points, b.points) || close(a.points, b.points.reversed())
         }
         var found: [(index: Int, id: UUID, sketchID: SketchID)] = []
-        for sketch in session.document.sketches {
+        var claimed = Set<Int>()
+        let sketches = session.document.sketches
+        for sketch in sketches.filter({ !$0.isHidden }) + sketches.filter(\.isHidden) {
             for entity in sketch.entities {
                 let exact: ExactSplineCurve? = if case .spline = entity {
                     sketch.exactSplineCurve(for: entity.id)
                 } else { nil }
                 guard let pieces = SweepPathBuilder.segments(of: entity, exact: exact, in: sketch.plane),
                       !pieces.isEmpty else { continue }
-                let indices = pieces.map { piece in design.path.firstIndex { same($0, piece) } }
-                guard indices.allSatisfy({ $0 != nil }), let index = indices.compactMap({ $0 }).min() else { continue }
+                let indices = pieces.compactMap { piece in design.path.firstIndex { same($0, piece) } }
+                guard indices.count == pieces.count, let index = indices.min(),
+                      claimed.isDisjoint(with: indices) else { continue }
+                claimed.formUnion(indices)
                 found.append((index, entity.id, sketch.id))
             }
         }
@@ -306,8 +317,12 @@ extension EditorViewModel {
             cancelTool()
             return
         }
+        let changed = !Self.sameKind(after, recorded)
+        // Only the kernel knows whether some values build: a Done before its
+        // answer waits for it, and comes back here.
+        if changed, revolveCommitWaits(context) || sweepCommitWaits(context) { return }
         cancelTool()
-        guard !Self.sameKind(after, recorded) else { return }
+        guard changed else { return }
         prepareForHistoryChange()
         session.editFeature(edit.featureID, to: after) { [weak self] in
             self?.session.save()

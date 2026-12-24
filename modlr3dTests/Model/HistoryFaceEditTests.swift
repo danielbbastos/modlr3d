@@ -154,6 +154,11 @@ final class HistoryFaceEditTests: XCTestCase {
         XCTAssertEqual(faces.count, 2)
         XCTAssertEqual(wall(), Expr(value: 3, formula: wallName), "only the faces changed")
 
+        let variable = try XCTUnwrap(vm.session.document.variables.first)
+        vm.setVariable(variable.id, name: variable.name, expression: "2")
+        await vm.session.rebuildsSettled()
+        XCTAssertEqual(wall(), Expr(value: 2, formula: wallName), "follows its variable")
+
         vm.selectHistoryRow(id)
         vm.shellThickness = 1
         vm.commitShell()

@@ -885,6 +885,13 @@ final class BlendBackgroundTests: XCTestCase {
             waitUntil("rebuilt") { !vm.session.isRebuildPending }
             XCTAssertEqual(size(), Expr(value: 3, formula: sizeName), "applied unchanged")
 
+            let variable = try XCTUnwrap(vm.session.document.variables.first)
+            let drawn = vm.session.document.bodies.first?.meshRevision
+            vm.setVariable(variable.id, name: variable.name, expression: "4")
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 4, formula: sizeName), "follows its variable")
+            XCTAssertNotEqual(vm.session.document.bodies.first?.meshRevision, drawn, "and the body is rebuilt")
+
             vm.selectHistoryRow(id)
             vm.blendValue = 2
             vm.commitBlend()

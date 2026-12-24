@@ -94,7 +94,8 @@ extension EditorViewModel {
     }
 
     /// Commit a chosen revolve axis into the live tool context at a full
-    /// turn, or report the one failure and stay in the pick.
+    /// turn (a step edited from History keeps its angle and elevation), or
+    /// report the one failure and stay in the pick.
     func applyRevolveAxis(_ axis: RevolveAxis, label: String? = nil, context: ToolContext) {
         guard ApproximateRevolve.plan(profile: context.profile, holes: context.holes,
                                       plane: context.plane, axis: axis) != nil else {
@@ -105,7 +106,11 @@ extension EditorViewModel {
         // A new axis starts again: no job, mesh or result of the old one.
         resetRevolveState()
         var candidate = context
-        candidate.kind = .revolve(axis: axis, angle: 360, elevation: 0)
+        if context.stepEdit != nil, case let .revolve(_, angle, elevation) = context.kind {
+            candidate.kind = .revolve(axis: axis, angle: angle, elevation: elevation)
+        } else {
+            candidate.kind = .revolve(axis: axis, angle: 360, elevation: 0)
+        }
         rebuildToolPreview(&candidate)
         revolveAxisLabel = label
         toolContext = candidate

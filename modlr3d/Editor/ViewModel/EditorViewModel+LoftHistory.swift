@@ -97,6 +97,14 @@ extension EditorViewModel {
         guard let node = graph.node(id) else { return }
         historySelection = id
         historyToolRefused = nil
+        // A change still being rebuilt is not in the step yet: opened now, the
+        // tool would show the old values and Done would write them back. (A
+        // step open already keeps what was changed in its tool.)
+        if session.isRebuildPending, toolContext?.stepEdit?.featureID != id {
+            closeToolsAndSelectFeature(id)
+            openHistoryRowOnceRebuilt(id)
+            return
+        }
         let rolledBack = graph.index(of: id).map { $0 >= (graph.rollbackIndex ?? .max) } ?? true
         guard !node.suppressed, !rolledBack, Self.reopensInTool(node.kind) else {
             closeToolsAndSelectFeature(id)
@@ -124,6 +132,18 @@ extension EditorViewModel {
         }
         historyOpenedBodyTool = activeBodyTool
         if toolHasOptions { showToolOptions = true }
+    }
+
+    /// Finish a row's tap when nothing is being rebuilt any more, unless the
+    /// person went on to something else meanwhile.
+    private func openHistoryRowOnceRebuilt(_ id: FeatureID) {
+        let mode = self.mode, selection = self.selection
+        Task { [weak self, session] in
+            await session.rebuildsSettled()
+            guard let self, !self.isClosing, self.historySelection == id, self.toolContext == nil,
+                  self.mode == mode, self.selection == selection else { return }
+            self.selectHistoryRow(id)
+        }
     }
 
     /// Whether the options window stays open as the armed body tool
@@ -195,9 +215,10 @@ extension EditorViewModel {
         context.loftSections = picked
         context.booleanOverride = Self.booleanOverride(boolean.op)
         context.resultSettled = true
+        let affected = Self.stepAffectedBodies(id, in: graph)
         context.stepEdit = HistoryStepEdit(
-            featureID: id, before: before, boolean: boolean,
-            affected: Self.stepAffectedBodies(id, in: graph),
+            featureID: id, before: before, boolean: boolean, affected: affected,
+            absorbed: Self.stepAbsorbedBodies(id, affected: affected, in: graph),
             sketchIDs: Set(Self.loftDesign(sections: sections, design: recorded).sections.compactMap {
                 $0.profileRef?.sketchID
             }))
@@ -233,12 +254,34 @@ extension EditorViewModel {
         return affected
     }
 
+    /// The bodies step `id`, or a later step working on one it affects,
+    /// merged. Not what a later step only cut with or deleted beside it.
+    nonisolated static func stepAbsorbedBodies(_ id: FeatureID, affected: Set<BodyID>,
+                                               in graph: FeatureGraph) -> Set<BodyID> {
+        guard let index = graph.index(of: id) else { return [] }
+        var absorbed = affected.union(graph.nodes[index].consumedBodyIDs)
+        for later in graph.nodes[(index + 1)...] where !later.suppressed {
+            guard !affected.isDisjoint(with: later.consumedBodyIDs) else { continue }
+            switch later.kind {
+            case .deleteBody: continue
+            case let .boolean(kind, target, _, design) where kind != .union:
+                absorbed.formUnion(([target] + (design?.extraTargets ?? [])).map(\.bodyID))
+            default: absorbed.formUnion(later.consumedBodyIDs)
+            }
+        }
+        return absorbed
+    }
+
     /// The bodies the scene draws: while a step is edited in its tool, the
     /// ones it affects as they were before it (or not at all), so its own
-    /// result never covers the preview.
+    /// result never covers the preview, with those used up since then.
     var sceneBodies: [Body] {
         guard let edit = toolContext?.stepEdit else { return session.document.bodies }
-        return session.document.bodies.compactMap { body in
+        let live = session.document.bodies
+        let shownAgain = edit.before.order.filter { id in
+            edit.absorbed.contains(id) && !live.contains { $0.id == id }
+        }
+        return live.compactMap { body in
             guard edit.affected.contains(body.id), var shown = edit.before.bodies[body.id] else {
                 return edit.affected.contains(body.id) ? nil : body
             }
@@ -246,7 +289,7 @@ extension EditorViewModel {
             shown.material = body.material
             shown.isHidden = body.isHidden
             return shown
-        }
+        } + shownAgain.compactMap { edit.before.bodies[$0] }
     }
 
     /// Sketches drawn even when hidden: those of the step being edited.
@@ -285,7 +328,8 @@ extension EditorViewModel {
 
     /// The face under a tap. Only what was there before the loft can be a
     /// section, so the loft and anything made after it never cover one. A
-    /// body a later step used up is not on screen itself: its face counts
+    /// body used up by a later step is not always on screen itself
+    /// (`stepAbsorbedBodies`): its face counts
     /// where it still shows, where it is a section now, or where the tap
     /// finds nothing else.
     private func loftEditFaceHit(_ edit: HistoryStepEdit, sections: [LoftToolSection], ray: Ray,

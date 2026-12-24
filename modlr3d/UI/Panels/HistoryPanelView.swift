@@ -387,19 +387,24 @@ private struct HistoryRowView: View {
         }
     }
 
+    /// The height inside each button's border: the ⋯ glyph alone is lower
+    /// than the words, and all three match.
+    private static let actionHeight: CGFloat = 28
+
     /// Text only, over the row's full width: all three fit the narrowest panel.
     private var actions: some View {
         HStack(spacing: 6) {
             Button(action: onRollbackHere) {
                 Text("Roll Back to Here")
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: Self.actionHeight)
             }
             .accessibilityIdentifier("RollbackHere-\(row.name)")
             Button(action: onToggleSuppressed) {
                 Text(row.suppressed ? L("Unskip") : L("Skip"))
                     .lineLimit(1)
                     .fixedSize()
+                    .frame(minHeight: Self.actionHeight)
             }
             .disabled(row.isRolledBack)
             .accessibilityIdentifier("HistorySuppress-\(row.name)")
@@ -431,7 +436,7 @@ private struct HistoryRowView: View {
                 .accessibilityIdentifier("HistoryDelete-\(row.name)")
             } label: {
                 Image(systemName: "ellipsis")
-                    .frame(minWidth: 28, minHeight: 28)
+                    .frame(minWidth: Self.actionHeight, minHeight: Self.actionHeight)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel(L("More"))

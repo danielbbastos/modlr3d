@@ -20,8 +20,11 @@ final class HistoryStepEditTests: XCTestCase {
         #if DEBUG
         waitUntil("in-flight jobs finish") {
             EditorViewModel.SweepPreviewDebug.jobsInFlight == 0
+                && EditorViewModel.RevolvePreviewDebug.jobsInFlight == 0
                 && EditorViewModel.LoftPreviewDebug.jobsInFlight == 0
         }
+        EditorViewModel.SweepPreviewDebug.reset()
+        EditorViewModel.RevolvePreviewDebug.reset()
         #endif
         super.tearDown()
     }
@@ -51,7 +54,10 @@ final class HistoryStepEditTests: XCTestCase {
     }
 
     private func settle(_ vm: EditorViewModel) {
-        waitUntil("rebuilt") { !vm.session.isRebuildPending }
+        // A Done may first wait for the kernel's answer.
+        waitUntil("rebuilt") {
+            !vm.isComputingRevolveCommit && !vm.isComputingSweepCommit && !vm.session.isRebuildPending
+        }
     }
 
     private func kind(_ vm: EditorViewModel, _ id: FeatureID) -> FeatureKind? {
@@ -385,6 +391,95 @@ final class HistoryStepEditTests: XCTestCase {
         XCTAssertFalse(EditorViewModel.reopensInTool(draft))
     }
 
+    func testARowTappedWhileItsEditRebuildsOpensWithTheNewValues() throws {
+        let f = try extruded()
+        let vm = f.vm
+        vm.selectHistoryRow(f.base)
+        vm.setExtrudeDistance(7)
+        vm.commitTool()
+        XCTAssertTrue(vm.session.isRebuildPending)
+        XCTAssertEqual(distance(vm, f.base)?.value, 5, "not in the step yet")
+        vm.selectHistoryRow(f.base)
+        XCTAssertEqual(vm.historySelection, f.base, "the row answers at once")
+        XCTAssertNil(vm.toolContext, "never the old value")
+        waitUntil("opened") { vm.toolContext != nil }
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, f.base)
+        XCTAssertEqual(vm.toolContext?.distance, 7)
+        vm.setExtrudeSymmetric(true)
+        vm.commitTool()
+        settle(vm)
+        XCTAssertEqual(distance(vm, f.base)?.value, 7, "the first edit is kept")
+    }
+
+    func testARowWaitingToOpenGivesWayToWhatIsDoneMeanwhile() throws {
+        let f = try extruded()
+        let vm = f.vm
+        func edit(_ value: Double) {
+            vm.selectHistoryRow(f.base)
+            vm.setExtrudeDistance(value)
+            vm.commitTool()
+            XCTAssertTrue(vm.session.isRebuildPending)
+        }
+        edit(7)
+        vm.selectHistoryRow(f.base)
+        vm.selectHistoryRow(f.top)
+        waitUntil("opened") { vm.toolContext != nil }
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, f.top, "the last row tapped")
+        vm.cancelTool()
+
+        edit(8)
+        vm.selectHistoryRow(f.base)
+        vm.selection = []
+        vm.mode = .idle
+        settle(vm)
+        let later = Date.now.addingTimeInterval(0.1)
+        waitUntil("the wait is over") { Date.now > later }
+        XCTAssertNil(vm.toolContext, "tapped away: nothing opens")
+        XCTAssertEqual(distance(vm, f.base)?.value, 8)
+    }
+
+    func testABodyMergedByTheStepOrLaterIsDrawnWhileItIsEdited() throws {
+        let f = try extruded()
+        let vm = f.vm
+        func box(_ x: Double) -> (node: FeatureNode, body: BodyID) {
+            var placement = Transform3D.identity
+            placement.translation = SIMD3(x, 0, -2)
+            let body = BodyID()
+            return (FeatureNode(name: "Box", kind: .primitive(
+                spec: .box(width: 4, depth: 4, height: 4), placement: placement), outputBodyIDs: [body]), body)
+        }
+        let merged = box(5), apart = box(40), other = box(43)
+        let lid = Sketch(name: "Rib", plane: .offsetGround(y: 8),
+                         entities: [.rect(id: UUID(), min: SIMD2(1.5, 1.5), max: SIMD2(2.5, 2.5))])
+        vm.session.perform(AddSketchCommand(sketch: lid))
+        let base = BodyRef(producer: f.top, bodyID: f.baseBody)
+        let rib = FeatureNode(name: "Rib", kind: .extrude(
+            profile: ref(lid, seed: SIMD2(2, 2)), plane: PlaneRef(source: .sketch(lid.id)),
+            distance: Expr(value: 1), symmetric: false,
+            boolean: BooleanIntent(op: .union, resolvedTargets: [base]), extraProfiles: []),
+            outputBodyIDs: [f.baseBody])
+        func union(_ target: BodyRef, _ tool: (node: FeatureNode, body: BodyID)) -> FeatureNode {
+            FeatureNode(name: "Union", kind: .boolean(
+                kind: .union, target: target, tools: [BodyRef(producer: tool.node.id, bodyID: tool.body)]),
+                outputBodyIDs: [target.bodyID])
+        }
+        vm.session.recordAndRebuild([
+            merged.node, apart.node, other.node, rib, union(base, merged),
+            union(BodyRef(producer: apart.node.id, bodyID: apart.body), other),
+        ], title: "Merge") {}
+        settle(vm)
+        XCTAssertTrue(vm.session.lastEvalErrors.isEmpty, "\(vm.session.lastEvalErrors)")
+        XCTAssertNil(vm.session.document.body(with: merged.body), "used up by the union")
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == merged.body })
+
+        vm.selectHistoryRow(rib.id)
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, rib.id)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == merged.body }, "drawn as it was before the step")
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == other.body }, "a merge of other bodies stays merged")
+        vm.cancelTool()
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == merged.body })
+    }
+
     // MARK: Revolve
 
     private func revolved() throws -> (EditorViewModel, FeatureID) {
@@ -465,6 +560,57 @@ final class HistoryStepEditTests: XCTestCase {
         settle(vm)
         XCTAssertEqual(nodes(vm), count)
         XCTAssertEqual(angle(vm, id), 120)
+    }
+
+    func testAnotherAxisKeepsTheStepsAngleAndElevation() throws {
+        let (vm, id) = try revolved()
+        vm.selectHistoryRow(id)
+        vm.setRevolveElevation(3)
+        vm.reopenRevolveAxisPick()
+        let axis = RevolveAxis(point: SIMD2(5, 0), direction: SIMD2(0, 1))
+        vm.applyRevolveAxis(axis, context: try XCTUnwrap(vm.toolContext))
+        XCTAssertEqual(vm.toolContext?.angle, 90)
+        XCTAssertEqual(vm.toolContext?.elevation, 3)
+        vm.commitTool()
+        settle(vm)
+        guard case let .revolve(_, _, written, angle, _, elevation)? = kind(vm, id) else { return XCTFail() }
+        XCTAssertEqual(written.source, .explicit(axis))
+        XCTAssertEqual(angle, Expr(value: 90))
+        XCTAssertEqual(elevation, Expr(value: 3))
+    }
+
+    func testDoneOnARevolveWaitsForTheKernel() throws {
+        let (vm, id) = try revolved()
+        let before = encoded(vm, id), undo = vm.session.undoStack.undoCommands.count
+        vm.selectHistoryRow(id)
+        waitUntil("opened") { vm.revolvePreviewJobs.isIdle }
+        EditorViewModel.RevolvePreviewDebug.buildDelay = 0.3
+        vm.setRevolveAngle(120)
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        XCTAssertNotNil(vm.toolContext, "open until the kernel answers")
+        XCTAssertFalse(vm.session.isRebuildPending, "nothing written")
+        // The kernel refuses it.
+        let input = try XCTUnwrap(vm.currentRevolveInput)
+        let context = try XCTUnwrap(vm.toolContext)
+        vm.finishRevolvePreviewJob(
+            .init(id: try XCTUnwrap(vm.revolvePreviewJobs.running), request: .init(
+                input: input, generation: vm.revolveGeneration, profile: context.profile,
+                holes: context.holes, plane: context.plane)),
+            built: (nil, "Refused.", true))
+        XCTAssertEqual(vm.errorMessage, "Refused.")
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, id, "the tool stays open")
+        XCTAssertEqual(encoded(vm, id), before)
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undo)
+
+        // One that builds is written once it has.
+        vm.setRevolveAngle(130)
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingRevolveCommit)
+        settle(vm)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(angle(vm, id), 130)
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undo + 1)
     }
 
     func testTheAxisPickIgnoresTheStepsOwnHiddenResult() throws {
@@ -557,6 +703,45 @@ final class HistoryStepEditTests: XCTestCase {
         XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, path.entities.map(\.id), "picked again")
         XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, id)
         vm.cancelTool()
+    }
+
+    func testAPathLineDrawnTwiceIsPickedOnce() throws {
+        let (vm, id) = try swept()
+        let path = try XCTUnwrap(vm.session.document.sketches.first { $0.name == "Path" })
+        var copy = Sketch(name: "Copy", plane: path.plane,
+                          entities: [.line(id: UUID(), a: SIMD2(0, 10), b: SIMD2(0, 0))])
+        copy.isHidden = true
+        let on = SketchEntity.line(id: UUID(), a: SIMD2(0, 10), b: SIMD2(4, 16))
+        vm.session.perform(AddSketchCommand(sketch: copy))
+        vm.session.perform(AddSketchCommand(sketch: Sketch(name: "On", plane: path.plane, entities: [on])))
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, path.entities.map(\.id))
+        vm.toggleSweepPathEntity(on.id)
+        XCTAssertEqual(vm.toolContext?.sweepDesign?.path.count, 2, "on from the end, not back over itself")
+        vm.cancelTool()
+
+        // The visible one of the two, whichever was drawn first.
+        vm.session.perform(SetItemVisibilityCommand(item: .sketch(path.id), isHidden: true))
+        vm.session.perform(SetItemVisibilityCommand(item: .sketch(copy.id), isHidden: false))
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, copy.entities.map(\.id))
+        vm.cancelTool()
+    }
+
+    func testDoneOnASweepWaitsForTheKernel() throws {
+        let (vm, id) = try swept()
+        vm.selectHistoryRow(id)
+        waitUntil("opened") { vm.sweepPreviewJobs.isIdle }
+        EditorViewModel.SweepPreviewDebug.buildDelay = 0.3
+        vm.setSweepTwist(30)
+        vm.commitTool()
+        XCTAssertTrue(vm.isComputingSweepCommit)
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, id, "open until the kernel answers")
+        XCTAssertFalse(vm.session.isRebuildPending, "nothing written")
+        XCTAssertEqual(twist(vm, id), 0)
+        settle(vm)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(twist(vm, id), 30)
     }
 
     func testASweepCancelFromThePathPickClosesUnchanged() throws {

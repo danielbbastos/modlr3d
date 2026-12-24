@@ -1075,6 +1075,8 @@ extension EditorView {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            // Under the History panel, which a wide pill reaches over.
+            .overlay(alignment: .top) { topBarToolPill(viewModel) }
             .overlay(alignment: .topLeading) {
                 // Feature history / timeline panel (Phase D, Task C3). Anchored
                 // leading so it clears the Items panel at .topTrailing.
@@ -1749,8 +1751,7 @@ extension EditorView {
             }
             // The sketch hint hangs from the top edge, in the top bar's row.
             .overlay(alignment: .top) { topBarSketchHint(viewModel) }
-            .overlay(alignment: .top) { topBarToolPill(viewModel) }
-            // Over the pill: dragged up there, its header must stay in reach.
+            // Over the tool pill: dragged up there, its header must stay in reach.
             .overlay { ToolOptionsWindow(viewModel: viewModel) }
             // A body tool's options belong to that tool; one a History row
             // opened keeps them (`bodyToolChangeKeepsOptions`).

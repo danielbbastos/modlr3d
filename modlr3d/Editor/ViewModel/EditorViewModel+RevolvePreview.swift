@@ -715,26 +715,31 @@ extension EditorViewModel {
     func commitRevolveWhenReady() {
         if toolContext?.stepEdit != nil { return commitStepEdit() }
         guard !revolvePreviewSession.isComputingCommit, !isDraggingRevolve,
-              var context = toolContext, case .revolve(_, let angle, let elevation) = context.kind,
-              let input = currentRevolveInput else { return }
+              var context = toolContext, case .revolve(_, let angle, let elevation) = context.kind
+        else { return }
         refreshRevolvePreview(&context)
         toolContext = context
         if let reason = revolveInvalidReason {
             errorMessage = reason
             return
         }
+        if !revolveCommitWaits(context) { commitRevolve(context, angle: angle, elevation: elevation) }
+    }
+
+    /// Whether a Done on `context` has to wait for its exact result: still
+    /// building (or never asked), it is waited for without blocking and
+    /// `commitRevolveWhenReady` runs again. False for any other tool.
+    func revolveCommitWaits(_ context: ToolContext) -> Bool {
+        guard case .revolve = context.kind, let input = currentRevolveInput else { return false }
         if !OCCTKernel.useOCCTAsSourceOfTruth || revolveExact?.input == input,
-           context.preview != nil {
-            commitRevolve(context, angle: angle, elevation: elevation)
-            return
-        }
-        // Still building (or never asked): wait for it without blocking.
+           context.preview != nil { return false }
         if revolvePreviewSession.latestRequestInput != input || revolvePreviewJobs.isIdle {
             submitRevolvePreview(context, input: input)
         }
         editingRevolveAngle = false
         editingRevolveElevation = false
         revolvePreviewSession.deferCommitUntilIdle(input)
+        return true
     }
 
     /// Commit the exact `preview`: a new body, or a boolean with the bodies it
