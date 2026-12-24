@@ -211,6 +211,14 @@ extension EditorViewModel {
         mode = .pickingLoftProfiles
     }
 
+    /// Sections picked before the tool, after its first one.
+    func addLoftSections(_ sections: [LoftToolSection]) {
+        guard !sections.isEmpty, var context = toolContext, context.loftDesign != nil else { return }
+        context.loftSections += sections
+        syncLoftSections(&context)
+        toolContext = context
+    }
+
     private func beginLoftFromFace() {
         guard let before = toolContext, let bodyID = before.sourceBody,
               let body = session.document.body(with: bodyID),

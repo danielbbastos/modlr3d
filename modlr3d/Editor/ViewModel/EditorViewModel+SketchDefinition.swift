@@ -357,10 +357,11 @@ extension EditorViewModel {
     }
 
     /// The user-facing Exit Sketch (rail button, Escape). With entities picked
-    /// it keeps them and chooses the follow-up tool: whole closed shapes stay
-    /// selected for the Move/Rotate gizmo; a straight line plus other edges
-    /// opens Rotate Around Axis with that line as the axis; anything else
-    /// stays selected for the gizmo. Internal exits call `finishSketch()`.
+    /// it chooses the follow-up tool: whole closed shapes arm Extrude, whose
+    /// submenu switches to Revolve, Sweep or Loft on the same shape; a straight
+    /// line plus other edges opens Rotate Around Axis with that line as the
+    /// axis; anything else (open edges, shapes a feature already uses) stays
+    /// selected for the Move/Rotate gizmo. Internal exits call `finishSketch()`.
     func exitSketch() {
         guard case .sketching = mode, let sketch = activeSketch else {
             finishSketch()
@@ -371,11 +372,13 @@ extension EditorViewModel {
         let order = selectedSketchEntityOrder
         finishSketch()
         guard !picked.isEmpty, case .idle = mode else { return }
+        let isWhole = Self.selectionIsWholeClosedShapes(picked, in: sketch)
+        if isWhole, startExtrude(shapes: closedShapes(picked, in: sketch), of: sketch) { return }
         selectedSketchEntityIDs = picked
         // Transform ▸ Rotate when one line can be the axis for the rest;
-        // otherwise (whole shapes, open edges) Transform ▸ Move. Either way
-        // the Transform column opens with that tool selected.
-        if !Self.selectionIsWholeClosedShapes(picked, in: sketch) {
+        // otherwise Transform ▸ Move. Either way the Transform column opens
+        // with that tool selected.
+        if !isWhole {
             let state = Self.sketchRotateState(for: [(sketch, picked)], order: order)
             if state.hasAxis {
                 rotateAxisState = state

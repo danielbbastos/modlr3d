@@ -27,6 +27,7 @@ nonisolated extension FeatureGraph {
     func emitFullSolid(
         _ node: FeatureNode,
         mesh: Euclid.Mesh,
+        render: RenderMesh? = nil,
         brep: BRepHandle? = nil,
         kernelNames: [Int: ElementName] = [:],
         boolean: BooleanIntent,
@@ -61,7 +62,13 @@ nonisolated extension FeatureGraph {
                 // user already saw. Same split the box primitive uses.
                 body.brep = brep
             }
+            // Named before `render` is taken on: its regions would cut the
+            // faces finer than saved references know them.
             let table = state.naming.faceTable(for: body, createdBy: node.id, scheme: scheme)
+            if let render {
+                body.render = render
+                body.edges = FeatureEdgeExtractor.edges(from: render)
+            }
             state.put(body, table: table)
             // The COMPOSABLE identity layer (kernel-face indices → names).
             // No table attach here: the render is NOT the kernel
@@ -363,7 +370,8 @@ nonisolated extension FeatureGraph {
             return
         }
         guard OCCTKernel.useOCCTAsSourceOfTruth else {
-            emitFullSolid(node, mesh: ApproximateSweep.euclidMesh(plan, layout: layout), boolean: boolean,
+            let shown = ApproximateSweep.displayMesh(plan, layout: layout)
+            emitFullSolid(node, mesh: shown.euclid, render: shown.render, boolean: boolean,
                           scheme: .generic, into: &state, next: nextRevision)
             return
         }
@@ -375,7 +383,8 @@ nonisolated extension FeatureGraph {
                 state.errors[node.id] = .kernelFailure(SweepSolidKit.Failure.invalid.message)
                 return
             }
-            emitFullSolid(node, mesh: mesh, brep: solid, kernelNames: names, boolean: boolean,
+            emitFullSolid(node, mesh: mesh.euclid, render: mesh.render, brep: solid, kernelNames: names,
+                          boolean: boolean,
                           scheme: .generic, into: &state, next: nextRevision)
         }
     }

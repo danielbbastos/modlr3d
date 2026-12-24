@@ -139,7 +139,7 @@ extension EditorViewModel {
     }
 
     /// Add a path entity, or take it off when it is on already. Taking one
-    /// out of the middle leaves the part joined to the first pick.
+    /// out of the middle leaves the part joined to the first pick, and says so.
     func toggleSweepPathEntity(_ id: UUID) {
         guard !isComputingSweepCommit, var context = toolContext, var design = context.sweepDesign else { return }
         let adding = !context.sweepPathEntityIDs.contains(id)
@@ -147,11 +147,32 @@ extension EditorViewModel {
         let pieces = sweepPieces(ids)
         let chain = SweepPathBuilder.chain(pieces.map(\.segments))
         if adding, chain.used.count < pieces.count {
-            errorMessage = L("That segment doesn't connect to either end of the path.")
+            errorMessage = Self.sweepPieceApart
             return
+        }
+        let dropped = pieces.count - chain.used.count
+        if dropped > 0 {
+            showNotice(LCount(dropped, one: "\(dropped) more segment came off, as the path has to stay connected.",
+                              other: "\(dropped) more segments came off, as the path has to stay connected."))
         }
         let used = Set(chain.used.map { pieces[$0].id })
         context.sweepPathEntityIDs = ids.filter(used.contains)
+        design.path = chain.path
+        setSweepDesign(design, in: &context)
+        toolContext = context
+    }
+
+    private static var sweepPieceApart: String { L("That segment doesn't connect to either end of the path.") }
+
+    /// Start the path from entities picked before the tool, whatever their
+    /// order; closed ones are no path, and one that joins none is left out.
+    func addSweepPath(_ ids: [UUID]) {
+        guard var context = toolContext, var design = context.sweepDesign else { return }
+        let pieces = sweepPieces(ids)
+        guard !pieces.isEmpty else { return }
+        let chain = SweepPathBuilder.chain(pieces.map(\.segments))
+        if chain.used.count < pieces.count { showNotice(Self.sweepPieceApart) }
+        context.sweepPathEntityIDs = chain.used.map { pieces[$0].id }
         design.path = chain.path
         setSweepDesign(design, in: &context)
         toolContext = context
@@ -437,7 +458,7 @@ extension EditorViewModel {
                 return (nil, SweepSolidKit.Failure.invalid.message, true)
             }
             var body = Body(id: BodyID(), name: "Tool Preview", transform: .identity,
-                            primitive: nil, euclidMesh: mesh, revision: 0)
+                            primitive: nil, euclidMesh: mesh.euclid, render: mesh.render, revision: 0)
             body.brep = solid
             return (body, nil, false)
         }

@@ -53,8 +53,9 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     /// that rebuilds a mesh drops them, which is right: a boolean or blend
     /// has no way to carry a photo across the new faces.
     var texcoords: [SIMD2<Float>]? = nil
-    /// Per-triangle face id, present only on a body whose faces carry an
-    /// Imprint Edge (spec §4.17): the OCCT face each triangle tessellates.
+    /// Per-triangle face id, present on a body whose faces carry an Imprint
+    /// Edge (spec §4.17), the OCCT face each triangle tessellates, and on a
+    /// sweep shown by its light mesh, the wall and path piece it lies on.
     /// Face picking stops at a change of id, so an imprinted region is its own
     /// face even though it is coplanar with its neighbour. Every op that
     /// rebuilds the mesh drops it, as it does `texcoords`.
@@ -116,6 +117,21 @@ nonisolated struct RenderMesh: Sendable, Equatable {
     /// `faceRegions` when it is usable — one entry per triangle.
     var validFaceRegions: [UInt32]? {
         faceRegions.flatMap { $0.count == triangleCount ? $0 : nil }
+    }
+}
+
+/// One triangle's side of a mesh edge on a mesh with face regions: its region
+/// and its own (position, normal) vertices at the edge's two ends.
+nonisolated struct RegionSide {
+    var region: UInt32
+    var a: UInt32
+    var b: UInt32
+
+    /// Whether the edge between two triangles is one of the body's: where the
+    /// region changes, or at a crease that is not shaded across. Facets of one
+    /// smooth face share their vertices however sharply they meet.
+    static func isEdge(_ s: RegionSide, _ t: RegionSide, crease: Bool) -> Bool {
+        s.region != t.region || (crease && (s.a != t.a || s.b != t.b))
     }
 }
 

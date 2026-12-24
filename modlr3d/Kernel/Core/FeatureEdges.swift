@@ -60,10 +60,11 @@ nonisolated enum FeatureEdgeExtractor {
 
         // 2. Map each undirected edge to its adjacent face normals.
         var edgeFaces = [EdgeKey: [SIMD3<Float>]]()
-        // An imprinted body (spec §4.17) also shows where one kernel face
-        // meets another in the same plane — the imprinted line itself.
+        // With face regions (an imprint, a sweep's walls) the edges are where
+        // one face meets another, coplanar or tangent ones included, and not
+        // the facets inside one.
         let regions = mesh.validFaceRegions
-        var edgeRegions = [EdgeKey: [UInt32]]()
+        var edgeRegions = [EdgeKey: [RegionSide]]()
         var triangle = 0
         while triangle < mesh.triangleCount {
             let i0 = Int(mesh.indices[triangle * 3])
@@ -88,9 +89,10 @@ nonisolated enum FeatureEdgeExtractor {
             edgeFaces[EdgeKey(t2, t0), default: []].append(normal)
             if let regions {
                 let r = regions[triangle - 1]
-                edgeRegions[EdgeKey(t0, t1), default: []].append(r)
-                edgeRegions[EdgeKey(t1, t2), default: []].append(r)
-                edgeRegions[EdgeKey(t2, t0), default: []].append(r)
+                for (s, t, i, j) in [(t0, t1, i0, i1), (t1, t2, i1, i2), (t2, t0, i2, i0)] {
+                    edgeRegions[EdgeKey(s, t), default: []].append(RegionSide(
+                        region: r, a: UInt32(s < t ? i : j), b: UInt32(s < t ? j : i)))
+                }
             }
         }
 
@@ -104,8 +106,12 @@ nonisolated enum FeatureEdgeExtractor {
             case 1:
                 isFeature = true // boundary edge
             case 2:
-                isFeature = simd_dot(normals[0], normals[1]) < cosThreshold
-                    || edgeRegions[edge].map { $0.count == 2 && $0[0] != $0[1] } == true
+                let crease = simd_dot(normals[0], normals[1]) < cosThreshold
+                if let sides = edgeRegions[edge], sides.count == 2 {
+                    isFeature = RegionSide.isEdge(sides[0], sides[1], crease: crease)
+                } else {
+                    isFeature = crease
+                }
             default:
                 isFeature = true // non-manifold — always show
             }

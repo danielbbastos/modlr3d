@@ -208,19 +208,78 @@ final class SketchSelectionOverhaulTests: XCTestCase {
 
     // MARK: Exit Sketch
 
-    func testExitWithWholeShapeStaysIdleWithTheSelection() throws {
+    func testExitWithWholeShapeArmsExtrudeOnIt() throws {
         let (vm, _) = try makeViewModel()
         let s = seed(vm, square(0, 0, 4, 3))
         vm.openItemSketch(s.id)
         vm.mode = .sketching(s.id, tool: nil)
         vm.handle(.tap(ray: oblique(SIMD2(2, 1.5))))
         vm.exitSketch()
-        XCTAssertEqual(vm.mode, .idle)
-        XCTAssertEqual(vm.selectedSketchEntityIDs, Set(s.entities.map(\.id)))
-        XCTAssertTrue(vm.hasModelSketchSelection)
-        XCTAssertTrue(vm.isMoveToolActive, "whole shapes arm Transform > Move")
-        XCTAssertFalse(vm.isRotateToolActive)
-        XCTAssertEqual(vm.openPaletteGroupRequest, "Transform")
+        XCTAssertEqual(vm.mode, .extruding, "a shape with an area arms Extrude")
+        XCTAssertEqual(vm.toolContext?.profile.sourceEntityIDs, Set(s.entities.map(\.id)))
+        XCTAssertFalse(vm.isMoveToolActive)
+        XCTAssertNil(vm.openPaletteGroupRequest, "the rail shows the Modify submenu")
+    }
+
+    func testExitWithSeveralShapesExtrudesThemTogetherWithHolesCut() throws {
+        let (vm, _) = try makeViewModel()
+        let hole = SketchEntity.circle(id: UUID(), center: SIMD2(2, 1.5), radius: 0.5)
+        let ellipse = SketchEntity.ellipse(id: UUID(), center: SIMD2(10, 0), radiusX: 2, radiusY: 1, rotation: 0)
+        let s = seed(vm, square(0, 0, 4, 3) + [hole, ellipse])
+        vm.openItemSketch(s.id)
+        vm.selectSketchEntitiesInOrder(s.entities.map(\.id))
+        vm.exitSketch()
+        let context = try XCTUnwrap(vm.toolContext)
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(context.holes.map(\.sourceEntityIDs), [[hole.id]])
+        XCTAssertEqual(context.extraProfiles.map(\.profile.sourceEntityIDs), [[ellipse.id]])
+    }
+
+    func testSweepTakesTheSelectedShapeAndPath() throws {
+        let (vm, _) = try makeViewModel()
+        let ellipse = SketchEntity.ellipse(id: UUID(), center: .zero, radiusX: 2, radiusY: 1, rotation: 0)
+        _ = seed(vm, [ellipse])
+        let up = SketchEntity.line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(0, 10))
+        let across = SketchEntity.line(id: UUID(), a: SIMD2(0, 10), b: SIMD2(10, 10))
+        let wall = SketchPlane(origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
+        vm.session.perform(AddSketchCommand(sketch: Sketch(name: "W", plane: wall, entities: [up, across])))
+        vm.mode = .idle
+        vm.selectSketchEntitiesInOrder([across.id, ellipse.id, up.id])
+        vm.beginCreate(.sweep)
+        XCTAssertEqual(vm.mode, .pickingSweepPath)
+        XCTAssertNil(vm.pendingCreateTool)
+        XCTAssertEqual(vm.toolContext?.profile.sourceEntityIDs, [ellipse.id])
+        XCTAssertEqual(Set(vm.toolContext?.sweepPathEntityIDs ?? []), [up.id, across.id])
+        XCTAssertEqual(vm.toolContext?.sweepDesign?.path.count, 2)
+    }
+
+    func testRemovingAMiddleSegmentSaysWhatElseCameOff() throws {
+        let (vm, _) = try makeViewModel()
+        let ellipse = SketchEntity.ellipse(id: UUID(), center: .zero, radiusX: 2, radiusY: 1, rotation: 0)
+        _ = seed(vm, [ellipse])
+        let corners = [SIMD2<Double>(0, 0), SIMD2(0, 10), SIMD2(10, 10), SIMD2(10, 20)]
+        let lines = (0..<3).map { SketchEntity.line(id: UUID(), a: corners[$0], b: corners[$0 + 1]) }
+        let wall = SketchPlane(origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
+        vm.session.perform(AddSketchCommand(sketch: Sketch(name: "W", plane: wall, entities: lines)))
+        vm.mode = .idle
+        vm.selectSketchEntitiesInOrder([ellipse.id] + lines.map(\.id))
+        vm.beginCreate(.sweep)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, lines.map(\.id))
+        XCTAssertNil(vm.notice)
+        vm.toggleSweepPathEntity(lines[1].id)
+        XCTAssertEqual(vm.toolContext?.sweepPathEntityIDs, [lines[0].id])
+        XCTAssertEqual(vm.notice, "1 more segment came off, as the path has to stay connected.")
+    }
+
+    func testACreateToolWithNoShapeSelectedWaitsForATap() throws {
+        let (vm, _) = try makeViewModel()
+        let line = SketchEntity.line(id: UUID(), a: SIMD2(8, 0), b: SIMD2(9, 0))
+        _ = seed(vm, square(0, 0, 4, 3) + [line])
+        vm.mode = .idle
+        vm.selectSketchEntitiesInOrder([line.id])
+        vm.beginCreate(.sweep)
+        XCTAssertEqual(vm.pendingCreateTool, .sweep)
+        XCTAssertNil(vm.toolContext)
     }
 
     func testExitWithNothingSelectedIsPlain() throws {
