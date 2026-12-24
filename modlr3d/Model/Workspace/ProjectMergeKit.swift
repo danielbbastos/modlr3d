@@ -286,8 +286,9 @@ nonisolated enum ProjectMergeKit {
             case let .loft(sections, boolean, design):
                 return .loft(sections: sections.map(remap), boolean: boolean,
                              design: design?.mapped(profile: remap, face: { remap($0, translation: t) }))
-            case let .boolean(op, target, tools):
-                return .boolean(kind: op, target: remap(target), tools: tools.map(remap))
+            case let .boolean(op, target, tools, design):
+                return .boolean(kind: op, target: remap(target), tools: tools.map(remap),
+                                design: design?.mapped(remap))
             case let .transform(body, delta):
                 return .transform(body: remap(body), delta: delta)
             case let .mirror(body, plane, keepOriginal):

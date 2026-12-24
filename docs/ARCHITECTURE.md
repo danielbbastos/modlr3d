@@ -37,7 +37,7 @@ modlr3d/
 │   ├── Commands/         # CommandRegistry, Availability, Dispatch, KeyboardShortcuts, Clipboard
 │   ├── Preview/          # ApproximatePreview*, PreviewJobQueue
 │   ├── Sketch/           # AutoConstraintEngine, RectangleConstruction, Sketch*Layout, PlaneNavigation, Tessellator
-│   └── Tools/            # DecalEditing, DrawingTitleBlockEditing, GridScale, RevolveAxisPicker, RevolveLiftDrag, RevolveRingDrag, SnapEngine
+│   └── Tools/            # BooleanToolState, DecalEditing, DrawingTitleBlockEditing, GridScale, RevolveAxisPicker, RevolveLiftDrag, RevolveRingDrag, SnapEngine
 ├── Interaction/          # Hit testing, gizmo controllers, gesture/touch/SpaceMouse trackers
 ├── Rendering/            # Metal renderer, camera, caches, pipelines
 ├── Shaders/              # Metal shaders & shared header
@@ -46,7 +46,7 @@ modlr3d/
     ├── Gallery/          # ProjectGalleryView, ProjectVersionsView, WelcomeView, TutorialOverlay
     ├── Panels/           # History, Items, Variables, Measure, Visualization, Assistant, CommandSearch
     ├── Sheets/           # Material, Settings, TextTool, AccuracyReport, MeshUnitPrompt, FieldOfView, Shortcuts
-    ├── Overlays/         # Extrude/Revolve/Sweep/Loft/Move/Rotation gizmos, Sketch*Overlays, SnapChip, PinnedMeasurements
+    ├── Overlays/         # Extrude/Revolve/Sweep/Loft/Move/Rotation gizmos, Sketch*Overlays, BooleanBadgeOverlay, SnapChip, PinnedMeasurements
     ├── Forms/            # ToolOptions* (the settings float in ToolOptionsWindow), BodyToolOptionsForm, ExpressionValueField, Numeric*
     ├── Drawing/          # DrawingSheetView, DrawingLogoImage
     └── Shared/           # Icons, DismissibleSheet, RailOverflow, ActivityShareSheet, MacWindowTitle

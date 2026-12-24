@@ -23,7 +23,7 @@ final class RectangleWorkflowUITests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
     private func type(_ app: XCUIApplication, _ name: String) {
-        // The rectangle mode column (Diagonal/Center/Three-Point) sits beside the rail.
+        // The rectangle mode column (Center/Diagonal/Three-Point) sits beside the rail.
         chooseSketchMode(app, rail: "Rect", cell: "RectangleType-" + name)
         sleep(1) // column dismissal completes before the first canvas point
     }

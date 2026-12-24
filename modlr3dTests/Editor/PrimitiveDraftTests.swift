@@ -54,7 +54,8 @@ final class PrimitiveDraftTests: XCTestCase {
         vm.selectItemBody(b)
         XCTAssertEqual(size(vm, a), typed)
         XCTAssertEqual(size(vm, b), plain, "the other body is left alone")
-        XCTAssertEqual(vm.primitiveDraft, [2, 2, 2], "and its own size is in the fields")
+        XCTAssertEqual(vm.selection, [a, b], "it joins the first")
+        XCTAssertEqual(vm.primitiveDraft, [], "two bodies have no size fields")
     }
 
     func testAnotherModeKeepsWhatWasTyped() throws {

@@ -12,7 +12,7 @@ import simd
 /// ("Endpoint", "Midpoint", …), which is how you know the point you are about
 /// to commit is the one you meant rather than a near miss.
 nonisolated enum SnapKind: String, Sendable, Equatable, CaseIterable {
-    case endpoint, midpoint, center, edge, grid, free
+    case endpoint, midpoint, center, origin, edge, grid, free
 
     /// User-facing name, or nil for snaps not worth announcing — the grid is
     /// too frequent to label on every stroke.
@@ -21,6 +21,7 @@ nonisolated enum SnapKind: String, Sendable, Equatable, CaseIterable {
         case .endpoint: L("Endpoint")
         case .midpoint: L("Midpoint")
         case .center: L("Center")
+        case .origin: L("Origin")
         case .edge: L("Edge")
         case .grid, .free: nil
         }
@@ -34,7 +35,7 @@ nonisolated struct SnapResult {
     /// True when the point came from existing geometry rather than the grid.
     var snappedToPoint: Bool {
         switch kind {
-        case .endpoint, .midpoint, .center, .edge: true
+        case .endpoint, .midpoint, .center, .origin, .edge: true
         case .grid, .free: false
         }
     }
@@ -58,6 +59,9 @@ nonisolated struct SnapOptions: Equatable, Sendable {
     /// Snap to the edges of bodies away from the sketch plane, projected
     /// onto it.
     var distantEdges = true
+    /// Where the sketch's axes meet, which always snaps while sketching (the
+    /// editor passes the plane's zero). Nil for callers with no axes on screen.
+    var origin: SIMD2<Double>?
 }
 
 /// Body edges off the sketch plane, projected onto it: their corners, the
@@ -215,7 +219,8 @@ nonisolated enum SnapEngine {
     /// corner resolves the way the user expects instead of by float noise.
     private static func priority(_ kind: SnapKind) -> Int {
         switch kind {
-        case .endpoint: 4
+        // The origin ranks with the endpoints: the nearer one wins.
+        case .endpoint, .origin: 4
         case .midpoint: 3
         case .center: 2
         // Sliding along an edge is the weakest commitment — any named point on
@@ -265,6 +270,7 @@ nonisolated enum SnapEngine {
                 consider(candidate)
             }
         }
+        if let origin = options.origin { consider(SnapCandidate(point: origin, kind: .origin)) }
         if let best {
             return SnapResult(point: best.candidate.point, kind: best.candidate.kind)
         }

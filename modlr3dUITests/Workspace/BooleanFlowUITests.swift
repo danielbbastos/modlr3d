@@ -3,8 +3,8 @@
 //  modlr3dUITests
 //
 //  Boolean flow: create two bodies by sketching rectangles and
-//  extruding them, select one, arm Subtract, tap the other, and verify the
-//  operation completes (tool body consumed, result selected).
+//  extruding them, select one, arm Subtract, tap the other, Apply, and verify
+//  the operation completes (tool body consumed, result selected).
 //
 
 import XCTest
@@ -108,14 +108,24 @@ final class BooleanFlowUITests: XCTestCase {
         XCTAssertTrue(subtractButton.waitForExistence(timeout: 2))
         XCTAssertTrue(subtractButton.isEnabled)
         subtractButton.tap()
-        XCTAssertTrue(app.staticTexts["Tap the second body to subtract"].waitForExistence(timeout: 3))
+        let apply = app.buttons["ToolApplyButton"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 3))
+        XCTAssertFalse(apply.isEnabled, "one body cannot be cut yet")
 
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.5)).tap()
 
+        // Each picked body has its badge, and Apply commits the preview.
+        let badges = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "BooleanBadge-"))
+        XCTAssertTrue(badges.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(badges.count, 2)
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: apply)
+        waitForExpectations(timeout: 15)
+        apply.tap()
+
         // Computation completes and the result stays selected.
+        XCTAssertTrue(badges.firstMatch.waitForNonExistence(timeout: 15))
         let selected = NSPredicate(format: "isEnabled == true")
         expectation(for: selected, evaluatedWith: deleteButton)
         waitForExpectations(timeout: 15)
-        XCTAssertFalse(app.staticTexts["Tap the second body to subtract"].exists)
     }
 }

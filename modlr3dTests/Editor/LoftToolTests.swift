@@ -473,6 +473,37 @@ final class LoftToolTests: XCTestCase {
         XCTAssertEqual(OCCTKernel.volume(joined), 64 + 160, accuracy: 0.05, "Auto joins the face's body")
     }
 
+    func testFacesPickedOnTwoBodiesLoftAtOnceAndBackOutToThePicks() throws {
+        let (vm, _) = try faceScene()
+        // A second cube over x 26…30, its bottom at y 10.
+        let upper = BodyID()
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(28, 10, -2)
+        vm.session.recordAndRebuild([FeatureNode(
+            id: FeatureID(), name: "Upper",
+            kind: .primitive(spec: .box(width: 4, depth: 4, height: 4), placement: placement),
+            outputBodyIDs: [upper])], title: "Upper") {}
+        waitUntil("upper") { !vm.session.isRebuildPending && vm.session.document.body(with: upper) != nil }
+        for sketch in vm.session.document.sketches {
+            vm.session.perform(try XCTUnwrap(DeleteSketchCommand(id: sketch.id, document: vm.session.document)))
+        }
+        vm.tapInput = .pencil
+        defer { vm.tapInput = .pointer }
+        vm.handle(.tap(ray: down(22, -2)))
+        XCTAssertFalse(vm.canStartLoftFromPickedFaces, "one face is Offset Face's")
+        vm.handle(.tap(ray: up(28, -2)))
+        XCTAssertEqual(vm.selectionCountText, "2 faces")
+        XCTAssertNil(vm.commandBlocker("model.loft"))
+        XCTAssertTrue(vm.runCommand("model.loft"))
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles)
+        XCTAssertEqual(vm.toolOutline?.loftSectionNames, ["Face 1", "Face 2"])
+        XCTAssertEqual(try exactVolume(vm), 160, accuracy: 0.01)
+        vm.cancelToolFromPill()
+        XCTAssertEqual(vm.selectionCountText, "2 faces", "back to the picks")
+        XCTAssertNil(vm.toolContext)
+        XCTAssertNil(vm.loftReturnPick)
+    }
+
     func testACurvedFaceIsNotASection() throws {
         let vm = try armed()
         let body = BodyID()

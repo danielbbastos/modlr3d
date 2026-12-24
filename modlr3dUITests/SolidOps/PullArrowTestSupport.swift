@@ -72,6 +72,9 @@ extension XCTestCase {
             let rect = app.buttons.matching(identifier: "Rect").firstMatch
             revealRailItem(app, rect, group: group)
             rect.tap()
+            // The tool opens on Center; the tests drag corner to corner.
+            chooseSketchMode(app, rail: "Rect", cell: "RectangleType-diagonal")
+            sleep(1) // the column closes before the first canvas point
             return
         }
         let query = app.buttons.containing(.staticText, identifier: label)

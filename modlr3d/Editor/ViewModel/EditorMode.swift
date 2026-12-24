@@ -73,8 +73,9 @@ enum EditorMode: Equatable {
     case pickingSweepPath
     /// Loft armed: taps on profile fills append loft sections in order.
     case pickingLoftProfiles
-    /// Waiting for the second body of a boolean operation.
-    case pickingBooleanTool(BooleanKind, target: BodyID)
+    /// Union, Subtract or Intersect armed: taps pick the bodies into its
+    /// sets (`EditorViewModel.booleanTool`).
+    case pickingBooleanTool(BooleanKind)
     /// Split armed: waiting for a cutter tap — a world/construction plane
     /// tile, or a sketch profile fill (through-extruded cutter).
     case pickingSplitCutter(target: BodyID)

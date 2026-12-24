@@ -326,15 +326,15 @@ extension EditorViewModel {
             }
         }
         if !bodyIDs.isEmpty {
-            cancelTransientPicks()
+            // An armed boolean only lets the doomed bodies go.
+            cancelTransientPicks(keepingBooleanTool: true)
+            pruneBooleanTool(removing: bodyIDs)
             if let source = toolContext?.sourceBody, bodyIDs.contains(source) { cancelTool() }
             selection.subtract(bodyIDs)
             switch mode {
             case .editingPrimitive(let selected) where bodyIDs.contains(selected),
                  .selected(let selected) where bodyIDs.contains(selected),
                  .faceSelected(let selected) where bodyIDs.contains(selected):
-                mode = .idle
-            case .pickingBooleanTool(_, let target) where bodyIDs.contains(target):
                 mode = .idle
             case .pickingSplitCutter(let target) where bodyIDs.contains(target),
                  .pickingImprintSketch(let target) where bodyIDs.contains(target):
@@ -421,15 +421,28 @@ extension EditorViewModel {
             title: hidden ? L("Hide Folder") : L("Show Folder"), commands: commands))
     }
 
-    /// Body row tap: select the body (primitive rows open dimension editing).
+    /// Body row tap: the body joins what is picked, or leaves it when it is
+    /// not all there is. A primitive picked alone opens dimension editing.
+    /// While Union, Subtract or Intersect is armed the row picks for it.
     func selectItemBody(_ id: BodyID) {
-        guard let body = session.document.body(with: id) else { return }
+        guard session.document.body(with: id) != nil else { return }
+        if armedBooleanTool != nil {
+            toggleBooleanBody(id)
+            return
+        }
+        // Read before the cancels below: they drop an armed tool's picks.
+        let picked = currentMixedState() ?? ([], MixedPick())
         if case .sketching = mode { finishSketch() }
         cancelTransientPicks()
         cancelTool()
         selectedImageID = nil
-        selection = [id]
-        mode = body.primitive != nil ? .editingPrimitive(id) : .selected(id)
+        var bodies = picked.bodies
+        if !bodies.contains(id) {
+            bodies.insert(id)
+        } else if bodies.count > 1 || !picked.pick.isEmpty {
+            bodies.remove(id)
+        }
+        settleMixedPick(bodies: bodies, pick: picked.pick, anchor: id)
     }
 
     /// Items entry is distinct from dimension/history-driven sketch reopening.
@@ -518,7 +531,8 @@ extension EditorViewModel {
             // body with the mode stuck (2026-08-25 review, S3); every
             // cancel is a no-op outside its own mode, so unconditional is
             // safe.
-            cancelTransientPicks()
+            cancelTransientPicks(keepingBooleanTool: true)
+            pruneBooleanTool(removing: [id])
             session.deleteBodies([id]) { [weak self] in
                 self?.session.save()
             }
@@ -527,8 +541,6 @@ extension EditorViewModel {
             case .editingPrimitive(let selected) where selected == id,
                  .selected(let selected) where selected == id,
                  .faceSelected(let selected) where selected == id:
-                mode = .idle
-            case .pickingBooleanTool(_, let target) where target == id:
                 mode = .idle
             case .pickingSplitCutter(let target) where target == id,
                  .pickingImprintSketch(let target) where target == id:
@@ -1012,23 +1024,6 @@ extension EditorViewModel {
         )
     }
 
-    /// A `.boolean` node for an explicit target/tool CSG, or nil unless BOTH
-    /// bodies are feature-produced (only then can replay reconstruct them).
-    func booleanFeatureNode(kind: BooleanKind, target: Body, tool: Body) -> FeatureNode? {
-        guard let targetOwner = featureNode(owning: target.id),
-              let toolOwner = featureNode(owning: tool.id)
-        else { return nil }
-        return FeatureNode(
-            name: kind.rawValue.capitalized,
-            kind: .boolean(
-                kind: kind,
-                target: BodyRef(producer: targetOwner.id, bodyID: target.id),
-                tools: [BodyRef(producer: toolOwner.id, bodyID: tool.id)]
-            ),
-            outputBodyIDs: [target.id]
-        )
-    }
-
     /// A `FaceRef` pinning the pushed planar face by geometric signature, in the
     /// source body's LOCAL space (matching `SignatureNaming`, which resolves
     /// against `body.render`). Nil if the selected face isn't a recoverable
@@ -1091,7 +1086,7 @@ extension EditorViewModel {
             return [FeatureOption(key: .symmetric, label: L("Symmetric"), value: .toggle(symmetric))]
         case let .mirror(_, _, keepOriginal):
             return [FeatureOption(key: .keepOriginal, label: L("Keep original"), value: .toggle(keepOriginal))]
-        case let .boolean(booleanKind, _, _):
+        case let .boolean(booleanKind, _, _, _):
             let selected = booleanKindChoices.first { $0.kind == booleanKind }?.label ?? L("Union")
             return [FeatureOption(key: .booleanKind, label: L("Type"),
                                   value: .choice(selected: selected, choices: booleanKindChoices.map(\.label)))]
@@ -1579,12 +1574,13 @@ extension EditorViewModel {
         }
         guard key == .booleanKind,
               let node = session.document.features.node(id),
-              case let .boolean(current, target, tools) = node.kind,
+              case let .boolean(current, _, _, _) = node.kind,
               let picked = Self.booleanKindChoices.first(where: { $0.label == choice })?.kind,
-              picked != current
+              picked != current,
+              let retyped = Self.retypedBooleanStep(node.kind, to: picked, outputs: node.outputBodyIDs)
         else { return }
         prepareForHistoryChange()
-        session.editFeature(id, to: .boolean(kind: picked, target: target, tools: tools)) { [weak self] in
+        session.editFeature(id, to: retyped.kind, outputs: retyped.outputs) { [weak self] in
             self?.session.save()
         }
     }
@@ -1754,7 +1750,7 @@ extension EditorViewModel {
             return "\(verb) \(fmt(distance.value)) mm"
         case let .draftExtrude(_, _, distance, taperAngle, _, _):
             return L("Draft \(fmt(distance.value)) mm @ \(fmt(taperAngle.value))°")
-        case let .boolean(op, _, _):
+        case let .boolean(op, _, _, _):
             return op.rawValue.capitalized
         case let .pushPull(_, distance, _):
             return L("Push/Pull \(fmt(distance.value)) mm")

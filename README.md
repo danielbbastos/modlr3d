@@ -48,7 +48,7 @@ Captured on iPad from the current `main` build (adapts automatically to light an
 
 - **Profile operations:** Extrude (single or multi-profile, holes, symmetric, boolean mode), Revolve (with an elevation, or pitch and turns, for coils and springs), Sweep, and Loft (through sketch profiles or flat body faces, picked one by one or as several profiles tapped before starting it, holes included, with tangent or normal ends and a periodic option that closes it into a ring).
 - **Direct face & edge edits:** Face Push/Pull with automatic booleans (union away, subtract into), Fillet, Chamfer, Shell, Draft, Offset Face, Replace Face, Delete Face, Imprint, and Wrap.
-- **Body operations:** Union, Subtract, Intersect (off the main thread, cancellable), Split Body, Linear and Circular Patterns (for bodies or sketch profiles).
+- **Body operations:** Union, Subtract, Intersect (any number of bodies, live preview, optional copies that keep the originals), Split Body, Linear and Circular Patterns (for bodies or sketch profiles).
 - **Transforms:** Move/Rotate gizmo with XYZ arrows, plane tiles, rotation rings, and Copy chip; Scale, Mirror, point-to-point Translate, Rotate Around Axis, and Align.
 
 ### Parametric History & Variables

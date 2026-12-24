@@ -27,6 +27,16 @@ struct SketchPointStateOverlay: View {
         if viewModel.mode.isSketching {
             let selectedPointIDs = Set(viewModel.selectedSketchPoints.map { "\($0.entityID):\($0.role.rawValue)" })
             ZStack(alignment: .topLeading) {
+                // Where the axes meet: always there, and it snaps
+                // (`SnapOptions.origin`). First, so sketch points draw over it.
+                if let plane = viewModel.activeSketch?.plane,
+                   let pt = viewModel.cameraControl?.worldToScreenPoint(plane.origin) {
+                    Circle().fill(Self.constrained)
+                        .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 0.75))
+                        .frame(width: 8, height: 8)
+                        .position(x: pt.x, y: pt.y)
+                        .accessibilityIdentifier("SketchOriginPoint")
+                }
                 ForEach(viewModel.sketchPointMarkers) { marker in
                     if !viewModel.sketchCircleCenterMarkers.contains(where: { $0.id.replacingOccurrences(of: ":circleCenter", with: ":center") == marker.id }) {
                         markerView(marker, isSelected: marker.isSelected || selectedPointIDs.contains(marker.id))

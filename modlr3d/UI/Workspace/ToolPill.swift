@@ -101,6 +101,8 @@ struct ToolPillContent {
             return BodyToolText.deleteFaceStatus(
                 hasBody: vm.deleteFaceBodyID != nil, count: vm.deleteFaceTargets.count,
                 hasPreview: vm.deleteFacePreview != nil)
+        case .union, .subtract, .intersect:
+            return vm.booleanToolStatus
         default:
             return nil
         }
@@ -222,6 +224,18 @@ struct ToolPillContent {
             content.escapeEnds = true
             content.applyTitle = L("Done")
             content.applyID = "PrimitiveDone"
+        case .union, .subtract, .intersect:
+            let kind = tool.booleanKind ?? .union
+            content.glyph = .system(BooleanToolText.symbol(kind))
+            content.title = BooleanToolText.title(kind)
+            setStatus(bodyStatus(tool, vm))
+            content.description = BooleanToolText.instruction(kind)
+            if vm.booleanCurrentResult?.meshLost == true {
+                content.note = L("Mesh result")
+                content.noteID = "BooleanMeshHint"
+            }
+            content.cancelID = "BooleanCancel"
+            content.applyID = "BooleanApply"
         case .imprint:
             break
         }

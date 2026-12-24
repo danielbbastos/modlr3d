@@ -75,7 +75,7 @@ Graph model:
 - `FeatureKind` (tranche 1 records/evaluates `primitive`, `extrude`, `boolean`,
   `pushPull(.planarAxial)`; `revolve/sweep/loft/transform/mirror/pattern`
   defined but recorded/evaluated in tranche 2):
-  `primitive(spec:,placement:) | extrude(profile:,plane:,distance:Expr,symmetric:,boolean:,extraProfiles:) | revolve(...) | sweep(...) | loft(...) | boolean(kind:,target:,tools:) | transform(...) | mirror(...) | pattern(...) | pushPull(face:FaceRef,distance:Expr,mode:)`
+  `primitive(spec:,placement:) | extrude(profile:,plane:,distance:Expr,symmetric:,boolean:,extraProfiles:) | revolve(...) | sweep(...) | loft(...) | boolean(kind:,target:,tools:,design:) | transform(...) | mirror(...) | pattern(...) | pushPull(face:FaceRef,distance:Expr,mode:)`
 - `FeatureNode { id: FeatureID; name; kind: FeatureKind; suppressed; outputBodyIDs: [BodyID] }`
   — `outputBodyIDs` are minted once and reused on every rebuild so selection /
   transform / material survive.

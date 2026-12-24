@@ -103,9 +103,31 @@ final class EditorViewModel {
             // An Items plane selection lives only while idle.
             if mode != .idle { selectedPlaneID = nil; modelSketchMoveToolArmed = false }
             if mode.primitiveBodyID != oldValue.primitiveBodyID { primitiveEditChanged(from: oldValue) }
+            // Picked edges and faces live only while nothing else owns the taps.
+            if !mixedPickWriting, !mixedPick.isEmpty, !mode.holdsMixedPick { mixedPick = MixedPick() }
+            // Leaving Union / Subtract / Intersect, however it happens, drops its state.
+            if case .pickingBooleanTool = oldValue, mode.booleanToolKind == nil { booleanToolLeft() }
         }
     }
-    var selection: Set<BodyID> = []
+    /// The WHOLE bodies selected. Edges and faces picked alongside them are
+    /// in `mixedPick`.
+    var selection: Set<BodyID> = [] {
+        didSet { selectionChanged(from: oldValue) }
+    }
+    /// `selection` in the order it was picked: what stays keeps its place,
+    /// what comes in is appended in document order.
+    var selectionOrder: [BodyID] = []
+    /// Edges and faces picked passively: more than one kind, or on more than
+    /// one body (`EditorViewModel+MixedPick`).
+    var mixedPick = MixedPick()
+    /// Set while the mixed pick itself writes `selection` and `mode`, so
+    /// those writes do not clear it.
+    @ObservationIgnored
+    var mixedPickWriting = false
+    /// The pick as it was before the last extending tap: a double-tap
+    /// arrives after its first tap and undoes it.
+    @ObservationIgnored
+    var mixedPickBeforeTap: (bodies: Set<BodyID>, pick: MixedPick)?
 
     /// Multi-select chip (plan §B13, spec §8.1): while on, viewport taps
     /// toggle whole bodies in and out of `selection` instead of replacing
@@ -148,6 +170,7 @@ final class EditorViewModel {
         self.session.onWillUndoOrRedo = { [weak self] in
             self?.cancelActiveDragsForHistoryChange()
         }
+        self.session.onDidChange = { [weak self] in self?.booleanDocumentChanged() }
         self.session.isDragActive = { [weak self] in self?.isDraggingDocument ?? false }
         loadAutoConstrainSettings()
         // Data-safety warnings from load (newer-format store opens read-only,
@@ -627,6 +650,8 @@ final class EditorViewModel {
         // …and a live replace-face result.
         let replaceFacePreviewSource: BodyID? =
             replaceFacePreview != nil ? replaceFaceBodyID : nil
+        // …and the armed boolean draws its picks itself.
+        let booleanHidden = booleanHiddenBodyIDs
 
         // A preview that replaces its source body IS that body mid-edit, so it
         // wears the source's material — without this, a blue part turned the
@@ -650,6 +675,7 @@ final class EditorViewModel {
             && body.id != shellPreviewSource
             && body.id != deleteFacePreviewSource
             && body.id != replaceFacePreviewSource
+            && !booleanHidden.contains(body.id)
             && (isolatedBodyIDs?.contains(body.id) ?? true) {
             var selectionState = SelectionStateNone.rawValue
             if selection.contains(body.id), body.id != approxNeutralBodyID {
@@ -717,6 +743,7 @@ final class EditorViewModel {
         scene.lockedGridSpacing = lockedGridSpacing
         scene.gridImperial = AppSettings.shared.unit.isImperial
         scene.surfaceAnalysis = surfaceAnalysis
+        appendBooleanToolDrawables(to: &scene)
 
         // Tool preview (extrude/revolve): translucent accent body — except a
         // face push/pull preview replaces the source body, so it renders as a
@@ -1106,6 +1133,9 @@ final class EditorViewModel {
                     segments: segs, color: SIMD4(0.16, 0.55, 1.0, 1)))
             }
         }
+
+        // Edges and faces picked together, with no tool armed.
+        appendMixedPickHighlights(to: &scene)
 
         // Loft: every picked section, filled and outlined over the preview.
         appendLoftSectionHighlights(to: &scene)
@@ -3349,6 +3379,7 @@ final class EditorViewModel {
     var sketchSnapOptions: SnapOptions {
         var options = AppSettings.shared.snapOptions
         options.gridSpacing = gridSpacingMM
+        options.origin = .zero
         return options
     }
 
@@ -3699,14 +3730,40 @@ final class EditorViewModel {
 
     // MARK: - Booleans
 
-    /// True while a CSG operation runs off the main actor.
+    /// True while Apply waits for the running preview (the Computing card).
     var isComputingBoolean = false
+    /// The running preview's token; a newer request cancels it.
     var booleanCancelToken: CancelToken?
 
-    /// Editing an existing boolean node (History "Edit Tool"): the tool pick
-    /// is re-entered on the node's own target, and the next tapped body
-    /// becomes the node's tool — the rebuild does the CSG, no live compute.
+    /// The armed Union / Subtract / Intersect: its sets and keep toggles.
+    var booleanTool: BooleanToolState?
+    /// Bumped by every preview request; a result for an older one is dropped.
+    var booleanRequestID = 0
+    /// The bodies the current request reads: another document change keeps
+    /// its result, a change to one of these asks again.
+    @ObservationIgnored
+    var booleanRequestInputs: [BooleanToolInput] = []
+    /// The result for the current request, once it lands.
+    var booleanResult: BooleanToolResult?
+    /// Stamps each landed result's drawables.
+    var booleanPreviewRevision: UInt64 = 0
+    /// Apply was pressed while the preview still ran: commit when it lands.
+    var booleanApplyPending = false
+    /// Ids the kept copies get, per target, stable while the tool is armed.
+    @ObservationIgnored
+    var booleanCopyIDs: [BodyID: BodyID] = [:]
+    /// Ghost drawables need ids of their own (the result may wear the body's).
+    @ObservationIgnored
+    var booleanGhostIDs: [BodyID: BodyID] = [:]
+
+    /// Editing an existing boolean step (History "Edit Tool"): the tool opens
+    /// on the step's sets and previews from the bodies it read.
     var booleanEditingFeature: FeatureID?
+    /// The step's input bodies, replayed, in document order.
+    var booleanEditInputs: [Body]?
+    /// What the edited step was built from when the edit began.
+    @ObservationIgnored
+    var booleanEditKey: UInt64?
 
     // MARK: - Body operand re-pick (History "Edit Body" on mirror / pattern / transform)
 
@@ -3761,13 +3818,6 @@ final class EditorViewModel {
         }
     }
     #endif
-
-    nonisolated enum BooleanBuildOutcome: Sendable {
-        case body(Body)
-        case empty
-        case failed(String)
-        case cancelled
-    }
 
     // MARK: - Profile tools (Extrude / Revolve)
 
@@ -4103,6 +4153,8 @@ final class EditorViewModel {
     var editingLoftMagnitude: LoftEndSide?
     /// Where Cancel goes back to for a loft started from a selected face.
     var loftReturn: (context: ToolContext, mode: EditorMode)?
+    /// The same, for a loft started from faces of several bodies.
+    var loftReturnPick: MixedPick?
 
     /// What is armed and on what, without the numbers a drag changes.
     ///
@@ -4814,7 +4866,7 @@ final class EditorViewModel {
     /// preview's vertex dots and Control mode's dashed polygon.
     var splinePreviewPoints: [SIMD2<Double>] = []
 
-    var rectangleType: RectangleType = .diagonal
+    var rectangleType: RectangleType = .center
     var rectangleBaseline: (a: SIMD2<Double>, b: SIMD2<Double>)?
     var rectangleIDs = (0..<4).map { _ in UUID() }
     var rectanglePreview: [SketchEntity] = []
@@ -7079,7 +7131,8 @@ final class EditorViewModel {
                                only: [.minDistance, .centralDistance]) { bodies.map { MeasureItem.body($0) } }
                     : []
                 return [
-                    MeasurementRow(label: L("Selected"), value: L("\(bodies.count) bodies")),
+                    MeasurementRow(label: L("Selected"), value: SelectionCountText.text(
+                        edges: livePick.edgeCount, faces: livePick.faceCount, bodies: bodies.count) ?? ""),
                     MeasurementRow(
                         label: L("Bounds"),
                         value: {

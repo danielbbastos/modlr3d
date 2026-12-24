@@ -37,6 +37,7 @@ extension EditorViewModel {
         case .rotate: rotateAxisState?.hasAxis == true
         case .pattern: patternState != nil
         case .scale, .primitive: true
+        case .union, .subtract, .intersect: canCommitBooleanTool
         case .imprint, nil: false
         }
     }
@@ -58,6 +59,9 @@ extension EditorViewModel {
         case .primitive:
             loadPrimitiveDraft() // what was typed is not wanted
             finishEditing()
+        case .union, .subtract, .intersect:
+            cancelBooleanPicking()
+            selection.removeAll()
         case nil: break
         }
     }
@@ -79,6 +83,7 @@ extension EditorViewModel {
         case .primitive:
             commitPrimitiveDraft()
             finishEditing()
+        case .union, .subtract, .intersect: commitBooleanTool()
         case .imprint, nil: break
         }
     }
