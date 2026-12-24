@@ -103,14 +103,14 @@ final class HistoryOptionEditTests: XCTestCase {
 
         vm.setFeatureOption(boolean, key: .booleanKind, choice: "Intersect")
         await vm.session.rebuildsSettled()
-        guard case let .boolean(bk, _, tools)? = kind(vm, boolean) else { return XCTFail("boolean kept") }
+        guard case let .boolean(bk, _, tools, _)? = kind(vm, boolean) else { return XCTFail("boolean kept") }
         XCTAssertEqual(bk, .intersect)
         XCTAssertEqual(tools.count, 1, "operands untouched")
 
         // Unknown choice text and a key the kind lacks are ignored.
         vm.setFeatureOption(boolean, key: .booleanKind, choice: "Explode")
         await vm.session.rebuildsSettled()
-        guard case let .boolean(bk2, _, _)? = kind(vm, boolean) else { return XCTFail("boolean kept") }
+        guard case let .boolean(bk2, _, _, _)? = kind(vm, boolean) else { return XCTFail("boolean kept") }
         XCTAssertEqual(bk2, .intersect)
         vm.setFeatureOption(mirror, key: .symmetric, toggle: true)
         await vm.session.rebuildsSettled()
@@ -120,7 +120,7 @@ final class HistoryOptionEditTests: XCTestCase {
         // One undo step per edit.
         vm.session.undo() // the ignored edits pushed nothing; this undoes the Intersect choice
         await vm.session.rebuildsSettled()
-        guard case let .boolean(bk3, _, _)? = kind(vm, boolean) else { return XCTFail("boolean kept") }
+        guard case let .boolean(bk3, _, _, _)? = kind(vm, boolean) else { return XCTFail("boolean kept") }
         XCTAssertEqual(bk3, .union)
         vm.session.undo()
         await vm.session.rebuildsSettled()

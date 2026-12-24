@@ -836,6 +836,8 @@ extension EditorView {
                 SketchPointStateOverlay(viewModel: viewModel)
                 // The picked spline fit point's sharp / smooth badge.
                 SplinePointBadgeOverlay(viewModel: viewModel)
+                // The armed Subtract / Intersect's set badges.
+                BooleanBadgeOverlay(viewModel: viewModel)
             }
             .overlay {
                 // Pending measurements remain below opaque numeric editors.
@@ -1472,18 +1474,6 @@ extension EditorView {
                     ) {
                         Button("Cancel") {
                             viewModel.cancelImagePlanePick()
-                        }
-                        .controlSize(.small)
-                        .keyboardShortcut(.cancelAction)
-                    }
-                } else if case .pickingBooleanTool(let kind, _) = viewModel.mode {
-                    statusPill(
-                        icon: "square.on.square",
-                        text: L("Tap the second body to \(LKey(kind.rawValue))")
-                    ) {
-                        Button("Cancel") {
-                            viewModel.cancelBooleanPicking()
-                            viewModel.finishToolCancel()
                         }
                         .controlSize(.small)
                         .keyboardShortcut(.cancelAction)

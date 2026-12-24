@@ -169,8 +169,9 @@ extension EditorViewModel {
         case "model.sweep":         return armCreateTool(.sweep)
         case "model.loft":
             // A flat face selected is the loft's first section; profiles
-            // picked in several sketches are all its sections.
-            if canStartLoftFromFace || (mode == .extruding && toolOutline?.spansSketches == true) {
+            // picked in several sketches, or faces of several bodies, are
+            // all its sections.
+            if canStartLoftFromFace || canStartLoftFromPickedFaces || (mode == .extruding && toolOutline?.spansSketches == true) {
                 beginLoftProfilePick()
                 return true
             }
@@ -351,11 +352,11 @@ extension EditorViewModel {
     }
 
     private func armBooleanTool(_ kind: BooleanKind) -> Bool {
-        if case .pickingBooleanTool(let current, _) = mode, current == kind {
+        if mode.booleanToolKind == kind {
             cancelBooleanPicking()
             return true
         }
-        guard selection.count == 1 else { return false }
+        guard visibleBodyCount >= 2 else { return false }
         armBoolean(kind)
         return true
     }

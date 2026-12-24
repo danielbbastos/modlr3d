@@ -73,6 +73,11 @@ extension XCTestCase {
             NSPredicate(format: "identifier == %@ OR label == %@", label, label)).firstMatch
         revealRailItem(app, tool, group: group)
         tool.tap()
+        if label == "Rect" {
+            // The tool opens on Center; the tests drag corner to corner.
+            chooseSketchMode(app, rail: "Rect", cell: "RectangleType-diagonal")
+            sleep(1) // the column closes before the first canvas point
+        }
     }
 
     // MARK: - Top bar

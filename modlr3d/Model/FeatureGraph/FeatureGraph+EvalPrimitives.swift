@@ -344,6 +344,7 @@ nonisolated extension FeatureGraph {
         kind: BooleanKind,
         target targetRef: BodyRef,
         tools toolRefs: [BodyRef],
+        design: BooleanDesign? = nil,
         into state: inout EvalState,
         next nextRevision: () -> UInt64
     ) {
@@ -351,143 +352,96 @@ nonisolated extension FeatureGraph {
             state.errors[node.id] = .brokenRef("boolean target unresolved")
             return
         }
-        var acc = target
-        var inputTables: [FaceTable] = state.faceTables[target.id].map { [$0] } ?? []
-        var consumed: [BodyID] = []
-        // The composable identity layer (step 3): the running result's
-        // kernel-face names, re-derived through each tool's ancestry. The
-        // Euclid fallback clears them — mesh-only results carry no names.
-        var accNames = state.kernelNames[target.id] ?? [:]
-        var accHandle: BRepHandle?
-
-        var didComposeMultiTool = false
-        if toolRefs.count >= 2, kind == .union || kind == .subtract {
-            var resolvedTools: [Body] = []
-            resolvedTools.reserveCapacity(toolRefs.count)
-            for toolRef in toolRefs {
-                guard let tool = state.bodies[toolRef.bodyID] else {
-                    state.errors[node.id] = .brokenRef("boolean tool unresolved")
-                    return
-                }
-                resolvedTools.append(tool)
+        func operand(_ body: Body) -> BooleanCore.Operand {
+            BooleanCore.Operand(body: body, table: state.faceTables[body.id],
+                                names: state.kernelNames[body.id] ?? [:])
+        }
+        var tools: [BooleanCore.Operand] = []
+        for toolRef in toolRefs {
+            guard let tool = state.bodies[toolRef.bodyID] else {
+                state.errors[node.id] = .brokenRef("boolean tool unresolved")
+                return
             }
-            let distinctIDs = Set(resolvedTools.map(\.id))
-            if distinctIDs.count == resolvedTools.count, !distinctIDs.contains(target.id) {
-                switch OCCTKernel.composedBooleanResultWithAncestry(
-                    kind, target: target, tools: resolvedTools) {
-                case let .success((outcome, ancestry)):
-                    var body = Body(
-                        id: target.id, name: target.name, transform: .identity,
-                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: nextRevision())
-                    if body.adoptBRep(outcome.handle) {
-                        for tool in resolvedTools {
-                            if let t = state.faceTables[tool.id] { inputTables.append(t) }
-                            consumed.append(tool.id)
-                        }
-                        acc = body
-                        accHandle = outcome.handle
-                        accNames = ElementNaming.composeNames(
-                            operation: node.id, ancestry: ancestry,
-                            inputNames: [accNames] + resolvedTools.map { state.kernelNames[$0.id] ?? [:] })
-                        didComposeMultiTool = true
-                    }
-                case .failure:
-                    // A single group BOP intersects the tools with each other
-                    // too, so coincident/tangent tool pairs can fail as a
-                    // group when each sequential hop would succeed. Fall
-                    // through to the per-tool loop (which still surfaces
-                    // `.kernelFailure` if a sequential OCCT hop fails too).
-                    break
-                case nil:
-                    break
-                }
-            }
+            tools.append(operand(tool))
+        }
+        if let design {
+            evalDesignedBoolean(node, kind: kind, target: operand(target), tools: tools,
+                                design: design, into: &state, next: nextRevision)
+            return
         }
 
-        if !didComposeMultiTool {
-            for toolRef in toolRefs {
-                guard let tool = state.bodies[toolRef.bodyID] else {
-                    state.errors[node.id] = .brokenRef("boolean tool unresolved")
-                    return
-                }
-                if let t = state.faceTables[tool.id] { inputTables.append(t) }
-                // Capture the pre-boolean operand for the brep composition below
-                // (acc is replaced by `next` after each tool).
-                let operand = acc
+        switch BooleanCore.step(kind, target: operand(target), tools: tools, resultID: target.id,
+                                operation: node.id, next: nextRevision) {
+        case let .success(output):
+            // Remove the consumed tool bodies from the live set.
+            for tool in tools { state.remove(tool.body.id) }
+            put(output, table: BooleanCore.table(of: output, kind: kind, naming: state.naming), into: &state)
+        case let .failure(failure):
+            state.errors[node.id] = failure.featureError ?? .emptyGeometry
+        }
+    }
 
-                // OCCT FIRST, and only fall back to Euclid if it declines.
-                //
-                // When both operands are analytic, `adoptBRep` replaces render and
-                // edges from OCCT's tessellation and leaves `euclid` lazy (`nil`)
-                // — so the Euclid CSG that used to run first was computed in full
-                // and then thrown away entirely. It is not a cheap thing to throw
-                // away: for a 10 mm box minus a Ø4 cylinder the Euclid subtract
-                // takes 4,877 ms against the OCCT boolean's 1 ms, and it is why
-                // a drilled box took ~7 s to evaluate. Nothing about the resulting
-                // body changes here; only the work that produced it does.
-                var next: Body?
-                switch OCCTKernel.composedBooleanResultWithAncestry(kind, target: operand, tool: tool) {
-                case let .success((outcome, ancestry)):
-                    var body = Body(
-                        id: target.id, name: target.name, transform: .identity,
-                        primitive: nil, euclidMesh: Euclid.Mesh([]), revision: nextRevision())
-                    if body.adoptBRep(outcome.handle) {
-                        next = body
-                        accHandle = outcome.handle
-                        // Inherit / mint through this hop's ancestry; a face
-                        // with no named ancestors stays unnamed and signatures
-                        // remain its fallback.
-                        accNames = ElementNaming.composeNames(
-                            operation: node.id, ancestry: ancestry,
-                            inputNames: [accNames,
-                                         state.kernelNames[tool.id] ?? [:]])
-                    }
-                case let .failure(error):
-                    // OCCT owned this boolean (both operands analytic) and failed
-                    // for cause. Falling through to Euclid here was how "corrupt"
-                    // booleans appeared: the mesh subtract still succeeds on the
-                    // tessellations, the brep is dropped, and the body silently
-                    // goes faceted forever. Surface the failure instead.
-                    state.errors[node.id] = .kernelFailure("boolean: \(error.message)")
-                    return
-                case nil:
-                    break  // an operand is mesh-only — Euclid legitimately owns it
-                }
-                if next == nil {
-                    // Either operand is mesh-only, or OCCT produced something that
-                    // would not tessellate. Euclid owns the result — and a
-                    // mesh-only result has no kernel faces to name.
-                    accNames = [:]
-                    accHandle = nil
-                    let mesh = KernelOps.boolean(kind, target: acc, tool: tool)
-                    guard !mesh.polygons.isEmpty else {
-                        state.errors[node.id] = .emptyGeometry
-                        return
-                    }
-                    next = Body(
-                        id: target.id, name: target.name, transform: .identity,
-                        primitive: nil, euclidMesh: mesh, revision: nextRevision())
-                }
-                guard let resolved = next else {
-                    state.errors[node.id] = .emptyGeometry
-                    return
-                }
-                acc = resolved
-                consumed.append(tool.id)
+    /// A boolean of several bodies (`BooleanDesign`). All or nothing: on any
+    /// error the live bodies are left as they were.
+    private func evalDesignedBoolean(
+        _ node: FeatureNode,
+        kind: BooleanKind,
+        target: BooleanCore.Operand,
+        tools: [BooleanCore.Operand],
+        design: BooleanDesign,
+        into state: inout EvalState,
+        next nextRevision: () -> UInt64
+    ) {
+        var targets = [target]
+        for ref in design.extraTargets {
+            guard let body = state.bodies[ref.bodyID] else {
+                state.errors[node.id] = .brokenRef("boolean target unresolved")
+                return
             }
+            targets.append(BooleanCore.Operand(body: body, table: state.faceTables[body.id],
+                                               names: state.kernelNames[body.id] ?? [:]))
+        }
+        let slots = kind == .union ? 1 : targets.count
+        let resultIDs: [BodyID]
+        if design.keepTargets {
+            // Copies take the node's own ids; eval never mints one.
+            guard node.outputBodyIDs.count >= slots else {
+                state.errors[node.id] = .brokenRef("boolean has too few output BodyIDs")
+                return
+            }
+            resultIDs = Array(node.outputBodyIDs.prefix(slots))
+        } else {
+            resultIDs = targets.prefix(slots).map(\.body.id)
         }
 
-        // Remove the consumed tool bodies from the live set.
-        for id in consumed { state.remove(id) }
-
-        var table = state.naming.propagate(inputs: inputTables, output: acc, op: .boolean(kind))
-        if let accHandle, !accNames.isEmpty {
-            table = ElementNaming.attach(
-                accNames, to: table,
-                channel: OCCTKernel.renderMeshFaceChannel(from: accHandle))
+        switch BooleanCore.design(kind, targets: targets, tools: tools, resultIDs: resultIDs,
+                                  operation: node.id, naming: state.naming, next: nextRevision) {
+        case let .failure(failure):
+            state.errors[node.id] = failure.featureError ?? .emptyGeometry
+        case let .success(results):
+            for result in results {
+                put(result.output, table: result.table
+                        ?? BooleanCore.table(of: result.output, kind: kind, naming: state.naming),
+                    into: &state)
+            }
+            var consumed: [BodyID] = []
+            if kind == .union {
+                if !design.keepTargets { consumed = (targets.dropFirst() + tools).map(\.body.id) }
+            } else {
+                if !design.keepTools { consumed += tools.map(\.body.id) }
+                if !design.keepTargets {
+                    // A target left with nothing goes with the tools.
+                    let kept = Set(results.map(\.targetIndex))
+                    consumed += targets.indices.filter { !kept.contains($0) }.map { targets[$0].body.id }
+                }
+            }
+            for id in consumed { state.remove(id) }
         }
-        state.put(acc, table: table)
-        if !accNames.isEmpty { state.kernelNames[acc.id] = accNames }
+    }
+
+    private func put(_ output: BooleanCore.Output, table: FaceTable, into state: inout EvalState) {
+        state.put(output.body, table: table)
+        if !output.names.isEmpty { state.kernelNames[output.body.id] = output.names }
     }
 
     /// Record an upgrade proposal when this resolution EARNED one. Layered
