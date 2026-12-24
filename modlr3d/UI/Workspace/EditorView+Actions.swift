@@ -1800,10 +1800,10 @@ extension EditorView {
             .overlay(alignment: .top) { topBarToolPill(viewModel) }
             // Over the pill: dragged up there, its header must stay in reach.
             .overlay { ToolOptionsWindow(viewModel: viewModel) }
-            // A body tool's options belong to that tool.
-            // A loft step opened from History keeps its window open.
+            // A body tool's options belong to that tool; one a History row
+            // opened keeps them (`bodyToolChangeKeepsOptions`).
             .onChange(of: viewModel.activeBodyTool) { _, _ in
-                if viewModel.toolOutline?.editsLoft != true { viewModel.showToolOptions = false }
+                if !viewModel.bodyToolChangeKeepsOptions() { viewModel.showToolOptions = false }
             }
             // The draft follows the edited body and its size (another body,
             // an undo, a drag), so a stale draft is never pushed back.

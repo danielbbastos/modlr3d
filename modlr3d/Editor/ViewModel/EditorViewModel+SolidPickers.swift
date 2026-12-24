@@ -18,7 +18,9 @@ extension EditorViewModel {
     /// which becomes the axis of revolution.
     func beginRevolveAxisPick() {
         guard case .extruding = mode, let context = toolContext,
-              context.sketchID != nil, !context.spansSketches
+              context.sketchID != nil, !context.spansSketches,
+              // An edited step only re-picks the axis of a revolve.
+              context.stepEdit == nil || context.angle != nil
         else { return }
         // A Done still looking for touched bodies belongs to the tool as it was.
         abandonFaceCommit()
@@ -124,7 +126,7 @@ extension EditorViewModel {
     /// it is built (`EditorViewModel+SweepPreview`).
     func beginSweepPathPick() {
         guard case .extruding = mode, var context = toolContext,
-              context.sketchID != nil, !context.spansSketches
+              context.sketchID != nil, !context.spansSketches, context.stepEdit == nil
         else { return }
         // A Done still looking for touched bodies belongs to the tool as it was.
         abandonFaceCommit()
@@ -141,6 +143,12 @@ extension EditorViewModel {
     func cancelSweepPathPick() {
         guard case .pickingSweepPath = mode else { return }
         resetExtrudeEntryClaim()
+        // An edited sweep step closes unchanged: an extrude here could be
+        // committed as a new step.
+        if toolContext?.stepEdit != nil {
+            cancelTool()
+            return
+        }
         guard var context = toolContext else {
             mode = .idle
             return
@@ -237,6 +245,8 @@ extension EditorViewModel {
         case .extruding: break
         default: return
         }
+        // A step edited from History stays the tool it was recorded with.
+        guard toolContext?.stepEdit == nil else { return }
         guard var context = toolContext, context.sketchID != nil else { return }
         switch context.kind {
         case .revolve, .sweep, .loft: break

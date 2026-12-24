@@ -11,23 +11,6 @@
 import Foundation
 import simd
 
-/// The loft step the Loft tool is editing, and what its sections resolve
-/// against: the history just before the loft (it may have joined the body a
-/// face section is on).
-struct LoftEdit {
-    var featureID: FeatureID
-    /// Holds only bodies made before the loft: any other is its own result
-    /// or came after it.
-    var before: EvalState
-    /// Kept as recorded: the tool does not change it.
-    var boolean: BooleanIntent
-    /// Bodies the loft made or changed, and every body built on them: drawn
-    /// as they were before the loft, or not at all, while it is edited.
-    var affected: Set<BodyID>
-    /// The sketches of its recorded sections, shown even when hidden.
-    var sketchIDs: Set<SketchID>
-}
-
 extension EditorViewModel {
 
     // MARK: Settings
@@ -101,14 +84,61 @@ extension EditorViewModel {
         L("A loft can't use a face of its own result or of anything made after it.")
     }
 
-    /// A History row's tap: a loft opens in the Loft tool, anything else
-    /// selects its bodies.
+    /// A History row's tap: the row stays selected, and a step that
+    /// `reopensInTool` opens in its tool with its options window; anything
+    /// else (and a skipped or rolled-back step) selects its bodies. A tool
+    /// still open on another step closes first with nothing changed. The one
+    /// place a kind is routed to its tool.
     func selectHistoryRow(_ id: FeatureID) {
-        if case .loft? = session.document.features.node(id)?.kind {
-            beginLoftEdit(id)
-        } else {
-            selectFeature(id)
+        let graph = session.document.features
+        guard let node = graph.node(id) else { return }
+        historySelection = id
+        historyToolRefused = nil
+        let rolledBack = graph.index(of: id).map { $0 >= (graph.rollbackIndex ?? .max) } ?? true
+        guard !node.suppressed, !rolledBack, Self.reopensInTool(node.kind) else {
+            closeToolsAndSelectFeature(id)
+            return
         }
+        // Each begin… closes whatever pick or tool is open first
+        // (`cancelTransientPicks` + `cancelTool`), so no edit state of the
+        // previous step survives into this one.
+        let opened: Bool
+        switch node.kind {
+        case .loft: opened = beginLoftEdit(id)
+        case .extrude: opened = beginExtrudeEdit(id)
+        case .revolve: opened = beginRevolveEdit(id)
+        case .sweep: opened = beginSweepEdit(id)
+        case .fillet, .chamfer: opened = beginBlendEdit(id)
+        case .shell: opened = beginShellEdit(id)
+        case .deleteFace: opened = beginDeleteFaceEdit(id)
+        case .boolean: opened = beginBooleanEdit(id)
+        default: opened = false
+        }
+        guard opened else {
+            historyToolRefused = id
+            closeToolsAndSelectFeature(id)
+            return
+        }
+        historyOpenedBodyTool = activeBodyTool
+        if toolHasOptions { showToolOptions = true }
+    }
+
+    /// Whether the options window stays open as the armed body tool
+    /// changes: yes while a step is edited in a profile tool, and once for
+    /// the body tool a History row just opened. A switch by hand, Apply or
+    /// Cancel closes it.
+    func bodyToolChangeKeepsOptions() -> Bool {
+        defer { historyOpenedBodyTool = nil }
+        if toolOutline?.editsStep == true { return true }
+        return historyOpenedBodyTool != nil && historyOpenedBodyTool == activeBodyTool
+    }
+
+    /// The tap's fallback: whatever another row opened closes unchanged,
+    /// then the step's bodies are selected.
+    private func closeToolsAndSelectFeature(_ id: FeatureID) {
+        cancelTransientPicks()
+        cancelTool()
+        selectFeature(id)
     }
 
     /// Open the Loft tool on a loft step: its sections, settings, handles and
@@ -119,7 +149,7 @@ extension EditorViewModel {
     func beginLoftEdit(_ id: FeatureID) -> Bool {
         guard let node = session.document.features.node(id),
               case let .loft(sections, boolean, recorded) = node.kind else { return false }
-        if toolContext?.loftEdit?.featureID == id { return true }
+        if toolContext?.stepEdit?.featureID == id { return true }
         // First, so the history replayed below has the sketch as finished.
         if case .sketching = mode { finishSketch() }
         let graph = session.document.features
@@ -162,9 +192,9 @@ extension EditorViewModel {
         context.loftSections = picked
         context.booleanOverride = Self.booleanOverride(boolean.op)
         context.resultSettled = true
-        context.loftEdit = LoftEdit(
+        context.stepEdit = HistoryStepEdit(
             featureID: id, before: before, boolean: boolean,
-            affected: Self.loftAffectedBodies(id, in: graph),
+            affected: Self.stepAffectedBodies(id, in: graph),
             sketchIDs: Set(Self.loftDesign(sections: sections, design: recorded).sections.compactMap {
                 $0.profileRef?.sketchID
             }))
@@ -185,13 +215,13 @@ extension EditorViewModel {
         }
     }
 
-    /// What loft `id` made or changed, and every body later steps built on
-    /// those.
-    nonisolated static func loftAffectedBodies(_ id: FeatureID, in graph: FeatureGraph) -> Set<BodyID> {
+    /// What step `id` made or changed (its boolean's targets included), and
+    /// every body later steps built on those.
+    nonisolated static func stepAffectedBodies(_ id: FeatureID, in graph: FeatureGraph) -> Set<BodyID> {
         guard let index = graph.index(of: id) else { return [] }
         let node = graph.nodes[index]
         var affected = Set(node.outputBodyIDs)
-        if case let .loft(_, boolean, _) = node.kind {
+        if let boolean = node.kind.toolBoolean {
             affected.formUnion(boolean.resolvedTargets.map(\.bodyID))
         }
         for later in graph.nodes[(index + 1)...] where !later.suppressed {
@@ -200,11 +230,11 @@ extension EditorViewModel {
         return affected
     }
 
-    /// The bodies the scene draws: while a loft is edited, the ones it
-    /// affects as they were before it (or not at all), so its own result
-    /// never covers the preview.
+    /// The bodies the scene draws: while a step is edited in its tool, the
+    /// ones it affects as they were before it (or not at all), so its own
+    /// result never covers the preview.
     var sceneBodies: [Body] {
-        guard let edit = toolContext?.loftEdit else { return session.document.bodies }
+        guard let edit = toolContext?.stepEdit else { return session.document.bodies }
         return session.document.bodies.compactMap { body in
             guard edit.affected.contains(body.id), var shown = edit.before.bodies[body.id] else {
                 return edit.affected.contains(body.id) ? nil : body
@@ -216,16 +246,18 @@ extension EditorViewModel {
         }
     }
 
-    /// Sketches drawn even when hidden: those of the loft being edited.
-    var loftEditSketchIDs: Set<SketchID> {
-        guard let context = toolContext, let edit = context.loftEdit else { return [] }
+    /// Sketches drawn even when hidden: those of the step being edited.
+    var stepEditSketchIDs: Set<SketchID> {
+        guard let context = toolContext, let edit = context.stepEdit else { return [] }
         return edit.sketchIDs.union(context.loftSections.compactMap(\.sketchID))
+            .union(context.pickedProfiles.compactMap(\.sketchID))
+            .union([context.sketchID].compactMap { $0 })
     }
 
     /// A tap while editing: the nearest profile (hidden sketches too) or flat
     /// face of the history before the loft joins the sections, or leaves
     /// them when it is one already. Nothing else happens on empty space.
-    func pickLoftEditSection(_ context: inout ToolContext, edit: LoftEdit, ray: Ray) {
+    func pickLoftEditSection(_ context: inout ToolContext, edit: HistoryStepEdit, ray: Ray) {
         let profile = profileHit(ray: ray, includeHidden: true)
         let face = loftEditFaceHit(edit, sections: context.loftSections, ray: ray, overProfile: profile != nil)
         if let face, profile.map({ face.distance < $0.distance - 1e-4 }) ?? true {
@@ -253,7 +285,7 @@ extension EditorViewModel {
     /// body a later step used up is not on screen itself: its face counts
     /// where it still shows, where it is a section now, or where the tap
     /// finds nothing else.
-    private func loftEditFaceHit(_ edit: LoftEdit, sections: [LoftToolSection], ray: Ray,
+    private func loftEditFaceHit(_ edit: HistoryStepEdit, sections: [LoftToolSection], ray: Ray,
                                  overProfile: Bool) -> PickHit? {
         // The preview is not a section: look past it.
         let shown = ViewportScene(bodies: scene.bodies.filter { $0.id != toolPreviewID })
@@ -281,7 +313,7 @@ extension EditorViewModel {
         })
     }
 
-    private func toggleLoftEditFace(_ context: inout ToolContext, edit: LoftEdit, hit: PickHit) {
+    private func toggleLoftEditFace(_ context: inout ToolContext, edit: HistoryStepEdit, hit: PickHit) {
         let bodyID = hit.bodyID
         guard let source = edit.before.bodies[bodyID] else { return }
         if let index = context.loftSections.firstIndex(where: {
@@ -314,7 +346,7 @@ extension EditorViewModel {
     /// step. Refused, with the reason, when it makes no loft; the tool then
     /// stays open. No change just closes it.
     func commitLoftEdit() {
-        guard let context = toolContext, let edit = context.loftEdit, var after = context.loftDesign,
+        guard let context = toolContext, let edit = context.stepEdit, var after = context.loftDesign,
               case let .loft(sections, _, recorded)? = session.document.features.node(edit.featureID)?.kind
         else {
             cancelTool()

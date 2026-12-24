@@ -823,6 +823,42 @@ final class BlendBackgroundTests: XCTestCase {
         XCTAssertNotNil(vm.blendEditingFeature)
     }
 
+    /// Opened with nothing changed, the preview is the document's own body:
+    /// replaying every later step for it held up the tap.
+    func testAFilletRowWithLaterStepsOpensWithoutReplayingThem() throws {
+        let snap = withoutGridSnapping()
+        defer { AppSettings.shared.snapToGrid = snap }
+        let (vm, _) = try editor(featureOwned: true)
+        let body = try XCTUnwrap(vm.session.document.bodies.first)
+        try pickTopFrontEdge(vm, body: body, kind: .fillet)
+        vm.blendValue = 2
+        vm.commitBlend()
+        let fillet = try XCTUnwrap(vm.session.document.features.nodes.last)
+        let sketch = Sketch(name: "Later", plane: .offsetGround(y: 0),
+                            entities: [.rect(id: UUID(), min: SIMD2(60, 60), max: SIMD2(64, 64))])
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        vm.session.recordAndRebuild([FeatureNode(name: "Extrude", kind: .extrude(
+            profile: ProfileRef(sketchID: sketch.id, entityIDs: [sketch.entities[0].id], holeEntityIDs: [],
+                                seedPoint: SIMD2(62, 62)),
+            plane: PlaneRef(source: .sketch(sketch.id)), distance: Expr(value: 3), symmetric: false,
+            boolean: BooleanIntent(op: .newBody, resolvedTargets: []), extraProfiles: []),
+            outputBodyIDs: [BodyID()])], title: "Extrude") {}
+        waitUntil("rebuilt") { !vm.session.isRebuildPending }
+        XCTAssertEqual(vm.session.document.bodies.count, 2)
+
+        vm.selectHistoryRow(fillet.id)
+        XCTAssertEqual(vm.blendEditingFeature, fillet.id)
+        XCTAssertTrue(vm.showToolOptions)
+        XCTAssertTrue(vm.bodyToolChangeKeepsOptions(), "opened from its row, the window stays")
+        let shown = try XCTUnwrap(vm.session.document.body(with: body.id)?.brep)
+        XCTAssertTrue(vm.blendPreview?.brep === shown)
+
+        vm.blendValue = 3
+        let resized = try XCTUnwrap(vm.blendPreview?.brep)
+        XCTAssertFalse(resized === shown, "a new size is built")
+        vm.cancelBlend()
+    }
+
     func testBlendPreviewRevisionsNeverMeetScratchRevisions() throws {
         let base = EditorViewModel.blendPreviewRevisionBase
         for n: UInt64 in [0, 1, 2, 1000, 1 << 40] {

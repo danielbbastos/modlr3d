@@ -197,6 +197,8 @@ extension EditorViewModel {
     /// section 1, and taps append more in order. Profiles or faces picked one
     /// after another are all its sections, in that order.
     func beginLoftProfilePick() {
+        // A step being edited already has its tool.
+        guard toolContext?.stepEdit == nil else { return }
         if canStartLoftFromPickedFaces {
             beginLoftFromPickedFaces()
             return
@@ -277,7 +279,7 @@ extension EditorViewModel {
     func cancelLoftProfilePick() {
         guard case .pickingLoftProfiles = mode else { return }
         resetExtrudeEntryClaim()
-        if toolContext?.loftEdit != nil {
+        if toolContext?.stepEdit != nil {
             cancelTool()
             return
         }
@@ -325,7 +327,7 @@ extension EditorViewModel {
             cancelTool()
             return
         }
-        if let edit = context.loftEdit {
+        if let edit = context.stepEdit {
             let before = context.loftSections.map(\.ref)
             pickLoftEditSection(&context, edit: edit, ray: ray)
             guard context.loftSections.map(\.ref) != before else { return }
@@ -850,7 +852,7 @@ extension EditorViewModel {
     func commitLoftWhenReady() {
         guard !isComputingLoftCommit, !isDraggingLoftMagnitude, var context = toolContext,
               let input = currentLoftInput else { return }
-        if context.loftEdit != nil {
+        if context.stepEdit != nil {
             commitLoftEdit()
             return
         }

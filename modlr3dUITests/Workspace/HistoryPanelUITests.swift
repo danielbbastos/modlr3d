@@ -53,20 +53,22 @@ final class HistoryPanelUITests: XCTestCase {
         // Query by identifier across any element type (the panel wraps a ScrollView).
         let panel = app.descendants(matching: .any).matching(identifier: "HistoryPanel").firstMatch
         XCTAssertTrue(panel.waitForExistence(timeout: 4), "History panel opens")
-        XCTAssertTrue(app.textFields["HistoryDistanceField"].waitForExistence(timeout: 3),
-                      "the recorded Extrude step shows its inline distance editor")
-
-        // G8 options: the row's Symmetric checkbox flips the node and the row
-        // is re-derived from the document — so a flipped value proves the
-        // edit-and-rebuild round trip, not just a local toggle.
-        let symmetric = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryOption-symmetric-'")).firstMatch
-        XCTAssertTrue(symmetric.waitForExistence(timeout: 3), "the extrude row offers Symmetric")
-        XCTAssertEqual(symmetric.value as? String, "off")
-        symmetric.tap()
-        let flipped = NSPredicate(format: "value == 'on'")
-        expectation(for: flipped, evaluatedWith: symmetric)
-        waitForExpectations(timeout: 5)
-        XCTAssertEqual(symmetric.value as? String, "on", "the document's extrude is symmetric now")
+        // A tap on the extrude's row reopens it in the Extrude tool, with
+        // its options window up: Symmetric there, then Done writes it into
+        // the same step.
+        let line = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryLine-'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 3), "the recorded Extrude step has a row")
+        line.tap()
+        let symmetric = app.switches["ExtrudeSymmetricToggle"].firstMatch
+        XCTAssertTrue(symmetric.waitForExistence(timeout: 3), "the Extrude tool opens on the step")
+        XCTAssertEqual(symmetric.value as? String, "0")
+        symmetric.switches.firstMatch.tap()
+        XCTAssertEqual(symmetric.value as? String, "1")
+        app.buttons["ToolApplyButton"].firstMatch.tap()
+        // Reopened, the step is symmetric now.
+        line.tap()
+        XCTAssertTrue(symmetric.waitForExistence(timeout: 3))
+        XCTAssertEqual(symmetric.value as? String, "1", "the document's extrude is symmetric now")
     }
 }

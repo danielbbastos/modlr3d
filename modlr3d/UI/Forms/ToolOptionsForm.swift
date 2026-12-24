@@ -159,8 +159,9 @@ struct ToolOptionsForm: View {
                     }
                 }
             }
-            // The result's Boolean: a manual override (spec §4.1).
-            resultSection(selected: outline.booleanOverride)
+            // The result's Boolean: a manual override (spec §4.1). A step
+            // edited from History keeps its recorded Result.
+            if !outline.editsStep { resultSection(selected: outline.booleanOverride) }
             if outline.hasSourceBody {
                 OptionGroup {
                     Button {
@@ -333,7 +334,9 @@ struct ToolOptionsForm: View {
                     }
                 }
             }
-            resultSection(selected: viewModel.toolOutline?.booleanOverride)
+            if viewModel.toolOutline?.editsStep != true {
+                resultSection(selected: viewModel.toolOutline?.booleanOverride)
+            }
             let reason = viewModel.revolveInvalidReason
             hint(reason ?? L("Drag the ring to turn, or the arrow to raise"), isRefusal: reason != nil,
                  identifier: "Revolve")
@@ -386,6 +389,8 @@ struct ToolOptionsForm: View {
                             viewModel.toggleSweepProfilePick()
                         }
                         .accessibilityIdentifier("SweepProfileEdit")
+                        // A step edited from History keeps its profile.
+                        .disabled(outline.editsStep)
                     }
                     let count = outline.sweepPathCount
                     picksRow(L("Path"), count: count == 0 ? nil : LCount(count, one: "\(count) segment", other: "\(count) segments"),
@@ -430,7 +435,7 @@ struct ToolOptionsForm: View {
                     }
                 }
             }
-            resultSection(selected: outline.booleanOverride)
+            if !outline.editsStep { resultSection(selected: outline.booleanOverride) }
         }
         .disabled(viewModel.isComputingSweepCommit)
     }
@@ -490,7 +495,7 @@ struct ToolOptionsForm: View {
                 loftEnd(.end, choices.end)
             }
             // A loft step being edited keeps its recorded Result.
-            if !outline.editsLoft { resultSection(selected: outline.booleanOverride) }
+            if !outline.editsStep { resultSection(selected: outline.booleanOverride) }
             if let reason = viewModel.loftInvalidReason {
                 Text(reason)
                     .font(.footnote)

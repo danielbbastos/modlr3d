@@ -1178,18 +1178,18 @@ final class EditorViewModel {
             if case .sketching(let id, _) = mode { return id }
             return nil
         }()
-        // A loft being edited shows its sections' sketches, hidden or not,
-        // so a section taken out can be seen and picked again.
-        let loftEditSketchIDs = self.loftEditSketchIDs
+        // A step edited from History shows its sketches, hidden or not, so a
+        // profile taken out can be seen and picked again.
+        let stepEditSketchIDs = self.stepEditSketchIDs
         for sketch in session.document.sketches
-        where !sketch.isHidden || sketch.id == activeSketchID || loftEditSketchIDs.contains(sketch.id) {
+        where !sketch.isHidden || sketch.id == activeSketchID || stepEditSketchIDs.contains(sketch.id) {
             // Construction (reference) entities render dashed (spec §3.3).
             let construction = sketch.constructionEntityIDs
             // A spline a stroke is extending draws ghosted (below), under
             // the live curve, instead of in its normal pass.
             let ghostID = sketch.id == activeSketchID ? splineStroke?.entityID : nil
             // Outside the sketch, lines that bound only used-up regions go.
-            let consumed = sketch.id == activeSketchID || loftEditSketchIDs.contains(sketch.id)
+            let consumed = sketch.id == activeSketchID || stepEditSketchIDs.contains(sketch.id)
                 ? [] : consumedEntityIDs(of: sketch)
             let drawn = sketch.entities.filter { $0.id != ghostID && !consumed.contains($0.id) }
             if let ghostID, let ghost = sketch.entities.first(where: { $0.id == ghostID }) {
@@ -3911,8 +3911,8 @@ final class EditorViewModel {
         /// With a single shape, the first tap on it is the one that would
         /// otherwise arm the tool, so it keeps it instead of finishing it.
         var armedFromSelection = false
-        /// The loft step this Loft tool is editing, from its History row.
-        var loftEdit: LoftEdit?
+        /// The step this tool is editing, from its History row.
+        var stepEdit: HistoryStepEdit?
         /// Boolean badge: manual result override (auto = sample-point rules).
         var booleanOverride: BooleanOverride = .auto
         /// The Result is settled for this tool: picked by the person, or
@@ -4204,9 +4204,9 @@ final class EditorViewModel {
         var pickedProfileCount: Int
         /// An extrude whose picks span sketches: no arrow, only Loft.
         var spansSketches: Bool
-        /// The loft step the Loft tool is editing from History.
-        var editedLoft: FeatureID?
-        var editsLoft: Bool { editedLoft != nil }
+        /// The step the tool is editing from History.
+        var editedStep: FeatureID?
+        var editsStep: Bool { editedStep != nil }
 
         init(_ context: ToolContext) {
             switch context.kind {
@@ -4239,7 +4239,7 @@ final class EditorViewModel {
             loftChoices = context.loftDesign.map(LoftChoices.init)
             pickedProfileCount = max(context.pickedProfiles.count, 1)
             spansSketches = kind == .extrude && context.spansSketches
-            editedLoft = context.loftEdit?.featureID
+            editedStep = context.stepEdit?.featureID
         }
     }
 
@@ -7334,9 +7334,22 @@ final class EditorViewModel {
         /// The node's editable options — Bool toggles (symmetric, keep
         /// original) and choices (a boolean's type) — empty when it has none.
         var options: [FeatureOption] = []
-        /// A tap anywhere on the row, its name included, opens the step in its
-        /// tool; the name is then renamed from the row's menu.
+        /// A tap on the row opens the step in its tool, so its expanded row
+        /// shows no fields: the tool's window has them. False for a kind with
+        /// no tool (`reopensInTool`), a skipped or rolled-back step, and one
+        /// whose tool could not open: those keep their fields in the row.
         var opensInTool: Bool = false
+        /// ⋯ offers "Edit Edges" and the like. Left out where a tap on the
+        /// row does the same (`toolRepicksReferences`).
+        var menuEditsReferences: Bool = true
+        /// What the step worked on, in the row's secondary colour: the
+        /// sketch, "3 edges", "2 tools", the body's name. Nil when nothing.
+        var detail: String? = nil
+        /// The step's main value with its unit ("10 mm", "90°", "×4"); nil,
+        /// never "0", when it has none.
+        var valueText: String? = nil
+        /// The icon of the tool button that makes this kind of step.
+        var glyph: ToolGlyph = .system(ToolGlyphs.primitive)
 
         /// True when this row edits a linear/circular pattern.
         var isPattern: Bool { patternSpec != nil }
@@ -7452,8 +7465,22 @@ final class EditorViewModel {
     /// Names of every document variable, for the pad's insert menu.
     var variableNames: [String] { session.document.variables.map(\.name) }
 
-    /// Whether the History panel is shown beside the Items panel.
-    var showHistoryPanel = false
+    /// Whether the History panel is shown beside the Items panel. Closing it
+    /// lets go of the selected row.
+    var showHistoryPanel = false {
+        didSet { if !showHistoryPanel { historySelection = nil } }
+    }
+
+    /// The History row last tapped: highlighted and expanded. It outlives the
+    /// tool it opened (Done or Cancel) and any edit, and goes with its node
+    /// (delete, undo) or when the panel closes.
+    var historySelection: FeatureID?
+    /// The step whose tool could not open at the last row tap (its sketch or
+    /// edges are gone): its row shows its values instead.
+    var historyToolRefused: FeatureID?
+    /// The body tool a History row just opened: the next change of
+    /// `activeBodyTool` is that opening, not a switch by hand.
+    var historyOpenedBodyTool: BodyTool?
 
     /// Hotkey / Command Search catalog (spec §8.4). Mutable because it tracks
     /// most-recently-used commands; `CommandShortcutsView` registers the
@@ -7475,12 +7502,17 @@ final class EditorViewModel {
         _ = session.changeCount // re-derive when the document changes
         let nodes = session.document.features.nodes
         let cut = session.document.features.rollbackIndex ?? nodes.count
-        let editing = toolOutline?.editedLoft
+        let editing = toolOutline?.editedStep
+        let document = session.document
+        let unit = AppSettings.shared.unit
+        let sketchName: (SketchID) -> String? = { id in document.sketches.first { $0.id == id }?.name }
+        let bodyName: (BodyID) -> String? = { id in document.body(with: id)?.name }
         return nodes.enumerated().map { index, node in
             let error = session.lastEvalErrors[node.id]
             let patternSpec: PatternSpec?
             if case let .pattern(_, spec) = node.kind { patternSpec = spec } else { patternSpec = nil }
-            let isLoft = if case .loft = node.kind { true } else { false }
+            let opens = Self.reopensInTool(node.kind) && !node.suppressed && index < cut
+                && historyToolRefused != node.id
             return FeatureRow(
                 id: node.id,
                 name: node.name,
@@ -7492,10 +7524,14 @@ final class EditorViewModel {
                 isRolledBack: index >= cut,
                 matchesFilter: historyFilterMatches(node),
                 patternSpec: patternSpec,
-                // A loft open in the Loft tool: its window has these.
+                // A step open in its tool: the window has these.
                 scalars: editing == node.id ? [] : Self.scalars(of: node.kind),
                 options: editing == node.id ? [] : Self.options(of: node.kind),
-                opensInTool: isLoft
+                opensInTool: opens,
+                menuEditsReferences: !(opens && Self.toolRepicksReferences(node.kind)),
+                detail: Self.historyDetail(node.kind, sketchName: sketchName, bodyName: bodyName),
+                valueText: Self.historyValueText(node.kind, unit: unit),
+                glyph: ToolGlyphs.glyph(for: node.kind)
             )
         }
     }

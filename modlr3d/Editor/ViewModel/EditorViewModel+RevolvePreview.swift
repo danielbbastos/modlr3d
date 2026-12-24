@@ -713,6 +713,7 @@ extension EditorViewModel {
     /// main actor when it is still being built. Refused or invalid: say why
     /// and stay in the tool.
     func commitRevolveWhenReady() {
+        if toolContext?.stepEdit != nil { return commitStepEdit() }
         guard !revolvePreviewSession.isComputingCommit, !isDraggingRevolve,
               var context = toolContext, case .revolve(_, let angle, let elevation) = context.kind,
               let input = currentRevolveInput else { return }

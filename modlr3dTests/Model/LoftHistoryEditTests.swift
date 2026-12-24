@@ -190,7 +190,7 @@ final class LoftHistoryEditTests: XCTestCase {
     // MARK: Editing in the Loft tool
 
     private func sections(_ vm: EditorViewModel) -> [LoftToolSection]? {
-        vm.toolContext?.loftEdit == nil ? nil : vm.toolContext?.loftSections
+        vm.toolContext?.stepEdit == nil ? nil : vm.toolContext?.loftSections
     }
 
     func testTappingTheRowOpensTheLoftToolOnIt() throws {
@@ -204,7 +204,7 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertEqual(vm.mode, .pickingLoftProfiles)
         XCTAssertTrue(vm.showToolOptions, "its window is open")
         XCTAssertTrue(vm.toolHasOptions)
-        XCTAssertEqual(vm.toolOutline?.editedLoft, id)
+        XCTAssertEqual(vm.toolOutline?.editedStep, id)
         XCTAssertEqual(vm.toolOutline?.loftSectionNames, ["Profile 1", "Profile 2"])
         XCTAssertEqual(vm.toolOutline?.loftChoices?.end, .normal)
         XCTAssertEqual(vm.loftMagnitude(.end), 2)
@@ -381,7 +381,7 @@ final class LoftHistoryEditTests: XCTestCase {
         settle(vm)
         XCTAssertNil(vm.session.document.body(with: cutter))
         XCTAssertTrue(vm.beginReferenceEdit(second.id))
-        XCTAssertNotNil(vm.toolContext?.loftEdit?.before.bodies[cutter])
+        XCTAssertNotNil(vm.toolContext?.stepEdit?.before.bodies[cutter])
         vm.handle(.tap(ray: down(30, -2)))
         XCTAssertEqual(sections(vm)?.last?.bodyID, plate)
         XCTAssertEqual(sections(vm)?.count, 3)
@@ -438,7 +438,7 @@ final class LoftHistoryEditTests: XCTestCase {
         let (vm, id, _, sketches) = try lofted(through: [0, 10])
         vm.selectHistoryRow(id)
         vm.deleteItem(.sketch(sketches[20]!.id))
-        XCTAssertNotNil(vm.toolContext?.loftEdit, "not one of its sections")
+        XCTAssertNotNil(vm.toolContext?.stepEdit, "not one of its sections")
         vm.deleteItem(.sketch(sketches[10]!.id))
         XCTAssertNil(vm.toolContext)
         XCTAssertEqual(vm.mode, .idle)
@@ -451,7 +451,7 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertEqual(vm.session.document.sketches.count, 4)
         vm.selectHistoryRow(id)
         XCTAssertEqual(vm.mode, .pickingLoftProfiles)
-        XCTAssertEqual(vm.toolContext?.loftEdit?.featureID, id)
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, id)
         XCTAssertEqual(vm.session.document.sketches.count, 3, "the empty sketch is gone")
     }
 
@@ -480,7 +480,7 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertEqual(vm.errorMessage, LoftLayout.Problem.tooFewSections.message)
         XCTAssertEqual(String(describing: kind(vm, id)), before)
         XCTAssertEqual(vm.mode, .pickingLoftProfiles, "still editing, to fix it")
-        XCTAssertEqual(vm.toolOutline?.editedLoft, id)
+        XCTAssertEqual(vm.toolOutline?.editedStep, id)
     }
 
     func testAFaceOfTheLoftOrOfALaterBodyIsRefused() throws {
@@ -543,7 +543,7 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertEqual(sections(vm)?.count, 2, "the face resolves on the cube before the loft")
         XCTAssertEqual(sections(vm)?.first?.bodyID, box)
         let drawn = try XCTUnwrap(vm.scene.bodies.first { $0.id == box })
-        XCTAssertEqual(drawn.meshRevision, vm.toolContext?.loftEdit?.before.bodies[box]?.meshRevision,
+        XCTAssertEqual(drawn.meshRevision, vm.toolContext?.stepEdit?.before.bodies[box]?.meshRevision,
                        "the joined body is drawn as it was before the loft")
         vm.handle(.tap(ray: down(22, -2)))
         XCTAssertEqual(sections(vm)?.count, 1, "the face it already had: out")

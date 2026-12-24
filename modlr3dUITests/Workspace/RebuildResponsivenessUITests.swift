@@ -28,9 +28,13 @@ final class RebuildResponsivenessUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["HistoryButton"].firstMatch.waitForExistence(timeout: 10))
 
-        // Open History and tap the eye toggle -> triggers a .detached rebuild
+        // Open History and tap Skip -> triggers a .detached rebuild
         // that sleeps 5.0 s in warmRebuild off the main actor.
         app.buttons["HistoryButton"].firstMatch.tap()
+        // Skip is on the selected row.
+        let line = app.descendants(matching: .any).matching(identifier: "HistoryLine-Box").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        line.tap()
         let suppress = app.buttons["HistorySuppress-Box"].firstMatch
         XCTAssertTrue(suppress.waitForExistence(timeout: 5))
 

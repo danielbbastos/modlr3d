@@ -189,6 +189,8 @@ extension EditorViewModel {
     /// The options' Profile "Change": the next tap picks the profile. Again
     /// (or a tap on nothing): back to the path.
     func toggleSweepProfilePick() {
+        // A step edited from History keeps its profile.
+        guard toolContext?.stepEdit == nil else { return }
         guard !isComputingSweepCommit, toolContext?.sweepDesign != nil else { return }
         sweepPicksProfile.toggle()
     }
@@ -196,6 +198,7 @@ extension EditorViewModel {
     /// Sweep another profile along the same path, with the same settings.
     func pickSweepProfile(ray: Ray) {
         sweepPicksProfile = false
+        guard toolContext?.stepEdit == nil else { return }
         guard let before = toolContext, let design = before.sweepDesign,
               let hit = profileHit(ray: ray) else { return }
         startExtrude(with: hit)
@@ -554,6 +557,7 @@ extension EditorViewModel {
     /// Done: commit the exact result, waiting for it off the main actor when
     /// it is still being built. Can't be built: say why and stay in the tool.
     func commitSweepWhenReady() {
+        if toolContext?.stepEdit != nil { return commitStepEdit() }
         guard !isComputingSweepCommit, !isDraggingSweepTwist, var context = toolContext,
               let input = currentSweepInput else { return }
         guard !input.design.path.isEmpty else {
