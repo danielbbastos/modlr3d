@@ -297,9 +297,16 @@ extension EditorViewModel {
     /// (2026-08-25 review, finding C3).
     ///
     /// A step being edited in its tool holds geometry from before the
-    /// change, so it closes with nothing changed.
+    /// change, and its old values (a variable's among them), so it closes
+    /// with nothing changed. An Apply has read what it needs before this.
     func prepareForHistoryChange() {
         if toolContext?.stepEdit != nil { cancelTool() }
+        if blendEditingFeature != nil || shellEditingFeature != nil || deleteFaceEditingFeature != nil {
+            resetBlendState()
+            resetShellState()
+            resetDeleteFaceState()
+            selection = []
+        }
         settleFacePreviewJobs()
         cancelSymmetryAxisPick()
         retainedCircleCenterReadoutID = nil

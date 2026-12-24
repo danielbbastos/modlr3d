@@ -159,11 +159,41 @@ final class HistoryFaceEditTests: XCTestCase {
         await vm.session.rebuildsSettled()
         XCTAssertEqual(wall(), Expr(value: 2, formula: wallName), "follows its variable")
 
+        // Changed while the step is open: the tool holds the old value, so it
+        // closes and cannot write it back.
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.shellThickness, 2)
+        vm.setVariable(variable.id, name: variable.name, expression: "3")
+        XCTAssertNil(vm.shellEditingFeature)
+        XCTAssertEqual(vm.mode, .idle)
+        vm.commitShell()
+        await vm.session.rebuildsSettled()
+        XCTAssertEqual(wall(), Expr(value: 3, formula: wallName))
+
         vm.selectHistoryRow(id)
         vm.shellThickness = 1
         vm.commitShell()
         await vm.session.rebuildsSettled()
         XCTAssertEqual(wall(), Expr(value: 1), "a new thickness is a plain number")
+    }
+
+    func testAnOpenDeleteFaceStepClosesOnAHistoryChange() async throws {
+        let vm = try makeViewModel()
+        let boxID = ownedBox(vm)
+        let name = try XCTUnwrap(vm.createVariable(holding: "3", preferredName: "size"))
+        let box = try XCTUnwrap(vm.session.document.features.nodes.first)
+        let node = FeatureNode(name: "Delete", kind: .deleteFace(
+            body: BodyRef(producer: box.id, bodyID: boxID), faces: []), outputBodyIDs: [boxID])
+        vm.session.perform(AppendFeatureCommand(node: node))
+        await vm.session.rebuildsSettled()
+        XCTAssertTrue(vm.beginReferenceEdit(node.id))
+        XCTAssertEqual(vm.deleteFaceEditingFeature, node.id)
+        let variable = try XCTUnwrap(vm.session.document.variables.first)
+        vm.setVariable(variable.id, name: name, expression: "2")
+        XCTAssertNil(vm.deleteFaceEditingFeature)
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertTrue(vm.selection.isEmpty)
+        await vm.session.rebuildsSettled()
     }
 
     func testCancelLeavesTheNodeAloneAndTapsElsewhereAreIgnoredWhileEditing() throws {

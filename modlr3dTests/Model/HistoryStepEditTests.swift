@@ -448,7 +448,7 @@ final class HistoryStepEditTests: XCTestCase {
             return (FeatureNode(name: "Box", kind: .primitive(
                 spec: .box(width: 4, depth: 4, height: 4), placement: placement), outputBodyIDs: [body]), body)
         }
-        let merged = box(5), apart = box(40), other = box(43)
+        let merged = box(5), inner = box(8), apart = box(40), other = box(43)
         let lid = Sketch(name: "Rib", plane: .offsetGround(y: 8),
                          entities: [.rect(id: UUID(), min: SIMD2(1.5, 1.5), max: SIMD2(2.5, 2.5))])
         vm.session.perform(AddSketchCommand(sketch: lid))
@@ -464,7 +464,8 @@ final class HistoryStepEditTests: XCTestCase {
                 outputBodyIDs: [target.bodyID])
         }
         vm.session.recordAndRebuild([
-            merged.node, apart.node, other.node, rib, union(base, merged),
+            merged.node, inner.node, apart.node, other.node, rib,
+            union(BodyRef(producer: merged.node.id, bodyID: merged.body), inner), union(base, merged),
             union(BodyRef(producer: apart.node.id, bodyID: apart.body), other),
         ], title: "Merge") {}
         settle(vm)
@@ -475,9 +476,39 @@ final class HistoryStepEditTests: XCTestCase {
         vm.selectHistoryRow(rib.id)
         XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, rib.id)
         XCTAssertTrue(vm.scene.bodies.contains { $0.id == merged.body }, "drawn as it was before the step")
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == inner.body }, "and what was merged into it first")
         XCTAssertFalse(vm.scene.bodies.contains { $0.id == other.body }, "a merge of other bodies stays merged")
         vm.cancelTool()
         XCTAssertFalse(vm.scene.bodies.contains { $0.id == merged.body })
+
+        // Rolled back to before the last merge into the base, the first merge
+        // still stands and is drawn as it is.
+        let first = try XCTUnwrap(vm.session.document.features.nodes.first { $0.name == "Union" }).id
+        vm.rollbackToFeature(first)
+        settle(vm)
+        XCTAssertNotNil(vm.session.document.body(with: merged.body))
+        vm.selectHistoryRow(rib.id)
+        XCTAssertEqual(vm.toolContext?.stepEdit?.featureID, rib.id)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == merged.body })
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == inner.body }, "already part of it")
+        vm.cancelTool()
+    }
+
+    func testABodyTheStepReadIsStillFoundOnceItIsUsedUpElsewhere() {
+        let read = BodyID(), into = BodyID(), made = BodyID()
+        let owner = FeatureID()
+        let face = FaceRef(body: BodyRef(producer: owner, bodyID: read), creator: owner,
+                           role: .derived(index: 0), signature: FaceSignature(
+                               kind: .planar, normal: SIMD3(0, 1, 0), centroid: .zero, area: 1, planeOffset: 0))
+        let loft = FeatureNode(name: "Loft", kind: .loft(
+            sections: [], boolean: BooleanIntent(op: .newBody, resolvedTargets: []),
+            design: LoftDesign(sections: [.face(face)])), outputBodyIDs: [made])
+        let union = FeatureNode(name: "Union", kind: .boolean(
+            kind: .union, target: BodyRef(producer: owner, bodyID: into),
+            tools: [BodyRef(producer: owner, bodyID: read)]), outputBodyIDs: [into])
+        var document = DesignDocument()
+        document.features = FeatureGraph(nodes: [loft, union])
+        XCTAssertTrue(EditorViewModel.stepAbsorbedBodies(loft.id, affected: [made], in: document).contains(read))
     }
 
     // MARK: Revolve

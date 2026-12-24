@@ -892,6 +892,16 @@ final class BlendBackgroundTests: XCTestCase {
             XCTAssertEqual(size(), Expr(value: 4, formula: sizeName), "follows its variable")
             XCTAssertNotEqual(vm.session.document.bodies.first?.meshRevision, drawn, "and the body is rebuilt")
 
+            // Changed while the step is open: the tool holds the old size.
+            vm.selectHistoryRow(id)
+            XCTAssertEqual(vm.blendValue, 4)
+            vm.setVariable(variable.id, name: variable.name, expression: "3")
+            XCTAssertNil(vm.blendEditingFeature)
+            XCTAssertEqual(vm.mode, .idle)
+            vm.commitBlend()
+            waitUntil("rebuilt") { !vm.session.isRebuildPending }
+            XCTAssertEqual(size(), Expr(value: 3, formula: sizeName))
+
             vm.selectHistoryRow(id)
             vm.blendValue = 2
             vm.commitBlend()

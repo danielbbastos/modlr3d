@@ -70,10 +70,9 @@ extension EditorViewModel {
 
     private func stepEdit(_ id: FeatureID, before: EvalState, boolean: BooleanIntent,
                           sketchIDs: Set<SketchID>) -> HistoryStepEdit {
-        let graph = session.document.features
-        let affected = Self.stepAffectedBodies(id, in: graph)
+        let affected = Self.stepAffectedBodies(id, in: session.document.features)
         return HistoryStepEdit(featureID: id, before: before, boolean: boolean, affected: affected,
-                               absorbed: Self.stepAbsorbedBodies(id, affected: affected, in: graph),
+                               absorbed: Self.stepAbsorbedBodies(id, affected: affected, in: session.document),
                                sketchIDs: sketchIDs)
     }
 

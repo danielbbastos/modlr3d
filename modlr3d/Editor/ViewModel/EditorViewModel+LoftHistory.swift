@@ -218,7 +218,7 @@ extension EditorViewModel {
         let affected = Self.stepAffectedBodies(id, in: graph)
         context.stepEdit = HistoryStepEdit(
             featureID: id, before: before, boolean: boolean, affected: affected,
-            absorbed: Self.stepAbsorbedBodies(id, affected: affected, in: graph),
+            absorbed: Self.stepAbsorbedBodies(id, affected: affected, in: session.document),
             sketchIDs: Set(Self.loftDesign(sections: sections, design: recorded).sections.compactMap {
                 $0.profileRef?.sketchID
             }))
@@ -254,20 +254,31 @@ extension EditorViewModel {
         return affected
     }
 
-    /// The bodies step `id`, or a later step working on one it affects,
-    /// merged. Not what a later step only cut with or deleted beside it.
+    /// The bodies gone from `document` that step `id` read, or a later step
+    /// working on one it affects merged, with those merged into them before. Not
+    /// what a later step only cut with or deleted beside it.
     nonisolated static func stepAbsorbedBodies(_ id: FeatureID, affected: Set<BodyID>,
-                                               in graph: FeatureGraph) -> Set<BodyID> {
+                                               in document: DesignDocument) -> Set<BodyID> {
+        let live = Set(document.bodies.map(\.id)), graph = document.features
         guard let index = graph.index(of: id) else { return [] }
-        var absorbed = affected.union(graph.nodes[index].consumedBodyIDs)
-        for later in graph.nodes[(index + 1)...] where !later.suppressed {
-            guard !affected.isDisjoint(with: later.consumedBodyIDs) else { continue }
+        var absorbed = affected.union(graph.nodes[index].consumedBodyIDs).subtracting(live)
+        // Last first: a body found gone leads to what was merged into it.
+        let active = graph.nodes.prefix(graph.rollbackIndex ?? graph.nodes.count)
+        for later in active.dropFirst(index + 1).reversed() where !later.suppressed {
+            var merged = later.consumedBodyIDs, results = later.outputBodyIDs
             switch later.kind {
             case .deleteBody: continue
-            case let .boolean(kind, target, _, design) where kind != .union:
-                absorbed.formUnion(([target] + (design?.extraTargets ?? [])).map(\.bodyID))
-            default: absorbed.formUnion(later.consumedBodyIDs)
+            case let .boolean(kind, target, _, design):
+                // Kept originals were not merged away by this step.
+                if design?.keepTargets == true { continue }
+                let targets = ([target] + (design?.extraTargets ?? [])).map(\.bodyID)
+                results += targets
+                if kind != .union { merged = targets }
+            default: break
             }
+            guard !affected.isDisjoint(with: later.consumedBodyIDs) || !absorbed.isDisjoint(with: results)
+            else { continue }
+            absorbed.formUnion(Set(merged).subtracting(live))
         }
         return absorbed
     }
