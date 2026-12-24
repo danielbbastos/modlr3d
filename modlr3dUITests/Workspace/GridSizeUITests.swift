@@ -55,14 +55,16 @@ final class GridSizeUITests: XCTestCase {
         p(0.32, 0.32).press(forDuration: 0.15, thenDragTo: p(0.68, 0.62))
         sleep(1)
         shot("01-dark-sketch-dimensions")
-        // The drawn sides are whole steps of the grid on screen.
+        // The first corner sits on the grid on screen. The moving corner
+        // settles on a step within 30% of it and stays free between steps.
         let sides = app.buttons.matching(identifier: "DimensionLabel").allElementsBoundByIndex
             .compactMap { millimetres($0.label) }
         XCTAssertFalse(sides.isEmpty, "the rectangle shows its dimensions")
         for side in sides {
             let steps = side / sketchGrid
-            XCTAssertEqual(steps, steps.rounded(), accuracy: 1e-6,
-                           "\(side) mm is a whole number of \(sketchGrid) mm grid steps")
+            let off = abs(steps - steps.rounded())
+            XCTAssertTrue(off < 1e-6 || off > 0.29,
+                          "\(side) mm should have settled on a \(sketchGrid) mm grid step")
         }
         app.buttons["ExitSketchButton"].tap(); sleep(1)
         p(0.45, 0.45).tap()
@@ -76,6 +78,7 @@ final class GridSizeUITests: XCTestCase {
         p(0.62, 0.56).press(forDuration: 0.15, thenDragTo: p(0.62, 0.39))
         sleep(1)
         shot("02-extrude-dragged")
+        openToolOptions(app)
         let field = app.textFields["Distance"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
         let distanceText = (field.value as? String) ?? ""

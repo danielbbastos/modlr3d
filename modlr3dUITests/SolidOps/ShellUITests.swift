@@ -122,20 +122,12 @@ final class ShellUITests: XCTestCase {
 
         // Select the body FIRST, then arm Shell: the whole-body hollow needs
         // no face taps — Apply enables straight from the armed preview.
-        func p(_ dx: CGFloat, _ dy: CGFloat) -> XCUICoordinate {
-            window.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: dy))
-        }
-        selectBody(app, at: p(0.5, 0.5))
+        selectListedBody(app, at: 0)
         sleep(1)
         tapPaletteTool(app, group: "Modify", id: "ShellButton")
         let apply = app.buttons["ShellApply"]
         XCTAssertTrue(apply.waitForExistence(timeout: 3))
         sleep(1)
-        if !apply.isEnabled {
-            // The double-tap missed the body — pick it with a tap instead
-            // (which also opens that face; still a valid shell).
-            p(0.5, 0.5).tap(); sleep(1)
-        }
         XCTAssertTrue(apply.isEnabled, "a picked body shells without face taps")
         shot("05-hollow-armed")
 

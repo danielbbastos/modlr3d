@@ -54,8 +54,10 @@ final class DeleteFaceUITests: XCTestCase {
                       "tapping the hole wall should pick exactly one face")
         XCTAssertTrue(apply.isEnabled, "a healable pick enables Apply")
 
-        // Apply leaves the healed body selected, so the info bar reports it.
+        // Apply leaves nothing selected: pick the healed body for its volume.
         apply.tap()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 10), "Apply should close the tool")
+        selectListedBody(app)
         XCTAssertTrue(app.staticTexts[healedVolume].waitForExistence(timeout: 10),
                       "deleting the hole wall must heal the box to its FULL volume — "
                       + "a capped hole or a wrong face would land elsewhere")

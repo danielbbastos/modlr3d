@@ -63,10 +63,18 @@ final class SketchOffsetUITests: XCTestCase {
         return window
     }
 
+    /// The rectangle just drawn stays selected, and Offset would take it as
+    /// its source at once; these tests pick the edge themselves.
+    private func dropFreshSelection(_ app: XCUIApplication) {
+        app.typeKey("r", modifierFlags: []) // disarm Rectangle
+        dropSketchSelection(app)
+    }
+
     func testOffsetEdgeAddsASecondProfileThatExtrudes() throws {
         let app = XCUIApplication()
         let window = sketchWithRectangle(app)
         let topEdge = renderedTopEdge(app, window)
+        dropFreshSelection(app)
 
         startSketchTool(app, "Offset")
         XCTAssertTrue(app.staticTexts["Select edges to create an offset."].waitForExistence(timeout: 3),
@@ -81,6 +89,8 @@ final class SketchOffsetUITests: XCTestCase {
                         .firstMatch.waitForExistence(timeout: 3),
                       "Tapping the rectangle should pick its chain")
         XCTAssertTrue(apply.isEnabled, "A pick with a non-zero distance should enable Done")
+        // Wide enough to tap the band without hitting an edge.
+        replaceText(app.textFields["SketchOffsetDistanceField"].firstMatch, with: "5")
 
         apply.tap()
 
@@ -92,7 +102,7 @@ final class SketchOffsetUITests: XCTestCase {
         // The offset is real geometry: leaving the sketch, the band between the
         // two rectangles is its own closed region and can be extruded.
         app.buttons["ExitSketchButton"].tap()
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.34)).tap()
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.306, dy: 0.49)).tap()
         XCTAssertTrue(app.buttons["ToolApplyButton"].waitForExistence(timeout: 5),
                       "The offset should produce a profile the extrude bar recognises")
     }
@@ -101,6 +111,7 @@ final class SketchOffsetUITests: XCTestCase {
         let app = XCUIApplication()
         let window = sketchWithRectangle(app)
         let topEdge = renderedTopEdge(app, window)
+        dropFreshSelection(app)
 
         startSketchTool(app, "Offset")
         XCTAssertTrue(app.staticTexts["Select edges to create an offset."].waitForExistence(timeout: 3))

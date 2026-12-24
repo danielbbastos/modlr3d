@@ -78,6 +78,9 @@ struct SketchConstraintRail: View {
     private static let labelGap: CGFloat = 8
 
     /// A compact glyph cell (`ConstraintRailLayout` sizes) with its label drawn outside the bar, on the inner side.
+    /// Its buttons set `contentShape(.accessibility, …)`: without it the label
+    /// counts as part of the button, whose middle is then bare canvas, so an
+    /// assistive tap there cleared the selection instead of pressing the row.
     private func railCell(_ glyph: some View, title: String, secondary: String? = nil,
                           dimmed: Bool = false, inColumn: Bool = false) -> some View {
         glyph
@@ -122,8 +125,10 @@ struct SketchConstraintRail: View {
                          dimmed: !enabled, inColumn: inColumn)
             }
             .buttonStyle(.plain)
+            .contentShape(.accessibility, Rectangle())
             .disabled(!enabled)
-            .accessibilityElement(children: .ignore)
+            // No `accessibilityElement(children: .ignore)` here: it replaces the
+            // button, so the row loses its button trait and its disabled state.
             .accessibilityLabel(name)
             .accessibilityHint(action.prerequisite)
             .accessibilityIdentifier("ConstraintRail-" + action.id)
@@ -137,6 +142,7 @@ struct SketchConstraintRail: View {
                          title: L("Disconnect"), inColumn: inColumn)
             }
             .buttonStyle(.plain)
+            .contentShape(.accessibility, Rectangle())
             .disabled(!viewModel.canDisconnectSketchSelection)
             .accessibilityLabel("Disconnect")
             .accessibilityIdentifier("ConstraintRailDisconnect")
@@ -157,6 +163,7 @@ struct SketchConstraintRail: View {
                 )
             }
             .buttonStyle(.plain)
+            .contentShape(.accessibility, Rectangle())
             .accessibilityLabel("Delete Constraint")
             .accessibilityIdentifier("DeleteConstraintItem")
         }
@@ -181,6 +188,7 @@ struct SketchConstraintRail: View {
                     .modifier(SelectedToolBackground(active: moreOpen))
             }
             .buttonStyle(.plain)
+            .contentShape(.accessibility, Rectangle())
             .accessibilityLabel("More")
             .accessibilityIdentifier("ConstraintRailMore")
             Button { viewModel.showConstraintSettings = true } label: {
@@ -188,6 +196,7 @@ struct SketchConstraintRail: View {
                          title: L("Settings"))
             }
             .buttonStyle(.plain)
+            .contentShape(.accessibility, Rectangle())
             .accessibilityLabel("Constraint Settings")
             .accessibilityIdentifier("ConstraintRailSettings")
         }
@@ -230,8 +239,8 @@ struct SketchConstraintRail: View {
                                  dimmed: !enabled, inColumn: true)
                     }
                     .buttonStyle(.plain)
+                    .contentShape(.accessibility, Rectangle())
                     .disabled(!enabled)
-                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(title(action))
                     .accessibilityHint(action.prerequisite)
                     .accessibilityIdentifier(menuIdentifier(action))
@@ -341,6 +350,7 @@ struct SketchConstraintRail: View {
             } label: {
                 label
             }
+            .contentShape(.accessibility, Rectangle())
             .disabled(!viewModel.canDimensionSelection)
             .accessibilityLabel("Dimension")
             .accessibilityIdentifier("DimensionButton")
@@ -349,6 +359,7 @@ struct SketchConstraintRail: View {
                 label
             }
             .buttonStyle(.plain)
+            .contentShape(.accessibility, Rectangle())
             .disabled(!viewModel.canDimensionSelection)
             .accessibilityLabel("Dimension")
             .accessibilityIdentifier("DimensionButton")

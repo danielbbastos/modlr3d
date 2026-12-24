@@ -67,7 +67,10 @@ final class ReplaceFaceUITests: XCTestCase {
             .waitForExistence(timeout: 5), "a parallel target should resolve")
         XCTAssertTrue(apply.isEnabled)
 
+        // Apply leaves nothing selected: pick the body for its volume.
         apply.tap()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 10), "Apply should close the tool")
+        selectListedBody(app)
         XCTAssertTrue(app.staticTexts[boxedVolume].waitForExistence(timeout: 10),
                       "the step should fill to a solid 20 × 10 × 12 box")
 

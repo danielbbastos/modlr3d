@@ -42,6 +42,7 @@ final class CylinderGrowShotUITests: XCTestCase {
         app.buttons["ViewsMenu"].tap()
         XCTAssertTrue(app.buttons["Front"].waitForExistence(timeout: 3))
         app.buttons["Front"].tap()
+        closeViewPanel(app)
         sleep(2)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.85)).tap()
         sleep(1)
@@ -52,16 +53,24 @@ final class CylinderGrowShotUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Diameter"].waitForExistence(timeout: 3),
                       "Tapping a cylinder side should open the Diameter (radial) bar")
 
-        // Grow the diameter and commit → still exactly one body. The Diameter
-        // field opens the on-canvas number pad rather than the keyboard, so
+        // The wall arms Offset Face; measure it as a diameter.
+        app.buttons["OffsetFaceTypeMenu"].firstMatch.tap()
+        let diameter = app.buttons["Diameter"].firstMatch
+        XCTAssertTrue(diameter.waitForExistence(timeout: 3), "a cylinder's wall can be set by its diameter")
+        diameter.tap()
+
+        // Grow the diameter and commit → still exactly one body. The field
+        // opens the on-canvas number pad rather than the keyboard, so
         // `replaceText` drives whichever is in front and commits.
-        let field = app.textFields.matching(identifier: "RadialDiameterField").firstMatch
+        openToolOptions(app)
+        let field = app.textFields.matching(identifier: "OffsetFaceDistanceField").firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3))
-        replaceText(field, with: "14")
+        replaceText(field, with: "30")
         sleep(1)
 
         // Growing committed to exactly one selectable body (no facet fragments).
-        let deleteButton = app.buttons.containing(.staticText, identifier: "Delete").firstMatch
+        selectListedBody(app)
+        let deleteButton = app.buttons["DeleteButton"]
         XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
         XCTAssertTrue(deleteButton.isEnabled, "The grown cylinder is the single selection")
         deleteButton.tap() // one delete removes the whole cylinder

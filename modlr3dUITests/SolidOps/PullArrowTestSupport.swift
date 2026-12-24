@@ -66,17 +66,111 @@ extension XCTestCase {
             line.tap()
             return
         }
-        // Rectangle has a fixed id too: the rail draws its caption outside
-        // the button, so there is no "Rectangle" text inside it to match.
-        if label == "Rect" {
-            let rect = app.buttons.matching(identifier: "Rect").firstMatch
-            revealRailItem(app, rect, group: group)
-            rect.tap()
-            return
+        // The rail draws its captions outside the buttons, so there is no text
+        // inside them to match: go by the id where a tool has a fixed one
+        // (Rect, Offset), else by the button's own label (Circle, Polygon, …).
+        let tool = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", label, label)).firstMatch
+        revealRailItem(app, tool, group: group)
+        tool.tap()
+    }
+
+    // MARK: - Top bar
+
+    /// Pick from the top bar's "…" menu, which holds Import, Export and
+    /// Settings. Import and Export open their own list.
+    func tapMoreMenu(_ app: XCUIApplication, _ id: String) {
+        let more = app.buttons["MoreMenu"]
+        XCTAssertTrue(more.waitForExistence(timeout: 15))
+        more.tap()
+        // Menu rows go by title where the system drops their identifier.
+        let title = ["ImportMenu": "Import", "ExportMenu": "Export", "SettingsButton": "Settings…"][id] ?? id
+        let row = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", id, title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "\(title) should be in the … menu")
+        row.tap()
+    }
+
+    /// Settings, from the "…" menu.
+    func openSettingsSheet(_ app: XCUIApplication) {
+        tapMoreMenu(app, "SettingsButton")
+        XCTAssertTrue(app.buttons["SettingsDone"].waitForExistence(timeout: 5), "Settings should open")
+    }
+
+    /// Leave the design for the gallery.
+    func goHome(_ app: XCUIApplication) {
+        let home = app.buttons["HomeButton"]
+        XCTAssertTrue(home.waitForExistence(timeout: 5), "the editor should offer Home")
+        home.tap()
+        XCTAssertTrue(app.buttons["NewDesignButton"].waitForExistence(timeout: 5), "Home should open the gallery")
+    }
+
+    /// Open the View & Appearance panel on one of its tabs ("View",
+    /// "Appearance"). It stays open until `ViewsMenu` is tapped again.
+    func openViewPanel(_ app: XCUIApplication, tab: String) {
+        let tabs = app.segmentedControls["ViewPopoverTabs"]
+        if !tabs.exists {
+            let views = app.buttons["ViewsMenu"]
+            XCTAssertTrue(views.waitForExistence(timeout: 10))
+            views.tap()
+            XCTAssertTrue(tabs.waitForExistence(timeout: 3))
         }
-        let query = app.buttons.containing(.staticText, identifier: label)
-        revealRailItem(app, query.firstMatch, group: group)
-        query.firstMatch.tap()
+        tabs.buttons[tab].tap()
+    }
+
+    /// A row of the open View & Appearance panel, scrolled into reach.
+    func viewPanelRow(_ app: XCUIApplication, _ row: XCUIElement) -> XCUIElement {
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<6 where !(row.exists && row.isHittable) { list.swipeUp(velocity: .slow) }
+        XCTAssertTrue(row.isHittable, "\(row) should be in the panel")
+        return row
+    }
+
+    /// Pick from one of the Appearance tab's menus ("Display",
+    /// "Surface Analysis"), then close the panel.
+    func chooseAppearance(_ app: XCUIApplication, _ picker: String, _ value: String) {
+        openViewPanel(app, tab: "Appearance")
+        appearancePicker(app, picker).tap()
+        let choice = app.buttons[value].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 3), "\(picker) should offer \(value)")
+        choice.tap()
+        XCTAssertTrue(appearancePicker(app, picker, showing: value).waitForExistence(timeout: 3),
+                      "\(picker) should show \(value)")
+        closeViewPanel(app)
+    }
+
+    func appearancePicker(_ app: XCUIApplication, _ picker: String, showing value: String = "") -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND (label CONTAINS %@ OR value == %@ OR %@ == '')",
+                                         picker, value, value, value)).firstMatch
+    }
+
+    func closeViewPanel(_ app: XCUIApplication) {
+        let tabs = app.segmentedControls["ViewPopoverTabs"]
+        if tabs.exists { app.buttons["ViewsMenu"].tap() }
+        XCTAssertTrue(tabs.waitForNonExistence(timeout: 3), "the panel should close")
+    }
+
+    /// Sketch on a flat face: double-tap it (Line comes armed), then arm `tool`.
+    /// With a face selected the rail holds the face's tools, not Sketch.
+    func startSketchOnFace(_ app: XCUIApplication, at point: XCUICoordinate, tool: String) {
+        point.doubleTap()
+        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 5),
+                      "double-tapping a flat face should start a sketch on it")
+        sleep(2) // head-on camera flight
+        if tool != "Line" { startSketchTool(app, tool) }
+    }
+
+    /// Select a body by its row in Items; the panel is closed again.
+    /// Applying a tool leaves nothing selected, so this is how a test reads the
+    /// result's volume.
+    func selectListedBody(_ app: XCUIApplication, at index: Int = 0) {
+        app.buttons["ItemsButton"].tap()
+        XCTAssertTrue(app.staticTexts["Bodies"].waitForExistence(timeout: 3))
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'ItemRow-'"))
+        XCTAssertTrue(rows.element(boundBy: index).waitForExistence(timeout: 3), "Items should list the body")
+        rows.element(boundBy: index).tap()
+        app.buttons["ItemsButton"].tap()
     }
 
     /// Zoom to Fit, from the View tab of the View & Appearance panel; the
@@ -160,11 +254,13 @@ extension XCTestCase {
         entry.tap()
     }
 
-    /// Select a whole body by finger: press-and-hold, then drag a small
-    /// crossing marquee (right to left) over the point.
-    func selectBody(_ app: XCUIApplication, at point: XCUICoordinate) {
-        let start = point.withOffset(CGVector(dx: 12, dy: 12))
-        let end = point.withOffset(CGVector(dx: -12, dy: -12))
+    /// Select a whole body by finger: press-and-hold, then drag a crossing
+    /// marquee (right to left) over one of its corners. A corner, because
+    /// the marquee looks for the body's vertices: a box drawn inside a face
+    /// selects nothing.
+    func selectBody(_ app: XCUIApplication, atCorner corner: XCUICoordinate) {
+        let start = corner.withOffset(CGVector(dx: 40, dy: 40))
+        let end = corner.withOffset(CGVector(dx: -40, dy: -40))
         start.press(forDuration: 0.7, thenDragTo: end)
         sleep(1)
     }
@@ -198,6 +294,11 @@ extension XCTestCase {
         // not be a fresh start, and Line may need re-arming after another tool).
         let alreadySketching = app.buttons["ExitSketchButton"].exists
         let sketch = app.buttons["SketchGroup"]
+        if !alreadySketching, sketch.exists {
+            // Right after launch or a rotation the button is there before it
+            // can be tapped.
+            for _ in 0..<15 where !sketch.isHittable { usleep(200_000) }
+        }
         if !alreadySketching, sketch.exists, sketch.isHittable {
             sketch.tap()
             _ = app.buttons["ExitSketchButton"].waitForExistence(timeout: 3)
@@ -224,6 +325,16 @@ extension XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 5), "the armed tool should offer its settings")
         button.tap()
         XCTAssertTrue(title.waitForExistence(timeout: 3), "the tool settings should open")
+    }
+
+    /// Pick what the extrude does with the body it meets ("Auto", "New Body",
+    /// "Union", …): the Result icons in the tool settings.
+    func chooseExtrudeResult(_ app: XCUIApplication, _ result: String) {
+        openToolOptions(app)
+        let choice = app.buttons["ExtrudeResult-" + result].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 3), "Extrude's settings show the Result choices")
+        choice.tap()
+        XCTAssertTrue(choice.isSelected, "\(result) should be the picked Result")
     }
 
     /// Tapping a profile arms Extrude at ZERO height (arrow only, no default

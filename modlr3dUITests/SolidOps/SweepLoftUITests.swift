@@ -186,16 +186,10 @@ final class SweepLoftUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(app.buttons["SketchGroup"].waitForExistence(timeout: 10))
 
-        // A circle on the cylinder's flat top: select the cap, sketch on it.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
-        if !app.staticTexts["Face selected — drag it to push or pull"].waitForExistence(timeout: 2) {
-            window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
-        }
-        XCTAssertTrue(app.staticTexts["Face selected — drag it to push or pull"].waitForExistence(timeout: 3))
-        app.buttons["SketchGroup"].tap()
-        tapRailItem(app, id: "Circle")
-        XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3))
-        lookAtSketch(app)
+        // A circle on the cylinder's flat top.
+        sleep(1) // camera fit settles
+        startSketchOnFace(app, at: window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)),
+                          tool: "Circle")
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50))
             .press(forDuration: 0.15, thenDragTo:
                 window.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.50)))
@@ -219,7 +213,8 @@ final class SweepLoftUITests: XCTestCase {
         app.buttons["LoftButton"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Tap profiles or flat faces to add loft sections"]
             .waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.33)).tap()
+        // Still looking straight down after the sketches: the circle is mid-screen.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.50)).tap()
         XCTAssertTrue(rectangle.waitForExistence(timeout: 5), "two sections: the loft and its badges show")
         XCTAssertEqual(rectangle.value as? String, "G0")
 

@@ -23,8 +23,7 @@ final class DrawingUITests: XCTestCase {
         app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
-        app.buttons["ExportMenu"].tap()
+        tapMoreMenu(app, "ExportMenu")
         XCTAssertTrue(app.buttons["NewDrawingButton"].waitForExistence(timeout: 3))
         app.buttons["NewDrawingButton"].tap()
 
@@ -65,9 +64,10 @@ final class DrawingUITests: XCTestCase {
             XCTAssertTrue(app.buttons["DrawingExport\(format)"].waitForExistence(timeout: 3), format)
         }
         app.buttons["DrawingExportPDF"].tap()
-        // The save panel opens over the sheet.
+        // The save panel opens over the sheet. It is the system's own: about
+        // 3 s normally, but not up after 8 s when the Mac is overloaded.
         let cancel = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 8), "the save panel opens")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 40), "the save panel opens")
         cancel.tap()
         app.buttons["DrawingDone"].tap()
         XCTAssertTrue(preview.waitForNonExistence(timeout: 5))
@@ -83,8 +83,7 @@ final class DrawingUITests: XCTestCase {
         app.launch()
 
         func openDrawing() {
-            XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
-            app.buttons["ExportMenu"].tap()
+            tapMoreMenu(app, "ExportMenu")
             XCTAssertTrue(app.buttons["NewDrawingButton"].waitForExistence(timeout: 3))
             app.buttons["NewDrawingButton"].tap()
         }
@@ -134,8 +133,7 @@ final class DrawingUITests: XCTestCase {
         app.launch()
 
         func openDrawing() {
-            XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
-            app.buttons["ExportMenu"].tap()
+            tapMoreMenu(app, "ExportMenu")
             XCTAssertTrue(app.buttons["NewDrawingButton"].waitForExistence(timeout: 3))
             app.buttons["NewDrawingButton"].tap()
         }
@@ -194,8 +192,7 @@ final class DrawingUITests: XCTestCase {
         app.launch()
 
         func openDrawing() {
-            XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
-            app.buttons["ExportMenu"].tap()
+            tapMoreMenu(app, "ExportMenu")
             XCTAssertTrue(app.buttons["NewDrawingButton"].waitForExistence(timeout: 3))
             app.buttons["NewDrawingButton"].tap()
         }
@@ -267,8 +264,7 @@ final class DrawingUITests: XCTestCase {
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launchEnvironment["M3D_DEBUG_SEED_HOLE"] = "1"
         app.launch()
-        XCTAssertTrue(app.buttons["ExportMenu"].waitForExistence(timeout: 10))
-        app.buttons["ExportMenu"].tap()
+        tapMoreMenu(app, "ExportMenu")
         XCTAssertTrue(app.buttons["NewDrawingButton"].waitForExistence(timeout: 3))
         app.buttons["NewDrawingButton"].tap()
 

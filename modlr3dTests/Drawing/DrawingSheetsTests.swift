@@ -10,6 +10,7 @@
 //
 
 import XCTest
+import SwiftUI
 import simd
 import Euclid
 @testable import modlr3d
@@ -133,5 +134,26 @@ final class DrawingSheetsTests: XCTestCase {
         let opened = try JSONDecoder().decode(SavedDrawing.self, from: Data(old.utf8))
         XCTAssertEqual(opened.sheetCount, 1)
         XCTAssertEqual(opened.name, "Old")
+    }
+
+    /// A row's control can read its binding once more after its element is
+    /// gone (another sheet shown, the row deleted). Bound by index that read
+    /// past the end and crashed the app.
+    func testRowBindingsOutliveTheirElement() throws {
+        var sections = [DrawingSectionView(label: "A"), DrawingSectionView(label: "B")]
+        let list = Binding(get: { sections }, set: { sections = $0 })
+        let rows = list.elementsByID
+        XCTAssertEqual(rows.count, 2)
+        rows[1].wrappedValue.flipped = true
+        XCTAssertEqual(sections.map(\.flipped), [false, true])
+
+        sections.removeFirst()
+        rows[1].wrappedValue.flipped = false
+        XCTAssertEqual(sections.map(\.flipped), [false], "B is found at its new place")
+
+        sections = []
+        XCTAssertEqual(rows[1].wrappedValue.label, "B", "a row on its way out keeps its last value")
+        rows[1].wrappedValue.flipped = true
+        XCTAssertTrue(sections.isEmpty, "and writes nothing back")
     }
 }

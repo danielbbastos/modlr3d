@@ -37,8 +37,7 @@ final class LatencyRecorderUITests: XCTestCase {
         app.launchEnvironment["M3D_AGENT_PORT"] = String(port)
         app.launchEnvironment["M3D_LATENCY"] = "1"
         app.launch()
-        let settings = app.buttons["SettingsButton"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["MoreMenu"].waitForExistence(timeout: 20))
         sleep(2)                                         // the recorder starts a second after launch
 
         let before = try latency()
@@ -48,15 +47,15 @@ final class LatencyRecorderUITests: XCTestCase {
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.55))
             .press(forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)))
-        settings.tap()
+        openSettingsSheet(app)
         let done = app.buttons["SettingsDone"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5), "a tap still opens Settings while recording")
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "taps still open Settings while recording")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 5))
 
         let after = try latency()
         let inputs = after["inputs"] as? Int ?? 0
-        XCTAssertGreaterThan(inputs, (before["inputs"] as? Int ?? 0) + 4, "a drag and two taps are many touch events")
+        XCTAssertGreaterThan(inputs, (before["inputs"] as? Int ?? 0) + 4, "a drag and three taps are many touch events")
         let idle = try XCTUnwrap(after["inputToIdle"] as? [String: Any])
         XCTAssertGreaterThan(idle["count"] as? Int ?? 0, 2, "each was timed until the main thread was idle")
         XCTAssertGreaterThan(idle["maxMS"] as? Double ?? 0, 0)

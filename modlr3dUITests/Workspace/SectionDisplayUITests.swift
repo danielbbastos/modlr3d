@@ -30,28 +30,19 @@ final class SectionDisplayUITests: XCTestCase {
         XCTAssertTrue(viewsButton.waitForExistence(timeout: 10))
         sleep(1) // camera fit settles
 
-        // Views → Display: Shaded → X-Ray.
-        viewsButton.tap()
-        let displayShaded = app.buttons["Display: Shaded"]
-        XCTAssertTrue(displayShaded.waitForExistence(timeout: 3),
-                      "The Display submenu should label the active shader")
-        displayShaded.tap()
-        let xray = app.buttons["X-Ray"]
-        XCTAssertTrue(xray.waitForExistence(timeout: 3))
-        xray.tap()
+        // Appearance ▸ Display: Shaded → X-Ray. The picker names the shader.
+        openViewPanel(app, tab: "Appearance")
+        XCTAssertTrue(appearancePicker(app, "Display", showing: "Shaded").waitForExistence(timeout: 3),
+                      "Display should name the active shader")
+        chooseAppearance(app, "Display", "X-Ray")
 
-        // Menu state reflects the switch — the submenu is labeled X-Ray now.
-        viewsButton.tap()
-        let displayXRay = app.buttons["Display: X-Ray"]
-        XCTAssertTrue(displayXRay.waitForExistence(timeout: 3),
-                      "Switching shaders should relabel the Display submenu")
-        // Show Hidden Edges lives in the same submenu (menu Toggles can
-        // surface as buttons or switches — match either).
-        displayXRay.tap()
-        let hiddenEdges = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == 'Show Hidden Edges'")).firstMatch
-        XCTAssertTrue(hiddenEdges.waitForExistence(timeout: 3))
-        hiddenEdges.tap()
+        // Hidden Edges sits in the same section.
+        openViewPanel(app, tab: "Appearance")
+        let hiddenEdges = viewPanelRow(app, app.switches["Hidden Edges"].firstMatch)
+        let before = hiddenEdges.value as? String
+        hiddenEdges.switches.firstMatch.tap()
+        XCTAssertNotEqual(hiddenEdges.value as? String, before, "Hidden Edges should switch")
+        closeViewPanel(app)
 
         // The seeded box must stay tappable in X-Ray: deselect, then tap its
         // top face (same coordinates PlanesUITests uses for this seed).
@@ -66,16 +57,7 @@ final class SectionDisplayUITests: XCTestCase {
 
         // Back to Shaded for good measure — the label follows.
         app.buttons["ToolCancelButton"].firstMatch.tap() // commit-free exit of face mode
-        viewsButton.tap()
-        XCTAssertTrue(app.buttons["Display: X-Ray"].waitForExistence(timeout: 3))
-        app.buttons["Display: X-Ray"].tap()
-        let shaded = app.buttons["Shaded"]
-        XCTAssertTrue(shaded.waitForExistence(timeout: 3))
-        shaded.tap()
-        viewsButton.tap()
-        XCTAssertTrue(app.buttons["Display: Shaded"].waitForExistence(timeout: 3))
-        // Close the menu without acting.
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
+        chooseAppearance(app, "Display", "Shaded")
     }
 
     func testSectionViaZXTileThenFlipOffAndCancel() throws {
@@ -89,10 +71,9 @@ final class SectionDisplayUITests: XCTestCase {
         XCTAssertTrue(viewsButton.waitForExistence(timeout: 10))
 
         // Views → Section arms the plane picker.
-        viewsButton.tap()
+        openViewPanel(app, tab: "View")
         let sectionButton = app.buttons["Section"]
-        XCTAssertTrue(sectionButton.waitForExistence(timeout: 3))
-        sectionButton.tap()
+        viewPanelRow(app, sectionButton).tap()
         XCTAssertTrue(app.staticTexts["Choose a section plane"].waitForExistence(timeout: 3))
 
         // The ZX (ground) tile center projects here under the default camera
@@ -106,11 +87,10 @@ final class SectionDisplayUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Choose a section plane"].exists)
         flip.tap() // flip keeps the badges up
 
-        // The Views menu now reflects the active section.
-        viewsButton.tap()
-        XCTAssertTrue(app.buttons["Flip Section"].waitForExistence(timeout: 3),
-                      "The Views menu should offer Flip/Off while sectioned")
-        app.buttons["Flip Section"].tap()
+        // The View tab now offers Flip while sectioned.
+        openViewPanel(app, tab: "View")
+        viewPanelRow(app, app.buttons["Flip Section"]).tap()
+        closeViewPanel(app)
 
         // Section Off restores the full model (badges disappear).
         let off = app.buttons["SectionOff"]
@@ -119,10 +99,8 @@ final class SectionDisplayUITests: XCTestCase {
         XCTAssertFalse(flip.exists, "Section Off should drop the section badges")
 
         // Cancel path: re-arm the picker and cancel — no section appears.
-        viewsButton.tap()
-        XCTAssertTrue(sectionButton.waitForExistence(timeout: 3),
-                      "With the section off the menu offers Section again")
-        sectionButton.tap()
+        openViewPanel(app, tab: "View")
+        viewPanelRow(app, sectionButton).tap()
         XCTAssertTrue(app.staticTexts["Choose a section plane"].waitForExistence(timeout: 3))
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertFalse(app.staticTexts["Choose a section plane"].exists)
@@ -140,9 +118,8 @@ final class SectionDisplayUITests: XCTestCase {
         let window = app.windows.firstMatch
         let viewsButton = app.buttons["ViewsMenu"]
         XCTAssertTrue(viewsButton.waitForExistence(timeout: 10))
-        viewsButton.tap()
-        XCTAssertTrue(app.buttons["Section"].waitForExistence(timeout: 3))
-        app.buttons["Section"].tap()
+        openViewPanel(app, tab: "View")
+        viewPanelRow(app, app.buttons["Section"]).tap()
         XCTAssertTrue(app.staticTexts["Choose a section plane"].waitForExistence(timeout: 3))
         let zxTile = window.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.49))
         zxTile.tap()
@@ -167,10 +144,11 @@ final class SectionDisplayUITests: XCTestCase {
         twoD.tap()
         XCTAssertEqual(twoD.value as? String, "off", "and off again")
 
-        // The Views menu mirrors the options.
-        viewsButton.tap()
-        XCTAssertTrue(app.buttons["Edit Section View"].waitForExistence(timeout: 3))
-        app.buttons["Section Off"].firstMatch.tap()
+        // The View tab mirrors the options.
+        openViewPanel(app, tab: "View")
+        _ = viewPanelRow(app, app.buttons["Edit Section View"])
+        viewPanelRow(app, app.collectionViews.buttons["Section Off"].firstMatch).tap()
+        closeViewPanel(app)
         XCTAssertFalse(twoD.waitForExistence(timeout: 1), "Section Off drops the badges")
     }
 }

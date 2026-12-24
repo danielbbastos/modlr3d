@@ -22,12 +22,14 @@ final class SettingsUITests: XCTestCase {
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
             sleep(2)
-            let settings = app.buttons["SettingsButton"]
-            XCTAssertTrue(settings.waitForExistence(timeout: 10))
-            XCTAssertGreaterThanOrEqual(settings.frame.width, 44)
-            // UIKit clips toolbar height to 36pt; verify delivered center taps,
-            // not an assumed external height for the SwiftUI content frame.
-            settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            // Settings is in the "…" menu. UIKit sizes the bar's own buttons, so
+            // verify a delivered center tap, not a frame.
+            let more = app.buttons["MoreMenu"]
+            XCTAssertTrue(more.waitForExistence(timeout: 10))
+            more.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let settings = app.buttons["Settings…"].firstMatch
+            XCTAssertTrue(settings.waitForExistence(timeout: 3))
+            settings.tap()
             XCTAssertTrue(app.buttons["SettingsDone"].waitForExistence(timeout: 3))
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "settings-center-\(orientation.rawValue)"
@@ -43,11 +45,11 @@ final class SettingsUITests: XCTestCase {
     /// with none is dropped from the menu without a warning. That hid
     /// Settings, its only route, on an iPhone in portrait and then (with an
     /// iPhone-only fix) on an iPad mini in portrait, which is REGULAR width.
-    /// So this runs on every device, with no skip: on the iPad Pro 13" the
-    /// gear sits in the bar, on the iPhone 17 Pro and the iPad mini in
-    /// portrait it is in "…".
+    /// Settings now has a "…" menu of its own (`MoreMenu`), which the bar can
+    /// still fold into its overflow. So this runs on every device, with no
+    /// skip.
     ///
-    /// The overflow row is found by title: it does not carry the toolbar
+    /// An overflow row is found by title: it does not carry the toolbar
     /// item's `accessibilityIdentifier` (gotcha 58).
     func testSettingsOpensFromToolbarAtAnyWidthInBothOrientations() throws {
         let app = XCUIApplication()
@@ -59,16 +61,20 @@ final class SettingsUITests: XCTestCase {
             XCUIDevice.shared.orientation = orientation
             sleep(2)
             let width = app.windows.firstMatch.frame.width
-            let gear = app.buttons["SettingsButton"]
-            if gear.exists && gear.isHittable {
-                gear.tap()
+            let more = app.buttons["MoreMenu"]
+            if more.exists && more.isHittable {
+                openSettingsSheet(app)
             } else {
                 let overflow = app.navigationBars.buttons.matching(
                     NSPredicate(format: "label CONTAINS[c] 'more'")).firstMatch
                 XCTAssertTrue(overflow.waitForExistence(timeout: 5),
-                              "At \(width)pt Settings is not in the bar, so the bar should offer \"…\"")
+                              "At \(width)pt the app's menu is not in the bar, so the bar should offer \"…\"")
                 overflow.tap()
-                let row = app.buttons["Settings"].firstMatch
+                let menu = app.buttons["More"].firstMatch
+                XCTAssertTrue(menu.waitForExistence(timeout: 5),
+                              "At \(width)pt the bar's overflow has no More row: its label lost its Text")
+                menu.tap()
+                let row = app.buttons["Settings…"].firstMatch
                 XCTAssertTrue(row.waitForExistence(timeout: 5),
                               "At \(width)pt the \"…\" menu has no Settings row: its label lost its Text")
                 row.tap()
@@ -103,7 +109,7 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(rail.waitForExistence(timeout: 5))
 
         func setPaletteSide(_ title: String) {
-            app.buttons["SettingsButton"].tap()
+            openSettingsSheet(app)
             XCTAssertTrue(app.buttons["SettingsDone"].waitForExistence(timeout: 3))
             let form = app.collectionViews.firstMatch
             let side = app.segmentedControls["SettingsPaletteSide"].firstMatch
@@ -190,7 +196,7 @@ final class SettingsUITests: XCTestCase {
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
             sleep(2)
-            for identifier in ["SettingsButton", "ItemsButton", "HistoryButton", "SketchGroup"] {
+            for identifier in ["MoreMenu", "ItemsButton", "HistoryButton", "SketchGroup"] {
                 let control = app.buttons[identifier]
                 XCTAssertTrue(control.exists, "\(identifier) exists with accessibility text")
                 XCTAssertTrue(control.isHittable, "\(identifier) remains reachable")
@@ -234,10 +240,10 @@ final class SettingsUITests: XCTestCase {
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
-        XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["MoreMenu"].waitForExistence(timeout: 10))
 
         func openSingleKeyPicker(_ target: XCUIApplication) -> XCUIElement {
-            target.buttons["SettingsButton"].tap()
+            openSettingsSheet(target)
             XCTAssertTrue(target.buttons["SettingsDone"].waitForExistence(timeout: 3))
             let form = target.collectionViews.firstMatch
             let picker = target.segmentedControls["SettingsSingleKeyAction"].firstMatch
@@ -269,19 +275,24 @@ final class SettingsUITests: XCTestCase {
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
         app.launch()
-        XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         let identifiers = ["SnapToGridToggle", "SnapToSketchGuidelinesToggle",
                            "SnapToSketchGuidepointsToggle",
                            "SnapToFaceGuidepointsToggle", "SnapToDistantEdgesToggle", "ShowSnapHintsToggle"]
+        let form = app.collectionViews.firstMatch
         func reveal(_ identifier: String) -> XCUIElement {
+            // A row can count as hittable just past the sheet's bottom edge,
+            // where a tap lands outside and closes the sheet.
+            func inSheet(_ toggle: XCUIElement) -> Bool {
+                toggle.exists && toggle.isHittable && toggle.frame.maxY < form.frame.maxY - 10
+            }
             for _ in 0..<10 {
                 let toggle = app.switches[identifier].firstMatch
-                if toggle.exists && toggle.isHittable {
+                if inSheet(toggle) {
                     // The list may still be gliding from the last swipe;
                     // only trust a row that is still there once it stops.
                     sleep(1)
-                    if toggle.exists && toggle.isHittable { return toggle }
+                    if inSheet(toggle) { return toggle }
                     continue
                 }
                 // Short drags, so a row near the edge isn't flung past.
@@ -319,8 +330,7 @@ final class SettingsUITests: XCTestCase {
         // defaults, and this test is about what survives an ordinary relaunch.
         app.launchEnvironment.removeValue(forKey: "M3D_RESET_STORE")
         app.launch()
-        XCTAssertTrue(app.buttons["SettingsButton"].waitForExistence(timeout: 10))
-        app.buttons["SettingsButton"].tap()
+        openSettingsSheet(app)
         for identifier in identifiers {
             let toggle = reveal(identifier)
             XCTAssertEqual(toggle.value as? String, "0", "Explicit off must survive relaunch")
@@ -347,7 +357,7 @@ final class SettingsUITests: XCTestCase {
         p(0.45, 0.45).tap()
         XCTAssertTrue(app.staticTexts["Extrude"].waitForExistence(timeout: 5))
         typeExtrudeHeight(app); sleep(1)
-        selectBody(app, at: p(0.5, 0.5))
+        selectBody(app, atCorner: p(0.68, 0.62))
     }
 
     func testUnitSwitchRelabelsInfoBarLive() throws {
@@ -369,7 +379,7 @@ final class SettingsUITests: XCTestCase {
         // Settings persist across runs on the same simulator — normalize to
         // mm through the UI first, then flip to inches, then restore.
         func setUnit(_ symbol: String) {
-            app.buttons["SettingsButton"].tap()
+            openSettingsSheet(app)
             XCTAssertTrue(app.buttons["SettingsDone"].waitForExistence(timeout: 3))
             app.buttons[symbol].firstMatch.tap()
             app.buttons["SettingsDone"].tap()

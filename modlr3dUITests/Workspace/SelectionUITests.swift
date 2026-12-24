@@ -31,6 +31,7 @@ final class SelectionUITests: XCTestCase {
     func testItemsNameSingleTapSelectsWithoutOpeningRenameKeyboard() throws {
         let app = launchSeeded()
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.85)).tap()
+        sleep(1) // the corner buttons settle once the selection's bar leaves
         app.buttons["ItemsButton"].tap()
         let name = app.descendants(matching: .any)["ItemName-Box"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 3))
@@ -125,15 +126,14 @@ final class SelectionUITests: XCTestCase {
         let app = launchSeeded()
         let window = app.windows.firstMatch
 
-        // Long-press candidates around the seeded box center (camera-fit
-        // variance); the popup lists pickAllBodies hits by name (spec §8.3).
+        // Long-press candidates on the seeded box (camera-fit variance), clear
+        // of the move gizmo at its centre; the popup lists pickAllBodies hits
+        // by name (spec §8.3).
         let title = app.staticTexts["Select Through"]
         let candidates: [CGVector] = [
-            CGVector(dx: 0.50, dy: 0.55),
-            CGVector(dx: 0.46, dy: 0.50),
-            CGVector(dx: 0.54, dy: 0.50),
-            CGVector(dx: 0.50, dy: 0.45),
-            CGVector(dx: 0.42, dy: 0.55),
+            CGVector(dx: 0.30, dy: 0.57),
+            CGVector(dx: 0.45, dy: 0.64),
+            CGVector(dx: 0.70, dy: 0.57),
         ]
         for offset in candidates where !title.exists {
             window.coordinate(withNormalizedOffset: offset).press(forDuration: 0.8)
