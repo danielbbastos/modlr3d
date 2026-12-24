@@ -2,10 +2,11 @@
 //  LoftHistoryEditTests.swift
 //  modlr3dTests
 //
-//  A loft step edited from History: its settings as one undo step each, its
-//  sections re-picked (add, remove, reorder, cancel, refusals), a face
-//  section on the body the loft joined, an old loft kept as it was until its
-//  first edit, and the warning a mesh result leaves on its row.
+//  A loft step edited from History: its settings as one undo step each, the
+//  Loft tool opened on it from its row (settings, sections added, removed
+//  and reordered as one edit, cancel, refusals), a face section on the body
+//  the loft joined, an old loft kept as it was until its first edit, and the
+//  warning a mesh result leaves on its row.
 //
 //  The squares are 4 x 4 over world x 0…4, z -4…0 at y 0, 10 and 20: two
 //  of them loft at G0 to a 160 prism.
@@ -22,6 +23,7 @@ final class LoftHistoryEditTests: XCTestCase {
 
     override func tearDown() {
         #if DEBUG
+        waitUntil("in-flight loft jobs finish") { EditorViewModel.LoftPreviewDebug.jobsInFlight == 0 }
         LoftSolidKit.debugForceKernelFailure = false
         #endif
         super.tearDown()
@@ -185,31 +187,109 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertNil(design(vm, id), "undo gives the old loft back")
     }
 
-    // MARK: Sections
+    // MARK: Editing in the Loft tool
+
+    private func sections(_ vm: EditorViewModel) -> [LoftToolSection]? {
+        vm.toolContext?.loftEdit == nil ? nil : vm.toolContext?.loftSections
+    }
+
+    func testTappingTheRowOpensTheLoftToolOnIt() throws {
+        let (vm, id, body, _) = try lofted(through: [0, 10])
+        vm.setFeatureOption(id, key: .loftEndContinuity, choice: LoftContinuity.normal.title)
+        settle(vm)
+        vm.editFeatureScalar(id, key: .loftEndMagnitude, value: 2)
+        settle(vm)
+        XCTAssertTrue(try row(vm, id).opensInTool, "a tap on its name is the row's")
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles)
+        XCTAssertTrue(vm.showToolOptions, "its window is open")
+        XCTAssertTrue(vm.toolHasOptions)
+        XCTAssertEqual(vm.toolOutline?.editedLoft, id)
+        XCTAssertEqual(vm.toolOutline?.loftSectionNames, ["Profile 1", "Profile 2"])
+        XCTAssertEqual(vm.toolOutline?.loftChoices?.end, .normal)
+        XCTAssertEqual(vm.loftMagnitude(.end), 2)
+        XCTAssertEqual(vm.toolOutline?.booleanOverride, .newBody, "the recorded Result")
+        XCTAssertEqual(vm.loftEndHandles.count, 2)
+        XCTAssertNotNil(vm.loftPreviewDrawable)
+        XCTAssertFalse(vm.scene.bodies.contains { $0.id == body }, "its own result is not drawn")
+        XCTAssertTrue(try row(vm, id).options.isEmpty, "the window has them")
+        XCTAssertTrue(try row(vm, id).scalars.isEmpty)
+        let instance = vm.toolContext?.instance
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.toolContext?.instance, instance, "a second tap does nothing")
+
+        vm.cancelToolFromPill()
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == body }, "drawn again")
+        XCTAssertFalse(try row(vm, id).options.isEmpty)
+    }
+
+    func testASettingChangedInTheToolIsOneUndoStep() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let undoBefore = vm.session.undoStack.undoCommands.count
+        vm.selectHistoryRow(id)
+        vm.setLoftContinuity(.end, .normal)
+        vm.setLoftMagnitude(.end, 1.5)
+        XCTAssertEqual(design(vm, id)?.end.continuity, .positional, "nothing applied before Done")
+        vm.commitTool()
+        settle(vm)
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(design(vm, id)?.end.continuity, .normal)
+        XCTAssertEqual(design(vm, id)?.end.magnitude.value, 1.5)
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore + 1)
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(design(vm, id)?.end.continuity, .positional)
+    }
+
+    func testDoneWithoutAChangeAddsNoUndoStep() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        let before = String(describing: kind(vm, id))
+        let undoBefore = vm.session.undoStack.undoCommands.count
+        vm.selectHistoryRow(id)
+        vm.commitTool()
+        settle(vm)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore)
+        XCTAssertEqual(String(describing: kind(vm, id)), before)
+    }
+
+    func testASuppressedLoftIsOnlySelected() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        vm.setFeatureSuppressed(id, true)
+        settle(vm)
+        XCTAssertFalse(vm.beginLoftEdit(id))
+        XCTAssertNotEqual(vm.mode, .pickingLoftProfiles)
+        XCTAssertNil(vm.toolContext)
+    }
 
     func testSectionsAreAddedRemovedAndReorderedAsOneEdit() throws {
         let (vm, id, body, sketches) = try lofted(through: [0, 10])
         XCTAssertEqual(vm.referenceEditLabel(id), "Edit Sections")
         XCTAssertTrue(vm.beginReferenceEdit(id))
-        XCTAssertEqual(vm.mode, .pickingFeatureProfile(id))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2, "starts from its sections")
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles, "the same tool")
+        XCTAssertEqual(sections(vm)?.count, 2, "starts from its sections")
         XCTAssertFalse(vm.scene.profileFills.isEmpty, "highlighted")
 
         vm.handle(.tap(ray: down(2, -2)))   // S20, above the loft
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+        XCTAssertEqual(sections(vm)?.count, 3)
         vm.handle(.tap(ray: down(2, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2, "a second tap takes it out")
+        XCTAssertEqual(sections(vm)?.count, 2, "a second tap takes it out")
         vm.handle(.tap(ray: up(2, -2)))     // S0, from below
-        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID }, [sketches[10]!.id])
+        XCTAssertEqual(sections(vm)?.map { $0.sketchID }, [sketches[10]!.id])
         vm.handle(.tap(ray: up(2, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID }, [sketches[10]!.id, sketches[0]!.id])
+        XCTAssertEqual(sections(vm)?.map { $0.sketchID }, [sketches[10]!.id, sketches[0]!.id])
         XCTAssertEqual(try XCTUnwrap(design(vm, id)).sections.count, 2, "nothing applied before Done")
+        vm.handle(.tap(ray: Ray(origin: SIMD3(100, 40, 100), direction: SIMD3(0, -1, 0))))
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles, "an empty tap is not Done")
 
         let undoBefore = vm.session.undoStack.undoCommands.count
-        vm.commitLoftSectionEdit()
+        vm.commitTool()
         settle(vm)
         XCTAssertEqual(vm.mode, .idle)
-        XCTAssertNil(vm.loftSectionEdit)
+        XCTAssertNil(vm.toolContext)
         XCTAssertEqual(design(vm, id)?.sections.compactMap(\.profileRef).map(\.sketchID),
                        [sketches[10]!.id, sketches[0]!.id])
         XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore + 1)
@@ -223,17 +303,17 @@ final class LoftHistoryEditTests: XCTestCase {
                        [sketches[0]!.id, sketches[10]!.id])
     }
 
-    /// The loft covers its middle section: a tap goes through it.
-    func testAMiddleSectionIsTakenOutThroughTheLoft() throws {
-        let (vm, id, body, sketches) = try lofted(through: [0, 10, 20])
+    /// The preview covers its middle section: a tap goes through it.
+    func testAMiddleSectionIsTakenOutThroughThePreview() throws {
+        let (vm, id, _, sketches) = try lofted(through: [0, 10, 20])
         XCTAssertTrue(vm.beginReferenceEdit(id))
-        // Down at a slant onto S10's middle, in through the loft's side.
+        // Down at a slant onto S10's middle, in through the preview's side.
         let slant = Ray(origin: SIMD3(40, 12, -2), direction: simd_normalize(SIMD3(-38, -2, 0)))
-        XCTAssertEqual(HitTester.pickBody(ray: slant, in: vm.scene)?.bodyID, body, "the loft is in front")
+        XCTAssertEqual(HitTester.pickBody(ray: slant, in: vm.scene)?.bodyID, vm.toolPreviewID, "the preview is in front")
         vm.handle(.tap(ray: slant))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID }, [sketches[0]!.id, sketches[20]!.id])
+        XCTAssertEqual(sections(vm)?.map { $0.sketchID }, [sketches[0]!.id, sketches[20]!.id])
         vm.handle(.tap(ray: slant))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.map { $0.sketchID },
+        XCTAssertEqual(sections(vm)?.map { $0.sketchID },
                        [sketches[0]!.id, sketches[20]!.id, sketches[10]!.id])
     }
 
@@ -269,15 +349,15 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertNil(vm.session.document.body(with: b), "used up by the union")
 
         XCTAssertTrue(vm.beginReferenceEdit(loft.id))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+        XCTAssertEqual(sections(vm)?.count, 2)
         vm.handle(.tap(ray: down(23, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 1, "B's top is out")
+        XCTAssertEqual(sections(vm)?.count, 1, "B's top is out")
         XCTAssertNil(vm.notice)
         vm.handle(.tap(ray: down(23, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, b, "and back in")
+        XCTAssertEqual(sections(vm)?.last?.bodyID, b, "and back in")
         vm.handle(.tap(ray: down(18, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, a, "A is still picked where it was")
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+        XCTAssertEqual(sections(vm)?.last?.bodyID, a, "A is still picked where it was")
+        XCTAssertEqual(sections(vm)?.count, 3)
     }
 
     /// A cutter a later step used up is not on screen: it covers nothing.
@@ -301,13 +381,13 @@ final class LoftHistoryEditTests: XCTestCase {
         settle(vm)
         XCTAssertNil(vm.session.document.body(with: cutter))
         XCTAssertTrue(vm.beginReferenceEdit(second.id))
-        XCTAssertNotNil(vm.loftSectionEdit?.before.bodies[cutter])
+        XCTAssertNotNil(vm.toolContext?.loftEdit?.before.bodies[cutter])
         vm.handle(.tap(ray: down(30, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, plate)
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+        XCTAssertEqual(sections(vm)?.last?.bodyID, plate)
+        XCTAssertEqual(sections(vm)?.count, 3)
     }
 
-    func testChangingAnotherLoftsSettingsClosesTheSectionPick() throws {
+    func testChangingAnotherLoftsSettingsClosesTheEdit() throws {
         let (vm, id, _, _) = try lofted(through: [0, 10])
         let loft = try XCTUnwrap(vm.session.document.features.node(id))
         let second = FeatureNode(name: "Loft 2", kind: loft.kind, outputBodyIDs: [BodyID()])
@@ -316,42 +396,42 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertTrue(vm.beginReferenceEdit(second.id))
         vm.setLoftContinuity(id, .end, title: LoftContinuity.normal.title)
         settle(vm)
-        XCTAssertNil(vm.loftSectionEdit, "it may hold what the other loft made")
+        XCTAssertNil(vm.toolContext, "it may hold what the other loft made")
         XCTAssertEqual(vm.mode, .idle)
     }
 
-    func testChangingTheLoftsOwnSettingsKeepsTheSectionPick() throws {
-        let (vm, id, _, _) = try lofted(through: [0, 10])
-        XCTAssertTrue(vm.beginReferenceEdit(id))
-        vm.setLoftContinuity(id, .end, title: LoftContinuity.normal.title)
-        settle(vm)
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
-        XCTAssertEqual(vm.mode, .pickingFeatureProfile(id))
-    }
-
-    func testAnUndoDuringTheSectionPickLeavesNoStaleSections() throws {
+    func testAnUndoDuringTheEditLeavesNoStaleSections() throws {
         let (vm, id, _, sketches) = try lofted(through: [0, 10])
         let sketch = sketches[10]!, before = sketch.entities[0]
         vm.session.perform(UpdateSketchEntityCommand(
             sketchID: sketch.id, before: before,
             after: .rect(id: before.id, min: SIMD2(0, 0), max: SIMD2(6, 4))))
         settle(vm)
-        func width(_ edit: LoftSectionEdit?) -> Double? {
-            edit?.sections.last?.input.profile.loop.map(\.x).max()
+        func width(_ vm: EditorViewModel) -> Double? {
+            sections(vm)?.last?.input.profile.loop.map(\.x).max()
         }
         XCTAssertTrue(vm.beginReferenceEdit(id))
-        XCTAssertEqual(try XCTUnwrap(width(vm.loftSectionEdit)), 6, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(width(vm)), 6, accuracy: 1e-9)
         vm.undo()
         settle(vm)
-        XCTAssertNil(vm.loftSectionEdit, "the pick held the old shape: closed")
+        XCTAssertNil(vm.toolContext, "the edit held the old shape: closed")
         XCTAssertEqual(vm.mode, .idle)
         XCTAssertTrue(vm.beginReferenceEdit(id))
-        XCTAssertEqual(try XCTUnwrap(width(vm.loftSectionEdit)), 4, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(width(vm)), 4, accuracy: 1e-9)
         vm.undo()
         settle(vm)
         XCTAssertNil(vm.session.document.features.node(id))
-        XCTAssertNil(vm.loftSectionEdit, "its loft is gone")
-        XCTAssertNotEqual(vm.mode, .pickingFeatureProfile(id))
+        XCTAssertNil(vm.toolContext, "its loft is gone")
+        XCTAssertNotEqual(vm.mode, .pickingLoftProfiles)
+    }
+
+    func testDeletingTheRowEndsTheEdit() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        vm.selectHistoryRow(id)
+        vm.deleteFeature(id)
+        settle(vm)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(vm.mode, .idle)
     }
 
     func testCancelLeavesEverythingAsItWas() throws {
@@ -360,10 +440,11 @@ final class LoftHistoryEditTests: XCTestCase {
         let undoBefore = vm.session.undoStack.undoCommands.count
         XCTAssertTrue(vm.beginReferenceEdit(id))
         vm.handle(.tap(ray: down(2, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
-        vm.cancelFeatureProfilePick()
-        XCTAssertEqual(vm.mode, .idle)
-        XCTAssertNil(vm.loftSectionEdit)
+        vm.setLoftPeriodic(true)
+        XCTAssertEqual(sections(vm)?.count, 3)
+        vm.cancelToolFromPill()
+        XCTAssertEqual(vm.mode, .idle, "not back to an extrude")
+        XCTAssertNil(vm.toolContext)
         XCTAssertEqual(String(describing: kind(vm, id)), before)
         XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore)
     }
@@ -373,11 +454,12 @@ final class LoftHistoryEditTests: XCTestCase {
         let before = String(describing: kind(vm, id))
         XCTAssertTrue(vm.beginReferenceEdit(id))
         vm.handle(.tap(ray: up(2, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 1)
-        vm.commitLoftSectionEdit()
+        XCTAssertEqual(sections(vm)?.count, 1)
+        vm.commitTool()
         XCTAssertEqual(vm.errorMessage, LoftLayout.Problem.tooFewSections.message)
         XCTAssertEqual(String(describing: kind(vm, id)), before)
-        XCTAssertEqual(vm.mode, .pickingFeatureProfile(id), "still picking, to fix it")
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles, "still editing, to fix it")
+        XCTAssertEqual(vm.toolOutline?.editedLoft, id)
     }
 
     func testAFaceOfTheLoftOrOfALaterBodyIsRefused() throws {
@@ -395,12 +477,12 @@ final class LoftHistoryEditTests: XCTestCase {
         // The loft's own side, square on from +z: no sketch lies across it.
         vm.handle(.tap(ray: Ray(origin: SIMD3(2, 5, 40), direction: SIMD3(0, 0, -1))))
         XCTAssertEqual(vm.notice, EditorViewModel.loftCycleNotice)
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+        XCTAssertEqual(sections(vm)?.count, 2)
 
         vm.notice = nil
         vm.handle(.tap(ray: down(12, -2)))
         XCTAssertEqual(vm.notice, EditorViewModel.loftCycleNotice, "made after the loft")
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
+        XCTAssertEqual(sections(vm)?.count, 2)
     }
 
     /// A 4-cube with its top at y 0 over x 20…24, z -4…0, a square at y 10
@@ -436,22 +518,25 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertEqual(OCCTKernel.volume(joined), 64 + 160, accuracy: 0.05)
 
         XCTAssertTrue(vm.beginReferenceEdit(loft.id))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2, "the face resolves on the cube before the loft")
-        XCTAssertEqual(vm.loftSectionEdit?.sections.first?.bodyID, box)
-        // On screen the loft's wall is over the cube's top here: the pick
-        // still finds the top as it was before the loft.
+        XCTAssertEqual(vm.toolOutline?.booleanOverride, .union, "as recorded")
+        XCTAssertEqual(sections(vm)?.count, 2, "the face resolves on the cube before the loft")
+        XCTAssertEqual(sections(vm)?.first?.bodyID, box)
+        let drawn = try XCTUnwrap(vm.scene.bodies.first { $0.id == box })
+        XCTAssertEqual(drawn.meshRevision, vm.toolContext?.loftEdit?.before.bodies[box]?.meshRevision,
+                       "the joined body is drawn as it was before the loft")
         vm.handle(.tap(ray: down(22, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 1, "the face it already had: out")
+        XCTAssertEqual(sections(vm)?.count, 1, "the face it already had: out")
         vm.handle(.tap(ray: down(22, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.last?.bodyID, box, "and back in, last")
+        XCTAssertEqual(sections(vm)?.last?.bodyID, box, "and back in, last")
         vm.handle(.tap(ray: down(28, -2)))  // S20 over the square at y 10
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 3)
+        XCTAssertEqual(sections(vm)?.count, 3)
         vm.handle(.tap(ray: down(28, -2)))
-        XCTAssertEqual(vm.loftSectionEdit?.sections.count, 2)
-        vm.commitLoftSectionEdit()
+        XCTAssertEqual(sections(vm)?.count, 2)
+        vm.commitTool()
         settle(vm)
         XCTAssertNil(vm.errorMessage)
-        guard case let .loft(_, _, edited?)? = kind(vm, loft.id) else { return XCTFail("a designed loft") }
+        guard case let .loft(_, boolean, edited?)? = kind(vm, loft.id) else { return XCTFail("a designed loft") }
+        XCTAssertEqual(boolean.op, .union, "the Result stays as recorded")
         XCTAssertNotNil(edited.sections[0].profileRef)
         XCTAssertNotNil(edited.sections[1].faceRef)
         XCTAssertNil(vm.session.lastEvalErrors[loft.id])
@@ -462,13 +547,13 @@ final class LoftHistoryEditTests: XCTestCase {
     func testAnOldLoftIsConvertedByASectionEdit() throws {
         let (vm, id, _, sketches) = try lofted(through: [0, 10], designed: false)
         XCTAssertTrue(vm.beginReferenceEdit(id))
-        vm.commitLoftSectionEdit()
+        vm.commitTool()
         settle(vm)
         XCTAssertNil(design(vm, id), "Done with the same sections changes nothing")
 
         XCTAssertTrue(vm.beginReferenceEdit(id))
         vm.handle(.tap(ray: down(2, -2)))
-        vm.commitLoftSectionEdit()
+        vm.commitTool()
         settle(vm)
         XCTAssertEqual(design(vm, id)?.sections.compactMap(\.profileRef).map(\.sketchID),
                        [sketches[0]!.id, sketches[10]!.id, sketches[20]!.id])

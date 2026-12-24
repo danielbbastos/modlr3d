@@ -781,19 +781,31 @@ nonisolated enum ApproximatePreview {
     }
 
     /// The result's edges for a blend of `size`: the two tangent lines where
-    /// the blend meets faces A and B, swept along each edge (body-local mm).
+    /// the blend meets faces A and B, swept along each chain of edges with
+    /// the wedge's mitred joints so they run on unbroken (body-local mm).
     /// The original sharp edge is not among them.
     static func blendTangentEdges(_ edges: [BlendEdge], kind: BlendKind, size: Float,
                                   filletSegments: Int = 6) -> FeatureEdgeSet {
         guard size.isFinite, size > 1e-6 else { return FeatureEdgeSet(segments: []) }
         var segments: [SIMD3<Float>] = []
         segments.reserveCapacity(edges.count * 4)
-        for e in edges {
-            let section = blendSection(e, kind: kind, size: size, segments: max(2, filletSegments)).section
-            guard let first = section.dropFirst().first, let last = section.last else { continue }
-            for offset in [first.offset, last.offset] {
-                segments.append(e.start + offset)
-                segments.append(e.end + offset)
+        for chain in blendChains(edges) {
+            let offsets = chain.edges.map { e -> [SIMD3<Float>] in
+                let section = blendSection(e, kind: kind, size: size, segments: max(2, filletSegments)).section
+                return [section[1].offset, section[section.count - 1].offset]
+            }
+            guard let rings = mitredRings(chain, offsets: offsets, extend: 0) else { continue }
+            for r in 0..<(rings.count - 1) {
+                for k in 0..<2 {
+                    segments.append(rings[r][k])
+                    segments.append(rings[r + 1][k])
+                }
+            }
+            if chain.closed, let last = rings.last, let first = rings.first {
+                for k in 0..<2 {
+                    segments.append(last[k])
+                    segments.append(first[k])
+                }
             }
         }
         return FeatureEdgeSet(segments: segments)
@@ -804,18 +816,196 @@ nonisolated enum ApproximatePreview {
         edges.map { ($0.start, $0.end) }
     }
 
-    /// The volume a blend adds or removes along each edge, as a CLOSED,
-    /// outward-wound prism per edge: the cross-section (the edge point, then
-    /// the chamfer's two end points or the fillet's arc) swept along the edge.
-    /// For a convex edge it is the wedge of material the blend removes; for a
-    /// concave edge, the fill it adds. `blendStrip` is only the blend surface;
-    /// this is its solid, for the renderer's carve and the opaque grown look.
+    /// Selected edges that run on into each other, in order, all pointing
+    /// the same way with faces A and B on the same sides.
+    struct BlendChain: Sendable {
+        var edges: [BlendEdge]
+        /// The last edge ends where the first starts.
+        var closed: Bool
+    }
+
+    /// The most a fillet facet bends from the next, in degrees: under the 20
+    /// `FeatureEdgeExtractor.previewEdges` draws a line at.
+    static let maxFacetTurn: Float = 16
+
+    /// The largest turn between two edges that still share one wedge.
+    static let chainTurn: Float = 35
+
+    /// Joins the edges into chains: two edges link at a shared endpoint when
+    /// they are the only selected ones there, have the same convexity, turn
+    /// by at most `chainTurn` and have matching faces. A round rim becomes
+    /// one closed chain; anything else stays a chain of one.
+    static func blendChains(_ edges: [BlendEdge]) -> [BlendChain] {
+        func key(_ p: SIMD3<Float>) -> PositionKey { PositionKey(p) }
+        var incident: [PositionKey: [Int]] = [:]
+        for (i, e) in edges.enumerated() {
+            incident[key(e.start), default: []].append(i)
+            incident[key(e.end), default: []].append(i)
+        }
+        let minTurn = cos(chainTurn * .pi / 180)
+        func reversed(_ e: BlendEdge) -> BlendEdge {
+            var r = e
+            r.start = e.end
+            r.end = e.start
+            return r
+        }
+        func swapped(_ e: BlendEdge) -> BlendEdge {
+            var r = e
+            r.normalA = e.normalB; r.normalB = e.normalA
+            r.tangentA = e.tangentB; r.tangentB = e.tangentA
+            return r
+        }
+        func direction(_ e: BlendEdge) -> SIMD3<Float> { simd_normalize(e.end - e.start) }
+        /// The edge linked to `e` at its end (or start), turned to carry on
+        /// from it, or nil.
+        func neighbour(of e: BlendEdge, index: Int, atEnd: Bool) -> (Int, BlendEdge)? {
+            let joint = key(atEnd ? e.end : e.start)
+            guard let ids = incident[joint], ids.count == 2, let j = ids.first(where: { $0 != index }) else {
+                return nil
+            }
+            var next = edges[j]
+            guard next.isConvex == e.isConvex else { return nil }
+            // Leaving the joint when after `e`, arriving at it when before.
+            if atEnd ? key(next.start) != joint : key(next.end) != joint { next = reversed(next) }
+            guard atEnd ? key(next.start) == joint : key(next.end) == joint else { return nil }
+            guard simd_dot(direction(e), direction(next)) >= minTurn else { return nil }
+            let same = min(simd_dot(e.normalA, next.normalA), simd_dot(e.normalB, next.normalB))
+            let swap = min(simd_dot(e.normalA, next.normalB), simd_dot(e.normalB, next.normalA))
+            if swap > same { next = swapped(next) }
+            guard max(same, swap) >= minTurn else { return nil }
+            return (j, next)
+        }
+        var used = Array(repeating: false, count: edges.count)
+        var chains: [BlendChain] = []
+        for i in edges.indices where !used[i] {
+            used[i] = true
+            var chain = [edges[i]]
+            var closed = false
+            // Forward, then (if it did not come round) backward.
+            var current = (i, edges[i])
+            while let found = neighbour(of: current.1, index: current.0, atEnd: true) {
+                if found.0 == i { closed = true; break }
+                guard !used[found.0] else { break }
+                used[found.0] = true
+                chain.append(found.1)
+                current = found
+            }
+            if !closed {
+                current = (i, edges[i])
+                while let found = neighbour(of: current.1, index: current.0, atEnd: false), !used[found.0] {
+                    used[found.0] = true
+                    chain.insert(found.1, at: 0)
+                    current = found
+                }
+            }
+            // A ring needs three edges at least to enclose anything.
+            chains.append(BlendChain(edges: chain, closed: closed && chain.count >= 3))
+        }
+        return chains
+    }
+
+    /// One ring of points per joint of the chain: each segment's section
+    /// `offsets` projected along it onto the mitre plane between it and its
+    /// neighbour, the two averaged so both segments share the very same
+    /// points. Open ends extend `extend` along the edge. Nil when a joint
+    /// collapses: some point runs backwards along a segment (the blend is
+    /// too big for how sharply the chain curves).
+    static func mitredRings(_ chain: BlendChain, offsets: [[SIMD3<Float>]], extend: Float) -> [[SIMD3<Float>]]? {
+        let edges = chain.edges
+        let count = edges.count
+        guard count > 0, offsets.count == count, let width = offsets.first?.count,
+              offsets.allSatisfy({ $0.count == width }) else { return nil }
+        let dirs = edges.map { simd_normalize($0.end - $0.start) }
+        func mitred(_ o: SIMD3<Float>, _ d: SIMD3<Float>, _ m: SIMD3<Float>) -> SIMD3<Float> {
+            o - d * (simd_dot(o, m) / simd_dot(d, m))
+        }
+        var rings: [[SIMD3<Float>]] = []
+        for r in 0...(chain.closed ? count - 1 : count) {
+            let after = r < count ? r : nil
+            var before: Int? = r > 0 ? r - 1 : nil
+            if chain.closed, r == 0 { before = count - 1 }
+            switch (before, after) {
+            case let (b?, a?):
+                let m = simd_normalize(dirs[b] + dirs[a])
+                let joint = edges[a].start
+                rings.append((0..<width).map { k in
+                    joint + 0.5 * (mitred(offsets[b][k], dirs[b], m) + mitred(offsets[a][k], dirs[a], m))
+                })
+            case let (nil, a?):
+                rings.append(offsets[a].map { edges[a].start - dirs[a] * extend + $0 })
+            case let (b?, nil):
+                rings.append(offsets[b].map { edges[b].end + dirs[b] * extend + $0 })
+            case (nil, nil):
+                return nil
+            }
+        }
+        for i in 0..<count {
+            let from = rings[i], to = rings[(i + 1) % rings.count]
+            for k in 0..<width where simd_dot(to[k] - from[k], dirs[i]) <= 0 { return nil }
+        }
+        return rings
+    }
+
+    /// The volume a blend adds or removes, as one CLOSED, outward-wound solid
+    /// per chain of edges (`blendChains`): the cross-section (the edge point,
+    /// then the chamfer's two end points or the fillet's arc) swept along the
+    /// chain with mitred joints, so a round rim is one ring instead of
+    /// overlapping prisms. For a convex edge it is the wedge of material the
+    /// blend removes; for a concave edge, the fill it adds. `blendStrip` is
+    /// only the blend surface; this is its solid, for the renderer's carve,
+    /// the opaque grown look and the result's CSG (one mesh per chain, since
+    /// different chains can still overlap at a corner).
     ///
     /// `pad` (body-local mm) displaces the section away from the faces it
     /// touches so the wedge no longer shares them with the source body (a
     /// depth tie): positive grows it OUT of the body (a carving wedge contains
     /// the faces' corner strictly), negative sinks it INTO the body (an added
-    /// fill hides its contact faces). The ends extend by |pad| along the edge.
+    /// fill hides its contact faces). Open ends extend by |pad| along the
+    /// edge. A carving wedge also reaches well outside the body (at least
+    /// 0.15 × size) so a curved wall that bulges past its tangent plane is
+    /// cut too, instead of leaving a fin.
+    ///
+    /// Nil when a joint collapses (the size is too big for the curve).
+    static func blendWedges(
+        _ edges: [BlendEdge],
+        kind: BlendKind,
+        size: Float,
+        filletSegments: Int = 6,
+        pad: Float = 0
+    ) -> [RenderMesh]? {
+        guard size.isFinite, size > 1e-6, !edges.isEmpty else { return [] }
+        #if DEBUG
+        Debug.recordBlendStrip()
+        #endif
+        let padding = pad.isFinite ? pad : 0
+        // A sharp edge's fillet turns past 90°: more facets keep each one's
+        // bend under the crease angle, or they would show as edges.
+        let turn = (edges.map(\.halfAngle).max() ?? 0) * 2 * 180 / .pi
+        let n = max(2, filletSegments, Int((turn / maxFacetTurn).rounded(.up)))
+        var out: [RenderMesh] = []
+        for chain in blendChains(edges) {
+            let sections = chain.edges.map { wedgeSection($0, kind: kind, size: size, segments: n, pad: padding) }
+            guard let rings = mitredRings(chain, offsets: sections.map(\.points), extend: abs(padding)) else {
+                return nil
+            }
+            // Shading per ring: the neighbouring segments' blend normals averaged.
+            let count = chain.edges.count
+            let ringNormals = rings.indices.map { r -> [SIMD3<Float>] in
+                let after = min(r, count - 1)
+                let before = r > 0 ? r - 1 : (chain.closed ? count - 1 : 0)
+                return zip(sections[after].normals, sections[before].normals).map { x, y in
+                    let s = x + y
+                    return simd_length(s) > 1e-9 ? simd_normalize(s) : x
+                }
+            }
+            out.append(sweep(rings: rings, normals: ringNormals, surface: sections[0].surface,
+                             closed: chain.closed))
+        }
+        return out
+    }
+
+    /// All chains' wedges as one mesh (`blendWedges`); empty when a joint
+    /// collapses.
     static func blendWedge(
         _ edges: [BlendEdge],
         kind: BlendKind,
@@ -823,82 +1013,103 @@ nonisolated enum ApproximatePreview {
         filletSegments: Int = 6,
         pad: Float = 0
     ) -> RenderMesh {
-        guard size.isFinite, size > 1e-6, !edges.isEmpty else {
-            return RenderMesh(positions: [], normals: [], indices: [])
+        let parts = blendWedges(edges, kind: kind, size: size, filletSegments: filletSegments, pad: pad) ?? []
+        return merged(parts)
+    }
+
+    /// Meshes concatenated.
+    static func merged(_ parts: [RenderMesh]) -> RenderMesh {
+        var positions: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], indices: [UInt32] = []
+        for part in parts {
+            let base = UInt32(positions.count)
+            positions += part.positions
+            normals += part.normals
+            indices += part.indices.map { $0 + base }
         }
-        #if DEBUG
-        Debug.recordBlendStrip()
-        #endif
-        let padding = pad.isFinite ? pad : 0
-        let n = max(2, filletSegments)
+        return RenderMesh(positions: positions, normals: normals, indices: indices)
+    }
 
-        var positions: [SIMD3<Float>] = []
-        var normals: [SIMD3<Float>] = []
-        var indices: [UInt32] = []
+    /// A wedge's cross-section as offsets from the edge point, fanned from
+    /// the first; `surface` lists the sides (k to k + 1) on the blend
+    /// surface, shaded by `normals`.
+    private static func wedgeSection(
+        _ e: BlendEdge, kind: BlendKind, size: Float, segments n: Int, pad: Float
+    ) -> (points: [SIMD3<Float>], normals: [SIMD3<Float>], surface: Set<Int>) {
+        let (section, surfaceNormals) = blendSection(e, kind: kind, size: size, segments: n)
+        var normals = [SIMD3<Float>.zero] + surfaceNormals
+        if kind == .chamfer { normals = [.zero, e.bisector, e.bisector] }
+        guard e.isConvex, pad > 0 else {
+            let padded = section.map { $0.offset + (pad == 0 ? .zero : $0.out * pad) }
+            return (padded, normals, Set(1..<(padded.count - 1)))
+        }
+        // Carving: the outside boundary stands `room` off both faces, and
+        // only the two contacts need the pad (the fillet's own arc touches
+        // nothing, padding it would just leave material behind).
+        let arc = section.dropFirst().map(\.offset)
+        let contacts = [arc[0] + e.normalA * pad] + arc.dropFirst().dropLast() + [arc[arc.count - 1] + e.normalB * pad]
+        let room = max(pad, 0.15 * size)
+        let cosAlpha = max(cos(e.halfAngle), 0.15)
+        let apex = e.bisector * (room / cosAlpha)
+        let points = [apex, section[1].offset + e.normalA * room] + contacts
+            + [section[section.count - 1].offset + e.normalB * room]
+        let shading = [SIMD3<Float>.zero, .zero] + normals.dropFirst() + [.zero]
+        return (points, shading, Set(2..<(1 + contacts.count)))
+    }
 
-        for e in edges {
-            let (section, surfaceNormals) = blendSection(e, kind: kind, size: size, segments: n)
-
-            let axis = e.end - e.start
-            let axisLen = simd_length(axis)
-            let along = axisLen > 1e-9 ? axis / axisLen : .zero
-            let a0 = e.start - along * abs(padding)
-            let a1 = e.end + along * abs(padding)
-            let ring = section.map { entry -> SIMD3<Float> in
-                entry.offset + (padding == 0 ? .zero : entry.out * padding)
-            }
-
-            // Orient by the signed volume of this edge's prism (divergence
-            // theorem over its triangles) so every wedge is outward-wound
-            // whichever side of the edge its section falls.
-            struct Tri { var a, b, c: SIMD3<Float>; var shading: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)? }
-            var tris: [Tri] = []
-            let m = ring.count
-            // Caps, fanned from the edge point.
+    /// Closed, outward-wound solid through `rings` (caps fanned from each
+    /// end ring's first point unless `closed`).
+    private static func sweep(rings: [[SIMD3<Float>]], normals: [[SIMD3<Float>]], surface: Set<Int>,
+                              closed: Bool) -> RenderMesh {
+        struct Tri { var a, b, c: SIMD3<Float>; var shading: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)? }
+        var tris: [Tri] = []
+        let m = rings[0].count
+        if !closed, let first = rings.first, let last = rings.last {
             for k in 1..<(m - 1) {
-                tris.append(Tri(a: a0 + ring[0], b: a0 + ring[k], c: a0 + ring[k + 1], shading: nil))
-                tris.append(Tri(a: a1 + ring[0], b: a1 + ring[k + 1], c: a1 + ring[k], shading: nil))
+                tris.append(Tri(a: first[0], b: first[k], c: first[k + 1], shading: nil))
+                tris.append(Tri(a: last[0], b: last[k + 1], c: last[k], shading: nil))
             }
-            // Sides between consecutive section points; the closing side
-            // (last point back to the edge point) and the first are the two
-            // face contacts, the rest is the blend surface.
+        }
+        let spans = closed ? rings.count : rings.count - 1
+        for r in 0..<spans {
+            let r1 = (r + 1) % rings.count
+            let p0 = rings[r], p1 = rings[r1]
             for k in 0..<m {
                 let j = (k + 1) % m
-                var shade: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)?
-                if k >= 1 && k < m - 1 {
-                    let nk = surfaceNormals[k - 1], nj = surfaceNormals[k]
-                    shade = (nk, nk, nj)
+                var shade: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)?, shade2: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)?
+                if surface.contains(k) {
+                    shade = (normals[r][k], normals[r1][k], normals[r1][j])
+                    shade2 = (normals[r][k], normals[r1][j], normals[r][j])
                 }
-                tris.append(Tri(a: a0 + ring[k], b: a1 + ring[k], c: a1 + ring[j], shading: shade))
-                var shade2: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)?
-                if let shade { shade2 = (shade.0, shade.2, surfaceNormals[k]) }
-                tris.append(Tri(a: a0 + ring[k], b: a1 + ring[j], c: a0 + ring[j], shading: shade2))
-            }
-            var volume: Float = 0
-            for t in tris { volume += simd_dot(t.a, simd_cross(t.b, t.c)) }
-            let flip = volume < 0
-
-            for t in tris {
-                let p0 = t.a, p1 = flip ? t.c : t.b, p2 = flip ? t.b : t.c
-                let cross = simd_cross(p1 - p0, p2 - p0)
-                let len = simd_length(cross)
-                let flat = len > 1e-12 ? cross / len : SIMD3<Float>(0, 0, 1)
-                let base = UInt32(positions.count)
-                positions.append(contentsOf: [p0, p1, p2])
-                if let shading = t.shading {
-                    // The blend surface keeps its analytic normals, signed to
-                    // agree with the winding.
-                    var triNormals = flip ? [shading.0, shading.2, shading.1] : [shading.0, shading.1, shading.2]
-                    for i in 0..<3 where simd_dot(triNormals[i], flat) < 0 { triNormals[i] = -triNormals[i] }
-                    normals.append(contentsOf: triNormals)
-                } else {
-                    normals.append(contentsOf: [flat, flat, flat])
-                }
-                indices.append(contentsOf: [base, base + 1, base + 2])
+                tris.append(Tri(a: p0[k], b: p1[k], c: p1[j], shading: shade))
+                tris.append(Tri(a: p0[k], b: p1[j], c: p0[j], shading: shade2))
             }
         }
-
-        return RenderMesh(positions: positions, normals: normals, indices: indices)
+        // Orient by the signed volume (divergence theorem over the
+        // triangles) whichever side of the edge the section falls.
+        var volume: Float = 0
+        for t in tris { volume += simd_dot(t.a, simd_cross(t.b, t.c)) }
+        let flip = volume < 0
+        var positions: [SIMD3<Float>] = [], meshNormals: [SIMD3<Float>] = [], indices: [UInt32] = []
+        positions.reserveCapacity(tris.count * 3)
+        for t in tris {
+            let p0 = t.a, p1 = flip ? t.c : t.b, p2 = flip ? t.b : t.c
+            let cross = simd_cross(p1 - p0, p2 - p0)
+            let len = simd_length(cross)
+            let flat = len > 1e-12 ? cross / len : SIMD3<Float>(0, 0, 1)
+            let base = UInt32(positions.count)
+            positions.append(contentsOf: [p0, p1, p2])
+            if let shading = t.shading {
+                // The blend surface keeps its analytic normals, signed to
+                // agree with the winding.
+                var triNormals = flip ? [shading.0, shading.2, shading.1] : [shading.0, shading.1, shading.2]
+                for i in 0..<3 where simd_dot(triNormals[i], flat) < 0 { triNormals[i] = -triNormals[i] }
+                meshNormals.append(contentsOf: triNormals)
+            } else {
+                meshNormals.append(contentsOf: [flat, flat, flat])
+            }
+            indices.append(contentsOf: [base, base + 1, base + 2])
+        }
+        return RenderMesh(positions: positions, normals: meshNormals, indices: indices)
     }
 
     #if DEBUG

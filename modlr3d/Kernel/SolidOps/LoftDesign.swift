@@ -216,6 +216,9 @@ nonisolated struct LoftLayout: Sendable {
         var periodic: Bool
         var sectionCount: Int
         var travel: [SIMD3<Double>]
+        /// The travel at the first and last section pointing along the
+        /// path there, for their end conditions.
+        var endTravel: (start: SIMD3<Double>, end: SIMD3<Double>)
         var planes: [SketchPlane]
         var walls: [LoftRimWalls?]
         var size: Double
@@ -273,12 +276,10 @@ nonisolated struct LoftLayout: Sendable {
         }
 
         // Which way the loft travels through each section.
-        var travel: [SIMD3<Double>] = []
-        for s in 0..<count {
+        var travel: [SIMD3<Double>] = periodic ? periodicTravel(sections: sections, centres: centres) : []
+        for s in 0..<count where !periodic {
             let ahead: SIMD3<Double>
-            if periodic {
-                ahead = centres[(s + 1) % count] - centres[(s + count - 1) % count]
-            } else if s == 0 {
+            if s == 0 {
                 ahead = centres[1] - centres[0]
             } else if s == count - 1 {
                 ahead = centres[s] - centres[s - 1]
@@ -298,6 +299,21 @@ nonisolated struct LoftLayout: Sendable {
                 let way = abs(a) > 1e-12 ? (a >= 0 ? next : -next) : n
                 travel.append(simd_dot(n, way) >= 0 ? n : -n)
             }
+        }
+        // The end conditions leave along the path, which on a closed loft
+        // need not be the way its loops wind: a stack runs up its sections
+        // and back down, so it crosses the first and last ones going down.
+        var endTravel = (start: travel[0], end: travel[count - 1])
+        if periodic {
+            func along(_ s: Int) -> SIMD3<Double> {
+                let t = travel[s]
+                var way = centres[(s + 1) % count] - centres[(s + count - 1) % count]
+                if abs(simd_dot(t, way)) < 0.05 * simd_length(way) {
+                    way = s == 0 ? centres[1] - centres[0] : centres[s] - centres[s - 1]
+                }
+                return simd_dot(t, way) < 0 ? -t : t
+            }
+            endTravel = (along(0), along(count - 1))
         }
         for s in 0..<count { outers[s].orient(along: travel[s]) }
 
@@ -373,10 +389,48 @@ nonisolated struct LoftLayout: Sendable {
             compatibles.append(compatible)
             smooths.append(smooth)
         }
-        return .success(Matched(periodic: periodic, sectionCount: count, travel: travel,
+        return .success(Matched(periodic: periodic, sectionCount: count, travel: travel, endTravel: endTravel,
                                 planes: sections.map(\.plane), walls: sections.map(\.walls), size: size,
                                 sectionV: sectionV, columns: columnsPerFamily, compatible: compatibles,
                                 smoothAfter: smooths))
+    }
+
+    /// A closed loft's travel per section. Each link to the next section is
+    /// read as a circular arc leaving along this section's normal: its
+    /// tangent at the far end says whether the next normal runs the same way
+    /// or flipped. That keeps a stack (which runs up and back down) wound one
+    /// way, and turns a true ring. Flips round the loop must be even; the
+    /// least certain one gives way.
+    private static func periodicTravel(sections: [LoftSectionInput], centres: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        let count = sections.count
+        let normals = sections.map { simd_normalize($0.plane.normal) }
+        var flips: [Bool] = [], certainty: [Double] = []
+        for a in 0..<count {
+            let b = (a + 1) % count
+            let chord = centres[b] - centres[a]
+            let length = simd_length(chord)
+            var predicted = normals[a]
+            if length > 1e-12 {
+                let c = chord / length
+                predicted = 2 * simd_dot(normals[a], c) * c - normals[a]
+            }
+            let d = simd_dot(predicted, normals[b])
+            flips.append(d < 0)
+            certainty.append(abs(d))
+        }
+        if flips.filter({ $0 }).count % 2 == 1, let weakest = certainty.indices.min(by: { certainty[$0] < certainty[$1] }) {
+            flips[weakest].toggle()
+        }
+        var travel = normals
+        var sign = 1.0
+        for s in 1..<count {
+            if flips[s - 1] { sign = -sign }
+            travel[s] = sign * normals[s]
+        }
+        let ahead = centres[1] - centres[0]
+        var way = simd_dot(travel[0], ahead)
+        if abs(way) < 0.05 * simd_length(ahead) { way = simd_dot(travel[0], centres[1] - centres[count - 1]) }
+        return way < 0 ? travel.map { -$0 } : travel
     }
 
     /// The layout from an already matched section list: end derivatives and
@@ -398,7 +452,7 @@ nonisolated struct LoftLayout: Sendable {
                 let neighbour = isEnd ? count - 2 : 1
                 let result = endDerivatives(
                     continuity: end.continuity, magnitude: end.magnitude.value, at: s, neighbour: neighbour,
-                    family: compatible, travel: m.travel[s], walls: m.walls[s],
+                    family: compatible, travel: isEnd ? m.endTravel.end : m.endTravel.start, walls: m.walls[s],
                     loopIndex: columns[s].first?.loopIndex ?? f, columns: columns[s], size: m.size)
                 switch result {
                 case let .failure(problem): return .failure(problem)

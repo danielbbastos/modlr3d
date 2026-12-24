@@ -39,6 +39,26 @@ nonisolated enum ApproximateLoft {
                                budget: draft ? maxDraftTriangles : maxWallTriangles)
         let rings = layout.rings(grid)
         let rows = grid.v.count
+        // Closed, which way du × dv faces depends on which way the path runs
+        // round: turn every family inside out when the outer one encloses
+        // negative volume.
+        var inward = false
+        if layout.isPeriodic, let outer = rings.points.first {
+            var volume = 0.0
+            let n = outer[0].count
+            for r in 0..<(rows - 1) {
+                for i in 0..<n {
+                    let j = (i + 1) % n
+                    let a = outer[r][i], b = outer[r][j], c = outer[r + 1][j], d = outer[r + 1][i]
+                    volume += simd_dot(a, simd_cross(b, c)) + simd_dot(a, simd_cross(c, d))
+                }
+            }
+            inward = volume < 0
+        }
+        func out(_ p: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>),
+                 _ n: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)) {
+            if inward { emit((p.0, p.2, p.1), (-n.0, -n.2, -n.1)) } else { emit(p, n) }
+        }
         for f in rings.points.indices {
             let points = rings.points[f], nIn = rings.arriving[f], nOut = rings.leaving[f]
             let n = points[0].count
@@ -50,9 +70,9 @@ nonisolated enum ApproximateLoft {
                     let a = points[r][i], b = points[r][j], c = points[r + 1][j], d = points[r + 1][i]
                     let na = nOut[r][i], nb = nIn[r][j], nc = nIn[r + 1][j], nd = nOut[r + 1][i]
                     if hole {
-                        emit((a, c, b), (-na, -nc, -nb)); emit((a, d, c), (-na, -nd, -nc))
+                        out((a, c, b), (-na, -nc, -nb)); out((a, d, c), (-na, -nd, -nc))
                     } else {
-                        emit((a, b, c), (na, nb, nc)); emit((a, c, d), (na, nc, nd))
+                        out((a, b, c), (na, nb, nc)); out((a, c, d), (na, nc, nd))
                     }
                 }
             }
@@ -64,7 +84,7 @@ nonisolated enum ApproximateLoft {
             let all = loops.flatMap { $0 }
             let tri = layout.capTriangles(loops, section: s, facing: facing)
             for t in stride(from: 0, to: tri.count - 2, by: 3) {
-                emit((all[tri[t]], all[tri[t + 1]], all[tri[t + 2]]), (facing, facing, facing))
+                out((all[tri[t]], all[tri[t + 1]], all[tri[t + 2]]), (facing, facing, facing))
             }
         }
         return (rings, grid)

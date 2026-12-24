@@ -326,8 +326,11 @@ extension EditorViewModel {
         // off the source's faces: out of the body to carve, into it to fuse.
         let longest = edges.map { simd_length($0.end - $0.start) }.max() ?? 0
         let pad = Self.approxSlabPad(extent: longest)
-        let mesh = ApproximatePreview.blendWedge(edges, kind: kind, size: local,
-                                                 pad: isAdditive ? -pad : pad)
+        // One wedge per chain of edges; none when the size is too big for
+        // the curve, so the exact build shows instead of garbage.
+        guard let parts = ApproximatePreview.blendWedges(edges, kind: kind, size: local,
+                                                         pad: isAdditive ? -pad : pad) else { return false }
+        let mesh = ApproximatePreview.merged(parts)
         guard mesh.triangleCount > 0 else { return false }
 
         let tangentEdges = ApproximatePreview.blendTangentEdges(edges, kind: kind, size: local)
@@ -337,7 +340,7 @@ extension EditorViewModel {
                                    edges: tangentEdges)
         let request = ApproximateResult.Request(source: source, slab: mesh, isAdditive: isAdditive,
                                                 value: value, cache: approxBlendSourceCache,
-                                                slabEdges: tangentEdges, pad: pad)
+                                                slabEdges: tangentEdges, pad: pad, slabParts: parts)
         if let job = approxBlendResultJobs.submit(request) { startApproximateBlendResultJob(job) }
 
         approxBlendPauseGeneration &+= 1

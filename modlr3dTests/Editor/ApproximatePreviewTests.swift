@@ -516,6 +516,36 @@ final class ApproximatePreviewTests: XCTestCase {
         }
     }
 
+    /// A round rim's facets chain into one ring: its wedge is one closed
+    /// solid, and so are its tangent lines unbroken.
+    func testARoundRimWedgeIsOneClosedRing() throws {
+        let cylinder = try XCTUnwrap(OCCTKernel.primitiveShape(.cylinder(radius: 40, height: 50), placement: .identity))
+        let body = try XCTUnwrap(STEPKit.body(from: cylinder, name: "Cylinder", revision: 1))
+        let rim = EdgeTopology.selectableEdges(from: body.render).filter {
+            abs($0.midpoint.y - 50) < 1e-3 && ($0.kernelEdge != nil || $0.isConvex)
+        }
+        let frames = ApproximatePreview.blendEdges(from: rim)
+        XCTAssertGreaterThan(frames.count, 16)
+        let chains = ApproximatePreview.blendChains(frames)
+        XCTAssertEqual(chains.count, 1)
+        XCTAssertEqual(chains.first?.closed, true)
+        XCTAssertEqual(chains.first?.edges.count, frames.count)
+        for kind in [BlendKind.chamfer, .fillet] {
+            for pad: Float in [0, 0.05] {
+                let parts = try XCTUnwrap(ApproximatePreview.blendWedges(frames, kind: kind, size: 3, pad: pad))
+                XCTAssertEqual(parts.count, 1)
+                let wedge = try XCTUnwrap(parts.first)
+                assertClosedManifold(wedge, "\(kind) pad \(pad)")
+                XCTAssertGreaterThan(signedVolume(of: wedge), 0)
+            }
+            // The tangent lines join end to end: every point is used twice.
+            let lines = ApproximatePreview.blendTangentEdges(frames, kind: kind, size: 3).segments
+            var uses: [Welded: Int] = [:]
+            for p in lines { uses[weld(p), default: 0] += 1 }
+            XCTAssertTrue(uses.values.allSatisfy { $0 == 2 }, "\(kind)")
+        }
+    }
+
     func testChamferWedgeVolumeAndCarvePadding() throws {
         let edge = SelectableEdge(
             start: SIMD3(-5, 12, 15), end: SIMD3(5, 12, 15),

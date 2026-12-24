@@ -188,7 +188,8 @@ extension EditorViewModel {
     }
 
     /// Loft from the armed profile, or from the selected flat face: it is
-    /// section 1, and taps append more in order.
+    /// section 1, and taps append more in order. Profiles picked one after
+    /// another are all its sections, in that order.
     func beginLoftProfilePick() {
         if canStartLoftFromFace {
             beginLoftFromFace()
@@ -204,9 +205,10 @@ extension EditorViewModel {
             ref: .profile(profileRef(profile: context.profile, holes: context.holes, sketchID: sketchID)),
             input: LoftSectionInput(profile: context.profile, holes: context.holes, plane: context.plane),
             sketchID: sketchID)
-        context.loftSections = [first]
+        let sections = context.pickedProfiles.count >= 2 ? context.pickedProfiles : [first]
+        context.loftSections = sections
         context.preview = nil
-        setLoftDesign(LoftDesign(sections: [first.ref]), in: &context)
+        setLoftDesign(LoftDesign(sections: sections.map(\.ref)), in: &context)
         toolContext = context
         mode = .pickingLoftProfiles
     }
@@ -232,11 +234,17 @@ extension EditorViewModel {
         mode = .pickingLoftProfiles
     }
 
-    /// Cancel: a loft started from a sketch goes back to its plain extrude,
-    /// one started from a face to that face, selected.
+    /// Cancel: a loft started from a sketch goes back to its plain extrude
+    /// (profiles of several sketches stay picked, at 0), one started from a
+    /// face to that face, selected. Editing a loft step closes with nothing
+    /// changed.
     func cancelLoftProfilePick() {
         guard case .pickingLoftProfiles = mode else { return }
         resetExtrudeEntryClaim()
+        if toolContext?.loftEdit != nil {
+            cancelTool()
+            return
+        }
         if let back = loftReturn {
             loftReturn = nil
             toolContext = back.context
@@ -247,11 +255,21 @@ extension EditorViewModel {
             mode = .idle
             return
         }
-        context.kind = .extrude(distance: 2)
+        context.kind = .extrude(distance: context.spansSketches ? 0 : 2)
         context.loftSections = []
         rebuildToolPreview(&context)
         toolContext = context
         mode = .extruding
+    }
+
+    /// A profile under a tap as a section.
+    func loftToolSection(
+        _ hit: (profile: Profile, holes: [Profile], plane: SketchPlane, sketchID: SketchID, distance: Float)
+    ) -> LoftToolSection {
+        LoftToolSection(
+            ref: .profile(profileRef(profile: hit.profile, holes: hit.holes, sketchID: hit.sketchID)),
+            input: LoftSectionInput(profile: hit.profile, holes: hit.holes, plane: hit.plane),
+            sketchID: hit.sketchID)
     }
 
     // MARK: Sections
@@ -264,6 +282,14 @@ extension EditorViewModel {
         guard !isComputingLoftCommit else { return }
         guard var context = toolContext, context.loftDesign != nil else {
             cancelTool()
+            return
+        }
+        if let edit = context.loftEdit {
+            let before = context.loftSections.map(\.ref)
+            pickLoftEditSection(&context, edit: edit, ray: ray)
+            guard context.loftSections.map(\.ref) != before else { return }
+            syncLoftSections(&context)
+            toolContext = context
             return
         }
         let profile = profileHit(ray: ray)
@@ -302,10 +328,7 @@ extension EditorViewModel {
             removeLoftSection(at: index)
             return
         }
-        context.loftSections.append(LoftToolSection(
-            ref: .profile(profileRef(profile: hit.profile, holes: hit.holes, sketchID: hit.sketchID)),
-            input: LoftSectionInput(profile: hit.profile, holes: hit.holes, plane: hit.plane),
-            sketchID: hit.sketchID))
+        context.loftSections.append(loftToolSection(hit))
         syncLoftSections(&context)
         toolContext = context
     }
@@ -786,6 +809,10 @@ extension EditorViewModel {
     func commitLoftWhenReady() {
         guard !isComputingLoftCommit, !isDraggingLoftMagnitude, var context = toolContext,
               let input = currentLoftInput else { return }
+        if context.loftEdit != nil {
+            commitLoftEdit()
+            return
+        }
         guard context.loftSections.count >= 2 else {
             showNotice(LoftLayout.Problem.tooFewSections.message)
             return

@@ -489,6 +489,119 @@ final class LoftToolTests: XCTestCase {
         XCTAssertNotNil(vm.notice)
     }
 
+    // MARK: Profiles of several sketches
+
+    /// Across to the square at `y` from the side, just above its plane, so
+    /// no other plane lies in between.
+    private func side(_ y: Double) -> Ray {
+        Ray(origin: SIMD3(40, Float(y) + 0.5, -2), direction: simd_normalize(SIMD3<Float>(-38, -0.5, 0)))
+    }
+
+    /// Squares at y 0, 10 and 20, each in its own sketch, tapped in order.
+    private func pickedAcross() throws -> (EditorViewModel, [Sketch]) {
+        let vm = try makeViewModel()
+        let sketches = [square(0), square(10), square(20)]
+        for sketch in sketches { vm.session.perform(AddSketchCommand(sketch: sketch)) }
+        vm.handle(.tap(ray: side(0)))
+        XCTAssertEqual(vm.mode, .extruding)
+        vm.handle(.tap(ray: side(10)))
+        vm.handle(.tap(ray: side(20)))
+        return (vm, sketches)
+    }
+
+    private func armedFills(_ vm: EditorViewModel) -> Int {
+        vm.scene.profileFills.filter { $0.color == SIMD4<Float>(0.16, 0.55, 1.0, 0.45) }.count
+    }
+
+    func testProfilesOfThreeSketchesLoftInTapOrderAtOnce() throws {
+        let (vm, sketches) = try pickedAcross()
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(vm.toolContext?.pickedProfiles.map(\.sketchID), sketches.map(\.id))
+        XCTAssertEqual(vm.toolOutline?.spansSketches, true)
+        XCTAssertEqual(vm.toolOutline?.pickedProfileCount, 3)
+        XCTAssertEqual(armedFills(vm), 3, "each lights up")
+        XCTAssertNil(vm.pullArrowState, "nothing to pull")
+        XCTAssertFalse(vm.beginToolDrag(ray: side(0)))
+        vm.setExtrudeDistance(5)
+        XCTAssertEqual(vm.toolContext?.distance, 0)
+        XCTAssertFalse(vm.toolHasOptions)
+        XCTAssertFalse(ToolPillState.canApply(vm))
+        XCTAssertEqual(ToolPillState.description(vm), "3 profiles selected. Tap Loft to join them.")
+        XCTAssertEqual(ToolPillState.pickCount(vm), "3 profiles")
+        vm.beginRevolveAxisPick()
+        vm.beginSweepPathPick()
+        XCTAssertEqual(vm.mode, .extruding, "Revolve and Sweep take one profile")
+
+        XCTAssertTrue(vm.runCommand("model.loft", honoringSingleKeyAction: false))
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles)
+        XCTAssertEqual(vm.toolContext?.loftSections.map(\.sketchID), sketches.map(\.id), "in tap order")
+        XCTAssertNotNil(vm.loftPreviewDrawable, "the preview is up at once")
+        XCTAssertEqual(try exactVolume(vm), 320, accuracy: 0.05)
+        let undoBefore = vm.session.undoStack.undoCommands.count
+        vm.commitTool()
+        waitCommitted(vm)
+        XCTAssertEqual(OCCTKernel.volume(try XCTUnwrap(vm.session.document.bodies.first?.brep)), 320, accuracy: 0.05)
+        XCTAssertEqual(vm.session.undoStack.undoCommands.count, undoBefore + 1)
+    }
+
+    func testAPickedProfileIsTakenOutAndTheFirstOutReArmsFromTheNext() throws {
+        let (vm, sketches) = try pickedAcross()
+        vm.handle(.tap(ray: side(10)))
+        XCTAssertEqual(vm.toolContext?.pickedProfiles.map(\.sketchID), [sketches[0].id, sketches[2].id])
+        XCTAssertEqual(armedFills(vm), 2)
+        vm.handle(.tap(ray: side(0)))
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(vm.toolContext?.sketchID, sketches[2].id, "armed on the next one")
+        XCTAssertEqual(vm.toolContext?.pickedProfiles.count, 1)
+        XCTAssertEqual(vm.toolOutline?.spansSketches, false)
+        XCTAssertNotNil(vm.pullArrowState, "a plain extrude again")
+        vm.setExtrudeDistance(3)
+        XCTAssertEqual(vm.toolContext?.distance, 3)
+    }
+
+    func testAnEmptyTapClearsThePicks() throws {
+        let (vm, _) = try pickedAcross()
+        vm.handle(.tap(ray: Ray(origin: SIMD3(100, 40, 100), direction: SIMD3(0, -1, 0))))
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertEqual(armedFills(vm), 0)
+    }
+
+    func testBackFromTheLoftReturnsToThePicks() throws {
+        let (vm, sketches) = try pickedAcross()
+        vm.beginLoftProfilePick()
+        XCTAssertEqual(vm.toolContext?.loftSections.count, 3)
+        vm.cancelToolFromPill()
+        XCTAssertEqual(vm.mode, .extruding)
+        XCTAssertEqual(vm.toolContext?.distance, 0)
+        XCTAssertEqual(vm.toolContext?.pickedProfiles.map(\.sketchID), sketches.map(\.id))
+        XCTAssertNil(vm.pullArrowState)
+        XCTAssertEqual(armedFills(vm), 3)
+    }
+
+    func testExtrasOfTheSameSketchStillExtrudeAndAPullIgnoresOtherSketches() throws {
+        let vm = try makeViewModel()
+        let pair = Sketch(name: "Pair", plane: .offsetGround(y: 0), entities: [
+            .rect(id: UUID(), min: SIMD2(0, 0), max: SIMD2(4, 4)),
+            .rect(id: UUID(), min: SIMD2(6, 0), max: SIMD2(10, 4)),
+        ])
+        vm.session.perform(AddSketchCommand(sketch: pair))
+        vm.session.perform(AddSketchCommand(sketch: square(10, u: 20)))
+        vm.handle(.tap(ray: down(2, -2)))
+        vm.handle(.tap(ray: down(8, -2)))
+        XCTAssertEqual(vm.toolContext?.extraProfiles.count, 1)
+        XCTAssertEqual(vm.toolOutline?.spansSketches, false)
+        XCTAssertNotNil(vm.pullArrowState)
+        vm.setExtrudeDistance(5)
+        // At a distance another sketch's profile is not picked: the tap commits.
+        vm.handle(.tap(ray: down(22, -2)))
+        waitUntil("committed") {
+            vm.toolContext == nil && !vm.session.document.bodies.isEmpty && !vm.session.isRebuildPending
+        }
+        let total = vm.session.document.bodies.compactMap(\.brep).map(OCCTKernel.volume).reduce(0, +)
+        XCTAssertEqual(total, 2 * 16 * 5, accuracy: 0.05)
+    }
+
     // MARK: Leaving
 
     func testBackingOutGoesToExtrudeAndLeavesNothing() throws {

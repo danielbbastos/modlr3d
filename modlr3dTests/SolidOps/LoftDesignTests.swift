@@ -222,8 +222,11 @@ final class LoftDesignTests: XCTestCase {
         let torus = 2 * Double.pi * 20 * Double.pi * 9
         XCTAssertEqual(v, torus, accuracy: torus * 0.1)
         XCTAssertFalse(layout.selfIntersects())
-        // Genus one: V − E + F = 0 on the welded mesh.
-        let mesh = ApproximateLoft.build(layout).mesh
+        XCTAssertEqual(eulerCharacteristic(ApproximateLoft.build(layout).mesh), 0)
+    }
+
+    /// V − E + F of the mesh welded at equal positions: 0 for a ring.
+    private func eulerCharacteristic(_ mesh: RenderMesh) -> Int {
         var ids: [SIMD3<Float>: Int] = [:]
         var edges = Set<SIMD2<Int>>()
         let faces = mesh.positions.count / 3
@@ -236,7 +239,92 @@ final class LoftDesignTests: XCTestCase {
             }
             for k in 0..<3 { edges.insert(SIMD2(min(v[k], v[(k + 1) % 3]), max(v[k], v[(k + 1) % 3]))) }
         }
-        XCTAssertEqual(ids.count - edges.count + faces, 0)
+        return ids.count - edges.count + faces
+    }
+
+    private func hourglass(_ items: [(r: Double, z: Double)] = [(30, 0), (10, 25), (24, 50)],
+                           flip: Int? = nil, shape: (Double) -> Profile? = { _ in nil }) -> [LoftSectionInput] {
+        items.enumerated().map { k, item in
+            section(shape(item.r) ?? circle(item.r), plane(z: item.z, flipped: k == flip))
+        }
+    }
+
+    /// The closed hourglass stack: the inner wall rises through the
+    /// sections and the outer one bulges back down, a ring round the axis.
+    func testAClosedStackIsARingRoundTheAxis() throws {
+        let (solid, layout) = try exact(hourglass(), LoftDesign(sections: [], periodic: true))
+        XCTAssertEqual(OCCTKernel.faceTypeCounts(solid).planar, 0)
+        let v = OCCTKernel.volume(solid)
+        XCTAssertGreaterThan(v, 0)
+        XCTAssertEqual(meshVolume(layout), v, accuracy: v * 0.005)
+        XCTAssertGreaterThan(SweepLoftKit.signedVolume(of: ApproximateLoft.euclidMesh(layout)), 0)
+        XCTAssertFalse(layout.selfIntersects())
+        XCTAssertEqual(eulerCharacteristic(ApproximateLoft.build(layout).mesh), 0)
+        // Nothing on the axis: the cut at the middle section keeps clear of it.
+        let cut = OCCTKernel.sectionPolylines(solid, origin: SIMD3(0, 0, 25), normal: SIMD3(0, 0, 1), deflection: 0.001)
+            .flatMap { $0 }.map { simd_length(SIMD2($0.x, $0.y)) }
+        XCTAssertGreaterThan(cut.min() ?? 0, 9)
+        XCTAssertGreaterThan(cut.max() ?? 0, 30)
+        // The display mesh faces out too.
+        let mesh = ApproximateLoft.build(layout).mesh
+        XCTAssertEqual(volume(mesh), v, accuracy: v * 0.005)
+    }
+
+    func testAClosedStackIsTheSameInAnyOrder() throws {
+        let items: [(r: Double, z: Double)] = [(30, 0), (10, 25), (24, 50)]
+        let (reference, _) = try exact(hourglass(items), LoftDesign(sections: [], periodic: true))
+        let v = OCCTKernel.volume(reference)
+        let orders = [[1, 2, 0], [2, 0, 1], [2, 1, 0], [0, 2, 1]]
+        for order in orders {
+            let (solid, layout) = try exact(hourglass(order.map { items[$0] }), LoftDesign(sections: [], periodic: true))
+            XCTAssertEqual(OCCTKernel.volume(solid), v, accuracy: v * 0.005, "order \(order)")
+            XCTAssertEqual(meshVolume(layout), v, accuracy: v * 0.01, "order \(order)")
+        }
+        // A section drawn on a flipped sketch.
+        let (flipped, _) = try exact(hourglass(flip: 1), LoftDesign(sections: [], periodic: true))
+        XCTAssertEqual(OCCTKernel.volume(flipped), v, accuracy: v * 0.005)
+    }
+
+    func testAClosedStackTakesNormalEndsAndSquares() throws {
+        let normal = LoftEnd(continuity: .normal, magnitude: Expr(value: 1))
+        let (solid, layout) = try exact(hourglass(), LoftDesign(sections: [], periodic: true, start: normal, end: normal))
+        XCTAssertEqual(OCCTKernel.faceTypeCounts(solid).planar, 0)
+        let v = OCCTKernel.volume(solid)
+        XCTAssertGreaterThan(v, 0)
+        XCTAssertEqual(meshVolume(layout), v, accuracy: v * 0.005)
+        let (squares, squareLayout) = try exact(hourglass(shape: { self.square($0) }), LoftDesign(sections: [], periodic: true))
+        let sv = OCCTKernel.volume(squares)
+        XCTAssertGreaterThan(sv, 0)
+        XCTAssertEqual(meshVolume(squareLayout), sv, accuracy: sv * 0.005)
+    }
+
+    func testAClosedStackOfEqualSectionsIsRefused() {
+        let sections = hourglass([(10, 0), (10, 25), (10, 50)])
+        guard case .refused = LoftSolidKit.build(design: LoftDesign(sections: [], periodic: true), sections: sections) else {
+            return XCTFail("a flat ring should be refused")
+        }
+    }
+
+    func testAClosedLoftThatRunsIntoItselfIsStillCaught() throws {
+        // A ring picked out of order: the path cuts across its middle twice.
+        let sections = [0, 2, 1, 3].map { k -> LoftSectionInput in
+            let a = Double(k) * Double.pi / 2
+            let radial = SIMD3(cos(a), sin(a), 0)
+            return section(circle(3), SketchPlane(origin: radial * 20, xAxis: radial, yAxis: SIMD3(0, 0, 1)))
+        }
+        let layout = try layout(sections, LoftDesign(sections: [], periodic: true))
+        XCTAssertTrue(layout.selfIntersects())
+    }
+
+    private func volume(_ mesh: RenderMesh) -> Double {
+        var total = 0.0
+        for t in 0..<mesh.triangleCount {
+            let a = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3])])
+            let b = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 1])])
+            let c = SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + 2])])
+            total += simd_dot(a, simd_cross(b, c)) / 6
+        }
+        return total
     }
 
     func testAClosedLoftOfSquaresWithANormalEndIsValid() throws {

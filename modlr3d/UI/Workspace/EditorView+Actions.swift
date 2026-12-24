@@ -1517,13 +1517,6 @@ extension EditorView {
                         icon: "pencil.and.outline",
                         text: viewModel.featureProfilePickPrompt ?? L("Tap the profile")
                     ) {
-                        if viewModel.loftSectionEdit != nil {
-                            Button("Done") { viewModel.commitLoftSectionEdit() }
-                                .controlSize(.small)
-                                .buttonStyle(.borderedProminent)
-                                .keyboardShortcut(.defaultAction)
-                                .accessibilityIdentifier("LoftSectionEditDone")
-                        }
                         Button("Cancel") {
                             viewModel.cancelFeatureProfilePick()
                             viewModel.finishToolCancel()
@@ -1818,7 +1811,10 @@ extension EditorView {
             // Over the pill: dragged up there, its header must stay in reach.
             .overlay { ToolOptionsWindow(viewModel: viewModel) }
             // A body tool's options belong to that tool.
-            .onChange(of: viewModel.activeBodyTool) { _, _ in viewModel.showToolOptions = false }
+            // A loft step opened from History keeps its window open.
+            .onChange(of: viewModel.activeBodyTool) { _, _ in
+                if viewModel.toolOutline?.editsLoft != true { viewModel.showToolOptions = false }
+            }
             // The draft follows the edited body and its size (another body,
             // an undo, a drag), so a stale draft is never pushed back.
             .onChange(of: viewModel.editingPrimitiveBody?.primitive, initial: true) { _, _ in

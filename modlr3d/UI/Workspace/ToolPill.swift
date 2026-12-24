@@ -390,7 +390,8 @@ enum ToolPillState {
             hasSourceBody: outline.hasSourceBody, hasSketch: outline.hasSketch,
             sweepPathCount: outline.sweepPathCount, loftProfileCount: outline.loftProfileCount,
             isSweep: outline.kind == .sweep || vm.mode == .pickingSweepPath,
-            isLoft: outline.kind == .loft || vm.mode == .pickingLoftProfiles)
+            isLoft: outline.kind == .loft || vm.mode == .pickingLoftProfiles,
+            profileCount: outline.spansSketches ? outline.pickedProfileCount : 1)
     }
 
     /// The instruction. A notice (a refusal) takes the line over, so the
@@ -409,6 +410,11 @@ enum ToolPillState {
         }
         switch outline.kind {
         case .extrude:
+            if outline.spansSketches {
+                let n = outline.pickedProfileCount
+                return LCount(n, one: "\(n) profile selected. Tap Loft to join them.",
+                              other: "\(n) profiles selected. Tap Loft to join them.")
+            }
             if outline.offsetFace { return L("Drag the arrow to move the face") }
             if outline.curvedRegion { return L("Curved face — no push/pull or transform") }
             if vm.mode == .extruding { return L("Drag the arrow, or type a distance") }
@@ -433,7 +439,8 @@ enum ToolPillState {
     /// Apply needs something to apply: a path for Sweep, two sections for
     /// Loft, and not the axis pick.
     static func canApply(_ vm: EditorViewModel) -> Bool {
-        guard let outline = vm.toolOutline else { return false }
+        // Profiles of several sketches: nothing to apply until Loft.
+        guard let outline = vm.toolOutline, !outline.spansSketches else { return false }
         switch vm.mode {
         case .pickingRevolveAxis: return false
         case .pickingSweepPath: return outline.sweepPathCount > 0
