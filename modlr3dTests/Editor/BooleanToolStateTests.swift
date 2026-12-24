@@ -65,6 +65,23 @@ final class BooleanToolStateTests: XCTestCase {
         XCTAssertTrue(subtract.keepTools)
     }
 
+    func testRetypeKeepsTheBodiesAndToggles() {
+        let a = BodyID(), b = BodyID(), c = BodyID()
+        let subtract = BooleanToolState(kind: .subtract, primary: [a, b], secondary: [c], keepSecondary: true)
+        var expected = subtract
+        expected.kind = .intersect
+        XCTAssertEqual(subtract.retyped(to: .intersect), expected, "the sets stay")
+        XCTAssertEqual(subtract.retyped(to: .union).primary, [a, b, c])
+        XCTAssertEqual(subtract.retyped(to: .union).secondary, [])
+
+        let union = BooleanToolState(kind: .union, primary: [a, b, c], keepPrimary: true)
+        let split = union.retyped(to: .subtract)
+        XCTAssertEqual(split.primary, [a])
+        XCTAssertEqual(split.secondary, [b, c])
+        XCTAssertTrue(split.keepPrimary && split.keepSecondary)
+        XCTAssertEqual(union.retyped(to: .union), union)
+    }
+
     func testCanBuildAndPrune() {
         XCTAssertFalse(BooleanToolState(kind: .union, ordered: [a]).canBuild)
         XCTAssertTrue(BooleanToolState(kind: .union, ordered: [a, b]).canBuild)

@@ -44,6 +44,24 @@ nonisolated struct BooleanToolState: Equatable, Sendable {
         }
     }
 
+    /// The same bodies under another kind, for an edited step. Union's one
+    /// set splits as `init(kind:ordered:)` does, and its one toggle was for
+    /// every body.
+    func retyped(to kind: BooleanKind) -> BooleanToolState {
+        guard kind != self.kind else { return self }
+        var next = self
+        next.kind = kind
+        if kind == .union {
+            next.primary = picked
+            next.secondary = []
+        } else if self.kind == .union {
+            next.primary = Array(primary.prefix(1))
+            next.secondary = Array(primary.dropFirst())
+            next.keepSecondary = keepPrimary
+        }
+        return next
+    }
+
     var picked: [BodyID] { primary + secondary }
 
     func contains(_ id: BodyID) -> Bool { primary.contains(id) || secondary.contains(id) }

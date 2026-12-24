@@ -333,6 +333,42 @@ final class HistoryBooleanEditTests: XCTestCase {
         XCTAssertTrue(vm.canApplyBodyTool)
     }
 
+    func testUnionRefusesBodiesWhoseBoxesMeetButWhoseSolidsDoNot() async throws {
+        let vm = try makeViewModel()
+        func sphere(_ name: String, _ at: Double) throws -> BodyID {
+            let brep = try XCTUnwrap(OCCTKernel.primitiveShape(.sphere(radius: 5), placement: .identity))
+            var body = try XCTUnwrap(STEPKit.body(from: brep, name: name, revision: vm.session.document.nextRevision()))
+            body.transform = Transform3D(translation: SIMD3(at, at, at))
+            vm.session.perform(AddBodyCommand(body: body))
+            return body.id
+        }
+        let a = try sphere("A", 0), b = try sphere("B", 8)
+        select(vm, [a, b])
+        vm.armBoolean(.union)
+        await previewLands(vm)
+        XCTAssertTrue(vm.booleanToolStatus?.text.contains("don't all touch") ?? false)
+        XCTAssertFalse(vm.canApplyBodyTool)
+        vm.applyBodyTool()
+        XCTAssertEqual(vm.session.document.bodies.count, 2, "nothing applied")
+    }
+
+    func testUnionTakesABodyThatIsAlreadyTwoSolids() async throws {
+        let vm = try makeViewModel()
+        let bar = try exactBox(vm, "Bar", size: (30, 4, 4), x: 0)
+        let gap = try exactBox(vm, "Gap", size: (10, 8, 8), x: 0)
+        select(vm, [bar, gap])
+        vm.armBoolean(.subtract)
+        await previewLands(vm)
+        vm.applyBodyTool()
+        XCTAssertEqual(try XCTUnwrap(vm.session.document.body(with: bar)?.brep.map(OCCTKernel.solidCount)), 2)
+        let end = try exactBox(vm, "End", size: (6, 8, 8), x: 15)
+        select(vm, [bar, end])
+        vm.armBoolean(.union)
+        await previewLands(vm)
+        XCTAssertNil(vm.booleanToolStatus, "End joins one of the two")
+        XCTAssertTrue(vm.canApplyBodyTool)
+    }
+
     func testFeatureBodiesRecordAStepWithTheirSets() async throws {
         let vm = try makeViewModel()
         let a = ownedBox(vm, "A", x: 0)
@@ -466,6 +502,7 @@ final class HistoryBooleanEditTests: XCTestCase {
 
     func testEditToolClosesWhenItsHistoryChanges() async throws {
         let vm = try makeViewModel()
+        let other = ownedBox(vm, "Other", x: 80)
         let (a, _, step) = await cutStep(vm)
         let late = ownedBox(vm, "Late", x: 60)
         await vm.session.rebuildsSettled()
@@ -489,12 +526,42 @@ final class HistoryBooleanEditTests: XCTestCase {
         XCTAssertNil(vm.booleanTool)
         XCTAssertEqual(vm.mode, .idle)
 
+        // A body the step does not read, but shows and could pick.
+        XCTAssertTrue(vm.beginReferenceEdit(step))
+        placement.translation = SIMD3(80, 0, 0)
+        vm.session.editFeature(other.node, to: .primitive(spec: .box(width: 10, depth: 10, height: 20), placement: placement))
+        await vm.session.rebuildsSettled()
+        XCTAssertNil(vm.booleanTool)
+
         // The step itself.
         XCTAssertTrue(vm.beginReferenceEdit(step))
         vm.deleteFeature(step)
         await vm.session.rebuildsSettled()
         XCTAssertNil(vm.booleanTool)
         XCTAssertEqual(vm.mode, .idle)
+    }
+
+    func testPickingAnotherKindRetypesTheEditedStep() async throws {
+        let vm = try makeViewModel()
+        let (a, b, step) = await cutStep(vm)
+        XCTAssertTrue(vm.beginReferenceEdit(step))
+        XCTAssertNil(vm.commandBlocker("bool.intersect"), "the step's bodies count, one is in the design")
+        XCTAssertTrue(vm.runCommand("bool.intersect"))
+        XCTAssertEqual(vm.booleanEditingFeature, step)
+        XCTAssertEqual(vm.mode, .pickingBooleanTool(.intersect))
+        XCTAssertEqual(vm.booleanTool?.primary, [a.body])
+        XCTAssertEqual(vm.booleanTool?.secondary, [b.body])
+        vm.armBoolean(.union)
+        XCTAssertEqual(vm.booleanTool?.primary, [a.body, b.body])
+        await previewLands(vm)
+        XCTAssertEqual(volume(try XCTUnwrap(vm.booleanCurrentResult?.bodies?.first)), 1500, accuracy: 1)
+        vm.applyBodyTool()
+        await vm.session.rebuildsSettled()
+        XCTAssertEqual(vm.session.document.features.nodes.count, 3, "rewritten, not appended")
+        guard case .boolean(.union, _, _, _)? = vm.session.document.features.node(step)?.kind else {
+            return XCTFail("the step is a union now")
+        }
+        XCTAssertEqual(volume(try XCTUnwrap(vm.session.document.body(with: a.body))), 1500, accuracy: 1)
     }
 
     func testEditToolOpensOnItsBodiesWhileTheResultIsIsolated() async throws {

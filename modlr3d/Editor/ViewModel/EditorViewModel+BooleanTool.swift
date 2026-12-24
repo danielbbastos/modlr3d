@@ -137,17 +137,23 @@ extension EditorViewModel {
         mode.booleanToolKind != nil ? booleanTool : nil
     }
 
-    /// Bodies shown now: the tool needs two of them.
-    var visibleBodyCount: Int {
-        session.document.bodies.filter { !$0.isHidden && (isolatedBodyIDs?.contains($0.id) ?? true) }.count
-    }
+    /// Bodies shown now, an edited step's inputs included: the tool needs
+    /// two of them.
+    var visibleBodyCount: Int { booleanCandidateBodies().count }
 
     // MARK: - Arming and leaving
 
     /// Arm Union, Subtract or Intersect on what is selected, in pick order
-    /// (none, one or several bodies).
+    /// (none, one or several bodies). While a step is edited, it is the step
+    /// that changes kind.
     func armBoolean(_ kind: BooleanKind) {
         guard visibleBodyCount >= 2 else { return }
+        if booleanEditingFeature != nil, let state = armedBooleanTool {
+            booleanTool = state.retyped(to: kind)
+            mode = .pickingBooleanTool(kind)
+            booleanToolStateChanged()
+            return
+        }
         let ordered = armedBooleanTool?.picked ?? selectionOrder
         cancelTransientPicks()
         cancelTool()
@@ -311,8 +317,9 @@ extension EditorViewModel {
         requestBooleanPreview()
     }
 
-    /// The document changed, by any route. An edited step whose own history
-    /// changed closes with nothing applied: its inputs are from before.
+    /// The document changed, by any route. An edited step closes with nothing
+    /// applied when anything up to it in the history changed: the bodies it
+    /// shows and can pick, its own or not, are from before.
     func booleanDocumentChanged() {
         guard armedBooleanTool != nil else { return }
         if let id = booleanEditingFeature,
@@ -324,8 +331,8 @@ extension EditorViewModel {
         pruneBooleanTool()
     }
 
-    /// Everything the step `id` is built from, itself included. Names and
-    /// visibility are left out: they change no geometry.
+    /// The history up to the step `id`, itself included. Names and visibility
+    /// are left out: they change no geometry.
     private func booleanHistoryKey(upTo id: FeatureID) -> UInt64? {
         var graph = session.document.features
         guard let index = graph.index(of: id) else { return nil }
