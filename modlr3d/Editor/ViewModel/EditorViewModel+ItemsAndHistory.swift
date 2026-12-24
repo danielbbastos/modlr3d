@@ -219,10 +219,12 @@ extension EditorViewModel {
         guard session.document.imageIndex(of: id) != nil else { return }
         if case .sketching = mode { finishSketch() }
         cancelTransientPicks()
-        cancelTool()
-        selection.removeAll()
-        selectedPlaneID = nil
-        selectedImageID = id
+        switchingSelection {
+            cancelTool()
+            selection.removeAll()
+            selectedPlaneID = nil
+            selectedImageID = id
+        }
         mode = .idle
     }
 
@@ -426,20 +428,24 @@ extension EditorViewModel {
         guard let body = session.document.body(with: id) else { return }
         if case .sketching = mode { finishSketch() }
         cancelTransientPicks()
-        cancelTool()
-        selectedImageID = nil
-        selection = [id]
+        switchingSelection {
+            cancelTool()
+            selectedImageID = nil
+            selection = [id]
+        }
         mode = body.primitive != nil ? .editingPrimitive(id) : .selected(id)
     }
 
     /// Items entry is distinct from dimension/history-driven sketch reopening.
     func selectItemSketch(_ id: SketchID) {
         guard session.document.sketches.contains(where: { $0.id == id }) else { return }
-        openItemSketch(id)
-        guard let sketch = activeSketch, sketch.id == id else { return }
-        selectedSketchPoints.removeAll()
-        selectedSketchEntityIDs = Set(sketch.entities.map(\.id))
-        itemSelectedSketchID = id
+        switchingSelection {
+            openItemSketch(id)
+            guard let sketch = activeSketch, sketch.id == id else { return }
+            selectedSketchPoints.removeAll()
+            selectedSketchEntityIDs = Set(sketch.entities.map(\.id))
+            itemSelectedSketchID = id
+        }
     }
 
     /// Plane row tap: select the plane rather than doing nothing;

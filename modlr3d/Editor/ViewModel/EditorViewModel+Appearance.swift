@@ -441,7 +441,13 @@ extension EditorViewModel {
         // Any viewport tap dismisses pending gizmo numeric entry and an
         // Items plane selection.
         axisEntryPart = nil
+        cancelAngleEntry()
+        editingExtrudeArrow = false
         selectedPlaneID = nil
+        switchingSelection { routeTap(ray: ray) }
+    }
+
+    private func routeTap(ray: Ray) {
         // Shift-click a second face while one is selected: a quick
         // face-to-face measurement in the info bar (spec §16.3), without
         // Measure mode. Any other tap ends it.
@@ -583,6 +589,10 @@ extension EditorViewModel {
     /// selects the tapped entity's whole connected chain (spec §1.10,
     /// endpoint adjacency).
     func handleDoubleTap(ray: Ray) {
+        switchingSelection { routeDoubleTap(ray: ray) }
+    }
+
+    private func routeDoubleTap(ray: Ray) {
         // Measure keeps double-taps to itself: Object Measurements takes the
         // whole body; a point pick treats it as one more tap (two corners
         // tapped quickly can land inside the double-tap window).

@@ -592,7 +592,8 @@ extension EditorViewModel {
         if let cached = infoRowCache, cached.key == key { return cached.rows }
         let rows = MeasureQuery.rows(for: items(), deltas: false)
             .filter { kinds.contains($0.kind) }
-            .map { MeasurementRow(label: $0.title, value: Self.formattedReading($0.value, quantity: $0.quantity)) }
+            .map { MeasurementRow(label: $0.title, value: Self.formattedReading($0.value, quantity: $0.quantity),
+                                  rank: MeasurementRow.rank(for: $0.kind)) }
         infoRowCache = (key, rows)
         return rows
     }

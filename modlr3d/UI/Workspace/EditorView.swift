@@ -93,7 +93,7 @@ struct EditorView: View {
     @State var bottomSafeInset: CGFloat = 0
 
     /// A bottom bar (numeric input, pickers) is actually showing.
-    private var bottomBarShowing: Bool { (bottomBarFrame?.height ?? 0) > 1 }
+    var bottomBarShowing: Bool { (bottomBarFrame?.height ?? 0) > 1 }
     /// The bottom bar stack's bottom padding inside the safe area: 14pt off
     /// the screen's own edge, like the corner clusters (reaching into the
     /// home-indicator strip). Compact (iPhone) keeps clear of the home

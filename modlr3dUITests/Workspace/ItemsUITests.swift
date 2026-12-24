@@ -155,7 +155,7 @@ final class ItemsUITests: XCTestCase {
         menu.tap()
         XCTAssertFalse(app.buttons["Show Hidden Bodies"].isEnabled, "Nothing is hidden yet")
         app.buttons["Invert Body Visibility"].tap()
-        XCTAssertFalse(app.staticTexts["Volume"].exists, "The box hid and left the selection")
+        XCTAssertFalse(app.buttons["CopyBadge"].exists, "The box hid and left the selection")
 
         menu.tap()
         XCTAssertTrue(app.buttons["Show Hidden Bodies"].isEnabled)

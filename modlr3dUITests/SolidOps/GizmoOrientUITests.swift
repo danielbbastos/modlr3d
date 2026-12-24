@@ -26,7 +26,8 @@ final class GizmoOrientUITests: XCTestCase {
 
         let orient = app.buttons["OrientBadge"]
         XCTAssertTrue(orient.waitForExistence(timeout: 10), "a turned body offers Orient")
-        XCTAssertTrue(app.buttons["RepositionBadge"].exists)
+        XCTAssertTrue(app.buttons["CopyBadge"].exists)
+        XCTAssertFalse(app.buttons["RepositionBadge"].exists)
         XCTAssertEqual(orient.value as? String, "off")
         orient.tap()
         XCTAssertEqual(orient.value as? String, "on", "the gizmo turns with the body")
@@ -43,7 +44,7 @@ final class GizmoOrientUITests: XCTestCase {
         app.launchEnvironment["M3D_DEBUG_SEED"] = "1"
         app.launch()
 
-        XCTAssertTrue(app.buttons["RepositionBadge"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["CopyBadge"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["OrientBadge"].exists, "nothing to orient to")
     }
 }

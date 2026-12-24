@@ -100,15 +100,17 @@ extension EditorViewModel {
                 entities.insert(id)
             }
         }
-        cancelTool()
-        // `clearsOnMiss`: a box over empty space clears even while extending,
-        // as a tap on empty space does (unless Shift asks to extend).
-        if selectionAdditive, !(clearsOnMiss && items.isEmpty) {
-            selection.formUnion(bodies)
-            selectedSketchEntityIDs.formUnion(entities)
-        } else {
-            selection = bodies
-            selectedSketchEntityIDs = entities
+        switchingSelection {
+            cancelTool()
+            // `clearsOnMiss`: a box over empty space clears even while extending,
+            // as a tap on empty space does (unless Shift asks to extend).
+            if selectionAdditive, !(clearsOnMiss && items.isEmpty) {
+                selection.formUnion(bodies)
+                selectedSketchEntityIDs.formUnion(entities)
+            } else {
+                selection = bodies
+                selectedSketchEntityIDs = entities
+            }
         }
         updateModeForSelection()
     }

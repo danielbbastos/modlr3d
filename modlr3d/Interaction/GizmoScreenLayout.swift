@@ -37,6 +37,10 @@ nonisolated enum GizmoScreenLayout {
     /// rather than a random nearby handle, and it keeps the generous arrow band
     /// from claiming a dead-centre tap.
     static let pivotDeadZone: CGFloat = 18
+    /// Tap target of the (unarmed) pivot: a 44pt circle, so tapping the centre
+    /// to enter repositioning is finger-sized. Handle grabs still use
+    /// `pivotDeadZone`.
+    static let pivotTapRadius: CGFloat = 22
     /// Grab radius for the pivot once it is ARMED for repositioning (tapping
     /// the centre turns the dot into a crosshair you drag). Bigger than the
     /// dead zone: at that point moving the control IS the gesture.
@@ -61,8 +65,8 @@ nonisolated enum GizmoScreenLayout {
     ///
     /// The gizmo's on-screen size follows the VIEWPORT HEIGHT (its world scale
     /// cancels against the projection's half-height divide), so one gizmo unit
-    /// is ~0.18 × viewportHeight/2 points (`Renderer.gizmoViewFraction`): ~124pt
-    /// on a portrait iPad, ~36pt in iPhone LANDSCAPE.
+    /// is ~0.198 × viewportHeight/2 points (`Renderer.gizmoViewFraction`): ~136pt
+    /// on a portrait iPad, ~40pt in iPhone LANDSCAPE.
     /// Fixed point tolerances then stop describing the gizmo at all — see
     /// `shrinkFactor` (2026-08-25 review round 3, finding R3-A). Halved with
     /// the gizmo (96 → 48, 2026-12-03) so a portrait iPad (arm ~67pt) keeps
@@ -181,12 +185,12 @@ nonisolated enum GizmoScreenLayout {
         return inside
     }
 
-    /// Screen radius of the pivot target: the dead zone normally, a bigger
-    /// grab circle once the pivot is armed for repositioning.
+    /// Screen radius of the pivot TAP target: `pivotTapRadius` normally, a
+    /// bigger grab circle once the pivot is armed for repositioning.
     static func pivotRadius(armed: Bool,
                             project: (SIMD3<Float>) -> CGPoint?) -> CGFloat {
         let shrink = shrinkFactor(longestArm: longestArm(project: project))
-        return max(armed ? 22 : 12, (armed ? pivotGrabRadius : pivotDeadZone) * shrink)
+        return max(armed ? 22 : 12, (armed ? pivotGrabRadius : pivotTapRadius) * shrink)
     }
 
     /// True when a tap lands on the gizmo's centre pivot.

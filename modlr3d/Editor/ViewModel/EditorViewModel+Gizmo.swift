@@ -600,9 +600,12 @@ extension EditorViewModel {
             axisEntryPart = nil
             scaleEntryActive = false
             moveDragDelta = nil
+            // Copy stays on: every drag while it is on adds another copy.
             if copyOnDrag {
-                copyOnDrag = false
+                var copy = DragCopy(selection: selection, mode: mode, selectedImageID: selectedImageID)
                 duplicateSelectedImageForDrag()
+                copy.image = selectedImageID
+                dragCopy = copy
             }
             beginImageInteraction()
             return
@@ -622,7 +625,6 @@ extension EditorViewModel {
             axisEntryPart = nil
             scaleEntryActive = false
             moveDragDelta = nil
-            copyOnDrag = false
             return
         }
         guard !selection.isEmpty else { return }
@@ -630,8 +632,10 @@ extension EditorViewModel {
         scaleEntryActive = false
         moveDragDelta = nil
         if copyOnDrag {
-            copyOnDrag = false
+            var copy = DragCopy(selection: selection, mode: mode, selectedImageID: selectedImageID)
             duplicateSelectionForDrag()
+            copy.bodies = selection
+            dragCopy = copy
         }
         var before = [BodyID: Transform3D]()
         for id in selection {
@@ -782,9 +786,16 @@ extension EditorViewModel {
         let pivot: SIMD3<Double>? = moveRotationPivot ?? gizmoOrigin.map {
             SIMD3(Double($0.x), Double($0.y), Double($0.z))
         }
+        // Back at the start (or a full turn): the original placement itself,
+        // not one rounded through the pivot, so `endMove` sees nothing moved.
+        let isIdentity = degrees.truncatingRemainder(dividingBy: 360) == 0
         session.preview { document in
             for (id, original) in moveBefore {
                 if let index = document.bodyIndex(of: id) {
+                    guard !isIdentity else {
+                        document.bodies[index].transform = original
+                        continue
+                    }
                     var transform = original
                     transform.rotation = simd_normalize(q * original.rotation)
                     if let pivot {
@@ -849,7 +860,10 @@ extension EditorViewModel {
             return
         }
         if imageInteractionBaseline != nil {
+            let moved = imageInteractionPerformed
             endImageInteraction()
+            if !moved { takeBackDragCopy() }
+            dragCopy = nil
             return
         }
         if faceMoveSession != nil {
@@ -868,8 +882,33 @@ extension EditorViewModel {
                 if body.transform != original { changed = true }
             }
         }
-        guard changed else { return }
+        guard changed else {
+            takeBackDragCopy()
+            return
+        }
+        dragCopy = nil
         commitTransforms(title: L("Move"), before: before, after: after)
+    }
+
+    /// The drag moved nothing (a touch, or a snap back to the start): its
+    /// duplicates would sit unseen on the originals, so take them back and
+    /// select the originals again.
+    func takeBackDragCopy() {
+        guard let copy = dragCopy else { return }
+        dragCopy = nil
+        let steps = copy.bodies.count + (copy.image == nil ? 0 : 1)
+        // Only this drag's own Add steps, still on top.
+        let top = session.undoStack.undoCommands.suffix(steps)
+        guard steps > 0, top.count == steps, top.allSatisfy({ command in
+            if let add = command as? AddBodyCommand { return copy.bodies.contains(add.body.id) }
+            if let add = command as? AddImageCommand { return add.image.id == copy.image }
+            return false
+        }) else { return }
+        // The originals first, so Copy never sees an empty selection.
+        selection = copy.selection
+        mode = copy.mode
+        selectedImageID = copy.selectedImageID
+        session.rollBackTopSteps(steps)
     }
 
     /// A ring drag started: put the orbit up, anchored where it was grabbed.
@@ -965,7 +1004,6 @@ extension EditorViewModel {
         // The Copy badge applies to a typed move as it does to a drag
         // (iPad, 2026-09-14): duplicate first, then move the duplicate.
         if selectedImage != nil, copyOnDrag {
-            copyOnDrag = false
             duplicateSelectedImageForDrag()
         }
         if let image = selectedImage {
@@ -994,7 +1032,6 @@ extension EditorViewModel {
             let targets = modelSketchSelection
             guard !targets.isEmpty else { return }
             let copy = copyOnDrag
-            copyOnDrag = false
             let pivot = SIMD3(Double(origin.x), Double(origin.y), Double(origin.z))
             switch transformedModelSketches(
                 ModelSketchMotion(translation: axis * distance, pivot: pivot), baselines: targets, copy: copy) {
@@ -1008,10 +1045,9 @@ extension EditorViewModel {
             return
         }
         // Copy badge on: the typed distance moves a duplicate, exactly as
-        // a drag would (beginMove) — the original stays put. The badge
-        // resets, and the selection is the copy from here on.
+        // a drag would (beginMove) — the original stays put. Copy stays
+        // on, and the selection is the copy from here on.
         if copyOnDrag {
-            copyOnDrag = false
             duplicateSelectionForDrag()
         }
         var before = [BodyID: Transform3D]()

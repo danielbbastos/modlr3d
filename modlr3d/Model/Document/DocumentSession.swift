@@ -343,6 +343,14 @@ final class DocumentSession {
         didChange()
     }
 
+    /// Take back the top `count` steps with no Redo: ones the app made for a
+    /// gesture that came to nothing.
+    func rollBackTopSteps(_ count: Int) {
+        for _ in 0..<count { undoStack.rollBack(belowTop: 0, on: &document) }
+        undoResetGeneration &+= 1
+        didChange()
+    }
+
     /// Transient (non-undoable) document update, e.g. live transform during a
     /// drag before the final command is pushed on gesture end.
     func preview(_ mutate: (inout DesignDocument) -> Void) {

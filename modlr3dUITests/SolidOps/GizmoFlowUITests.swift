@@ -110,22 +110,28 @@ final class GizmoFlowUITests: XCTestCase {
         XCTAssertFalse(undo.isEnabled)
     }
 
-    /// Reposition badge → "move the gizmo" mode: a tap on the box's top face
-    /// drops the gizmo there (the crosshair moves), Recenter appears and
-    /// puts it back, Done leaves the mode (iPad, 2026-09-14).
-    func testRepositionBadgeMovesTheGizmoAndRecenterReturnsIt() throws {
+    /// Tapping the gizmo's centre → "move the gizmo" mode: a tap on the
+    /// box's top face drops the gizmo there (the crosshair moves), Recenter
+    /// appears and puts it back, and a tap on the centre leaves the mode.
+    func testTappingTheGizmoCentreRepositionsItAndRecenterReturnsIt() throws {
         let app = launchSeeded()
-        let reposition = app.buttons["RepositionBadge"]
-        XCTAssertTrue(reposition.waitForExistence(timeout: 3))
-        reposition.tap()
+        let window = app.windows.firstMatch
+        // The Copy pill rides under the gizmo, centred on it, 1.15 gizmo
+        // units + 22pt below (GizmoOptionsOverlay.pillCenter).
+        let copy = app.buttons["CopyBadge"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 10))
+        let unit = 0.198 * window.frame.height / 2
+        let centre = CGPoint(x: copy.frame.midX, y: copy.frame.midY - (1.15 * unit + 22))
+        window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: centre.x, dy: centre.y)).tap()
         XCTAssertTrue(app.staticTexts["GizmoRepositionHint"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["CopyBadge"].exists, "the hint replaces the pills")
         let crosshair = app.descendants(matching: .any).matching(identifier: "GizmoPivotCrosshair").firstMatch
         XCTAssertTrue(crosshair.waitForExistence(timeout: 3))
         let before = crosshair.frame.midX
         XCTAssertFalse(app.buttons["RecenterBadge"].exists, "nothing to recentre yet")
 
         // Tap the top face, left of the pivot: the gizmo goes there.
-        let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.35)).tap()
         let recenter = app.buttons["RecenterBadge"]
         XCTAssertTrue(recenter.waitForExistence(timeout: 3), "off its centre, Recenter is offered")
@@ -135,9 +141,13 @@ final class GizmoFlowUITests: XCTestCase {
         XCTAssertTrue(recenter.waitForNonExistence(timeout: 3))
         XCTAssertEqual(crosshair.frame.midX, before, accuracy: 4, "back at the centre")
 
-        reposition.tap()   // reads Done while the mode is on
+        // A tap on the centre leaves the mode.
+        window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: crosshair.frame.midX, dy: crosshair.frame.midY)).tap()
         XCTAssertTrue(app.staticTexts["GizmoRepositionHint"].waitForNonExistence(timeout: 3))
         XCTAssertFalse(crosshair.exists, "the dot is back")
+        XCTAssertTrue(app.buttons["CopyBadge"].exists)
+        XCTAssertFalse(app.buttons["RepositionBadge"].exists, "no corner Reposition button any more")
     }
 
     private func launchSeeded() -> XCUIApplication {
