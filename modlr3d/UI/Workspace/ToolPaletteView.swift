@@ -293,13 +293,16 @@ struct ToolPaletteView: View {
     /// lit row always stays on the rail.
     private var bodyLayout: (shown: [PaletteEntry], hidden: [PaletteEntry]) {
         let submenu = showsSubmenu
-        let pinned = submenu ? submenuPinned : []
+        // A selection with no tool armed leads the main rail with Cancel
+        // selection too.
+        let pinsCancel = submenu || viewModel.selectionCountText != nil
+        let pinned = pinsCancel ? submenuPinned : []
         let rows = submenu ? submenuEntries : mainRows
         let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let split = ModifyRailLayout.split(
             rows: rows.map(\.id), available: availableHeight,
             active: rows.first(where: Self.isActive)?.id, rowPitch: Self.rowPitch,
-            fixedHeight: Self.bodyFixedHeight + (submenu ? Self.submenuPinnedHeight : 0))
+            fixedHeight: Self.bodyFixedHeight + (pinsCancel ? Self.submenuPinnedHeight : 0))
         let shown = pinned + split.rail.compactMap { byID[$0] }
             + (split.showsMore ? [.item(moreItem)] : [])
         return (shown, split.more.compactMap { byID[$0] })
@@ -322,11 +325,26 @@ struct ToolPaletteView: View {
             profileCount: outline.spansSketches ? outline.pickedProfileCount : 1)
     }
 
+    /// The count under Cancel selection while a body tool is armed: the
+    /// blend counts its edges ("2 edges"), never its failure.
+    private func bodyToolCountText(_ tool: BodyTool) -> String? {
+        switch tool {
+        case .chamfer, .fillet:
+            let count = viewModel.blendSelectedEdges.isEmpty ? 0 : viewModel.blendSelectedEdgeCount
+            return SelectionCountText.text(edges: count, faces: 0, bodies: 0)
+        case .union, .subtract, .intersect:
+            return viewModel.booleanToolCountText
+        default:
+            return ToolPillContent.bodyStatus(tool, viewModel)?.text
+        }
+    }
+
     /// Cancel selection (with the pick count under it) and its divider: the
     /// Modify submenu's pinned rows.
     private var submenuPinned: [PaletteEntry] {
         let count = viewModel.toolOutline.flatMap(pickCountText)
-            ?? viewModel.bodyToolPillTool.flatMap { ToolPillContent.bodyStatus($0, viewModel)?.text }
+            ?? viewModel.bodyToolPillTool.flatMap(bodyToolCountText)
+            ?? viewModel.selectionCountText
         let cancel = ToolItem(
             id: "CancelSelection", label: L("Cancel selection"), icon: "xmark",
             accessibilityID: "CancelSelectionButton",
@@ -422,8 +440,11 @@ struct ToolPaletteView: View {
             id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
             enabled: false, accessibilityID: "OffsetFaceButton", iconKind: .offsetFace)
         // Leave the armed tool before beginning another one.
+        // One boolean to another keeps the picks (`armBoolean` reads them).
+        let booleanIDs: Set<String> = viewModel.mode.booleanToolKind == nil
+            ? [] : Set([BooleanKind.union, .subtract, .intersect].map(BooleanToolText.title))
         let switched = (profileTools + modifyEditItems).map { item -> ToolItem in
-            guard !item.active else { return item }
+            guard !item.active, !booleanIDs.contains(item.id) else { return item }
             var item = item
             let begin = item.run
             item.run = { viewModel.cancelBodyTool(); begin() }
@@ -817,20 +838,23 @@ struct ToolPaletteView: View {
     }
 
     private func modifyItem(_ label: String, _ icon: String, _ tool: CreateTool, _ axid: String) -> ToolItem {
-        ToolItem(id: label, label: label, icon: icon,
-                 enabled: viewModel.hasExtrudableProfile,
-                 active: viewModel.pendingCreateTool == tool,
-                 accessibilityID: axid,
-                 run: { viewModel.pendingCreateTool == tool ? viewModel.cancelCreate() : viewModel.beginCreate(tool) })
+        // Faces picked on several bodies loft at once.
+        let fromFaces = tool == .loft && viewModel.canStartLoftFromPickedFaces
+        let active = viewModel.pendingCreateTool == tool
+        return ToolItem(id: label, label: label, icon: icon,
+                        enabled: viewModel.hasExtrudableProfile || fromFaces, active: active,
+                        accessibilityID: axid,
+                        run: {
+                            if fromFaces { viewModel.beginLoftProfilePick() }
+                            else if active { viewModel.cancelCreate() }
+                            else { viewModel.beginCreate(tool) }
+                        })
     }
 
     private func booleanItem(_ label: String, _ icon: String, _ kind: BooleanKind) -> ToolItem {
-        let isArming: Bool = {
-            if case .pickingBooleanTool(let current, _) = viewModel.mode { return current == kind }
-            return false
-        }()
+        let isArming = viewModel.mode.booleanToolKind == kind
         return ToolItem(id: label, label: label, icon: icon,
-                        enabled: viewModel.selection.count == 1 || isArming,
+                        enabled: viewModel.visibleBodyCount >= 2 || isArming,
                         active: isArming,
                         run: { isArming ? viewModel.cancelBooleanPicking() : viewModel.armBoolean(kind) })
     }

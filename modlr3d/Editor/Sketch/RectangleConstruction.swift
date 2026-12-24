@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 nonisolated enum RectangleType: String, CaseIterable, Sendable {
-    case diagonal, center, threePoint
+    case center, diagonal, threePoint
     var title: String {
         switch self {
         case .diagonal: L("Diagonal")

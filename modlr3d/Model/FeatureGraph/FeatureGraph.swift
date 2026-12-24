@@ -229,7 +229,10 @@ nonisolated enum FeatureKind: Codable, Sendable {
     /// only (made together by `designedLoft`). Nil on agent lofts and
     /// documents written before it existed, which build as they always did.
     case loft(sections: [ProfileRef], boolean: BooleanIntent, design: LoftDesign? = nil)
-    case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef])
+    /// `design` holds what a Union, Subtract or Intersect of several bodies
+    /// needs beyond one target (`BooleanDesign`). Nil for one target whose
+    /// originals are consumed, and on documents written before it existed.
+    case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef], design: BooleanDesign? = nil)
     case transform(body: BodyRef, delta: Transform3D)
     case mirror(body: BodyRef, plane: PlaneRef, keepOriginal: Bool)
     case pattern(body: BodyRef, spec: PatternSpec)
@@ -429,8 +432,8 @@ nonisolated extension FeatureNode {
                 if case let .face(face) = section, !ids.contains(face.body.bodyID) { ids.append(face.body.bodyID) }
             }
             return ids
-        case let .boolean(_, target, tools):
-            return [target.bodyID] + tools.map(\.bodyID)
+        case let .boolean(_, target, tools, design):
+            return ([target] + (design?.extraTargets ?? []) + tools).map(\.bodyID)
         case let .transform(body, _), let .mirror(body, _, _), let .pattern(body, _),
              let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _, _),
              let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),
@@ -731,8 +734,8 @@ nonisolated extension FeatureGraph {
                 node, profileRef: profile, planeRef: plane, distance: distance,
                 taperAngle: taperAngle, symmetric: symmetric, boolean: boolean,
                 into: &state, next: nextRevision)
-        case let .boolean(kind, target, tools):
-            evalBoolean(node, kind: kind, target: target, tools: tools, into: &state, next: nextRevision)
+        case let .boolean(kind, target, tools, design):
+            evalBoolean(node, kind: kind, target: target, tools: tools, design: design, into: &state, next: nextRevision)
         case let .pushPull(face, distance, mode):
             evalPushPull(node, face: face, distance: distance, mode: mode, into: &state, next: nextRevision)
         case let .moveFace(face, delta):

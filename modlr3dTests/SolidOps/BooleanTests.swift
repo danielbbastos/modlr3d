@@ -95,7 +95,7 @@ final class BooleanTests: XCTestCase {
         XCTAssertNotNil(document.body(with: b.id)?.primitive)
     }
 
-    func testBooleanCommandUndoRestoresBothBodies() {
+    func testCombineCommandUndoRestoresBothBodies() {
         var document = DesignDocument()
         let a = makeBody(.box(width: 4, depth: 4, height: 4), at: .zero)
         let b = makeBody(.cylinder(radius: 1, height: 6), at: SIMD3(1, 0, 0))
@@ -106,8 +106,9 @@ final class BooleanTests: XCTestCase {
             id: a.id, name: a.name, transform: .identity,
             primitive: nil, euclidMesh: mesh, revision: 0
         )
-        let command = BooleanCommand(
-            kind: .subtract, targetBefore: a, toolIndex: 1, toolBefore: b, result: result
+        let command = CombineBodiesCommand(
+            title: "Subtract", targetsBefore: [a], toolsBefore: [b], results: [a.id: result],
+            keepTargets: false, keepTools: false, orderBefore: [a.id, b.id]
         )
 
         command.apply(to: &document)

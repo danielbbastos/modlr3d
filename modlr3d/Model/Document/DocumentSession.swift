@@ -419,7 +419,7 @@ final class DocumentSession {
     /// When a feature is born alongside geometry (a primitive box, a new-body
     /// extrude), the editor bundles `AppendFeatureCommand` into the SAME
     /// `CompositeCommand` as the geometry command (`AddBodyCommand`,
-    /// `BooleanCommand`, …) and performs that — so one undo drops both the mesh
+    /// `CombineBodiesCommand`, …) and performs that — so one undo drops both the mesh
     /// and the node. `record(_:)` is the standalone convenience for a node that
     /// has no paired geometry command; routing it through `perform` keeps it
     /// undoable and never leaves an orphan node behind on undo.

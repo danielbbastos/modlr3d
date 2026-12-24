@@ -81,6 +81,10 @@ final class HistoryBooleanRepairReplayTests: XCTestCase {
         // Repair: re-pick the spare as the tool (as the History row's Edit Tool does).
         XCTAssertTrue(vm.beginReferenceEdit(cut.id))
         vm.handle(.tap(ray: Ray(origin: SIMD3(11, 30, 0), direction: SIMD3(0, -1, 0)))) // outside the plate's footprint
+        XCTAssertEqual(vm.armedBooleanTool?.secondary, [spare.body], "the deleted peg is no pick")
+        vm.applyBodyTool()
+        // Apply waits for the preview when it is still running.
+        for _ in 0..<500 where vm.mode.booleanToolKind != nil { try await Task.sleep(for: .milliseconds(10)) }
         await vm.session.rebuildsSettled()
         XCTAssertNil(vm.session.lastEvalErrors[cut.id], "repaired")
         XCTAssertNil(vm.session.document.body(with: spare.body), "the spare is consumed now")

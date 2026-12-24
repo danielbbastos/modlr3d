@@ -40,6 +40,8 @@ nonisolated struct CommandContext: Equatable, Sendable {
     /// Sketch entities selected from the model (no sketch open).
     var hasModelSketchSelection = false
     var bodyCount = 0
+    /// Bodies shown (not hidden, not isolated away).
+    var visibleBodyCount = 0
     /// Selected bodies.
     var selectionCount = 0
     var sketchCount = 0
@@ -61,6 +63,8 @@ nonisolated struct CommandContext: Equatable, Sendable {
     var hasDeviationPair = false
     /// A face of a body is selected (the face tools act on it).
     var hasFaceSelection = false
+    /// Faces of several bodies are picked, enough for a loft.
+    var hasLoftFaces = false
 }
 
 nonisolated enum CommandAvailability {
@@ -91,7 +95,7 @@ nonisolated enum CommandAvailability {
         }
         if creators.contains(id) {
             guard context.visibleProfileSketches == 0 else { return nil }
-            if id == "model.loft", context.hasFaceSelection { return nil }
+            if id == "model.loft", context.hasFaceSelection || context.hasLoftFaces { return nil }
             if context.hiddenProfileSketches > 0 {
                 let which = context.hiddenProfileSketches == 1 ? L("The one sketch with a closed profile is hidden")
                     : L("All \(context.hiddenProfileSketches) sketches with a closed profile are hidden")
@@ -141,7 +145,9 @@ nonisolated enum CommandAvailability {
         case "bool.union", "bool.subtract", "bool.intersect":
             // Running the armed one again puts it down.
             if context.armedBoolean == id { return nil }
-            return context.selectionCount == 1 ? nil : oneBody
+            return context.visibleBodyCount >= 2 ? nil : CommandBlocker(
+                code: "needs_two_bodies",
+                message: L("This needs two bodies or more on screen (\(context.visibleBodyCount) shown)."))
 
         case "model.move":
             return context.selectionCount > 0 || context.hasModelSketchSelection ? nil : CommandBlocker(
@@ -198,6 +204,7 @@ extension EditorViewModel {
         context.sketchSelectionCount = selectedSketchEntityIDs.count
         context.hasModelSketchSelection = hasModelSketchSelection
         context.bodyCount = session.document.bodies.count
+        context.visibleBodyCount = visibleBodyCount
         context.selectionCount = selection.count
         context.sketchCount = session.document.sketches.count
         for sketch in session.document.sketches where !ProfileDetector.detectProfiles(in: sketch).isEmpty {
@@ -209,7 +216,7 @@ extension EditorViewModel {
         context.canBeginPattern = canBeginPattern
         context.hasHover = hoverRay != nil
         context.sectionActive = sectionState != nil
-        if case .pickingBooleanTool(let kind, _) = mode {
+        if case .pickingBooleanTool(let kind) = mode {
             switch kind {
             case .union: context.armedBoolean = "bool.union"
             case .subtract: context.armedBoolean = "bool.subtract"
@@ -219,6 +226,7 @@ extension EditorViewModel {
         context.deviationPreviewShowing = deviationPreview != nil || deviationPreviewComputing
         context.hasDeviationPair = deviationPreviewDefaults() != nil
         if case .faceSelected = mode { context.hasFaceSelection = toolContext != nil }
+        context.hasLoftFaces = canStartLoftFromPickedFaces
         return context
     }
 

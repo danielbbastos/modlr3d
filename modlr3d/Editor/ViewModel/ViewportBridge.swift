@@ -81,6 +81,9 @@ struct BodyDrawable: Identifiable {
     var drawnRevision: UInt64?
     /// Draws this body's hidden edges faintly even when the scene-wide setting is off (the body Shell is hollowing).
     var showsHiddenEdges: Bool = false
+    /// A ghost's fill colour instead of the plain ghost grey (the boolean
+    /// tool's sets).
+    var ghostTint: SIMD4<Float>?
 
     /// What the GPU buffers are cached on: the drawn triangles' revision.
     var gpuRevision: UInt64 { drawnRevision ?? meshRevision }

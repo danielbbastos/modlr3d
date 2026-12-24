@@ -381,7 +381,7 @@ struct ToolOptionsForm: View {
             OptionSection(title: L("Shape")) {
                 OptionGroup {
                     OptionRow(L("Profile")) {
-                        OptionChip(text: viewModel.sweepPicksProfile ? L("Tap a profile") : L("1 profile"))
+                        OptionCount(viewModel.sweepPicksProfile ? L("Tap a profile") : L("1 profile"))
                         Button(viewModel.sweepPicksProfile ? L("Done") : L("Change")) {
                             viewModel.toggleSweepProfilePick()
                         }
@@ -450,7 +450,7 @@ struct ToolOptionsForm: View {
         VStack(alignment: .leading, spacing: 0) {
             OptionRow(title) {
                 if let count {
-                    OptionChip(text: count)
+                    OptionCount(count)
                     Button(L("Clear"), action: clear).accessibilityIdentifier(clearIdentifier)
                 } else {
                     Text(empty).foregroundStyle(.secondary)

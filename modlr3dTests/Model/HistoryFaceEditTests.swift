@@ -630,16 +630,19 @@ final class HistoryFaceEditTests: XCTestCase {
         vm.armBoolean(.subtract)
         // Hit the tool outside target's x <= 5 bounds (tool spans x in [1, 7]).
         tap(vm, from: SIMD3(6.5, 20, 0), toward: SIMD3(0, -1, 0))
-        XCTAssertTrue(vm.isComputingBoolean)
-        waitUntil("boolean finishes") { !vm.isComputingBoolean }
+        XCTAssertEqual(vm.booleanTool?.secondary, [tool.id])
+        XCTAssertTrue(vm.booleanPreviewComputing, "the preview runs off the main actor")
+        waitUntil("preview lands") { vm.booleanCurrentResult != nil }
 
         XCTAssertEqual(EditorViewModel.BooleanRunDebug.occtOffMainCalls, 1)
         XCTAssertEqual(EditorViewModel.BooleanRunDebug.occtMainCalls, 0)
         XCTAssertEqual(EditorViewModel.BooleanRunDebug.euclidFallbackCalls, 0)
+        vm.applyBodyTool()
         let result = try XCTUnwrap(vm.session.document.body(with: target.id))
         let resultBrep = try XCTUnwrap(result.brep)
         XCTAssertEqual(OCCTKernel.volume(resultBrep), 760, accuracy: 0.1)
         XCTAssertNil(vm.session.document.body(with: tool.id))
+        XCTAssertEqual(vm.mode, .selected(target.id))
     }
 
     func testAnalyticBooleanCancellationLeavesDocumentUnchanged() throws {
@@ -661,9 +664,12 @@ final class HistoryFaceEditTests: XCTestCase {
         vm.selection = [target.id]
         vm.armBoolean(.subtract)
         tap(vm, from: SIMD3(6.5, 20, 0), toward: SIMD3(0, -1, 0))
+        // Apply waits for the running preview; Cancel leaves the tool.
+        vm.applyBodyTool()
         XCTAssertTrue(vm.isComputingBoolean)
-        vm.cancelBooleanComputation()
+        vm.cancelBodyTool()
         XCTAssertFalse(vm.isComputingBoolean)
+        XCTAssertEqual(vm.mode, .idle)
 
         let settled = expectation(description: "cancelled task drains")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { settled.fulfill() }

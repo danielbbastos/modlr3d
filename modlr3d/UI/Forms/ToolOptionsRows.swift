@@ -15,6 +15,8 @@ enum OptionFont {
     static let section = Font.footnote.weight(.semibold)
     static let row = Font.subheadline
     static let chip = Font.footnote
+    /// 12 pt at the default text size.
+    static let count = Font.caption
 }
 
 // MARK: - Sections and rows
@@ -261,39 +263,56 @@ struct OptionStepper<Field: View>: View {
 
 // MARK: - Picks
 
-/// A capsule naming one pick. With an `action` it carries an x, and a tap
-/// anywhere on it takes the pick back.
-struct OptionChip: View {
+/// How many picks a row holds, before the row's button: small grey text and a
+/// thin divider. Never a capsule: those are single picks that can be removed
+/// (`OptionChip`).
+struct OptionCount: View {
     let text: String
-    var clear = ""
     var identifier = ""
-    var action: (() -> Void)?
 
-    var body: some View {
-        if let action {
-            Button(action: action) {
-                capsule {
-                    Text(text)
-                    Image(systemName: "xmark").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(text)
-            .accessibilityHint(clear)
-            .accessibilityIdentifier(identifier)
-        } else {
-            capsule { Text(text) }.accessibilityIdentifier(identifier)
-        }
+    init(_ text: String, identifier: String = "") {
+        self.text = text
+        self.identifier = identifier
     }
 
-    private func capsule(@ViewBuilder _ content: () -> some View) -> some View {
-        HStack(spacing: 4, content: content)
+    var body: some View {
+        Text(text)
+            .font(OptionFont.count)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .accessibilityIdentifier(identifier)
+        Rectangle()
+            .fill(Color.secondary.opacity(0.5))
+            .frame(width: 1, height: 16)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A capsule naming one pick. It carries an x, and a tap anywhere on it takes
+/// the pick back.
+struct OptionChip: View {
+    let text: String
+    let clear: String
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(text)
+                Image(systemName: "xmark").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
             .font(OptionFont.chip)
             .lineLimit(1)
             .padding(.horizontal, 9)
             .frame(minHeight: 28)
             .background(Capsule().fill(Color.secondary.opacity(0.18)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text)
+        .accessibilityHint(clear)
+        .accessibilityIdentifier(identifier)
     }
 }
 

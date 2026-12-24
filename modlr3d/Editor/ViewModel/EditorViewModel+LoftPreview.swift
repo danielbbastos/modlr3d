@@ -187,10 +187,20 @@ extension EditorViewModel {
         }
     }
 
+    /// Faces on several bodies are picked, and nothing else: Loft can take
+    /// them all as its sections.
+    var canStartLoftFromPickedFaces: Bool {
+        mode.holdsMixedPick && selection.isEmpty && mixedPick.edges.isEmpty && pickedFaces.count >= 2
+    }
+
     /// Loft from the armed profile, or from the selected flat face: it is
-    /// section 1, and taps append more in order. Profiles picked one after
-    /// another are all its sections, in that order.
+    /// section 1, and taps append more in order. Profiles or faces picked one
+    /// after another are all its sections, in that order.
     func beginLoftProfilePick() {
+        if canStartLoftFromPickedFaces {
+            beginLoftFromPickedFaces()
+            return
+        }
         if canStartLoftFromFace {
             beginLoftFromFace()
             return
@@ -234,15 +244,46 @@ extension EditorViewModel {
         mode = .pickingLoftProfiles
     }
 
+    private func beginLoftFromPickedFaces() {
+        let pick = livePick
+        var sections: [LoftToolSection] = []
+        for face in pick.faces {
+            guard let body = session.document.body(with: face.bodyID), let seed = face.triangles.first,
+                  FaceTopology.planarFace(in: body.render, seedTriangle: seed) != nil else {
+                showNotice(L("Only flat faces can be loft sections."))
+                return
+            }
+            guard let section = faceLoftSection(body: body, seedTriangle: seed) else {
+                showNotice(L("This face can't be a loft section."))
+                return
+            }
+            sections.append(section)
+        }
+        guard let first = sections.first else { return }
+        var context = ToolContext(profile: first.input.profile, holes: first.input.holes,
+                                  plane: first.input.plane, sketchID: nil,
+                                  kind: .loft(design: LoftDesign(sections: sections.map(\.ref))))
+        context.loftSections = sections
+        refreshLoftPreview(&context)
+        toolContext = context
+        loftReturnPick = pick
+        mode = .pickingLoftProfiles
+    }
+
     /// Cancel: a loft started from a sketch goes back to its plain extrude
     /// (profiles of several sketches stay picked, at 0), one started from a
-    /// face to that face, selected. Editing a loft step closes with nothing
-    /// changed.
+    /// face to that face, selected, and one started from several faces to
+    /// those. Editing a loft step closes with nothing changed.
     func cancelLoftProfilePick() {
         guard case .pickingLoftProfiles = mode else { return }
         resetExtrudeEntryClaim()
         if toolContext?.loftEdit != nil {
             cancelTool()
+            return
+        }
+        if let pick = loftReturnPick {
+            loftReturnPick = nil
+            settleMixedPick(bodies: [], pick: pick, anchor: nil)
             return
         }
         if let back = loftReturn {
@@ -883,6 +924,7 @@ extension EditorViewModel {
         loftMagnitudeDrag = nil
         editingLoftMagnitude = nil
         loftReturn = nil
+        loftReturnPick = nil
         loftGeneration &+= 1
         if !loftPreviewJobs.isIdle { PreviewKernelGate.revoke() }
         loftPreviewJobs.discardAll()

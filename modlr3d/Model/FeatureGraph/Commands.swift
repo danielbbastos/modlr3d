@@ -106,45 +106,60 @@ struct ReplaceBodyCommand: DocumentCommand {
     }
 }
 
-/// Replace the target body's geometry with the boolean result and consume the
-/// tool body. Both originals are snapshotted for undo. The result is built
-/// fresh from the CSG mesh, so — like `ReplaceBodyCommand` — the target keeps
-/// its live material and visibility; the tool's paint goes with the tool.
-struct BooleanCommand: DocumentCommand {
+/// A Union, Subtract or Intersect of several bodies (`BooleanDesign`) in one
+/// undo step. `results` is keyed by target id. Without `keepTargets` a result
+/// replaces its target in place, keeping the target's appearance, and a target
+/// with no result is removed. With it each result is appended as a copy that
+/// wears its target's material. Tools are removed unless `keepTools`. Revert
+/// puts every body back at the index it had.
+struct CombineBodiesCommand: DocumentCommand {
     let title: String
-    let targetBefore: Body
-    let toolIndex: Int
-    let toolBefore: Body
-    /// Result body — same ID as the target, world-space mesh, identity transform.
-    let result: Body
-
-    init(kind: BooleanKind, targetBefore: Body, toolIndex: Int, toolBefore: Body, result: Body) {
-        self.title = kind.rawValue.capitalized
-        self.targetBefore = targetBefore
-        self.toolIndex = toolIndex
-        self.toolBefore = toolBefore
-        self.result = result
-    }
+    let targetsBefore: [Body]
+    let toolsBefore: [Body]
+    let results: [BodyID: Body]
+    let keepTargets: Bool
+    let keepTools: Bool
+    /// The document's body order before the step.
+    let orderBefore: [BodyID]
 
     func apply(to document: inout DesignDocument) {
-        if let index = document.bodyIndex(of: targetBefore.id) {
-            var updated = result.keepingAppearance(of: document.bodies[index])
-            updated.meshRevision = document.nextRevision()
-            document.bodies[index] = updated
+        for target in targetsBefore {
+            guard let index = document.bodyIndex(of: target.id) else { continue }
+            let live = document.bodies[index]
+            if keepTargets {
+                guard var copy = results[target.id] else { continue }
+                copy.material = live.material
+                copy.faceMaterials = live.faceMaterials
+                copy.meshRevision = document.nextRevision()
+                document.bodies.append(copy)
+            } else if let result = results[target.id] {
+                var updated = result.keepingAppearance(of: live)
+                updated.meshRevision = document.nextRevision()
+                document.bodies[index] = updated
+            } else {
+                document.bodies.remove(at: index)
+            }
         }
-        document.bodies.removeAll { $0.id == toolBefore.id }
+        if !keepTools {
+            let toolIDs = Set(toolsBefore.map(\.id))
+            document.bodies.removeAll { toolIDs.contains($0.id) }
+        }
     }
 
     func revert(in document: inout DesignDocument) {
-        if let index = document.bodyIndex(of: targetBefore.id) {
-            var restored = targetBefore.keepingAppearance(of: document.bodies[index])
+        let copyIDs = keepTargets ? Set(results.values.map(\.id)) : []
+        let before = targetsBefore + toolsBefore
+        let involved = Set(before.map(\.id))
+        var live: [BodyID: Body] = [:]
+        for body in document.bodies where involved.contains(body.id) { live[body.id] = body }
+        document.bodies.removeAll { involved.contains($0.id) || copyIDs.contains($0.id) }
+        let slots = Dictionary(orderBefore.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        for body in before.sorted(by: { (slots[$0.id] ?? .max) < (slots[$1.id] ?? .max) }) {
+            var restored = live[body.id].map { body.keepingAppearance(of: $0) } ?? body
             restored.meshRevision = document.nextRevision()
-            document.bodies[index] = restored
+            let index = min(slots[body.id] ?? document.bodies.count, document.bodies.count)
+            document.bodies.insert(restored, at: index)
         }
-        let index = min(toolIndex, document.bodies.count)
-        var restoredTool = toolBefore
-        restoredTool.meshRevision = document.nextRevision()
-        document.bodies.insert(restoredTool, at: index)
     }
 }
 

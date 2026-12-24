@@ -227,6 +227,7 @@ nonisolated enum BodyTool: Equatable, Sendable {
     case axis, plane
     case scale, rotate, pattern
     case primitive
+    case union, subtract, intersect
 
     /// The tool the editor is in, if it is one of these. Scale's numeric
     /// entry rides on top of whatever mode it was opened from, so it wins.
@@ -244,6 +245,7 @@ nonisolated enum BodyTool: Equatable, Sendable {
         case .rotatingAroundAxis: return .rotate
         case .patterning: return .pattern
         case .editingPrimitive: return editingPrimitive ? .primitive : nil
+        case .pickingBooleanTool(let kind): return BodyTool(boolean: kind)
         default: return nil
         }
     }
@@ -253,7 +255,26 @@ nonisolated enum BodyTool: Equatable, Sendable {
     var isModifyGroup: Bool {
         switch self {
         case .chamfer, .fillet, .shell, .replaceFace, .deleteFace, .imprint: true
+        case .union, .subtract, .intersect: true
         default: false
+        }
+    }
+
+    init(boolean kind: BooleanKind) {
+        switch kind {
+        case .union: self = .union
+        case .subtract: self = .subtract
+        case .intersect: self = .intersect
+        }
+    }
+
+    /// The boolean this tool is, if it is one.
+    var booleanKind: BooleanKind? {
+        switch self {
+        case .union: .union
+        case .subtract: .subtract
+        case .intersect: .intersect
+        default: nil
         }
     }
 
@@ -353,5 +374,17 @@ nonisolated enum BodyToolText {
 
     static func rotateInstruction(hasAxis: Bool) -> String {
         hasAxis ? L("Drag to rotate (5° steps), or type an angle") : L("Tap a sketch line, or pick a world axis")
+    }
+}
+
+/// What is picked, as the rail and the info bar count it: "2 edges, 1 body".
+/// Always edges, faces, bodies, leaving out the kinds with none.
+nonisolated enum SelectionCountText {
+    static func text(edges: Int, faces: Int, bodies: Int) -> String? {
+        var parts: [String] = []
+        if edges > 0 { parts.append(LCount(edges, one: "\(edges) edge", other: "\(edges) edges")) }
+        if faces > 0 { parts.append(LCount(faces, one: "\(faces) face", other: "\(faces) faces")) }
+        if bodies > 0 { parts.append(LCount(bodies, one: "\(bodies) body", other: "\(bodies) bodies")) }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 }
