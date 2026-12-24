@@ -16,13 +16,13 @@ import ImageIO
 extension EditorViewModel {
     /// Re-enter a profile pick for an existing extrude / draft extrude /
     /// revolve / sweep node: the next tapped sketch fill becomes its profile.
-    /// A loft re-picks all its sections, applied on Done. False for other kinds.
+    /// A loft opens in the Loft tool (`beginLoftEdit`). False for other kinds.
     @discardableResult
     func beginFeatureProfileEdit(_ id: FeatureID) -> Bool {
         guard let node = session.document.features.node(id) else { return false }
         switch node.kind {
         case .extrude, .draftExtrude, .revolve, .sweep: break
-        case .loft: return beginLoftSectionEdit(id)
+        case .loft: return beginLoftEdit(id)
         default: return false
         }
         cancelTransientPicks()
@@ -33,7 +33,6 @@ extension EditorViewModel {
     }
 
     func cancelFeatureProfilePick() {
-        loftSectionEdit = nil
         if case .pickingFeatureProfile = mode { mode = .idle }
     }
 
@@ -47,7 +46,6 @@ extension EditorViewModel {
 
     func handleFeatureProfileTap(featureID: FeatureID, ray: Ray) {
         guard let node = session.document.features.node(featureID) else { cancelFeatureProfilePick(); return }
-        if case .loft = node.kind { return handleLoftSectionEditTap(featureID: featureID, ray: ray) }
         // Hidden sketches count too: the sketch an extrude consumed is usually
         // hidden, and the whole point is to point the node at a profile again.
         guard let hit = profileHit(ray: ray, includeHidden: true) else { return }
@@ -526,6 +524,7 @@ extension EditorViewModel {
         guard let first = shapes.first else { return false }
         startExtrude(with: (first.profile, first.holes, sketch.plane, sketch.id, 0),
                      extras: Array(shapes.dropFirst()))
+        toolContext?.armedFromSelection = true
         return true
     }
 
@@ -545,6 +544,9 @@ extension EditorViewModel {
             kind: .extrude(distance: 0)
         )
         context.extraProfiles = extras
+        context.pickedProfiles = [loftToolSection(hit)] + extras.map {
+            loftToolSection(($0.profile, $0.holes, hit.plane, hit.sketchID, 0))
+        }
         rebuildToolPreview(&context)
         toolContext = context
         mode = .extruding
@@ -590,10 +592,7 @@ extension EditorViewModel {
             guard startExtrude(shapes: Array(first.shapes.prefix(1)), of: first.sketch) else { return false }
             beginLoftProfilePick()
             addLoftSections(found.flatMap { pick in pick.shapes.map { (pick.sketch, $0) } }.dropFirst().map {
-                LoftToolSection(
-                    ref: .profile(profileRef(profile: $1.profile, holes: $1.holes, sketchID: $0.id)),
-                    input: LoftSectionInput(profile: $1.profile, holes: $1.holes, plane: $0.plane),
-                    sketchID: $0.id)
+                loftToolSection(($1.profile, $1.holes, $0.plane, $0.id, 0))
             })
         }
         return true
@@ -1049,30 +1048,72 @@ extension EditorViewModel {
     }
 
     /// While extruding a sketch profile, tapping another fill in the same
-    /// sketch adds it to the tool (multi-profile extrude).
+    /// sketch adds it to the tool (multi-profile extrude). At distance 0 a
+    /// fill of another sketch is picked too (for Loft), and with more than
+    /// one picked a tap on a picked one takes it out.
     func addProfileToExtrude(ray: Ray) -> Bool {
         // A Done is looking for touched bodies: the profiles are fixed meanwhile.
         guard !isComputingFaceCommit else { return false }
-        guard var context = toolContext, case .extrude = context.kind,
-              let sketchID = context.sketchID,
+        guard var context = toolContext, case .extrude(let distance) = context.kind,
+              let sketchID = context.sketchID, context.sourceBody == nil,
               let hit = profileHit(ray: ray),
-              hit.sketchID == sketchID,
               !hit.profile.sourceEntityIDs.isEmpty
         else { return false }
-        // Tapping an already-included fill falls through to commit.
+        let atZero = abs(distance) <= 1e-4
+        if context.pickedProfiles.isEmpty {
+            context.pickedProfiles = [LoftToolSection(
+                ref: .profile(profileRef(profile: context.profile, holes: context.holes, sketchID: sketchID)),
+                input: LoftSectionInput(profile: context.profile, holes: context.holes, plane: context.plane),
+                sketchID: sketchID)]
+        }
         let ids = hit.profile.sourceEntityIDs
-        guard context.profile.sourceEntityIDs != ids,
-              !context.extraProfiles.contains(where: { $0.profile.sourceEntityIDs == ids })
-        else { return false }
-        context.extraProfiles.append((hit.profile, hit.holes))
+        if let index = context.pickedProfiles.firstIndex(where: {
+            $0.sketchID == hit.sketchID && $0.input.profile.sourceEntityIDs == ids
+                && $0.input.profile.contains(hit.profile.interiorPoint)
+        }) {
+            if context.armedFromSelection, atZero, context.pickedProfiles.count == 1 {
+                toolContext?.armedFromSelection = false
+                return true
+            }
+            // A single pick, or one at a distance, falls through to commit.
+            guard atZero, context.pickedProfiles.count > 1 else { return false }
+            unpickProfile(at: index, in: &context)
+        } else if hit.sketchID == sketchID {
+            // Tapping an already-included fill falls through to commit.
+            guard context.profile.sourceEntityIDs != ids,
+                  !context.extraProfiles.contains(where: { $0.profile.sourceEntityIDs == ids })
+            else { return false }
+            context.extraProfiles.append((hit.profile, hit.holes))
+            context.pickedProfiles.append(loftToolSection(hit))
+        } else {
+            // Another sketch: only before anything is pulled, and not through
+            // a body in front of it (as `selectFaceOrBody`).
+            guard atZero else { return false }
+            if let body = HitTester.pickBody(ray: ray, in: scene),
+               hit.distance > body.distance * 1.001 + 1e-2 { return false }
+            context.pickedProfiles.append(loftToolSection(hit))
+        }
         rebuildToolPreview(&context)
         toolContext = context
         return true
     }
 
+    /// Take a picked profile out; the first one out re-arms from the next.
+    private func unpickProfile(at index: Int, in context: inout ToolContext) {
+        context.pickedProfiles.remove(at: index)
+        guard let first = context.pickedProfiles.first else { return }
+        context.profile = first.input.profile
+        context.holes = first.input.holes
+        context.plane = first.input.plane
+        context.sketchID = first.sketchID
+        context.extraProfiles = context.pickedProfiles.dropFirst()
+            .filter { $0.sketchID == first.sketchID }
+            .map { ($0.input.profile, $0.input.holes) }
+    }
+
     func setExtrudeDistance(_ distance: Double) {
         guard var context = toolContext, case .extrude(let current) = context.kind,
-              !isComputingFaceCommit else { return }
+              !isComputingFaceCommit, !context.spansSketches else { return }
         // A pan delivers `.changed` at up to the display rate; snapping and
         // sub-pixel jitter make many consecutive events resolve to the SAME
         // distance. Skip the (expensive) CSG rebuild when nothing moved so the

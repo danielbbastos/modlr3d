@@ -18,7 +18,7 @@ extension EditorViewModel {
     /// which becomes the axis of revolution.
     func beginRevolveAxisPick() {
         guard case .extruding = mode, let context = toolContext,
-              context.sketchID != nil
+              context.sketchID != nil, !context.spansSketches
         else { return }
         // A Done still looking for touched bodies belongs to the tool as it was.
         abandonFaceCommit()
@@ -124,7 +124,7 @@ extension EditorViewModel {
     /// it is built (`EditorViewModel+SweepPreview`).
     func beginSweepPathPick() {
         guard case .extruding = mode, var context = toolContext,
-              context.sketchID != nil
+              context.sketchID != nil, !context.spansSketches
         else { return }
         // A Done still looking for touched bodies belongs to the tool as it was.
         abandonFaceCommit()
@@ -243,7 +243,7 @@ extension EditorViewModel {
         default: return
         }
         resetExtrudeEntryClaim()
-        context.kind = .extrude(distance: 2)
+        context.kind = .extrude(distance: context.spansSketches ? 0 : 2)
         context.sweepPathEntityIDs = []
         context.loftSections = []
         rebuildToolPreview(&context)
@@ -252,7 +252,7 @@ extension EditorViewModel {
     }
 
     func beginToolDrag(ray: Ray) -> Bool {
-        guard let context = toolContext, !isComputingFaceCommit else { return false }
+        guard let context = toolContext, !isComputingFaceCommit, !context.spansSketches else { return false }
         facePreviewSession.endSettlingDrag()
         // Start each drag with a clean cache so the first preview frame rebuilds
         // from the current source (not a body memoised during a prior commit).

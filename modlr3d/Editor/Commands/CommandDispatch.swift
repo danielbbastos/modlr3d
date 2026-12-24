@@ -168,8 +168,9 @@ extension EditorViewModel {
         case "model.revolve":       return armCreateTool(.revolve)
         case "model.sweep":         return armCreateTool(.sweep)
         case "model.loft":
-            // A flat face selected is the loft's first section.
-            if canStartLoftFromFace {
+            // A flat face selected is the loft's first section; profiles
+            // picked in several sketches are all its sections.
+            if canStartLoftFromFace || (mode == .extruding && toolOutline?.spansSketches == true) {
                 beginLoftProfilePick()
                 return true
             }

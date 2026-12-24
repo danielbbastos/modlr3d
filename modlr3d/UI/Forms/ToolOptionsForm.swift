@@ -489,7 +489,8 @@ struct ToolOptionsForm: View {
                 loftEnd(.start, choices.start)
                 loftEnd(.end, choices.end)
             }
-            resultSection(selected: outline.booleanOverride)
+            // A loft step being edited keeps its recorded Result.
+            if !outline.editsLoft { resultSection(selected: outline.booleanOverride) }
             if let reason = viewModel.loftInvalidReason {
                 Text(reason)
                     .font(.footnote)

@@ -447,6 +447,8 @@ final class EditorViewModel {
             let centroid = context.plane.toWorld(context.profile.centroid)
             switch context.kind {
             case .extrude(let distance):
+                // Profiles of several sketches: nothing to pull, only Loft.
+                if context.spansSketches { return nil }
                 let n = context.plane.normal
                 let tip = centroid + n * distance
                 return PullArrowState(
@@ -641,7 +643,7 @@ final class EditorViewModel {
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
-        for body in session.document.bodies
+        for body in sceneBodies
         where !body.isHidden
             && body.id != facePreviewSource
             && body.id != blendPreviewSource
@@ -1107,7 +1109,6 @@ final class EditorViewModel {
 
         // Loft: every picked section, filled and outlined over the preview.
         appendLoftSectionHighlights(to: &scene)
-        appendLoftSectionEditHighlights(to: &scene)
 
         // Sweep: the picked path, over the preview it makes.
         if case .sweep(let spine, _)? = toolContext?.kind, spine.count >= 2 {
@@ -1147,15 +1148,19 @@ final class EditorViewModel {
             if case .sketching(let id, _) = mode { return id }
             return nil
         }()
+        // A loft being edited shows its sections' sketches, hidden or not,
+        // so a section taken out can be seen and picked again.
+        let loftEditSketchIDs = self.loftEditSketchIDs
         for sketch in session.document.sketches
-        where !sketch.isHidden || sketch.id == activeSketchID {
+        where !sketch.isHidden || sketch.id == activeSketchID || loftEditSketchIDs.contains(sketch.id) {
             // Construction (reference) entities render dashed (spec §3.3).
             let construction = sketch.constructionEntityIDs
             // A spline a stroke is extending draws ghosted (below), under
             // the live curve, instead of in its normal pass.
             let ghostID = sketch.id == activeSketchID ? splineStroke?.entityID : nil
             // Outside the sketch, lines that bound only used-up regions go.
-            let consumed = sketch.id == activeSketchID ? [] : consumedEntityIDs(of: sketch)
+            let consumed = sketch.id == activeSketchID || loftEditSketchIDs.contains(sketch.id)
+                ? [] : consumedEntityIDs(of: sketch)
             let drawn = sketch.entities.filter { $0.id != ghostID && !consumed.contains($0.id) }
             if let ghostID, let ghost = sketch.entities.first(where: { $0.id == ghostID }) {
                 scene.sketchLines.append(SketchLineBatch(
@@ -1289,7 +1294,18 @@ final class EditorViewModel {
         // the rest: the first one and every extra one tapped in afterwards.
         // Without this a second region joined the extrude (its volume proved
         // it) with no visible sign that the tap had landed.
-        if let context = toolContext, let sketchID = context.sketchID,
+        if let context = toolContext, case .extrude = context.kind, context.pickedProfiles.count > 1 {
+            // Several picked: each on its own sketch's plane.
+            let armedColor = SIMD4<Float>(0.16, 0.55, 1.0, 0.45)
+            for pick in context.pickedProfiles
+            where session.document.sketches.contains(where: { $0.id == pick.sketchID }) {
+                let triangles = SketchTessellator.fillTriangles(
+                    for: pick.input.profile, holes: pick.input.holes, on: pick.input.plane)
+                if !triangles.isEmpty {
+                    scene.profileFills.append(SketchFillBatch(triangles: triangles, color: armedColor))
+                }
+            }
+        } else if let context = toolContext, let sketchID = context.sketchID,
            let sketch = session.document.sketches.first(where: { $0.id == sketchID }) {
             let armedColor = SIMD4<Float>(0.16, 0.55, 1.0, 0.45)
             for entry in [(context.profile, context.holes)] + context.extraProfiles.map({ ($0.profile, $0.holes) }) {
@@ -3700,19 +3716,12 @@ final class EditorViewModel {
     /// replayed — the document's copy already carries the push / move.
     var featureFaceEditSource: Body?
 
-    /// A loft's sections being re-picked from its History row.
-    var loftSectionEdit: LoftSectionEdit?
-
     // MARK: - Profile re-pick (History "Edit Profile" on extrude / draft / revolve / sweep)
 
     /// The status pill's prompt while a profile is being re-picked.
     var featureProfilePickPrompt: String? {
         guard case let .pickingFeatureProfile(id) = mode,
               let node = session.document.features.node(id) else { return nil }
-        if let edit = loftSectionEdit, edit.featureID == id {
-            return LCount(edit.sections.count, one: "\(node.name): \(edit.sections.count) section — tap profiles or flat faces",
-                          other: "\(node.name): \(edit.sections.count) sections — tap profiles or flat faces")
-        }
         return L("Tap the profile for \(node.name)")
     }
 
@@ -3844,6 +3853,16 @@ final class EditorViewModel {
         /// Ordered loft sections (seeded with the armed profile or face; taps
         /// append), in step with the design's refs.
         var loftSections: [LoftToolSection] = []
+        /// Every profile tapped while extruding a sketch, in tap order: the
+        /// first is `profile`, the others of its sketch are also in
+        /// `extraProfiles`. Loft starts from all of them.
+        var pickedProfiles: [LoftToolSection] = []
+        /// Armed on shapes selected before the tool, not by a tap on a fill.
+        /// With a single shape, the first tap on it is the one that would
+        /// otherwise arm the tool, so it keeps it instead of finishing it.
+        var armedFromSelection = false
+        /// The loft step this Loft tool is editing, from its History row.
+        var loftEdit: LoftEdit?
         /// Boolean badge: manual result override (auto = sample-point rules).
         var booleanOverride: BooleanOverride = .auto
         /// The Result is settled for this tool: picked by the person, or
@@ -3865,6 +3884,14 @@ final class EditorViewModel {
         /// extrude). These need a coincident-wall-safe truncation, not a
         /// same-cross-section boolean.
         var isFaceOperation: Bool { sourceBody != nil && !faceTriangles.isEmpty }
+        /// Profiles of more than one sketch are picked: there is nothing to
+        /// extrude, only to loft.
+        var spansSketches: Bool { Set(pickedProfiles.compactMap(\.sketchID)).count > 1 }
+        /// The armed profile, another picked one or a loft section is on this
+        /// sketch: the tool can't outlive it.
+        func uses(_ id: SketchID) -> Bool {
+            sketchID == id || (pickedProfiles + loftSections).contains { $0.sketchID == id }
+        }
         var isCylinderRadial: Bool { cylinderFace != nil }
         /// The arrow offsets the face (no Boolean) rather than extruding it.
         var isOffsetFace: Bool { !offsetTargets.isEmpty && !faceExtrudes }
@@ -4121,6 +4148,13 @@ final class EditorViewModel {
         /// The Loft tool's choices (its magnitudes left out: a drag changes
         /// those).
         var loftChoices: LoftChoices?
+        /// Profiles picked while extruding (the first included).
+        var pickedProfileCount: Int
+        /// An extrude whose picks span sketches: no arrow, only Loft.
+        var spansSketches: Bool
+        /// The loft step the Loft tool is editing from History.
+        var editedLoft: FeatureID?
+        var editsLoft: Bool { editedLoft != nil }
 
         init(_ context: ToolContext) {
             switch context.kind {
@@ -4151,6 +4185,9 @@ final class EditorViewModel {
                 section.isFace ? L("Face \(index + 1)") : L("Profile \(index + 1)")
             }
             loftChoices = context.loftDesign.map(LoftChoices.init)
+            pickedProfileCount = max(context.pickedProfiles.count, 1)
+            spansSketches = kind == .extrude && context.spansSketches
+            editedLoft = context.loftEdit?.featureID
         }
     }
 
@@ -4195,7 +4232,7 @@ final class EditorViewModel {
         if let tool = bodyToolPillTool {
             return tool.hasOptions(rotateHasAxis: rotateAxisState?.hasAxis == true)
         }
-        guard let outline = toolOutline else { return false }
+        guard let outline = toolOutline, !outline.spansSketches else { return false }
         return ToolRailRules.hasOptions(faceTransformActive: faceTransformActive,
                                         curvedRegion: outline.curvedRegion, offsetFace: outline.offsetFace)
     }
@@ -4213,7 +4250,7 @@ final class EditorViewModel {
     var valuePillOnScreen = false
 
     private var toolWantsValuePill: Bool {
-        guard let outline = toolOutline, !faceTransformActive else { return false }
+        guard let outline = toolOutline, !faceTransformActive, !outline.spansSketches else { return false }
         // Sweep keeps picking its path while its twist ring is up.
         if outline.kind == .sweep { return mode == .pickingSweepPath && outline.sweepPathCount > 0 }
         guard outline.kind == .extrude || outline.kind == .revolve else { return false }
@@ -7244,6 +7281,9 @@ final class EditorViewModel {
         /// The node's editable options — Bool toggles (symmetric, keep
         /// original) and choices (a boolean's type) — empty when it has none.
         var options: [FeatureOption] = []
+        /// A tap anywhere on the row, its name included, opens the step in its
+        /// tool; the name is then renamed from the row's menu.
+        var opensInTool: Bool = false
 
         /// True when this row edits a linear/circular pattern.
         var isPattern: Bool { patternSpec != nil }
@@ -7382,10 +7422,12 @@ final class EditorViewModel {
         _ = session.changeCount // re-derive when the document changes
         let nodes = session.document.features.nodes
         let cut = session.document.features.rollbackIndex ?? nodes.count
+        let editing = toolOutline?.editedLoft
         return nodes.enumerated().map { index, node in
             let error = session.lastEvalErrors[node.id]
             let patternSpec: PatternSpec?
             if case let .pattern(_, spec) = node.kind { patternSpec = spec } else { patternSpec = nil }
+            let isLoft = if case .loft = node.kind { true } else { false }
             return FeatureRow(
                 id: node.id,
                 name: node.name,
@@ -7397,8 +7439,10 @@ final class EditorViewModel {
                 isRolledBack: index >= cut,
                 matchesFilter: historyFilterMatches(node),
                 patternSpec: patternSpec,
-                scalars: Self.scalars(of: node.kind),
-                options: Self.options(of: node.kind)
+                // A loft open in the Loft tool: its window has these.
+                scalars: editing == node.id ? [] : Self.scalars(of: node.kind),
+                options: editing == node.id ? [] : Self.options(of: node.kind),
+                opensInTool: isLoft
             )
         }
     }

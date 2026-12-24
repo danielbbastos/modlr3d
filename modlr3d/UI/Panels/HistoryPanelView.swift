@@ -50,7 +50,7 @@ struct HistoryPanelView: View {
                     HistoryRowView(
                         icon: iconName(for: row.id),
                         row: row,
-                        onSelect: { viewModel.selectFeature(row.id) },
+                        onSelect: { viewModel.selectHistoryRow(row.id) },
                         onRename: { viewModel.renameFeature(row.id, to: $0) },
                         onToggleSuppressed: {
                             viewModel.setFeatureSuppressed(row.id, !row.suppressed)
@@ -210,6 +210,9 @@ private struct HistoryRowView: View {
     let onEditPatternAngle: (Double) -> Void
 
     @State private var draft = ""
+    /// Renaming from the menu, on a row whose name is not a field otherwise.
+    @State private var isRenaming = false
+    @FocusState private var nameFocused: Bool
     @State private var scalarTexts: [EditorViewModel.FeatureScalarKey: String] = [:]
     @State private var countText = ""
     @State private var spacingText = ""
@@ -261,6 +264,10 @@ private struct HistoryRowView: View {
                         .textFieldStyle(.plain)
                         .autocorrectionDisabled()
                         .onSubmit { onRename(draft) }
+                        .focused($nameFocused)
+                        .onChange(of: nameFocused) { _, focused in if !focused { isRenaming = false } }
+                        // A tap on the name opens the step's tool instead.
+                        .allowsHitTesting(!row.opensInTool || isRenaming)
                         .foregroundStyle(dimmed ? Color.barLabel : Color.primary)
                         .accessibilityIdentifier("HistoryName-\(row.name)")
                     HStack(spacing: 4) {
@@ -572,6 +579,15 @@ private struct HistoryRowView: View {
                 Label("Roll Back to Here", systemImage: "arrow.uturn.backward")
             }
             .accessibilityIdentifier("RollbackHere-\(row.name)")
+            if row.opensInTool {
+                Button {
+                    isRenaming = true
+                    nameFocused = true
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+                .accessibilityIdentifier("HistoryRename-\(row.name)")
+            }
             if let onEditReferences {
                 Button {
                     onEditReferences.action()

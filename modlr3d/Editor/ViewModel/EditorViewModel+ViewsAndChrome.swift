@@ -296,10 +296,10 @@ extension EditorViewModel {
     /// re-apply pre-change transforms the undo/rollback just removed
     /// (2026-08-25 review, finding C3).
     ///
-    /// A loft's section pick holds geometry from before the change, so it
-    /// closes, except for a change to that loft's own settings.
-    func prepareForHistoryChange(keepsLoftSectionPick: Bool = false) {
-        if loftSectionEdit != nil, !keepsLoftSectionPick { cancelFeatureProfilePick() }
+    /// A loft being edited in the Loft tool holds geometry from before the
+    /// change, so it closes with nothing changed.
+    func prepareForHistoryChange() {
+        if toolContext?.loftEdit != nil { cancelTool() }
         settleFacePreviewJobs()
         cancelSymmetryAxisPick()
         retainedCircleCenterReadoutID = nil

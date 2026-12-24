@@ -137,10 +137,11 @@ nonisolated enum ToolPillLayout {
 /// What the pill and the rail say about the armed tool and its picks.
 nonisolated enum ToolPillText {
     /// "1 face", "3 faces", "1 profile", "2 sections", "3 path segments";
-    /// nil when there is nothing to count.
+    /// nil when there is nothing to count. `profileCount`: profiles picked
+    /// in several sketches.
     static func pickCount(offsetFace: Bool, offsetFaceCount: Int, hasSourceBody: Bool,
                           hasSketch: Bool, sweepPathCount: Int, loftProfileCount: Int,
-                          isSweep: Bool, isLoft: Bool) -> String? {
+                          isSweep: Bool, isLoft: Bool, profileCount: Int = 1) -> String? {
         if isLoft {
             return LCount(loftProfileCount, one: "\(loftProfileCount) section",
                           other: "\(loftProfileCount) sections")
@@ -153,6 +154,9 @@ nonisolated enum ToolPillText {
             return LCount(offsetFaceCount, one: "\(offsetFaceCount) face", other: "\(offsetFaceCount) faces")
         }
         if hasSourceBody { return L("1 face") }
+        if hasSketch, profileCount > 1 {
+            return LCount(profileCount, one: "\(profileCount) profile", other: "\(profileCount) profiles")
+        }
         if hasSketch { return L("1 profile") }
         return nil
     }
