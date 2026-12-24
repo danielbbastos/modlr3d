@@ -423,7 +423,12 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
             // A ghost loses every depth tie with the shape it shares faces
             // with (positive bias = farther), so only what it adds shows.
-            if drawable.isGhost { encoder.setDepthBias(4, slopeScale: 2, clamp: 1e-3) }
+            // The constant covers walls facing the camera, where the slope
+            // term is nothing: a curved wall's facets in the result need not
+            // match the old ones, so the two differ by the chord error. In
+            // perspective it is about 0.06 % of the view distance; more would
+            // widen the untinted band where the ghost leaves the result.
+            if drawable.isGhost { encoder.setDepthBias(96, slopeScale: 2, clamp: 1e-3) }
             drawBody(shown, encoder: encoder, pipeline: pipelines.litBlended,
                      alphaOverride: alpha)
             if drawable.isGhost { encoder.setDepthBias(0, slopeScale: 0, clamp: 0) }

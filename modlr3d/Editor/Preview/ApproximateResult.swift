@@ -86,6 +86,10 @@ nonisolated enum ApproximateResult {
         var sourceEdges: FeatureEdgeSet?
         /// The slab's pad off the source's faces (body-local mm).
         var pad: Float = 0
+        /// The slab in closed pieces that may overlap each other (a blend's
+        /// wedge per chain of edges), applied one after another; nil means
+        /// `slab` as one piece.
+        var slabParts: [RenderMesh]?
     }
 
     /// Nil when the slab is empty or the CSG leaves nothing (the caller keeps
@@ -98,8 +102,13 @@ nonisolated enum ApproximateResult {
             result = planarCutResult(source, cut)
         }
         if result?.polygons.isEmpty != false {
-            let slab = EuclidBridge.euclidMesh(from: request.slab)
-            result = request.isAdditive ? source.union(slab) : source.subtracting(slab)
+            // Overlapping pieces in one mesh would not be a valid solid.
+            var current = source
+            for part in request.slabParts ?? [request.slab] where part.triangleCount > 0 {
+                let slab = EuclidBridge.euclidMesh(from: part)
+                current = request.isAdditive ? current.union(slab) : current.subtracting(slab)
+            }
+            result = current
         }
         // `makeWatertight` and `detessellate` (to weld the T-junctions and merge
         // the coplanar pieces CSG leaves) took seconds on these results; the

@@ -34,8 +34,10 @@ nonisolated extension ApproximateResult {
         out.reserveCapacity(sourceEdges.count + slabEdges.count + creases.count)
         // A segment's runs join the index only once it is tested whole, so a
         // segment never hides its own pieces.
+        // CSG leaves creases far too short to see, which would still draw as
+        // a full stroke with its caps in any direction: those are dropped.
         func emit(_ runs: [(SIMD3<Float>, SIMD3<Float>)]) {
-            for (p, q) in runs {
+            for (p, q) in runs where simd_distance(p, q) > tolerance {
                 out.append(p)
                 out.append(q)
                 lines.insert(p, q)

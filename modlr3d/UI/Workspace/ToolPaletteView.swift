@@ -318,7 +318,8 @@ struct ToolPaletteView: View {
             hasSourceBody: outline.hasSourceBody, hasSketch: outline.hasSketch,
             sweepPathCount: outline.sweepPathCount, loftProfileCount: outline.loftProfileCount,
             isSweep: outline.kind == .sweep || isPickingSweepPath,
-            isLoft: outline.kind == .loft || isPickingLoftProfiles)
+            isLoft: outline.kind == .loft || isPickingLoftProfiles,
+            profileCount: outline.spansSketches ? outline.pickedProfileCount : 1)
     }
 
     /// Cancel selection (with the pick count under it) and its divider: the
@@ -346,12 +347,15 @@ struct ToolPaletteView: View {
         let canSwitch = ToolRailRules.canSwitchProfileTool(
             hasSketch: outline.hasSketch, extruding: viewModel.mode == .extruding, picking: picking)
         let back = { viewModel.returnToProfileExtrude() }
+        // Profiles of several sketches only loft; Revolve and Sweep take one.
+        let canSwitchOne = canSwitch && !outline.spansSketches
 
         let extrudeActive = ToolRailRules.extrudeActive(
             isExtrudeKind: outline.kind == .extrude, offsetFace: outline.offsetFace, picking: picking)
         let extrude = ToolItem(
             id: "Extrude", label: L("Extrude"), icon: "arrow.up.to.line",
-            active: extrudeActive, accessibilityID: "ExtrudeButton",
+            // A loft step being edited stays a loft.
+            enabled: !outline.editsLoft, active: extrudeActive, accessibilityID: "ExtrudeButton",
             run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { back() } })
         let offsetFace = ToolItem(
             id: "OffsetFace", label: L("Offset Face"), icon: "square.3.layers.3d.top.filled",
@@ -366,18 +370,18 @@ struct ToolPaletteView: View {
         let revolveActive = outline.kind == .revolve || isPickingRevolveAxis
         let revolve = ToolItem(
             id: "Revolve", label: L("Revolve"), icon: "arrow.trianglehead.2.clockwise.rotate.90",
-            enabled: canSwitch || revolveActive, active: revolveActive, accessibilityID: "RevolveButton",
+            enabled: canSwitchOne || revolveActive, active: revolveActive, accessibilityID: "RevolveButton",
             run: {
                 if revolveActive { back() }
-                else if canSwitch { back(); viewModel.beginRevolveAxisPick() }
+                else if canSwitchOne { back(); viewModel.beginRevolveAxisPick() }
             })
         let sweepActive = outline.kind == .sweep || isPickingSweepPath
         let sweep = ToolItem(
             id: "Sweep", label: L("Sweep"), icon: "scribble.variable",
-            enabled: canSwitch || sweepActive, active: sweepActive, accessibilityID: "SweepButton",
+            enabled: canSwitchOne || sweepActive, active: sweepActive, accessibilityID: "SweepButton",
             run: {
                 if sweepActive { back() }
-                else if canSwitch { back(); viewModel.beginSweepPathPick() }
+                else if canSwitchOne { back(); viewModel.beginSweepPathPick() }
             })
         let loftActive = outline.kind == .loft || isPickingLoftProfiles
         // A flat face selected starts a loft from that face.
