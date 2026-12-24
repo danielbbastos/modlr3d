@@ -18,6 +18,7 @@ extension EditorViewModel {
     nonisolated static func reopensInTool(_ kind: FeatureKind) -> Bool {
         switch kind {
         case .loft, .extrude, .revolve, .fillet, .chamfer, .shell, .deleteFace, .boolean: return true
+        case .transform, .mirror, .pattern, .offsetFace, .blendRadius: return true
         // A helix, or a sweep with no recorded design, has no tool to open in;
         // a draft extrude has no interactive tool.
         case let .sweep(_, _, _, _, helix, design): return helix == nil && design != nil

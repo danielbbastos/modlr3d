@@ -1189,8 +1189,7 @@ extension EditorViewModel {
     /// param changes can push instances far outside the current view.
     func fitCameraToPatternGhosts() {
         guard case .patterning = mode, let state = patternState,
-              let bodyID = state.bodyID,
-              let body = session.document.body(with: bodyID)
+              let body = patternSourceBody(state)
         else { return }
         let aabb = body.render.localAABB
         var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
@@ -1244,10 +1243,18 @@ extension EditorViewModel {
     }
 
     func cancelPattern() {
+        if case .pattern? = bodyStepEdit?.kind { bodyStepEdit = nil }
         patternState = nil
         if case .patterning = mode {
             mode = .idle
         }
+    }
+
+    /// The body a pattern copies: a reopened step's as it was before the
+    /// step, else the document's.
+    func patternSourceBody(_ state: PatternState) -> Body? {
+        if case .pattern? = bodyStepEdit?.kind, let source = bodyStepEdit?.source { return source }
+        return state.bodyID.flatMap { session.document.body(with: $0) }
     }
 
     /// The rotation line a pattern should use: a chosen construction axis if
@@ -1261,6 +1268,7 @@ extension EditorViewModel {
            let axis = session.document.axes.first(where: { $0.id == id }) {
             return (axis.direction, axis.origin)
         }
+        if let recorded = state.recordedAxis { return (recorded.direction, recorded.center) }
         return (state.axis.direction, .zero)
     }
 
@@ -1281,7 +1289,7 @@ extension EditorViewModel {
                 axis: line.direction,
                 count: max(1, state.count),
                 totalAngle: state.totalAngle * .pi / 180,
-                rotateInstances: true
+                rotateInstances: state.rotateInstances
             )
         }
     }
@@ -1314,7 +1322,9 @@ extension EditorViewModel {
             errorMessage = L("Pattern needs a quantity of at least 2.")
             return
         }
-        if state.isSketchPattern {
+        if case .pattern? = bodyStepEdit?.kind {
+            commitPatternStepEdit(state)
+        } else if state.isSketchPattern {
             commitSketchPattern(state)
         } else {
             commitBodyPattern(state)

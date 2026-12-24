@@ -1026,7 +1026,7 @@ extension EditorViewModel {
             count: state.count,
             spacing: state.spacing,
             totalAngle: state.totalAngle * .pi / 180,
-            rotateInstances: true
+            rotateInstances: state.rotateInstances
         )
     }
 

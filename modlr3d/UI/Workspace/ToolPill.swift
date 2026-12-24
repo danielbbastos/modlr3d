@@ -119,7 +119,7 @@ struct ToolPillContent {
                 // Shell, Replace/Delete Face and Imprint already do this in
                 // their own cancel; these five reset without it.
                 switch tool {
-                case .axis, .plane, .scale, .rotate, .pattern: vm.finishToolCancel()
+                case .axis, .plane, .scale, .rotate, .pattern, .move, .mirror: vm.finishToolCancel()
                 default: break
                 }
             }, apply: { vm.applyBodyTool() })
@@ -216,6 +216,24 @@ struct ToolPillContent {
             content.description = L("Set the pattern in the options, then Apply")
             content.cancelID = "PatternCancel"
             content.applyID = "PatternApply"
+        case .move:
+            // Named and drawn as `ToolGlyphs.glyph(for: .transform)` is.
+            let title = BodyToolText.moveStepTitle(vm.moveStep?.delta ?? .identity)
+            switch title {
+            case .move: content.glyph = .system(ToolGlyphs.move)
+            case .rotate: content.glyph = .system(ToolGlyphs.rotate)
+            case .scale: content.glyph = .system(ToolGlyphs.scale)
+            }
+            content.title = BodyToolText.moveStepName(title)
+            content.description = BodyToolText.moveStepInstruction
+            content.cancelID = "MoveStepCancel"
+            content.applyID = "MoveStepApply"
+        case .mirror:
+            content.glyph = .system(ToolGlyphs.mirror)
+            content.title = L("Mirror")
+            content.description = BodyToolText.mirrorStepInstruction
+            content.cancelID = "MirrorStepCancel"
+            content.applyID = "MirrorStepApply"
         case .primitive:
             content.glyph = .system("cube")
             content.title = vm.editingPrimitiveBody?.primitive?.displayName ?? ""

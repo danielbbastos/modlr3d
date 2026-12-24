@@ -128,6 +128,10 @@ extension EditorViewModel {
         case .shell: opened = beginShellEdit(id)
         case .deleteFace: opened = beginDeleteFaceEdit(id)
         case .boolean: opened = beginBooleanEdit(id)
+        case .transform: opened = beginMoveStepEdit(id)
+        case .mirror: opened = beginMirrorStepEdit(id)
+        case .pattern: opened = beginPatternStepEdit(id)
+        case .offsetFace, .blendRadius: opened = beginOffsetFaceEdit(id)
         default: opened = false
         }
         guard opened else {
@@ -238,6 +242,7 @@ extension EditorViewModel {
     /// The recorded step now open in its tool.
     var openStepID: FeatureID? {
         if let id = toolContext?.stepEdit?.featureID { return id }
+        if let id = bodyStepEdit?.edit.featureID { return id }
         switch activeBodyTool {
         case .fillet, .chamfer: return blendEditingFeature
         case .shell: return shellEditingFeature
@@ -255,12 +260,14 @@ extension EditorViewModel {
         }
     }
 
-    /// What step `id` made or changed (its boolean's targets included), and
-    /// every body later steps built on those.
-    nonisolated static func stepAffectedBodies(_ id: FeatureID, in graph: FeatureGraph) -> Set<BodyID> {
+    /// What step `id` made or changed (its boolean's targets included, and
+    /// `seeds`: a transform's operand, which keeps its id), and every body
+    /// later steps built on those.
+    nonisolated static func stepAffectedBodies(_ id: FeatureID, in graph: FeatureGraph,
+                                               seeds: Set<BodyID> = []) -> Set<BodyID> {
         guard let index = graph.index(of: id) else { return [] }
         let node = graph.nodes[index]
-        var affected = Set(node.outputBodyIDs)
+        var affected = Set(node.outputBodyIDs).union(seeds)
         if let boolean = node.kind.toolBoolean {
             affected.formUnion(boolean.resolvedTargets.map(\.bodyID))
         }
@@ -303,12 +310,12 @@ extension EditorViewModel {
     /// ones it affects as they were before it (or not at all), so its own
     /// result never covers the preview, with those used up since then.
     var sceneBodies: [Body] {
-        guard let edit = toolContext?.stepEdit else { return session.document.bodies }
+        guard let edit = activeStepEdit else { return session.document.bodies }
         let live = session.document.bodies
         let shownAgain = edit.before.order.filter { id in
             edit.absorbed.contains(id) && !live.contains { $0.id == id }
         }
-        return live.compactMap { body in
+        var bodies = live.compactMap { body in
             guard edit.affected.contains(body.id), var shown = edit.before.bodies[body.id] else {
                 return edit.affected.contains(body.id) ? nil : body
             }
@@ -317,6 +324,12 @@ extension EditorViewModel {
             shown.isHidden = body.isHidden
             return shown
         } + shownAgain.compactMap { edit.before.bodies[$0] }
+        // An open Move step draws its body where the pending delta puts it.
+        if let step = bodyStepEdit, let move = moveStep,
+           let index = bodies.firstIndex(where: { $0.id == step.source.id }) {
+            bodies[index].transform = move.placement
+        }
+        return bodies
     }
 
     /// Sketches drawn even when hidden: those of the step being edited.

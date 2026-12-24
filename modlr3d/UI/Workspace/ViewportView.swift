@@ -661,6 +661,10 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if case .pickingMirrorSource = viewModel.mode {
             return false
         }
+        // A reopened Mirror step: taps set its plane, drags orbit.
+        if case .editingMirrorStep = viewModel.mode {
+            return false
+        }
 
         // Offset Plane: once its reference is picked, grabbing the arrow
         // scrubs the distance and any other drag orbits; before that the
@@ -779,6 +783,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                     return true
                 }
             }
+            // A reopened offset step never starts a sketch.
+            if viewModel.isEditingOffsetFaceStep { return false }
             // Off the handles a Pencil drag sketches on the plane under it;
             // a finger drag orbits and the face stays put.
             return viewModel.beginSketchFromPencilDrag(ray: ray, isPencil: isPencil)
@@ -806,6 +812,10 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                 gizmoDebug("grab \(part) at \(point)")
                 return true
             }
+        }
+        // A reopened Move step: off its handles, drags orbit.
+        if case .editingMoveStep = viewModel.mode {
+            return false
         }
 
         // Body mode: a Pencil drag starts a sketch under the pen and draws.

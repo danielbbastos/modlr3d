@@ -27,6 +27,8 @@ struct BodyToolOptionsForm: View {
         case .scale: scaleOptions
         case .rotate: rotateOptions
         case .pattern: patternOptions
+        case .move: moveStepOptions
+        case .mirror: mirrorStepOptions
         case .primitive: primitiveOptions
         case .union, .subtract, .intersect: booleanOptions(tool.booleanKind ?? .union)
         case .replaceFace, .deleteFace, .imprint: EmptyView()
@@ -268,6 +270,77 @@ struct BodyToolOptionsForm: View {
         }
     }
 
+    // MARK: Move step
+
+    /// A reopened Move / Rotate / Scale step: how far its body's centre
+    /// moves, the turn about its own axis, and its scale.
+    @ViewBuilder
+    private var moveStepOptions: some View {
+        if let move = viewModel.moveStep {
+            OptionGroup {
+                ForEach(0..<3, id: \.self) { index in
+                    let name = ["X", "Y", "Z"][index]
+                    OptionRow(name) {
+                        // Raw millimetres: `.length` converts for display.
+                        ExpressionValueField(
+                            placeholder: name,
+                            value: Binding(get: { viewModel.moveStep?.displacement[index] ?? 0 },
+                                           set: { viewModel.setMoveStepDisplacement(index, $0) }),
+                            kind: .length, clamp: nil, width: 90, identifier: "MoveStep\(name)",
+                            onSubmit: { viewModel.applyBodyTool() })
+                    }
+                }
+                if move.angleDegrees != nil {
+                    OptionRow(L("Angle")) {
+                        ExpressionValueField(
+                            placeholder: L("Angle"),
+                            value: Binding(get: { viewModel.moveStep?.angleDegrees ?? 0 },
+                                           set: { viewModel.setMoveStepAngle($0) }),
+                            kind: .plain, clamp: nil, width: 90, identifier: "MoveStepAngle",
+                            onSubmit: { viewModel.applyBodyTool() })
+                    }
+                }
+                if viewModel.moveStepShowsFactor {
+                    OptionRow(L("Factor")) {
+                        ExpressionValueField(
+                            placeholder: L("Factor"),
+                            value: Binding(get: { viewModel.moveStep?.factor ?? 1 },
+                                           set: { viewModel.setMoveStepFactor($0) }),
+                            kind: .plain, clamp: 0.001...1000, width: 90, identifier: "MoveStepFactor",
+                            onSubmit: { viewModel.applyBodyTool() })
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Mirror step
+
+    /// A reopened Mirror step: its plane and whether the original stays.
+    @ViewBuilder
+    private var mirrorStepOptions: some View {
+        if let state = viewModel.mirrorStep {
+            OptionGroup {
+                OptionRow(L("Plane")) {
+                    Menu {
+                        ForEach(Array(viewModel.mirrorPlaneOptions.enumerated()), id: \.offset) { _, option in
+                            Button(option.label) { viewModel.setMirrorStepPlane(option.plane) }
+                        }
+                    } label: {
+                        OptionMenuLabel(title: viewModel.mirrorStepPlaneLabel, symbol: ToolGlyphs.mirror)
+                    }
+                    .accessibilityIdentifier("MirrorStepPlaneMenu")
+                }
+                OptionRow(L("Keep Originals")) {
+                    Toggle(L("Keep Originals"), isOn: Binding(
+                        get: { state.keepOriginal }, set: { viewModel.setMirrorStepKeepsOriginal($0) }))
+                    .labelsHidden()
+                    .accessibilityIdentifier("MirrorStepKeepOriginals")
+                }
+            }
+        }
+    }
+
     // MARK: Pattern
 
     /// Pattern (plan §B5): Linear / Circular, axis, count, spacing or angle;
@@ -300,7 +373,9 @@ struct BodyToolOptionsForm: View {
                             placeholder: L("Count"),
                             value: Binding(get: { Double(viewModel.patternState?.count ?? 3) },
                                            set: { viewModel.patternState?.count = Int($0.rounded()) }),
-                            kind: .plain, clamp: 1...64, width: 90, identifier: "PatternCount")
+                            // A reopened step allows what its History field did.
+                            kind: .plain, clamp: viewModel.bodyStepEdit == nil ? 1...64 : 1...999,
+                            width: 90, identifier: "PatternCount")
                     }
                     if state.kind == .linear {
                         OptionRow(L("Spacing")) {
@@ -330,9 +405,13 @@ struct BodyToolOptionsForm: View {
     @ViewBuilder
     private func patternAxisPicker(_ axisChoices: [EditorViewModel.PatternState.Axis]) -> some View {
         let constructionAxes = viewModel.session.document.axes
-        if !constructionAxes.isEmpty {
+        let recorded = viewModel.patternState?.recordedAxis != nil
+        if !constructionAxes.isEmpty || recorded {
             Menu {
                 Picker("Axis", selection: axisSelection) {
+                    if recorded {
+                        Text(L("Recorded")).tag(PatternAxisChoice.recorded)
+                    }
                     ForEach(axisChoices, id: \.self) { axis in
                         Text(axis.rawValue).tag(PatternAxisChoice.world(axis))
                     }
@@ -347,7 +426,10 @@ struct BodyToolOptionsForm: View {
         } else {
             Picker("Axis", selection: Binding(
                 get: { viewModel.patternState?.axis ?? .x },
-                set: { viewModel.patternState?.axis = $0 }
+                set: {
+                    viewModel.patternState?.axis = $0
+                    viewModel.patternState?.recordedAxis = nil
+                }
             )) {
                 ForEach(axisChoices, id: \.self) { axis in
                     Text(axis.rawValue).tag(axis)
@@ -362,12 +444,15 @@ struct BodyToolOptionsForm: View {
     private enum PatternAxisChoice: Hashable {
         case world(EditorViewModel.PatternState.Axis)
         case construction(ConstructionAxisID)
+        /// A reopened step's own line, kept until another is picked.
+        case recorded
     }
 
     private var axisSelection: Binding<PatternAxisChoice> {
         Binding(
             get: {
                 if let id = viewModel.patternState?.constructionAxisID { return .construction(id) }
+                if viewModel.patternState?.recordedAxis != nil { return .recorded }
                 return .world(viewModel.patternState?.axis ?? .x)
             },
             set: { choice in
@@ -375,8 +460,12 @@ struct BodyToolOptionsForm: View {
                 case .world(let axis):
                     viewModel.patternState?.axis = axis
                     viewModel.patternState?.constructionAxisID = nil
+                    viewModel.patternState?.recordedAxis = nil
                 case .construction(let id):
                     viewModel.patternState?.constructionAxisID = id
+                    viewModel.patternState?.recordedAxis = nil
+                case .recorded:
+                    break
                 }
             }
         )
@@ -387,6 +476,7 @@ struct BodyToolOptionsForm: View {
            let axis = viewModel.session.document.axes.first(where: { $0.id == id }) {
             return axis.name
         }
+        if viewModel.patternState?.recordedAxis != nil { return L("Recorded") }
         return (viewModel.patternState?.axis ?? .x).rawValue
     }
 

@@ -75,7 +75,7 @@ struct GizmoOptionsOverlay: View {
             }
         } else {
             HStack(spacing: 6) {
-                if !isFaceSelected {
+                if !isFaceSelected, !viewModel.isEditingMoveStep {
                     pill("Copy", on: viewModel.copyOnDrag) { viewModel.copyOnDrag.toggle() }
                         .accessibilityIdentifier("CopyBadge")
                         .accessibilityValue(viewModel.copyOnDrag ? "on" : "off")

@@ -88,7 +88,7 @@ extension EditorViewModel {
     /// The bar's Edit Fillet / Edit Chamfer: leave Offset Face for the blend
     /// feature that made the face, with its edges and size.
     func editPickedFaceBlend() {
-        guard !isComputingFaceCommit else { return }
+        guard !isComputingFaceCommit, !isEditingOffsetFaceStep else { return }
         guard let id = toolContext?.blendFeature?.id else { return }
         _ = beginBlendEdit(id)
     }
@@ -102,7 +102,7 @@ extension EditorViewModel {
               context.isOffsetFace else { return false }
         guard !isComputingFaceCommit else { return true }
         guard hit.bodyID == bodyID,
-              let body = session.document.body(with: bodyID),
+              let body = faceToolSource(context),
               let target = OffsetFaceKit.target(in: body.render, seedTriangle: hit.triangleIndex)
         else { return false }
         let picked = Set(target.triangles)
@@ -118,6 +118,8 @@ extension EditorViewModel {
                 fresh.offsetDistanceType = context.offsetDistanceType
                 fresh.previewRevision = context.previewRevision
                 fresh.preview = context.preview
+                fresh.stepEdit = context.stepEdit
+                if context.stepEdit != nil { fresh.blendFeature = nil }
                 context = fresh
             }
         } else {
@@ -137,7 +139,8 @@ extension EditorViewModel {
     /// The bar's Extrude ⇄ Offset Face switch. Extrude needs one flat face
     /// (it builds that face's prism); Offset Face needs a B-rep body.
     func setFaceExtrudes(_ extrudes: Bool) {
-        guard !isComputingFaceCommit else { return }
+        // A reopened offset step stays an offset.
+        guard !isComputingFaceCommit, !isEditingOffsetFaceStep else { return }
         guard var context = toolContext, !context.offsetTargets.isEmpty,
               context.faceExtrudes != extrudes else { return }
         if extrudes, context.curvedRegion || context.offsetTargets.count > 1 {
@@ -212,9 +215,7 @@ extension EditorViewModel {
     func offsetFaceInputs(_ context: ToolContext, distance: Double,
                                   skipValidation: Bool = false)
         -> Result<FacePreviewInputs, OCCTOpError> {
-        guard let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID),
-              source.brep != nil else {
+        guard let source = faceToolSource(context), source.brep != nil else {
             return .failure(.kernelRefused(L("this body is a mesh, with no surfaces to offset")))
         }
         let local = distance / max(source.transform.scale, 1e-6)
@@ -244,14 +245,15 @@ extension EditorViewModel {
     /// feature-owned body whose picked faces all have a signature, record an
     /// `.offsetFace` node so it replays after an upstream edit.
     func commitOffsetFace(_ context: ToolContext, distance: Double) {
+        // A step reopened from History: unchanged closes with no kernel run.
+        if offsetFaceStepCommitSettled(context, distance: distance) { return }
         guard abs(distance) > 1e-4,
-              let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID) else {
+              let source = faceToolSource(context) else {
             cancelTool()
             return
         }
         // Refuse up front an offset the body's history could not record.
-        guard offsetFaceCommitPlan(context, source: source) != nil else { return }
+        guard context.stepEdit != nil || offsetFaceCommitPlan(context, source: source) != nil else { return }
         // The preview already refused exactly this: say so, no second run.
         if let refused = context.offsetFaceRefused,
            abs(refused.distance - distance) < 1e-9,
@@ -311,7 +313,7 @@ extension EditorViewModel {
                   current.sourceBody == context.sourceBody,
                   case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
                   self.session.changeCount == dispatchedChangeCount,
-                  let live = self.session.document.body(with: id),
+                  let live = self.faceToolSource(current), live.id == id,
                   live.meshRevision == source.meshRevision else { return }
             switch outcome {
             case let .success(after):
@@ -399,6 +401,15 @@ extension EditorViewModel {
 
     func performOffsetFaceCommit(_ context: ToolContext, distance: Double,
                                          source: Body, after: Body) {
+        // A reopened step: the kernel built it, so it goes into the step.
+        if context.stepEdit != nil {
+            if case let .failure(error) = validatedCommitBody(after) {
+                reportFailure(L("The face could not be offset: \(error.message)."))
+                return
+            }
+            writeOffsetFaceStep(context, distance: distance)
+            return
+        }
         guard let (owner, refs) = offsetFaceCommitPlan(context, source: source) else { return }
         let validatedAfter: Body
         switch validatedCommitBody(after) {

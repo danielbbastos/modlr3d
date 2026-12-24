@@ -58,7 +58,7 @@ extension EditorViewModel {
 
     /// The history before step `id`, when it can be opened: live, not
     /// rolled back, and replayable.
-    private func stepEditBefore(_ id: FeatureID) -> EvalState? {
+    func stepEditBefore(_ id: FeatureID) -> EvalState? {
         // First, so the history replayed below has the sketch as finished.
         if case .sketching = mode { finishSketch() }
         let graph = session.document.features
@@ -77,7 +77,7 @@ extension EditorViewModel {
     }
 
     /// Whatever is open closes first, so nothing of it carries over.
-    private func closeForStepEdit() {
+    func closeForStepEdit() {
         cancelTransientPicks()
         cancelTool()
         selection = []

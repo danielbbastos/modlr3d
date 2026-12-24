@@ -595,6 +595,8 @@ extension EditorViewModel {
     }
 
     func beginMove() {
+        // A Move step reopened from History: only its pending delta moves.
+        if beginMoveStepDrag() { return }
         // Selected inserted image (plan §B10): the gizmo drags it in-plane.
         if selectedImage != nil {
             axisEntryPart = nil
@@ -685,6 +687,7 @@ extension EditorViewModel {
         // Feeds the distance pill riding the gizmo (the travelled
         // distance shows on the handle as you drag).
         moveDragDelta = delta
+        if updateMoveStepDrag(delta: delta) { return }
         if imageInteractionBaseline != nil {
             updateImageMove(delta: delta)
             return
@@ -767,6 +770,7 @@ extension EditorViewModel {
     /// Rotate the captured selection by an exact angle about `part`'s axis.
     func applyRotation(part: GizmoPart, degrees: Double) {
         guard part.isRing else { return }
+        if rotateMoveStepDrag(axis: gizmoBasis.axis(part), degrees: degrees) { return }
         if let move = modelSketchMove {
             let axis = gizmoBasis.axis(part)
             let q = simd_quatd(angle: degrees * .pi / 180,
@@ -857,6 +861,7 @@ extension EditorViewModel {
     func endMove() {
         moveDragDelta = nil
         endRotationOrbit()
+        if endMoveStepDrag() { return }
         if modelSketchMove != nil {
             endModelSketchMove()
             return
@@ -1010,6 +1015,7 @@ extension EditorViewModel {
         guard abs(distance) > 1e-9 else { return }
         let a = gizmoBasis.axis(part)
         let axis = SIMD3(Double(a.x), Double(a.y), Double(a.z))
+        if moveStepAxisMove(axis, distance: distance) { return }
         // Selected image (plan §B10): exact in-plane move along the axis.
         // The Copy badge applies to a typed move as it does to a drag
         // (iPad, 2026-09-14): duplicate first, then move the duplicate.
