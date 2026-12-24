@@ -434,6 +434,27 @@ final class LoftHistoryEditTests: XCTestCase {
         XCTAssertEqual(vm.mode, .idle)
     }
 
+    func testDeletingASectionsSketchEndsTheEdit() throws {
+        let (vm, id, _, sketches) = try lofted(through: [0, 10])
+        vm.selectHistoryRow(id)
+        vm.deleteItem(.sketch(sketches[20]!.id))
+        XCTAssertNotNil(vm.toolContext?.loftEdit, "not one of its sections")
+        vm.deleteItem(.sketch(sketches[10]!.id))
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(vm.mode, .idle)
+    }
+
+    func testTappingTheRowWhileSketchingFinishesTheSketchFirst() throws {
+        let (vm, id, _, _) = try lofted(through: [0, 10])
+        vm.beginSketch(on: .offsetGround(y: 30), tool: .line)
+        XCTAssertTrue(vm.mode.isSketching)
+        XCTAssertEqual(vm.session.document.sketches.count, 4)
+        vm.selectHistoryRow(id)
+        XCTAssertEqual(vm.mode, .pickingLoftProfiles)
+        XCTAssertEqual(vm.toolContext?.loftEdit?.featureID, id)
+        XCTAssertEqual(vm.session.document.sketches.count, 3, "the empty sketch is gone")
+    }
+
     func testCancelLeavesEverythingAsItWas() throws {
         let (vm, id, _, _) = try lofted(through: [0, 10])
         let before = String(describing: kind(vm, id))

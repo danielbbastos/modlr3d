@@ -3883,6 +3883,11 @@ final class EditorViewModel {
         /// Profiles of more than one sketch are picked: there is nothing to
         /// extrude, only to loft.
         var spansSketches: Bool { Set(pickedProfiles.compactMap(\.sketchID)).count > 1 }
+        /// The armed profile, another picked one or a loft section is on this
+        /// sketch: the tool can't outlive it.
+        func uses(_ id: SketchID) -> Bool {
+            sketchID == id || (pickedProfiles + loftSections).contains { $0.sketchID == id }
+        }
         var isCylinderRadial: Bool { cylinderFace != nil }
         /// The arrow offsets the face (no Boolean) rather than extruding it.
         var isOffsetFace: Bool { !offsetTargets.isEmpty && !faceExtrudes }

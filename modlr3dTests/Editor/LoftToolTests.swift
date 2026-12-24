@@ -579,6 +579,17 @@ final class LoftToolTests: XCTestCase {
         XCTAssertEqual(armedFills(vm), 3)
     }
 
+    func testDeletingAPickedSketchClosesTheTool() throws {
+        for lofting in [false, true] {
+            let (vm, sketches) = try pickedAcross()
+            if lofting { vm.beginLoftProfilePick() }
+            vm.deleteItem(.sketch(sketches[1].id))
+            XCTAssertNil(vm.toolContext, "lofting \(lofting): not the first pick, still in use")
+            XCTAssertEqual(vm.mode, .idle)
+            XCTAssertEqual(vm.session.document.sketches.count, 2)
+        }
+    }
+
     func testExtrasOfTheSameSketchStillExtrudeAndAPullIgnoresOtherSketches() throws {
         let vm = try makeViewModel()
         let pair = Sketch(name: "Pair", plane: .offsetGround(y: 0), entities: [

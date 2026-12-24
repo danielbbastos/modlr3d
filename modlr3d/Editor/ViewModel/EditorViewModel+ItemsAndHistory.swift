@@ -316,7 +316,7 @@ extension EditorViewModel {
             case .body(let bodyID):
                 bodyIDs.insert(bodyID)
             case .sketch(let sketchID):
-                if toolContext?.sketchID == sketchID { cancelTool() }
+                if toolContext?.uses(sketchID) == true { cancelTool() }
                 if case .sketching(let active, _) = mode, active == sketchID { finishSketch() }
             case .image(let imageID):
                 endImageInteraction()
@@ -538,7 +538,7 @@ extension EditorViewModel {
             }
             return
         case .sketch(let id):
-            if toolContext?.sketchID == id { cancelTool() }
+            if toolContext?.uses(id) == true { cancelTool() }
             if case .sketching(let active, _) = mode, active == id { finishSketch() }
             guard let command = DeleteSketchCommand(id: id, document: session.document) else { return }
             session.perform(command)

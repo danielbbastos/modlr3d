@@ -120,6 +120,8 @@ extension EditorViewModel {
         guard let node = session.document.features.node(id),
               case let .loft(sections, boolean, recorded) = node.kind else { return false }
         if toolContext?.loftEdit?.featureID == id { return true }
+        // First, so the history replayed below has the sketch as finished.
+        if case .sketching = mode { finishSketch() }
         let graph = session.document.features
         let rolledBack = graph.index(of: id).map { $0 >= (graph.rollbackIndex ?? .max) } ?? true
         guard !node.suppressed, !rolledBack, let before = session.stateBefore(id) else {
