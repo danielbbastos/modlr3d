@@ -444,8 +444,8 @@ extension EditorViewModel {
             let alive = isolated.intersection(liveIDs)
             isolatedBodyIDs = alive.isEmpty ? nil : alive
         }
-        // The armed boolean keeps what is still there and previews again.
-        if booleanTool != nil { pruneBooleanTool(force: true) }
+        // The armed boolean's picks can be bodies only its edited step reads.
+        pruneBooleanTool()
         switch mode {
         case .editingPrimitive(let id) where !liveIDs.contains(id),
              .selected(let id) where !liveIDs.contains(id),

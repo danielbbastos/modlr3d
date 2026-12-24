@@ -56,7 +56,10 @@ it. Subtract and Intersect have two sets: the first body goes in the first,
 later ones in the second, and the round badge on each body
 (`BooleanBadge-<name>`) moves it to the other. The result previews live; a
 toggle per set (`BooleanKeepPrimary`, `BooleanKeepSecondary`; Union has only
-the first) keeps the originals.
+the first) keeps the originals. Union needs all its bodies to hang together.
+Changing the picks while "Computing…" shows drops the waiting Apply. Edit Tool
+on such a step closes, with nothing applied, when something it was built from
+changes.
 
 Several edges, faces and bodies can be selected at once: once something is
 picked, touch taps add and remove; body rows in Items always do, except that

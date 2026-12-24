@@ -248,6 +248,91 @@ final class HistoryBooleanEditTests: XCTestCase {
         XCTAssertTrue(vm.selection.isEmpty)
     }
 
+    func testAnUnrelatedChangeKeepsThePreviewAndAPickedOneRefreshesIt() async throws {
+        let vm = try makeViewModel()
+        let (a, b) = try cutPair(vm)
+        let c = try exactBox(vm, "C", size: (6, 6, 12), x: 50)
+        select(vm, [a, b])
+        vm.armBoolean(.subtract)
+        await previewLands(vm)
+        let request = vm.booleanRequestID
+        vm.renameItem(.body(c), to: "Other")
+        vm.setItemHidden(.body(c), hidden: true)
+        XCTAssertEqual(vm.booleanRequestID, request, "nothing it reads changed")
+        XCTAssertTrue(vm.canApplyBodyTool)
+        XCTAssertNotNil(vm.booleanCurrentResult)
+
+        vm.renameItem(.body(a), to: "Renamed")
+        XCTAssertNotEqual(vm.booleanRequestID, request)
+        await previewLands(vm)
+        XCTAssertEqual(vm.booleanCurrentResult?.bodies?.first?.name, "Renamed")
+        vm.applyBodyTool()
+        XCTAssertEqual(vm.session.document.body(with: a)?.name, "Renamed")
+        XCTAssertEqual(try XCTUnwrap(exactVolume(vm, a)), 760, accuracy: 0.1)
+        XCTAssertEqual(vm.selection, [a])
+    }
+
+    func testHidingAFolderUnpicksItsBodies() async throws {
+        let vm = try makeViewModel()
+        let (a, b) = try cutPair(vm)
+        let c = try exactBox(vm, "C", size: (6, 6, 12), x: -4)
+        let folder = vm.createItemFolder(containing: [.body(c)])
+        select(vm, [a, b, c])
+        vm.armBoolean(.subtract)
+        XCTAssertEqual(vm.booleanTool?.secondary, [b, c])
+        vm.setItemFolderHidden(folder, hidden: true)
+        XCTAssertEqual(vm.booleanTool?.secondary, [b])
+        XCTAssertEqual(vm.selection, [a, b])
+        await previewLands(vm)
+        XCTAssertTrue(vm.canApplyBodyTool)
+    }
+
+    #if DEBUG
+    func testChangingThePicksDropsAWaitingApply() async throws {
+        EditorViewModel.BooleanRunDebug.reset()
+        defer { EditorViewModel.BooleanRunDebug.reset() }
+        let vm = try makeViewModel()
+        let (a, b) = try cutPair(vm)
+        let c = try exactBox(vm, "C", size: (6, 6, 12), x: -4)
+        select(vm, [a, b])
+        EditorViewModel.BooleanRunDebug.buildDelay = 0.2
+        vm.armBoolean(.subtract)
+        vm.applyBodyTool()
+        XCTAssertTrue(vm.isComputingBoolean)
+        tap(vm, x: 6.5)
+        XCTAssertEqual(vm.booleanTool?.secondary, [])
+        XCTAssertFalse(vm.isComputingBoolean, "nothing is left to wait for")
+
+        tap(vm, x: 6.5)
+        vm.applyBodyTool()
+        XCTAssertTrue(vm.isComputingBoolean)
+        tap(vm, x: -6.5)
+        XCTAssertEqual(vm.booleanTool?.secondary, [b, c])
+        XCTAssertFalse(vm.isComputingBoolean)
+        await previewLands(vm)
+        XCTAssertEqual(vm.mode, .pickingBooleanTool(.subtract), "shown, not applied")
+        XCTAssertEqual(vm.session.document.bodies.count, 3)
+    }
+    #endif
+
+    func testUnionRefusesGroupsThatAreApart() async throws {
+        let vm = try makeViewModel()
+        let (a, b) = try cutPair(vm)
+        let c = try exactBox(vm, "C", size: (10, 10, 10), x: 60)
+        let d = try exactBox(vm, "D", size: (6, 6, 12), x: 64)
+        select(vm, [a, b, c, d])
+        vm.armBoolean(.union)
+        await previewLands(vm)
+        XCTAssertEqual(vm.booleanToolStatus?.text, "“A” and “C” aren't connected")
+        XCTAssertFalse(vm.canApplyBodyTool)
+        // A body between them joins the groups.
+        let bridge = try exactBox(vm, "Bridge", size: (60, 4, 4), x: 32)
+        vm.selectItemBody(bridge)
+        await previewLands(vm)
+        XCTAssertNil(vm.booleanToolStatus)
+        XCTAssertTrue(vm.canApplyBodyTool)
+    }
+
     func testFeatureBodiesRecordAStepWithTheirSets() async throws {
         let vm = try makeViewModel()
         let a = ownedBox(vm, "A", x: 0)
@@ -361,6 +446,76 @@ final class HistoryBooleanEditTests: XCTestCase {
         XCTAssertEqual(vm.session.document.features.node(cut.id)?.outputBodyIDs, [a.body])
         XCTAssertNil(vm.session.document.body(with: copy))
         XCTAssertEqual(volume(try XCTUnwrap(vm.session.document.body(with: a.body))), 500, accuracy: 1)
+    }
+
+    /// A cut of A by B (half of A goes), rebuilt. `agent` records it as the
+    /// agent does: an output id of its own, not the target's.
+    private func cutStep(_ vm: EditorViewModel, agent: Bool = false) async
+        -> (a: (body: BodyID, node: FeatureID), b: (body: BodyID, node: FeatureID), step: FeatureID) {
+        let a = ownedBox(vm, "A", x: 0)
+        let b = ownedBox(vm, "B", x: 5)
+        let cut = FeatureNode(name: "Subtract", kind: .boolean(
+            kind: .subtract,
+            target: BodyRef(producer: a.node, bodyID: a.body),
+            tools: [BodyRef(producer: b.node, bodyID: b.body)]), outputBodyIDs: [agent ? BodyID() : a.body])
+        await vm.session.rebuildsSettled()
+        vm.session.recordAndRebuild([cut], title: "Subtract")
+        await vm.session.rebuildsSettled()
+        return (a, b, cut.id)
+    }
+
+    func testEditToolClosesWhenItsHistoryChanges() async throws {
+        let vm = try makeViewModel()
+        let (a, _, step) = await cutStep(vm)
+        let late = ownedBox(vm, "Late", x: 60)
+        await vm.session.rebuildsSettled()
+
+        // Changes that leave the step's inputs alone keep the edit.
+        XCTAssertTrue(vm.beginReferenceEdit(step))
+        vm.renameFeature(a.node, to: "Base")
+        vm.setItemHidden(.body(late.body), hidden: true)
+        vm.deleteFeature(late.node)
+        await vm.session.rebuildsSettled()
+        XCTAssertEqual(vm.booleanEditingFeature, step)
+        await previewLands(vm)
+        XCTAssertTrue(vm.canApplyBodyTool)
+
+        // A size its target was built from.
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(0, 0, 0)
+        vm.session.editFeature(a.node, to: .primitive(spec: .box(width: 10, depth: 10, height: 20), placement: placement))
+        await vm.session.rebuildsSettled()
+        XCTAssertNil(vm.booleanEditingFeature)
+        XCTAssertNil(vm.booleanTool)
+        XCTAssertEqual(vm.mode, .idle)
+
+        // The step itself.
+        XCTAssertTrue(vm.beginReferenceEdit(step))
+        vm.deleteFeature(step)
+        await vm.session.rebuildsSettled()
+        XCTAssertNil(vm.booleanTool)
+        XCTAssertEqual(vm.mode, .idle)
+    }
+
+    func testEditToolOpensOnItsBodiesWhileTheResultIsIsolated() async throws {
+        let vm = try makeViewModel()
+        let (a, b, step) = await cutStep(vm)
+        vm.selection = [a.body]
+        vm.enterIsolate()
+        XCTAssertTrue(vm.beginReferenceEdit(step))
+        XCTAssertEqual(vm.booleanTool?.primary, [a.body])
+        XCTAssertEqual(vm.booleanTool?.secondary, [b.body])
+    }
+
+    func testEditingAnAgentStepDrawsTheTargetUncut() async throws {
+        let vm = try makeViewModel()
+        let (a, _, step) = await cutStep(vm, agent: true)
+        XCTAssertEqual(volume(try XCTUnwrap(vm.session.document.body(with: a.body))), 500, accuracy: 1)
+        XCTAssertTrue(vm.beginReferenceEdit(step))
+        vm.removeBooleanBody(a.body)
+        let drawn = vm.scene.bodies.filter { $0.id == a.body }
+        XCTAssertEqual(drawn.count, 1)
+        XCTAssertEqual(try XCTUnwrap(drawn.first).renderMesh.localAABB.max.x, 5, accuracy: 1e-3)
     }
 
     func testABodyCreatedAfterTheBooleanIsRefusedAndCancelDropsTheEdit() throws {

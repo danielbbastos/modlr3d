@@ -503,8 +503,6 @@ extension EditorViewModel {
             }
         }
         session.perform(SetItemVisibilityCommand(item: item, isHidden: hidden))
-        // A hidden body cannot stay picked by an armed boolean.
-        if case .body = item { pruneBooleanTool() }
     }
 
     func renameItem(_ item: DocumentItemRef, to newName: String) {

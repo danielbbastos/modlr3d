@@ -20,7 +20,24 @@ extension EditorMode {
     }
 }
 
-/// A preview that landed, for the request and document it was made for.
+/// A body as a preview read it: equal means the preview still holds.
+struct BooleanToolInput: Equatable {
+    var id: BodyID
+    var name: String
+    var meshRevision: UInt64
+    var transform: Transform3D
+    var brep: ObjectIdentifier?
+
+    init(_ body: Body) {
+        id = body.id
+        name = body.name
+        meshRevision = body.meshRevision
+        transform = body.transform
+        brep = body.brep.map(ObjectIdentifier.init)
+    }
+}
+
+/// A preview that landed, for the request it was made for.
 struct BooleanToolResult {
     enum Outcome {
         case bodies([Body], meshLost: Bool)
@@ -28,7 +45,6 @@ struct BooleanToolResult {
     }
 
     var requestID: Int
-    var changeCount: Int
     var state: BooleanToolState
     var outcome: Outcome
     var revision: UInt64
@@ -160,10 +176,12 @@ extension EditorViewModel {
         booleanRequestID &+= 1
         booleanTool = nil
         booleanResult = nil
+        booleanRequestInputs = []
         booleanApplyPending = false
         isComputingBoolean = false
         booleanEditingFeature = nil
         booleanEditInputs = nil
+        booleanEditKey = nil
         booleanCopyIDs = [:]
         booleanGhostIDs = [:]
     }
@@ -176,23 +194,39 @@ extension EditorViewModel {
 
     // MARK: - Picks
 
+    /// What the edited step, as recorded, used up, what it kept, and the
+    /// bodies it made. A result that replaces its target wears the target's
+    /// id, which a step the agent recorded does not list in its outputs.
+    private var booleanEditedStep: (consumed: Set<BodyID>, kept: Set<BodyID>, results: Set<BodyID>)? {
+        guard let id = booleanEditingFeature, let node = session.document.features.node(id),
+              case let .boolean(kind, target, tools, design) = node.kind else { return nil }
+        let targetIDs = Set(([target] + (design?.extraTargets ?? [])).map(\.bodyID))
+        let toolIDs = Set(tools.map(\.bodyID))
+        let keepTargets = design?.keepTargets ?? false
+        let keepTools = kind == .union ? keepTargets : design?.keepTools ?? false
+        return (consumed: (keepTargets ? [] : targetIDs).union(keepTools ? [] : toolIDs),
+                kept: (keepTargets ? targetIDs : []).union(keepTools ? toolIDs : []),
+                results: Set(node.outputBodyIDs).union(keepTargets ? [] : targetIDs))
+    }
+
     /// The bodies a tap can pick: shown ones, and while a step is edited
     /// the bodies it read in their place.
     func booleanCandidateBodies() -> [Body] {
         var out: [Body] = []
         var seen = Set<BodyID>()
+        let step = booleanEditedStep
         func shown(_ id: BodyID) -> Bool {
+            // What the step used up comes back when it opens. Hidden or
+            // isolated under such an id is the step's result, not the input.
+            if step?.consumed.contains(id) == true { return true }
             let hidden = session.document.body(with: id)?.isHidden ?? false
-            return !hidden && (isolatedBodyIDs?.contains(id) ?? true)
+            return !hidden && (step?.kept.contains(id) == true || (isolatedBodyIDs?.contains(id) ?? true))
         }
-        var skipped = Set<BodyID>()
         if let inputs = booleanEditInputs {
             for body in inputs where shown(body.id) && seen.insert(body.id).inserted { out.append(body) }
-            // The step's own results stand for what it read.
-            if let id = booleanEditingFeature, let node = session.document.features.node(id) {
-                skipped = Set(node.outputBodyIDs)
-            }
         }
+        // The step's own results stand for what it read.
+        let skipped = step?.results ?? []
         for body in session.document.bodies
         where !body.isHidden && (isolatedBodyIDs?.contains(body.id) ?? true)
             && !skipped.contains(body.id) && seen.insert(body.id).inserted {
@@ -267,28 +301,66 @@ extension EditorViewModel {
         booleanToolStateChanged()
     }
 
-    /// The picks are the selection, and the preview follows them.
+    /// The picks are the selection, and the preview follows them. An Apply
+    /// that was waiting was for other picks.
     private func booleanToolStateChanged() {
         guard let state = armedBooleanTool else { return }
+        cancelBooleanComputation()
         let picked = Set(state.picked)
         if selection != picked { selection = picked }
         requestBooleanPreview()
     }
 
+    /// The document changed, by any route. An edited step whose own history
+    /// changed closes with nothing applied: its inputs are from before.
+    func booleanDocumentChanged() {
+        guard armedBooleanTool != nil else { return }
+        if let id = booleanEditingFeature,
+           session.document.features.node(id) == nil || booleanHistoryKey(upTo: id) != booleanEditKey {
+            cancelBooleanPicking()
+            selection.removeAll()
+            return
+        }
+        pruneBooleanTool()
+    }
+
+    /// Everything the step `id` is built from, itself included. Names and
+    /// visibility are left out: they change no geometry.
+    private func booleanHistoryKey(upTo id: FeatureID) -> UInt64? {
+        var graph = session.document.features
+        guard let index = graph.index(of: id) else { return nil }
+        graph.nodes = graph.nodes[...index].map { node in
+            var node = node
+            node.name = ""
+            return node
+        }
+        if let rollback = graph.rollbackIndex, rollback > index { graph.rollbackIndex = nil }
+        let planes = session.document.planes.map { plane in
+            var plane = plane
+            plane.isHidden = false
+            return plane
+        }
+        return graph.evalInputsKey(sketches: session.document.sketches, planes: planes)
+    }
+
     /// Without the bodies that are gone, hidden or isolated away (and
-    /// `removing`, about to be deleted). `force` previews again even when no
-    /// pick went: the bodies may have changed.
-    func pruneBooleanTool(removing: Set<BodyID> = [], force: Bool = false) {
+    /// `removing`, about to be deleted). Previews again when a pick went or
+    /// a picked body changed.
+    func pruneBooleanTool(removing: Set<BodyID> = []) {
         guard let state = armedBooleanTool else { return }
         let available = Set(booleanCandidateBodies().map(\.id)).subtracting(removing)
         let pruned = state.pruned(keeping: available)
         if pruned != state {
             booleanTool = pruned
             booleanToolStateChanged()
-        } else if force {
-            if selection != Set(state.picked) { selection = Set(state.picked) }
-            requestBooleanPreview()
+            return
         }
+        if selection != Set(state.picked) { selection = Set(state.picked) }
+        if booleanInputs(of: state) != booleanRequestInputs { requestBooleanPreview() }
+    }
+
+    private func booleanInputs(of state: BooleanToolState) -> [BooleanToolInput] {
+        state.picked.compactMap(booleanSourceBody).map(BooleanToolInput.init)
     }
 
     /// Why `id` cannot join the edited step, or nil. Only a body a feature
@@ -314,7 +386,7 @@ extension EditorViewModel {
     /// The landed result, if it is for what the tool asks now.
     var booleanCurrentResult: BooleanToolResult? {
         guard let result = booleanResult, result.requestID == booleanRequestID,
-              result.state == armedBooleanTool, result.changeCount == session.changeCount else { return nil }
+              result.state == armedBooleanTool else { return nil }
         return result
     }
 
@@ -348,10 +420,22 @@ extension EditorViewModel {
         func name(_ id: BodyID) -> String { booleanSourceBody(id)?.name ?? "" }
         switch state.kind {
         case .union:
-            for id in state.primary {
-                guard let own = bounds(id) else { continue }
-                let touches = state.primary.contains { $0 != id && (bounds($0).map(own.intersects) ?? false) }
-                if !touches { return L("“\(name(id))” doesn't touch the other bodies") }
+            let boxes = state.primary.map(bounds)
+            func touching(_ index: Int) -> [Int] {
+                guard let own = boxes[index] else { return [] }
+                return boxes.indices.filter { $0 != index && (boxes[$0].map(own.intersects) ?? false) }
+            }
+            if let alone = boxes.indices.first(where: { boxes[$0] != nil && touching($0).isEmpty }) {
+                return L("“\(name(state.primary[alone]))” doesn't touch the other bodies")
+            }
+            // Each touches another, but they must all hang together.
+            var reached: Set<Int> = [0]
+            var open = [0]
+            while let index = open.popLast() {
+                for next in touching(index) where reached.insert(next).inserted { open.append(next) }
+            }
+            if let apart = boxes.indices.first(where: { boxes[$0] != nil && !reached.contains($0) }) {
+                return L("“\(name(state.primary[0]))” and “\(name(state.primary[apart]))” aren't connected")
             }
         case .subtract:
             for id in state.secondary {
@@ -371,18 +455,17 @@ extension EditorViewModel {
     }
 
     /// Build the result for the current picks off the main actor. A newer
-    /// request cancels this one, and a result for an older request or
-    /// document never shows.
+    /// request cancels this one, and a result for an older one never shows.
     func requestBooleanPreview() {
         booleanCancelToken?.isCancelled = true
         booleanCancelToken = nil
         booleanRequestID &+= 1
         booleanResult = nil
+        booleanRequestInputs = armedBooleanTool.map(booleanInputs(of:)) ?? []
         guard let state = armedBooleanTool, state.canBuild else { return }
         let requestID = booleanRequestID
-        let changeCount = session.changeCount
         if let refusal = booleanTouchRefusal(state) {
-            booleanResult = BooleanToolResult(requestID: requestID, changeCount: changeCount, state: state,
+            booleanResult = BooleanToolResult(requestID: requestID, state: state,
                                               outcome: .failed(refusal), revision: 0)
             finishPendingBooleanApply()
             return
@@ -390,7 +473,10 @@ extension EditorViewModel {
         // `BooleanBuild` takes Union's bodies all as targets.
         let targetBodies = state.primary.compactMap(booleanSourceBody)
         let toolBodies = state.secondary.compactMap(booleanSourceBody)
-        guard targetBodies.count == state.primary.count, toolBodies.count == state.secondary.count else { return }
+        guard targetBodies.count == state.primary.count, toolBodies.count == state.secondary.count else {
+            cancelBooleanComputation()
+            return
+        }
         let request = BooleanBuild.Request(
             kind: state.kind, targets: targetBodies, tools: toolBodies,
             keepTargets: state.keepTargets, copyIDs: state.targets.map(booleanCopyID(for:)))
@@ -402,7 +488,7 @@ extension EditorViewModel {
                 Self.runBooleanPreview(request, token: token)
             }.value
             self?.finishBooleanPreview(outcome, state: state, requestID: requestID,
-                                       changeCount: changeCount, hadBRep: hadBRep, token: token)
+                                       hadBRep: hadBRep, token: token)
         }
     }
 
@@ -444,14 +530,9 @@ extension EditorViewModel {
     }
 
     func finishBooleanPreview(_ outcome: BooleanBuild.Outcome, state: BooleanToolState, requestID: Int,
-                              changeCount: Int, hadBRep: Bool, token: CancelToken) {
+                              hadBRep: Bool, token: CancelToken) {
         if booleanCancelToken === token { booleanCancelToken = nil }
         guard !token.isCancelled, requestID == booleanRequestID, armedBooleanTool == state else { return }
-        // The document moved on while it ran: build again for what it is now.
-        guard session.changeCount == changeCount else {
-            requestBooleanPreview()
-            return
-        }
         let result: BooleanToolResult.Outcome
         switch outcome {
         case .cancelled:
@@ -464,7 +545,7 @@ extension EditorViewModel {
             result = .bodies(bodies, meshLost: usedMesh && hadBRep)
         }
         booleanPreviewRevision &+= 1
-        booleanResult = BooleanToolResult(requestID: requestID, changeCount: changeCount, state: state,
+        booleanResult = BooleanToolResult(requestID: requestID, state: state,
                                           outcome: result, revision: booleanPreviewRevision)
         finishPendingBooleanApply()
     }
@@ -522,10 +603,11 @@ extension EditorViewModel {
             title: title, targetsBefore: targetBodies, toolsBefore: toolBodies, results: results,
             keepTargets: state.keepTargets, keepTools: state.keepTools, orderBefore: document.bodies.map(\.id))
         // A step the history can replay, when every body came from a feature.
-        let producers = state.picked.compactMap { featureNode(owning: $0)?.id }
-        if producers.count == state.picked.count,
-           let step = Self.booleanStep(state, producer: { id in self.featureNode(owning: id)?.id },
-                                       copyID: { self.booleanCopyID(for: $0) }) {
+        let step = Self.booleanStep(state, producer: { id in self.featureNode(owning: id)?.id },
+                                    copyID: { self.booleanCopyID(for: $0) })
+        // Closed first: the armed tool follows the document, and this changes it.
+        mode = .idle
+        if let step {
             let node = FeatureNode(name: state.kind.rawValue.capitalized, kind: step.kind,
                                    outputBodyIDs: step.outputs)
             session.perform(CompositeCommand(title: title, commands: [combine, AppendFeatureCommand(node: node)]))
@@ -616,6 +698,7 @@ extension EditorViewModel {
         state.keepSecondary = kind == .union ? keepTargets : (design?.keepTools ?? false)
         booleanEditingFeature = id
         booleanEditInputs = before.order.compactMap { before.bodies[$0] }
+        booleanEditKey = booleanHistoryKey(upTo: id)
         booleanGhostIDs = [:]
         booleanCopyIDs = [:]
         // Kept copies keep their ids, so an edit that keeps them changes no outputs.
@@ -659,11 +742,7 @@ extension EditorViewModel {
     /// Bodies the tool draws itself (and the main pass leaves out).
     var booleanHiddenBodyIDs: Set<BodyID> {
         guard let state = armedBooleanTool else { return [] }
-        var hidden = Set(state.picked)
-        if let id = booleanEditingFeature, let node = session.document.features.node(id) {
-            hidden.formUnion(node.outputBodyIDs)
-        }
-        return hidden
+        return Set(state.picked).union(booleanEditedStep?.results ?? [])
     }
 
     static let booleanPrimaryTint = SIMD4<Float>(0.35, 0.34, 0.84, 1)

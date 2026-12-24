@@ -232,6 +232,9 @@ final class DocumentSession {
     /// cancel cleanly before state rolls back.
     @ObservationIgnored var onWillUndoOrRedo: (() -> Void)?
 
+    /// Invoked after every document change, previews included.
+    @ObservationIgnored var onDidChange: (() -> Void)?
+
     /// Whether a drag is changing the document live; nothing computed off the
     /// main actor lands until it is over (`holdDuringDrag`). Reads
     /// observable state only.
@@ -409,6 +412,7 @@ final class DocumentSession {
         if autosave {
             scheduleAutosave()
         }
+        onDidChange?()
     }
 
     // MARK: - Feature graph (Phase D, Task C1)

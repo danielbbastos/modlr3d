@@ -170,6 +170,7 @@ final class EditorViewModel {
         self.session.onWillUndoOrRedo = { [weak self] in
             self?.cancelActiveDragsForHistoryChange()
         }
+        self.session.onDidChange = { [weak self] in self?.booleanDocumentChanged() }
         self.session.isDragActive = { [weak self] in self?.isDraggingDocument ?? false }
         loadAutoConstrainSettings()
         // Data-safety warnings from load (newer-format store opens read-only,
@@ -3738,6 +3739,10 @@ final class EditorViewModel {
     var booleanTool: BooleanToolState?
     /// Bumped by every preview request; a result for an older one is dropped.
     var booleanRequestID = 0
+    /// The bodies the current request reads: another document change keeps
+    /// its result, a change to one of these asks again.
+    @ObservationIgnored
+    var booleanRequestInputs: [BooleanToolInput] = []
     /// The result for the current request, once it lands.
     var booleanResult: BooleanToolResult?
     /// Stamps each landed result's drawables.
@@ -3756,6 +3761,9 @@ final class EditorViewModel {
     var booleanEditingFeature: FeatureID?
     /// The step's input bodies, replayed, in document order.
     var booleanEditInputs: [Body]?
+    /// What the edited step was built from when the edit began.
+    @ObservationIgnored
+    var booleanEditKey: UInt64?
 
     // MARK: - Body operand re-pick (History "Edit Body" on mirror / pattern / transform)
 
