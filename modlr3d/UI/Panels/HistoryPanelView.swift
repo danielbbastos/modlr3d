@@ -138,9 +138,8 @@ struct HistoryPanelView: View {
                 }
                 layout.fingerY = value.location.y
                 followFinger()
-                let edge = min(40, layout.viewportHeight / 4)
-                autoScroll = value.location.y < edge ? -1
-                    : value.location.y > layout.viewportHeight - edge ? 1 : 0
+                autoScroll = HistoryMarkerDrag.autoScroll(
+                    from: value.startLocation.y, to: value.location.y, height: layout.viewportHeight)
             }
             .onEnded { _ in dropMarker() }
     }

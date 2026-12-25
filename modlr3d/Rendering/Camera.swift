@@ -58,15 +58,17 @@ nonisolated struct TurntableCamera: Sendable, Equatable {
         return Self.defaultFovY
     }
 
-    var position: SIMD3<Float> {
+    /// The unit direction from the target to the eye. Panning keeps it.
+    var side: SIMD3<Float> {
         let ce = cos(elevation)
-        let offset = SIMD3(
+        return SIMD3(
             ce * sin(azimuth),
             sin(elevation),
             ce * cos(azimuth)
-        ) * distance
-        return target + offset
+        )
     }
+
+    var position: SIMD3<Float> { target + side * distance }
 
     var viewMatrix: simd_float4x4 {
         Matrices.lookAt(eye: position, target: target, up: up)

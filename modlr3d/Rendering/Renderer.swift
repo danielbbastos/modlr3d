@@ -206,13 +206,13 @@ final class Renderer: NSObject, MTKViewDelegate {
                 }
                 if !scene.planePickers.isEmpty {
                     // Origin tiles keep a constant on-screen size and face
-                    // the eye: resolve them here as the hit test does.
-                    let eye = SIMD3<Double>(camera.position)
+                    // the viewer: resolve them here as the hit test does.
+                    let side = SIMD3<Double>(camera.side)
                     let tiles = scene.planePickers.map { tile -> PlanePickerTile in
                         guard tile.screenProportional else { return tile }
                         let o = tile.plane.origin
                         let origin = SIMD3<Float>(Float(o.x), Float(o.y), Float(o.z))
-                        return tile.resolved(gizmoUnit: Double(gizmoScale(origin: origin)), eye: eye)
+                        return tile.resolved(gizmoUnit: Double(gizmoScale(origin: origin)), side: side)
                     }
                     gizmoRenderer.drawPlaneTiles(
                         encoder: overlayEncoder,

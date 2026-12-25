@@ -46,6 +46,21 @@ final class HistoryMarkerDragTests: XCTestCase {
         XCTAssertEqual(moved(top, by: 1000).cut, 4, "past the last step: the latest")
     }
 
+    func testTheListScrollsOnlyWhenTheBarIsDraggedTowardItsEdge() {
+        func scroll(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
+            HistoryMarkerDrag.autoScroll(from: from, to: to, height: 600)
+        }
+        XCTAssertEqual(scroll(580, 580), 0, "held where it sits, at the bottom")
+        XCTAssertEqual(scroll(20, 22), 0, "held where it sits, at the top")
+        XCTAssertEqual(scroll(580, 566), 0, "leaving the bottom")
+        XCTAssertEqual(scroll(20, 34), 0, "leaving the top")
+        XCTAssertEqual(scroll(580, 590), 1)
+        XCTAssertEqual(scroll(300, 570), 1)
+        XCTAssertEqual(scroll(20, 10), -1)
+        XCTAssertEqual(scroll(300, 30), -1)
+        XCTAssertEqual(scroll(300, 400), 0, "away from both")
+    }
+
     func testPassedRowsMakeRoomAndTheOthersStay() {
         let up = moved(drag(cut: 4), by: -89)
         XCTAssertEqual((0..<4).map { up.rowOffset(index: $0) }, [0, 0, 26, 26])

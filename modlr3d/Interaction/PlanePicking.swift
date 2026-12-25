@@ -20,9 +20,9 @@ nonisolated struct PlanePickerTile {
     var localMax: SIMD2<Double>
     var color: SIMD4<Float>
     /// Origin tiles keep a constant on-screen size and sit in the quadrants
-    /// nearest the eye: `localMin`/`localMax` are then fractions of the outer
+    /// nearest the viewer: `localMin`/`localMax` are then fractions of the outer
     /// edge, and the renderer (per frame) and the hit test (per tap) both
-    /// resolve them with `resolved(gizmoUnit:eye:)`.
+    /// resolve them with `resolved(gizmoUnit:side:)`.
     var screenProportional = false
 
     func scaled(by scale: Double) -> PlanePickerTile {
@@ -46,10 +46,10 @@ nonisolated struct PlanePickerTile {
     }
 
     /// An origin tile as drawn and tapped: `gizmoUnit` is the camera's
-    /// world-per-gizmo-unit at the origin, `eye` its position.
-    func resolved(gizmoUnit: Double, eye: SIMD3<Double>) -> PlanePickerTile {
+    /// world-per-gizmo-unit at the origin, `side` the way toward its eye.
+    func resolved(gizmoUnit: Double, side: SIMD3<Double>) -> PlanePickerTile {
         scaled(by: PlanePicking.originTileScale(gizmoUnit: gizmoUnit))
-            .turned(toward: PlanePicking.nearCorner(eye: eye))
+            .turned(toward: PlanePicking.nearCorner(side: side))
     }
 
     /// How far the tile reaches from its plane's origin along local x.
@@ -112,18 +112,20 @@ nonisolated enum PlanePicking {
     /// The origin tiles without a camera, as a unit test sees them: the
     /// 2.3 mm default, seen from the isometric view's side.
     static let worldTiles: [PlanePickerTile] = originTiles.map {
-        $0.scaled(by: worldTileMax).turned(toward: nearCorner(eye: isometricSide))
+        $0.scaled(by: worldTileMax).turned(toward: nearCorner(side: isometricSide))
     }
 
     /// Picture a cube with one corner at the origin and one vertical edge
     /// toward the eye: this is the way from the origin to that edge. The
     /// ground tile is the cube's bottom face, so it lies in the quadrant
     /// nearest the eye, and the upright tiles are its two back faces,
-    /// meeting at the vertical axis behind it. An eye on an axis (Front, Top
-    /// and so on) counts as the positive side, so rounding can't flip a tile.
-    static func nearCorner(eye: SIMD3<Double>) -> SIMD3<Double> {
-        let slack = 1e-3 * simd_length(eye)
-        return SIMD3(eye.x < -slack ? -1 : 1, 1, eye.z < -slack ? -1 : 1)
+    /// meeting at the vertical axis behind it. `side` is the way the view is
+    /// seen from, not where the eye is, so only turning the view moves the
+    /// tiles, never panning. One along an axis (Front, Top and so on) counts
+    /// as the positive side, so rounding can't flip a tile.
+    static func nearCorner(side: SIMD3<Double>) -> SIMD3<Double> {
+        let slack = 1e-3 * simd_length(side)
+        return SIMD3(side.x < -slack ? -1 : 1, 1, side.z < -slack ? -1 : 1)
     }
 
     /// World units of an origin tile's outer edge for a gizmo unit.

@@ -45,7 +45,8 @@ nonisolated struct DesignDocument: Sendable {
     /// Images put on bodies' surfaces (spec §14), each naming its body.
     var decals: [Decal] = []
 
-    /// What bodies no longer here were called (`newBodyName`). Not saved.
+    /// What bodies no longer here were called (`newBodyName`). Saved for the
+    /// ones the history can make again (`returningBodyNames`).
     var removedBodyNames: [BodyID: String] = [:]
 
     /// Monotonic revision source for mesh changes (GPU cache invalidation).
@@ -76,20 +77,26 @@ nonisolated struct DesignDocument: Sendable {
     }
 
     /// A name for a body that comes with one of its own (a copy, an imported
-    /// part): `base` itself while it is free, else the next free number —
-    /// "Box" gives "Box 2", and a name that ends in a number counts on from
-    /// it, so a copy of "Body 1" is "Body 2", not "Body 1 2".
+    /// part): `base` itself while it is free, else the next free number, so
+    /// "Box" gives "Box 2". A number the app gave counts on: a copy of
+    /// "Body 1" is "Body 2", and one of "Box 2" is "Box 3" while "Box" is
+    /// known. Any other belongs to the name: "Screw 10" gives "Screw 10 2".
+    /// A number a removed body had is left for it, as in `newBodyName`.
     func uniqueBodyName(base: String) -> String {
         let existing = Set(bodies.map(\.name))
         if !existing.contains(base) { return base }
+        let known = existing.union(removedBodyNames.values)
         var stem = base
         var n = 2
-        if let space = base.lastIndex(of: " "), space != base.startIndex,
-           let number = Int(base[base.index(after: space)...]), number >= 0, number < Int.max / 2 {
-            stem = String(base[..<space])
-            n = number + 1
+        if let space = base.lastIndex(of: " "),
+           let number = Int(base[base.index(after: space)...]), number > 0, number < Int.max / 2 {
+            let before = String(base[..<space])
+            if before == L("Body") || known.contains(before) {
+                stem = before
+                n = number + 1
+            }
         }
-        while existing.contains("\(stem) \(n)") { n += 1 }
+        while known.contains("\(stem) \(n)") { n += 1 }
         return "\(stem) \(n)"
     }
 
@@ -100,6 +107,19 @@ nonisolated struct DesignDocument: Sendable {
     func newBodyName(for id: BodyID, taken: Set<String>) -> String {
         if let had = removedBodyNames[id], !taken.contains(had) { return had }
         return Self.numbered(L("Body"), taken: taken.union(removedBodyNames.values))
+    }
+
+    /// Remember what `body` is called, before it leaves the document.
+    mutating func rememberName(of body: Body) {
+        removedBodyNames[body.id] = body.name
+    }
+
+    /// The remembered names a later rebuild can still ask for: of bodies a
+    /// step makes that are not here now.
+    var returningBodyNames: [BodyID: String] {
+        guard !removedBodyNames.isEmpty else { return [:] }
+        let made = Set(features.nodes.flatMap(\.outputBodyIDs)).subtracting(bodies.map(\.id))
+        return removedBodyNames.filter { made.contains($0.key) }
     }
 
     /// Bodies from a replay, which names each after its step: the ones here

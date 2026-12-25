@@ -929,6 +929,7 @@ final class DocumentSession {
         let variables: [EncodedVariable]
         let itemFoldersData: Data??
         let pinnedMeasurementsData: Data??
+        let removedBodyNamesData: Data??
         let drawingsData: Data??
         let decalsData: Data??
         let visualizationData: Data??

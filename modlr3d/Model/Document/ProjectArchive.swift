@@ -35,6 +35,8 @@ nonisolated struct ProjectArchive: Codable, Sendable {
     var itemFolders: Data?
     /// Pinned measurements (`[PinnedMeasurement]` JSON); absent in older archives.
     var pinnedMeasurements: Data?
+    /// Names of rolled-back and used-up bodies (body id to name, JSON); absent in older archives.
+    var removedBodyNames: Data?
     /// Saved drawings (`[SavedDrawing]` JSON); absent in older archives.
     var drawings: Data?
     /// The Visualization environment (`VisualizationEnvironment` JSON); absent in older archives.
@@ -173,6 +175,7 @@ nonisolated extension ProjectArchive {
 
         var out = self
         out.itemFolders = itemFolders.map(rewritten)
+        out.removedBodyNames = removedBodyNames.map(rewritten)
         // Drawings name the bodies they draw (and key moved views by view id).
         out.drawings = drawings.map(rewritten)
         // Decals name their bodies (images are base64, which has no hyphens
@@ -225,6 +228,7 @@ extension ProjectArchive {
         archive.rollbackIndex = project.rollbackIndex
         archive.itemFolders = project.itemFoldersData
         archive.pinnedMeasurements = project.pinnedMeasurementsData
+        archive.removedBodyNames = project.removedBodyNamesData
         archive.drawings = project.drawingsData
         archive.visualization = project.visualizationData
         archive.decals = project.decalsData
@@ -279,6 +283,7 @@ extension ProjectArchive {
         project.rollbackIndex = rollbackIndex
         project.itemFoldersData = itemFolders
         project.pinnedMeasurementsData = pinnedMeasurements
+        project.removedBodyNamesData = removedBodyNames
         project.drawingsData = drawings
         project.visualizationData = visualization
         project.decalsData = decals

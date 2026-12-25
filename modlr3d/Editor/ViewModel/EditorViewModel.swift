@@ -30,6 +30,7 @@ extension ViewportCameraControl {
     var currentGridSpacing: Double { 1 }
     func moveCameraHeadOn(to plane: SketchPlane, fromFront: Bool) { moveCameraHeadOn(to: plane) }
     var cameraEyePosition: SIMD3<Double>? { nil }
+    var cameraSide: SIMD3<Double>? { nil }
     var currentStandardView: StandardView? { nil }
     func spinView(degrees: Double) {}
     func orbit(deltaPixels: CGSize) {}
@@ -78,6 +79,8 @@ protocol ViewportCameraControl: AnyObject {
     func gizmoWorldScale(at origin: SIMD3<Float>) -> Float
     /// The camera's eye in world space — which side of a plane it is on.
     var cameraEyePosition: SIMD3<Double>? { get }
+    /// The direction the view is seen from, target to eye. Panning keeps it.
+    var cameraSide: SIMD3<Double>? { get }
     /// The standard view the camera shows now; nil off every one.
     var currentStandardView: StandardView? { get }
     /// Turn the picture about the line of sight (the cube's spin arrows).
@@ -1752,9 +1755,9 @@ final class EditorViewModel {
     /// a viewport (unit tests) they are the 2.3 mm default.
     var worldPlaneTiles: [PlanePickerTile] {
         guard let camera = cameraControl else { return PlanePicking.worldTiles }
-        let eye = camera.cameraEyePosition ?? PlanePicking.isometricSide
+        let side = camera.cameraSide ?? PlanePicking.isometricSide
         let unit = Double(camera.gizmoWorldScale(at: .zero))
-        return PlanePicking.originTiles.map { $0.resolved(gizmoUnit: unit, eye: eye) }
+        return PlanePicking.originTiles.map { $0.resolved(gizmoUnit: unit, side: side) }
     }
 
     /// Tappable quads for the document's visible construction planes.

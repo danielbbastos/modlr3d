@@ -76,29 +76,46 @@ final class PlaneTests: XCTestCase {
     /// the origin with an edge toward the eye, from whichever side that is.
     func testOriginTilesFaceTheEyeFromEverySide() {
         for (x, z) in [(1.0, 1.0), (1, -1), (-1, 1), (-1, -1)] {
-            let eye = SIMD3(x * 60, 50, z * 80)
-            let tiles = PlanePicking.originTiles.map { $0.resolved(gizmoUnit: 1, eye: eye) }
+            let side = SIMD3(x * 60, 50, z * 80)
+            let tiles = PlanePicking.originTiles.map { $0.resolved(gizmoUnit: 1, side: side) }
             XCTAssertEqual(tiles.count, 3)
             for tile in tiles {
                 let centre = tile.plane.toWorld((tile.localMin + tile.localMax) / 2)
                 let n = simd_normalize(tile.plane.normal)
                 XCTAssertLessThan(abs(simd_dot(centre, n)), 1e-9, "on its own plane")
-                if abs(n.x) < 0.5 { XCTAssertGreaterThan(centre.x * x, 0, "\(n) from \(eye)") }
+                if abs(n.x) < 0.5 { XCTAssertGreaterThan(centre.x * x, 0, "\(n) from \(side)") }
                 if abs(n.y) < 0.5 { XCTAssertGreaterThan(centre.y, 0, "\(n) stands up") }
-                if abs(n.z) < 0.5 { XCTAssertGreaterThan(centre.z * z, 0, "\(n) from \(eye)") }
+                if abs(n.z) < 0.5 { XCTAssertGreaterThan(centre.z * z, 0, "\(n) from \(side)") }
                 XCTAssertEqual(tile.reach, PlanePicking.originTileScale(gizmoUnit: 1), accuracy: 1e-9)
                 XCTAssertTrue(tile.localMin.x < tile.localMax.x && tile.localMin.y < tile.localMax.y)
             }
         }
     }
 
-    /// Front, Right and Top put the eye on an axis: float noise there must
-    /// not flip a tile.
-    func testAnEyeOnAnAxisKeepsThePositiveSide() {
-        for eye in [SIMD3(-1e-5, 0, 100.0), SIMD3(100, 0, -1e-5), SIMD3(-1e-5, 100, -1e-5)] {
-            XCTAssertEqual(PlanePicking.nearCorner(eye: eye), SIMD3(1, 1, 1))
+    /// Front, Right and Top look along an axis: float noise there must not
+    /// flip a tile.
+    func testAViewAlongAnAxisKeepsThePositiveSide() {
+        for side in [SIMD3(-1e-5, 0, 100.0), SIMD3(100, 0, -1e-5), SIMD3(-1e-5, 100, -1e-5)] {
+            XCTAssertEqual(PlanePicking.nearCorner(side: side), SIMD3(1, 1, 1))
         }
-        XCTAssertEqual(PlanePicking.nearCorner(eye: SIMD3(0, 0, -100)), SIMD3(1, 1, -1), "Back")
+        XCTAssertEqual(PlanePicking.nearCorner(side: SIMD3(0, 0, -100)), SIMD3(1, 1, -1), "Back")
+    }
+
+    /// Panning moves the eye past the origin's axes, not the side it looks
+    /// from, so the tiles stay in their quadrants.
+    func testPanningNeverMovesATileToAnotherQuadrant() {
+        for (azimuth, elevation) in [(Float(0), Float(0)), (0, .pi / 2 - 0.001), (0.1, 0.4)] {
+            var camera = TurntableCamera()
+            camera.azimuth = azimuth
+            camera.elevation = elevation
+            camera.distance = 50
+            for target in [SIMD3<Float>(0, 0, 0), SIMD3(-200, 5, -200), SIMD3(200, -5, 200)] {
+                camera.target = target
+                XCTAssertLessThan(simd_distance(camera.position - camera.target, camera.side * 50), 1e-3)
+                XCTAssertEqual(PlanePicking.nearCorner(side: SIMD3<Double>(camera.side)), SIMD3(1, 1, 1),
+                               "\(azimuth), \(elevation) at \(target)")
+            }
+        }
     }
 
     // MARK: - Construction plane model

@@ -67,6 +67,17 @@ nonisolated struct HistoryMarkerDrag: Equatable {
         return 0
     }
 
+    /// Whether a bar held at an edge of the list scrolls it: -1 up, 1 down,
+    /// 0 not. Only once the finger has moved toward that edge, so a bar that
+    /// sits there can be touched without the list running under it. Both
+    /// positions are in the list's visible part.
+    static func autoScroll(from startY: CGFloat, to fingerY: CGFloat, height: CGFloat) -> CGFloat {
+        let edge = min(40, height / 4), slack: CGFloat = 4
+        if fingerY < edge, fingerY < startY - slack { return -1 }
+        if fingerY > height - edge, fingerY > startY + slack { return 1 }
+        return 0
+    }
+
     /// The room a row makes: the rows the bar has passed move one bar's
     /// height the other way.
     func rowOffset(index: Int) -> CGFloat {

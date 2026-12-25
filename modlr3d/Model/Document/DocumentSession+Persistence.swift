@@ -122,6 +122,13 @@ extension DocumentSession {
                 unreadableRows.itemFolders = true
             }
         }
+        // Only names: ones that don't decode are numbered afresh.
+        if let data = project.removedBodyNamesData,
+           let names = try? JSONDecoder().decode([String: String].self, from: data) {
+            for (id, name) in names {
+                if let id = UUID(uuidString: id) { loaded.removedBodyNames[BodyID(raw: id)] = name }
+            }
+        }
         if let data = project.pinnedMeasurementsData {
             if let pins = try? JSONDecoder().decode([PinnedMeasurement].self, from: data) {
                 loaded.pinnedMeasurements = pins
@@ -778,6 +785,12 @@ extension DocumentSession {
             pinnedMeasurementsData = nil
         }
 
+        // Keyed by the id's text, which an archive's id remap rewrites.
+        let returningNames = Dictionary(uniqueKeysWithValues:
+            document.returningBodyNames.map { ($0.key.raw.uuidString, $0.value) })
+        let removedBodyNamesData = encodeOptional(
+            returningNames.isEmpty ? nil : returningNames, field: "removedBodyNames")
+
         let drawingsData: Data??
         if !snapshot.unreadableRows.drawings {
             let drawings = document.drawings
@@ -826,6 +839,7 @@ extension DocumentSession {
             variables: encodedVariables,
             itemFoldersData: itemFoldersData,
             pinnedMeasurementsData: pinnedMeasurementsData,
+            removedBodyNamesData: removedBodyNamesData,
             drawingsData: drawingsData,
             decalsData: decalsData,
             visualizationData: visualizationData,
@@ -1137,6 +1151,9 @@ extension DocumentSession {
         // on the way to disk. A blob load() couldn't decode is left alone.
         if let data = payload.itemFoldersData {
             if project.itemFoldersData != data { project.itemFoldersData = data }
+        }
+        if let data = payload.removedBodyNamesData {
+            if project.removedBodyNamesData != data { project.removedBodyNamesData = data }
         }
         if let data = payload.pinnedMeasurementsData {
             if project.pinnedMeasurementsData != data { project.pinnedMeasurementsData = data }

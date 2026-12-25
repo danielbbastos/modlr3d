@@ -1410,8 +1410,9 @@ extension EditorViewModel {
             RenameFeatureCommand(featureID: id, before: node.name, after: newName)
         ]
         for bodyID in node.outputBodyIDs {
-            guard let body = session.document.body(with: bodyID) else { continue }
-            commands.append(RenameItemCommand(item: .body(bodyID), before: body.name, after: newName))
+            guard let name = session.document.body(with: bodyID)?.name
+                ?? session.document.removedBodyNames[bodyID] else { continue }
+            commands.append(RenameItemCommand(item: .body(bodyID), before: name, after: newName))
         }
         session.perform(commands.count == 1
             ? commands[0]

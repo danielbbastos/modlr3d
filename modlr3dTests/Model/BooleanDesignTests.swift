@@ -339,6 +339,7 @@ final class BooleanDesignTests: XCTestCase {
         let bodies = liveBodies([(a, -5, 5), (b, 40, 50), (c, 15, 25), (t, 3, 17)])
         var doc = DesignDocument()
         for id in [a.body, b.body, c.body, t.body] { doc.bodies.append(bodies[id]!) }
+        for (index, name) in ["Body 1", "Body 2", "Lid", "Cutter"].enumerated() { doc.bodies[index].name = name }
         let before = doc.bodies
         guard case let .bodies(results, _) = BooleanBuild.run(.init(
             kind: .subtract, targets: [bodies[a.body]!, bodies[c.body]!], tools: [bodies[t.body]!],
@@ -353,6 +354,10 @@ final class BooleanDesignTests: XCTestCase {
         command.apply(to: &doc)
         XCTAssertEqual(doc.bodies.map(\.id), [a.body, b.body])
         XCTAssertEqual(MeasureKit.volume(of: doc.bodies[0]), 800, accuracy: 0.5)
+        for used in [c.body, t.body] {
+            XCTAssertEqual(doc.newBodyName(for: used, taken: Set(doc.bodies.map(\.name))),
+                           before.first { $0.id == used }?.name, "a used-up body's name is kept for it")
+        }
         command.revert(in: &doc)
         XCTAssertEqual(doc.bodies.map(\.id), before.map(\.id))
         for (restored, original) in zip(doc.bodies, before) {
@@ -365,6 +370,8 @@ final class BooleanDesignTests: XCTestCase {
         let bodies = liveBodies([(a, -5, 5), (t, 3, 17)])
         var doc = DesignDocument()
         doc.bodies = [bodies[a.body]!, bodies[t.body]!]
+        doc.bodies[0].name = "Body 1"
+        doc.bodies[1].name = "Body 2"
         let order = doc.bodies.map(\.id)
         var copy = bodies[a.body]!
         copy = Body(id: BodyID(), name: copy.name, transform: .identity, primitive: nil,
@@ -374,6 +381,7 @@ final class BooleanDesignTests: XCTestCase {
             results: [a.body: copy], keepTargets: true, keepTools: false, orderBefore: order)
         command.apply(to: &doc)
         XCTAssertEqual(doc.bodies.map(\.id), [a.body, copy.id])
+        XCTAssertEqual(doc.bodies.map(\.name), ["Body 1", "Body 3"], "never the kept original's name")
         command.revert(in: &doc)
         XCTAssertEqual(doc.bodies.map(\.id), order)
     }

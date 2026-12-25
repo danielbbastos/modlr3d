@@ -162,6 +162,43 @@ final class ItemsTests: XCTestCase {
         XCTAssertEqual(document.uniqueBodyName(base: "Body 1"), "Body 3")
         add("7")
         XCTAssertEqual(document.uniqueBodyName(base: "7"), "7 2", "a name that is only a number")
+        add("Bracket 2")
+        XCTAssertEqual(document.uniqueBodyName(base: "Bracket 2"), "Bracket 3", "a copy of a copy")
+    }
+
+    private func plainBody(_ name: String, id: BodyID = BodyID()) -> Body {
+        Body(id: id, name: name, transform: .identity, primitive: nil,
+             render: RenderMesh(positions: [], normals: [], indices: []), revision: 1)
+    }
+
+    func testANumberThatBelongsToTheNameIsKept() {
+        var document = DesignDocument()
+        for expected in ["Screw 10", "Screw 10 2", "Screw 10 3"] {
+            let name = document.uniqueBodyName(base: "Screw 10")
+            XCTAssertEqual(name, expected, "parts of one name, not Screw 11")
+            document.bodies.append(plainBody(name))
+        }
+        XCTAssertEqual(document.uniqueBodyName(base: "Screw 10 2"), "Screw 10 4")
+    }
+
+    func testACopyLeavesARolledBackBodyItsNumber() {
+        var document = DesignDocument()
+        document.bodies = [plainBody("Body 1")]
+        document.removedBodyNames[BodyID()] = "Body 2"
+        XCTAssertEqual(document.uniqueBodyName(base: "Body 1"), "Body 3")
+        XCTAssertEqual(document.uniqueBodyName(base: "Body 2"), "Body 2", "cut and pasted: its own name")
+    }
+
+    /// Only what a step can make again is worth saving.
+    func testReturningNamesAreThoseOfAbsentBodiesTheHistoryMakes() {
+        var document = DesignDocument()
+        let gone = BodyID(), here = BodyID(), stray = BodyID()
+        document.features.nodes = [FeatureNode(
+            name: "Box", kind: .primitive(spec: .box(width: 1, depth: 1, height: 1), placement: .identity),
+            outputBodyIDs: [gone, here])]
+        document.bodies = [plainBody("Body 1", id: here)]
+        document.removedBodyNames = [gone: "Bracket", here: "Old", stray: "Body 9"]
+        XCTAssertEqual(document.returningBodyNames, [gone: "Bracket"])
     }
 
     func testToolBodiesAreNamedBodyAndNumbered() {

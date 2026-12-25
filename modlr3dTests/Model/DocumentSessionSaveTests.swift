@@ -66,6 +66,35 @@ final class DocumentSessionSaveTests: XCTestCase {
         XCTAssertEqual(reloaded.document.features.nodes.first?.id, feature.id)
     }
 
+    /// Rolled back, closed and opened again, returned to the latest: a body
+    /// the user named comes back under that name, also one named meanwhile.
+    func testARolledBackBodyKeepsItsNameAcrossAReload() async throws {
+        let (context, project) = try makeContext()
+        let session = DocumentSession(project: project, modelContext: context)
+        let ids = [BodyID(), BodyID(), BodyID()]
+        for id in ids {
+            session.recordAndRebuild([FeatureNode(
+                name: "Box", kind: .primitive(spec: .box(width: 1, depth: 1, height: 1), placement: .identity),
+                outputBodyIDs: [id])], title: "Box", mode: .inline)
+        }
+        XCTAssertEqual(session.document.bodies.map(\.name), ["Body 1", "Body 2", "Body 3"])
+        session.perform(RenameItemCommand(item: .body(ids[1]), before: "Body 2", after: "Bracket"))
+        session.setRollback(1, mode: .inline)
+        XCTAssertEqual(session.document.bodies.map(\.name), ["Body 1"])
+        session.perform(RenameItemCommand(item: .body(ids[2]), before: "Body 3", after: "Lid"))
+        session.save()
+        XCTAssertNil(session.lastSaveError)
+
+        let reloaded = DocumentSession(project: project, modelContext: context)
+        XCTAssertEqual(reloaded.document.bodies.map(\.name), ["Body 1"])
+        reloaded.setRollback(nil, mode: .inline)
+        XCTAssertEqual(ids.map { reloaded.document.body(with: $0)?.name }, ["Body 1", "Bracket", "Lid"])
+
+        session.setRollback(nil, mode: .inline)
+        session.save()
+        XCTAssertNil(project.removedBodyNamesData, "all are back: nothing to remember")
+    }
+
     func testRapidSecondScheduleSaveSupersedesFirstAndPersistsLatest() async throws {
         let (context, project) = try makeContext()
         let session = DocumentSession(project: project, modelContext: context)
