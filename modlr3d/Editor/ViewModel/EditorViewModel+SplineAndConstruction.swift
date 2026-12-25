@@ -642,12 +642,22 @@ extension EditorViewModel {
     }
 
     func beginAxisTool(_ construction: AxisConstruction = .automatic) {
+        // Read the selection before the cancels below clear it.
+        let seed = readConstructionSeed()
+        cancelTool()
         cancelTransientPicks()
         axisConstruction = construction
         axisPicks = []
+        axisPickSources = []
         pendingAxisPreview = nil
         axisLength = Self.defaultAxisLength(for: session.document)
+        if let picked = seed.axisPick(for: construction) {
+            axisPicks = [picked.pick]
+            axisPickSources = [picked.source]
+        }
+        selection.removeAll()
         mode = .pickingAxisReferences
+        recomputeAxisPreview()
     }
 
     func cancelAxisTool() {
@@ -658,7 +668,15 @@ extension EditorViewModel {
     /// State only — never writes `selection` (gotcha 7).
     func resetAxisState() {
         axisPicks = []
+        axisPickSources = []
         pendingAxisPreview = nil
+    }
+
+    /// Start the picks over without leaving the tool.
+    func clearAxisPicks() {
+        axisPicks = []
+        axisPickSources = []
+        recomputeAxisPreview()
     }
 
     /// Scale the default display length to the model so the axis is visible on
@@ -671,84 +689,107 @@ extension EditorViewModel {
         return extent > 1e-6 ? extent * 1.5 : 100
     }
 
-    /// Tap while Add Axis is armed: pick an edge or a face off the tapped body.
-    func handleAxisReferenceTap(ray: Ray) {
-        if axisConstruction != .automatic {
-            handleExplicitAxisTap(ray: ray)
-            return
-        }
-        guard let hit = HitTester.pickBody(ray: ray, in: scene),
-              let body = session.document.body(with: hit.bodyID)
-        else { return }
-        let matrix = body.transform.matrixFloat
-        func world(_ p: SIMD3<Double>) -> SIMD3<Double> {
-            let w = matrix * SIMD4(SIMD3<Float>(p), 1)
-            return SIMD3(Double(w.x), Double(w.y), Double(w.z))
-        }
-        func worldDirection(_ d: SIMD3<Double>) -> SIMD3<Double> {
-            // A direction is not a point: translation must not apply.
-            let w = matrix * SIMD4(SIMD3<Float>(d), 0)
-            return SIMD3(Double(w.x), Double(w.y), Double(w.z))
-        }
-
-        // An edge near the tap wins over the face behind it: "Along Edge" is
-        // only reachable by aiming at an edge, whereas a face can always be hit
-        // in its middle.
-        if let edge = nearestStraightEdge(on: body, worldHit: hit.worldPoint) {
-            appendAxisPick(.edge(
-                start: world(SIMD3<Double>(edge.start)),
-                end: world(SIMD3<Double>(edge.end))))
-            return
-        }
-
-        // A round face gives its own fitted axis, so it wins outright.
-        if let cylinder = FaceTopology.cylindricalFace(
-            in: body.render, seedTriangle: hit.triangleIndex
-        ) {
-            appendAxisPick(.cylindrical(
-                origin: world(cylinder.axisPoint),
-                direction: worldDirection(cylinder.axisDir),
-                length: max(cylinder.height, 1e-6)
-            ))
-            return
-        }
-        if let face = FaceTopology.planarFace(
-            in: body.render, seedTriangle: hit.triangleIndex
-        ) {
-            appendAxisPick(.planarFace(
-                origin: world(face.origin),
-                normal: worldDirection(SIMD3<Double>(face.normal))
-            ))
-            return
-        }
-        errorMessage = L("Tap a flat face, a round face, or an edge to define an axis.")
+    /// How far a tap may be from a point pick and still mean it.
+    var constructionPickTolerance: Double {
+        SketchHitTester.screenPickTolerance(worldUnitsPerPoint: worldPerPoint)
     }
 
-    /// A tap under an explicit Construct ▸ Axis entry: read the tap as the one
-    /// kind of reference that construction asks for, and say so when it isn't.
-    func handleExplicitAxisTap(ray: Ray) {
-        switch axisConstruction {
-        case .automatic:
+    /// Tap while Add Axis is armed.
+    func handleAxisReferenceTap(ray: Ray) {
+        guard let slots = axisConstruction.slots else {
+            handleAutomaticAxisTap(ray: ray)
             return
-        case .twoPoints:
-            guard case let .point(p)? = constructionPick(.point, ray: ray) else { return }
-            appendAxisPick(.point(p))
-        case .twoPlanes:
-            guard case let .face(origin, normal)? = constructionPick(.face, ray: ray) else {
-                showNotice(L("Tap a flat face or a construction plane"))
-                return
+        }
+        func spot(_ pick: AxisPick) -> SIMD3<Double>? {
+            switch pick {
+            case let .planarFace(origin, _): return origin
+            case let .point(p): return p
+            case .edge, .cylindrical: return nil
             }
-            appendAxisPick(.planarFace(origin: origin, normal: normal))
-        case .alongEdge:
-            guard case let .edge(start, end, _)? = constructionPick(.edge, ray: ray) else {
-                showNotice(L("Tap a straight edge"))
-                return
+        }
+        switch ConstructionPicker.slotTap(
+            slots: slots, picked: axisPickSources, tolerance: constructionPickTolerance,
+            spotRule: axisConstruction == .perpendicularToFaceAtPoint ? .own : .none,
+            pickedSpots: axisPicks.map(spot), spot: spot,
+            resolve: { self.resolveAxisTap($0, ray: ray) }
+        ) {
+        case let .append(pick, source):
+            axisPicks.append(pick)
+            axisPickSources.append(source)
+        case let .move(index, pick, source):
+            axisPicks[index] = pick
+            axisPickSources[index] = source
+        case let .restart(pick, source):
+            axisPicks = [pick]
+            axisPickSources = [source]
+        case let .remove(index):
+            removeAxisPicks(at: [index])
+            return
+        case let .miss(kind):
+            // A hint, not an alert: a near miss is part of picking.
+            switch kind {
+            case .point: return
+            case .face: showNotice(L("Tap a flat face or a construction plane"))
+            case .edge: showNotice(kind.prompt)
+            case .roundFace: showNotice(L("Tap a round face — a cylinder or cone"))
+            case .curve: showNotice(kind.prompt)
             }
-            appendAxisPick(.edge(start: start, end: end))
-        case .perpendicularToFaceAtPoint:
-            guard case let .face(origin, normal)? = constructionPick(.face, ray: ray) else {
-                showNotice(L("Tap a flat face or a construction plane"))
-                return
+            return
+        }
+        recomputeAxisPreview()
+    }
+
+    /// Automatic: an edge, sketch line or axis under the tap, else a round
+    /// face, else a flat face or construction plane. A re-tap on a picked
+    /// reference removes it; a third reference starts over.
+    func handleAutomaticAxisTap(ray: Ray) {
+        guard let hit = automaticAxisHit(ray: ray) else {
+            errorMessage = L("Tap an edge, a line, an axis, a face or a plane to define an axis.")
+            return
+        }
+        let tolerance = constructionPickTolerance
+        if let index = axisPickSources.firstIndex(where: { $0.isSame(as: hit.source, tolerance: tolerance) }) {
+            removeAxisPicks(at: [index])
+            return
+        }
+        if axisPicks.count >= axisConstruction.pickCount {
+            axisPicks = [hit.pick]
+            axisPickSources = [hit.source]
+        } else {
+            axisPicks.append(hit.pick)
+            axisPickSources.append(hit.source)
+        }
+        recomputeAxisPreview()
+    }
+
+    func automaticAxisHit(ray: Ray) -> (pick: AxisPick, source: ConstructionSource)? {
+        // 6 pt, as Measure's edge reach: on a thin part most of a narrow face
+        // lies within a finger of an edge, so a wider reach took the edge
+        // when the face was meant.
+        if let line = constructionLineHit(.edge, ray: ray, tolerance: 6 * worldPerPoint, includeWorldAxes: false,
+                                           hidden: .allHidden),
+           case let .edge(start, end, _) = line.pick {
+            return (.edge(start: start, end: end), line.source)
+        }
+        if let round = roundFaceHit(ray: ray) { return round }
+        guard let face = faceReferenceHit(ray: ray) else { return nil }
+        // At the face's own centre, so the axis stands in its middle.
+        return (.planarFace(origin: face.reference.origin, normal: face.reference.normal),
+                face.reference.constructionSource)
+    }
+
+    /// Reads a tap as one kind of axis reference.
+    func resolveAxisTap(_ kind: ConstructionPickKind, ray: Ray) -> (AxisPick, ConstructionSource)? {
+        switch kind {
+        case .point:
+            guard let resolved = resolveConstructionTap(.point, ray: ray),
+                  case let .point(p) = resolved.pick else { return nil }
+            return (.point(p), resolved.source)
+        case .face:
+            guard let resolved = resolveConstructionTap(.face, ray: ray),
+                  case let .face(origin, normal) = resolved.pick else { return nil }
+            guard axisConstruction == .perpendicularToFaceAtPoint else {
+                return (.planarFace(origin: origin, normal: normal), resolved.source)
             }
             // A notable point under the finger (a corner, a sketch point)
             // places the axis exactly; otherwise it goes where the tap landed.
@@ -757,74 +798,30 @@ extension EditorViewModel {
                 let n = simd_normalize(normal)
                 return p - n * simd_dot(p - origin, n)
             } ?? origin
-            appendAxisPick(.planarFace(origin: at, normal: normal))
-        case .cylinder:
-            guard let hit = HitTester.pickBody(ray: ray, in: scene),
-                  let body = session.document.body(with: hit.bodyID),
-                  let cylinder = FaceTopology.cylindricalFace(
-                      in: body.render, seedTriangle: hit.triangleIndex)
-            else {
-                showNotice(L("Tap a round face — a cylinder or cone"))
-                return
-            }
-            let matrix = body.transform.matrixFloat
-            let p = matrix * SIMD4(SIMD3<Float>(cylinder.axisPoint), 1)
-            let d = matrix * SIMD4(SIMD3<Float>(cylinder.axisDir), 0)
-            appendAxisPick(.cylindrical(
-                origin: SIMD3(Double(p.x), Double(p.y), Double(p.z)),
-                direction: SIMD3(Double(d.x), Double(d.y), Double(d.z)),
-                length: max(cylinder.height, 1e-6)))
+            return (.planarFace(origin: at, normal: normal), resolved.source)
+        case .edge:
+            guard let resolved = resolveConstructionTap(.edge, ray: ray),
+                  case let .edge(start, end, _) = resolved.pick else { return nil }
+            return (.edge(start: start, end: end), resolved.source)
+        case .roundFace:
+            return roundFaceHit(ray: ray)
+        case .curve:
+            return nil
         }
     }
 
-    /// The straight edge near a tap on `body`, in the body's LOCAL space, or
-    /// nil when the tap is out in the middle of a face.
-    ///
-    /// Two filters matter here, and they are the whole reason this is not just
-    /// `edges.min(by: distance)` the way Chamfer/Fillet does it:
-    ///
-    /// * **Proximity.** Blend only ever wants an edge, so it takes the nearest
-    ///   one unconditionally. This tool has to choose between the edge and the
-    ///   face behind it, so an edge has to be genuinely near the tap — within a
-    ///   band scaled to the body, so the same gesture works at any model size.
-    /// * **Straightness.** A tessellated rim is dozens of short segments, and
-    ///   one segment of a circle is a meaningless axis. `smoothChain` is the
-    ///   honest test: a straight edge is its own chain, a curved one is not.
-    func nearestStraightEdge(
-        on body: Body, worldHit: SIMD3<Float>
-    ) -> SelectableEdge? {
-        let inverse = simd_inverse(body.transform.matrixFloat)
-        let local4 = inverse * SIMD4(worldHit, 1)
-        let localPoint = SIMD3<Float>(local4.x, local4.y, local4.z)
-
-        let aabb = body.render.localAABB
-        let diagonal = Double(simd_length(aabb.max - aabb.min))
-        guard diagonal > 1e-9 else { return nil }
-        let tolerance = Float(diagonal * Self.axisEdgePickFraction)
-
-        let edges = EdgeTopology.selectableEdges(from: body.render)
-        guard let nearest = edges.min(by: {
-            Self.pointSegmentDistance(localPoint, $0.start, $0.end)
-                < Self.pointSegmentDistance(localPoint, $1.start, $1.end)
-        }) else { return nil }
-        guard Self.pointSegmentDistance(localPoint, nearest.start, nearest.end) <= tolerance
-        else { return nil }
-        guard EdgeTopology.smoothChain(containing: nearest, in: edges).count == 1
-        else { return nil }
-        return nearest
-    }
-
-    /// Picks are capped at two: every construction the tool derives needs one
-    /// reference or two, so a third tap starts over rather than silently
-    /// ignoring the user.
-    func appendAxisPick(_ pick: AxisPick) {
-        if axisPicks.contains(pick) {
-            axisPicks.removeAll { $0 == pick }
-        } else if axisPicks.count >= axisConstruction.pickCount {
-            axisPicks = [pick]
-        } else {
-            axisPicks.append(pick)
+    /// Drop the picks at `indices`, or all of them when what is left would
+    /// no longer sit in the construction's slots in order.
+    func removeAxisPicks(at indices: Set<Int>) {
+        let count = min(axisPicks.count, axisPickSources.count)
+        guard let kept = ConstructionPicker.remaining(
+            slots: axisConstruction.slots, count: count, removing: indices), !kept.isEmpty
+        else {
+            clearAxisPicks()
+            return
         }
+        axisPicks = kept.map { axisPicks[$0] }
+        axisPickSources = kept.map { axisPickSources[$0] }
         recomputeAxisPreview()
     }
 
@@ -901,24 +898,24 @@ extension EditorViewModel {
     }
 
     func beginPlaneTool(_ construction: PlaneConstruction) {
-        // A face already selected seeds a face-first construction, the
-        // manual's "select, then choose the tool" route. A curved region has
-        // no plane to offer, and an open offset step's face is where it was
-        // before the step.
-        var seed: ConstructionPick?
-        var seedReference: PlaneOffsetReference?
-        if construction.slots.first == .face, case .faceSelected = mode, let context = toolContext,
-           context.stepEdit == nil, !context.curvedRegion, let bodyID = context.sourceBody,
-           let body = session.document.body(with: bodyID) {
-            let reference = Self.bodyFaceReference(context: context, body: body)
-            seed = .face(origin: reference.origin, normal: reference.normal)
-            seedReference = reference
-        }
+        // A selected face, plane or edge seeds a construction whose first
+        // slot takes it: "select, then choose the tool". Read before the
+        // cancels below clear the selection.
+        let seed = readConstructionSeed()
         cancelTool()
         cancelTransientPicks()
         planeConstruction = construction
-        planePicks = seed.map { [$0] } ?? []
-        planeOffsetReference = construction == .offset ? seedReference : nil
+        planePicks = []
+        planePickSources = []
+        planeOffsetReference = nil
+        if let first = construction.slots.first, let picked = seed.planePick(for: first) {
+            planePicks = [picked.pick]
+            planePickSources = [picked.source]
+            if construction == .offset { planeOffsetReference = picked.reference }
+            if case let .curve(points, at) = picked.pick {
+                planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
+            }
+        }
         // Whichever tool's pill was open: its field must not carry over.
         editingExtrudeArrow = false
         planeOffsetDragAnchor = nil
@@ -946,27 +943,45 @@ extension EditorViewModel {
     /// Start the picks over without leaving the tool.
     func clearPlanePicks() {
         planePicks = []
+        planePickSources = []
         planeOffsetReference = nil
         endPlaneArrowEdit()
         recomputePlanePreview()
     }
 
-    /// Call before deleting or hiding `items`: Offset Plane lets go of a
-    /// reference among them and asks for another, rather than offsetting
-    /// from something no longer there.
-    func dropPlaneOffsetReference(among items: some Sequence<DocumentItemKey>) {
-        let key: DocumentItemKey
-        switch planeOffsetReference?.source {
-        case .constructionPlane(let id): key = .plane(id)
-        case .bodyFace(let id, _, _): key = .body(id)
-        case .originPlane, nil: return
+    /// Drop the picks at `indices`, or all of them when what is left would
+    /// no longer sit in the construction's slots in order.
+    func removePlanePicks(at indices: Set<Int>) {
+        let count = min(planePicks.count, planePickSources.count)
+        guard let kept = ConstructionPicker.remaining(
+            slots: planeConstruction.slots, count: count, removing: indices), !kept.isEmpty
+        else {
+            clearPlanePicks()
+            return
         }
-        if items.contains(key) { clearPlanePicks() }
+        planePicks = kept.map { planePicks[$0] }
+        planePickSources = kept.map { planePickSources[$0] }
+        recomputePlanePreview()
+    }
+
+    /// Call before deleting or hiding `items`: both construction tools let
+    /// go of the picks that came from them and ask again, rather than
+    /// building from something no longer there.
+    func dropConstructionPicks(among items: some Sequence<DocumentItemKey>) {
+        let keys = Set(items)
+        func doomed(_ sources: [ConstructionSource]) -> Set<Int> {
+            Set(sources.indices.filter { sources[$0].item.map(keys.contains) ?? false })
+        }
+        let planes = doomed(planePickSources)
+        if !planes.isEmpty { removePlanePicks(at: planes) }
+        let axes = doomed(axisPickSources)
+        if !axes.isEmpty { removeAxisPicks(at: axes) }
     }
 
     /// State only — never writes `selection` (gotcha 7).
     func resetPlaneState() {
         planePicks = []
+        planePickSources = []
         planeOffsetReference = nil
         planeOffsetDragAnchor = nil
         planeOffsetDragStart = nil
@@ -981,40 +996,80 @@ extension EditorViewModel {
     }
 
     func handlePlaneReferenceTap(ray: Ray) {
-        // Every slot filled: a further tap starts a fresh set when it lands
-        // on something the first slot takes; a miss changes nothing (the
-        // same rule as Add Axis, without losing the plane on a stray tap).
-        let full = planeNextSlot == nil
-        guard let kind = full ? planeConstruction.slots.first : planeNextSlot else { return }
-        var reference: PlaneOffsetReference?
-        let pick: ConstructionPick?
-        if planeConstruction == .offset, kind == .face {
-            // Anchored on the reference itself, not on the tapped point.
-            reference = faceReferenceHit(ray: ray)?.reference
-            pick = reference.map { .face(origin: $0.origin, normal: $0.normal) }
-        } else {
-            pick = constructionPick(kind, ray: ray)
-        }
-        guard let pick else {
-            switch kind {
-            // A hint, not an alert: a near miss is part of picking.
-            case .point: showNotice(L("Tap a corner, a sketch point, or a surface"))
-            // The origin planes count too, so the prompt's own words.
-            case .face: showNotice(kind.prompt)
-            case .edge: showNotice(L("Tap a straight edge"))
-            case .curve: showNotice(L("Tap an edge or a curve on a body"))
+        if planeConstruction == .offset {
+            // Anchored on the reference itself, not on the tapped point. A
+            // tap on anything else switches the reference; a miss changes
+            // nothing, and the distance already chosen is kept.
+            guard let reference = faceReferenceHit(ray: ray)?.reference else {
+                // The origin planes count too, so the prompt's own words.
+                showNotice(ConstructionPickKind.face.prompt)
+                return
             }
+            if planeNextSlot == nil {
+                planePicks = []
+                planePickSources = []
+                endPlaneArrowEdit()
+            }
+            planeOffsetReference = reference
+            planePicks.append(.face(origin: reference.origin, normal: reference.normal))
+            planePickSources.append(reference.constructionSource)
+            recomputePlanePreview()
             return
         }
-        if full {
-            planePicks = []
-            endPlaneArrowEdit()
+        let spotRule: ConstructionPicker.SpotRule
+        switch planeConstruction {
+        case .onCurveAtPoint: spotRule = .own
+        case .parallelToFaceAtPoint, .perpendicularToEdgeAtPoint: spotRule = .trailingPoint
+        default: spotRule = .none
         }
-        // A new reference keeps the distance already chosen.
-        planeOffsetReference = reference
-        planePicks.append(pick)
-        if case let .curve(points, at) = pick {
-            planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
+        func spot(_ pick: ConstructionPick) -> SIMD3<Double>? {
+            switch pick {
+            case let .point(p): return p
+            case let .face(origin, _): return origin
+            case let .edge(_, _, at): return at
+            // Where it is now: the position may have been typed since.
+            case let .curve(points, _): return Self.point(along: points, fraction: planeCurveFraction)
+            }
+        }
+        func tappedSpot(_ pick: ConstructionPick) -> SIMD3<Double>? {
+            if case let .curve(_, at) = pick { return at }
+            return spot(pick)
+        }
+        switch ConstructionPicker.slotTap(
+            slots: planeConstruction.slots, picked: planePickSources,
+            tolerance: constructionPickTolerance, spotRule: spotRule,
+            pickedSpots: planePicks.map(spot), spot: tappedSpot,
+            resolve: { kind in self.resolveConstructionTap(kind, ray: ray).map { ($0.pick, $0.source) } }
+        ) {
+        case let .move(index, pick, source):
+            planePicks[index] = pick
+            planePickSources[index] = source
+            if case let .curve(points, at) = pick {
+                planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
+            }
+        case let .append(pick, source):
+            planePicks.append(pick)
+            planePickSources.append(source)
+            if case let .curve(points, at) = pick {
+                planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
+            }
+        case let .restart(pick, source):
+            planePicks = [pick]
+            planePickSources = [source]
+            endPlaneArrowEdit()
+            if case let .curve(points, at) = pick {
+                planeCurveFraction = ConstructionPlaneKit.fraction(of: at, along: points)
+            }
+        case let .remove(index):
+            removePlanePicks(at: [index])
+            return
+        case let .miss(kind):
+            // A hint, not an alert: a near miss is part of picking.
+            switch kind {
+            case .point: showNotice(L("Tap a corner, a sketch point, or a surface"))
+            case .face, .edge, .curve, .roundFace: showNotice(kind.prompt)
+            }
+            return
         }
         recomputePlanePreview()
     }
@@ -1046,16 +1101,14 @@ extension EditorViewModel {
 
     /// The face or plane under a tap, with the tapped world point: the
     /// nearest origin tile or construction plane that no body hides, else
-    /// the body's flat face. The plane tool draws the origin tiles over the
-    /// model (as for a sketch plane), so there no body hides them; the axis
-    /// tool doesn't draw them. Never a free point or the grid.
+    /// the body's flat face. Origin tiles count only while they are drawn
+    /// (`originTilesActive`), and then over the model, as for a sketch
+    /// plane. Never a free point or the grid.
     func faceReferenceHit(ray: Ray) -> (reference: PlaneOffsetReference, tapped: SIMD3<Double>)? {
         func double(_ p: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
         let bodyHit = HitTester.pickBody(ray: ray, in: scene)
         func hidden(_ distance: Float) -> Bool { bodyHit.map { distance > $0.distance + 1e-3 } ?? false }
-        let tilesOnTop = mode == .pickingPlaneReferences
-        let originHit = PlanePicking.pick(ray: ray, tiles: worldPlaneTiles)
-            .flatMap { tilesOnTop || !hidden($0.distance) ? $0 : nil }
+        let originHit = originTilesActive ? PlanePicking.pick(ray: ray, tiles: worldPlaneTiles) : nil
         let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles)
             .flatMap { hidden($0.distance) ? nil : $0 }
         if let origin = originHit, planeHit == nil || origin.distance < planeHit!.distance {
@@ -1145,31 +1198,82 @@ extension EditorViewModel {
         applyBodyTool()
     }
 
-    /// The picked reference drawn as selected: a body face filled like
-    /// Shell's open faces, a construction plane as a blue quad, an origin
-    /// tile in the selection blue.
-    func appendPlaneOffsetReferenceHighlight(into scene: inout ViewportScene) {
-        guard planeConstruction == .offset, let reference = planeOffsetReference else { return }
+    /// Every pick of the open construction tool drawn as selected, whole: a
+    /// body face filled like Shell's open faces, a construction plane as a
+    /// blue quad, an origin tile in the selection blue, and edges, curves,
+    /// lines and axes as blue lines. Points get the pick marker instead.
+    func appendConstructionPickHighlights(into scene: inout ViewportScene) {
+        var entries: [(line: [SIMD3<Double>]?, source: ConstructionSource)] = []
+        switch mode {
+        case .pickingPlaneReferences:
+            for (pick, source) in zip(planePicks, planePickSources) {
+                switch pick {
+                case let .edge(start, end, _): entries.append(([start, end], source))
+                case let .curve(points, _): entries.append((points, source))
+                case .point, .face: entries.append((nil, source))
+                }
+            }
+        case .pickingAxisReferences:
+            for (pick, source) in zip(axisPicks, axisPickSources) {
+                if case let .edge(start, end) = pick {
+                    entries.append(([start, end], source))
+                } else {
+                    entries.append((nil, source))
+                }
+            }
+        default:
+            return
+        }
         let blue = SIMD4<Float>(0.16, 0.55, 1.0, 0.72)
-        switch reference.source {
-        case .originPlane:
-            let n = reference.normal
-            if let index = scene.planePickers.firstIndex(where: {
-                $0.planeID == nil && simd_length(simd_normalize($0.plane.normal) - n) < 1e-6
-            }) {
-                scene.planePickers[index].color = SIMD4(0.0, 0.52, 1.0, 0.6)
+        var segments: [SIMD3<Float>] = []
+        func addLine(_ points: [SIMD3<Double>]) {
+            guard points.count >= 2 else { return }
+            for i in 1..<points.count {
+                segments.append(SIMD3<Float>(points[i - 1]))
+                segments.append(SIMD3<Float>(points[i]))
             }
-        case .constructionPlane(let id):
-            guard let plane = session.document.planes.first(where: { $0.id == id }) else { return }
-            appendPlaneQuad(plane.plane, size: plane.size,
-                            fill: SIMD4(0.0, 0.52, 1.0, 0.32), border: SIMD4(0.0, 0.52, 1.0, 1),
-                            into: &scene)
-        case let .bodyFace(bodyID, triangles, revision):
-            guard let body = session.document.body(with: bodyID), body.meshRevision == revision else { return }
-            let world = Self.worldTriangles(of: body, triangles: triangles)
-            if !world.isEmpty {
-                scene.profileFills.append(SketchFillBatch(triangles: world, color: blue))
+        }
+        func current(_ id: BodyID, _ revision: UInt64) -> Body? {
+            // A changed mesh no longer has these triangles or edges.
+            guard let body = session.document.body(with: id), !body.isHidden,
+                  body.meshRevision == revision else { return nil }
+            return body
+        }
+        for (line, source) in entries {
+            switch source {
+            case let .bodyFace(id, triangles, revision):
+                guard let body = current(id, revision) else { continue }
+                let world = Self.worldTriangles(of: body, triangles: triangles)
+                if !world.isEmpty {
+                    scene.profileFills.append(SketchFillBatch(triangles: world, color: blue))
+                }
+            case let .bodyEdge(id, points, revision):
+                if current(id, revision) != nil { addLine(line ?? points) }
+            case .constructionPlane(let id):
+                guard let plane = session.document.planes.first(where: { $0.id == id }) else { continue }
+                appendPlaneQuad(plane.plane, size: plane.size,
+                                fill: SIMD4(0.0, 0.52, 1.0, 0.32), border: SIMD4(0.0, 0.52, 1.0, 1),
+                                into: &scene)
+            case .originPlane(let n):
+                let color = SIMD4<Float>(0.0, 0.52, 1.0, 0.6)
+                func matches(_ tile: PlanePickerTile) -> Bool {
+                    tile.planeID == nil && simd_length(simd_normalize(tile.plane.normal) - n) < 1e-6
+                }
+                if let index = scene.planePickers.firstIndex(where: matches) {
+                    scene.planePickers[index].color = color
+                } else if var tile = PlanePicking.originTiles.first(where: matches) {
+                    // Tiles aren't offered now: show the picked one only.
+                    tile.color = color
+                    scene.planePickers.append(tile)
+                }
+            case .sketchEntity, .constructionAxis, .worldAxis:
+                if let line { addLine(line) }
+            case .point:
+                break
             }
+        }
+        if !segments.isEmpty {
+            scene.sketchLines.append(SketchLineBatch(segments: segments, color: SIMD4(0.0, 0.52, 1.0, 1)))
         }
     }
 
@@ -1211,87 +1315,365 @@ extension EditorViewModel {
         return start + Double(param - anchor)
     }
 
+    // MARK: Reading a tap as a construction reference
+
     /// Reads a tap as one kind of construction reference, in world space, or
     /// nil when nothing of that kind is under the finger. Shared by
     /// Construct ▸ Plane and the explicit Construct ▸ Axis entries.
     func constructionPick(_ kind: ConstructionPickKind, ray: Ray) -> ConstructionPick? {
-        let bodyHit = HitTester.pickBody(ray: ray, in: scene)
-        let tileHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles)
-        let tileFirst = tileHit != nil && (bodyHit == nil || tileHit!.distance <= bodyHit!.distance + 1e-3)
-        func double(_ p: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
+        resolveConstructionTap(kind, ray: ray)?.pick
+    }
 
+    /// `constructionPick` with where the pick came from.
+    func resolveConstructionTap(
+        _ kind: ConstructionPickKind, ray: Ray
+    ) -> (pick: ConstructionPick, source: ConstructionSource)? {
+        func double(_ p: SIMD3<Float>) -> SIMD3<Double> { SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
         switch kind {
         case .point:
-            if let notable = nearestNotablePoint(to: ray) { return .point(notable) }
-            if let tileHit, tileFirst { return .point(double(ray.point(at: Float(tileHit.distance)))) }
-            if let bodyHit { return .point(double(bodyHit.worldPoint)) }
-            // The grid: snapped to its spacing, like Translate's free point.
-            return translateSnapPoint(to: ray).map(ConstructionPick.point)
+            let bodyHit = HitTester.pickBody(ray: ray, in: scene)
+            let tileHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles)
+            let tileFirst = tileHit != nil && (bodyHit == nil || tileHit!.distance <= bodyHit!.distance + 1e-3)
+            let p: SIMD3<Double>?
+            if let notable = nearestNotablePoint(to: ray) {
+                p = notable
+            } else if let tileHit, tileFirst {
+                p = double(ray.point(at: Float(tileHit.distance)))
+            } else if let bodyHit {
+                p = double(bodyHit.worldPoint)
+            } else {
+                // The grid: snapped to its spacing, like Translate's free point.
+                p = translateSnapPoint(to: ray)
+            }
+            return p.map { (.point($0), .point($0)) }
         case .face:
             // The tapped point on the face or plane (Offset anchors on the
             // reference instead, in `handlePlaneReferenceTap`).
             guard let hit = faceReferenceHit(ray: ray) else { return nil }
-            return .face(origin: hit.tapped, normal: hit.reference.normal)
+            return (.face(origin: hit.tapped, normal: hit.reference.normal), hit.reference.constructionSource)
         case .edge, .curve:
-            guard let bodyHit, let body = session.document.body(with: bodyHit.bodyID),
-                  let chain = edgeChain(on: body, worldHit: bodyHit.worldPoint,
-                                        maxTurnDegrees: kind == .edge ? 1 : 20)
-            else { return nil }
-            let hit = double(bodyHit.worldPoint)
-            if kind == .curve {
-                return .curve(points: chain, at: hit)
-            }
-            // Straight: every chain point on the line through its ends.
-            guard let start = chain.first, let end = chain.last, chain.count >= 2 else { return nil }
-            let dir = end - start
-            let len = simd_length(dir)
-            guard len > 1e-9 else { return nil }
-            let u = dir / len
-            let tolerance = max(1e-6, len * 1e-3)
-            for p in chain {
-                let off = (p - start) - u * simd_dot(p - start, u)
-                if simd_length(off) > tolerance { return nil }
-            }
-            let t = min(max(simd_dot(hit - start, u), 0), len)
-            return .edge(start: start, end: end, at: start + u * t)
+            return constructionLineHit(kind, ray: ray, tolerance: constructionPickTolerance,
+                                       includeWorldAxes: kind == .edge, hidden: .visibleFirst)
+        case .roundFace:
+            return nil
         }
     }
 
-    /// The edge chain nearest a tap on `body`, as an ordered WORLD polyline:
-    /// the tapped edge plus its smooth continuation (so a tessellated arc or
-    /// a split straight edge comes back whole). Nil when the tap is out in
-    /// the middle of a face, away from every edge.
-    func edgeChain(
-        on body: Body, worldHit: SIMD3<Float>, maxTurnDegrees: Float
-    ) -> [SIMD3<Double>]? {
-        let inverse = simd_inverse(body.transform.matrixFloat)
-        let local4 = inverse * SIMD4(worldHit, 1)
-        let localPoint = SIMD3<Float>(local4.x, local4.y, local4.z)
-        let aabb = body.render.localAABB
-        let diagonal = Double(simd_length(aabb.max - aabb.min))
-        guard diagonal > 1e-9 else { return nil }
-        let edges = EdgeTopology.selectableEdges(from: body.render)
-        guard let nearest = edges.min(by: {
-            Self.pointSegmentDistance(localPoint, $0.start, $0.end)
-                < Self.pointSegmentDistance(localPoint, $1.start, $1.end)
-        }) else { return nil }
-        // Generous next to Add Axis's band: here the slot already says
-        // "an edge", so there's no face to confuse it with.
-        guard Self.pointSegmentDistance(localPoint, nearest.start, nearest.end)
-                <= Float(diagonal * Self.axisEdgePickFraction * 2.5)
-        else { return nil }
-        // A straight pick follows only collinear pieces (so the flat run of a
-        // rounded-rectangle outline stays a straight edge); a curve pick
-        // follows the smooth continuation round the bends.
-        let chain = EdgeTopology.smoothChain(containing: nearest, in: edges, maxTurnDegrees: maxTurnDegrees)
+    /// The straight line (`.edge`) or curve (`.curve`) a tap takes, by its
+    /// distance from the tap ray: straight body edges or edge chains,
+    /// sketch lines and curves, construction axes, and the world axes.
+    /// Body edges behind a nearer surface, and hidden items, never pick;
+    /// other lines behind one as `hidden` says.
+    func constructionLineHit(
+        _ kind: ConstructionPickKind, ray: Ray, tolerance: Double, includeWorldAxes: Bool,
+        hidden: ConstructionPicker.HiddenLines
+    ) -> (pick: ConstructionPick, source: ConstructionSource)? {
+        typealias Candidate = ConstructionPicker.LineCandidate
+        var candidates: [Candidate] = []
+        // Mesh edge segments still to be grown into their chain, by index.
+        var meshEdges: [Int: (body: Body, edge: SelectableEdge, all: [SelectableEdge])] = [:]
+
+        if kind == .edge {
+            for axis in session.document.axes where !axis.isHidden {
+                let (start, end) = axis.endpoints
+                candidates.append(Candidate(kind: .constructionAxis, points: [start, end],
+                                            source: .constructionAxis(axis.id)))
+            }
+        }
+        for sketch in session.document.sketches where !sketch.isHidden {
+            for entity in sketch.entities {
+                let lineKind: RevolveAxisPicker.Kind = sketch.isConstruction(entity.id) ? .constructionLine : .sketchLine
+                let polylines = kind == .edge
+                    ? RevolveAxisPicker.straightSides(of: entity).map { [sketch.plane.toWorld($0.0), sketch.plane.toWorld($0.1)] }
+                    : ConstructionPicker.curvePolylines(of: entity, on: sketch.plane)
+                for (side, points) in polylines.enumerated() {
+                    candidates.append(Candidate(kind: lineKind, points: points,
+                                                source: .sketchEntity(sketch.id, entity: entity.id, side: side)))
+                }
+            }
+        }
+        let bodyIDs = Set(scene.bodies.map(\.id))
+        for body in sceneBodies where !body.isHidden && bodyIDs.contains(body.id) {
+            let render = body.render
+            if kind == .edge, let ids = render.kernelEdgeIDs, !ids.isEmpty {
+                for edge in RevolveAxisPicker.straightEdges(
+                    kernelSegments: render.kernelEdgeSegments, kernelIDs: ids,
+                    meshSegments: [], transform: body.transform.matrixFloat) {
+                    candidates.append(Candidate(
+                        kind: .bodyEdge, points: [edge.0, edge.1],
+                        source: .bodyEdge(body.id, points: [edge.0, edge.1], meshRevision: body.meshRevision)))
+                }
+                continue
+            }
+            let edges = EdgeTopology.selectableEdges(from: render)
+            let matrix = body.transform.matrixFloat
+            for edge in edges {
+                let a = matrix * SIMD4(edge.start, 1), b = matrix * SIMD4(edge.end, 1)
+                let points = [SIMD3<Double>(Double(a.x), Double(a.y), Double(a.z)),
+                              SIMD3<Double>(Double(b.x), Double(b.y), Double(b.z))]
+                meshEdges[candidates.count] = (body, edge, edges)
+                candidates.append(Candidate(kind: .bodyEdge, points: points,
+                                            source: .bodyEdge(body.id, points: points, meshRevision: body.meshRevision)))
+            }
+        }
+        if kind == .edge, includeWorldAxes {
+            let half = Self.defaultAxisLength(for: session.document) / 2
+            for axis in RevolveAxisPicker.worldAxes {
+                candidates.append(Candidate(kind: .worldAxis, points: [-axis.end * half, axis.end * half],
+                                            bounded: false, source: .worldAxis(axis.end)))
+            }
+        }
+
+        let depth = HitTester.pickBody(ray: ray, in: scene).map { Double($0.distance) }
+        let origin = SIMD3<Double>(ray.origin), direction = SIMD3<Double>(ray.direction)
+        // A mesh segment that turns out not to be what the slot wants (one
+        // facet of a round rim for a straight edge) drops out, and the
+        // next nearest is tried.
+        var pool = candidates
+        var poolMesh = meshEdges
+        while let hit = ConstructionPicker.pickLine(
+            rayOrigin: origin, rayDirection: direction, candidates: pool,
+            tolerance: tolerance, occlusionDepth: depth, hidden: hidden) {
+            let index = pool.firstIndex { $0.points == hit.candidate.points && $0.source == hit.candidate.source }
+            if let index, let mesh = poolMesh[index] {
+                if let grown = grownMeshEdge(mesh.edge, in: mesh.all, body: mesh.body, kind: kind) {
+                    switch kind {
+                    case .edge:
+                        let u = simd_normalize(grown[grown.count - 1] - grown[0])
+                        let t = simd_dot(hit.at - grown[0], u)
+                        let at = grown[0] + u * min(max(t, 0), simd_length(grown[grown.count - 1] - grown[0]))
+                        let ends = [grown[0], grown[grown.count - 1]]
+                        return (.edge(start: ends[0], end: ends[1], at: at),
+                                .bodyEdge(mesh.body.id, points: ends, meshRevision: mesh.body.meshRevision))
+                    default:
+                        return (.curve(points: grown, at: hit.at),
+                                .bodyEdge(mesh.body.id, points: grown, meshRevision: mesh.body.meshRevision))
+                    }
+                }
+                pool.remove(at: index)
+                poolMesh = Dictionary(uniqueKeysWithValues: poolMesh.compactMap { key, value in
+                    key == index ? nil : (key > index ? key - 1 : key, value)
+                })
+                continue
+            }
+            let points = hit.candidate.points
+            switch kind {
+            case .edge:
+                return (.edge(start: points[0], end: points[points.count - 1], at: hit.at), hit.candidate.source)
+            default:
+                return (.curve(points: points, at: hit.at), hit.candidate.source)
+            }
+        }
+        return nil
+    }
+
+    /// A tapped mesh edge segment grown into what the slot means, as a
+    /// world polyline: for `.edge` its collinear run, refused when it is one
+    /// facet of a round rim; for `.curve` its smooth chain.
+    func grownMeshEdge(_ edge: SelectableEdge, in edges: [SelectableEdge], body: Body,
+                       kind: ConstructionPickKind) -> [SIMD3<Double>]? {
         let matrix = body.transform.matrixFloat
         func world(_ p: SIMD3<Float>) -> SIMD3<Double> {
             let w = matrix * SIMD4(p, 1)
             return SIMD3(Double(w.x), Double(w.y), Double(w.z))
         }
-        let scale = max(diagonal, 1)
-        return ConstructionPlaneKit.polyline(
-            from: chain.map { (world($0.start), world($0.end)) }, tolerance: scale * 1e-6)
+        let aabb = body.render.localAABB
+        let scale = max(Double(simd_length(aabb.max - aabb.min)), 1)
+        func polyline(_ chain: [SelectableEdge]) -> [SIMD3<Double>]? {
+            ConstructionPlaneKit.polyline(from: chain.map { (world($0.start), world($0.end)) },
+                                          tolerance: scale * 1e-6)
+        }
+        // A straight pick follows only collinear pieces (so the flat run of a
+        // rounded-rectangle outline stays a straight edge); a curve pick
+        // follows the smooth continuation round the bends.
+        let smooth = EdgeTopology.smoothChain(containing: edge, in: edges, maxTurnDegrees: 20)
+        guard kind == .edge else { return polyline(smooth) }
+        let run = EdgeTopology.smoothChain(containing: edge, in: edges, maxTurnDegrees: 1)
+        guard let straight = polyline(run), ConstructionPicker.isStraight(straight) else { return nil }
+        if let whole = polyline(smooth), ConstructionPicker.isStraight(whole) { return straight }
+        // A bend continues the run: it is a real straight edge when clearly
+        // longer than the pieces beside it, not one facet of a round rim.
+        let runLength = run.reduce(Float(0)) { $0 + $1.length }
+        let ends = [run.first!.start, run.first!.end, run.last!.start, run.last!.end]
+        let neighbours = smooth.filter { piece in
+            !run.contains(piece) && ends.contains { simd_length($0 - piece.start) < 1e-4 || simd_length($0 - piece.end) < 1e-4 }
+        }
+        guard let longest = neighbours.map(\.length).max(), runLength >= 3 * longest else { return nil }
+        return straight
+    }
+
+    /// The point `fraction` (0…1, by length) along a polyline.
+    nonisolated static func point(along points: [SIMD3<Double>], fraction: Double) -> SIMD3<Double>? {
+        guard let first = points.first else { return nil }
+        var total = 0.0
+        for i in 1..<max(points.count, 1) { total += simd_length(points[i] - points[i - 1]) }
+        var remaining = min(max(fraction, 0), 1) * total
+        for i in 1..<max(points.count, 1) {
+            let step = simd_length(points[i] - points[i - 1])
+            if remaining <= step, step > 0 { return points[i - 1] + (points[i] - points[i - 1]) * (remaining / step) }
+            remaining -= step
+        }
+        return points.last ?? first
+    }
+
+    /// The round face under a tap with its axis, unless a construction
+    /// plane in front of it takes the tap.
+    func roundFaceHit(ray: Ray) -> (pick: AxisPick, source: ConstructionSource)? {
+        guard let hit = HitTester.pickBody(ray: ray, in: scene),
+              let body = session.document.body(with: hit.bodyID) else { return nil }
+        if let plane = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles),
+           plane.distance < hit.distance - 1e-3 { return nil }
+        return roundFaceAxis(body: body, seedTriangle: hit.triangleIndex)
+    }
+
+    /// The axis of the cylinder or cone face around `seedTriangle`, in
+    /// world space, centred on the face's extent along it. Exact from the
+    /// kernel when the body has a B-rep; otherwise fitted to the mesh. Nil
+    /// for a flat, spherical, toroidal or freeform face.
+    func roundFaceAxis(body: Body, seedTriangle: Int) -> (pick: AxisPick, source: ConstructionSource)? {
+        let mesh = body.render
+        guard let region = FaceTopology.smoothRegion(in: mesh, seedTriangle: seedTriangle),
+              region.isCurved else { return nil }
+        func corners(_ t: Int) -> [SIMD3<Double>] {
+            (0..<3).map { SIMD3<Double>(mesh.positions[Int(mesh.indices[t * 3 + $0])]) }
+        }
+        var line: (point: SIMD3<Double>, direction: SIMD3<Double>)?
+        if let brep = body.brep {
+            let seed = corners(seedTriangle)
+            let centroid = (seed[0] + seed[1] + seed[2]) / 3
+            let diagonal = Double(simd_length(mesh.localAABB.max - mesh.localAABB.min))
+            if let index = OCCTKernel.nearestFaceIndex(brep, to: centroid, tolerance: max(0.05, diagonal * 0.01)),
+               case let .surface(surface, _, _, _)? = OCCTKernel.measureGeometry(brep, kind: .face, index: index) {
+                switch surface {
+                case let .cylinder(point, axis, _): line = (point, axis)
+                case let .cone(apex, axis, _, _): line = (apex, axis)
+                // The kernel knows it is not a cylinder or cone.
+                case .plane, .sphere, .other: return nil
+                }
+            }
+        }
+        if line == nil, let cylinder = FaceTopology.cylindricalFace(in: mesh, seedTriangle: seedTriangle) {
+            line = (cylinder.axisPoint, cylinder.axisDir)
+        }
+        if line == nil {
+            var points: [SIMD3<Double>] = []
+            var normals: [SIMD3<Double>] = []
+            for t in region.triangles {
+                let c = corners(t)
+                let n = simd_cross(c[1] - c[0], c[2] - c[0])
+                guard simd_length(n) > 1e-18 else { continue }
+                points.append((c[0] + c[1] + c[2]) / 3)
+                normals.append(n)
+            }
+            if let fitted = ConstructionAxisKit.axisOfRevolution(points: points, normals: normals) {
+                line = (fitted.origin, fitted.direction)
+            }
+        }
+        guard let line, simd_length(line.direction) > 1e-12 else { return nil }
+        let d = simd_normalize(line.direction)
+        var lo = Double.infinity, hi = -Double.infinity
+        for t in region.triangles {
+            for p in corners(t) {
+                let h = simd_dot(p - line.point, d)
+                lo = min(lo, h)
+                hi = max(hi, h)
+            }
+        }
+        guard lo <= hi else { return nil }
+        let centre = line.point + d * ((lo + hi) / 2)
+        let transform = body.transform
+        return (.cylindrical(origin: transform.applying(to: centre),
+                             direction: transform.rotation.act(d),
+                             length: max((hi - lo) * transform.scale, 1e-6)),
+                .bodyFace(body.id, triangles: region.triangles, meshRevision: body.meshRevision))
+    }
+
+    // MARK: Seeding from the selection
+
+    /// What is selected as a tool starts, read before anything clears it:
+    /// a flat or round face, a construction plane, or one edge picked for
+    /// a blend.
+    struct ConstructionSeed {
+        var face: PlaneOffsetReference?
+        var round: (pick: AxisPick, source: ConstructionSource)?
+        var edge: (start: SIMD3<Double>, end: SIMD3<Double>, source: ConstructionSource)?
+        var curve: (points: [SIMD3<Double>], source: ConstructionSource)?
+
+        /// The seed for a plane construction whose first slot is `kind`.
+        func planePick(for kind: ConstructionPickKind)
+            -> (pick: ConstructionPick, source: ConstructionSource, reference: PlaneOffsetReference?)? {
+            switch kind {
+            case .face:
+                guard let face else { return nil }
+                return (.face(origin: face.origin, normal: face.normal), face.constructionSource, face)
+            case .edge:
+                guard let edge else { return nil }
+                return (.edge(start: edge.start, end: edge.end, at: (edge.start + edge.end) / 2), edge.source, nil)
+            case .curve:
+                guard let curve, let at = MeasureItem.middle(of: curve.points) else { return nil }
+                return (.curve(points: curve.points, at: at), curve.source, nil)
+            case .point, .roundFace:
+                return nil
+            }
+        }
+
+        /// The seed for an axis construction, when its first slot takes it
+        /// (automatic takes any of them).
+        func axisPick(for construction: AxisConstruction) -> (pick: AxisPick, source: ConstructionSource)? {
+            let edgePick = edge.map { (AxisPick.edge(start: $0.start, end: $0.end), $0.source) }
+            let facePick = face.map {
+                (AxisPick.planarFace(origin: $0.origin, normal: $0.normal), $0.constructionSource)
+            }
+            switch construction {
+            case .automatic: return edgePick ?? round ?? facePick
+            case .alongEdge: return edgePick
+            case .cylinder: return round
+            case .twoPlanes, .perpendicularToFaceAtPoint: return facePick
+            case .twoPoints: return nil
+            }
+        }
+    }
+
+    func readConstructionSeed() -> ConstructionSeed {
+        var seed = ConstructionSeed()
+        // An open History step's face is where it was before the step.
+        if case .faceSelected = mode, let context = toolContext, context.stepEdit == nil,
+           let bodyID = context.sourceBody, let body = session.document.body(with: bodyID) {
+            if !context.curvedRegion {
+                seed.face = Self.bodyFaceReference(context: context, body: body)
+            } else if let triangle = context.faceTriangles.first {
+                seed.round = roundFaceAxis(body: body, seedTriangle: triangle)
+            }
+        }
+        if let plane = selectedPlane {
+            seed.face = PlaneOffsetReference(
+                origin: plane.plane.origin, normal: simd_normalize(plane.plane.normal),
+                size: plane.size, source: .constructionPlane(plane.id))
+        }
+        // A selected edge is one picked for a blend; not while a blend step
+        // is open from History, whose edges belong to the body before it.
+        if case .pickingBlendEdges = mode, blendEditingFeature == nil,
+           let body = blendSource, let first = blendSelectedEdges.first {
+            let edges = blendSelectedEdges
+            let chain = EdgeTopology.smoothChain(containing: first, in: edges, maxTurnDegrees: 20)
+            let matrix = body.transform.matrixFloat
+            func world(_ p: SIMD3<Float>) -> SIMD3<Double> {
+                let w = matrix * SIMD4(p, 1)
+                return SIMD3(Double(w.x), Double(w.y), Double(w.z))
+            }
+            let aabb = body.render.localAABB
+            let scale = max(Double(simd_length(aabb.max - aabb.min)), 1)
+            if chain.count == edges.count,
+               let points = ConstructionPlaneKit.polyline(
+                   from: edges.map { (world($0.start), world($0.end)) }, tolerance: scale * 1e-6) {
+                if ConstructionPicker.isStraight(points), let start = points.first, let end = points.last {
+                    let ends = [start, end]
+                    seed.edge = (start, end, .bodyEdge(body.id, points: ends, meshRevision: body.meshRevision))
+                }
+                seed.curve = (points, .bodyEdge(body.id, points: points, meshRevision: body.meshRevision))
+            }
+        }
+        return seed
     }
 }
 
@@ -1310,4 +1692,15 @@ nonisolated struct PlaneOffsetReference: Equatable {
     var normal: SIMD3<Double>
     var size: Double
     var source: Source
+}
+
+extension PlaneOffsetReference {
+    /// The reference as a construction pick's source.
+    var constructionSource: ConstructionSource {
+        switch source {
+        case .originPlane: return .originPlane(normal: normal)
+        case .constructionPlane(let id): return .constructionPlane(id)
+        case let .bodyFace(id, triangles, revision): return .bodyFace(id, triangles: triangles, meshRevision: revision)
+        }
+    }
 }

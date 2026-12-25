@@ -179,6 +179,10 @@ struct ToolPillContent {
             content.status = vm.axisConstructionLabel
             content.cancelID = "AxisCancel"
             content.applyID = "AxisApply"
+            if !vm.axisPicks.isEmpty {
+                content.extras = [ToolPillExtra(id: "AxisClear", title: L("Clear"),
+                                                action: { vm.clearAxisPicks() })]
+            }
         case .plane:
             content.glyph = .system(vm.planeConstruction.symbol)
             content.title = L("Plane")

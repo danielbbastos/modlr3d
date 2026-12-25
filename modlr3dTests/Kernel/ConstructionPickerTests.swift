@@ -1,0 +1,152 @@
+//
+//  ConstructionPickerTests.swift
+//  modlr3dTests
+//
+//  The pick rules Construct ▸ Plane and Axis share, as pure values: the
+//  line a tap ray takes, what a re-tap removes, and which picks survive a
+//  removal.
+//
+
+import XCTest
+import simd
+@testable import modlr3d
+
+final class ConstructionPickerTests: XCTestCase {
+
+    private typealias Picker = ConstructionPicker
+    private typealias Candidate = ConstructionPicker.LineCandidate
+
+    private let down = (origin: SIMD3<Double>(0, 50, 0), direction: SIMD3<Double>(0, -1, 0))
+
+    private func line(_ kind: RevolveAxisPicker.Kind, x: Double, tag: Int) -> Candidate {
+        Candidate(kind: kind, points: [SIMD3(x, 0, -10), SIMD3(x, 0, 10)],
+                  source: .point(SIMD3(Double(tag), 0, 0)))
+    }
+
+    func testTheNearestLineWinsAndKindOnlyBreaksNearTies() throws {
+        let edge = line(.bodyEdge, x: 0.02, tag: 1)
+        let farAxis = line(.constructionAxis, x: 0.12, tag: 2)
+        let hit = try XCTUnwrap(Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                                candidates: [farAxis, edge], tolerance: 0.16))
+        XCTAssertEqual(hit.candidate.source, edge.source, "a clearly closer edge beats a farther axis")
+        XCTAssertEqual(hit.at.x, 0.02, accuracy: 1e-9)
+
+        let nearAxis = line(.constructionAxis, x: 0.04, tag: 3)
+        let tie = try XCTUnwrap(Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                                candidates: [edge, nearAxis], tolerance: 0.16))
+        XCTAssertEqual(tie.candidate.source, nearAxis.source, "a near-tie goes to the axis")
+
+        XCTAssertNil(Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                     candidates: [line(.sketchLine, x: 1, tag: 4)], tolerance: 0.16))
+    }
+
+    func testABodyEdgeBehindASurfaceIsHidden() {
+        let edge = Candidate(kind: .bodyEdge, points: [SIMD3(0.01, 0, -5), SIMD3(0.01, 0, 5)],
+                             source: .point(.zero))
+        XCTAssertNotNil(Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                        candidates: [edge], tolerance: 0.16))
+        XCTAssertNil(Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                     candidates: [edge], tolerance: 0.16, occlusionDepth: 20),
+                     "a surface 20 along the ray hides an edge 50 along it")
+        var sketch = edge
+        sketch.kind = .sketchLine
+        XCTAssertNotNil(Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                        candidates: [sketch], tolerance: 0.16, occlusionDepth: 20),
+                        "only body edges are hidden")
+    }
+
+    func testCurvePolylinesCloseClosedCurves() throws {
+        let plane = SketchPlane.ground
+        let circle = Picker.curvePolylines(of: .circle(id: UUID(), center: .zero, radius: 3), on: plane)
+        XCTAssertEqual(circle.count, 1)
+        let loop = try XCTUnwrap(circle.first)
+        XCTAssertGreaterThan(loop.count, 8)
+        XCTAssertLessThan(simd_length(loop[0] - loop[loop.count - 1]), 1e-9, "repeats the first point")
+        XCTAssertEqual(Picker.curvePolylines(
+            of: .rect(id: UUID(), min: .zero, max: SIMD2(2, 1)), on: plane).count, 4, "one per side")
+        let line = Picker.curvePolylines(of: .line(id: UUID(), a: SIMD2(1, 2), b: SIMD2(3, 4)), on: plane)
+        XCTAssertEqual(line.first?.first, plane.toWorld(SIMD2(1, 2)), "the line's own endpoints")
+    }
+
+    // MARK: What a tap does
+
+    private func source(_ x: Double) -> ConstructionSource { .originPlane(normal: SIMD3(x, 0, 0)) }
+
+    func testSlotTapAppendsRemovesAndRestarts() {
+        let slots: [ConstructionPickKind] = [.face, .face]
+        func tap(_ picked: [ConstructionSource], _ hit: ConstructionSource?) -> Picker.SlotTap<Int> {
+            Picker.slotTap(slots: slots, picked: picked, tolerance: 0.1) { _ in hit.map { (7, $0) } }
+        }
+        guard case .append(7, source(1)) = tap([], source(1)) else { return XCTFail("append") }
+        guard case .remove(0) = tap([source(1)], source(1)) else { return XCTFail("re-tap removes") }
+        guard case .remove(1) = tap([source(1), source(2)], source(2)) else { return XCTFail("full: removes") }
+        guard case .restart(7, source(3)) = tap([source(1), source(2)], source(3)) else {
+            return XCTFail("full: something else starts over")
+        }
+        guard case .miss(.face) = tap([source(1)], nil) else { return XCTFail("miss") }
+    }
+
+    func testATapForAnotherSlotKindFillsIt() {
+        // Parallel to Face at Point: the face, then a point on it.
+        let face = ConstructionSource.bodyFace(BodyID(), triangles: [1, 2], meshRevision: 1)
+        let outcome: Picker.SlotTap<Int> = Picker.slotTap(
+            slots: [.face, .point], picked: [face], tolerance: 0.1
+        ) { kind in kind == .point ? (1, .point(.zero)) : (0, face) }
+        guard case .append(1, .point(.zero)) = outcome else { return XCTFail("\(outcome)") }
+    }
+
+    func testOffsetNeverRemoves() {
+        let outcome: Picker.SlotTap<Int> = Picker.slotTap(
+            slots: [.face], picked: [source(1)], removable: false, tolerance: 0.1) { _ in (0, source(1)) }
+        guard case .restart = outcome else { return XCTFail("\(outcome)") }
+    }
+
+    func testPointsMatchWithinTolerance() {
+        let a = ConstructionSource.point(SIMD3(1, 0, 0))
+        XCTAssertTrue(a.isSame(as: .point(SIMD3(1.05, 0, 0)), tolerance: 0.1))
+        XCTAssertFalse(a.isSame(as: .point(SIMD3(1.2, 0, 0)), tolerance: 0.1))
+        let id = BodyID()
+        let edge = ConstructionSource.bodyEdge(id, points: [SIMD3(0, 0, 0), SIMD3(1, 0, 0)], meshRevision: 1)
+        XCTAssertTrue(edge.isSame(as: .bodyEdge(id, points: [SIMD3(1, 0, 0), SIMD3(0, 0, 0)], meshRevision: 1),
+                                  tolerance: 0.1), "either way round")
+    }
+
+    func testRemainingKeepsOrderOrClearsAll() {
+        XCTAssertEqual(Picker.remaining(slots: [.point, .point, .point], count: 3, removing: [1]), [0, 2])
+        XCTAssertNil(Picker.remaining(slots: [.edge, .point], count: 2, removing: [0]),
+                     "a point left in the edge slot clears them all")
+        XCTAssertEqual(Picker.remaining(slots: [.edge, .point], count: 2, removing: [1]), [0])
+        XCTAssertEqual(Picker.remaining(slots: nil, count: 2, removing: [0]), [1], "automatic keeps any")
+    }
+
+    func testAVisibleLineWinsOverAHiddenOne() throws {
+        // The surface is 20 along the ray; lines sit 50 along it.
+        let hiddenAxis = line(.constructionAxis, x: 0.01, tag: 1)
+        let visible = Candidate(kind: .sketchLine, points: [SIMD3(0.1, 40, -5), SIMD3(0.1, 40, 5)],
+                                source: .point(SIMD3(2, 0, 0)))
+        func pick(_ c: [Candidate], _ hidden: Picker.HiddenLines) -> ConstructionSource? {
+            Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction, candidates: c,
+                            tolerance: 0.16, occlusionDepth: 20, hidden: hidden)?.candidate.source
+        }
+        XCTAssertEqual(pick([hiddenAxis, visible], .visibleFirst), visible.source)
+        XCTAssertEqual(pick([hiddenAxis], .visibleFirst), hiddenAxis.source, "taken when nothing visible is near")
+        XCTAssertNil(pick([hiddenAxis], .allHidden))
+    }
+
+    func testOwnSpotMovesAndTrailingPointMoves() {
+        let face = ConstructionSource.bodyFace(BodyID(), triangles: [1], meshRevision: 1)
+        let moved: Picker.SlotTap<SIMD3<Double>> = Picker.slotTap(
+            slots: [.face], picked: [face], tolerance: 0.1, spotRule: .own,
+            pickedSpots: [SIMD3(0, 0, 0)], spot: { $0 }) { _ in (SIMD3(1, 0, 0), face) }
+        guard case .move(0, _, _) = moved else { return XCTFail("\(moved)") }
+        let removed: Picker.SlotTap<SIMD3<Double>> = Picker.slotTap(
+            slots: [.face], picked: [face], tolerance: 0.1, spotRule: .own,
+            pickedSpots: [SIMD3(0, 0, 0)], spot: { $0 }) { _ in (SIMD3(0.05, 0, 0), face) }
+        guard case .remove(0) = removed else { return XCTFail("\(removed)") }
+
+        let trailing: Picker.SlotTap<Int> = Picker.slotTap(
+            slots: [.face, .point], picked: [face, .point(.zero)], tolerance: 0.1, spotRule: .trailingPoint
+        ) { kind in kind == .point ? (1, .point(SIMD3(3, 0, 0))) : (0, face) }
+        guard case .move(1, 1, .point(SIMD3(3, 0, 0))) = trailing else { return XCTFail("\(trailing)") }
+    }
+}

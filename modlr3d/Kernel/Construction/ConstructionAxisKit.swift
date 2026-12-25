@@ -142,76 +142,154 @@ nonisolated enum ConstructionAxisKit {
         return ConstructionAxis(origin: nA * c1 + nB * c2, direction: dir)
     }
 
-    /// **Axis of Cylinder/Cone** fitted from a set of points known to lie on a
-    /// surface of revolution, plus the outward normals at those points.
+    /// **Axis of Cylinder/Cone** fitted from points on a surface of
+    /// revolution and the outward normals there (paired), or nil when the
+    /// samples are not a cylinder or cone (flat, spherical, toroidal,
+    /// freeform).
     ///
-    /// The normals of a cylinder/cone are all perpendicular to the axis, so the
-    /// axis direction is the null direction of the normal set: the eigenvector
-    /// of `Σ nᵢnᵢᵀ` with the smallest eigenvalue. Solved here by testing the
-    /// candidate directions from pairwise cross products and keeping whichever
-    /// is most perpendicular to every normal — cheap, allocation-free, and
-    /// robust for the handful of samples a picked face provides.
-    ///
-    /// Nil when the samples don't determine an axis (all normals parallel — a
-    /// planar face, not a cylinder).
+    /// The normals of a cylinder or cone all make one angle with the axis,
+    /// so their unit tips lie on one plane: the axis is that plane's normal,
+    /// the smallest eigenvector of the normals' covariance (mean removed).
+    /// A cylinder's normals are square to it; its centre is fitted in the
+    /// cross-section. A cone's tangent planes all pass through the apex,
+    /// solved by least squares from n·(apex − p) = 0. The axis is drawn
+    /// centred on the samples' extent along it, not on the apex.
     static func axisOfRevolution(
         points: [SIMD3<Double>], normals: [SIMD3<Double>]
     ) -> ConstructionAxis? {
-        guard points.count >= 3, points.count == normals.count else { return nil }
-        let unit = normals.compactMap { n -> SIMD3<Double>? in
+        guard points.count >= 4, points.count == normals.count else { return nil }
+        var samples: [(p: SIMD3<Double>, n: SIMD3<Double>)] = []
+        for (p, n) in zip(points, normals) {
             let l = simd_length(n)
-            return l > 1e-9 ? n / l : nil
+            guard l > 1e-9, l.isFinite, p.x.isFinite, p.y.isFinite, p.z.isFinite else { continue }
+            samples.append((p, n / l))
         }
-        guard unit.count >= 3 else { return nil }
+        guard samples.count >= 4 else { return nil }
+        let count = Double(samples.count)
 
-        var best: SIMD3<Double>?
-        var bestScore = Double.greatestFiniteMagnitude
-        for i in 0..<unit.count {
-            for j in (i + 1)..<unit.count {
-                let c = simd_cross(unit[i], unit[j])
-                let len = simd_length(c)
-                guard len > 1e-6 else { continue }   // parallel normals
-                let dir = c / len
-                // Perfect axis ⇒ every normal is perpendicular to it.
-                let score = unit.reduce(0.0) { $0 + abs(simd_dot($1, dir)) }
-                if score < bestScore { bestScore = score; best = dir }
+        var mean = SIMD3<Double>.zero
+        for s in samples { mean += s.n }
+        mean /= count
+        var covariance = simd_double3x3(0)
+        for s in samples {
+            let d = s.n - mean
+            covariance += simd_double3x3(columns: (d * d.x, d * d.y, d * d.z))
+        }
+        covariance = covariance * (1 / count)
+        guard let eigen = symmetricEigen(covariance) else { return nil }
+        // The normals must spread across the plane (not one direction: a
+        // flat face), and lie on it (not over a sphere or torus).
+        guard eigen.values.y > 1e-5, eigen.values.x <= 0.02 * eigen.values.y,
+              max(eigen.values.x, 0).squareRoot() < 0.02 else { return nil }
+        var direction = simd_normalize(eigen.vectors.0)
+        if simd_dot(mean, direction) < 0 { direction = -direction }
+        let cosine = simd_dot(mean, direction)
+
+        var extent = 0.0
+        if let first = samples.first?.p {
+            for s in samples { extent = max(extent, simd_length(s.p - first)) }
+        }
+        guard extent > 1e-9 else { return nil }
+
+        func cylinderCentre() -> SIMD3<Double>? {
+            // The centre of the cross-section circle.
+            let u = Self.anyPerpendicular(to: direction)
+            let v = simd_cross(direction, u)
+            var a11 = 0.0, a12 = 0.0, a22 = 0.0, b1 = 0.0, b2 = 0.0
+            for s in samples {
+                let p = SIMD2(simd_dot(s.p, u), simd_dot(s.p, v))
+                var n = SIMD2(simd_dot(s.n, u), simd_dot(s.n, v))
+                let l = simd_length(n)
+                guard l > 1e-9 else { continue }
+                n /= l
+                // The centre lies on every normal line: (−n.y, n.x)·(c − p) = 0.
+                let rx = -n.y, ry = n.x
+                let rhs = rx * p.x + ry * p.y
+                a11 += rx * rx; a12 += rx * ry; a22 += ry * ry
+                b1 += rx * rhs; b2 += ry * rhs
+            }
+            let det = a11 * a22 - a12 * a12
+            guard abs(det) > 1e-12 * max(a11 * a22, 1e-300) else { return nil }
+            let c = SIMD2((b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det)
+            let centre = u * c.x + v * c.y
+            let radii = samples.map { s -> Double in
+                let d = s.p - centre
+                return simd_length(d - direction * simd_dot(d, direction))
+            }
+            let meanRadius = radii.reduce(0, +) / count
+            guard meanRadius > 1e-9,
+                  radii.allSatisfy({ abs($0 - meanRadius) <= 0.02 * meanRadius + 1e-9 })
+            else { return nil }
+            return centre
+        }
+        func coneApex() -> SIMD3<Double>? {
+            // The apex lies on every tangent plane.
+            var a = simd_double3x3(0)
+            var b = SIMD3<Double>.zero
+            for s in samples {
+                a += simd_double3x3(columns: (s.n * s.n.x, s.n * s.n.y, s.n * s.n.z))
+                b += s.n * simd_dot(s.n, s.p)
+            }
+            guard abs(a.determinant) > 1e-12 * count * count * count else { return nil }
+            let apex = a.inverse * b
+            guard apex.x.isFinite, apex.y.isFinite, apex.z.isFinite else { return nil }
+            let tolerance = 0.01 * extent
+            guard samples.allSatisfy({ abs(simd_dot($0.n, apex - $0.p)) <= tolerance }) else { return nil }
+            // Every point's radius over its height is the one cone's slope.
+            let slopes = samples.map { s -> Double in
+                let d = s.p - apex
+                let h = simd_dot(d, direction)
+                return simd_length(d - direction * h) / max(abs(h), 1e-12)
+            }
+            let meanSlope = slopes.reduce(0, +) / count
+            guard slopes.allSatisfy({ abs($0 - meanSlope) <= 0.03 * max(meanSlope, 1) }) else { return nil }
+            return apex
+        }
+        guard let pointOnAxis = (cosine < 0.02 ? cylinderCentre() : nil) ?? coneApex() else { return nil }
+
+        let heights = samples.map { simd_dot($0.p - pointOnAxis, direction) }
+        guard let lo = heights.min(), let hi = heights.max() else { return nil }
+        return ConstructionAxis(origin: pointOnAxis + direction * ((lo + hi) / 2),
+                                direction: direction, length: max(hi - lo, 1e-6))
+    }
+
+    /// Eigenvalues (ascending) and unit eigenvectors of a symmetric 3×3
+    /// matrix, by Jacobi rotations.
+    static func symmetricEigen(_ m: simd_double3x3)
+        -> (values: SIMD3<Double>, vectors: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>))? {
+        var a = [[m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]]
+        var v: [[Double]] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        for _ in 0..<64 {
+            var p = 0, q = 1
+            var largest = abs(a[0][1])
+            if abs(a[0][2]) > largest { largest = abs(a[0][2]); p = 0; q = 2 }
+            if abs(a[1][2]) > largest { largest = abs(a[1][2]); p = 1; q = 2 }
+            if largest < 1e-15 { break }
+            let theta = (a[q][q] - a[p][p]) / (2 * a[p][q])
+            let t = (theta >= 0 ? 1.0 : -1.0) / (abs(theta) + (theta * theta + 1).squareRoot())
+            let c = 1 / (t * t + 1).squareRoot()
+            let s = t * c
+            for k in 0..<3 {
+                let akp = a[k][p], akq = a[k][q]
+                a[k][p] = c * akp - s * akq
+                a[k][q] = s * akp + c * akq
+            }
+            for k in 0..<3 {
+                let apk = a[p][k], aqk = a[q][k]
+                a[p][k] = c * apk - s * aqk
+                a[q][k] = s * apk + c * aqk
+            }
+            for k in 0..<3 {
+                let vkp = v[k][p], vkq = v[k][q]
+                v[k][p] = c * vkp - s * vkq
+                v[k][q] = s * vkp + c * vkq
             }
         }
-        guard let direction = best,
-              bestScore / Double(unit.count) < 0.1 else { return nil }
-
-        // Axis POSITION. Work in the plane perpendicular to the axis, where the
-        // face is a circle: the centre `c` lies along every point's normal, i.e.
-        //   cross(nᵢ, c − pᵢ) = 0  ⇒  nᵢ.x·(c.y − pᵢ.y) − nᵢ.y·(c.x − pᵢ.x) = 0
-        // Two unknowns, one linear equation per sample → least squares.
-        let u = Self.anyPerpendicular(to: direction)
-        let v = simd_cross(direction, u)
-        func project(_ p: SIMD3<Double>) -> SIMD2<Double> {
-            SIMD2(simd_dot(p, u), simd_dot(p, v))
-        }
-
-        var a11 = 0.0, a12 = 0.0, a22 = 0.0, b1 = 0.0, b2 = 0.0
-        for (p3, n3) in zip(points, unit) {
-            let p = project(p3)
-            var n = project(n3)
-            let l = simd_length(n)
-            guard l > 1e-9 else { continue }
-            n /= l
-            // Row (−n.y, n.x) · c = (−n.y, n.x) · p
-            let rx = -n.y, ry = n.x
-            let rhs = rx * p.x + ry * p.y
-            a11 += rx * rx; a12 += rx * ry; a22 += ry * ry
-            b1 += rx * rhs; b2 += ry * rhs
-        }
-        let det = a11 * a22 - a12 * a12
-        guard abs(det) > 1e-12 else { return nil }
-        let c = SIMD2((b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det)
-
-        // Lift the 2-D centre back to 3-D, keeping the samples' mean height so
-        // the drawn axis sits on the face rather than at the world origin.
-        let meanHeight = points.reduce(0.0) { $0 + simd_dot($1, direction) } / Double(points.count)
-        let origin = u * c.x + v * c.y + direction * meanHeight
-        return ConstructionAxis(origin: origin, direction: direction)
+        let order = [0, 1, 2].sorted { a[$0][$0] < a[$1][$1] }
+        func column(_ i: Int) -> SIMD3<Double> { SIMD3(v[0][i], v[1][i], v[2][i]) }
+        let values = SIMD3(a[order[0]][order[0]], a[order[1]][order[1]], a[order[2]][order[2]])
+        guard values.x.isFinite, values.y.isFinite, values.z.isFinite else { return nil }
+        return (values, (column(order[0]), column(order[1]), column(order[2])))
     }
 
     /// Any unit vector perpendicular to `d` (picks the smallest component to
