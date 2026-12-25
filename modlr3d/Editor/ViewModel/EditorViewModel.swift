@@ -5519,6 +5519,16 @@ final class EditorViewModel {
     /// Where each of `axisPicks` came from, in step with it.
     var axisPickSources: [ConstructionSource] = []
 
+    /// Perpendicular to Face at Point: whether its spot snapped to a notable
+    /// point (then only that exact point is the same spot), and the same for
+    /// the tap being read.
+    var axisSpotSnapped = false
+    var lastAxisSpotSnapped = false
+
+    /// How many mesh edge runs or chains the construction tools walked:
+    /// once per chain near a tap, never once per facet.
+    var constructionChainWalks = 0
+
     /// Which Construct ▸ Axis entry is armed. Switching it clears the picks:
     /// a tap means something different under each construction.
     var axisConstruction: AxisConstruction = .automatic {

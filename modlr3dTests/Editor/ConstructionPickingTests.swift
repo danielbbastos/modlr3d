@@ -157,6 +157,7 @@ final class ConstructionPickingTests: XCTestCase {
         XCTAssertEqual(start.z, box.max.z, accuracy: 1e-4)
         XCTAssertEqual(end.z, box.max.z, accuracy: 1e-4)
         XCTAssertGreaterThan(abs(end.x - start.x), 9, "the front edge, along X")
+        XCTAssertEqual(start.y, box.max.y, accuracy: 1e-4, "the near (top) edge, not the one below it")
     }
 
     func testAnEdgeBehindABodyIsNotPicked() throws {
@@ -521,7 +522,7 @@ final class ConstructionPickingTests: XCTestCase {
     /// A solid of revolution about local +Y: base radius `r0` at y = 0,
     /// top radius `r1` at y = `height` (0 for a pointed cone).
     private func revolvedBody(r0: Double, r1: Double, height: Double, exact: Bool,
-                              transform: Transform3D) throws -> Body {
+                              transform: Transform3D, degrees: Double = 360) throws -> Body {
         let plane = SketchPlane(origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
         var entities: [SketchEntity] = [
             .line(id: UUID(), a: SIMD2(0, 0), b: SIMD2(r0, 0)),
@@ -535,12 +536,12 @@ final class ConstructionPickingTests: XCTestCase {
         if exact {
             let brep = try XCTUnwrap(OCCTKernel.revolveSolid(
                 outer: profile, holes: [], plane: plane, axisOrigin: .zero,
-                axisDirection: SIMD3(0, 1, 0), angleRadians: 2 * .pi))
+                axisDirection: SIMD3(0, 1, 0), angleRadians: degrees * .pi / 180))
             body = try XCTUnwrap(STEPKit.body(from: brep, name: "Revolved", revision: 1))
             XCTAssertNotNil(body.brep)
         } else {
             let mesh = KernelOps.revolve(profile: profile, in: plane,
-                                         axis: RevolveAxis(point: .zero, direction: SIMD2(0, 1)))
+                                         axis: RevolveAxis(point: .zero, direction: SIMD2(0, 1)), angle: degrees)
             body = Body(name: "Revolved", euclidMesh: mesh, revision: 1)
             XCTAssertNil(body.brep)
         }
@@ -675,8 +676,11 @@ final class ConstructionPickingTests: XCTestCase {
 
     func testAnAxisInsideACylinderGivesWayToItsFaceInAutomatic() throws {
         let transform = Transform3D()
-        for (construction, wantsAxis) in [(AxisConstruction.automatic, false), (.alongEdge, true)] {
+        for (construction, wantsAxis, orthographic) in [
+            (AxisConstruction.automatic, false, false), (.alongEdge, true, false), (.automatic, false, true),
+        ] {
             let vm = try makeViewModel()
+            vm.orthographicEnabled = orthographic
             let body = try revolvedBody(r0: 5, r1: 5, height: 10, exact: true, transform: transform)
             vm.session.perform(AddBodyCommand(body: body))
             let inside = try addAxis(vm, origin: SIMD3(0, 5, 0), direction: SIMD3(0, 1, 0))
@@ -714,5 +718,225 @@ final class ConstructionPickingTests: XCTestCase {
         vm.beginAxisTool(.alongEdge)
         vm.handle(.tap(ray: down(4.97 * cos(0.3), 4.97 * sin(0.3))))
         XCTAssertTrue(vm.axisPicks.isEmpty, "one facet of a round rim is not a straight edge")
+    }
+
+    // MARK: Review findings
+
+    /// Taps the side of a revolved body at half height from outside,
+    /// trying both sides of the profile plane (a partial revolve covers one).
+    private func tapSide(_ vm: EditorViewModel, r0: Double, r1: Double, height: Double, phi: Double) {
+        let side = simd_normalize(SIMD2(height, r0 - r1))
+        let radius = (r0 + r1) / 2
+        for sign in [1.0, -1.0] where vm.axisPicks.isEmpty {
+            let local = SIMD3(radius * cos(phi), height / 2, sign * radius * sin(phi))
+            let normal = SIMD3(side.x * cos(phi), side.y, sign * side.x * sin(phi))
+            vm.handle(.tap(ray: Ray(origin: SIMD3<Float>(local + normal * 40), direction: SIMD3<Float>(-normal))))
+        }
+    }
+
+    func testMeshPartialShallowConesKeepTheirTrueAxis() throws {
+        let height = 5.0
+        // (label, half-angle, revolve degrees); cylinders at 0°.
+        let cases: [(String, Double, Double)] = [
+            ("quarter 5° cone", 5, 90), ("half 10° cone", 10, 180),
+            ("full cylinder", 0, 360), ("quarter cylinder", 0, 90),
+        ]
+        for (label, degrees, sweep) in cases {
+            let vm = try makeViewModel()
+            let r1 = 10 - height * tan(degrees * .pi / 180)
+            let body = try revolvedBody(r0: 10, r1: r1, height: height, exact: false,
+                                        transform: Transform3D(), degrees: sweep)
+            vm.session.perform(AddBodyCommand(body: body))
+            vm.beginAxisTool(.cylinder)
+            tapSide(vm, r0: 10, r1: r1, height: height, phi: sweep / 2 * .pi / 180)
+            guard case let .cylindrical(origin, direction, _)? = vm.axisPicks.first else {
+                XCTFail("\(label): \(vm.axisPicks)")
+                continue
+            }
+            let tilt = acos(min(1, abs(simd_dot(simd_normalize(direction), SIMD3(0, 1, 0))))) * 180 / .pi
+            XCTAssertLessThan(tilt, 0.5, "\(label): axis tilted \(tilt)°")
+            XCTAssertLessThan(simd_length(SIMD2(origin.x, origin.z)), 0.05, "\(label): through the true axis")
+        }
+    }
+
+    func testKernelSurfaceDecision() {
+        XCTAssertEqual(EditorViewModel.kernelRoundAxis(.cylinder(point: .zero, axis: SIMD3(0, 1, 0), radius: 2)),
+                       .axis(.zero, SIMD3(0, 1, 0)))
+        XCTAssertEqual(EditorViewModel.kernelRoundAxis(
+            .cone(apex: SIMD3(1, 2, 3), axis: SIMD3(0, 0, 1), semiAngle: 0.3, referenceRadius: 1)),
+                       .axis(SIMD3(1, 2, 3), SIMD3(0, 0, 1)))
+        XCTAssertEqual(EditorViewModel.kernelRoundAxis(.plane(origin: .zero, normal: SIMD3(0, 1, 0))), .notRound)
+        XCTAssertEqual(EditorViewModel.kernelRoundAxis(.sphere(center: .zero, radius: 1)), .notRound)
+        XCTAssertEqual(EditorViewModel.kernelRoundAxis(.other), .unknown,
+                       "a cylinder stored as a general surface goes on to the mesh fit")
+    }
+
+    func testABRepTorusIsStillRefused() throws {
+        let vm = try makeViewModel()
+        let plane = SketchPlane(origin: .zero, xAxis: SIMD3(1, 0, 0), yAxis: SIMD3(0, 1, 0))
+        let sketch = Sketch(plane: plane, entities: [.circle(id: UUID(), center: SIMD2(10, 5), radius: 2)])
+        let profile = try XCTUnwrap(ProfileDetector.profiles(at: SIMD2(10, 5), in: sketch).first)
+        let brep = try XCTUnwrap(OCCTKernel.revolveSolid(
+            outer: profile, holes: [], plane: plane, axisOrigin: .zero,
+            axisDirection: SIMD3(0, 1, 0), angleRadians: 2 * .pi))
+        let body = try XCTUnwrap(STEPKit.body(from: brep, name: "Torus", revision: 1))
+        vm.session.perform(AddBodyCommand(body: body))
+        for construction in [AxisConstruction.cylinder, .automatic] {
+            vm.beginAxisTool(construction)
+            vm.handle(.tap(ray: Ray(origin: SIMD3(50, 5, 0.3), direction: SIMD3(-1, 0, 0))))
+            for pick in vm.axisPicks {
+                if case .cylindrical = pick { XCTFail("\(construction): a torus has no axis here") }
+            }
+        }
+    }
+
+    func testTheNearLineWinsWhereTwoMeetOnScreen() throws {
+        // A box's top front edge over its bottom front edge, in the edge and
+        // curve slots; a cylinder's top rim over its bottom rim.
+        for construction in [PlaneConstruction.perpendicularToEdgeAtPoint, .onCurveAtPoint] {
+            let vm = try makeViewModel()
+            let box = try addBox(vm)
+            vm.beginPlaneTool(construction)
+            vm.handle(.tap(ray: down(box.centre.x + 1, box.max.z + 0.05)))
+            let points: [SIMD3<Double>]
+            switch vm.planePicks.first {
+            case let .edge(a, b, _)?: points = [a, b]
+            case let .curve(p, _)?: points = p
+            default: XCTFail("\(construction): \(vm.planePicks)"); continue
+            }
+            for p in points { XCTAssertEqual(p.y, box.max.y, accuracy: 1e-4, "\(construction)") }
+        }
+        let vm = try makeViewModel()
+        let body = try revolvedBody(r0: 5, r1: 5, height: 10, exact: true, transform: Transform3D())
+        vm.session.perform(AddBodyCommand(body: body))
+        vm.beginPlaneTool(.onCurveAtPoint)
+        vm.handle(.tap(ray: down(5.05, 0)))
+        guard case let .curve(points, _)? = vm.planePicks.first else { return XCTFail("rim: \(vm.planePicks)") }
+        for p in points { XCTAssertEqual(p.y, 10, accuracy: 1e-3, "the top rim") }
+    }
+
+    func testAnEdgeOnAFaceTiltedFromTheViewStaysVisible() throws {
+        let angle = 20.0 * .pi / 180
+        let view = SIMD3<Double>(0, -sin(angle), -cos(angle))
+        for orthographic in [false, true] {
+            // A body edge, 30 inside its far edge in the edge slot.
+            var vm = try makeViewModel()
+            vm.orthographicEnabled = orthographic
+            var box = try addBox(vm)
+            vm.beginAxisTool(.alongEdge)
+            var target = SIMD3(box.centre.x + 1, box.max.y, box.min.z + 0.3)
+            vm.handle(.tap(ray: Ray(origin: SIMD3<Float>(target - view * 50), direction: SIMD3<Float>(view))))
+            guard case let .edge(a, b)? = vm.axisPicks.first else {
+                XCTFail("ortho \(orthographic): \(vm.axisPickSources)")
+                continue
+            }
+            XCTAssertEqual(a.z, box.min.z, accuracy: 1e-4)
+            XCTAssertEqual(b.y, box.max.y, accuracy: 1e-4)
+
+            // A sketch line on that face, in automatic, 0.1 inside it.
+            vm = try makeViewModel()
+            vm.orthographicEnabled = orthographic
+            box = try addBox(vm)
+            let line = SketchEntity.line(id: UUID(), a: SIMD2(box.min.x, -box.min.z), b: SIMD2(box.max.x, -box.min.z))
+            let sketch = Sketch(plane: .offsetGround(y: box.max.y), entities: [line])
+            vm.session.perform(AddSketchCommand(sketch: sketch))
+            vm.beginAxisTool(.automatic)
+            target = SIMD3(box.centre.x + 1, box.max.y, box.min.z + 0.1)
+            vm.handle(.tap(ray: Ray(origin: SIMD3<Float>(target - view * 50), direction: SIMD3<Float>(view))))
+            XCTAssertEqual(vm.axisPickSources, [.sketchEntity(sketch.id, entity: line.id, side: 0)],
+                           "ortho \(orthographic)")
+        }
+    }
+
+    func testARefusedRimIsWalkedOnceOnADenseMesh() throws {
+        var parts: [Euclid.Mesh] = [Euclid.Mesh.cylinder(radius: 5, height: 10, slices: 200)]
+        // A straight edge just beyond the rim.
+        parts.append(Euclid.Mesh.cube(center: Vector(6.2, 4, 0), size: Vector(2, 2, 2)))
+        for i in 0..<850 {
+            parts.append(Euclid.Mesh.cube(center: Vector(Double(60 + 3 * (i % 30)), 0, Double(3 * (i / 30))),
+                                          size: Vector(1, 1, 1)))
+        }
+        let body = Body(name: "Dense", euclidMesh: Euclid.Mesh.merge(parts), revision: 1)
+        XCTAssertGreaterThan(EdgeTopology.selectableEdges(from: body.render).count, 9_000)
+        let vm = try makeViewModel()
+        vm.session.perform(AddBodyCommand(body: body))
+        vm.beginAxisTool(.alongEdge)
+        let before = vm.constructionChainWalks
+        let started = Date()
+        // Off the world X axis, which would otherwise be under the tap.
+        vm.handle(.tap(ray: down(5.05, 0.5)))
+        print("Dense mesh tap: \(Date().timeIntervalSince(started) * 1000) ms")
+        XCTAssertLessThanOrEqual(vm.constructionChainWalks - before, 4, "the rim is walked once, not per facet")
+        guard case let .edge(a, b)? = vm.axisPicks.first else { return XCTFail("\(vm.axisPickSources)") }
+        XCTAssertEqual(a.x, 5.2, accuracy: 1e-3, "the cube's edge beyond the rim")
+        XCTAssertEqual(abs(b.z - a.z), 2, accuracy: 1e-3)
+    }
+
+    func testCloseCornersStayTwoPicks() throws {
+        // A 0.1 thick wall: its two top corners are closer than 16 pt.
+        func wall(_ vm: EditorViewModel) throws -> Body {
+            let body = try XCTUnwrap(STEPKit.body(
+                from: try XCTUnwrap(OCCTKernel.primitiveShape(.box(width: 0.1, depth: 10, height: 10),
+                                                              placement: Transform3D(translation: SIMD3(40, 0, 0)))),
+                name: "Wall", revision: 1))
+            vm.session.perform(AddBodyCommand(body: body))
+            return body
+        }
+        var vm = try makeViewModel()
+        var body = try wall(vm)
+        var lo = SIMD3<Double>(body.render.localAABB.min), hi = SIMD3<Double>(body.render.localAABB.max)
+        vm.beginAxisTool(.twoPoints)
+        let cornerA = down(lo.x, hi.z), cornerB = down(hi.x, hi.z)
+        vm.handle(.tap(ray: cornerA))
+        vm.handle(.tap(ray: cornerB))
+        XCTAssertEqual(vm.axisPicks.count, 2, "a second corner is a second point")
+        vm.handle(.tap(ray: cornerB))
+        XCTAssertEqual(vm.axisPicks.count, 1, "the same corner again removes it")
+
+        vm = try makeViewModel()
+        body = try wall(vm)
+        lo = SIMD3<Double>(body.render.localAABB.min); hi = SIMD3<Double>(body.render.localAABB.max)
+        vm.beginPlaneTool(.threePoints)
+        vm.handle(.tap(ray: down(lo.x, hi.z)))
+        vm.handle(.tap(ray: down(hi.x, hi.z)))
+        vm.handle(.tap(ray: down(lo.x, lo.z)))
+        XCTAssertEqual(vm.planePicks.count, 3)
+        XCTAssertNotNil(vm.pendingPlanePreview)
+    }
+
+    func testHiddenSelectionsDoNotSeed() throws {
+        // A hidden plane, directly and through its folder.
+        for viaFolder in [false, true] {
+            let vm = try makeViewModel()
+            let plane = addLevelPlane(vm, y: 10)
+            if viaFolder {
+                vm.setItemFolderHidden(vm.createItemFolder(containing: [.plane(plane.id)]), hidden: true)
+            } else {
+                vm.setItemHidden(.plane(plane.id), hidden: true)
+            }
+            vm.mode = .idle
+            vm.selectedPlaneID = plane.id
+            vm.beginAxisTool(.twoPlanes)
+            XCTAssertTrue(vm.axisPicks.isEmpty, "folder \(viaFolder)")
+        }
+        // A face of a hidden body.
+        var vm = try makeViewModel()
+        let box = try addBox(vm, centre: SIMD3(40, 5, 0))
+        selectTopFace(vm, box)
+        XCTAssertEqual(vm.mode, .faceSelected(box.id))
+        vm.session.perform(SetItemVisibilityCommand(item: .body(box.id), isHidden: true))
+        vm.beginPlaneTool(.midplane)
+        XCTAssertTrue(vm.planePicks.isEmpty, "hidden body face")
+        // An edge of a hidden body.
+        vm = try makeViewModel()
+        let other = try addBox(vm)
+        let body = try XCTUnwrap(vm.session.document.body(with: other.id))
+        vm.mode = .pickingBlendEdges(.fillet)
+        vm.blendBodyID = other.id
+        vm.blendSelectedEdges = [try XCTUnwrap(EdgeTopology.selectableEdges(from: body.render).first {
+            abs($0.direction.x) > 0.999 })]
+        vm.session.perform(SetItemVisibilityCommand(item: .body(other.id), isHidden: true))
+        vm.beginAxisTool(.alongEdge)
+        XCTAssertTrue(vm.axisPicks.isEmpty, "hidden body edge")
     }
 }

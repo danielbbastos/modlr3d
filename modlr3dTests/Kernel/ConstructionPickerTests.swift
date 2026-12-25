@@ -92,7 +92,7 @@ final class ConstructionPickerTests: XCTestCase {
         let outcome: Picker.SlotTap<Int> = Picker.slotTap(
             slots: [.face, .point], picked: [face], tolerance: 0.1
         ) { kind in kind == .point ? (1, .point(.zero)) : (0, face) }
-        guard case .append(1, .point(.zero)) = outcome else { return XCTFail("\(outcome)") }
+        guard case .append(1, .point(.zero, false)) = outcome else { return XCTFail("\(outcome)") }
     }
 
     func testOffsetNeverRemoves() {
@@ -137,16 +137,53 @@ final class ConstructionPickerTests: XCTestCase {
         let face = ConstructionSource.bodyFace(BodyID(), triangles: [1], meshRevision: 1)
         let moved: Picker.SlotTap<SIMD3<Double>> = Picker.slotTap(
             slots: [.face], picked: [face], tolerance: 0.1, spotRule: .own,
-            pickedSpots: [SIMD3(0, 0, 0)], spot: { $0 }) { _ in (SIMD3(1, 0, 0), face) }
+            pickedSpots: [.point(SIMD3(0, 0, 0))], spot: { .point($0) }) { _ in (SIMD3(1, 0, 0), face) }
         guard case .move(0, _, _) = moved else { return XCTFail("\(moved)") }
         let removed: Picker.SlotTap<SIMD3<Double>> = Picker.slotTap(
             slots: [.face], picked: [face], tolerance: 0.1, spotRule: .own,
-            pickedSpots: [SIMD3(0, 0, 0)], spot: { $0 }) { _ in (SIMD3(0.05, 0, 0), face) }
+            pickedSpots: [.point(SIMD3(0, 0, 0))], spot: { .point($0) }) { _ in (SIMD3(0.05, 0, 0), face) }
         guard case .remove(0) = removed else { return XCTFail("\(removed)") }
 
         let trailing: Picker.SlotTap<Int> = Picker.slotTap(
             slots: [.face, .point], picked: [face, .point(.zero)], tolerance: 0.1, spotRule: .trailingPoint
         ) { kind in kind == .point ? (1, .point(SIMD3(3, 0, 0))) : (0, face) }
-        guard case .move(1, 1, .point(SIMD3(3, 0, 0))) = trailing else { return XCTFail("\(trailing)") }
+        guard case .move(1, 1, .point(SIMD3(3, 0, 0), false)) = trailing else { return XCTFail("\(trailing)") }
+    }
+
+    func testSamePlaceSameKindGoesToTheNearerLine() {
+        // Two body edges equally far from a straight-down ray, one above
+        // the other: the upper (nearer) one, in either order.
+        let upper = Candidate(kind: .bodyEdge, points: [SIMD3(0.05, 10, -5), SIMD3(0.05, 10, 5)],
+                              source: .point(SIMD3(1, 0, 0)))
+        let lower = Candidate(kind: .bodyEdge, points: [SIMD3(0.05, 0, -5), SIMD3(0.05, 0, 5)],
+                              source: .point(SIMD3(2, 0, 0)))
+        for order in [[upper, lower], [lower, upper]] {
+            let hit = Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                      candidates: order, tolerance: 0.16)
+            XCTAssertEqual(hit?.candidate.source, upper.source)
+        }
+    }
+
+    func testOcclusionIsAskedAtTheLinesOwnPointBestFirst() {
+        let near = Candidate(kind: .sketchLine, points: [SIMD3(0.01, 0, -5), SIMD3(0.01, 0, 5)],
+                             source: .point(SIMD3(1, 0, 0)))
+        let far = Candidate(kind: .sketchLine, points: [SIMD3(0.1, 0, -5), SIMD3(0.1, 0, 5)],
+                            source: .point(SIMD3(2, 0, 0)))
+        var asked: [Double] = []
+        let hit = Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction, candidates: [far, near],
+                                  tolerance: 0.16, hidden: .allHidden) { p in
+            asked.append(p.x)
+            return p.x < 0.05
+        }
+        XCTAssertEqual(hit?.candidate.source, far.source, "the nearer one is hidden")
+        XCTAssertEqual(asked.count, 2, "asked once each, and only for lines in reach")
+    }
+
+    func testSnappedPointsCompareExactly() {
+        let a = ConstructionSource.point(SIMD3(1, 0, 0), snapped: true)
+        XCTAssertFalse(a.isSame(as: .point(SIMD3(1.05, 0, 0), snapped: true), tolerance: 0.16))
+        XCTAssertTrue(a.isSame(as: .point(SIMD3(1, 0, 0), snapped: true), tolerance: 0.16))
+        XCTAssertFalse(a.isSame(as: .point(SIMD3(1.05, 0, 0)), tolerance: 0.16), "mixed: only exactly")
+        XCTAssertTrue(ConstructionSource.point(SIMD3(1, 0, 0)).isSame(as: .point(SIMD3(1.05, 0, 0)), tolerance: 0.16))
     }
 }
