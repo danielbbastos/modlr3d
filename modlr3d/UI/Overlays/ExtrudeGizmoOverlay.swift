@@ -155,6 +155,11 @@ struct ExtrudeGizmoOverlay: View {
         .onChange(of: viewModel.planeOffsetReference != nil) { _, _ in
             syncValuePill(valuePillDrawn)
         }
+        // A ring going away (Plane Through Edge at Angle to Offset Plane)
+        // clears the flag in the same update that draws this pill.
+        .onChange(of: viewModel.valuePillOnScreen) { _, onScreen in
+            if !onScreen { syncValuePill(valuePillDrawn) }
+        }
         .onDisappear { if viewModel.valuePillOnScreen { viewModel.valuePillOnScreen = false } }
     }
 

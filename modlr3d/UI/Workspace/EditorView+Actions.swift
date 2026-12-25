@@ -904,6 +904,7 @@ extension EditorView {
                     ExtrudeGizmoOverlay(viewModel: viewModel)
                     RevolveGizmoOverlay(viewModel: viewModel)
                     SweepGizmoOverlay(viewModel: viewModel)
+                    PlaneAngleOverlay(viewModel: viewModel)
                     LoftGizmoOverlay(viewModel: viewModel)
                     SketchOffsetHandleOverlay(viewModel: viewModel)
                     MoveDistanceOverlay(viewModel: viewModel)

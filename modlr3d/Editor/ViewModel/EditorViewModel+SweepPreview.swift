@@ -537,11 +537,6 @@ extension EditorViewModel {
 
     // MARK: Typed twist
 
-    func beginSweepTwistEdit() {
-        guard !isComputingSweepCommit else { return }
-        editingSweepTwist = true
-    }
-
     func commitSweepTwistEdit(_ text: String) {
         defer { editingSweepTwist = false }
         guard let typed = ExpressionEvaluator.evaluate(text), toolContext?.sweepDesign != nil else {

@@ -188,6 +188,18 @@ struct BodyToolOptionsForm: View {
                 }
                 .accessibilityIdentifier("PlaneConstructionMenu")
             }
+            ForEach(viewModel.planeSlotRows) { row in
+                OptionRow(row.title) {
+                    if let index = row.pickIndex {
+                        OptionChip(text: row.picked, clear: L("Remove"), identifier: "PlanePick-\(row.id)") {
+                            viewModel.removePlanePicks(at: [index])
+                        }
+                    } else {
+                        Text(L("Not picked")).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("PlanePickEmpty-\(row.id)")
+                    }
+                }
+            }
             if construction.usesOffset {
                 OptionRow(L("Offset")) {
                     OptionUnitWell(unit: unit.symbol) {
@@ -203,14 +215,14 @@ struct BodyToolOptionsForm: View {
             }
             if construction.usesAngle {
                 OptionRow(L("Angle")) {
-                    OptionUnitWell(unit: "°") {
-                        TextField("°", value: Binding(
+                    OptionStepper(prefix: "PlaneAngle", decrease: L("Decrease angle"),
+                                  increase: L("Increase angle"),
+                                  step: { viewModel.stepPlaneAngle(up: $0) }) {
+                        ExpressionValueField(placeholder: "°", value: Binding(
                             get: { viewModel.planeAngleDegrees },
-                            set: { viewModel.planeAngleDegrees = $0 }),
-                                  format: .number.precision(.fractionLength(0...2)))
-                            .keyboardType(.numbersAndPunctuation)
-                            .accessibilityIdentifier("PlaneAngleField")
-                            .reportsNumberEntry()
+                            set: { viewModel.setPlaneAngle($0) }),
+                                             kind: .plain, clamp: nil, width: 64, identifier: "PlaneAngleField",
+                                             onSubmit: { viewModel.applyBodyTool() })
                     }
                 }
             }
@@ -225,6 +237,15 @@ struct BodyToolOptionsForm: View {
                             .accessibilityIdentifier("PlaneCurvePositionField")
                             .reportsNumberEntry()
                     }
+                }
+            }
+            OptionRow(L("Size")) {
+                OptionStepper(prefix: "PlaneSize", decrease: L("Decrease size"), increase: L("Increase size"),
+                              step: { viewModel.stepPlaneSize(up: $0) }) {
+                    ExpressionValueField(placeholder: unit.symbol, value: Binding(
+                        get: { viewModel.planeSize },
+                        set: { viewModel.setPlaneSize($0) }),
+                                         clamp: nil, width: 64, identifier: "PlaneSizeField")
                 }
             }
         }

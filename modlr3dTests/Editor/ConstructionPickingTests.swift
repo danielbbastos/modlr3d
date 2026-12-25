@@ -244,7 +244,9 @@ final class ConstructionPickingTests: XCTestCase {
             XCTAssertEqual(drawn, expected, "\(name): drawn")
             XCTAssertEqual(pickable, expected, "\(name): pickable")
         }
-        let planeWantsFace: Set<PlaneConstruction> = [.offset, .midplane, .parallelToFaceAtPoint]
+        let planeWantsFace: Set<PlaneConstruction> = [
+            .offset, .midplane, .parallelToFaceAtPoint, .throughEdgeAtAngle,
+        ]
         for construction in PlaneConstruction.allCases {
             let vm = try makeViewModel()
             vm.beginPlaneTool(construction)
@@ -257,12 +259,12 @@ final class ConstructionPickingTests: XCTestCase {
             check(vm, expected: axisWantsFace.contains(construction), construction.rawValue)
         }
 
-        // Face picked, point next: the other tiles are neither drawn nor
-        // picked; the picked one stays highlighted.
+        // One tap picks the face and the point: the other tiles are neither
+        // drawn nor picked; the picked one stays highlighted.
         let vm = try makeViewModel()
         vm.beginPlaneTool(.parallelToFaceAtPoint)
         vm.handle(.tap(ray: groundRay))
-        XCTAssertEqual(vm.planePicks.count, 1)
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.face, .point])
         XCTAssertFalse(vm.originTilesActive)
         XCTAssertEqual(originTiles(vm).count, 1, "only the picked tile, as a highlight")
         XCTAssertNil(vm.faceReferenceHit(ray: frontRay))
@@ -328,14 +330,6 @@ final class ConstructionPickingTests: XCTestCase {
         vm.handle(.tap(ray: nearEdge))
         vm.handle(.tap(ray: nearEdge))
         XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point])
-
-        // Through Edge at Angle: the edge, then the face beside it.
-        vm = try makeViewModel()
-        box = try addBox(vm, centre: SIMD3(40, 5, 0))
-        vm.beginPlaneTool(.throughEdgeAtAngle)
-        vm.handle(.tap(ray: down(box.centre.x + 1.3, box.max.z - 0.03)))
-        vm.handle(.tap(ray: down(box.centre.x + 1.3, box.centre.z)))
-        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .face])
 
         // Offset Plane: a re-tap of its reference changes nothing.
         vm = try makeViewModel()
@@ -662,14 +656,6 @@ final class ConstructionPickingTests: XCTestCase {
         guard case let .point(q) = vm.planePicks[1] else { return XCTFail("point") }
         XCTAssertEqual(q.x, box.centre.x - 3.3, accuracy: 0.1)
 
-        // Through Edge at Angle keeps plain removal.
-        vm = try makeViewModel()
-        box = try addBox(vm, centre: SIMD3(40, 5, 0))
-        vm.beginPlaneTool(.throughEdgeAtAngle)
-        vm.handle(.tap(ray: down(box.centre.x + 1.3, box.max.z - 0.03)))
-        vm.handle(.tap(ray: down(box.centre.x + 1.3, box.centre.z)))
-        vm.handle(.tap(ray: down(box.centre.x - 2, box.centre.z - 1)))
-        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge])
     }
 
     // MARK: Lines hidden behind a surface

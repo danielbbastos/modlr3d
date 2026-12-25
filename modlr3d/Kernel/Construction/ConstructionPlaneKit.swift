@@ -59,6 +59,11 @@ nonisolated enum PlaneConstruction: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The slots hold different kinds and either may be filled first.
+    /// (Perpendicular to Edge at Point stays in order: its point may lie on
+    /// the edge, so a tap there has to mean one of the two.)
+    var fillsInAnyOrder: Bool { self == .throughEdgeAtAngle || self == .parallelToFaceAtPoint }
+
     var usesOffset: Bool { self == .offset }
     var usesAngle: Bool { self == .throughEdgeAtAngle }
     var usesCurvePosition: Bool { self == .onCurveAtPoint }
@@ -69,6 +74,26 @@ nonisolated enum ConstructionPickKind: String, Codable, Sendable {
     case point, face, edge, curve
     /// A cylinder or cone face (Construct ▸ Axis only).
     case roundFace
+
+    /// What the options call a slot of this kind.
+    var name: String {
+        switch self {
+        case .point: return L("Point")
+        case .face, .roundFace: return L("Face")
+        case .edge: return L("Edge")
+        case .curve: return L("Curve")
+        }
+    }
+
+    /// The same slot once it is filled.
+    var pickedText: String {
+        switch self {
+        case .point: return L("1 point")
+        case .face, .roundFace: return L("1 face")
+        case .edge: return L("1 edge")
+        case .curve: return L("1 curve")
+        }
+    }
 
     /// The bar's prompt while this slot is the next one to fill.
     var prompt: String {
@@ -107,6 +132,13 @@ nonisolated enum ConstructionPlaneKit {
 
     /// Parallel within ~0.6°.
     static let parallelCosine = 0.99995
+
+    /// Whether a line runs along a plane (within ~0.6°), so an angle about
+    /// the line can be measured from that plane.
+    static func runsAlong(from start: SIMD3<Double>, to end: SIMD3<Double>, planeNormal: SIMD3<Double>) -> Bool {
+        guard let d = unit(end - start), let n = unit(planeNormal) else { return false }
+        return abs(simd_dot(d, n)) <= 0.01
+    }
 
     /// **Offset Plane** — the face plane moved `distance` along its normal.
     static func offset(

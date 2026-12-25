@@ -518,21 +518,14 @@ extension EditorViewModel {
             if !segments.isEmpty { scene.sketchLines.append(SketchLineBatch(segments: segments, color: orange)) }
         }
         guard measureType == .object else {
-            // Notable-point hints: small crosses on the body under the pointer.
+            // Notable-point hints: small dots on the body under the pointer,
+            // clear of the points already picked.
             var hints: [SIMD3<Double>] = []
             if let id = measureHintBodyID, let body = session.document.body(with: id) {
                 hints = notablePoints(of: body)
             }
             if let center = measureHintFaceCenter { hints.append(center) }
-            guard !hints.isEmpty else { return }
-            let r = Float(max(0.06, 4 * worldPerPoint))
-            var crosses: [SIMD3<Float>] = []
-            for p in hints {
-                let c = f(p)
-                crosses += [c - SIMD3(r, 0, 0), c + SIMD3(r, 0, 0), c - SIMD3(0, r, 0), c + SIMD3(0, r, 0),
-                            c - SIMD3(0, 0, r), c + SIMD3(0, 0, r)]
-            }
-            scene.sketchLines.append(SketchLineBatch(segments: crosses, color: SIMD4(0.45, 0.58, 0.80, 0.9)))
+            scene.pointMarkers = Self.hintMarkers(hints, clearOf: measurePoints) + scene.pointMarkers
             return
         }
         var spans: [SIMD3<Float>] = []
