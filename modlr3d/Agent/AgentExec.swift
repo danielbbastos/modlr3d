@@ -58,7 +58,8 @@ nonisolated enum LoftSection: Sendable, Equatable {
 }
 
 nonisolated enum AgentExecOp: Sendable, Equatable {
-    case createSketch(name: String, plane: SketchPlane)
+    /// `name` nil: the document's next free "Sketch N".
+    case createSketch(name: String?, plane: SketchPlane)
     /// Import a file from a path on the host — the simulator shares the
     /// Mac's file system — exactly as the Import menu would: STEP (.step/.stp) and IGES (.iges/.igs)
     /// keeps its B-rep, DXF lands in the ground sketch, and glb/gltf/usdz/obj/
@@ -308,7 +309,7 @@ nonisolated enum AgentExec {
     }
 
     private static func parseCreateSketch(_ a: [String: Any]) -> Result<AgentExecOp, AgentExecError> {
-        let name = a["name"] as? String ?? "Sketch"
+        let name = a["name"] as? String
         // No plane given means the ground plane — by far the common case, and
         // it keeps a first call down to {"op":"sketch.create"}.
         guard a["origin"] != nil || a["xAxis"] != nil || a["yAxis"] != nil else {

@@ -877,7 +877,7 @@ extension EditorViewModel {
 
     func commitAxis() {
         guard case .pickingAxisReferences = mode, var axis = pendingAxisPreview else { return }
-        axis.name = L("Axis \(session.document.axes.count + 1)")
+        axis.name = session.document.uniqueAxisName()
         session.perform(AddConstructionAxisCommand(
             axis: axis,
             title: axisConstruction == .automatic ? L("Add Axis") : axisConstruction.title))
@@ -1059,11 +1059,10 @@ extension EditorViewModel {
         let planeHit = PlanePicking.pick(ray: ray, tiles: constructionPlaneTiles)
             .flatMap { hidden($0.distance) ? nil : $0 }
         if let origin = originHit, planeHit == nil || origin.distance < planeHit!.distance {
-            // `localMax` is the tile's outer edge, resolved on screen: twice
-            // it spans the tile's own reach about the origin. The model's
-            // extent only counts when there is one; the fixed size of an
-            // empty design would bury the other tiles.
-            let span = 2 * origin.tile.localMax.x
+            // Twice the tile's reach, as resolved on screen, spans it about
+            // the origin. The model's extent only counts when there is one;
+            // the fixed size of an empty design would bury the other tiles.
+            let span = 2 * origin.tile.reach
             let size = session.document.bodies.isEmpty ? span : max(planeDisplaySize, span)
             return (PlaneOffsetReference(
                 origin: .zero, normal: simd_normalize(origin.tile.plane.normal),

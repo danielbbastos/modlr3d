@@ -76,8 +76,6 @@ struct HistoryRowFields: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                // Editing a rolled-back node is a silent no-op; block the fields.
-                .disabled(row.isRolledBack)
             }
 
             if !row.options.isEmpty {
@@ -119,7 +117,6 @@ struct HistoryRowFields: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                .disabled(row.isRolledBack)
             }
 
             if row.isPattern {
@@ -221,8 +218,6 @@ struct HistoryRowFields: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-                // Editing a rolled-back node is a silent no-op; block the fields.
-                .disabled(row.isRolledBack)
             }
         }
         .onAppear {

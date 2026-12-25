@@ -80,6 +80,11 @@ final class Project {
     /// (`[PinnedMeasurement]`); `nil` = none. Defaulted, so stores migrate lightly.
     var pinnedMeasurementsData: Data? = nil
 
+    /// What rolled-back and used-up bodies were called, body id to name
+    /// (`DesignDocument.returningBodyNames`), as JSON; `nil` = none.
+    /// Defaulted, so stores migrate lightly.
+    var removedBodyNamesData: Data? = nil
+
     /// Saved drawings (spec §15) as one JSON blob (`[SavedDrawing]`);
     /// `nil` = none. Defaulted, so stores migrate lightly.
     var drawingsData: Data? = nil

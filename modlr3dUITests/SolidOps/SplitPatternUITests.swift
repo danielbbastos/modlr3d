@@ -89,16 +89,16 @@ final class SplitPatternUITests: XCTestCase {
         }
         XCTAssertFalse(pill.exists, "A cutter tap should split and end the pick")
 
-        // Two bodies, named "<name> A" / "<name> B" after the source body.
+        // Two bodies: the first half keeps the name, the second is numbered.
         app.buttons["ItemsButton"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["ItemName-Box A"].firstMatch.waitForExistence(timeout: 3),
-                      "First half should be renamed <name> A")
-        XCTAssertTrue(app.descendants(matching: .any)["ItemName-Box B"].firstMatch.waitForExistence(timeout: 3),
+        XCTAssertTrue(app.descendants(matching: .any)["ItemName-Box"].firstMatch.waitForExistence(timeout: 3),
+                      "First half should keep the name")
+        XCTAssertTrue(app.descendants(matching: .any)["ItemName-Box 2"].firstMatch.waitForExistence(timeout: 3),
                       "Split should leave two bodies")
 
         // One undo restores the single box (composite Replace + Add).
         app.buttons["UndoButton"].tap()
-        XCTAssertFalse(app.descendants(matching: .any)["ItemName-Box B"].firstMatch.waitForExistence(timeout: 2),
+        XCTAssertFalse(app.descendants(matching: .any)["ItemName-Box 2"].firstMatch.waitForExistence(timeout: 2),
                        "Undo should remove the second half")
         XCTAssertTrue(app.descendants(matching: .any)["ItemName-Box"].firstMatch.waitForExistence(timeout: 2),
                       "Undo should restore the original body and its name")

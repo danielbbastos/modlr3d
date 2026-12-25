@@ -521,13 +521,14 @@ final class SelectionUXTests: XCTestCase {
         // Sketch no longer opens the picker; drive the (still supported)
         // plane-pick mode directly.
         vm.mode = .pickingSketchPlane(tool: .line)
-        vm.handle(.tap(ray: Ray(origin: SIMD3(10, midY, 0.5), direction: SIMD3(-1, 0, 0))))
+        vm.handle(.tap(ray: Ray(origin: SIMD3(10, midY, -0.5), direction: SIMD3(-1, 0, 0))))
         XCTAssertEqual(vm.mode, .pickingSketchPlane(tool: .line),
                        "A curved wall is not a sketch plane; the picker should stay up")
         XCTAssertTrue(vm.session.document.sketches.isEmpty)
 
-        // Planar top cap: sketch on it.
-        vm.handle(.tap(ray: Ray(origin: SIMD3(0.5, Float(box.max.y) + 10, 0.5), direction: SIMD3(0, -1, 0))))
+        // Planar top cap, clear of the ground rectangle under it (a rectangle
+        // wins over a body): sketch on it.
+        vm.handle(.tap(ray: Ray(origin: SIMD3(0.5, Float(box.max.y) + 10, -0.5), direction: SIMD3(0, -1, 0))))
         guard case .sketching = vm.mode else {
             return XCTFail("Tapping the planar cap should start a sketch, got \(vm.mode)")
         }

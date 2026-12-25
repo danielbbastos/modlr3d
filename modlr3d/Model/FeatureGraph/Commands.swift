@@ -45,6 +45,7 @@ struct DeleteBodiesCommand: DocumentCommand {
 
     func apply(to document: inout DesignDocument) {
         let ids = Set(removed.map(\.body.id))
+        for body in document.bodies where ids.contains(body.id) { document.rememberName(of: body) }
         document.bodies.removeAll { ids.contains($0.id) }
     }
 
@@ -109,9 +110,9 @@ struct ReplaceBodyCommand: DocumentCommand {
 /// A Union, Subtract or Intersect of several bodies (`BooleanDesign`) in one
 /// undo step. `results` is keyed by target id. Without `keepTargets` a result
 /// replaces its target in place, keeping the target's appearance, and a target
-/// with no result is removed. With it each result is appended as a copy that
-/// wears its target's material. Tools are removed unless `keepTools`. Revert
-/// puts every body back at the index it had.
+/// with no result is removed. With it each result is appended as a new body,
+/// named like one, that wears its target's material. Tools are removed unless
+/// `keepTools`. Revert puts every body back at the index it had.
 struct CombineBodiesCommand: DocumentCommand {
     let title: String
     let targetsBefore: [Body]
@@ -128,6 +129,7 @@ struct CombineBodiesCommand: DocumentCommand {
             let live = document.bodies[index]
             if keepTargets {
                 guard var copy = results[target.id] else { continue }
+                copy.name = document.newBodyName(for: copy.id, taken: Set(document.bodies.map(\.name)))
                 copy.material = live.material
                 copy.faceMaterials = live.faceMaterials
                 copy.meshRevision = document.nextRevision()
@@ -137,11 +139,13 @@ struct CombineBodiesCommand: DocumentCommand {
                 updated.meshRevision = document.nextRevision()
                 document.bodies[index] = updated
             } else {
+                document.rememberName(of: live)
                 document.bodies.remove(at: index)
             }
         }
         if !keepTools {
             let toolIDs = Set(toolsBefore.map(\.id))
+            for body in document.bodies where toolIDs.contains(body.id) { document.rememberName(of: body) }
             document.bodies.removeAll { toolIDs.contains($0.id) }
         }
     }
@@ -1342,6 +1346,9 @@ struct RenameItemCommand: DocumentCommand {
         case .body(let id):
             if let index = document.bodyIndex(of: id) {
                 document.bodies[index].name = name
+            } else if document.removedBodyNames[id] != nil {
+                // Rolled back: it comes back under the new name.
+                document.removedBodyNames[id] = name
             }
         case .sketch(let id):
             if let index = document.sketches.firstIndex(where: { $0.id == id }) {

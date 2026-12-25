@@ -30,6 +30,7 @@ extension ViewportCameraControl {
     var currentGridSpacing: Double { 1 }
     func moveCameraHeadOn(to plane: SketchPlane, fromFront: Bool) { moveCameraHeadOn(to: plane) }
     var cameraEyePosition: SIMD3<Double>? { nil }
+    var cameraSide: SIMD3<Double>? { nil }
     var currentStandardView: StandardView? { nil }
     func spinView(degrees: Double) {}
     func orbit(deltaPixels: CGSize) {}
@@ -78,6 +79,8 @@ protocol ViewportCameraControl: AnyObject {
     func gizmoWorldScale(at origin: SIMD3<Float>) -> Float
     /// The camera's eye in world space — which side of a plane it is on.
     var cameraEyePosition: SIMD3<Double>? { get }
+    /// The direction the view is seen from, target to eye. Panning keeps it.
+    var cameraSide: SIMD3<Double>? { get }
     /// The standard view the camera shows now; nil off every one.
     var currentStandardView: StandardView? { get }
     /// Turn the picture about the line of sight (the cube's spin arrows).
@@ -1745,15 +1748,16 @@ final class EditorViewModel {
     }
 
     /// Origin plane pickers resolved for hit-testing at the camera's current
-    /// scale — the same `gizmoWorldScale(at:)` the renderer applies per frame
+    /// scale and side — the same `gizmoWorldScale(at:)` the renderer applies per frame
     /// (`Renderer.draw`), so what is tapped is what is drawn. Constant on
     /// screen, whatever the zoom (iPad, 2026-09-14); this replaces the
     /// 2026-09-05 rule that sized them to 60 % of the largest body. Without
     /// a viewport (unit tests) they are the 2.3 mm default.
     var worldPlaneTiles: [PlanePickerTile] {
         guard let camera = cameraControl else { return PlanePicking.worldTiles }
-        let scale = PlanePicking.originTileScale(gizmoUnit: Double(camera.gizmoWorldScale(at: .zero)))
-        return PlanePicking.originTiles.map { $0.scaled(by: scale) }
+        let side = camera.cameraSide ?? PlanePicking.isometricSide
+        let unit = Double(camera.gizmoWorldScale(at: .zero))
+        return PlanePicking.originTiles.map { $0.resolved(gizmoUnit: unit, side: side) }
     }
 
     /// Tappable quads for the document's visible construction planes.
@@ -7439,8 +7443,12 @@ final class EditorViewModel {
         /// A tap on the row opens the step in its tool, so its expanded row
         /// shows no fields: the tool's window has them. False for a kind with
         /// no tool (`reopensInTool`), a skipped or rolled-back step, and one
-        /// whose tool could not open: those keep their fields in the row.
+        /// whose tool could not open.
         var opensInTool: Bool = false
+        /// The expanded row has the step's fields: nothing else shows them,
+        /// and the step is built. Past "Built to here" an edit would do
+        /// nothing.
+        var showsFields: Bool { !opensInTool && !isRolledBack }
         /// ⋯ offers "Edit Edges" and the like. Left out where a tap on the
         /// row does the same (`toolRepicksReferences`).
         var menuEditsReferences: Bool = true

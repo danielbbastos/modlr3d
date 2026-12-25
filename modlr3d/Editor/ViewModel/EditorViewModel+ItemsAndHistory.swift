@@ -1367,6 +1367,18 @@ extension EditorViewModel {
         }
     }
 
+    /// Keep only the first `cut` steps built, wherever History's bar was left;
+    /// past the last step is the latest state.
+    func rollBack(toCut cut: Int, then: (@MainActor () -> Void)? = nil) {
+        prepareForHistoryChange()
+        let count = session.document.features.nodes.count
+        session.setRollback(cut >= count ? nil : max(cut, 0)) { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+            self?.session.save()
+            then?()
+        }
+    }
+
     /// Clear the rollback marker, returning the model to its latest state
     /// (all nodes active). Newly restored bodies don't invalidate selection,
     /// but sanitize anyway for symmetry/safety.
@@ -1398,8 +1410,9 @@ extension EditorViewModel {
             RenameFeatureCommand(featureID: id, before: node.name, after: newName)
         ]
         for bodyID in node.outputBodyIDs {
-            guard let body = session.document.body(with: bodyID) else { continue }
-            commands.append(RenameItemCommand(item: .body(bodyID), before: body.name, after: newName))
+            guard let name = session.document.body(with: bodyID)?.name
+                ?? session.document.removedBodyNames[bodyID] else { continue }
+            commands.append(RenameItemCommand(item: .body(bodyID), before: name, after: newName))
         }
         session.perform(commands.count == 1
             ? commands[0]

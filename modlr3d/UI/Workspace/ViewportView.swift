@@ -1407,6 +1407,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         return SIMD3(Double(eye.x), Double(eye.y), Double(eye.z))
     }
 
+    var cameraSide: SIMD3<Double>? { renderer.map { SIMD3<Double>($0.camera.side) } }
+
     func orientationCubeLabels() -> [OrientationCube.FaceLabel] {
         guard let renderer, let view else { return [] }
         return OrientationCube.faceLabels(

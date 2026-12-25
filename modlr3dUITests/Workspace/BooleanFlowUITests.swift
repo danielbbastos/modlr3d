@@ -88,7 +88,7 @@ final class BooleanFlowUITests: XCTestCase {
         // tap picks its top face (arming Offset Face) and a double-tap reopens
         // the sketch beneath it, while a boolean needs the whole body.
         app.buttons["ItemsButton"].tap()
-        let firstBody = app.otherElements["ItemRow-Extrude"].firstMatch
+        let firstBody = app.otherElements["ItemRow-Body 1"].firstMatch
         XCTAssertTrue(firstBody.waitForExistence(timeout: 3))
         firstBody.tap()
         app.buttons["ItemsButton"].tap()
@@ -106,7 +106,7 @@ final class BooleanFlowUITests: XCTestCase {
         XCTAssertTrue(subtractButton.waitForExistence(timeout: 2))
         XCTAssertTrue(subtractButton.isEnabled)
         subtractButton.tap()
-        let apply = app.buttons["ToolApplyButton"]
+        let apply = app.buttons["BooleanApply"]
         XCTAssertTrue(apply.waitForExistence(timeout: 3))
         XCTAssertFalse(apply.isEnabled, "one body cannot be cut yet")
 
