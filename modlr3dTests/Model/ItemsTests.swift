@@ -189,6 +189,20 @@ final class ItemsTests: XCTestCase {
         XCTAssertEqual(document.uniqueBodyName(base: "Body 2"), "Body 2", "cut and pasted: its own name")
     }
 
+    /// Deleted, brought back by an undo and renamed: its old number is free.
+    func testABodyBroughtBackByAnUndoFreesTheNameItHad() {
+        var document = DesignDocument()
+        let id = BodyID()
+        document.bodies = [plainBody("Body 1"), plainBody("Body 2", id: id)]
+        let delete = DeleteBodiesCommand(ids: [id], document: document)
+        delete.apply(to: &document)
+        XCTAssertEqual(document.newBodyName(for: BodyID(), taken: ["Body 1"]), "Body 3", "gone: kept for it")
+        delete.revert(in: &document)
+        RenameItemCommand(item: .body(id), before: "Body 2", after: "Lid").apply(to: &document)
+        XCTAssertEqual(document.newBodyName(for: BodyID(), taken: Set(document.bodies.map(\.name))), "Body 2")
+        XCTAssertEqual(document.uniqueBodyName(base: "Body 1"), "Body 2")
+    }
+
     /// Only what a step can make again is worth saving.
     func testReturningNamesAreThoseOfAbsentBodiesTheHistoryMakes() {
         var document = DesignDocument()

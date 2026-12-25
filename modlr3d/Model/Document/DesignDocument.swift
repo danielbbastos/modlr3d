@@ -85,7 +85,7 @@ nonisolated struct DesignDocument: Sendable {
     func uniqueBodyName(base: String) -> String {
         let existing = Set(bodies.map(\.name))
         if !existing.contains(base) { return base }
-        let known = existing.union(removedBodyNames.values)
+        let known = existing.union(reservedBodyNames)
         var stem = base
         var n = 2
         if let space = base.lastIndex(of: " "),
@@ -106,12 +106,20 @@ nonisolated struct DesignDocument: Sendable {
     /// removed body had is not given to another.
     func newBodyName(for id: BodyID, taken: Set<String>) -> String {
         if let had = removedBodyNames[id], !taken.contains(had) { return had }
-        return Self.numbered(L("Body"), taken: taken.union(removedBodyNames.values))
+        return Self.numbered(L("Body"), taken: taken.union(reservedBodyNames))
     }
 
     /// Remember what `body` is called, before it leaves the document.
     mutating func rememberName(of body: Body) {
         removedBodyNames[body.id] = body.name
+    }
+
+    /// Remembered names kept from other bodies: those of bodies not here. An
+    /// undo brings a body back, and then only the name it has now counts.
+    private var reservedBodyNames: Set<String> {
+        guard !removedBodyNames.isEmpty else { return [] }
+        let here = Set(bodies.map(\.id))
+        return Set(removedBodyNames.filter { !here.contains($0.key) }.values)
     }
 
     /// The remembered names a later rebuild can still ask for: of bodies a
