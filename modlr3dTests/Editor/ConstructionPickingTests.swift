@@ -1017,4 +1017,24 @@ final class ConstructionPickingTests: XCTestCase {
         vm.handle(.tap(ray: down(box.centre.x + 0.02, box.centre.z + 0.01)))
         XCTAssertTrue(vm.axisPicks.isEmpty)
     }
+
+    func testPositionOnARimSaysWhereItWasTapped() throws {
+        let vm = try makeViewModel()
+        vm.session.perform(AddBodyCommand(body: try revolvedBody(
+            r0: 5, r1: 5, height: 10, exact: true, transform: Transform3D(translation: SIMD3(20, 0, 0)))))
+        vm.beginPlaneTool(.onCurveAtPoint)
+        var positions: [Double] = []
+        for i in 0..<8 {
+            let a = (Double(i) + 0.4) * .pi / 4
+            vm.handle(.tap(ray: down(20 + 5.02 * cos(a), 5.02 * sin(a))))
+            XCTAssertEqual(vm.planePicks.count, 1)
+            positions.append(vm.planeCurveFraction)
+        }
+        // An eighth of the way round each time, always in the same direction.
+        let steps = (1..<8).map { i -> Double in
+            let d = positions[i] - positions[i - 1]
+            return d - d.rounded()
+        }
+        for step in steps { XCTAssertEqual(step, steps[0] < 0 ? -0.125 : 0.125, accuracy: 0.01, "\(positions)") }
+    }
 }

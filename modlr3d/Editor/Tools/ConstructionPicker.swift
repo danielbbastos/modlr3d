@@ -509,6 +509,7 @@ nonisolated struct ConstructionEdgeGraph {
     /// The pieces of `members` end to end through `seed`, walked both ways
     /// until an end, a junction where more than two of them meet, or, for a
     /// closed loop, `seed` again (the first point is then repeated last).
+    /// The points start and run the same way whichever piece is `seed`.
     func path(through seed: Int, in members: Set<Int>) -> (points: [SIMD3<Double>], pieces: [Int]) {
         var used: Set<Int> = [seed]
         func walk(from start: SIMD3<Float>) -> (points: [SIMD3<Double>], pieces: [Int]) {
@@ -529,8 +530,31 @@ nonisolated struct ConstructionEdgeGraph {
         }
         let after = walk(from: edges[seed].end)
         let before = walk(from: edges[seed].start)
-        return (before.points.reversed() + [SIMD3<Double>(edges[seed].start), SIMD3<Double>(edges[seed].end)]
-                    + after.points,
-                before.pieces.reversed() + [seed] + after.pieces)
+        let points = before.points.reversed()
+            + [SIMD3<Double>(edges[seed].start), SIMD3<Double>(edges[seed].end)] + after.points
+        return (Self.settled(points), before.pieces.reversed() + [seed] + after.pieces)
+    }
+
+    /// The same polyline with a start and direction that depend only on its
+    /// shape: from the end, or for a closed loop the corner, with the lowest
+    /// coordinates. A position along a curve then means the same place
+    /// whichever part of it was tapped.
+    static func settled(_ points: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        func isBefore(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Bool {
+            let i = EdgeTopology.weldKey(SIMD3<Float>(a)), j = EdgeTopology.weldKey(SIMD3<Float>(b))
+            return (i.x, i.y, i.z) < (j.x, j.y, j.z)
+        }
+        guard let first = points.first, let last = points.last, points.count > 1 else { return points }
+        guard points.count > 3,
+              EdgeTopology.weldKey(SIMD3<Float>(first)) == EdgeTopology.weldKey(SIMD3<Float>(last)) else {
+            return isBefore(last, first) ? points.reversed() : points
+        }
+        let loop = Array(points.dropLast())
+        guard let start = loop.indices.min(by: { isBefore(loop[$0], loop[$1]) }) else { return points }
+        var turned = Array(loop[start...] + loop[..<start])
+        if isBefore(turned[turned.count - 1], turned[1]) {
+            turned = [turned[0]] + turned.dropFirst().reversed()
+        }
+        return turned + [turned[0]]
     }
 }

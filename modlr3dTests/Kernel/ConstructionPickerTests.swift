@@ -273,4 +273,30 @@ final class ConstructionPickerTests: XCTestCase {
             return XCTFail("a jump at \(i)")
         }
     }
+
+    func testAMeshCurveStartsAtTheSamePlaceWhicheverPieceIsTapped() {
+        func ring(_ i: Int) -> SIMD3<Float> {
+            let a = 2 * Float.pi * Float(i % 24) / 24
+            return SIMD3(5 * cos(a), 0, 5 * sin(a))
+        }
+        func bow(_ i: Int) -> SIMD3<Float> {
+            let a = Float(i) * 0.1
+            return SIMD3(5 * sin(a), 0, 5 * cos(a))
+        }
+        for (name, at, count) in [("ring", ring, 24), ("open curve", bow, 10)] {
+            var expected: [SIMD3<Double>]?
+            // Pieces in another order and facing either way each time, as
+            // the body's edges may be listed between two taps.
+            for seed in 0..<count {
+                let edges = (0..<count).shuffled().map { i in
+                    Bool.random() ? piece(at(i), at(i + 1)) : piece(at(i + 1), at(i))
+                }
+                var graph = ConstructionEdgeGraph(edges: edges)
+                guard let run = graph.meaning(of: seed, kind: .curve).run else { return XCTFail(name) }
+                XCTAssertEqual(run.count, count + 1, name)
+                if let expected { XCTAssertEqual(run, expected, "\(name), piece \(seed)") }
+                expected = run
+            }
+        }
+    }
 }
