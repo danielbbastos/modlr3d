@@ -67,16 +67,15 @@ nonisolated enum ConstructionSource: Equatable {
         }
     }
 
-    /// Same points, either way round (a chain may come back reversed).
+    /// The same points in the same order, either way round. A body's curve
+    /// always starts at the same place (`ConstructionEdgeGraph.settled`), so
+    /// a closed one needs no other comparison.
     private static func samePolyline(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>], tolerance: Double) -> Bool {
         guard a.count == b.count, !a.isEmpty else { return false }
         func match(_ x: [SIMD3<Double>], _ y: [SIMD3<Double>]) -> Bool {
             zip(x, y).allSatisfy { simd_length($0 - $1) <= tolerance }
         }
-        if match(a, b) || match(a, b.reversed()) { return true }
-        // A closed loop can start anywhere: compare as point sets.
-        return a.allSatisfy { p in b.contains { simd_length($0 - p) <= tolerance } }
-            && b.allSatisfy { p in a.contains { simd_length($0 - p) <= tolerance } }
+        return match(a, b) || match(a, b.reversed())
     }
 }
 

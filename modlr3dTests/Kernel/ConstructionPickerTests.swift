@@ -299,4 +299,17 @@ final class ConstructionPickerTests: XCTestCase {
             }
         }
     }
+
+    func testCurvesThroughTheSamePointsInAnotherOrderAreTwoPicks() {
+        let id = BodyID()
+        let a = SIMD3<Double>(0, 0, 0), b = SIMD3<Double>(1, 0, 0)
+        let c = SIMD3<Double>(1, 0, 1), d = SIMD3<Double>(0, 0, 1)
+        func curve(_ points: [SIMD3<Double>]) -> ConstructionSource {
+            .bodyEdge(id, points: points, meshRevision: 1)
+        }
+        XCTAssertFalse(curve([a, b, c, d]).isSame(as: curve([a, c, b, d]), tolerance: 0.1), "open")
+        XCTAssertFalse(curve([a, b, c, d, a]).isSame(as: curve([a, c, b, d, a]), tolerance: 0.1), "closed")
+        XCTAssertTrue(curve([a, b, c, d]).isSame(as: curve([d, c, b, a]), tolerance: 0.1), "the other way round")
+        XCTAssertTrue(curve([a, b, c, d, a]).isSame(as: curve([a, d, c, b, a]), tolerance: 0.1), "a loop, the other way")
+    }
 }
