@@ -107,6 +107,19 @@ beside one already picked, it applies the tool like any tap on empty space.
   hint. The new plane is centred on that reference, not on the tap. Drag the
   arrow (grid steps, either side), or tap its value and type one (confirming
   applies it). Tapping another reference keeps the distance.
+- **Plane Parallel to Face at Point**: one tap on a face picks the face and
+  the point, and shows the plane. Then drag the white dot (within 30 pt of it)
+  or tap elsewhere on the model: the plane follows and stays parallel. Small
+  violet dots are the snap points. Off the model the dot turns red and goes
+  back when let go.
+- **Plane Through Edge at Angle**: one tap on a straight edge picks it and the
+  face it was tapped on, or a face beside it, to measure from; either may come
+  first. Drag the ring arrow (5° steps) or tap its value and type (confirming
+  applies it). Tapping another face the edge runs along keeps the angle.
+- **Midplane** lies between the middles of the two faces, wherever on them
+  you tapped.
+- The options list a plane's picks, each with an x that takes back only that
+  one, and its drawn Size.
 - **Other planes and axes** (Reference ▸ Plane, Axis): an edge pick takes a
   straight body edge, a sketch line or side, an existing axis, or a world
   axis; Plane on Curve also takes sketch arcs, circles, ellipses and splines.

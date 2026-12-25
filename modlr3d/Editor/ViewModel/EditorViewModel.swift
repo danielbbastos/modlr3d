@@ -1524,12 +1524,13 @@ final class EditorViewModel {
                 color: SIMD4(0.0, 0.52, 1.0, 0.95)))
         }
 
-        // Construct ▸ Plane preview (its picks are highlighted below).
+        // Construct ▸ Plane preview, green so it reads apart from its picks
+        // (highlighted in blue below).
         if let pending = pendingPlanePreview {
             appendPlaneQuad(
                 pending.plane, size: pending.size,
-                fill: SIMD4(0.0, 0.52, 1.0, 0.20),
-                border: SIMD4(0.0, 0.52, 1.0, 0.9),
+                fill: SIMD4(0.20, 0.70, 0.35, 0.24),
+                border: SIMD4(0.20, 0.70, 0.35, 0.95),
                 into: &scene
             )
         }
@@ -1678,49 +1679,20 @@ final class EditorViewModel {
             }
         }
 
-        // Measure/Translate/Align picks: cross markers at each picked point
-        // (+ the span line for a completed measure).
-        let markerPoints: [SIMD3<Double>] = {
-            switch mode {
-            case .measuring: return measurePoints
-            case .translating, .aligning: return transformPickPoints
-            case .pickingPlaneReferences: return planePickMarkers
-            case .pickingAxisReferences:
-                return axisPicks.compactMap { if case let .point(p) = $0 { return p }; return nil }
-            default: return []
+        // Picked points as dots, and the lines a point measurement spans.
+        scene.pointMarkers = pickPointMarkers
+        if case .measuring = mode {
+            // Two points: the span. 3-Point Angle: the two arms meeting at
+            // the middle pick.
+            let picked = measurePoints.map { SIMD3<Float>($0) }
+            let spans: [SIMD3<Float>] = switch picked.count {
+            case 2: picked
+            case 3: [picked[0], picked[1], picked[2], picked[1]]
+            default: []
             }
-        }()
-        if !markerPoints.isEmpty {
-            var segments: [SIMD3<Float>] = []
-            let r = Float(max(0.12, 8 * worldPerPoint))
-            for p in markerPoints {
-                let c = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
-                segments += [
-                    c - SIMD3(r, 0, 0), c + SIMD3(r, 0, 0),
-                    c - SIMD3(0, r, 0), c + SIMD3(0, r, 0),
-                    c - SIMD3(0, 0, r), c + SIMD3(0, 0, r),
-                ]
+            if !spans.isEmpty {
+                scene.sketchLines.append(SketchLineBatch(segments: spans, color: SIMD4(0.0, 0.52, 1.0, 1)))
             }
-            if measurePoints.count == 3 {
-                // 3-Point Angle: the two arms meeting at the middle pick.
-                for i in [0, 2] {
-                    let a = measurePoints[i], v = measurePoints[1]
-                    segments += [SIMD3(Float(a.x), Float(a.y), Float(a.z)),
-                                 SIMD3(Float(v.x), Float(v.y), Float(v.z))]
-                }
-            }
-            if measurePoints.count == 2 {
-                let a = measurePoints[0]
-                let b = measurePoints[1]
-                segments += [
-                    SIMD3(Float(a.x), Float(a.y), Float(a.z)),
-                    SIMD3(Float(b.x), Float(b.y), Float(b.z)),
-                ]
-            }
-            scene.sketchLines.append(SketchLineBatch(
-                segments: segments,
-                color: SIMD4(0.0, 0.52, 1.0, 1)
-            ))
         }
         addMeasureOverlay(into: &scene)
         addQuickFaceMeasureOverlay(into: &scene)
@@ -5550,14 +5522,23 @@ final class EditorViewModel {
     }
 
     /// Whether the origin tiles are drawn and can be picked: while the
-    /// plane or axis tool's next slot wants a face (once full, while any
-    /// slot does, since a tap may then remove a picked tile). Never in
+    /// plane or axis tool's next slot wants a face (once full, while a tap
+    /// may still switch or remove a picked tile). Never in
     /// automatic axis, which draws no tiles.
     var originTilesActive: Bool {
         let slots: [ConstructionPickKind]
         let filled: Int
         switch mode {
         case .pickingPlaneReferences:
+            if planeConstruction.fillsInAnyOrder {
+                if let next = planeNextSlot { return next == .face }
+                // Full: a tap moves the point (Parallel to Face at Point),
+                // or switches the reference face (Through Edge at Angle),
+                // which is an origin plane only when one was chosen.
+                guard planeConstruction == .throughEdgeAtAngle,
+                      case .originPlane? = planePickSources.last else { return false }
+                return true
+            }
             slots = planeConstruction.slots
             filled = planePicks.count
         case .pickingAxisReferences:
@@ -5619,15 +5600,12 @@ final class EditorViewModel {
     var planeConstruction: PlaneConstruction = .offset {
         didSet {
             guard oldValue != planeConstruction else { return }
-            planePicks = []
-            planePickSources = []
-            planeOffsetReference = nil
-            endPlaneArrowEdit()
-            recomputePlanePreview()
+            clearPlanePicks()
         }
     }
 
-    /// The references picked so far, in slot order.
+    /// The references picked so far, in slot order (a slot may still be
+    /// empty before a filled one where `fillsInAnyOrder`).
     var planePicks: [ConstructionPick] = []
 
     /// Where each of `planePicks` came from, in step with it.
@@ -5643,13 +5621,35 @@ final class EditorViewModel {
     var planeOffsetDragAnchor: Float?
     var planeOffsetDragStart: Double?
 
+    /// Plane Through Edge at Angle: the reference face came with the edge,
+    /// not from a tap, so another edge brings its own.
+    var planeFaceIsAutomatic = false
+
+    /// Plane Parallel to Face at Point: the reference face and the face
+    /// under the point, with the points on each the plane's point snaps to.
+    var planeReferenceHost: PlanePointHost?
+    var planePointHost: PlanePointHost?
+
+    /// The point's drag, while one is on.
+    var planePointDrag: PlanePointDrag?
+
+    /// Plane Through Edge at Angle's ring drag, and its pill as a field.
+    var planeAngleDrag: RevolveRingDrag?
+    var editingPlaneAngle = false
+
+    /// The size chosen in the options; nil draws the plane at the size the
+    /// model (or Offset Plane's reference) suggests.
+    var planeSizeOverride: Double? {
+        didSet { if oldValue != planeSizeOverride { recomputePlanePreview() } }
+    }
+
     /// Offset Plane's distance along the face normal (signed).
     var planeOffsetDistance: Double = 10 {
         didSet { if oldValue != planeOffsetDistance { recomputePlanePreview() } }
     }
 
     /// Plane Through Edge at Angle's turn about the edge, in degrees.
-    var planeAngleDegrees: Double = 45 {
+    var planeAngleDegrees: Double = EditorViewModel.defaultPlaneAngle {
         didSet { if oldValue != planeAngleDegrees { recomputePlanePreview() } }
     }
 
@@ -5666,8 +5666,11 @@ final class EditorViewModel {
 
     /// The slot the next tap fills, or nil when every slot is filled.
     var planeNextSlot: ConstructionPickKind? {
-        let slots = planeConstruction.slots
-        return planePicks.count < slots.count ? slots[planePicks.count] : nil
+        var open = planeConstruction.slots
+        for pick in planePicks {
+            if let filled = open.firstIndex(of: pick.kind) { open.remove(at: filled) }
+        }
+        return open.first
     }
 
     /// What the bar says: the next thing to tap (with a count when the
@@ -5675,6 +5678,9 @@ final class EditorViewModel {
     var planeToolPrompt: String {
         let slots = planeConstruction.slots
         if let next = planeNextSlot {
+            if planeConstruction == .throughEdgeAtAngle, planePicks.isEmpty {
+                return L("Tap a straight edge, or a flat face to measure from")
+            }
             return slots.count > 1
                 ? L("\(next.prompt) (\(planePicks.count + 1) of \(slots.count))")
                 : next.prompt
@@ -5683,7 +5689,11 @@ final class EditorViewModel {
         if planeConstruction == .offset, planeOffsetReference != nil {
             return L("Drag the arrow, or type a distance")
         }
-        return planeConstruction.title
+        switch planeConstruction {
+        case .throughEdgeAtAngle: return L("Drag the arrow, or type an angle")
+        case .parallelToFaceAtPoint: return L("Drag the point, or tap a new spot")
+        default: return planeConstruction.title
+        }
     }
 
     var canCommitPlane: Bool {
@@ -5692,16 +5702,15 @@ final class EditorViewModel {
         return planeConstruction != .offset || abs(planeOffsetDistance) >= 1e-4
     }
 
-    /// World points the plane tool draws a marker at: point picks, and the
-    /// tapped spot on faces, edges and curves.
+    /// World points the plane tool draws a marker at: point picks, and
+    /// where the plane sits on a curve. Faces and edges are highlighted
+    /// whole; where on them the tap fell means nothing.
     var planePickMarkers: [SIMD3<Double>] {
         planePicks.compactMap {
             switch $0 {
             case let .point(p): return p
-            // Offset's reference is highlighted whole instead.
-            case let .face(origin, _): return planeConstruction == .offset ? nil : origin
-            case let .edge(_, _, at): return at
-            case let .curve(_, at): return at
+            case .face, .edge: return nil
+            case let .curve(points, at): return Self.point(along: points, fraction: planeCurveFraction) ?? at
             }
         }
     }

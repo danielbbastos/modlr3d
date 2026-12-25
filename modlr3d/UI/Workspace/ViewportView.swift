@@ -184,6 +184,11 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// A drag scrubbing Shell's signed wall thickness on its face arrow.
     private var shellDragActive = false
     private var planeOffsetDragActive = false
+    /// Plane Through Edge at Angle's ring, and the point of Plane Parallel to
+    /// Face at Point with how far off its middle it was grabbed.
+    private var planeAngleDragActive = false
+    private var planePointDragActive = false
+    private var planePointGrab = CGVector.zero
     /// A drag turning Revolve's ring arrow.
     private var revolveDragActive = false
     /// A drag turning Sweep's twist arrow (its tangent is `revolveDragTangent`).
@@ -433,6 +438,10 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// Touch radius round the drawn pull handle.
     private static let pullHandleTouchRadius: CGFloat = 46
 
+    /// Touch radius round a draggable dot: smaller, since it sits on the
+    /// model, where a drag beside it should still orbit.
+    private static let pointHandleTouchRadius: CGFloat = 30
+
     /// True when the screen `point` lands within a touch-friendly radius of the
     /// drawn pull handle. The handle is an overlay drawn on top of the model,
     /// so the grab test is done in screen space at the same projected centre
@@ -674,6 +683,24 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                 guard hitsPullArrowScreen(point: point, arrow: arrow),
                       viewModel.beginPlaneOffsetDrag(ray: ray) else { return false }
                 planeOffsetDragActive = true
+                return true
+            }
+            // Through Edge at Angle's ring arrow, or Parallel to Face at
+            // Point's dot; any other drag orbits.
+            if let handle = viewModel.planeAngleHandleState,
+               let grab = RevolveGizmoOverlay.handleScreenPoint(handle, control: self),
+               hypot(point.x - grab.x, point.y - grab.y) <= Self.pullHandleTouchRadius,
+               viewModel.beginPlaneAngleDrag(ray: ray) {
+                revolveDragTangent = ringTangentOnScreen(handle)
+                planeAngleDragActive = true
+                return true
+            }
+            if let dot = viewModel.planePointHandle.flatMap({ worldToScreenPoint($0) }),
+               hypot(point.x - dot.x, point.y - dot.y) <= Self.pointHandleTouchRadius,
+               viewModel.beginPlanePointDrag() {
+                planePointGrab = CGVector(dx: dot.x - point.x, dy: dot.y - point.y)
+                planePointDragActive = true
+                sceneDidChange()
                 return true
             }
             if viewModel.beginSectionDrag(ray: ray) {
@@ -920,6 +947,19 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if planeAngleDragActive {
+            let along = Double((point.x - dragStartPoint.x) * revolveDragTangent.dx
+                               + (point.y - dragStartPoint.y) * revolveDragTangent.dy) * worldPerPoint
+            viewModel.updatePlaneAngleDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
+        if planePointDragActive {
+            let dot = CGPoint(x: point.x + planePointGrab.dx, y: point.y + planePointGrab.dy)
+            viewModel.updatePlanePointDrag(ray: self.ray(at: dot) ?? ray)
+            sceneDidChange()
+            return
+        }
         if revolveLiftDragActive {
             let along = Double((point.x - dragStartPoint.x) * revolveLiftDirection.dx
                                + (point.y - dragStartPoint.y) * revolveLiftDirection.dy) * worldPerPoint
@@ -1046,6 +1086,18 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         if planeOffsetDragActive {
             planeOffsetDragActive = false
             viewModel.endPlaneOffsetDrag()
+            sceneDidChange()
+            return
+        }
+        if planeAngleDragActive {
+            planeAngleDragActive = false
+            viewModel.endPlaneAngleDrag()
+            sceneDidChange()
+            return
+        }
+        if planePointDragActive {
+            planePointDragActive = false
+            viewModel.endPlanePointDrag()
             sceneDidChange()
             return
         }

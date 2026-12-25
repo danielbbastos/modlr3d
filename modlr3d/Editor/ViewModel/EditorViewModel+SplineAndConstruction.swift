@@ -909,10 +909,10 @@ extension EditorViewModel {
         cancelTool()
         cancelTransientPicks()
         planeConstruction = construction
-        planePicks = []
-        planePickSources = []
-        planeOffsetReference = nil
-        if let first = construction.slots.first, let picked = seed.planePick(for: first) {
+        clearPlanePicks()
+        let seedable = construction.fillsInAnyOrder ? construction.slots : Array(construction.slots.prefix(1))
+        for slot in seedable where planePicks.isEmpty {
+            guard let picked = seed.planePick(for: slot) else { continue }
             planePicks = [picked.pick]
             planePickSources = [picked.source]
             if construction == .offset { planeOffsetReference = picked.reference }
@@ -925,12 +925,19 @@ extension EditorViewModel {
         planeOffsetDragAnchor = nil
         planeOffsetDragStart = nil
         planeOffsetDistance = Self.defaultPlaneOffset(gridSpacingMM: cameraControl != nil ? gridSpacingMM : nil)
+        planeAngleDegrees = Self.defaultPlaneAngle
+        planeSizeOverride = nil
         planeDisplaySize = Self.defaultAxisLength(for: session.document) / 1.5 * 0.8
         if planeDisplaySize < 1e-6 || session.document.bodies.isEmpty { planeDisplaySize = 80 }
         selection.removeAll()
         mode = .pickingPlaneReferences
+        completePlaneSeed()
         recomputePlanePreview()
     }
+
+    /// Plane Through Edge at Angle opens turned, never lying on its
+    /// reference face where it couldn't be told from it.
+    nonisolated static let defaultPlaneAngle: Double = 45
 
     /// Offset Plane opens a few grid steps off its reference, never at 0:
     /// five grid spacings with a viewport, 10 mm without one.
@@ -949,22 +956,29 @@ extension EditorViewModel {
         planePicks = []
         planePickSources = []
         planeOffsetReference = nil
+        resetPlaneHandles()
         endPlaneArrowEdit()
         recomputePlanePreview()
     }
 
     /// Drop the picks at `indices`, or all of them when what is left would
-    /// no longer sit in the construction's slots in order.
+    /// no longer sit in the construction's slots in order. Where the slots
+    /// fill in any order, the others always stay.
     func removePlanePicks(at indices: Set<Int>) {
         let count = min(planePicks.count, planePickSources.count)
-        guard let kept = ConstructionPicker.remaining(
-            slots: planeConstruction.slots, count: count, removing: indices), !kept.isEmpty
-        else {
+        let left = planeConstruction.fillsInAnyOrder
+            ? (0..<count).filter { !indices.contains($0) }
+            : ConstructionPicker.remaining(slots: planeConstruction.slots, count: count, removing: indices)
+        guard let kept = left, !kept.isEmpty else {
             clearPlanePicks()
             return
         }
         planePicks = kept.map { planePicks[$0] }
         planePickSources = kept.map { planePickSources[$0] }
+        planePointDrag = nil
+        planeAngleDrag = nil
+        editingPlaneAngle = false
+        refreshPlaneHosts()
         recomputePlanePreview()
     }
 
@@ -990,6 +1004,8 @@ extension EditorViewModel {
         planeOffsetDragAnchor = nil
         planeOffsetDragStart = nil
         pendingPlanePreview = nil
+        planeSizeOverride = nil
+        resetPlaneHandles()
         endPlaneArrowEdit()
     }
 
@@ -1020,10 +1036,15 @@ extension EditorViewModel {
             recomputePlanePreview()
             return
         }
+        switch planeConstruction {
+        case .parallelToFaceAtPoint: return handleParallelPlaneTap(ray: ray)
+        case .throughEdgeAtAngle: return handleAnglePlaneTap(ray: ray)
+        default: break
+        }
         let spotRule: ConstructionPicker.SpotRule
         switch planeConstruction {
         case .onCurveAtPoint: spotRule = .own
-        case .parallelToFaceAtPoint, .perpendicularToEdgeAtPoint: spotRule = .trailingPoint
+        case .perpendicularToEdgeAtPoint: spotRule = .trailingPoint
         default: spotRule = .none
         }
         // Only Plane on Curve at Point compares spots by position (points
@@ -1045,7 +1066,13 @@ extension EditorViewModel {
             slots: planeConstruction.slots, picked: planePickSources,
             tolerance: constructionPickTolerance, spotRule: spotRule,
             pickedSpots: planePicks.map(spot), spot: tappedSpot,
-            resolve: { kind in self.resolveConstructionTap(kind, ray: ray).map { ($0.pick, $0.source) } }
+            resolve: { kind in
+                // Midplane sits between the faces' middles, wherever on
+                // them the taps fell.
+                kind == .face
+                    ? self.faceReferenceHit(ray: ray).map { ($0.reference.pick, $0.reference.constructionSource) }
+                    : self.resolveConstructionTap(kind, ray: ray).map { ($0.pick, $0.source) }
+            }
         ) {
         case let .move(index, pick, source):
             planePicks[index] = pick
@@ -1089,10 +1116,27 @@ extension EditorViewModel {
             pendingPlanePreview = nil
             return
         }
-        let size = planeConstruction == .offset
-            ? (planeOffsetReference?.size ?? planeDisplaySize) : planeDisplaySize
-        pendingPlanePreview = ConstructionPlane(plane: plane, size: size)
+        pendingPlanePreview = ConstructionPlane(plane: plane, size: planeSize)
     }
+
+    /// How big the plane is drawn: as chosen, else to suit the model.
+    var planeSize: Double {
+        planeSizeOverride ?? (planeConstruction == .offset ? planeOffsetReference?.size : nil) ?? planeDisplaySize
+    }
+
+    func setPlaneSize(_ size: Double) {
+        guard size.isFinite, size >= Self.minimumPlaneSize else { return }
+        planeSizeOverride = size
+    }
+
+    /// One grid step, landing on multiples of it.
+    func stepPlaneSize(up: Bool) {
+        let step = dragStepMM
+        setPlaneSize(max(Self.steppedRevolveElevation(planeSize, up: up, step: step), step))
+    }
+
+    /// Below this a plane could not be seen or tapped again.
+    nonisolated static let minimumPlaneSize = 0.1
 
     func commitPlane() {
         guard case .pickingPlaneReferences = mode, canCommitPlane,
@@ -1229,6 +1273,9 @@ extension EditorViewModel {
         default:
             return
         }
+        // Turning the angle ring: only the plane, not what it hangs on.
+        if planeAngleDrag != nil { return }
+        appendPlanePointHostTint(into: &scene)
         let blue = SIMD4<Float>(0.16, 0.55, 1.0, 0.72)
         var segments: [SIMD3<Float>] = []
         func addLine(_ points: [SIMD3<Double>]) {
@@ -1250,7 +1297,7 @@ extension EditorViewModel {
                 guard let body = current(id, revision) else { continue }
                 let world = Self.worldTriangles(of: body, triangles: triangles)
                 if !world.isEmpty {
-                    scene.profileFills.append(SketchFillBatch(triangles: world, color: blue))
+                    scene.profileFills.append(SketchFillBatch(triangles: world, color: blue, showsThrough: true))
                 }
             case let .bodyEdge(id, points, revision):
                 if current(id, revision) != nil { addLine(line ?? points) }
@@ -1694,6 +1741,9 @@ nonisolated struct PlaneOffsetReference: Equatable {
 }
 
 extension PlaneOffsetReference {
+    /// The reference as a plane tool's pick, anchored at its middle.
+    var pick: ConstructionPick { .face(origin: origin, normal: normal) }
+
     /// The reference as a construction pick's source.
     var constructionSource: ConstructionSource {
         switch source {

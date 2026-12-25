@@ -153,6 +153,28 @@ struct SketchFillBatch {
     /// Triangle list: 3 vertices per triangle, world space.
     var triangles: [SIMD3<Float>]
     var color: SIMD4<Float>
+    /// Also drawn faintly where a body hides it (a picked face on the far
+    /// side).
+    var showsThrough = false
+}
+
+/// A point drawn as a dot of constant screen size, facing the viewer:
+/// what is picked, what is being dragged, and where a pick can snap.
+nonisolated struct PointMarker: Equatable {
+    nonisolated enum Style: CaseIterable {
+        /// A picked point: a white dot in a soft halo.
+        case picked
+        /// The point being dragged.
+        case active
+        /// Dragged to where it can't go.
+        case invalid
+        /// A point a pick or a drag snaps to.
+        case hint
+    }
+    var position: SIMD3<Double>
+    var style: Style = .picked
+    /// Drawn over every body (a handle), not hidden behind them.
+    var onTop = false
 }
 
 /// Viewport display mode (spec §16.4). `.shaded` is the pre-mode renderer
@@ -328,6 +350,8 @@ struct ViewportScene {
     var sketchLines: [SketchLineBatch] = []
     /// Closed-profile fills, drawn between the grid and the sketch lines.
     var profileFills: [SketchFillBatch] = []
+    /// Picked points and snap hints, drawn as dots.
+    var pointMarkers: [PointMarker] = []
     /// Extrude pull arrow, drawn in the overlay pass.
     var pullArrow: PullArrowState?
     /// Plane picker tiles (origin planes + construction planes) shown while a

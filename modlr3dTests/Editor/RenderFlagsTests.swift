@@ -267,6 +267,24 @@ final class RenderFlagsTests: XCTestCase {
         XCTAssertEqual(width, Double(Renderer.edgeStrokeWidthPixels), accuracy: 0.5)
     }
 
+    /// A picked point's dot shows on a body and is hidden behind it.
+    func testPointDotsAreHiddenBehindABody() throws {
+        let renderer = try makeCubeRenderer()
+        renderer.viewHeightPoints = 120
+        let before = renderer.scene
+        defer { renderer.scene = before; renderer.viewHeightPoints = 0 }
+        let bounds = try XCTUnwrap(before.worldBounds)
+        let middle = SIMD3<Double>((bounds.min + bounds.max) / 2)
+        let side = SIMD3<Double>(renderer.camera.side), reach = Double(simd_length(bounds.max - bounds.min))
+        func png(_ markers: [PointMarker]) -> Data? {
+            renderer.scene.pointMarkers = markers
+            return renderer.makeThumbnailPNG(width: 160, height: 120)
+        }
+        let plain = try XCTUnwrap(png([]))
+        XCTAssertNotEqual(png([PointMarker(position: middle + side * reach, style: .active)]), plain)
+        XCTAssertEqual(png([PointMarker(position: middle - side * reach, style: .active)]), plain)
+    }
+
     func testDisplayModesAndFlagsChangeOffscreenOutput() throws {
         let renderer = try makeCubeRenderer()
 
