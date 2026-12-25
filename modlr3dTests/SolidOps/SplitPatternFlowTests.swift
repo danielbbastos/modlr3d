@@ -69,14 +69,14 @@ final class SplitPatternFlowTests: XCTestCase {
         XCTAssertFalse(halves.kept.polygons.isEmpty)
         XCTAssertFalse(halves.other.polygons.isEmpty)
 
-        // Halves are named "<name> A" / "<name> B" (performSplit convention).
+        // The first half keeps the name (performSplit convention).
         let first = Body(
-            id: box.id, name: document.uniqueBodyName(base: "\(box.name) A"),
+            id: box.id, name: box.name,
             transform: .identity,
             primitive: nil, euclidMesh: halves.kept, revision: 0
         )
         let second = Body(
-            name: document.uniqueBodyName(base: "\(box.name) B"),
+            name: document.uniqueBodyName(base: box.name),
             euclidMesh: halves.other,
             revision: document.nextRevision()
         )
@@ -87,7 +87,7 @@ final class SplitPatternFlowTests: XCTestCase {
 
         split.apply(to: &document)
         XCTAssertEqual(document.bodies.count, 2)
-        XCTAssertEqual(document.bodies.map(\.name), ["Box A", "Box B"])
+        XCTAssertEqual(document.bodies.map(\.name), ["Box", "Box 2"])
         XCTAssertNil(document.bodies[0].primitive, "Split bakes the primitive away")
 
         split.revert(in: &document)

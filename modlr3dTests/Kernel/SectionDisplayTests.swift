@@ -115,7 +115,7 @@ final class SectionDisplayTests: XCTestCase {
 
     /// Ray straight down through the ground (ZX) tile center.
     private var groundTileRay: Ray {
-        Ray(origin: SIMD3(1.3, 5, -1.3), direction: SIMD3(0, -1, 0))
+        Ray(origin: SIMD3(1.3, 5, 1.3), direction: SIMD3(0, -1, 0))
     }
 
     func testSectionPickViaGroundTileSetsClipPlane() throws {

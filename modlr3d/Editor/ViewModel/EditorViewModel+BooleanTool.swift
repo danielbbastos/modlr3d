@@ -704,7 +704,7 @@ extension EditorViewModel {
         state.keepPrimary = keepTargets
         state.keepSecondary = kind == .union ? keepTargets : (design?.keepTools ?? false)
         booleanEditingFeature = id
-        booleanEditInputs = before.order.compactMap { before.bodies[$0] }
+        booleanEditInputs = session.document.named(before.order.compactMap { before.bodies[$0] })
         booleanEditKey = booleanHistoryKey(upTo: id)
         booleanGhostIDs = [:]
         booleanCopyIDs = [:]

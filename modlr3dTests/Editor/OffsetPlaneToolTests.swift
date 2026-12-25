@@ -49,9 +49,9 @@ final class OffsetPlaneToolTests: XCTestCase {
     }
 
     /// Off-centre on each origin tile (camera-less tiles span 0.3…2.3).
-    private let groundRay = Ray(origin: SIMD3(2.0, 5, -0.6), direction: SIMD3(0, -1, 0))
+    private let groundRay = Ray(origin: SIMD3(2.0, 5, 0.6), direction: SIMD3(0, -1, 0))
     private let frontRay = Ray(origin: SIMD3(2.0, 0.6, 5), direction: SIMD3(0, 0, -1))
-    private let sideRay = Ray(origin: SIMD3(5, 0.6, -2.0), direction: SIMD3(-1, 0, 0))
+    private let sideRay = Ray(origin: SIMD3(5, 0.6, 2.0), direction: SIMD3(-1, 0, 0))
 
     private func originTileCount(_ vm: EditorViewModel) -> Int {
         vm.scene.planePickers.filter { $0.planeID == nil }.count
@@ -106,7 +106,7 @@ final class OffsetPlaneToolTests: XCTestCase {
         let vm = try makeViewModel()
         try addBox(vm, at: .zero)
         vm.beginPlaneTool(.offset)
-        let ray = down(2.0, -0.6) // from above the box, whose top is nearer than the tile
+        let ray = down(2.0, 0.6) // from above the box, whose top is nearer than the tile
         let body = try XCTUnwrap(HitTester.pickBody(ray: ray, in: vm.scene))
         let tile = try XCTUnwrap(PlanePicking.pick(ray: ray, tiles: vm.worldPlaneTiles))
         XCTAssertLessThan(body.distance, tile.distance)
@@ -124,7 +124,7 @@ final class OffsetPlaneToolTests: XCTestCase {
         let top = Double(box.render.localAABB.max.y)
         XCTAssertGreaterThan(top, 0)
         vm.mode = .pickingAxisReferences
-        guard case let .face(origin, _)? = vm.constructionPick(.face, ray: down(2.0, -0.6)) else {
+        guard case let .face(origin, _)? = vm.constructionPick(.face, ray: down(2.0, 0.6)) else {
             return XCTFail("no pick")
         }
         XCTAssertEqual(origin.y, top, accuracy: 1e-4)
@@ -143,10 +143,10 @@ final class OffsetPlaneToolTests: XCTestCase {
         let vm = try makeViewModel()
         let above = addLevelPlane(vm, y: 10)
         vm.beginPlaneTool(.offset)
-        vm.handle(.tap(ray: down(2.0, -0.6)))
+        vm.handle(.tap(ray: down(2.0, 0.6)))
         XCTAssertEqual(vm.planeOffsetReference?.source, .constructionPlane(above.id), "in front of the tile")
 
-        let fromBelow = Ray(origin: SIMD3(2.0, -50, -0.6), direction: SIMD3(0, 1, 0))
+        let fromBelow = Ray(origin: SIMD3(2.0, -50, 0.6), direction: SIMD3(0, 1, 0))
         vm.handle(.tap(ray: fromBelow))
         XCTAssertEqual(vm.planeOffsetReference?.source, .originPlane, "from below the tile is in front")
     }
@@ -157,7 +157,7 @@ final class OffsetPlaneToolTests: XCTestCase {
         let vm = try makeViewModel()
         _ = addLevelPlane(vm, y: 10)
         vm.mode = .pickingAxisReferences
-        guard case let .face(origin, _)? = vm.constructionPick(.face, ray: down(2.0, -0.6)) else {
+        guard case let .face(origin, _)? = vm.constructionPick(.face, ray: down(2.0, 0.6)) else {
             return XCTFail("no pick")
         }
         XCTAssertEqual(origin.y, 10, accuracy: 1e-4)
@@ -171,7 +171,7 @@ final class OffsetPlaneToolTests: XCTestCase {
         let bounds = box.render.localAABB
         _ = addLevelPlane(vm, y: Double(bounds.max.y) / 2)
         vm.beginPlaneTool(.offset)
-        vm.handle(.tap(ray: down(2.0, -0.6)))
+        vm.handle(.tap(ray: down(2.0, 0.6)))
         XCTAssertEqual(vm.planeOffsetReference?.source, .originPlane)
     }
 
@@ -197,7 +197,7 @@ final class OffsetPlaneToolTests: XCTestCase {
             let plane = addLevelPlane(vm, y: 10)
             let other = addLevelPlane(vm, y: -30)
             vm.beginPlaneTool(.offset)
-            vm.handle(.tap(ray: down(2.0, -0.6)))
+            vm.handle(.tap(ray: down(2.0, 0.6)))
             XCTAssertEqual(vm.planeOffsetReference?.source, .constructionPlane(plane.id))
             change(vm, other.id)
             XCTAssertNotNil(vm.planeOffsetReference, "\(name): another plane changes nothing")
@@ -218,7 +218,7 @@ final class OffsetPlaneToolTests: XCTestCase {
             let plane = addLevelPlane(vm, y: 10)
             let folder = vm.createItemFolder(containing: [.plane(plane.id)])
             vm.beginPlaneTool(.offset)
-            vm.handle(.tap(ray: down(2.0, -0.6)))
+            vm.handle(.tap(ray: down(2.0, 0.6)))
             XCTAssertNotNil(vm.planeOffsetReference)
             change(vm, folder)
             assertReferenceDropped(vm, name)

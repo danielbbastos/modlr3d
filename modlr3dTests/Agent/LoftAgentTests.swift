@@ -118,6 +118,18 @@ final class LoftAgentBridgeTests: XCTestCase {
         return id
     }
 
+    /// Unnamed sketches are numbered like hand-made ones, never all "Sketch".
+    func testUnnamedSketchesAreNumbered() async throws {
+        let vm = try makeViewModel()
+        let bridge = AgentBridge.shared
+        bridge.register(vm, documentName: "Loft Agent Test")
+        defer { bridge.unregister(vm) }
+        for name in [nil, nil, "Side"] as [String?] {
+            _ = await bridge.handle(.exec(.createSketch(name: name, plane: .ground)))
+        }
+        XCTAssertEqual(vm.session.document.sketches.map(\.name), ["Sketch 1", "Sketch 2", "Side"])
+    }
+
     func testAFaceSectionBuildsAnExactDesignedLoft() async throws {
         let vm = try makeViewModel()
         let bridge = AgentBridge.shared

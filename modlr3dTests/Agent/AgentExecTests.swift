@@ -360,7 +360,7 @@ final class AgentExecTests: XCTestCase {
 
     func testCreateSketchDefaultsToGround() {
         guard case let .createSketch(name, plane)? = op(#"{"op":"sketch.create"}"#) else { return }
-        XCTAssertEqual(name, "Sketch")
+        XCTAssertNil(name, "the document numbers it")
         XCTAssertEqual(plane, .ground)
     }
 

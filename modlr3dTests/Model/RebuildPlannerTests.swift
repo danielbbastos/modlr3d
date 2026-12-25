@@ -146,6 +146,50 @@ final class RebuildPlannerTests: XCTestCase {
         XCTAssertEqual(kinds(edited).delete, 0)
     }
 
+    /// Steps of one kind share a name ("Extrude"); the bodies they make do not:
+    /// each is a numbered "Body", skipping names already in the document.
+    func testNewBodiesAreNumberedSoNoTwoShareAName() throws {
+        let f = Fixture(), s = MiniSession()
+        s.rebuild(f.graph(withB: false), sketches: f.sketches)
+        XCTAssertEqual(s.doc.body(with: f.bodyA)?.name, "Body 1")
+        s.rebuild(f.graph(), sketches: f.sketches)
+        XCTAssertEqual(s.doc.body(with: f.bodyB)?.name, "Body 2")
+        // An edit keeps both names.
+        s.rebuild(f.graph(distanceA: 20, distanceB: 20), sketches: f.sketches)
+        XCTAssertEqual(s.doc.bodies.map(\.name).sorted(), ["Body 1", "Body 2"])
+
+        let both = MiniSession()
+        both.rebuild(f.graph(), sketches: f.sketches)
+        XCTAssertEqual(both.doc.bodies.map(\.name).sorted(), ["Body 1", "Body 2"], "two in one rebuild")
+    }
+
+    /// Built to here moved back and on again: a body keeps its name, also one
+    /// the user gave it.
+    func testABodyTheHistoryMakesAgainGetsItsNameBack() throws {
+        let f = Fixture(), s = MiniSession()
+        s.rebuild(f.graph(), sketches: f.sketches)
+        let index = try XCTUnwrap(s.doc.bodyIndex(of: f.bodyB))
+        s.doc.bodies[index].name = "Bracket"
+        var back = f.graph()
+        back.rollbackIndex = 1
+        s.rebuild(back, sketches: f.sketches)
+        XCTAssertNil(s.doc.body(with: f.bodyB))
+        s.rebuild(f.graph(), sketches: f.sketches)
+        XCTAssertEqual(s.doc.body(with: f.bodyB)?.name, "Bracket")
+    }
+
+    /// A pattern step makes several bodies under its one name.
+    func testPatternCopiesAreNumbered() {
+        let f = Fixture(), s = MiniSession()
+        var graph = f.graph(withB: false)
+        graph.nodes.append(FeatureNode(name: "Pattern", kind: .pattern(
+            body: BodyRef(producer: f.nodeA, bodyID: f.bodyA),
+            spec: PatternSpec(axis: SIMD3(1, 0, 0), count: 4, spacing: 30)),
+            outputBodyIDs: [BodyID(), BodyID(), BodyID()]))
+        s.rebuild(graph, sketches: f.sketches)
+        XCTAssertEqual(s.doc.bodies.map(\.name).sorted(), ["Body 1", "Body 2", "Body 3", "Body 4"])
+    }
+
     func testReplacePreservesUserMetadata() throws {
         let f = Fixture(), s = MiniSession()
         s.rebuild(f.graph(), sketches: f.sketches)

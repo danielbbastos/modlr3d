@@ -45,6 +45,9 @@ struct DeleteBodiesCommand: DocumentCommand {
 
     func apply(to document: inout DesignDocument) {
         let ids = Set(removed.map(\.body.id))
+        for body in document.bodies where ids.contains(body.id) {
+            document.removedBodyNames[body.id] = body.name
+        }
         document.bodies.removeAll { ids.contains($0.id) }
     }
 

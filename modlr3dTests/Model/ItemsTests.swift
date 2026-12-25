@@ -147,6 +147,65 @@ final class ItemsTests: XCTestCase {
 
     // MARK: - Naming
 
+    func testACopyCountsOnFromANumberedName() {
+        var document = DesignDocument()
+        func add(_ name: String) {
+            document.bodies.append(Body(id: BodyID(), name: name, transform: .identity, primitive: nil,
+                                        render: RenderMesh(positions: [], normals: [], indices: []), revision: 1))
+        }
+        XCTAssertEqual(document.uniqueBodyName(base: "Bracket"), "Bracket", "free: kept as it is")
+        add("Bracket")
+        XCTAssertEqual(document.uniqueBodyName(base: "Bracket"), "Bracket 2")
+        add("Body 1")
+        XCTAssertEqual(document.uniqueBodyName(base: "Body 1"), "Body 2", "not Body 1 2")
+        add("Body 2")
+        XCTAssertEqual(document.uniqueBodyName(base: "Body 1"), "Body 3")
+        add("7")
+        XCTAssertEqual(document.uniqueBodyName(base: "7"), "7 2", "a name that is only a number")
+    }
+
+    func testToolBodiesAreNamedBodyAndNumbered() {
+        var document = DesignDocument()
+        XCTAssertEqual(document.newBodyName(for: BodyID(), taken: []), "Body 1")
+        XCTAssertEqual(document.newBodyName(for: BodyID(), taken: ["Body 1", "Body 2", "Loft"]), "Body 3")
+
+        // One that was here before comes back under its name, if it is free.
+        let id = BodyID()
+        document.bodies = [Body(id: id, name: "Bracket", transform: .identity, primitive: nil,
+                                render: RenderMesh(positions: [], normals: [], indices: []), revision: 1)]
+        DeleteBodiesCommand(ids: [id], document: document).apply(to: &document)
+        XCTAssertEqual(document.newBodyName(for: id, taken: []), "Bracket")
+        XCTAssertEqual(document.newBodyName(for: id, taken: ["Bracket"]), "Body 1")
+
+        // A number a removed body had is kept for it.
+        document.removedBodyNames[id] = "Body 2"
+        XCTAssertEqual(document.newBodyName(for: BodyID(), taken: ["Body 1"]), "Body 3")
+        XCTAssertEqual(document.newBodyName(for: id, taken: ["Body 1"]), "Body 2")
+    }
+
+    func testAnAxisNeverRepeatsAName() throws {
+        var document = DesignDocument()
+        XCTAssertEqual(document.uniqueAxisName(), "Axis 1")
+        // "Axis 1" was deleted: counting the axes would give "Axis 2" again.
+        document.axes = [try XCTUnwrap(ConstructionAxis(origin: .zero, direction: SIMD3(0, 1, 0), name: "Axis 2"))]
+        XCTAssertEqual(document.uniqueAxisName(), "Axis 1")
+        document.axes.append(try XCTUnwrap(ConstructionAxis(origin: .zero, direction: SIMD3(1, 0, 0), name: "Axis 1")))
+        XCTAssertEqual(document.uniqueAxisName(), "Axis 3")
+    }
+
+    func testReplayedBodiesTakeTheirNamesHereOrANumber() {
+        func body(_ name: String, id: BodyID = BodyID()) -> Body {
+            Body(id: id, name: name, transform: .identity, primitive: nil,
+                 render: RenderMesh(positions: [], normals: [], indices: []), revision: 1)
+        }
+        var document = DesignDocument()
+        let kept = body("Bracket"), other = body("Body 1")
+        document.bodies = [kept, other]
+        // As a replay names them: the first is still here, two were used up.
+        let named = document.named([body("Extrude", id: kept.id), body("Extrude"), body("Extrude")])
+        XCTAssertEqual(named.map(\.name), ["Bracket", "Body 2", "Body 3"])
+    }
+
     func testUniqueSketchNameNumbersFromOne() {
         var document = DesignDocument()
         XCTAssertEqual(document.uniqueSketchName(), "Sketch 1")

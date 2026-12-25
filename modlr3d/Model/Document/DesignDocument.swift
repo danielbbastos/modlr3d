@@ -45,6 +45,9 @@ nonisolated struct DesignDocument: Sendable {
     /// Images put on bodies' surfaces (spec §14), each naming its body.
     var decals: [Decal] = []
 
+    /// What bodies no longer here were called (`newBodyName`). Not saved.
+    var removedBodyNames: [BodyID: String] = [:]
+
     /// Monotonic revision source for mesh changes (GPU cache invalidation).
     private var revisionCounter: UInt64 = 0
 
@@ -72,40 +75,71 @@ nonisolated struct DesignDocument: Sendable {
         bodies.firstIndex { $0.id == id }
     }
 
-    /// Auto-name like "Box 2" based on what's already in the document.
+    /// A name for a body that comes with one of its own (a copy, an imported
+    /// part): `base` itself while it is free, else the next free number —
+    /// "Box" gives "Box 2", and a name that ends in a number counts on from
+    /// it, so a copy of "Body 1" is "Body 2", not "Body 1 2".
     func uniqueBodyName(base: String) -> String {
         let existing = Set(bodies.map(\.name))
         if !existing.contains(base) { return base }
+        var stem = base
         var n = 2
-        while existing.contains("\(base) \(n)") { n += 1 }
+        if let space = base.lastIndex(of: " "), space != base.startIndex,
+           let number = Int(base[base.index(after: space)...]), number >= 0, number < Int.max / 2 {
+            stem = String(base[..<space])
+            n = number + 1
+        }
+        while existing.contains("\(stem) \(n)") { n += 1 }
+        return "\(stem) \(n)"
+    }
+
+    /// The name of a body a tool makes: "Body 1", "Body 2", …, whatever the
+    /// tool. One the history makes again (Built to here moved back and on, a
+    /// step skipped and unskipped) gets back the name it had, so a number a
+    /// removed body had is not given to another.
+    func newBodyName(for id: BodyID, taken: Set<String>) -> String {
+        if let had = removedBodyNames[id], !taken.contains(had) { return had }
+        return Self.numbered(L("Body"), taken: taken.union(removedBodyNames.values))
+    }
+
+    /// Bodies from a replay, which names each after its step: the ones here
+    /// get the name they have here, the ones a later step used up the name
+    /// they had.
+    func named(_ replayed: [Body]) -> [Body] {
+        var taken = Set(bodies.map(\.name))
+        return replayed.map { body in
+            var body = body
+            body.name = self.body(with: body.id)?.name ?? newBodyName(for: body.id, taken: taken)
+            taken.insert(body.name)
+            return body
+        }
+    }
+
+    /// An item is named after what it is and numbered from 1 ("Sketch 1",
+    /// "Body 2"), the first number that is free.
+    private static func numbered(_ base: String, taken: Set<String>) -> String {
+        var n = 1
+        while taken.contains("\(base) \(n)") { n += 1 }
         return "\(base) \(n)"
     }
 
-    /// Sketches number from 1 ("Sketch 1", "Sketch 2", …).
     func uniqueSketchName(base: String = L("Sketch")) -> String {
-        let existing = Set(sketches.map(\.name))
-        var n = 1
-        while existing.contains("\(base) \(n)") { n += 1 }
-        return "\(base) \(n)"
+        Self.numbered(base, taken: Set(sketches.map(\.name)))
+    }
+
+    func uniqueAxisName(base: String = L("Axis")) -> String {
+        Self.numbered(base, taken: Set(axes.map(\.name)))
     }
 
     func imageIndex(of id: InsertedImageID) -> Int? {
         images.firstIndex { $0.id == id }
     }
 
-    /// Images number from 1 ("Image 1", "Image 2", …) like sketches.
     func uniqueImageName(base: String = L("Image")) -> String {
-        let existing = Set(images.map(\.name))
-        var n = 1
-        while existing.contains("\(base) \(n)") { n += 1 }
-        return "\(base) \(n)"
+        Self.numbered(base, taken: Set(images.map(\.name)))
     }
 
-    /// Symbols number from 1 ("Symbol 1", "Symbol 2", …) like sketches.
     func uniqueSymbolName(base: String = L("Symbol")) -> String {
-        let existing = Set(symbols.map(\.name))
-        var n = 1
-        while existing.contains("\(base) \(n)") { n += 1 }
-        return "\(base) \(n)"
+        Self.numbered(base, taken: Set(symbols.map(\.name)))
     }
 }

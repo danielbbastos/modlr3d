@@ -19,10 +19,10 @@ nonisolated struct PlanePickerTile {
     var localMin: SIMD2<Double>
     var localMax: SIMD2<Double>
     var color: SIMD4<Float>
-    /// Origin tiles keep a constant on-screen size:
-    /// `localMin`/`localMax` are then fractions of the outer edge, and the
-    /// renderer (per frame) and the hit test (per tap) both resolve them with
-    /// `scaled(by:)` at the camera's world-per-gizmo-unit at the origin.
+    /// Origin tiles keep a constant on-screen size and sit in the quadrants
+    /// nearest the eye: `localMin`/`localMax` are then fractions of the outer
+    /// edge, and the renderer (per frame) and the hit test (per tap) both
+    /// resolve them with `resolved(gizmoUnit:eye:)`.
     var screenProportional = false
 
     func scaled(by scale: Double) -> PlanePickerTile {
@@ -31,6 +31,29 @@ nonisolated struct PlanePickerTile {
         tile.localMax *= scale
         return tile
     }
+
+    /// The tile turned to the quadrant of its plane on the side of `corner`
+    /// (a world direction): each local axis runs the way `corner` does.
+    func turned(toward corner: SIMD3<Double>) -> PlanePickerTile {
+        var tile = self
+        if simd_dot(plane.xAxis, corner) < 0 {
+            (tile.localMin.x, tile.localMax.x) = (-localMax.x, -localMin.x)
+        }
+        if simd_dot(plane.yAxis, corner) < 0 {
+            (tile.localMin.y, tile.localMax.y) = (-localMax.y, -localMin.y)
+        }
+        return tile
+    }
+
+    /// An origin tile as drawn and tapped: `gizmoUnit` is the camera's
+    /// world-per-gizmo-unit at the origin, `eye` its position.
+    func resolved(gizmoUnit: Double, eye: SIMD3<Double>) -> PlanePickerTile {
+        scaled(by: PlanePicking.originTileScale(gizmoUnit: gizmoUnit))
+            .turned(toward: PlanePicking.nearCorner(eye: eye))
+    }
+
+    /// How far the tile reaches from its plane's origin along local x.
+    var reach: Double { max(abs(localMin.x), abs(localMax.x)) }
 
     /// Quad corners in world space (CCW in plane space), for rendering.
     var worldCorners: [SIMD3<Float>] {
@@ -63,7 +86,7 @@ nonisolated enum PlanePicking {
     /// The three origin plane pickers (colors keyed like the gizmo axes by
     /// normal: +Y green, +Z blue, +X red) as fractions of the outer edge —
     /// see `PlanePickerTile.screenProportional`. The inner corner gap keeps
-    /// the three quads from overlapping.
+    /// the three quads from overlapping. Not turned to a quadrant yet.
     static let originTiles: [PlanePickerTile] = {
         let lo = SIMD2(worldTileMin / worldTileMax, worldTileMin / worldTileMax)
         let hi = SIMD2(1.0, 1.0)
@@ -83,9 +106,25 @@ nonisolated enum PlanePicking {
         ]
     }()
 
-    /// The origin tiles at their camera-less size — the 2.3 mm default a
-    /// unit test without a viewport sees.
-    static let worldTiles: [PlanePickerTile] = originTiles.map { $0.scaled(by: worldTileMax) }
+    /// The side the isometric view looks from.
+    static let isometricSide = SIMD3<Double>(1, 1, 1)
+
+    /// The origin tiles without a camera, as a unit test sees them: the
+    /// 2.3 mm default, seen from the isometric view's side.
+    static let worldTiles: [PlanePickerTile] = originTiles.map {
+        $0.scaled(by: worldTileMax).turned(toward: nearCorner(eye: isometricSide))
+    }
+
+    /// Picture a cube with one corner at the origin and one vertical edge
+    /// toward the eye: this is the way from the origin to that edge. The
+    /// ground tile is the cube's bottom face, so it lies in the quadrant
+    /// nearest the eye, and the upright tiles are its two back faces,
+    /// meeting at the vertical axis behind it. An eye on an axis (Front, Top
+    /// and so on) counts as the positive side, so rounding can't flip a tile.
+    static func nearCorner(eye: SIMD3<Double>) -> SIMD3<Double> {
+        let slack = 1e-3 * simd_length(eye)
+        return SIMD3(eye.x < -slack ? -1 : 1, 1, eye.z < -slack ? -1 : 1)
+    }
 
     /// World units of an origin tile's outer edge for a gizmo unit.
     static func originTileScale(gizmoUnit: Double) -> Double {

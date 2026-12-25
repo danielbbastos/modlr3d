@@ -4,7 +4,8 @@
 //
 //  Phase D tranche 6: drag-to-reorder history steps. Backend (MoveFeatureCommand
 //  + graph re-eval + broken-ref surfacing) is unit-covered; this drives the
-//  History-panel drag and verifies it commits without error.
+//  History-panel drag and verifies it commits without error. Also slides the
+//  "Built to here" bar over a step and back.
 //
 
 import XCTest
@@ -107,5 +108,40 @@ final class HistoryReorderUITests: XCTestCase {
             app.descendants(matching: .any)
                 .matching(NSPredicate(format: "identifier BEGINSWITH 'HistoryRow-'")).count,
             2, "undoing the reorder keeps both features")
+    }
+
+    /// The bar slides above the only step, which rolls it back, and down again.
+    func testSlidingTheBarRollsBackAndForward() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["M3D_FRESH"] = "1"
+        app.launchEnvironment["M3D_RESET_STORE"] = "1"
+        app.launchEnvironment["M3D_DEBUG_SEED_FEATURE"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["HistoryButton"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["HistoryButton"].firstMatch.tap()
+
+        let line = app.descendants(matching: .any)["HistoryLine-Box"].firstMatch
+        let grip = app.descendants(matching: .any)["RollbackMarkerGrip"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(grip.frame.minY, line.frame.midY)
+
+        func slide(by dy: CGFloat) {
+            let start = grip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: dy)))
+        }
+        func waitForLine(rolledBack: Bool) {
+            let format = rolledBack ? "label CONTAINS 'Rolled back'" : "NOT label CONTAINS 'Rolled back'"
+            expectation(for: NSPredicate(format: format), evaluatedWith: line)
+            waitForExpectations(timeout: 10)
+        }
+        slide(by: -80)
+        waitForLine(rolledBack: true)
+        XCTAssertLessThan(grip.frame.maxY, line.frame.midY, "the bar is above the step")
+        XCTAssertTrue(app.buttons["ReturnToLatest"].exists)
+
+        slide(by: 80)
+        waitForLine(rolledBack: false)
+        XCTAssertGreaterThan(grip.frame.minY, line.frame.midY)
+        XCTAssertFalse(app.buttons["ReturnToLatest"].exists, "past the last step is the latest")
     }
 }

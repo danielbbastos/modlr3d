@@ -1367,6 +1367,18 @@ extension EditorViewModel {
         }
     }
 
+    /// Keep only the first `cut` steps built, wherever History's bar was left;
+    /// past the last step is the latest state.
+    func rollBack(toCut cut: Int, then: (@MainActor () -> Void)? = nil) {
+        prepareForHistoryChange()
+        let count = session.document.features.nodes.count
+        session.setRollback(cut >= count ? nil : max(cut, 0)) { [weak self] in
+            self?.sanitizeAfterHistoryChange()
+            self?.session.save()
+            then?()
+        }
+    }
+
     /// Clear the rollback marker, returning the model to its latest state
     /// (all nodes active). Newly restored bodies don't invalidate selection,
     /// but sanitize anyway for symmetry/safety.

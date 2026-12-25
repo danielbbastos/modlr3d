@@ -36,7 +36,7 @@ final class ExtrudeFlowUITests: XCTestCase {
     private func listedBodies(in app: XCUIApplication) -> XCUIElementQuery {
         app.buttons["ItemsButton"].tap()
         XCTAssertTrue(app.staticTexts["Bodies"].waitForExistence(timeout: 3))
-        return app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'ItemRow-Extrude'"))
+        return app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'ItemRow-Body'"))
     }
 
     func testTapProfileThenExtrudeButton() throws {

@@ -83,6 +83,8 @@ enum RebuildPlanner {
         }
 
         var commands: [DocumentCommand] = leadingCommands
+        // Names in use, to number each new body's (`newBodyName`).
+        var takenNames = Set(document.bodies.map(\.name))
         let affectedByErrors = Self.errorAffectedBodyIDs(in: editedGraph, errors: result.errors)
 
         // Replace bodies that still exist; add ones the graph newly produced.
@@ -126,7 +128,12 @@ enum RebuildPlanner {
                 after.faceMaterials = existing.faceMaterials
                 commands.append(ReplaceBodyCommand(title: title, before: existing, after: after))
             } else {
-                commands.append(AddBodyCommand(body: body, title: title))
+                // The replay names a body after its step ("Extrude"), the same
+                // for every such step and every pattern copy.
+                var added = body
+                added.name = document.newBodyName(for: body.id, taken: takenNames)
+                takenNames.insert(added.name)
+                commands.append(AddBodyCommand(body: added, title: title))
             }
         }
 

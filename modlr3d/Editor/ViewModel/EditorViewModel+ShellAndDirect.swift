@@ -1140,8 +1140,8 @@ extension EditorViewModel {
 
     /// Replace the body with the first half and add the second as a new body
     /// (one undo step — Keep Originals is what undo restores); both halves
-    /// end up selected. Halves are named "<name> A" / "<name> B" so the Items
-    /// Manager shows where they came from.
+    /// end up selected. The first keeps the body's name, the second is named
+    /// like a copy of it.
     func performSplit(of body: Body, halves: (Euclid.Mesh, Euclid.Mesh)) {
         guard !halves.0.polygons.isEmpty, !halves.1.polygons.isEmpty else {
             errorMessage = L("The cutter doesn't pass through the body — nothing to split.")
@@ -1154,7 +1154,7 @@ extension EditorViewModel {
         transformA.translation = pivotA
         let first = Body(
             id: body.id,
-            name: document.uniqueBodyName(base: "\(body.name) A"),
+            name: body.name,
             transform: transformA,
             primitive: nil,
             euclidMesh: halves.0.translated(by: Vector(-pivotA.x, -pivotA.y, -pivotA.z)),
@@ -1170,7 +1170,7 @@ extension EditorViewModel {
         var transformB = Transform3D.identity
         transformB.translation = pivotB
         let second = Body(
-            name: document.uniqueBodyName(base: "\(body.name) B"),
+            name: document.uniqueBodyName(base: body.name),
             transform: transformB,
             primitive: nil,
             euclidMesh: halves.1.translated(by: Vector(-pivotB.x, -pivotB.y, -pivotB.z)),

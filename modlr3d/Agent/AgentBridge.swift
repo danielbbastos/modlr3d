@@ -317,7 +317,8 @@ final class AgentBridge {
             }
             return await execOK(viewModel, reply)
 
-        case let .createSketch(name, plane):
+        case let .createSketch(given, plane):
+            let name = given ?? session.document.uniqueSketchName()
             let sketch = Sketch(name: name, plane: plane)
             session.perform(AddSketchCommand(sketch: sketch, title: "Add \(name)"))
             return await execOK(viewModel, ["sketchID": sketch.id.raw.uuidString,
