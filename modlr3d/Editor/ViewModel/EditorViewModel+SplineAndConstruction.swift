@@ -647,9 +647,7 @@ extension EditorViewModel {
         cancelTool()
         cancelTransientPicks()
         axisConstruction = construction
-        axisPicks = []
-        axisPickSources = []
-        pendingAxisPreview = nil
+        resetAxisState()
         axisLength = Self.defaultAxisLength(for: session.document)
         if let picked = seed.axisPick(for: construction) {
             axisPicks = [picked.pick]
@@ -669,13 +667,13 @@ extension EditorViewModel {
     func resetAxisState() {
         axisPicks = []
         axisPickSources = []
+        axisSnappedSpot = nil
         pendingAxisPreview = nil
     }
 
     /// Start the picks over without leaving the tool.
     func clearAxisPicks() {
-        axisPicks = []
-        axisPickSources = []
+        resetAxisState()
         recomputeAxisPreview()
     }
 
@@ -696,34 +694,36 @@ extension EditorViewModel {
 
     /// Tap while Add Axis is armed.
     func handleAxisReferenceTap(ray: Ray) {
-        lastAxisSpotSnapped = false
+        lastAxisSnappedSpot = nil
         guard let slots = axisConstruction.slots else {
             handleAutomaticAxisTap(ray: ray)
             return
         }
-        func spot(_ pick: AxisPick, snapped: Bool) -> ConstructionSource? {
+        // A snapped spot compares by the corner itself: its place on the face
+        // is worked out from each tap and differs a little every time.
+        func spot(_ pick: AxisPick, snapped: SIMD3<Double>?) -> ConstructionSource? {
             guard case let .planarFace(origin, _) = pick else { return nil }
-            return .point(origin, snapped: snapped)
+            return snapped.map { .point($0, snapped: true) } ?? .point(origin)
         }
-        let pickedSpots = axisPicks.map { spot($0, snapped: axisSpotSnapped) }
+        let pickedSpots = axisPicks.map { spot($0, snapped: axisSnappedSpot) }
         switch ConstructionPicker.slotTap(
             slots: slots, picked: axisPickSources, tolerance: constructionPickTolerance,
             spotRule: axisConstruction == .perpendicularToFaceAtPoint ? .own : .none,
-            pickedSpots: pickedSpots, spot: { spot($0, snapped: self.lastAxisSpotSnapped) },
+            pickedSpots: pickedSpots, spot: { spot($0, snapped: self.lastAxisSnappedSpot) },
             resolve: { self.resolveAxisTap($0, ray: ray) }
         ) {
         case let .append(pick, source):
             axisPicks.append(pick)
             axisPickSources.append(source)
-            axisSpotSnapped = lastAxisSpotSnapped
+            axisSnappedSpot = lastAxisSnappedSpot
         case let .move(index, pick, source):
             axisPicks[index] = pick
             axisPickSources[index] = source
-            axisSpotSnapped = lastAxisSpotSnapped
+            axisSnappedSpot = lastAxisSnappedSpot
         case let .restart(pick, source):
             axisPicks = [pick]
             axisPickSources = [source]
-            axisSpotSnapped = lastAxisSpotSnapped
+            axisSnappedSpot = lastAxisSnappedSpot
         case let .remove(index):
             removeAxisPicks(at: [index])
             return
@@ -796,7 +796,7 @@ extension EditorViewModel {
             // A notable point under the finger (a corner, a sketch point)
             // places the axis exactly; otherwise it goes where the tap landed.
             let notable = nearestNotablePoint(to: ray)
-            lastAxisSpotSnapped = notable != nil
+            lastAxisSnappedSpot = notable
             let at = notable.map { p -> SIMD3<Double> in
                 // Keep it on the face's plane so the axis starts on the face.
                 let n = simd_normalize(normal)
@@ -1432,7 +1432,7 @@ extension EditorViewModel {
                 settled.formUnion(meaning.covered)
                 settled.insert(i)
                 guard let run = meaning.run else { continue }
-                let points = ConstructionEdgeGraph.ordered(run.map { edges[$0] }).map(world)
+                let points = run.map(world)
                 guard let first = points.first, let last = points.last, points.count >= 2 else { continue }
                 let line = kind == .edge ? [first, last] : points
                 candidates.append(Candidate(kind: .bodyEdge, points: line,

@@ -58,9 +58,10 @@ nonisolated enum ConstructionSource: Equatable {
         case let (.originPlane(a), .originPlane(b)): return simd_length(a - b) < 1e-6
         case let (.worldAxis(a), .worldAxis(b)): return simd_length(a - b) < 1e-6
         case let (.point(a, snappedA), .point(b, snappedB)):
-            // Two snapped points are the same only exactly, so two corners
-            // a hair apart stay two picks; free spots share the screen reach.
-            let exact = 1e-9 * max(1, simd_length(a), simd_length(b))
+            // Two snapped points are the same only to the precision the
+            // mesh stores, so two corners a hair apart stay two picks; free
+            // spots share the screen reach.
+            let exact = 1e-6 * max(1, simd_length(a), simd_length(b))
             return simd_length(a - b) <= (snappedA || snappedB ? exact : tolerance)
         default: return false
         }
@@ -127,15 +128,19 @@ nonisolated enum ConstructionPicker {
                          hidden: HiddenLines = .bodyEdgesHidden,
                          isOccluded: ((SIMD3<Double>) -> Bool)? = nil) -> LineHit? {
         let dir = simd_normalize(rayDirection)
+        // A curve gives one hit per stretch in reach, so its visible part
+        // can still be taken where another part of it is hidden.
         var hits: [LineHit] = []
-        for candidate in candidates {
-            guard let hit = nearest(rayOrigin: rayOrigin, direction: dir, candidate: candidate),
-                  hit.distance <= tolerance else { continue }
-            hits.append(LineHit(candidate: candidate, distance: hit.distance, at: hit.at, rayT: hit.rayT))
+        var owner: [Int] = []
+        for (index, candidate) in candidates.enumerated() {
+            for hit in approaches(rayOrigin: rayOrigin, direction: dir, candidate: candidate, within: tolerance) {
+                hits.append(LineHit(candidate: candidate, distance: hit.distance, at: hit.at, rayT: hit.rayT))
+                owner.append(index)
+            }
         }
         // Hidden: a surface lies in front of the line's own nearest point
         // (`isOccluded`), or else beyond the surface under the tap. Asked
-        // lazily, best first, at most once per line.
+        // lazily, best first, at most once per stretch.
         var cache: [Int: Bool] = [:]
         func occluded(_ index: Int) -> Bool {
             if let known = cache[index] { return known }
@@ -160,15 +165,20 @@ nonisolated enum ConstructionPicker {
                 guard let closest = live.min(by: { hits[$0].distance < hits[$1].distance }) else { return nil }
                 if hides(closest) { live.removeAll { $0 == closest }; continue }
                 let band = hits[closest].distance + tieFraction * tolerance
-                let same = sameDistanceEpsilon * tolerance
-                guard let best = live.filter({ hits[$0].distance <= band }).min(by: { i, j in
-                    let a = hits[i], b = hits[j]
-                    if a.candidate.kind != b.candidate.kind { return a.candidate.kind < b.candidate.kind }
-                    // Lines in the same place on screen: the nearer one, so a
-                    // far edge seen straight on never beats the near one.
-                    if abs(a.distance - b.distance) <= same { return a.rayT < b.rayT }
-                    return a.distance < b.distance
-                }) else { return nil }
+                let inBand = live.filter { hits[$0].distance <= band }
+                guard let kind = inBand.map({ hits[$0].candidate.kind }).min() else { return nil }
+                let ofKind = inBand.filter { hits[$0].candidate.kind == kind }
+                guard let least = ofKind.map({ hits[$0].distance }).min() else { return nil }
+                // Lines in the same place on screen: the nearer one, so a
+                // far edge seen straight on never beats the near one, nor
+                // the back of a rim its front.
+                let samePlace = ofKind.filter { hits[$0].distance <= least + sameDistanceEpsilon * tolerance }
+                guard let front = samePlace.min(by: { hits[$0].rayT < hits[$1].rayT }) else { return nil }
+                // On that line, the point nearest the tap, not the nearest
+                // to the eye.
+                let best = samePlace.filter {
+                    owner[$0] == owner[front] && hits[$0].rayT <= hits[front].rayT + tolerance
+                }.min { hits[$0].distance < hits[$1].distance } ?? front
                 if hides(best) { live.removeAll { $0 == best }; continue }
                 return hits[best]
             }
@@ -183,27 +193,41 @@ nonisolated enum ConstructionPicker {
     /// Distances this close (a fraction of the tolerance) are the same place.
     static let sameDistanceEpsilon = 0.02
 
-    /// The ray's closest approach to a candidate's polyline.
-    private static func nearest(rayOrigin o: SIMD3<Double>, direction u: SIMD3<Double>,
-                                candidate: LineCandidate)
-        -> (distance: Double, rayT: Double, at: SIMD3<Double>)? {
+    /// Where the ray passes a candidate's polyline within `reach`: the
+    /// closest approach of each stretch about a quarter of the reach long,
+    /// so their number depends on the reach and not on the tessellation.
+    private static func approaches(rayOrigin o: SIMD3<Double>, direction u: SIMD3<Double>,
+                                   candidate: LineCandidate, within reach: Double)
+        -> [(distance: Double, rayT: Double, at: SIMD3<Double>)] {
+        var out: [(distance: Double, rayT: Double, at: SIMD3<Double>)] = []
         var best: (distance: Double, rayT: Double, at: SIMD3<Double>)?
+        var stretch = 0.0
+        func endStretch() {
+            if let best { out.append(best) }
+            best = nil
+            stretch = 0
+        }
         let points = candidate.points
-        guard points.count >= 2 else { return nil }
+        guard points.count >= 2 else { return [] }
         for i in 1..<points.count {
             let a = points[i - 1], b = points[i]
-            guard let hit = RevolveAxisPicker.rayDistance(
-                origin: o, direction: u, start: a, end: b, bounded: candidate.bounded),
-                  best == nil || hit.distance < best!.distance else { continue }
-            // The line's own point nearest the ray's closest point.
             let v = b - a
             let c = simd_dot(v, v)
-            guard c > 1e-18 else { continue }
-            var s = simd_dot(o + u * hit.rayT - a, v) / c
-            if candidate.bounded { s = min(max(s, 0), 1) }
-            best = (hit.distance, hit.rayT, a + v * s)
+            // A zero-length piece neither counts nor ends a stretch.
+            guard c > 1e-18, let hit = RevolveAxisPicker.rayDistance(
+                origin: o, direction: u, start: a, end: b, bounded: candidate.bounded) else { continue }
+            guard hit.distance <= reach else { endStretch(); continue }
+            if best == nil || hit.distance < best!.distance {
+                // The line's own point nearest the ray's closest point.
+                var s = simd_dot(o + u * hit.rayT - a, v) / c
+                if candidate.bounded { s = min(max(s, 0), 1) }
+                best = (hit.distance, hit.rayT, a + v * s)
+            }
+            stretch += c.squareRoot()
+            if stretch >= reach / 4 { endStretch() }
         }
-        return best
+        endStretch()
+        return out
     }
 
     /// Whether every point of a polyline lies on the line through its ends.
@@ -378,6 +402,16 @@ nonisolated struct ConstructionEdgeGraph {
     let edges: [SelectableEdge]
     private var byEndpoint: [SIMD3<Int64>: [Int]] = [:]
     private var byKernelEdge: [Int: [Int]] = [:]
+    /// Smooth chains already walked, and which one each segment is in.
+    private var smoothChains: [SmoothChain] = []
+    private var smoothChainOf: [Int: Int] = [:]
+
+    private struct SmoothChain {
+        var members: [Int]
+        var isStraight: Bool
+        /// The median piece length.
+        var typicalLength: Float
+    }
 
     init(edges: [SelectableEdge]) {
         self.edges = edges
@@ -417,58 +451,86 @@ nonisolated struct ConstructionEdgeGraph {
         return visited.sorted()
     }
 
+    private mutating func smoothChain(of seed: Int) -> SmoothChain {
+        if let known = smoothChainOf[seed] { return smoothChains[known] }
+        let members = chain(from: seed, maxTurnDegrees: 20)
+        let lengths = members.map { edges[$0].length }.sorted()
+        let chain = SmoothChain(members: members, isStraight: areCollinear(members),
+                                typicalLength: lengths[lengths.count / 2])
+        for i in members { smoothChainOf[i] = smoothChains.count }
+        smoothChains.append(chain)
+        return chain
+    }
+
+    /// Whether the pieces all lie on one line, whatever their order.
+    private func areCollinear(_ indices: [Int]) -> Bool {
+        let points = indices.flatMap { [SIMD3<Double>(edges[$0].start), SIMD3<Double>(edges[$0].end)] }
+        guard let any = points.first else { return false }
+        func farthest(from p: SIMD3<Double>) -> SIMD3<Double> {
+            points.max { simd_length_squared($0 - p) < simd_length_squared($1 - p) } ?? p
+        }
+        let end = farthest(from: any)
+        return ConstructionPicker.isStraight([end] + points + [farthest(from: end)])
+    }
+
     /// What a tapped segment means for a slot: for `.edge` its collinear
     /// run, refused (nil) when it is one facet of a round rim; for `.curve`
-    /// its smooth chain. `covered` lists the segments this answer settles,
-    /// so none of them is walked again this tap: a refused chain's facets,
-    /// but not a run in it long enough to be accepted on its own.
-    func meaning(of seed: Int, kind: ConstructionPickKind) -> (run: [Int]?, covered: [Int]) {
-        let smooth = chain(from: seed, maxTurnDegrees: 20)
-        guard kind == .edge else { return (smooth, smooth) }
-        let run = chain(from: seed, maxTurnDegrees: 1)
-        func straight(_ indices: [Int]) -> Bool {
-            ConstructionPicker.isStraight(Self.ordered(indices.map { edges[$0] }))
+    /// its smooth chain. The run is in order, end to end, in local space.
+    /// `covered` lists the segments this answer settles, so none of them is
+    /// walked again this tap: a refused chain's facets, but not a run in it
+    /// long enough to be accepted on its own.
+    mutating func meaning(of seed: Int, kind: ConstructionPickKind) -> (run: [SIMD3<Double>]?, covered: [Int]) {
+        let smooth = smoothChain(of: seed)
+        guard kind == .edge else {
+            let whole = path(through: seed, in: Set(smooth.members))
+            return (whole.points, whole.pieces)
         }
-        func lengthOf(_ indices: [Int]) -> Float { indices.reduce(0) { $0 + edges[$1].length } }
-        if straight(run) {
-            if straight(smooth) { return (run, run) }
+        let run = path(through: seed, in: Set(chain(from: seed, maxTurnDegrees: 1)))
+        if ConstructionPicker.isStraight(run.points) {
+            if smooth.isStraight { return (run.points, run.pieces) }
             // A bend continues the run: a real straight edge when clearly
             // longer than the pieces beside it, not one facet of a round rim.
-            let ends = run.flatMap { [edges[$0].start, edges[$0].end] }
-            let neighbours = smooth.filter { i in
-                !run.contains(i) && ends.contains {
-                    simd_length($0 - edges[i].start) < 1e-4 || simd_length($0 - edges[i].end) < 1e-4
-                }
-            }
-            if let longest = neighbours.map({ edges[$0].length }).max(), lengthOf(run) >= 3 * longest {
-                return (run, run)
-            }
+            let runPieces = Set(run.pieces)
+            let inChain = Set(smooth.members)
+            let keys = Set(run.pieces.flatMap {
+                [EdgeTopology.weldKey(edges[$0].start), EdgeTopology.weldKey(edges[$0].end)]
+            })
+            let longest = keys.flatMap { byEndpoint[$0] ?? [] }
+                .filter { inChain.contains($0) && !runPieces.contains($0) }
+                .map { edges[$0].length }.max()
+            let length = run.pieces.reduce(Float(0)) { $0 + edges[$1].length }
+            if let longest, length >= 3 * longest { return (run.points, run.pieces) }
         }
         // Refused: the chain's short pieces are refused alike; a piece long
         // next to them may still be its own straight run.
-        let lengths = smooth.map { edges[$0].length }.sorted()
-        let typical = lengths[lengths.count / 2]
-        return (nil, smooth.filter { edges[$0].length < 3 * typical })
+        return (nil, smooth.members.filter { edges[$0].length < 3 * smooth.typicalLength })
     }
 
-    /// Chain pieces end to end as points (local space).
-    static func ordered(_ chain: [SelectableEdge]) -> [SIMD3<Double>] {
-        guard let first = chain.first else { return [] }
-        var remaining = Array(chain.dropFirst())
-        var points = [SIMD3<Double>(first.start), SIMD3<Double>(first.end)]
-        func near(_ a: SIMD3<Double>, _ b: SIMD3<Float>) -> Bool { simd_length(a - SIMD3<Double>(b)) < 1e-4 }
-        while !remaining.isEmpty {
-            if let last = points.last, let i = remaining.firstIndex(where: { near(last, $0.start) || near(last, $0.end) }) {
-                let e = remaining.remove(at: i)
-                points.append(near(last, e.start) ? SIMD3<Double>(e.end) : SIMD3<Double>(e.start))
-            } else if let head = points.first,
-                      let i = remaining.firstIndex(where: { near(head, $0.start) || near(head, $0.end) }) {
-                let e = remaining.remove(at: i)
-                points.insert(near(head, e.start) ? SIMD3<Double>(e.end) : SIMD3<Double>(e.start), at: 0)
-            } else {
-                break
+    /// The pieces of `members` end to end through `seed`, walked both ways
+    /// until an end, a junction where more than two of them meet, or, for a
+    /// closed loop, `seed` again (the first point is then repeated last).
+    func path(through seed: Int, in members: Set<Int>) -> (points: [SIMD3<Double>], pieces: [Int]) {
+        var used: Set<Int> = [seed]
+        func walk(from start: SIMD3<Float>) -> (points: [SIMD3<Double>], pieces: [Int]) {
+            var points: [SIMD3<Double>] = []
+            var pieces: [Int] = []
+            var at = EdgeTopology.weldKey(start)
+            while true {
+                let here = (byEndpoint[at] ?? []).filter(members.contains)
+                guard here.count == 2, let next = here.first(where: { !used.contains($0) }) else { break }
+                used.insert(next)
+                pieces.append(next)
+                let e = edges[next]
+                let far = EdgeTopology.weldKey(e.start) == at ? e.end : e.start
+                points.append(SIMD3<Double>(far))
+                at = EdgeTopology.weldKey(far)
             }
+            return (points, pieces)
         }
-        return points
+        let after = walk(from: edges[seed].end)
+        let before = walk(from: edges[seed].start)
+        return (before.points.reversed() + [SIMD3<Double>(edges[seed].start), SIMD3<Double>(edges[seed].end)]
+                    + after.points,
+                before.pieces.reversed() + [seed] + after.pieces)
     }
 }

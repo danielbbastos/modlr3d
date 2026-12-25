@@ -939,4 +939,82 @@ final class ConstructionPickingTests: XCTestCase {
         vm.beginAxisTool(.alongEdge)
         XCTAssertTrue(vm.axisPicks.isEmpty, "hidden body edge")
     }
+
+    // MARK: Second review
+
+    func testARimSeenSideOnIsTakenByItsVisibleHalf() throws {
+        // Straight at the side, both halves of each rim fall on one line on
+        // screen; from slightly above, the bottom rim's back half passes
+        // nearer the tap than its front half but lies behind the cylinder.
+        for degrees in [0.0, 1.0] {
+            for (y, name) in [(10.0, "top"), (0.0, "bottom")] {
+                for x in [-2.3, 0.4, 3.1] {
+                    let vm = try makeViewModel()
+                    vm.orthographicEnabled = true
+                    vm.session.perform(AddBodyCommand(body: try revolvedBody(
+                        r0: 5, r1: 5, height: 10, exact: true, transform: Transform3D())))
+                    vm.beginPlaneTool(.onCurveAtPoint)
+                    let a = degrees * .pi / 180
+                    let view = SIMD3<Double>(0, -sin(a), -cos(a))
+                    let target = SIMD3(x, y, 0) // screen height between the halves
+                    vm.handle(.tap(ray: Ray(origin: SIMD3<Float>(target - view * 50), direction: SIMD3<Float>(view))))
+                    let label = "\(name) rim, \(degrees)°, x \(x)"
+                    guard case let .curve(points, at)? = vm.planePicks.first else {
+                        XCTFail("\(label): refused"); continue
+                    }
+                    for p in points { XCTAssertEqual(p.y, y, accuracy: 1e-3, label) }
+                    XCTAssertEqual(at.x, x, accuracy: 0.2, label)
+                    if name == "bottom" || degrees == 0 { XCTAssertGreaterThan(at.z, 0, "\(label): the front half") }
+                }
+            }
+        }
+    }
+
+    func testRetappingACornerFromAnotherAngleRemovesIt() throws {
+        let vm = try makeViewModel()
+        let box = try addBox(vm, centre: SIMD3(40.123, 5.037, 0.271))
+        let corner = SIMD3(box.max.x, box.max.y, box.max.z)
+        func tap(_ inward: Double, _ view: SIMD3<Double>) {
+            let target = corner + SIMD3(-inward, 0, -inward * 0.7)
+            let u = simd_normalize(view)
+            vm.handle(.tap(ray: Ray(origin: SIMD3<Float>(target - u * 73), direction: SIMD3<Float>(u))))
+        }
+        for i in 1...6 {
+            vm.beginAxisTool(.perpendicularToFaceAtPoint)
+            tap(0.03, SIMD3(-0.31, -0.83, -0.47))
+            XCTAssertEqual(vm.axisPicks.count, 1)
+            guard case let .planarFace(origin, _)? = vm.axisPicks.first else { return XCTFail("no pick") }
+            XCTAssertLessThan(simd_length(origin - corner), 1e-3, "snapped to the corner")
+            tap(0.03 + 0.011 * Double(i), SIMD3(-0.31 - 0.05 * Double(i), -0.83, 0.2))
+            XCTAssertTrue(vm.axisPicks.isEmpty, "angle \(i): the same corner removes it")
+        }
+    }
+
+    func testASnappedSpotIsForgottenWithItsPick() throws {
+        let vm = try makeViewModel()
+        let box = try addBox(vm, centre: SIMD3(40, 5, 0))
+        func snapToCorner() {
+            vm.beginAxisTool(.perpendicularToFaceAtPoint)
+            vm.handle(.tap(ray: down(box.max.x - 0.03, box.max.z - 0.03)))
+            XCTAssertNotNil(vm.axisSnappedSpot)
+        }
+        snapToCorner()
+        vm.clearAxisPicks()
+        XCTAssertNil(vm.axisSnappedSpot, "Clear")
+        snapToCorner()
+        vm.axisConstruction = .alongEdge
+        XCTAssertNil(vm.axisSnappedSpot, "another construction")
+        snapToCorner()
+        vm.cancelAxisTool()
+        XCTAssertNil(vm.axisSnappedSpot, "Cancel")
+
+        // A face selected first starts at its centre; a tap there removes it.
+        snapToCorner()
+        vm.cancelAxisTool()
+        selectTopFace(vm, box)
+        vm.beginAxisTool(.perpendicularToFaceAtPoint)
+        XCTAssertEqual(vm.axisPicks.count, 1, "seeded")
+        vm.handle(.tap(ray: down(box.centre.x + 0.02, box.centre.z + 0.01)))
+        XCTAssertTrue(vm.axisPicks.isEmpty)
+    }
 }

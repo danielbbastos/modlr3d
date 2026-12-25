@@ -186,4 +186,91 @@ final class ConstructionPickerTests: XCTestCase {
         XCTAssertFalse(a.isSame(as: .point(SIMD3(1.05, 0, 0)), tolerance: 0.16), "mixed: only exactly")
         XCTAssertTrue(ConstructionSource.point(SIMD3(1, 0, 0)).isSame(as: .point(SIMD3(1.05, 0, 0)), tolerance: 0.16))
     }
+
+    func testACurveIsTakenWhereItIsVisibleAndAtItsNearerPart() {
+        // A loop seen edge-on: the far side first, then the near side, both
+        // under the ray.
+        let loop = Candidate(kind: .bodyEdge, points: [
+            SIMD3(0.05, 0, -5), SIMD3(0.05, 0, 5), SIMD3(0.05, 10, 5), SIMD3(0.05, 10, -5), SIMD3(0.05, 0, -5),
+        ], source: .point(.zero))
+        let near = Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                   candidates: [loop], tolerance: 0.16)
+        XCTAssertEqual(near?.at.y ?? -1, 10, accuracy: 1e-9, "the near side")
+        // The part nearest the tap is hidden; the rest of the curve is not.
+        let bent = Candidate(kind: .bodyEdge, points: [
+            SIMD3(0.02, 0, -5), SIMD3(0.02, 0, 5), SIMD3(0.1, 10, 5), SIMD3(0.1, 10, -5),
+        ], source: .point(.zero))
+        let visible = Picker.pickLine(rayOrigin: down.origin, rayDirection: down.direction,
+                                      candidates: [bent], tolerance: 0.16) { $0.y < 5 }
+        XCTAssertEqual(visible?.at.y ?? -1, 10, accuracy: 1e-9)
+    }
+
+    func testAFineCurveIsTakenAtThePointNearestTheTap() {
+        // Running away from the eye, so nearer pieces are always at hand.
+        let points = (0...4000).map { i -> SIMD3<Double> in
+            let s = Double(i) / 2000 - 1
+            return SIMD3(0.08, 3 * s, s)
+        }
+        for order in [points, points.reversed()] {
+            var asked = 0
+            let hit = Picker.pickLine(
+                rayOrigin: down.origin, rayDirection: down.direction,
+                candidates: [Candidate(kind: .bodyEdge, points: order, source: .point(.zero))],
+                tolerance: 0.16) { _ in asked += 1; return true }
+            XCTAssertNil(hit, "all hidden")
+            XCTAssertLessThan(asked, 60, "asked per stretch, not per piece")
+            let taken = Picker.pickLine(
+                rayOrigin: down.origin, rayDirection: down.direction,
+                candidates: [Candidate(kind: .bodyEdge, points: order, source: .point(.zero))], tolerance: 0.16)
+            XCTAssertEqual(taken?.at.z ?? 1, 0, accuracy: 1e-3)
+        }
+    }
+
+    // MARK: Mesh edge graph
+
+    private func piece(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SelectableEdge {
+        SelectableEdge(start: a, end: b, normalA: SIMD3(0, 1, 0), normalB: SIMD3(0, 1, 0), isConvex: true)
+    }
+
+    func testAMeshCurveStopsAtAJunctionWithoutLosingThePiecesBeyond() {
+        // Two pieces run on from (2, 0, 0), both a gentle bend away.
+        let edges = [
+            piece(SIMD3(0, 0, 0), SIMD3(1, 0, 0)), piece(SIMD3(2, 0, 0), SIMD3(1, 0, 0)),
+            piece(SIMD3(2, 0, 0), SIMD3(3, 0, 0.1)), piece(SIMD3(2, 0, 0), SIMD3(3, 0, -0.1)),
+        ]
+        var graph = ConstructionEdgeGraph(edges: edges)
+        let stem = graph.meaning(of: 0, kind: .curve)
+        XCTAssertEqual(stem.run, [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(2, 0, 0)])
+        XCTAssertEqual(stem.covered.sorted(), [0, 1], "the branches can still be picked")
+        for branch in [2, 3] {
+            let own = graph.meaning(of: branch, kind: .curve)
+            XCTAssertEqual(own.run?.count, 2)
+            XCTAssertEqual(own.covered, [branch], "the tapped piece is always in its own curve")
+        }
+    }
+
+    func testALongMeshRimIsOrderedQuickly() {
+        let count = 10_000
+        func at(_ i: Int) -> SIMD3<Float> {
+            let a = 2 * Double.pi * Double(i % count) / Double(count)
+            return SIMD3(Float(100 * cos(a)), 0, Float(100 * sin(a)))
+        }
+        var order = Array(0..<count)
+        var generator = SystemRandomNumberGenerator()
+        order.shuffle(using: &generator)
+        let edges = order.map { $0 % 2 == 0 ? piece(at($0), at($0 + 1)) : piece(at($0 + 1), at($0)) }
+        var graph = ConstructionEdgeGraph(edges: edges)
+        let started = Date()
+        let rim = graph.meaning(of: 17, kind: .curve)
+        XCTAssertNil(graph.meaning(of: 17, kind: .edge).run, "one facet of a rim")
+        let seconds = Date().timeIntervalSince(started)
+        print("Long rim: \(seconds * 1000) ms")
+        XCTAssertLessThan(seconds, 2, "a rim is ordered in one walk")
+        guard let points = rim.run else { return XCTFail("refused") }
+        XCTAssertEqual(points.count, count + 1)
+        XCTAssertEqual(points.first, points.last, "closed")
+        for i in 1..<points.count where simd_length(points[i] - points[i - 1]) > 0.07 {
+            return XCTFail("a jump at \(i)")
+        }
+    }
 }

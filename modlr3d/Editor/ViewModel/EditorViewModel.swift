@@ -5519,11 +5519,11 @@ final class EditorViewModel {
     /// Where each of `axisPicks` came from, in step with it.
     var axisPickSources: [ConstructionSource] = []
 
-    /// Perpendicular to Face at Point: whether its spot snapped to a notable
-    /// point (then only that exact point is the same spot), and the same for
-    /// the tap being read.
-    var axisSpotSnapped = false
-    var lastAxisSpotSnapped = false
+    /// Perpendicular to Face at Point: the notable point its spot snapped to,
+    /// if any (then only that point is the same spot), and the same for the
+    /// tap being read.
+    var axisSnappedSpot: SIMD3<Double>?
+    var lastAxisSnappedSpot: SIMD3<Double>?
 
     /// How many mesh edge runs or chains the construction tools walked:
     /// once per chain near a tap, never once per facet.
@@ -5534,9 +5534,7 @@ final class EditorViewModel {
     var axisConstruction: AxisConstruction = .automatic {
         didSet {
             guard oldValue != axisConstruction else { return }
-            axisPicks = []
-            axisPickSources = []
-            recomputeAxisPreview()
+            clearAxisPicks()
         }
     }
 
