@@ -1129,10 +1129,11 @@ extension EditorViewModel {
         planeSizeOverride = size
     }
 
-    /// One grid step, landing on multiples of it.
+    /// One grid step, landing on multiples of it. The smallest is one step,
+    /// or the size it has when that is less.
     func stepPlaneSize(up: Bool) {
         let step = dragStepMM
-        setPlaneSize(max(Self.steppedRevolveElevation(planeSize, up: up, step: step), step))
+        setPlaneSize(max(Self.steppedRevolveElevation(planeSize, up: up, step: step), min(step, planeSize)))
     }
 
     /// Below this a plane could not be seen or tapped again.

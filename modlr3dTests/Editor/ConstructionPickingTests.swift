@@ -244,7 +244,9 @@ final class ConstructionPickingTests: XCTestCase {
             XCTAssertEqual(drawn, expected, "\(name): drawn")
             XCTAssertEqual(pickable, expected, "\(name): pickable")
         }
-        let planeWantsFace: Set<PlaneConstruction> = [.offset, .midplane, .parallelToFaceAtPoint]
+        let planeWantsFace: Set<PlaneConstruction> = [
+            .offset, .midplane, .parallelToFaceAtPoint, .throughEdgeAtAngle,
+        ]
         for construction in PlaneConstruction.allCases {
             let vm = try makeViewModel()
             vm.beginPlaneTool(construction)

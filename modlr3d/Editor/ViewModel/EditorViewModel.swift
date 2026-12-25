@@ -5522,21 +5522,21 @@ final class EditorViewModel {
     }
 
     /// Whether the origin tiles are drawn and can be picked: while the
-    /// plane or axis tool's next slot wants a face (once full, while a tap
-    /// may still switch or remove a picked tile). Never in
-    /// automatic axis, which draws no tiles.
+    /// plane or axis tool's next tap may pick a face, and while it may
+    /// still switch or remove a picked tile. Never in automatic axis, which
+    /// draws no tiles.
     var originTilesActive: Bool {
         let slots: [ConstructionPickKind]
         let filled: Int
         switch mode {
         case .pickingPlaneReferences:
             if planeConstruction.fillsInAnyOrder {
-                if let next = planeNextSlot { return next == .face }
-                // Full: a tap moves the point (Parallel to Face at Point),
-                // or switches the reference face (Through Edge at Angle),
-                // which is an origin plane only when one was chosen.
-                guard planeConstruction == .throughEdgeAtAngle,
-                      case .originPlane? = planePickSources.last else { return false }
+                if planePicks.isEmpty || planeNextSlot == .face { return true }
+                // The face is picked. Parallel to Face at Point's taps now
+                // move the point; Through Edge at Angle's switch the face,
+                // to another origin plane only when it is one.
+                guard planeConstruction == .throughEdgeAtAngle, let face = planePickIndex(.face),
+                      case .originPlane = planePickSources[face] else { return false }
                 return true
             }
             slots = planeConstruction.slots

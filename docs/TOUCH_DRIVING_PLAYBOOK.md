@@ -129,7 +129,9 @@ beside one already picked, it applies the tool like any tap on empty space.
   origin tiles or world axes. Every pick is highlighted whole. Tapping it
   again removes it, except where the spot matters (a plane or axis "at
   Point"): there a tap elsewhere on it moves the point. A face, plane or edge
-  selected before the tool starts fills its first slot.
+  selected before the tool starts fills its first slot; in the two tools
+  above that take their picks in either order it fills the slot of its kind,
+  and the point or the face beside the edge comes with it, as with a tap.
 - A hidden (consumed) sketch cannot be tapped for Extrude: show it from
   the Items panel (773,54) → its eye icon.
 - The sketch plane's origin has a dot and is a snap point on every plane,

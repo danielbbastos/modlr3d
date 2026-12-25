@@ -90,11 +90,18 @@ struct RingHandleOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
         .onChange(of: pillDrawn, initial: true) { _, isDrawn in
-            // Taken down as the tool closes, when it no longer owns the pill.
-            guard ownsValuePill || (reported && !isDrawn) else { return }
+            guard Self.reportsPill(isDrawn: isDrawn, owns: ownsValuePill, reported: reported,
+                                   toolOpen: viewModel.toolOutline != nil) else { return }
             reported = isDrawn
             if viewModel.valuePillOnScreen != isDrawn { viewModel.valuePillOnScreen = isDrawn }
         }
+    }
+
+    /// Whether this ring says if a value pill is up. Once it no longer owns
+    /// the pill it only takes back what it said, and not while another tool
+    /// is open: the flag is that tool's by then, in the same update.
+    static func reportsPill(isDrawn: Bool, owns: Bool, reported: Bool, toolOpen: Bool) -> Bool {
+        owns || (reported && !isDrawn && !toolOpen)
     }
 
     /// Where the pill goes as a field: clear of the keyboard, and far enough

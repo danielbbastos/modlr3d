@@ -282,6 +282,29 @@ final class PlaneHandlesTests: XCTestCase {
         XCTAssertTrue(vm.originTilesActive)
     }
 
+    /// An origin plane picked before the edge can still be switched and
+    /// taken back, and a body face hides the tiles until it is.
+    func testAnOriginPlaneMayComeBeforeTheEdge() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.throughEdgeAtAngle)
+        XCTAssertTrue(vm.originTilesActive)
+        let ground = down(1, 1), upright = front(1, 1)
+        vm.handle(.tap(ray: ground))
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.face])
+        assertClose(faceNormal(vm), SIMD3(0, 1, 0))
+        XCTAssertTrue(vm.originTilesActive, "to switch or take it back")
+        vm.handle(.tap(ray: upright))
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.face])
+        assertClose(faceNormal(vm), SIMD3(0, 0, 1))
+        vm.handle(.tap(ray: upright))
+        XCTAssertTrue(vm.planePicks.isEmpty)
+
+        vm.handle(.tap(ray: down(40, 0)))
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.face])
+        XCTAssertFalse(vm.originTilesActive)
+    }
+
     func testTheRingLiesInThePlaneItTurns() throws {
         let vm = try makeViewModel()
         try addBox(vm)
@@ -398,6 +421,37 @@ final class PlaneHandlesTests: XCTestCase {
         XCTAssertEqual(vm.session.document.planes.last?.size, 33)
         vm.beginPlaneTool(.midplane)
         XCTAssertNil(vm.planeSizeOverride)
+    }
+
+    func testSteppingTheSizeNeverGoesTheOtherWay() throws {
+        let vm = try makeViewModel()
+        vm.beginPlaneTool(.midplane)
+        let step = vm.dragStepMM
+        vm.setPlaneSize(step * 2.5)
+        vm.stepPlaneSize(up: false)
+        XCTAssertEqual(vm.planeSize, step * 2, accuracy: 1e-9)
+        vm.stepPlaneSize(up: false)
+        vm.stepPlaneSize(up: false)
+        XCTAssertEqual(vm.planeSize, step, accuracy: 1e-9)
+        vm.setPlaneSize(step * 0.5)
+        vm.stepPlaneSize(up: false)
+        XCTAssertEqual(vm.planeSize, step * 0.5, accuracy: 1e-9)
+        vm.stepPlaneSize(up: true)
+        XCTAssertEqual(vm.planeSize, step, accuracy: 1e-9)
+    }
+
+    /// The options button follows the pill: a ring that closes takes its
+    /// flag back, but never one another tool has raised meanwhile.
+    func testARingOnlyTakesBackItsOwnValuePill() {
+        func reports(_ drawn: Bool, owns: Bool, reported: Bool, open: Bool) -> Bool {
+            RingHandleOverlay.reportsPill(isDrawn: drawn, owns: owns, reported: reported, toolOpen: open)
+        }
+        XCTAssertTrue(reports(true, owns: true, reported: false, open: true))
+        XCTAssertTrue(reports(false, owns: true, reported: true, open: true))
+        XCTAssertTrue(reports(false, owns: false, reported: true, open: false), "the tool closed")
+        XCTAssertFalse(reports(false, owns: false, reported: true, open: true), "Sweep's path cancelled, back to Extrude")
+        XCTAssertFalse(reports(false, owns: false, reported: false, open: false))
+        XCTAssertFalse(reports(true, owns: false, reported: false, open: false))
     }
 
     // MARK: Dots
