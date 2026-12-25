@@ -67,14 +67,17 @@ nonisolated enum PlaneConstruction: String, CaseIterable, Codable, Sendable {
 /// The kind of reference a construction pick slot accepts.
 nonisolated enum ConstructionPickKind: String, Codable, Sendable {
     case point, face, edge, curve
+    /// A cylinder or cone face (Construct ▸ Axis only).
+    case roundFace
 
     /// The bar's prompt while this slot is the next one to fill.
     var prompt: String {
         switch self {
         case .point: return L("Tap a point")
         case .face: return L("Tap a flat face or plane")
-        case .edge: return L("Tap a straight edge")
-        case .curve: return L("Tap an edge or curve")
+        case .edge: return L("Tap a straight edge, line or axis")
+        case .curve: return L("Tap an edge or a sketch curve")
+        case .roundFace: return L("Tap a round face")
         }
     }
 }

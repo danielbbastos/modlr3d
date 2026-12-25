@@ -107,6 +107,16 @@ beside one already picked, it applies the tool like any tap on empty space.
   hint. The new plane is centred on that reference, not on the tap. Drag the
   arrow (grid steps, either side), or tap its value and type one (confirming
   applies it). Tapping another reference keeps the distance.
+- **Other planes and axes** (Reference ▸ Plane, Axis): an edge pick takes a
+  straight body edge, a sketch line or side, an existing axis, or a world
+  axis; Plane on Curve also takes sketch arcs, circles, ellipses and splines.
+  The nearest within 16 pt of the tap wins, so a tap just outside the body
+  still counts. Automatic axis reaches only 6 pt for a line, then takes the
+  round face, then the flat face or construction plane; it never offers the
+  origin tiles or world axes. Every pick is highlighted whole. Tapping it
+  again removes it, except where the spot matters (a plane or axis "at
+  Point"): there a tap elsewhere on it moves the point. A face, plane or edge
+  selected before the tool starts fills its first slot.
 - A hidden (consumed) sketch cannot be tapped for Extrude: show it from
   the Items panel (773,54) → its eye icon.
 - The sketch plane's origin has a dot and is a snap point on every plane,

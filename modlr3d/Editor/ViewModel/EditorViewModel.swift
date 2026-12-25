@@ -1524,7 +1524,7 @@ final class EditorViewModel {
                 color: SIMD4(0.0, 0.52, 1.0, 0.95)))
         }
 
-        // Construct ▸ Plane preview, plus the picked edges and curves.
+        // Construct ▸ Plane preview (its picks are highlighted below).
         if let pending = pendingPlanePreview {
             appendPlaneQuad(
                 pending.plane, size: pending.size,
@@ -1532,24 +1532,6 @@ final class EditorViewModel {
                 border: SIMD4(0.0, 0.52, 1.0, 0.9),
                 into: &scene
             )
-        }
-        if case .pickingPlaneReferences = mode {
-            var segments: [SIMD3<Float>] = []
-            for pick in planePicks {
-                let line: [SIMD3<Double>]
-                switch pick {
-                case let .edge(start, end, _): line = [start, end]
-                case let .curve(points, _): line = points
-                default: continue
-                }
-                for i in 1..<line.count {
-                    segments.append(SIMD3<Float>(line[i - 1]))
-                    segments.append(SIMD3<Float>(line[i]))
-                }
-            }
-            if !segments.isEmpty {
-                scene.sketchLines.append(SketchLineBatch(segments: segments, color: SIMD4(0.0, 0.52, 1.0, 1)))
-            }
         }
 
         // Inserted reference images (plan §B10): textured quads, plus an
@@ -1595,14 +1577,12 @@ final class EditorViewModel {
             // Origin tiles go in unscaled: the renderer resolves their size
             // per frame from its camera (see `worldPlaneTiles`).
             scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
-        case .pickingPlaneReferences where (planeNextSlot ?? planeConstruction.slots.first) == .face:
-            // Construct ▸ Plane waiting for a face or plane: the origin
-            // tiles, so an origin plane is something seen, never a guess.
-            // Construction planes are already drawn as quads above.
-            scene.planePickers = PlanePicking.originTiles
-            appendPlaneOffsetReferenceHighlight(into: &scene)
-        case .pickingPlaneReferences:
-            appendPlaneOffsetReferenceHighlight(into: &scene)
+        case .pickingPlaneReferences, .pickingAxisReferences:
+            // Construct ▸ Plane or Axis waiting for a face or plane: the
+            // origin tiles, so an origin plane is something seen, never a
+            // guess. Construction planes are already drawn as quads above.
+            if originTilesActive { scene.planePickers = PlanePicking.originTiles }
+            appendConstructionPickHighlights(into: &scene)
         default:
             break
         }
@@ -5540,14 +5520,54 @@ final class EditorViewModel {
 
     var axisPicks: [AxisPick] = []
 
+    /// Where each of `axisPicks` came from, in step with it.
+    var axisPickSources: [ConstructionSource] = []
+
+    /// Perpendicular to Face at Point: the notable point its spot snapped to,
+    /// if any (then only that point is the same spot), and the same for the
+    /// tap being read.
+    var axisSnappedSpot: SIMD3<Double>?
+    var lastAxisSnappedSpot: SIMD3<Double>?
+
+    /// How many mesh edge runs or chains the construction tools walked:
+    /// once per chain near a tap, never once per facet.
+    var constructionChainWalks = 0
+
     /// Which Construct ▸ Axis entry is armed. Switching it clears the picks:
     /// a tap means something different under each construction.
     var axisConstruction: AxisConstruction = .automatic {
         didSet {
             guard oldValue != axisConstruction else { return }
-            axisPicks = []
-            recomputeAxisPreview()
+            clearAxisPicks()
         }
+    }
+
+    /// The slot the next axis tap fills; nil when every slot is filled, and
+    /// always for automatic, which takes whatever is tapped.
+    var axisNextSlot: ConstructionPickKind? {
+        guard let slots = axisConstruction.slots else { return nil }
+        return axisPicks.count < slots.count ? slots[axisPicks.count] : nil
+    }
+
+    /// Whether the origin tiles are drawn and can be picked: while the
+    /// plane or axis tool's next slot wants a face (once full, while any
+    /// slot does, since a tap may then remove a picked tile). Never in
+    /// automatic axis, which draws no tiles.
+    var originTilesActive: Bool {
+        let slots: [ConstructionPickKind]
+        let filled: Int
+        switch mode {
+        case .pickingPlaneReferences:
+            slots = planeConstruction.slots
+            filled = planePicks.count
+        case .pickingAxisReferences:
+            guard let axisSlots = axisConstruction.slots else { return false }
+            slots = axisSlots
+            filled = axisPicks.count
+        default:
+            return false
+        }
+        return filled < slots.count ? slots[filled] == .face : slots.contains(.face)
     }
 
     /// Display extent of the axis being defined — the spec's Length parameter.
@@ -5568,7 +5588,7 @@ final class EditorViewModel {
             case .twoPoints: what = L("Tap a point")
             case .twoPlanes: what = L("Tap a flat face or plane")
             case .cylinder: what = L("Tap a round face")
-            case .alongEdge: what = L("Tap a straight edge")
+            case .alongEdge: what = ConstructionPickKind.edge.prompt
             case .perpendicularToFaceAtPoint: what = L("Tap a flat face where the axis goes")
             case .automatic: what = ""
             }
@@ -5593,11 +5613,6 @@ final class EditorViewModel {
 
     var canCommitAxis: Bool { pendingAxisPreview != nil }
 
-    /// How close to an edge a tap must land to mean "that edge", as a fraction
-    /// of the body's diagonal — proportional so it behaves the same on a 3 mm
-    /// part and a 3 m one.
-    static let axisEdgePickFraction = 0.04
-
     // MARK: - Construction planes (spec §6.1)
 
     /// Which Construct ▸ Plane entry is armed. Switching clears the picks.
@@ -5605,6 +5620,7 @@ final class EditorViewModel {
         didSet {
             guard oldValue != planeConstruction else { return }
             planePicks = []
+            planePickSources = []
             planeOffsetReference = nil
             endPlaneArrowEdit()
             recomputePlanePreview()
@@ -5613,6 +5629,9 @@ final class EditorViewModel {
 
     /// The references picked so far, in slot order.
     var planePicks: [ConstructionPick] = []
+
+    /// Where each of `planePicks` came from, in step with it.
+    var planePickSources: [ConstructionSource] = []
 
     /// Offset Plane's picked face or plane: where the new plane is anchored
     /// (not the tapped point), how big it is drawn, and what to highlight.

@@ -309,7 +309,7 @@ extension EditorViewModel {
         let tree = itemFolderTree
         guard tree.folder(id) != nil else { return }
         let keys = tree.keys(inSubtree: id)
-        dropPlaneOffsetReference(among: keys)
+        dropConstructionPicks(among: keys)
         var bodyIDs = Set<BodyID>()
         // Leave any state that points at a doomed item BEFORE snapshotting
         // the document for the delete commands (finishing a sketch can edit it).
@@ -401,7 +401,7 @@ extension EditorViewModel {
     /// The folder eye: hide everything inside, or show everything inside,
     /// as one undo step.
     func setItemFolderHidden(_ id: ItemFolderID, hidden: Bool) {
-        if hidden { dropPlaneOffsetReference(among: itemFolderTree.keys(inSubtree: id)) }
+        if hidden { dropConstructionPicks(among: itemFolderTree.keys(inSubtree: id)) }
         var commands: [DocumentCommand] = []
         for key in itemFolderTree.keys(inSubtree: id) {
             guard let current = isItemHidden(key), current != hidden else { continue }
@@ -503,9 +503,9 @@ extension EditorViewModel {
     func setItemHidden(_ item: DocumentItemRef, hidden: Bool) {
         if hidden {
             switch item {
-            case .body(let id): dropPlaneOffsetReference(among: [.body(id)])
-            case .plane(let id): dropPlaneOffsetReference(among: [.plane(id)])
-            case .sketch: break
+            case .body(let id): dropConstructionPicks(among: [.body(id)])
+            case .plane(let id): dropConstructionPicks(among: [.plane(id)])
+            case .sketch(let id): dropConstructionPicks(among: [.sketch(id)])
             }
         }
         session.perform(SetItemVisibilityCommand(item: item, isHidden: hidden))
@@ -529,6 +529,7 @@ extension EditorViewModel {
     func deleteItem(_ item: DocumentItemRef) {
         switch item {
         case .body(let id):
+            dropConstructionPicks(among: [.body(id)])
             if toolContext?.sourceBody == id { cancelTool() }
             // Any transient pick may reference the body (rotate baseline,
             // pattern source, blend/shell preview, boolean/split target) —
@@ -556,19 +557,21 @@ extension EditorViewModel {
             }
             return
         case .sketch(let id):
+            dropConstructionPicks(among: [.sketch(id)])
             if toolContext?.uses(id) == true { cancelTool() }
             if case .sketching(let active, _) = mode, active == id { finishSketch() }
             guard let command = DeleteSketchCommand(id: id, document: session.document) else { return }
             session.perform(command)
         case .plane(let id):
             guard let command = DeletePlaneCommand(id: id, document: session.document) else { return }
-            dropPlaneOffsetReference(among: [.plane(id)])
+            dropConstructionPicks(among: [.plane(id)])
             session.perform(command)
         }
         session.save()
     }
 
     func setAxisHidden(_ id: ConstructionAxisID, hidden: Bool) {
+        if hidden { dropConstructionPicks(among: [.axis(id)]) }
         session.perform(SetAxisHiddenCommand(id: id, hidden: hidden))
     }
 
@@ -583,6 +586,7 @@ extension EditorViewModel {
 
     func deleteAxis(_ id: ConstructionAxisID) {
         guard let command = DeleteAxisCommand(id: id, document: session.document) else { return }
+        dropConstructionPicks(among: [.axis(id)])
         session.perform(command)
     }
 
@@ -1322,7 +1326,7 @@ extension EditorViewModel {
         guard !bodies.isEmpty else { return }
         // A body that hides leaves the selection, and an edit on it ends.
         let hiding = Set(bodies.filter { !$0.isHidden }.map(\.id))
-        dropPlaneOffsetReference(among: hiding.map { .body($0) })
+        dropConstructionPicks(among: hiding.map { .body($0) })
         if !hiding.isDisjoint(with: selection) || toolContext.map({ $0.sourceBody.map(hiding.contains) ?? false }) == true {
             cancelTool()
             selection.subtract(hiding)
