@@ -903,11 +903,12 @@ extension EditorViewModel {
     func beginPlaneTool(_ construction: PlaneConstruction) {
         // A face already selected seeds a face-first construction, the
         // manual's "select, then choose the tool" route. A curved region has
-        // no plane to offer.
+        // no plane to offer, and an open offset step's face is where it was
+        // before the step.
         var seed: ConstructionPick?
         var seedReference: PlaneOffsetReference?
         if construction.slots.first == .face, case .faceSelected = mode, let context = toolContext,
-           !context.curvedRegion, let bodyID = context.sourceBody,
+           context.stepEdit == nil, !context.curvedRegion, let bodyID = context.sourceBody,
            let body = session.document.body(with: bodyID) {
             let reference = Self.bodyFaceReference(context: context, body: body)
             seed = .face(origin: reference.origin, normal: reference.normal)

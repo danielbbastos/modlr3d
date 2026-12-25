@@ -177,9 +177,11 @@ extension EditorViewModel {
 
     // MARK: Start and back out
 
-    /// A planar face is selected: Loft can start from it.
+    /// A planar face is selected: Loft can start from it. Not from a step
+    /// open from History, which stays the step.
     var canStartLoftFromFace: Bool {
-        guard let context = toolContext, context.loftDesign == nil, context.sketchID == nil,
+        guard let context = toolContext, context.stepEdit == nil,
+              context.loftDesign == nil, context.sketchID == nil,
               context.sourceBody != nil, !context.faceTriangles.isEmpty, !context.curvedRegion else { return false }
         switch mode {
         case .faceSelected, .extruding: return true

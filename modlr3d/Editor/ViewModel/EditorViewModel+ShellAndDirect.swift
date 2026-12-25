@@ -1215,9 +1215,10 @@ extension EditorViewModel {
     /// or — while a profile fill is armed for extrude — for the profile's
     /// sketch entities (patterned in-plane, spec §1.11).
     func beginPattern() {
+        // Read first: closing the picks closes a step open from History.
+        let armed: ToolContext? = if case .extruding = mode { toolContext } else { nil }
         cancelTransientPicks()
-        if case .extruding = mode, let context = toolContext,
-           case .extrude = context.kind, let sketchID = context.sketchID {
+        if let context = armed, case .extrude = context.kind, let sketchID = context.sketchID {
             var ids = context.profile.sourceEntityIDs
             for hole in context.holes {
                 ids.formUnion(hole.sourceEntityIDs)

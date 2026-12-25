@@ -872,6 +872,9 @@ extension EditorViewModel {
     /// transforms outside the undo stack until committed.
     func cancelTransientPicks(keepingBooleanTool: Bool = false) {
         cancelSymmetryAxisPick()
+        // A step open from History ends with whatever starts next: its faces
+        // and bodies are those from before the step, not the ones on screen.
+        if toolContext?.stepEdit != nil { cancelTool() }
         cancelBodyStepEdit()
         cancelRotateAxis()
         cancelTranslate()

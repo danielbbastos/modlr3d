@@ -298,6 +298,75 @@ final class HistoryOffsetFaceEditTests: XCTestCase {
         XCTAssertTrue(vm.canHoldSelect)
     }
 
+    /// The step works on its face as it was before it: whatever starts next
+    /// must not build on that.
+    func testASketchStartedFromAnOpenStepIgnoresItsOldFace() throws {
+        let f = try offset()
+        let vm = f.vm
+        let before = encoded(vm, f.offset), undo = undos(vm)
+        vm.selectHistoryRow(f.offset)
+        vm.setExtrudeDistance(6)
+        vm.startSketch(tool: .line)
+        settle(vm)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertNil(vm.openStepID)
+        let sketch = try XCTUnwrap(vm.activeSketch)
+        XCTAssertTrue(sketch.plane.isCoincident(with: vm.workPlane ?? vm.gridPosition.plane),
+                      "where a sketch starts with nothing picked")
+        XCTAssertEqual(encoded(vm, f.offset), before)
+        XCTAssertLessThanOrEqual(undos(vm), undo + 1, "the sketch at most, never the step")
+    }
+
+    func testAPlaneStartedFromAnOpenStepAsksForItsFace() throws {
+        let f = try offset()
+        let vm = f.vm
+        vm.selectHistoryRow(f.offset)
+        vm.beginPlaneTool(.offset)
+        settle(vm)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertNil(vm.planeOffsetReference)
+        XCTAssertTrue(vm.planePicks.isEmpty)
+        XCTAssertEqual(vm.mode, .pickingPlaneReferences)
+        vm.cancelPlaneTool()
+        // A face picked as usual still seeds it, where the face is now.
+        vm.handle(.tap(ray: Ray(origin: SIMD3(1, 40, 1), direction: SIMD3(0, -1, 0))))
+        vm.beginPlaneTool(.offset)
+        XCTAssertEqual(try XCTUnwrap(vm.planeOffsetReference).origin.y, f.top + 2, accuracy: 1e-6)
+    }
+
+    func testLoftIsNotOfferedOnAnOpenStep() throws {
+        let f = try offset()
+        let vm = f.vm
+        vm.handle(.tap(ray: Ray(origin: SIMD3(1, 40, 1), direction: SIMD3(0, -1, 0))))
+        XCTAssertTrue(vm.canStartLoftFromFace, "a face picked as usual")
+        vm.selectHistoryRow(f.offset)
+        XCTAssertFalse(vm.canStartLoftFromFace)
+        settle(vm)
+        vm.cancelToolFromPill()
+    }
+
+    func testToolsThatOnlyPickCloseAnOpenStep() throws {
+        let f = try offset()
+        let vm = f.vm
+        let before = encoded(vm, f.offset), undo = undos(vm)
+        for (name, start) in [("Axis", { vm.beginAxisTool() }), ("Section", { vm.beginSectionPlanePick() })]
+            as [(String, () -> Void)] {
+            vm.selectHistoryRow(f.offset)
+            vm.setExtrudeDistance(6)
+            start()
+            settle(vm)
+            XCTAssertNil(vm.toolContext, name)
+            XCTAssertNil(vm.openStepID, name)
+            XCTAssertNotEqual(vm.mode, .idle, "\(name) is armed")
+            XCTAssertEqual(try XCTUnwrap(vm.sceneBodies.first { $0.id == f.body }).meshRevision,
+                           vm.session.document.body(with: f.body)?.meshRevision, "\(name): the result shows again")
+            vm.cancelTransientPicks()
+            vm.mode = .idle
+        }
+        XCTAssertEqual(encoded(vm, f.offset), before)
+        XCTAssertEqual(undos(vm), undo)
+    }
+
     func testARefusedOffsetKeepsTheToolOpen() throws {
         let f = try offset()
         let vm = f.vm
