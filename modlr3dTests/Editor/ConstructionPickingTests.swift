@@ -89,8 +89,8 @@ final class ConstructionPickingTests: XCTestCase {
     }
 
     /// Off-centre on each origin tile (camera-less tiles span 0.3…2.3).
-    private let groundRay = Ray(origin: SIMD3(2.0, 5, -0.6), direction: SIMD3(0, -1, 0))
-    private let groundRayElsewhere = Ray(origin: SIMD3(1.2, 5, -1.4), direction: SIMD3(0, -1, 0))
+    private let groundRay = Ray(origin: SIMD3(2.0, 5, 0.6), direction: SIMD3(0, -1, 0))
+    private let groundRayElsewhere = Ray(origin: SIMD3(1.2, 5, 1.4), direction: SIMD3(0, -1, 0))
     private let frontRay = Ray(origin: SIMD3(2.0, 0.6, 5), direction: SIMD3(0, 0, -1))
 
     private func originTiles(_ vm: EditorViewModel) -> [PlanePickerTile] {
@@ -202,7 +202,7 @@ final class ConstructionPickingTests: XCTestCase {
         var vm = try makeViewModel()
         let plane = addLevelPlane(vm, y: 10)
         vm.beginAxisTool(.automatic)
-        vm.handle(.tap(ray: down(2, -0.6)))
+        vm.handle(.tap(ray: down(2, 0.6)))
         XCTAssertEqual(vm.axisPickSources, [.constructionPlane(plane.id)])
         XCTAssertEqual(vm.axisConstructionLabel, "Perpendicular to Face")
 
@@ -358,7 +358,7 @@ final class ConstructionPickingTests: XCTestCase {
             let vm = try makeViewModel()
             let plane = addLevelPlane(vm, y: 10)
             vm.beginPlaneTool(.midplane)
-            vm.handle(.tap(ray: down(2, -0.6)))
+            vm.handle(.tap(ray: down(2, 0.6)))
             vm.handle(.tap(ray: frontRay))
             XCTAssertEqual(vm.planePickSources.first, .constructionPlane(plane.id))
             XCTAssertEqual(vm.planePicks.count, 2)
@@ -425,7 +425,7 @@ final class ConstructionPickingTests: XCTestCase {
             let plane = addLevelPlane(vm, y: 10)
             let folder = vm.createItemFolder(containing: [.plane(plane.id)])
             vm.beginAxisTool(.twoPlanes)
-            vm.handle(.tap(ray: down(2, -0.6)))
+            vm.handle(.tap(ray: down(2, 0.6)))
             XCTAssertEqual(vm.axisPickSources, [.constructionPlane(plane.id)])
             change(vm, folder)
             XCTAssertTrue(vm.axisPicks.isEmpty, name)
@@ -1036,5 +1036,65 @@ final class ConstructionPickingTests: XCTestCase {
             return d - d.rounded()
         }
         for step in steps { XCTAssertEqual(step, steps[0] < 0 ? -0.125 : 0.125, accuracy: 0.01, "\(positions)") }
+    }
+
+    /// A rim or edge selected before the tool starts is the same curve, from
+    /// the same start and the same way round, as the one a tap takes.
+    func testASelectedRimOrEdgeRunsAsATappedOneDoes() throws {
+        let turned = Transform3D(translation: SIMD3(20, 0, 3),
+                                 rotation: simd_quatd(angle: 2.1, axis: SIMD3(0, 1, 0)))
+        func seeded(_ body: Body, _ edges: [SelectableEdge], _ tool: PlaneConstruction) throws -> EditorViewModel {
+            let vm = try makeViewModel()
+            vm.session.perform(AddBodyCommand(body: body))
+            vm.mode = .pickingBlendEdges(.fillet)
+            vm.blendBodyID = body.id
+            vm.blendSelectedEdges = edges
+            vm.beginPlaneTool(tool)
+            return vm
+        }
+        func tapped(_ body: Body, _ at: SIMD3<Double>, _ tool: PlaneConstruction) throws -> EditorViewModel {
+            let vm = try makeViewModel()
+            vm.session.perform(AddBodyCommand(body: body))
+            vm.beginPlaneTool(tool)
+            vm.handle(.tap(ray: down(at.x, at.z)))
+            return vm
+        }
+        for exact in [true, false] {
+            let body = try revolvedBody(r0: 5, r1: 5, height: 10, exact: exact, transform: turned)
+            let rim = EdgeTopology.selectableEdges(from: body.render).filter {
+                $0.start.y > 9.99 && $0.end.y > 9.99
+            }
+            guard case .curve(let expected, _)? = try tapped(
+                body, SIMD3(25.02, 10, 3), .onCurveAtPoint).planePicks.first else { return XCTFail("tap") }
+            XCTAssertEqual(expected.count, rim.count + 1)
+            for _ in 0..<4 {
+                guard case .curve(let points, _)? = try seeded(
+                    body, rim.shuffled(), .onCurveAtPoint).planePicks.first else { return XCTFail("seed") }
+                XCTAssertEqual(points, expected, "exact: \(exact)")
+            }
+        }
+
+        // Straight edges: the top ones of a box, exact and mesh.
+        for exact in [true, false] {
+            let vm = try makeViewModel()
+            let box = try addBox(vm)
+            var body = try XCTUnwrap(vm.session.document.body(with: box.id))
+            if !exact { body = Body(name: "Mesh", euclidMesh: body.euclidMesh(), revision: 1) }
+            body.transform = turned
+            let edges = EdgeTopology.selectableEdges(from: body.render)
+            let top = try XCTUnwrap(edges.map { max($0.start.y, $0.end.y) }.max())
+            let matrix = body.transform.matrixFloat
+            var compared = 0
+            for edge in edges where edge.start.y > top - 0.01 && edge.end.y > top - 0.01 {
+                let middle = matrix * SIMD4((edge.start + edge.end) / 2, 1)
+                guard case .edge(let a, let b, _)? = try tapped(
+                    body, SIMD3(Double(middle.x), 0, Double(middle.z)), .throughEdgeAtAngle).planePicks.first,
+                      case .edge(let c, let d, _)? = try seeded(
+                    body, [edge], .throughEdgeAtAngle).planePicks.first else { return XCTFail("exact: \(exact)") }
+                XCTAssertLessThan(simd_length(a - c) + simd_length(b - d), 1e-3, "exact: \(exact)")
+                compared += 1
+            }
+            XCTAssertEqual(compared, 4)
+        }
     }
 }

@@ -1647,22 +1647,27 @@ extension EditorViewModel {
         // A selected edge is one picked for a blend; not while a blend step
         // is open from History, whose edges belong to the body before it.
         if case .pickingBlendEdges = mode, blendEditingFeature == nil,
-           let body = blendSource, !body.isHidden, let first = blendSelectedEdges.first {
-            let edges = blendSelectedEdges
-            let chain = EdgeTopology.smoothChain(containing: first, in: edges, maxTurnDegrees: 20)
+           let body = blendSource, !body.isHidden, !blendSelectedEdges.isEmpty {
             let matrix = body.transform.matrixFloat
-            func world(_ p: SIMD3<Float>) -> SIMD3<Double> {
-                let w = matrix * SIMD4(p, 1)
+            func world(_ p: SIMD3<Double>) -> SIMD3<Double> {
+                let w = matrix * SIMD4(SIMD3<Float>(p), 1)
                 return SIMD3(Double(w.x), Double(w.y), Double(w.z))
             }
-            let aabb = body.render.localAABB
-            let scale = max(Double(simd_length(aabb.max - aabb.min)), 1)
-            if chain.count == edges.count,
-               let points = ConstructionPlaneKit.polyline(
-                   from: edges.map { (world($0.start), world($0.end)) }, tolerance: scale * 1e-6) {
-                if ConstructionPicker.isStraight(points), let start = points.first, let end = points.last {
-                    let ends = [start, end]
-                    seed.edge = (start, end, .bodyEdge(body.id, points: ends, meshRevision: body.meshRevision))
+            // Ordered as a tap orders it, so a position or an angle means
+            // the same whether the edge was selected or tapped.
+            var graph = ConstructionEdgeGraph(edges: blendSelectedEdges)
+            let meaning = graph.meaning(of: 0, kind: .curve)
+            if let points = meaning.run?.map(world), meaning.covered.count == blendSelectedEdges.count {
+                if ConstructionPicker.isStraight(points), var start = points.first, var end = points.last {
+                    let near = simd_length(end - start) * 1e-4
+                    if let exact = RevolveAxisPicker.straightEdges(
+                        kernelSegments: body.render.kernelEdgeSegments, kernelIDs: body.render.kernelEdgeIDs,
+                        meshSegments: [], transform: matrix).first(where: {
+                            simd_length($0.0 - end) <= near && simd_length($0.1 - start) <= near
+                        }) {
+                        (start, end) = exact
+                    }
+                    seed.edge = (start, end, .bodyEdge(body.id, points: [start, end], meshRevision: body.meshRevision))
                 }
                 seed.curve = (points, .bodyEdge(body.id, points: points, meshRevision: body.meshRevision))
             }
