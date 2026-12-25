@@ -95,7 +95,9 @@ beside one already picked, it applies the tool like any tap on empty space.
   its axes rotated: read `/v1/sketches` and convert. World-exact half-mm
   positions are reachable only to within that fraction (0.02 mm here).
 - **Origin plane picker tiles keep a constant size on screen**, at the
-  origin, whatever the zoom. For a sketch or a construction plane, a tap on
+  origin, whatever the zoom, and follow the view: the ground tile lies in the
+  quadrant nearest you and the two upright ones stand behind it, like the
+  bottom and back faces of a cube with an edge toward you. For a sketch or a construction plane, a tap on
   one wins over a body in front of it. To re-enter an existing plane sketch:
   arm a sketch tool, `view.front`, tap the blue tile (screenshot it), then
   pinch out. A sketch tool tap on a plane coincident with an existing sketch

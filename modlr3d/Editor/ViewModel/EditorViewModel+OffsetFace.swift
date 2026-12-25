@@ -847,7 +847,8 @@ extension EditorViewModel {
                 guard let self else { return }
                 if ui { self.toolCommit = nil }
                 var body = made
-                body.name = self.session.document.uniqueBodyName(base: title)
+                body.name = self.session.document.newBodyName(
+                    for: body.id, taken: Set(self.session.document.bodies.map(\.name)))
                 var commands: [DocumentCommand] = [AddBodyCommand(body: body, title: title)]
                 commands.append(contentsOf: hides)
                 if let node = self.toolFeatureNode(

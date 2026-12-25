@@ -77,8 +77,8 @@ final class SectionDisplayUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Choose a section plane"].waitForExistence(timeout: 3))
 
         // The ZX (ground) tile center projects here under the default camera
-        // (world (1.3, 0, -1.3); same projection math as the plane tests).
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.49)).tap()
+        // (the quadrant nearest the eye, +X +Z).
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.57)).tap()
 
         // Section active: picker pill gone, Flip/Off badges up.
         let flip = app.buttons["SectionFlip"]
@@ -121,7 +121,7 @@ final class SectionDisplayUITests: XCTestCase {
         openViewPanel(app, tab: "View")
         viewPanelRow(app, app.buttons["Section"]).tap()
         XCTAssertTrue(app.staticTexts["Choose a section plane"].waitForExistence(timeout: 3))
-        let zxTile = window.coordinate(withNormalizedOffset: CGVector(dx: 0.77, dy: 0.49))
+        let zxTile = window.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.57))
         zxTile.tap()
 
         let twoD = app.buttons["Section2D"], only = app.buttons["SectionOnly"]

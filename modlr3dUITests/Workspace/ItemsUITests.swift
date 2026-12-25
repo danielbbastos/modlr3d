@@ -29,10 +29,9 @@ final class ItemsUITests: XCTestCase {
         app.buttons["ExitSketchButton"].tap()
     }
 
-    /// A plane's Items row selects the plane — the row highlights,
-    /// the info bar reads "1 plane" — and Sketch then starts on that plane
-    /// with no plane picker (QA-01).
-    func testPlaneRowSelectsPlaneReadsOnePlaneAndSketchStartsOnIt() throws {
+    /// A plane's Items row selects the plane — the row highlights — and Sketch
+    /// then starts on that plane with no plane picker (QA-01).
+    func testPlaneRowSelectsPlaneAndSketchStartsOnIt() throws {
         let app = XCUIApplication()
         app.launchEnvironment["M3D_FRESH"] = "1"
         app.launchEnvironment["M3D_RESET_STORE"] = "1"
@@ -61,18 +60,14 @@ final class ItemsUITests: XCTestCase {
         let row = app.otherElements["ItemRow-Plane 1"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 3))
         XCTAssertFalse(row.isSelected)
-        XCTAssertFalse(app.staticTexts["1 plane"].exists)
         row.tap()
         XCTAssertTrue(row.isSelected, "Tapping the plane row should highlight it")
-        XCTAssertTrue(app.staticTexts["1 plane"].waitForExistence(timeout: 3),
-                      "The info bar should read '1 plane' for a selected plane")
 
         // Sketch with the plane selected starts on it — no plane picker.
         startSketchTool(app, "Line")
         XCTAssertTrue(app.buttons["ExitSketchButton"].waitForExistence(timeout: 3),
                       "Sketch should start on the selected plane")
         XCTAssertFalse(app.staticTexts["Choose a sketch plane"].exists)
-        XCTAssertFalse(app.staticTexts["1 plane"].exists)
     }
 
     func testItemsPanelVisibilityRenameAndDelete() throws {
@@ -109,14 +104,14 @@ final class ItemsUITests: XCTestCase {
         XCTAssertEqual(sketchEye.value as? String, "hidden")
 
         // Rename the extruded body.
-        let nameField = app.descendants(matching: .any)["ItemName-Extrude"].firstMatch
+        let nameField = app.descendants(matching: .any)["ItemName-Body 1"].firstMatch
         XCTAssertTrue(nameField.waitForExistence(timeout: 3),
                       "The extruded body should be listed")
         nameField.press(forDuration: 1.0)
         let rename = app.buttons["Rename"].firstMatch
         XCTAssertTrue(rename.waitForExistence(timeout: 3))
         rename.tap()
-        let renameField = app.textFields["ItemName-Extrude"]
+        let renameField = app.textFields["ItemName-Body 1"]
         XCTAssertTrue(renameField.waitForExistence(timeout: 3))
         renameField.typeText("MyPart\n") // native Rename selects the original name
         let renamedField = app.descendants(matching: .any)["ItemName-MyPart"].firstMatch

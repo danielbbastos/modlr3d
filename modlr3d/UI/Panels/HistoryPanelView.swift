@@ -7,8 +7,8 @@
 //  on and its main value. Tapping a row opens the step in its tool (or
 //  selects its bodies) and keeps the row selected, expanded to Roll Back to
 //  Here, Skip and a ⋯ menu. The "Built to here" marker sits after the last
-//  active step; drag the line onto a row to roll back there. Drag a row onto
-//  another to reorder.
+//  active step; it slides up and down the list, and the rows make room for it
+//  (`HistoryMarkerDrag`). Drag a row onto another to reorder.
 //
 
 import SwiftUI
@@ -16,15 +16,46 @@ import SwiftUI
 struct HistoryPanelView: View {
     @Bindable var viewModel: EditorViewModel
 
-    /// `AppDragPayload.kind` of a dragged row and of the rollback marker.
+    /// `AppDragPayload.kind` of a dragged row.
     static let featureDragKind = "feature"
-    static let rollbackDragKind = "historyRollback"
+
+    private static let rowSpacing: CGFloat = 2
+    private static let viewportSpace = "HistoryViewport"
+    private static let listSpace = "HistoryList"
+
+    @State private var markerDrag: HistoryMarkerDrag?
+    /// False again when the drag ends or the system takes the touch away.
+    @GestureState private var markerTouched = false
+    @State private var layout = HistoryListLayout()
+    /// -1 while the bar is held at the list's top edge, 1 at its bottom one.
+    @State private var autoScroll: CGFloat = 0
+
+    /// The drag, unless the history changed since it began: the rebuild it
+    /// asked for landed, or something else edited the steps.
+    private func liveDrag(cut: Int, count: Int) -> HistoryMarkerDrag? {
+        guard let markerDrag, markerDrag.startCut == cut, markerDrag.stepCount == count else { return nil }
+        return markerDrag
+    }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            list
+                .task(id: autoScroll) { await scrollWhileHeld(proxy) }
+        }
+        // Width and height come from `ResizableSidePanel`: full height,
+        // drag-resizable; the list scrolls inside.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+        .accessibilityIdentifier("HistoryPanel")
+    }
+
+    private var list: some View {
         let rows = viewModel.historyRows
         let cut = viewModel.rollbackIndex ?? rows.count
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
+        let drag = liveDrag(cut: cut, count: rows.count)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Self.rowSpacing) {
                 HStack {
                     sectionHeader(L("History"))
                     Spacer()
@@ -50,38 +81,123 @@ struct HistoryPanelView: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     // `rollbackToFeature` keeps its row active, so the marker
                     // sits right after the last active row.
-                    if index == cut { rollbackMarker }
+                    if index == cut { rollbackMarker(rows, cut: cut, drag: drag) }
                     if row.matchesFilter {
-                        rowView(row, index: index)
+                        rowView(row, index: index, isPastMarker: index >= (drag?.cut ?? cut))
+                            .onGeometryChange(for: CGRect.self) {
+                                $0.frame(in: .named(Self.listSpace))
+                            } action: { layout.rows[row.id] = $0 }
+                            // One piece while it moves, its text included.
+                            .geometryGroup()
+                            .offset(y: drag?.rowOffset(index: index) ?? 0)
                     }
                 }
-                if !rows.isEmpty, cut >= rows.count { rollbackMarker }
-                // Dropping the marker past the last row returns to the latest.
-                Color.clear
-                    .frame(maxWidth: .infinity, minHeight: 28)
-                    .contentShape(Rectangle())
-                    .dropDestination(for: AppDragPayload.self) { items, _ in
-                        guard items.contains(where: { $0.kind == Self.rollbackDragKind }) else { return false }
-                        viewModel.clearRollback()
-                        return true
-                    }
-                    .accessibilityHidden(true)
+                if !rows.isEmpty, cut >= rows.count { rollbackMarker(rows, cut: cut, drag: drag) }
             }
             .padding(12)
+            .coordinateSpace(name: Self.listSpace)
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named(Self.viewportSpace))
+            } action: { frame in
+                layout.content = frame
+                followFinger()
+            }
+            .id(Self.listSpace)
         }
-        // Width and height come from `ResizableSidePanel`: full height,
-        // drag-resizable; the list scrolls inside.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
-        .accessibilityIdentifier("HistoryPanel")
+        .scrollDisabled(drag != nil)
+        .coordinateSpace(name: Self.viewportSpace)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { layout.viewportHeight = $0 }
+        .onChange(of: markerTouched) { _, touched in
+            // The system took the touch: the bar goes back.
+            guard !touched, let markerDrag, !markerDrag.isSettling else { return }
+            autoScroll = 0
+            withAnimation(.snappy(duration: 0.2)) { self.markerDrag = nil }
+        }
+        .onChange(of: viewModel.session.isRebuildPending) { _, pending in
+            // Also when the rebuild was cancelled: the bar goes back.
+            if !pending, markerDrag?.isSettling == true { markerDrag = nil }
+        }
+    }
+
+    // MARK: Dragging the bar
+
+    private func markerGesture(_ rows: [EditorViewModel.FeatureRow], cut: Int) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.viewportSpace))
+            .updating($markerTouched) { _, touched, _ in touched = true }
+            .onChanged { value in
+                if markerDrag?.isSettling != false {
+                    layout.startY = value.startLocation.y - layout.content.minY
+                    markerDrag = HistoryMarkerDrag(
+                        startCut: cut, stepCount: rows.count,
+                        rows: rows.enumerated().compactMap { index, row in
+                            guard row.matchesFilter, let frame = layout.rows[row.id] else { return nil }
+                            return .init(index: index, minY: frame.minY, maxY: frame.maxY)
+                        },
+                        markerMinY: layout.marker.minY, markerMaxY: layout.marker.maxY,
+                        spacing: Self.rowSpacing)
+                }
+                layout.fingerY = value.location.y
+                followFinger()
+                autoScroll = HistoryMarkerDrag.autoScroll(
+                    from: value.startLocation.y, to: value.location.y, height: layout.viewportHeight)
+            }
+            .onEnded { _ in dropMarker() }
+    }
+
+    /// Moves the bar to the finger, over a list that may itself be scrolling.
+    private func followFinger() {
+        guard let drag = markerDrag, !drag.isSettling else { return }
+        var next = drag
+        next.travel = layout.fingerY - layout.content.minY - layout.startY
+        guard next != drag else { return }
+        if next.slot == drag.slot {
+            markerDrag = next
+        } else {
+            withAnimation(.snappy(duration: 0.2)) { markerDrag = next }
+        }
+    }
+
+    /// The bar slides into its gap, then the history rolls to it. It is shown
+    /// there until the rebuild lands and the list has it in that place.
+    private func dropMarker() {
+        autoScroll = 0
+        guard var drag = markerDrag else { return }
+        let count = viewModel.historyRows.count
+        guard liveDrag(cut: viewModel.rollbackIndex ?? count, count: count) != nil else {
+            markerDrag = nil
+            return
+        }
+        drag.isSettling = true
+        withAnimation(.snappy(duration: 0.2)) {
+            markerDrag = drag
+        } completion: {
+            guard drag.cut != drag.startCut, viewModel.historyRows.count == drag.stepCount else {
+                markerDrag = nil
+                return
+            }
+            viewModel.rollBack(toCut: drag.cut) { markerDrag = nil }
+        }
+    }
+
+    /// Scrolls while the bar is held at an edge of the list.
+    private func scrollWhileHeld(_ proxy: ScrollViewProxy) async {
+        guard autoScroll != 0 else { return }
+        while !Task.isCancelled {
+            let room = layout.content.height - layout.viewportHeight
+            guard room > 0 else { return }
+            let offset = min(max(-layout.content.minY + autoScroll * 5, 0), room)
+            // The whole list is the target, so the anchor is the offset.
+            proxy.scrollTo(Self.listSpace, anchor: UnitPoint(x: 0, y: offset / room))
+            try? await Task.sleep(for: .milliseconds(16))
+        }
     }
 
     @ViewBuilder
-    private func rowView(_ row: EditorViewModel.FeatureRow, index: Int) -> some View {
+    private func rowView(_ row: EditorViewModel.FeatureRow, index: Int, isPastMarker: Bool) -> some View {
         let isSelected = viewModel.historySelection == row.id
         HistoryRowView(
             row: row,
+            isPastMarker: isPastMarker,
             isSelected: isSelected,
             onSelect: { viewModel.selectHistoryRow(row.id) },
             onRename: { viewModel.renameFeature(row.id, to: $0) },
@@ -115,13 +231,8 @@ struct HistoryPanelView: View {
         }
     }
 
-    /// A row dropped here moves to this row's place; the marker dropped here
-    /// rolls back to just after this row.
+    /// A row dropped here moves to this row's place.
     private func drop(_ items: [AppDragPayload], onto row: EditorViewModel.FeatureRow, index: Int) -> Bool {
-        if items.contains(where: { $0.kind == Self.rollbackDragKind }) {
-            viewModel.rollbackToFeature(row.id)
-            return true
-        }
         guard let str = items.first(where: { $0.kind == Self.featureDragKind })?.id,
               let uuid = UUID(uuidString: str) else { return false }
         viewModel.moveFeature(FeatureID(raw: uuid), to: index)
@@ -153,15 +264,21 @@ struct HistoryPanelView: View {
         .padding(.bottom, 2)
     }
 
-    /// "Built to here": a thin accent line after the last active step. The
-    /// whole line drags onto another row; the grip says so.
-    private var rollbackMarker: some View {
+    /// "Built to here": a thin accent line after the last active step. All of
+    /// it slides up and down the list; the grip says so.
+    private func rollbackMarker(_ rows: [EditorViewModel.FeatureRow], cut: Int,
+                                drag: HistoryMarkerDrag?) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "line.3.horizontal")
                 .font(.caption2.weight(.bold))
                 .frame(width: 24, height: 20)
                 .accessibilityLabel(L("Built to here"))
-                .accessibilityHint(L("Drag onto a step to roll back to it"))
+                .accessibilityValue(cut > 0 && cut <= rows.count ? rows[cut - 1].name : "")
+                .accessibilityHint(L("Moves through the steps to roll the design back"))
+                .accessibilityAdjustableAction { direction in
+                    let next = direction == .increment ? cut + 1 : cut - 1
+                    if (0...rows.count).contains(next) { viewModel.rollBack(toCut: next) }
+                }
                 .accessibilityIdentifier("RollbackMarkerGrip")
             Text("Built to here")
                 .font(.caption2.weight(.semibold))
@@ -173,12 +290,24 @@ struct HistoryPanelView: View {
         .foregroundStyle(.tint)
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
-        .contentShape(Rectangle())
-        .draggable(AppDragPayload(kind: Self.rollbackDragKind, id: "marker")) {
-            Label(L("Built to here"), systemImage: "line.3.horizontal")
-                .font(.caption).padding(6)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        // Readable over the row it is crossing.
+        .background {
+            if drag != nil {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.thickMaterial)
+            }
         }
+        // Taller than it looks: a finger rarely lands on a thin line.
+        .contentShape(Rectangle().inset(by: -8))
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .named(Self.listSpace))
+        } action: { layout.marker = $0 }
+        .offset(y: drag?.markerOffset ?? 0)
+        // Under the finger it follows at once; only the rows are animated.
+        .transaction { if let drag, !drag.isSettling { $0.animation = nil } }
+        // Before the list's own scrolling, which wants the same movement.
+        .highPriorityGesture(markerGesture(rows, cut: cut))
+        .allowsHitTesting(drag?.isSettling != true)
+        .zIndex(1)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("RollbackMarker")
     }
@@ -192,11 +321,29 @@ struct HistoryPanelView: View {
     }
 }
 
+/// Where the list's parts were last laid out. A class, so that writing it does
+/// not redraw the list.
+private final class HistoryListLayout {
+    /// In the list's own space, without the offsets of a drag at its start.
+    var rows: [FeatureID: CGRect] = [:]
+    var marker: CGRect = .zero
+    /// The whole list, in the visible part's space: `minY` is how far it has
+    /// scrolled.
+    var content: CGRect = .zero
+    var viewportHeight: CGFloat = 0
+    /// Where the bar was taken, in the list's space, and the finger now, in
+    /// the visible part's.
+    var startY: CGFloat = 0
+    var fingerY: CGFloat = 0
+}
+
 /// One history action. Collapsed: one line, tappable everywhere. Selected:
 /// highlighted, with the error or warning text, the step's own fields when
 /// no tool opens for it, and Roll Back to Here, Skip and ⋯.
 private struct HistoryRowView: View {
     let row: EditorViewModel.FeatureRow
+    /// Below the "Built to here" bar, also while it is being dragged.
+    let isPastMarker: Bool
     let isSelected: Bool
     let onSelect: () -> Void
     let onRename: (String) -> Void
@@ -221,7 +368,7 @@ private struct HistoryRowView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     /// Skipped, or past the rollback marker: its bodies are absent.
-    private var dimmed: Bool { row.suppressed || row.isRolledBack }
+    private var dimmed: Bool { row.suppressed || isPastMarker }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -345,8 +492,7 @@ private struct HistoryRowView: View {
         .padding(.bottom, 6)
     }
 
-    /// The error or warning in words, and the fields of a step a tap does not
-    /// open in a tool.
+    /// The error or warning in words, and the step's own fields.
     @ViewBuilder
     private var details: some View {
         if row.hasError, let text = row.errorText {
@@ -375,7 +521,7 @@ private struct HistoryRowView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("HistoryWarningText-\(row.name)")
         }
-        if !row.opensInTool {
+        if row.showsFields {
             HistoryRowFields(
                 row: row,
                 onEditScalar: onEditScalar,

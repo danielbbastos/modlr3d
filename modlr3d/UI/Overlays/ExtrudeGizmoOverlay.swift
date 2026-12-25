@@ -228,14 +228,12 @@ struct ExtrudeGizmoOverlay: View {
         }
     }
 
-    /// Shell's arrow lies flat on the open face, and Offset Plane's stands
-    /// over its picked face, whose selection tint is the handle's own blue:
-    /// a white rim keeps it visible there.
+    /// Shell's arrow lies flat on the open face, whose selection tint is the
+    /// handle's own blue: a white rim keeps it visible there. No other
+    /// tool's arrow has one.
     private var outlinesHandle: Bool {
-        switch viewModel.mode {
-        case .pickingShellFaces, .pickingPlaneReferences: return true
-        default: return false
-        }
+        if case .pickingShellFaces = viewModel.mode { return true }
+        return false
     }
 
     /// The handle's colours: the move gizmo's lit blue (a bright top, walls

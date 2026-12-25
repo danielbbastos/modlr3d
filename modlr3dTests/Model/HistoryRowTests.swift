@@ -270,7 +270,7 @@ final class HistoryRowTests: XCTestCase {
         XCTAssertFalse(box.opensInTool)
     }
 
-    func testASkippedOrRolledBackRowKeepsItsFields() async throws {
+    func testASkippedRowKeepsItsFieldsAndARolledBackOneHidesThem() async throws {
         let vm = try makeViewModel()
         let s = await steps(vm)
         func row(_ id: FeatureID) throws -> EditorViewModel.FeatureRow {
@@ -283,6 +283,7 @@ final class HistoryRowTests: XCTestCase {
         vm.selectHistoryRow(s.fillet)
         XCTAssertFalse(try row(s.fillet).opensInTool, "no tool opens: the row has its fields")
         XCTAssertFalse(try row(s.fillet).scalars.isEmpty)
+        XCTAssertTrue(try row(s.fillet).showsFields)
         vm.editFeatureScalar(s.fillet, key: .primary, value: 2)
         await vm.session.rebuildsSettled()
         XCTAssertEqual(try row(s.fillet).valueText, "2 mm")
@@ -294,6 +295,36 @@ final class HistoryRowTests: XCTestCase {
         await vm.session.rebuildsSettled()
         XCTAssertTrue(try row(s.fillet).opensInTool, "the last active step")
         XCTAssertFalse(try row(s.shell).opensInTool, "rolled back")
+        XCTAssertFalse(try row(s.shell).showsFields, "past the bar an edit does nothing")
+    }
+
+    func testRollBackToACutAndToTheLatest() async throws {
+        let vm = try makeViewModel()
+        let session = vm.session
+        for name in ["A", "B", "C"] {
+            session.recordAndRebuild([FeatureNode(
+                name: name,
+                kind: .primitive(spec: .box(width: 1, depth: 1, height: 1), placement: .identity),
+                outputBodyIDs: [BodyID()])], title: name, mode: .inline)
+        }
+        XCTAssertEqual(session.document.bodies.count, 3)
+
+        var landed = false
+        vm.rollBack(toCut: 1) { landed = true }
+        await session.rebuildsSettled()
+        XCTAssertTrue(landed)
+        XCTAssertEqual(session.document.features.rollbackIndex, 1)
+        XCTAssertEqual(session.document.bodies.count, 1)
+
+        vm.rollBack(toCut: 0)
+        await session.rebuildsSettled()
+        XCTAssertEqual(session.document.features.rollbackIndex, 0)
+        XCTAssertTrue(session.document.bodies.isEmpty)
+
+        vm.rollBack(toCut: 3)
+        await session.rebuildsSettled()
+        XCTAssertNil(session.document.features.rollbackIndex, "past the last step is the latest")
+        XCTAssertEqual(session.document.bodies.count, 3)
     }
 
     func testARowTappedWhileSketchingLeavesTheSketchProperly() async throws {

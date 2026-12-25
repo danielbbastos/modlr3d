@@ -158,6 +158,14 @@ final class ProjectArchiveTests: XCTestCase {
                        "a moved section view keeps its offset under its new id")
     }
 
+    func testRemapCarriesRemovedBodyNamesToTheNewBodyIDs() throws {
+        var archive = try sampleArchive()
+        archive.removedBodyNames = try JSONEncoder().encode([bodyID.raw.uuidString: "Bracket"])
+        let remapped = archive.remappingAllUUIDs()
+        let names = try JSONDecoder().decode([String: String].self, from: XCTUnwrap(remapped.removedBodyNames))
+        XCTAssertEqual(names, [try XCTUnwrap(remapped.bodies.first).id.uuidString: "Bracket"])
+    }
+
     func testRemapLeavesBinaryBlobsUntouched() throws {
         let archive = try sampleArchive()
         let remapped = archive.remappingAllUUIDs()
