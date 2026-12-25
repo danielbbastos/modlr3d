@@ -716,6 +716,8 @@ extension EditorViewModel {
             showNotice(L("Move needs a flat face — this one is curved"))
             return
         }
+        // A reopened offset step never turns into a face move.
+        if isEditingOffsetFaceStep { return }
         if case .faceSelected = mode {
             axisEntryPart = nil
             scaleEntryActive = false
@@ -745,6 +747,7 @@ extension EditorViewModel {
     /// tapers the solid (scaling the face about its centre); on any other
     /// selection it falls back to the numeric scale-factor entry.
     func beginScaleTool() {
+        if isEditingOffsetFaceStep { return }
         if selectionIsCurvedFace {
             showNotice(L("Scale needs a flat face — this one is curved"))
             return
@@ -772,6 +775,7 @@ extension EditorViewModel {
     /// so a ring drag rotates the face about its centre (tilt/twist the solid);
     /// on any other selection it falls back to the axis-pick body rotate.
     func beginRotateTool() {
+        if isEditingOffsetFaceStep { return }
         if selectionIsCurvedFace {
             showNotice(L("Rotate needs a flat face — this one is curved"))
             return
@@ -868,6 +872,10 @@ extension EditorViewModel {
     /// transforms outside the undo stack until committed.
     func cancelTransientPicks(keepingBooleanTool: Bool = false) {
         cancelSymmetryAxisPick()
+        // A step open from History ends with whatever starts next: its faces
+        // and bodies are those from before the step, not the ones on screen.
+        if toolContext?.stepEdit != nil { cancelTool() }
+        cancelBodyStepEdit()
         cancelRotateAxis()
         cancelTranslate()
         cancelAlign()

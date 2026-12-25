@@ -139,7 +139,9 @@ extension EditorViewModel {
         case .idle, .selected, .editingPrimitive:
             return (selection, livePick)
         case .faceSelected(let id):
-            guard let context = toolContext, !isComputingFaceCommit, extrudeDragAnchor == nil,
+            // An open History step's faces are on its body as it was before it.
+            guard let context = toolContext, context.stepEdit == nil,
+                  !isComputingFaceCommit, extrudeDragAnchor == nil,
                   abs(context.distance ?? 0) <= 1e-4, context.angle == nil,
                   !faceMoveActive, !faceScaleActive, !faceRotateActive,
                   let body = session.document.body(with: id) else { return nil }

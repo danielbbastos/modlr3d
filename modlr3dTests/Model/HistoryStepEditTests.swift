@@ -381,6 +381,32 @@ final class HistoryStepEditTests: XCTestCase {
         XCTAssertEqual(distance(vm, f.base)?.value, 6)
     }
 
+    func testTheAxisToolClosesAnOpenExtrudeStep() throws {
+        let f = try extruded()
+        let vm = f.vm
+        let before = encoded(vm, f.base)
+        vm.selectHistoryRow(f.base)
+        vm.setExtrudeDistance(6)
+        vm.beginAxisTool()
+        settle(vm)
+        XCTAssertNil(vm.toolContext)
+        XCTAssertNil(vm.openStepID)
+        XCTAssertEqual(vm.mode, .pickingAxisReferences)
+        XCTAssertEqual(encoded(vm, f.base), before)
+    }
+
+    func testPatternFromAnOpenExtrudeStepStillTakesItsProfile() throws {
+        let f = try extruded()
+        let vm = f.vm
+        vm.selectHistoryRow(f.base)
+        vm.beginPattern()
+        XCTAssertNil(vm.toolContext)
+        XCTAssertEqual(vm.mode, .patterning)
+        XCTAssertEqual(vm.patternState?.sketchID, f.sketch.id)
+        vm.cancelPattern()
+        settle(vm)
+    }
+
     func testUndoWhileEditingClosesTheEdit() throws {
         let f = try extruded()
         let vm = f.vm

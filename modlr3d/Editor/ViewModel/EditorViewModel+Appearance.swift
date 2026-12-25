@@ -450,6 +450,18 @@ extension EditorViewModel {
     }
 
     private func routeTap(ray: Ray) {
+        // A reopened Move step takes taps on its gizmo only; a Mirror step
+        // takes a plane. Neither selects anything.
+        if case .editingMoveStep = mode { return }
+        // A reopened offset step: faces of its body join or leave, nothing else.
+        if isEditingOffsetFaceStep {
+            toggleOffsetFaceStepFace(ray: ray)
+            return
+        }
+        if case .editingMirrorStep = mode {
+            handleMirrorStepTap(ray: ray)
+            return
+        }
         // Shift-click a second face while one is selected: a quick
         // face-to-face measurement in the info bar (spec §16.3), without
         // Measure mode. Any other tap ends it.
@@ -551,6 +563,8 @@ extension EditorViewModel {
             handleImprintTap(target: target, ray: ray)
         case .patterning:
             break // parameters live in the pattern bar; Apply/Cancel there
+        case .editingMoveStep, .editingMirrorStep:
+            break // routed before the mixed pick (`routeTap`)
         case .rotatingAroundAxis:
             handleRotateAxisTap(ray: ray)
         case .translating:
@@ -597,6 +611,12 @@ extension EditorViewModel {
     }
 
     private func routeDoubleTap(ray: Ray) {
+        // A step open in its tool stays open: a body does nothing, empty
+        // space fits the view.
+        if bodyStepEdit != nil || isEditingOffsetFaceStep {
+            if HitTester.pickBody(ray: ray, in: scene) == nil { cameraControl?.fitScene() }
+            return
+        }
         // Measure keeps double-taps to itself: Object Measurements takes the
         // whole body; a point pick treats it as one more tap (two corners
         // tapped quickly can land inside the double-tap window).

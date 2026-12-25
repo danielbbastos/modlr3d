@@ -36,6 +36,7 @@ extension EditorViewModel {
         case .plane: canCommitPlane
         case .rotate: rotateAxisState?.hasAxis == true
         case .pattern: patternState != nil
+        case .move, .mirror: bodyStepEdit != nil
         case .scale, .primitive: true
         case .union, .subtract, .intersect: canCommitBooleanTool
         case .imprint, nil: false
@@ -56,6 +57,7 @@ extension EditorViewModel {
         case .scale: cancelScaleEntry()
         case .rotate: cancelRotateAxis()
         case .pattern: cancelPattern()
+        case .move, .mirror: cancelBodyStepEdit()
         case .primitive:
             loadPrimitiveDraft() // what was typed is not wanted
             finishEditing()
@@ -80,6 +82,7 @@ extension EditorViewModel {
         case .scale: commitScale(factor: scalePendingFactor)
         case .rotate: commitRotateAxis()
         case .pattern: commitPattern()
+        case .move, .mirror: applyBodyStepEdit()
         case .primitive:
             commitPrimitiveDraft()
             finishEditing()

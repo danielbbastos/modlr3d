@@ -301,6 +301,7 @@ extension EditorViewModel {
     /// with nothing changed. An Apply has read what it needs before this.
     func prepareForHistoryChange() {
         if toolContext?.stepEdit != nil { cancelTool() }
+        cancelBodyStepEdit()
         if blendEditingFeature != nil || shellEditingFeature != nil || deleteFaceEditingFeature != nil {
             resetBlendState()
             resetShellState()

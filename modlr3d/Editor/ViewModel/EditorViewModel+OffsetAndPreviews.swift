@@ -121,8 +121,7 @@ extension EditorViewModel {
     ///   `makeWatertight()` seam-weld is skipped — the raw boolean renders fine
     ///   and only the committed mesh needs to be watertight.
     func faceModifiedMesh(_ context: ToolContext, distance: Double, finalize: Bool = true) -> Euclid.Mesh? {
-        guard let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID)
+        guard let source = faceToolSource(context)
         else { return nil }
 
         // Cylindrical side push/pull: rebuild the whole cylinder at the new
@@ -656,8 +655,7 @@ extension EditorViewModel {
             }
         } else if OCCTKernel.useOCCTAsSourceOfTruth, context.cylinderFace == nil,
                   context.booleanOverride == .auto,
-                  let sourceID = context.sourceBody,
-                  let source = session.document.body(with: sourceID), source.brep != nil,
+                  let source = faceToolSource(context), source.brep != nil,
                   let inputs = pushPullInputs(context, source: source, distance: current,
                                               skipValidation: skipValidation) {
             submitFacePreview(inputs)
@@ -861,7 +859,7 @@ extension EditorViewModel {
               !facePreviewIsStale, case .extrude(let current) = context.kind else { return false }
         let isAnalyticPushPull = !context.isOffsetFace && !context.extrudesFacePrism
             && context.booleanOverride == .auto && context.cylinderFace == nil
-            && context.sourceBody.flatMap { session.document.body(with: $0)?.brep } != nil
+            && faceToolSource(context)?.brep != nil
         let isAnalyticPrism = context.extrudesFacePrism
             && (abs(current) <= 1e-4 || facePrismInputs(context, distance: current) != nil)
         guard (context.isOffsetFace && !context.extrudesFacePrism) || isAnalyticPushPull || isAnalyticPrism else {
@@ -955,8 +953,7 @@ extension EditorViewModel {
     /// actor on a private copy before replacing the source body (preserving the
     /// pivot, rotation/scale baked in on the mesh fallback).
     func commitFaceOperation(_ context: ToolContext, distance: Double) {
-        guard let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID)
+        guard let source = faceToolSource(context)
         else {
             cancelTool()
             return
@@ -999,7 +996,7 @@ extension EditorViewModel {
                           current.sourceBody == context.sourceBody,
                           case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
                           self.session.changeCount == dispatchedChangeCount,
-                          let live = self.session.document.body(with: id),
+                          let live = self.faceToolSource(current), live.id == id,
                           live.meshRevision == source.meshRevision else { return }
                     switch outcome {
                     case let .success(after):
@@ -1123,8 +1120,7 @@ extension EditorViewModel {
         guard context.extrudesFacePrism,
               abs(distance) > 1e-4,
               context.extraProfiles.isEmpty,
-              let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID),
+              let source = faceToolSource(context),
               let inputs = facePrismInputs(context, distance: distance),
               case let .prism(_, _, _, _, _, _, _, op, _) = inputs.op
         else { return false }
@@ -1187,7 +1183,7 @@ extension EditorViewModel {
                   current.booleanOverride == context.booleanOverride,
                   case .extrude(let now) = current.kind, abs(now - distance) < 1e-9,
                   self.session.changeCount == dispatchedChangeCount,
-                  let live = self.session.document.body(with: id),
+                  let live = self.faceToolSource(current), live.id == id,
                   live.meshRevision == source.meshRevision else { return }
             switch outcome {
             case let .success(after):

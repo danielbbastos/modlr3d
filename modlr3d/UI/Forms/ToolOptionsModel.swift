@@ -226,6 +226,8 @@ nonisolated enum BodyTool: Equatable, Sendable {
     case chamfer, fillet, shell, replaceFace, deleteFace, imprint
     case axis, plane
     case scale, rotate, pattern
+    /// A Move / Rotate / Scale or Mirror step reopened from History.
+    case move, mirror
     case primitive
     case union, subtract, intersect
 
@@ -244,6 +246,8 @@ nonisolated enum BodyTool: Equatable, Sendable {
         case .pickingPlaneReferences: return .plane
         case .rotatingAroundAxis: return .rotate
         case .patterning: return .pattern
+        case .editingMoveStep: return .move
+        case .editingMirrorStep: return .mirror
         case .editingPrimitive: return editingPrimitive ? .primitive : nil
         case .pickingBooleanTool(let kind): return BodyTool(boolean: kind)
         default: return nil
@@ -371,6 +375,27 @@ nonisolated enum BodyToolText {
     static func deleteFaceInstruction(hasBody: Bool) -> String {
         hasBody ? L("Tap the faces to delete") : L("Tap a body to edit")
     }
+
+    /// A reopened transform step is named after what it does, as its glyph
+    /// is: Scale, else Rotate, else Move.
+    enum MoveStepTitle: Equatable { case move, rotate, scale }
+
+    static func moveStepTitle(_ delta: Transform3D) -> MoveStepTitle {
+        if abs(delta.scale - 1) > 1e-9 { return .scale }
+        if abs(abs(delta.rotation.real) - 1) > 1e-9 { return .rotate }
+        return .move
+    }
+
+    static func moveStepName(_ title: MoveStepTitle) -> String {
+        switch title {
+        case .move: L("Move")
+        case .rotate: L("Rotate")
+        case .scale: L("Scale")
+        }
+    }
+
+    static var moveStepInstruction: String { L("Drag the arrows or rings, or set the values") }
+    static var mirrorStepInstruction: String { L("Tap a face or plane to mirror across") }
 
     static func rotateInstruction(hasAxis: Bool) -> String {
         hasAxis ? L("Drag to rotate (5° steps), or type an angle") : L("Tap a sketch line, or pick a world axis")

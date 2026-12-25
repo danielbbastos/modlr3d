@@ -53,7 +53,7 @@ Captured on iPad from the current `main` build (adapts automatically to light an
 
 ### Parametric History & Variables
 
-- **History panel:** inspect, edit, and reorder earlier modeling steps; downstream geometry rebuilds automatically. Each action is one line with its tool's icon, what it worked on and its main value. Tapping an extrude, revolve, sweep, loft, fillet, chamfer, shell, delete-face or boolean step reopens it in its tool on the model.
+- **History panel:** inspect, edit, and reorder earlier modeling steps; downstream geometry rebuilds automatically. Each action is one line with its tool's icon, what it worked on and its main value. Tapping an extrude, revolve, sweep, loft, fillet, chamfer, shell, offset-face, delete-face, boolean, move, rotate, scale, mirror or pattern step reopens it in its tool on the model.
 - **Variables panel:** define named parameters and use them in expressions throughout dimensions and features.
 - **Versions:** built-in design version snapshots via the gallery's version history view.
 

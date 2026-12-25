@@ -120,7 +120,12 @@ final class HistoryRowTests: XCTestCase {
         XCTAssertTrue(EditorViewModel.reopensInTool(.loft(sections: [], boolean: BooleanIntent(op: .newBody,
                                                                                               resolvedTargets: []))))
         XCTAssertTrue(EditorViewModel.reopensInTool(extrude([profile(sketchA)])))
-        XCTAssertFalse(EditorViewModel.reopensInTool(.pattern(body: body, spec: PatternSpec(kind: .linear, count: 2))))
+        XCTAssertTrue(EditorViewModel.reopensInTool(.pattern(body: body, spec: PatternSpec(kind: .linear, count: 2))))
+        XCTAssertTrue(EditorViewModel.reopensInTool(.transform(body: body, delta: .identity)))
+        XCTAssertTrue(EditorViewModel.reopensInTool(.mirror(body: body, plane: PlaneRef(source: .ground),
+                                                            keepOriginal: true)))
+        XCTAssertFalse(EditorViewModel.reopensInTool(.primitive(spec: .box(width: 1, depth: 1, height: 1),
+                                                                placement: .identity)))
     }
 
     // MARK: In the editor

@@ -515,8 +515,7 @@ extension EditorViewModel {
                 // along included, which the mesh preview cannot do.
                 if OCCTKernel.useOCCTAsSourceOfTruth, context.cylinderFace == nil,
                    context.booleanOverride == .auto,
-                   let sourceID = context.sourceBody,
-                   let source = session.document.body(with: sourceID), source.brep != nil {
+                   let source = faceToolSource(context), source.brep != nil {
                     let inputs = pushPullInputs(context, source: source, distance: distance,
                                                 skipValidation: skipValidation)
                     if faceDragInBackground, let inputs {
@@ -731,8 +730,7 @@ extension EditorViewModel {
         case .newBody: return nil
         }
         guard OCCTKernel.useOCCTAsSourceOfTruth, abs(distance) > 1e-4,
-              let sourceID = context.sourceBody,
-              let source = session.document.body(with: sourceID), source.brep != nil
+              let source = faceToolSource(context), source.brep != nil
         else { return nil }
         // Only a cut backs off the face: an Intersect started inside the body
         // would keep a 1 µm slab of it when the prism points away.
@@ -944,7 +942,7 @@ extension EditorViewModel {
     }
 
     func sourceScale(_ context: ToolContext) -> Double {
-        context.sourceBody.flatMap { session.document.body(with: $0) }?.transform.scale ?? 1
+        faceToolSource(context)?.transform.scale ?? 1
     }
 
     func beginExtrudeArrowEdit() { editingExtrudeArrow = true }
@@ -1069,7 +1067,8 @@ extension EditorViewModel {
         // A step edited from History: Done, the typed pill, Return and Apply
         // (and a sweep's empty tap; an extrude's or revolve's does nothing)
         // all write into that step. Never a new one.
-        if toolContext?.stepEdit != nil {
+        // Offset Face goes through its own commit, which writes the step.
+        if toolContext?.stepEdit != nil, !isEditingOffsetFaceStep {
             commitStepEdit()
             return
         }

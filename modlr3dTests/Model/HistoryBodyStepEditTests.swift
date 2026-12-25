@@ -1,0 +1,768 @@
+//
+//  HistoryBodyStepEditTests.swift
+//  modlr3dTests
+//
+//  Move / Rotate / Scale, Mirror and Pattern steps reopened in their tool
+//  from History: opened with what they recorded, the step's result taken
+//  away, and Apply written into the same step as one undo step, never a new
+//  one.
+//
+
+import SwiftData
+import XCTest
+import simd
+import Euclid
+@testable import modlr3d
+
+@MainActor
+final class HistoryBodyStepEditTests: XCTestCase {
+    private static var retained: [EditorViewModel] = []
+
+    private func waitUntil(_ what: String, timeout: TimeInterval = 20, _ done: @escaping () -> Bool) {
+        let landed = expectation(description: what)
+        func poll() {
+            if done() { landed.fulfill() } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+            }
+        }
+        poll()
+        wait(for: [landed], timeout: timeout)
+    }
+
+    private func makeViewModel() throws -> EditorViewModel {
+        let schema = Schema([Project.self, PersistedBody.self, PersistedSketch.self,
+                             PersistedPlane.self, PersistedImage.self, PersistedSymbol.self])
+        let container = try ModelContainer(
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = ModelContext(container)
+        let project = Project(name: "Body Step Edit")
+        context.insert(project)
+        let vm = EditorViewModel(project: project, modelContext: context)
+        Self.retained.append(vm)
+        return vm
+    }
+
+    private func settle(_ vm: EditorViewModel) {
+        waitUntil("rebuilt") { !vm.session.isRebuildPending }
+    }
+
+    private func kind(_ vm: EditorViewModel, _ id: FeatureID) -> FeatureKind? {
+        vm.session.document.features.node(id)?.kind
+    }
+
+    private func encoded(_ vm: EditorViewModel, _ id: FeatureID) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return vm.session.document.features.node(id).flatMap { try? encoder.encode($0) }
+    }
+
+    private func nodes(_ vm: EditorViewModel) -> Int { vm.session.document.features.nodes.count }
+    private func undos(_ vm: EditorViewModel) -> Int { vm.session.undoStack.undoCommands.count }
+
+    private func record(_ vm: EditorViewModel, _ nodes: [FeatureNode]) {
+        vm.session.recordAndRebuild(nodes, title: "Steps") {}
+        settle(vm)
+        XCTAssertTrue(vm.session.lastEvalErrors.isEmpty, "\(vm.session.lastEvalErrors)")
+    }
+
+    private func centre(_ vm: EditorViewModel, _ body: BodyID) -> SIMD3<Double>? {
+        guard let body = vm.session.document.body(with: body) else { return nil }
+        let b = EditorViewModel.worldBounds(of: body)
+        return SIMD3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2)
+    }
+
+    private func size(_ vm: EditorViewModel, _ body: BodyID) -> Double? {
+        guard let body = vm.session.document.body(with: body) else { return nil }
+        let b = EditorViewModel.worldBounds(of: body)
+        return b.max.x - b.min.x
+    }
+
+    private func assertClose(_ a: SIMD3<Double>?, _ b: SIMD3<Double>, _ message: String = "",
+                             file: StaticString = #filePath, line: UInt = #line) {
+        guard let a else { return XCTFail("missing \(message)", file: file, line: line) }
+        XCTAssertLessThan(simd_distance(a, b), 1e-6, "\(a) vs \(b) \(message)", file: file, line: line)
+    }
+
+    private func box(_ x: Double, size: Double = 4) -> (node: FeatureNode, body: BodyID, ref: BodyRef) {
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(x, 0, 0)
+        let body = BodyID()
+        let node = FeatureNode(name: "Box", kind: .primitive(
+            spec: .box(width: size, depth: size, height: size), placement: placement), outputBodyIDs: [body])
+        return (node, body, BodyRef(producer: node.id, bodyID: body))
+    }
+
+    private func shift(_ x: Double, _ y: Double = 0, _ z: Double = 0) -> Transform3D {
+        var delta = Transform3D.identity
+        delta.translation = SIMD3(x, y, z)
+        return delta
+    }
+
+    // MARK: Fixtures
+
+    struct Moved {
+        var vm: EditorViewModel
+        var body: BodyID
+        var ref: BodyRef
+        var move: FeatureID
+        var start: SIMD3<Double>
+    }
+
+    /// A box moved 10 along X by a transform step.
+    private func moved(_ delta: Transform3D? = nil) throws -> Moved {
+        let vm = try makeViewModel()
+        let b = box(0)
+        record(vm, [b.node])
+        let start = try XCTUnwrap(centre(vm, b.body))
+        let move = FeatureNode(name: "Move", kind: .transform(body: b.ref, delta: delta ?? shift(10)),
+                               outputBodyIDs: [BodyID()])
+        record(vm, [move])
+        return Moved(vm: vm, body: b.body, ref: b.ref, move: move.id, start: start)
+    }
+
+    private func delta(_ vm: EditorViewModel, _ id: FeatureID) -> Transform3D? {
+        guard case let .transform(_, delta)? = kind(vm, id) else { return nil }
+        return delta
+    }
+
+    // MARK: Move
+
+    func testAMoveRowOpensTheGizmoOnTheStep() throws {
+        let f = try moved()
+        let vm = f.vm
+        vm.selectHistoryRow(f.move)
+        XCTAssertEqual(vm.mode, .editingMoveStep(f.move))
+        XCTAssertEqual(vm.activeBodyTool, .move)
+        XCTAssertTrue(vm.showToolOptions)
+        XCTAssertEqual(vm.historySelection, f.move)
+        XCTAssertTrue(vm.selection.isEmpty)
+        assertClose(vm.moveStep?.displacement, SIMD3(10, 0, 0))
+        let origin = try XCTUnwrap(vm.gizmoOrigin)
+        assertClose(SIMD3(Double(origin.x), Double(origin.y), Double(origin.z)), f.start + SIMD3(10, 0, 0))
+        let drawn = try XCTUnwrap(vm.sceneBodies.first { $0.id == f.body })
+        XCTAssertEqual(drawn.transform, vm.moveStep?.placement)
+        XCTAssertNil(vm.moveStep?.angleDegrees, "no Angle row for a plain move")
+        XCTAssertFalse(vm.moveStepShowsFactor)
+    }
+
+    func testChangingTheMoveEditsTheSameStepInOneUndo() throws {
+        let f = try moved()
+        let vm = f.vm
+        let count = nodes(vm), undo = undos(vm)
+        vm.selectHistoryRow(f.move)
+        vm.setMoveStepDisplacement(0, 20)
+        vm.setMoveStepDisplacement(2, -3)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertNil(vm.bodyStepEdit)
+        XCTAssertEqual(vm.mode, .idle)
+        XCTAssertEqual(nodes(vm), count, "no step added")
+        XCTAssertEqual(undos(vm), undo + 1)
+        assertClose(centre(vm, f.body), f.start + SIMD3(20, 0, -3))
+        XCTAssertEqual(vm.historySelection, f.move)
+        vm.session.undo()
+        settle(vm)
+        assertClose(centre(vm, f.body), f.start + SIMD3(10, 0, 0))
+    }
+
+    func testMoveCancelAndNoChangeAddNoUndoStep() throws {
+        let f = try moved()
+        let vm = f.vm
+        let before = encoded(vm, f.move), undo = undos(vm)
+        vm.selectHistoryRow(f.move)
+        vm.setMoveStepDisplacement(1, 7)
+        vm.cancelBodyTool()
+        settle(vm)
+        XCTAssertNil(vm.bodyStepEdit)
+        XCTAssertEqual(encoded(vm, f.move), before)
+        XCTAssertEqual(undos(vm), undo)
+        vm.selectHistoryRow(f.move)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(encoded(vm, f.move), before)
+        XCTAssertEqual(undos(vm), undo)
+    }
+
+    func testADragAwayAndBackCountsAsNoChange() throws {
+        let f = try moved()
+        let vm = f.vm
+        let before = encoded(vm, f.move), undo = undos(vm)
+        vm.selectHistoryRow(f.move)
+        vm.setMoveStepDisplacement(0, 10.3)
+        vm.setMoveStepDisplacement(0, 10)
+        vm.beginMove()
+        vm.applyRotation(part: .yRing, degrees: 40)
+        vm.applyRotation(part: .yRing, degrees: 0)
+        vm.endMove()
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(encoded(vm, f.move), before)
+        XCTAssertEqual(undos(vm), undo)
+    }
+
+    func testASecondTapKeepsUnappliedChangesAndAnotherRowLeavesItUnchanged() throws {
+        let f = try moved()
+        let vm = f.vm
+        let second = FeatureNode(name: "Move", kind: .transform(body: f.ref, delta: shift(0, 5)),
+                                 outputBodyIDs: [BodyID()])
+        record(vm, [second])
+        let before = encoded(vm, f.move)
+        vm.selectHistoryRow(f.move)
+        vm.setMoveStepDisplacement(0, 30)
+        vm.selectHistoryRow(f.move)
+        assertClose(vm.moveStep?.displacement, SIMD3(30, 0, 0), "kept")
+        vm.selectHistoryRow(second.id)
+        XCTAssertEqual(vm.mode, .editingMoveStep(second.id))
+        assertClose(vm.moveStep?.displacement, SIMD3(0, 5, 0))
+        vm.cancelBodyTool()
+        XCTAssertEqual(encoded(vm, f.move), before)
+    }
+
+    func testUndoWhileMovingClosesTheEdit() throws {
+        let f = try moved()
+        let vm = f.vm
+        vm.selectHistoryRow(f.move)
+        vm.setMoveStepDisplacement(0, 30)
+        vm.undo()
+        settle(vm)
+        XCTAssertNil(vm.bodyStepEdit)
+        XCTAssertNotEqual(vm.mode, .editingMoveStep(f.move))
+    }
+
+    func testASkippedOrRolledBackMoveOnlySelects() throws {
+        let f = try moved()
+        let vm = f.vm
+        vm.setFeatureSuppressed(f.move, true)
+        settle(vm)
+        vm.selectHistoryRow(f.move)
+        XCTAssertNil(vm.bodyStepEdit)
+        vm.setFeatureSuppressed(f.move, false)
+        settle(vm)
+        let first = try XCTUnwrap(vm.session.document.features.nodes.first?.id)
+        vm.rollbackToFeature(first)
+        settle(vm)
+        XCTAssertEqual(vm.session.document.features.rollbackIndex, 1, "the move is rolled back")
+        vm.selectHistoryRow(f.move)
+        XCTAssertNil(vm.bodyStepEdit)
+    }
+
+    func testAMovedBodyMergedAwayLaterIsShownAndEditable() throws {
+        let f = try moved()
+        let vm = f.vm
+        let other = box(30)
+        let union = FeatureNode(name: "Union", kind: .boolean(kind: .union, target: other.ref, tools: [f.ref]),
+                                outputBodyIDs: [other.body])
+        record(vm, [other.node, union])
+        XCTAssertNil(vm.session.document.body(with: f.body), "merged away")
+        vm.selectHistoryRow(f.move)
+        XCTAssertEqual(vm.mode, .editingMoveStep(f.move))
+        XCTAssertTrue(vm.scene.bodies.contains { $0.id == f.body }, "drawn again while edited")
+        vm.setMoveStepDisplacement(0, 28)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertTrue(vm.session.lastEvalErrors.isEmpty, "the union built on it still rebuilds")
+        XCTAssertEqual(vm.session.document.body(with: other.body).map { _ in true }, true)
+    }
+
+    func testADragAndATypedArrowDistanceMoveOnlyThePendingDelta() throws {
+        let f = try moved()
+        let vm = f.vm
+        let undo = undos(vm), bodies = vm.session.document.bodies.count
+        vm.selectHistoryRow(f.move)
+        vm.copyOnDrag = true   // left on: never copies here
+        vm.beginMove()
+        vm.updateMove(delta: SIMD3(0, 5, 0))
+        vm.endMove()
+        assertClose(vm.moveStep?.displacement, SIMD3(10, 5, 0))
+        vm.beginAxisDistanceEntry(.zAxis)
+        vm.commitAxisMove(distance: 2)
+        assertClose(vm.moveStep?.displacement, SIMD3(10, 5, 2))
+        XCTAssertEqual(undos(vm), undo, "nothing applied yet")
+        XCTAssertEqual(vm.session.document.bodies.count, bodies, "nothing copied")
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(undos(vm), undo + 1)
+        XCTAssertEqual(vm.session.document.bodies.count, bodies)
+        assertClose(centre(vm, f.body), f.start + SIMD3(10, 5, 2))
+    }
+
+    func testARingTurnsAboutTheGizmoAndShowsTheAngle() throws {
+        let f = try moved()
+        let vm = f.vm
+        vm.selectHistoryRow(f.move)
+        let pivot = try XCTUnwrap(vm.gizmoOrigin)
+        vm.beginMove()
+        vm.applyRotation(part: .yRing, degrees: 90)
+        vm.endMove()
+        XCTAssertEqual(abs(try XCTUnwrap(vm.moveStep?.angleDegrees)), 90, accuracy: 1e-9)
+        // About the gizmo: the box centre stays put.
+        assertClose(vm.moveStep?.displacement, SIMD3(10, 0, 0))
+        let origin = try XCTUnwrap(vm.gizmoOrigin)
+        XCTAssertLessThan(simd_distance(origin, pivot), 1e-4)
+        vm.applyBodyTool()
+        settle(vm)
+        let delta = try XCTUnwrap(delta(vm, f.move))
+        XCTAssertEqual(abs(simd_normalize(delta.rotation).angle), .pi / 2, accuracy: 1e-9)
+    }
+
+    func testTheAngleTurnsAboutTheStepsOwnAxis() throws {
+        // 30° about the vertical line through (5, 0, 7).
+        let line = SIMD3<Double>(5, 0, 7)
+        let recorded = MoveStepPlacement.turn(simd_quatd(angle: .pi / 6, axis: SIMD3(0, 1, 0)), about: line)
+        let f = try moved(recorded)
+        let vm = f.vm
+        vm.selectHistoryRow(f.move)
+        XCTAssertEqual(try XCTUnwrap(vm.moveStep?.angleDegrees), 30, accuracy: 1e-9)
+        vm.setMoveStepAngle(0)
+        vm.setMoveStepAngle(45)
+        vm.applyBodyTool()
+        settle(vm)
+        let expected = MoveStepPlacement.turn(simd_quatd(angle: .pi / 4, axis: SIMD3(0, 1, 0)), about: line)
+        XCTAssertTrue(MoveStepPlacement.same(try XCTUnwrap(delta(vm, f.move)), expected))
+    }
+
+    func testAScaleStepEditsItsFactorAboutTheCentre() throws {
+        var scaled = shift(10)
+        scaled.scale = 2
+        let f = try moved(scaled)
+        let vm = f.vm
+        let size = try XCTUnwrap(size(vm, f.body))
+        let where_ = try XCTUnwrap(centre(vm, f.body))
+        vm.selectHistoryRow(f.move)
+        XCTAssertTrue(vm.moveStepShowsFactor)
+        vm.setMoveStepFactor(3)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(try XCTUnwrap(self.size(vm, f.body)), size * 1.5, accuracy: 1e-6)
+        assertClose(centre(vm, f.body), where_, "the centre stays")
+        XCTAssertEqual(delta(vm, f.move)?.scale ?? 0, 3, accuracy: 1e-12)
+    }
+
+    func testTheMoveStepMathAsPlainValues() {
+        let base = Transform3D.identity
+        var move = MoveStepPlacement(base: base, centre: SIMD3(1, 2, 3), delta: shift(4))
+        XCTAssertNil(move.axis)
+        move.setDisplacement(SIMD3(4, 1, 0))
+        XCTAssertEqual(move.delta.translation, SIMD3(4, 1, 0))
+        // A turn about a line off the origin is found again from the delta.
+        let q = simd_quatd(angle: 2.0, axis: simd_normalize(SIMD3(1, 1, 0)))
+        let pivot = SIMD3<Double>(3, -2, 5)
+        let line = MoveStepPlacement.rotationLine(of: MoveStepPlacement.turn(q, about: pivot))
+        let found = try? XCTUnwrap(line)
+        if let found {
+            let offset = found.point - pivot
+            let across = offset - simd_dot(offset, found.direction) * found.direction
+            XCTAssertLessThan(simd_length(across), 1e-9, "the same line")
+        }
+        // 0 then 45 keeps the line.
+        move.rotate(simd_quatd(angle: .pi / 3, axis: SIMD3(0, 0, 1)), about: SIMD3(9, 9, 0))
+        move.setAngle(degrees: 0)
+        XCTAssertEqual(move.angleDegrees ?? .nan, 0, accuracy: 1e-9)
+        let kept = move.axis
+        move.setAngle(degrees: 45)
+        XCTAssertEqual(move.angleDegrees ?? .nan, 45, accuracy: 1e-9)
+        XCTAssertEqual(move.axis, kept, "typed angles keep the line")
+        XCTAssertEqual(kept?.point, SIMD3(9, 9, 0), "the point the ring turned about")
+        // Scaled about where the centre lands.
+        let fixed = move.delta.applying(to: move.centre)
+        move.setFactor(2)
+        XCTAssertLessThan(simd_distance(move.delta.applying(to: move.centre), fixed), 1e-9)
+        XCTAssertTrue(MoveStepPlacement.same(move.delta, move.delta))
+    }
+
+    /// The ring turns about the gizmo, which sits at the body's centre: a
+    /// typed angle must too, whatever the step moved or scaled already.
+    func testATypedAngleAfterARingDragLeavesTheCentreWhereItIs() {
+        var scaled = shift(-10)
+        scaled.scale = 2
+        for recorded in [shift(100), scaled] {
+            var move = MoveStepPlacement(base: .identity, centre: SIMD3(10, 0, 0), delta: recorded)
+            let centre = move.delta.applying(to: move.centre)
+            move.rotate(simd_quatd(angle: .pi / 18, axis: SIMD3(0, 0, 1)), about: centre)
+            for degrees in [20.0, 0, 135] {
+                move.setAngle(degrees: degrees)
+                XCTAssertEqual(move.angleDegrees ?? .nan, degrees, accuracy: 1e-9)
+                assertClose(move.delta.applying(to: move.centre), centre, "typed \(degrees)")
+            }
+            move.setAngle(degrees: 0)
+            XCTAssertTrue(MoveStepPlacement.same(move.delta, recorded), "0 is the step as recorded")
+            // Moved on, the line goes along.
+            move.translate(by: SIMD3(0, 7, 0))
+            move.setAngle(degrees: 60)
+            assertClose(move.delta.applying(to: move.centre), centre + SIMD3(0, 7, 0), "after a move")
+        }
+    }
+
+    func testATypedAngleAfterARingDragKeepsTheRecordedMove() throws {
+        let f = try moved(shift(100))
+        let vm = f.vm
+        vm.selectHistoryRow(f.move)
+        vm.beginMove()
+        vm.applyRotation(part: .yRing, degrees: 10)
+        vm.endMove()
+        vm.setMoveStepAngle(20)
+        vm.applyBodyTool()
+        settle(vm)
+        assertClose(centre(vm, f.body), f.start + SIMD3(100, 0, 0))
+    }
+
+    // MARK: Mirror
+
+    struct Mirrored {
+        var vm: EditorViewModel
+        var body: BodyID
+        var copy: BodyID
+        var mirror: FeatureID
+    }
+
+    /// A box at x = 10 mirrored across the YZ plane.
+    private func mirrored(keep: Bool = true) throws -> Mirrored {
+        let vm = try makeViewModel()
+        let b = box(10)
+        record(vm, [b.node])
+        let copy = BodyID()
+        let mirror = FeatureNode(name: "Mirror", kind: .mirror(
+            body: b.ref, plane: PlaneRef(source: .explicit(.worldYZ)), keepOriginal: keep), outputBodyIDs: [copy])
+        record(vm, [mirror])
+        return Mirrored(vm: vm, body: b.body, copy: copy, mirror: mirror.id)
+    }
+
+    func testAMirrorRowOpensWithItsPlaneAndPreview() throws {
+        let f = try mirrored()
+        let vm = f.vm
+        vm.selectHistoryRow(f.mirror)
+        XCTAssertEqual(vm.mode, .editingMirrorStep(f.mirror))
+        XCTAssertEqual(vm.activeBodyTool, .mirror)
+        XCTAssertTrue(vm.showToolOptions)
+        XCTAssertTrue(vm.mirrorStep?.keepOriginal == true)
+        XCTAssertEqual(vm.mirrorStepPlaneLabel, "YZ Plane")
+        let scene = vm.scene
+        XCTAssertFalse(scene.bodies.contains { $0.id == f.copy }, "its own result is taken away")
+        XCTAssertTrue(scene.bodies.contains { $0.id == vm.mirrorStepPreviewID })
+        XCTAssertFalse(scene.planePickers.isEmpty)
+    }
+
+    func testAnotherPlaneEditsTheSameStep() throws {
+        let f = try mirrored()
+        let vm = f.vm
+        let count = nodes(vm), undo = undos(vm)
+        vm.selectHistoryRow(f.mirror)
+        var plane = SketchPlane.worldYZ
+        plane.origin = SIMD3(20, 0, 0)
+        vm.setMirrorStepPlane(plane)
+        XCTAssertEqual(vm.mirrorStepPlaneLabel, "Picked Plane")
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(nodes(vm), count)
+        XCTAssertEqual(undos(vm), undo + 1)
+        XCTAssertEqual(try XCTUnwrap(centre(vm, f.copy)).x, 30, accuracy: 1e-6)
+        guard case let .mirror(_, ref, _)? = kind(vm, f.mirror), case .explicit = ref.source else {
+            return XCTFail("an explicit plane")
+        }
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(try XCTUnwrap(centre(vm, f.copy)).x, -10, accuracy: 1e-6)
+    }
+
+    func testAnUntouchedPlaneKeepsItsRefAndKeepOriginalsToggles() throws {
+        let vm = try makeViewModel()
+        let b = box(10)
+        let sketch = Sketch(name: "Plane", plane: .worldYZ, entities: [])
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        record(vm, [b.node])
+        let copy = BodyID()
+        let mirror = FeatureNode(name: "Mirror", kind: .mirror(
+            body: b.ref, plane: PlaneRef(source: .sketch(sketch.id)), keepOriginal: true), outputBodyIDs: [copy])
+        record(vm, [mirror])
+        vm.selectHistoryRow(mirror.id)
+        // Picked again: the same plane, so still untouched.
+        vm.setMirrorStepPlane(.worldYZ)
+        vm.setMirrorStepKeepsOriginal(false)
+        vm.applyBodyTool()
+        settle(vm)
+        guard case let .mirror(_, ref, keep)? = kind(vm, mirror.id) else { return XCTFail("mirror kept") }
+        XCTAssertEqual(ref, PlaneRef(source: .sketch(sketch.id)))
+        XCTAssertFalse(keep)
+        XCTAssertNil(vm.session.document.body(with: b.body), "moved to the other side")
+        XCTAssertNotNil(vm.session.document.body(with: copy))
+    }
+
+    func testAFaceTapSetsThePlaneAndAMissChangesNothing() throws {
+        let f = try mirrored()
+        let vm = f.vm
+        vm.selectHistoryRow(f.mirror)
+        let before = try XCTUnwrap(vm.mirrorStep?.plane)
+        vm.handle(.tap(ray: Ray(origin: SIMD3(500, 500, 500), direction: SIMD3(0, 1, 0))))
+        XCTAssertEqual(vm.mirrorStep?.plane, before)
+        let top = try XCTUnwrap(vm.session.document.body(with: f.body).map(EditorViewModel.worldBounds(of:)))
+        vm.handle(.tap(ray: Ray(origin: SIMD3(10, 50, 0.3), direction: SIMD3(0, -1, 0))))
+        let plane = try XCTUnwrap(vm.mirrorStep?.plane)
+        XCTAssertEqual(abs(simd_normalize(plane.normal).y), 1, accuracy: 1e-9)
+        XCTAssertEqual(plane.origin.y, top.max.y, accuracy: 1e-6)
+        XCTAssertEqual(vm.mode, .editingMirrorStep(f.mirror), "still open")
+        XCTAssertTrue(vm.selection.isEmpty)
+    }
+
+    func testMirrorCancelAndUndoLeaveTheStep() throws {
+        let f = try mirrored()
+        let vm = f.vm
+        let before = encoded(vm, f.mirror), undo = undos(vm)
+        vm.selectHistoryRow(f.mirror)
+        vm.setMirrorStepKeepsOriginal(false)
+        vm.cancelBodyTool()
+        XCTAssertEqual(encoded(vm, f.mirror), before)
+        XCTAssertEqual(undos(vm), undo)
+        vm.selectHistoryRow(f.mirror)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(undos(vm), undo, "no change, no undo step")
+        vm.selectHistoryRow(f.mirror)
+        vm.undo()
+        settle(vm)
+        XCTAssertNil(vm.bodyStepEdit)
+    }
+
+    func testTheMirrorPreviewIsTheReflectedMesh() throws {
+        let f = try mirrored()
+        let source = try XCTUnwrap(f.vm.session.document.body(with: f.body))
+        let preview = EditorViewModel.mirroredPreview(of: source, across: .worldYZ)
+        XCTAssertEqual(preview.mesh.positions.count, source.render.positions.count)
+        let xs = preview.mesh.positions.map(\.x)
+        XCTAssertLessThan(try XCTUnwrap(xs.max()), 0, "on the other side")
+        XCTAssertEqual(preview.mesh.indices[1], source.render.indices[2], "winding flipped")
+    }
+
+    // MARK: Pattern
+
+    struct Patterned {
+        var vm: EditorViewModel
+        var body: BodyID
+        var pattern: FeatureID
+        var spec: PatternSpec
+    }
+
+    private func patterned(_ spec: PatternSpec) throws -> Patterned {
+        let vm = try makeViewModel()
+        let b = box(0, size: 2)
+        record(vm, [b.node])
+        let pattern = FeatureNode(name: "Pattern", kind: .pattern(body: b.ref, spec: spec),
+                                  outputBodyIDs: (1..<spec.count).map { _ in BodyID() })
+        record(vm, [pattern])
+        return Patterned(vm: vm, body: b.body, pattern: pattern.id, spec: spec)
+    }
+
+    private func spec(_ vm: EditorViewModel, _ id: FeatureID) -> PatternSpec? {
+        guard case let .pattern(_, spec)? = kind(vm, id) else { return nil }
+        return spec
+    }
+
+    func testAPatternRowOpensTheBarWithItsValues() throws {
+        let f = try patterned(PatternSpec(kind: .linear, axis: SIMD3(0, 0, 1), count: 3, spacing: 5))
+        let vm = f.vm
+        let copies = try XCTUnwrap(vm.session.document.features.node(f.pattern)?.outputBodyIDs)
+        vm.selectHistoryRow(f.pattern)
+        XCTAssertEqual(vm.mode, .patterning)
+        XCTAssertEqual(vm.activeBodyTool, .pattern)
+        XCTAssertTrue(vm.showToolOptions)
+        XCTAssertEqual(vm.patternState?.count, 3)
+        XCTAssertEqual(vm.patternState?.spacing, 5)
+        XCTAssertEqual(vm.patternState?.axis, .z)
+        XCTAssertNil(vm.patternState?.recordedAxis)
+        XCTAssertTrue(vm.sceneBodies.allSatisfy { !copies.contains($0.id) }, "its copies are taken away")
+        XCTAssertEqual(vm.scene.bodies.filter { $0.id == f.body }.count, 3, "the body and two ghosts")
+    }
+
+    func testGrowingAndShrinkingTheCountEditsTheSameStep() throws {
+        let f = try patterned(PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 3, spacing: 5))
+        let vm = f.vm
+        let count = nodes(vm), undo = undos(vm)
+        vm.selectHistoryRow(f.pattern)
+        vm.patternState?.count = 5
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertNil(vm.bodyStepEdit)
+        XCTAssertNil(vm.patternState)
+        XCTAssertEqual(nodes(vm), count, "never a new pattern")
+        XCTAssertEqual(undos(vm), undo + 1)
+        XCTAssertEqual(vm.session.document.features.node(f.pattern)?.outputBodyIDs.count, 4)
+        XCTAssertEqual(vm.session.document.bodies.count, 5)
+        vm.selectHistoryRow(f.pattern)
+        vm.patternState?.count = 2
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 2)
+        vm.session.undo()
+        settle(vm)
+        XCTAssertEqual(vm.session.document.bodies.count, 5)
+    }
+
+    func testAnOddAxisRotateInstancesAndTheAngleAreKeptExactly() throws {
+        let recorded = PatternSpec(kind: .circular, axis: SIMD3(0, 1, 0), center: SIMD3(10, 0, 0), count: 3,
+                                   totalAngle: 1.234567, rotateInstances: false)
+        let f = try patterned(recorded)
+        let vm = f.vm
+        vm.selectHistoryRow(f.pattern)
+        XCTAssertEqual(vm.patternState?.recordedAxis,
+                       EditorViewModel.PatternState.RecordedAxis(direction: SIMD3(0, 1, 0), center: SIMD3(10, 0, 0)))
+        XCTAssertEqual(vm.patternState?.rotateInstances, false)
+        vm.patternState?.count = 4
+        vm.applyBodyTool()
+        settle(vm)
+        var expected = recorded
+        expected.count = 4
+        XCTAssertEqual(spec(vm, f.pattern), expected, "axis, centre, angle and rotation exactly as recorded")
+    }
+
+    func testAPatternCancelOrNoChangeAndAFreshPatternLater() throws {
+        let f = try patterned(PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 3, spacing: 5))
+        let vm = f.vm
+        let before = encoded(vm, f.pattern), undo = undos(vm)
+        vm.selectHistoryRow(f.pattern)
+        vm.patternState?.spacing = 9
+        vm.cancelBodyTool()
+        XCTAssertNil(vm.patternState)
+        XCTAssertNil(vm.bodyStepEdit)
+        vm.selectHistoryRow(f.pattern)
+        vm.applyBodyTool()
+        settle(vm)
+        XCTAssertEqual(encoded(vm, f.pattern), before)
+        XCTAssertEqual(undos(vm), undo)
+        // A refused Apply (too few) keeps the step open and adds nothing.
+        vm.selectHistoryRow(f.pattern)
+        vm.patternState?.count = 1
+        vm.applyBodyTool()
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertNotNil(vm.bodyStepEdit)
+        vm.undo()
+        settle(vm)
+        XCTAssertNil(vm.bodyStepEdit, "undo closes it")
+        XCTAssertNil(vm.patternState, "a later Pattern starts fresh")
+    }
+
+    func testTheRecordedAxisMatchesAWorldOrConstructionAxis() throws {
+        let vm = try makeViewModel()
+        XCTAssertEqual(vm.patternAxisChoice(for: PatternSpec(kind: .circular, axis: SIMD3(0, 0, 1))), .world(.z))
+        XCTAssertEqual(vm.patternAxisChoice(for: PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0),
+                                                             center: SIMD3(5, 5, 5))), .world(.x),
+                       "a linear pattern has no centre to match")
+        XCTAssertEqual(vm.patternAxisChoice(for: PatternSpec(kind: .circular, axis: SIMD3(0, 0, 1),
+                                                             center: SIMD3(1, 0, 0))), .recorded)
+        XCTAssertEqual(vm.patternAxisChoice(for: PatternSpec(kind: .circular, axis: SIMD3(0, 0, -1))), .recorded)
+    }
+
+    func testAPatternTurnedCircularTurnsAboutTheLineItShowed() throws {
+        // A linear step made along a construction axis that is gone: its centre is off the origin.
+        let f = try patterned(PatternSpec(kind: .linear, axis: SIMD3(0, 1, 0), center: SIMD3(50, 0, 0),
+                                          count: 3, spacing: 5))
+        let vm = f.vm
+        vm.selectHistoryRow(f.pattern)
+        vm.patternState?.kind = .circular
+        let shown = vm.patternAxisLine(try XCTUnwrap(vm.patternState))
+        vm.applyBodyTool()
+        settle(vm)
+        let written = try XCTUnwrap(spec(vm, f.pattern))
+        XCTAssertEqual(written.kind, .circular)
+        XCTAssertEqual(written.center, shown.center, "what the preview turned about")
+        XCTAssertEqual(written.axis, shown.direction)
+    }
+
+    // MARK: Mirror and Pattern rows
+
+    /// Rows of both kinds on one box: a second tap keeps what is not applied,
+    /// another row closes it unchanged.
+    func testASecondTapKeepsAMirrorOrPatternAndAnotherRowClosesItUnchanged() throws {
+        let f = try mirrored()
+        let vm = f.vm
+        let ref = try XCTUnwrap(vm.session.document.features.nodes.first).id
+        let pattern = FeatureNode(name: "Pattern", kind: .pattern(
+            body: BodyRef(producer: ref, bodyID: f.body),
+            spec: PatternSpec(kind: .linear, axis: SIMD3(0, 0, 1), count: 2, spacing: 8)), outputBodyIDs: [BodyID()])
+        record(vm, [pattern])
+        let mirrorBefore = encoded(vm, f.mirror), patternBefore = encoded(vm, pattern.id), undo = undos(vm)
+
+        vm.selectHistoryRow(f.mirror)
+        vm.setMirrorStepKeepsOriginal(false)
+        vm.selectHistoryRow(f.mirror)
+        XCTAssertEqual(vm.mirrorStep?.keepOriginal, false, "kept")
+        vm.selectHistoryRow(pattern.id)
+        XCTAssertEqual(vm.mode, .patterning)
+        XCTAssertNil(vm.mirrorStep)
+        vm.patternState?.count = 6
+        vm.selectHistoryRow(pattern.id)
+        XCTAssertEqual(vm.patternState?.count, 6, "kept")
+        vm.selectHistoryRow(f.mirror)
+        XCTAssertEqual(vm.mode, .editingMirrorStep(f.mirror))
+        XCTAssertNil(vm.patternState)
+        XCTAssertEqual(vm.mirrorStep?.keepOriginal, true, "opened as recorded")
+        vm.cancelBodyTool()
+        settle(vm)
+        XCTAssertEqual(encoded(vm, f.mirror), mirrorBefore)
+        XCTAssertEqual(encoded(vm, pattern.id), patternBefore)
+        XCTAssertEqual(undos(vm), undo)
+    }
+
+    func testASkippedOrRolledBackMirrorOrPatternOnlySelects() throws {
+        let m = try mirrored()
+        m.vm.setFeatureSuppressed(m.mirror, true)
+        settle(m.vm)
+        m.vm.selectHistoryRow(m.mirror)
+        XCTAssertNil(m.vm.bodyStepEdit)
+        let p = try patterned(PatternSpec(kind: .linear, axis: SIMD3(1, 0, 0), count: 3, spacing: 5))
+        p.vm.rollbackToFeature(try XCTUnwrap(p.vm.session.document.features.nodes.first).id)
+        settle(p.vm)
+        p.vm.selectHistoryRow(p.pattern)
+        XCTAssertNil(p.vm.bodyStepEdit)
+        XCTAssertNil(p.vm.patternState)
+        XCTAssertEqual(p.vm.historySelection, p.pattern)
+    }
+
+    /// The body it copies was joined to another afterwards: it shows again
+    /// while the step is open, and the later step still builds.
+    func testAPatternOrMirrorOfABodyMergedAwayLaterIsShownAndEditable() throws {
+        for mirrors in [true, false] {
+            let vm = try makeViewModel()
+            let a = box(10), other = box(12)
+            record(vm, [a.node, other.node])
+            let copy = BodyID()
+            let step = FeatureNode(name: "Step", kind: mirrors
+                ? .mirror(body: a.ref, plane: PlaneRef(source: .explicit(.worldYZ)), keepOriginal: true)
+                : .pattern(body: a.ref, spec: PatternSpec(kind: .linear, axis: SIMD3(0, 0, 1), count: 2, spacing: 20)),
+                                   outputBodyIDs: [copy])
+            record(vm, [step])
+            record(vm, [FeatureNode(name: "Union", kind: .boolean(kind: .union, target: other.ref, tools: [a.ref]),
+                                    outputBodyIDs: [other.body])])
+            XCTAssertNil(vm.session.document.body(with: a.body), "used up")
+            vm.selectHistoryRow(step.id)
+            XCTAssertNotNil(vm.bodyStepEdit)
+            XCTAssertTrue(vm.sceneBodies.contains { $0.id == a.body }, "shown as before the step")
+            if mirrors {
+                var plane = SketchPlane.worldYZ
+                plane.origin = SIMD3(-5, 0, 0)
+                vm.setMirrorStepPlane(plane)
+            } else {
+                vm.patternState?.spacing = 30
+            }
+            vm.applyBodyTool()
+            settle(vm)
+            XCTAssertTrue(vm.session.lastEvalErrors.isEmpty, "\(vm.session.lastEvalErrors)")
+            let at = try XCTUnwrap(centre(vm, copy))
+            XCTAssertEqual(mirrors ? at.x : at.z, mirrors ? -20 : 30, accuracy: 1e-6)
+            XCTAssertNil(vm.session.document.body(with: a.body), "still joined")
+        }
+    }
+
+    func testAPlaneTileTapSetsTheMirrorPlane() throws {
+        let f = try mirrored()
+        let vm = f.vm
+        vm.selectHistoryRow(f.mirror)
+        let tile = try XCTUnwrap(vm.worldPlaneTiles.first { abs(simd_normalize($0.plane.normal).z) > 0.999 })
+        let at = tile.plane.toWorld((tile.localMin + tile.localMax) / 2)
+        let n = simd_normalize(tile.plane.normal)
+        let from = at + n * 40
+        vm.handle(.tap(ray: Ray(origin: SIMD3(Float(from.x), Float(from.y), Float(from.z)),
+                                direction: SIMD3(Float(-n.x), Float(-n.y), Float(-n.z)))))
+        let plane = try XCTUnwrap(vm.mirrorStep?.plane)
+        XCTAssertTrue(EditorViewModel.samePlane(plane, tile.plane))
+        XCTAssertEqual(vm.mode, .editingMirrorStep(f.mirror))
+    }
+}

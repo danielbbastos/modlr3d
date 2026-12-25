@@ -95,6 +95,12 @@ enum EditorMode: Equatable {
     /// revolve / sweep node (History "Edit Profile"): the next tapped sketch
     /// fill becomes its profile (and its sketch the plane).
     case pickingFeatureProfile(FeatureID)
+    /// A Move / Rotate / Scale step reopened from History: the gizmo drags
+    /// its pending delta (`EditorViewModel.bodyStepEdit`), never the body.
+    case editingMoveStep(FeatureID)
+    /// A Mirror step reopened from History: taps on a tile or flat face set
+    /// its pending plane (`EditorViewModel.bodyStepEdit`).
+    case editingMirrorStep(FeatureID)
     /// Pattern bar active (linear/circular); parameters live in
     /// `EditorViewModel.patternState`, instances preview as ghosts.
     case patterning

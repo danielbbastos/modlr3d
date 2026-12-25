@@ -107,6 +107,8 @@ final class EditorViewModel {
             if !mixedPickWriting, !mixedPick.isEmpty, !mode.holdsMixedPick { mixedPick = MixedPick() }
             // Leaving Union / Subtract / Intersect, however it happens, drops its state.
             if case .pickingBooleanTool = oldValue, mode.booleanToolKind == nil { booleanToolLeft() }
+            // A reopened Move, Mirror or Pattern step lives only in its mode.
+            if bodyStepEdit != nil, mode != oldValue { bodyStepEditModeChanged() }
         }
     }
     /// The WHOLE bodies selected. Edges and faces picked alongside them are
@@ -592,8 +594,7 @@ final class EditorViewModel {
         let approxSource: (approx: (mesh: RenderMesh, distance: Double, isAdditive: Bool, revision: UInt64, edges: FeatureEdgeSet?), source: Body)? = {
             guard let approx = approximateFacePreview,
                   let context = toolContext, case .extrude = context.kind,
-                  let sourceID = context.sourceBody,
-                  let source = session.document.body(with: sourceID) else { return nil }
+                  let source = faceToolSource(context) else { return nil }
             return (approx, source)
         }()
         // A face drag that grows the body (push/pull, Offset Face or the
@@ -824,7 +825,7 @@ final class EditorViewModel {
             ))
             // The body as it was before the push/pull, faded, to compare
             // against — the same ghost a fillet or chamfer preview leaves.
-            if let sourceID = facePreviewSource, let before = session.document.body(with: sourceID) {
+            if facePreviewSource != nil, let before = toolContext.flatMap(faceToolSource) {
                 scene.bodies.append(BodyDrawable(
                     id: facePullGhostID,
                     renderMesh: before.render,
@@ -1067,7 +1068,7 @@ final class EditorViewModel {
         // material is added it sits inside the result, hidden by depth.
         if case .faceSelected(let bodyID) = mode,
            let context = toolContext,
-           let body = session.document.body(with: bodyID) {
+           let body = context.stepEdit == nil ? session.document.body(with: bodyID) : faceToolSource(context) {
             let mesh = body.render
             let matrix = body.transform.matrixFloat
             var triangles: [SIMD3<Float>] = []
@@ -1451,8 +1452,7 @@ final class EditorViewModel {
         // Pattern ghost preview (plan §B5): translucent body instances, or
         // accent-blue entity copies for sketch-profile patterns.
         if case .patterning = mode, let state = patternState {
-            if let bodyID = state.bodyID,
-               let body = session.document.body(with: bodyID) {
+            if state.bodyID != nil, let body = patternSourceBody(state) {
                 for transform in patternTransforms(state).dropFirst() {
                     scene.bodies.append(BodyDrawable(
                         id: body.id,
@@ -1484,6 +1484,8 @@ final class EditorViewModel {
                 }
             }
         }
+
+        appendBodyStepDrawables(to: &scene)
 
         // Construction planes: translucent bordered quads (spec §6.1).
         // An Items-selected plane takes the accent colour.
@@ -1586,7 +1588,7 @@ final class EditorViewModel {
         // its plane, or while Insert Image waits for its target plane.
         switch mode {
         case .pickingSketchPlane, .pickingSplitCutter, .pickingSectionPlane, .pickingImagePlane,
-             .pickingMirrorPlane:
+             .pickingMirrorPlane, .editingMirrorStep:
             // Origin tiles go in unscaled: the renderer resolves their size
             // per frame from its camera (see `worldPlaneTiles`).
             scene.planePickers = PlanePicking.originTiles + constructionPlaneTiles
@@ -1781,6 +1783,7 @@ final class EditorViewModel {
     /// Where the gizmo attaches BEFORE the user repositions it (see
     /// `activeGizmoPivotOffset`).
     var gizmoBaseOrigin: SIMD3<Float>? {
+        if let centre = moveStepGizmoCentre { return centre }
         if let image = selectedImage {
             let center = image.plane.origin
             return SIMD3(Float(center.x), Float(center.y), Float(center.z))
@@ -1894,6 +1897,7 @@ final class EditorViewModel {
 
     /// The frame of what is selected.
     private var selectionGizmoBasis: GizmoBasis {
+        if isEditingMoveStep, let move = moveStep { return .rotation(move.placement.rotation) }
         if let image = selectedImage {
             return GizmoBasis.frame(z: image.plane.normal, x: image.plane.xAxis) ?? .world
         }
@@ -2862,6 +2866,14 @@ final class EditorViewModel {
     var shellEditingFeature: FeatureID?
     var shellEditBodyRef: BodyRef?
     var shellEditSource: Body?
+    /// A Move, Mirror or Pattern step reopened from History in its tool
+    /// (`EditorViewModel+BodyStepEdit`).
+    var bodyStepEdit: BodyStepEdit?
+    /// The reopened Move step's original placement, drawn faint.
+    let bodyStepGhostID = BodyID()
+    /// The reopened Mirror step's live result.
+    let mirrorStepPreviewID = BodyID()
+    @ObservationIgnored var mirrorStepPreviewRevision: UInt64 = 0
     /// The body the shell pick previews from: the replayed input while
     /// editing, else the live document body.
     var shellSourceBody: Body? {
@@ -3293,6 +3305,18 @@ final class EditorViewModel {
         /// plus the profile's entities.
         var sketchID: SketchID?
         var entityIDs: Set<UUID> = []
+        /// A reopened step's line that is neither a world axis through the
+        /// origin nor a construction axis (a deleted one, say): kept until
+        /// another axis is picked.
+        var recordedAxis: RecordedAxis?
+        /// Copies turn with the ring (circular); a reopened step keeps what
+        /// it recorded.
+        var rotateInstances = true
+
+        struct RecordedAxis: Equatable {
+            var direction: SIMD3<Double>
+            var center: SIMD3<Double>
+        }
 
         var isSketchPattern: Bool { bodyID == nil }
     }
@@ -3746,6 +3770,8 @@ final class EditorViewModel {
 
     /// Hold-to-select works where a touch selects: the passive modes.
     var canHoldSelect: Bool {
+        // A reopened offset step takes taps on its faces only.
+        if isEditingOffsetFaceStep { return false }
         switch mode {
         case .idle, .selected, .editingPrimitive, .faceSelected: return true
         default: return false
@@ -4776,8 +4802,7 @@ final class EditorViewModel {
     var offsetRoundAxisLine: (start: SIMD3<Double>, end: SIMD3<Double>)? {
         guard let context = toolContext, context.isOffsetFace,
               context.offsetTargets.count == 1, context.roundAxis.count == 2,
-              let sourceID = context.sourceBody,
-              let body = session.document.body(with: sourceID) else { return nil }
+              let body = faceToolSource(context) else { return nil }
         return (body.transform.applying(to: context.roundAxis[0]),
                 body.transform.applying(to: context.roundAxis[1]))
     }
@@ -7192,8 +7217,8 @@ final class EditorViewModel {
                     value: Self.formattedLength(entities.reduce(0.0) { $0 + MeasureKit.length(of: $1) })),
             ]
         case .faceSelected(let id):
-            guard let body = session.document.body(with: id),
-                  let context = toolContext
+            guard let context = toolContext,
+                  let body = context.stepEdit == nil ? session.document.body(with: id) : faceToolSource(context)
             else { return [] }
             let area = MeasureKit.faceArea(
                 body.render, triangles: context.faceTriangles, scale: body.transform.scale
