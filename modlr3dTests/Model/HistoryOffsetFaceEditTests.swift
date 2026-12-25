@@ -367,6 +367,40 @@ final class HistoryOffsetFaceEditTests: XCTestCase {
         XCTAssertEqual(undos(vm), undo)
     }
 
+    func testAnItemsRowTakesNoFaceFromAnOpenStepAtZero() throws {
+        let f = try offset()
+        let vm = f.vm
+        var placement = Transform3D.identity
+        placement.translation = SIMD3(60, 0, 0)
+        let other = BodyID()
+        record(vm, [FeatureNode(name: "Box", kind: .primitive(
+            spec: .box(width: 4, depth: 4, height: 4), placement: placement), outputBodyIDs: [other])])
+        vm.selectHistoryRow(f.offset)
+        vm.setExtrudeDistance(0)
+        settle(vm)
+        XCTAssertTrue(vm.isEditingOffsetFaceStep)
+        vm.selectItemBody(other)
+        XCTAssertNil(vm.toolContext, "the step closes")
+        XCTAssertEqual(vm.selection, [other])
+        XCTAssertTrue(vm.mixedPick.isEmpty, "its old face is not picked on the body as it is now")
+    }
+
+    func testAnImportClosesAnOpenStep() throws {
+        let f = try offset()
+        let vm = f.vm
+        let before = encoded(vm, f.offset)
+        vm.selectHistoryRow(f.offset)
+        vm.setExtrudeDistance(6)
+        let line = "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n5\n21\n5\n0\nENDSEC\n0\nEOF\n"
+        vm.importDXF(data: Data(line.utf8), fileName: "line.dxf")
+        settle(vm)
+        XCTAssertNil(vm.errorMessage)
+        XCTAssertFalse(vm.session.document.sketches.isEmpty, "imported")
+        XCTAssertNil(vm.toolContext)
+        XCTAssertNil(vm.openStepID)
+        XCTAssertEqual(encoded(vm, f.offset), before)
+    }
+
     func testARefusedOffsetKeepsTheToolOpen() throws {
         let f = try offset()
         let vm = f.vm
