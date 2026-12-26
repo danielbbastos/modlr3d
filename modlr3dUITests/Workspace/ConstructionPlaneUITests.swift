@@ -66,9 +66,10 @@ final class ConstructionPlaneUITests: XCTestCase {
 
         armPlane(app, "threePoints")
         XCTAssertTrue(app.staticTexts["Tap a point (1 of 3)"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.50)).tap()
+        // The bare ground: a spot on the body would only show its snap points.
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: 0.72)).tap()
         XCTAssertTrue(app.staticTexts["Tap a point (2 of 3)"].waitForExistence(timeout: 3))
-        window.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.62)).tap()
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.26, dy: 0.84)).tap()
         XCTAssertTrue(app.staticTexts["Tap a point (3 of 3)"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["PlaneClear"].exists)
         XCTAssertFalse(app.buttons["PlaneApply"].isEnabled)

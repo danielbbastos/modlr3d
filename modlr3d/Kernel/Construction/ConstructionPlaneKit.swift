@@ -60,9 +60,9 @@ nonisolated enum PlaneConstruction: String, CaseIterable, Codable, Sendable {
     }
 
     /// The slots hold different kinds and either may be filled first.
-    /// (Perpendicular to Edge at Point stays in order: its point may lie on
-    /// the edge, so a tap there has to mean one of the two.)
-    var fillsInAnyOrder: Bool { self == .throughEdgeAtAngle || self == .parallelToFaceAtPoint }
+    var fillsInAnyOrder: Bool {
+        self == .perpendicularToEdgeAtPoint || self == .throughEdgeAtAngle || self == .parallelToFaceAtPoint
+    }
 
     var usesOffset: Bool { self == .offset }
     var usesAngle: Bool { self == .throughEdgeAtAngle }
@@ -261,6 +261,27 @@ nonisolated enum ConstructionPlaneKit {
     }
 
     // MARK: - Polylines
+
+    /// The places along a curve worth snapping to: the ends and the middle,
+    /// or the quarters of a circle from where it starts. Any other closed
+    /// curve has only its start.
+    static func snapPoints(along points: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        guard let first = points.first, let last = points.last, points.count >= 2 else { return [] }
+        let total = length(points)
+        guard total > 1e-12 else { return [] }
+        func at(_ fractions: [Double]) -> [SIMD3<Double>] {
+            fractions.compactMap { sample(points, fraction: $0)?.point }
+        }
+        guard points.count > 3, simd_length(last - first) <= total * 1e-6 else { return at([0, 0.5, 1]) }
+        guard let across = at([0.5]).first else { return [first] }
+        let centre = (first + across) / 2, radius = simd_length(across - first) / 2
+        // The middles too: a rectangle's corners alone lie on a circle.
+        let isRound = zip(points, points.dropFirst()).allSatisfy { a, b in
+            abs(simd_length(a - centre) - radius) <= radius * 0.01
+                && abs(simd_length((a + b) / 2 - centre) - radius) <= radius * 0.03
+        }
+        return isRound ? at([0, 0.25, 0.5, 0.75]) : [first]
+    }
 
     /// Length fraction (0…1) of the point on `points` nearest `p`.
     static func fraction(of p: SIMD3<Double>, along points: [SIMD3<Double>]) -> Double {

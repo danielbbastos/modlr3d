@@ -116,6 +116,22 @@ beside one already picked, it applies the tool like any tap on empty space.
   face it was tapped on, or a face beside it, to measure from; either may come
   first. Drag the ring arrow (5° steps) or tap its value and type (confirming
   applies it). Tapping another face the edge runs along keeps the angle.
+- **Plane Through 3 Points**: tap a snap point (corner, middle of an edge,
+  centre, sketch point) within 20 pt. A tap elsewhere on a body picks
+  nothing: it lights the face under it violet and shows its snap points. Off
+  the bodies, a tap by an edge or on a sketch curve does the same for that
+  line. Each white dot can then be dragged to another snap point; between
+  them it is red and goes back when let go. A face with no snap points to
+  show takes any spot. So does the ground grid, but only for a tap while a
+  point is still missing: a dot can't be dragged onto it.
+- **Plane on Curve at Point**: one tap picks the curve and the spot. Drag the
+  dot along it, or onto another curve; it stops at the ends and middle, or a
+  circle's quarters. Position (%) is in the options.
+- **Plane Perpendicular to Edge at Point**: one tap on a straight edge picks
+  it and the spot. The dot then goes to any snap point or straight edge, by a
+  drag or a tap on a snap point; the plane stays across the first edge. A tap
+  along another edge takes that edge instead. Take back the edge or the point
+  in the options and the other stays.
 - **Midplane** lies between the middles of the two faces, wherever on them
   you tapped.
 - The options list a plane's picks, each with an x that takes back only that
@@ -129,9 +145,9 @@ beside one already picked, it applies the tool like any tap on empty space.
   origin tiles or world axes. Every pick is highlighted whole. Tapping it
   again removes it, except where the spot matters (a plane or axis "at
   Point"): there a tap elsewhere on it moves the point. A face, plane or edge
-  selected before the tool starts fills its first slot; in the two tools
-  above that take their picks in either order it fills the slot of its kind,
-  and the point or the face beside the edge comes with it, as with a tap.
+  selected before the tool starts fills its first slot; in the tools above
+  that take their picks in either order it fills the slot of its kind, and
+  the point or the face beside the edge comes with it, as with a tap.
 - A hidden (consumed) sketch cannot be tapped for Extrude: show it from
   the Items panel (773,54) → its eye icon.
 - The sketch plane's origin has a dot and is a snap point on every plane,

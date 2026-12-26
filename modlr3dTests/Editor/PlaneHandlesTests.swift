@@ -4,8 +4,10 @@
 //
 //  Construct ▸ Plane's hands-on tools: Parallel to Face at Point (one tap,
 //  then a draggable, snapping point), Through Edge at Angle (one tap, then a
-//  ring) and Midplane between face middles; their option rows and size; and
-//  the dots picked points are drawn with.
+//  ring), Through 3 Points, On Curve at Point and Perpendicular to Edge at
+//  Point (dots dragged between snap points and along curves) and Midplane
+//  between face middles; their option rows and size; and the dots picked
+//  points are drawn with.
 //
 
 import XCTest
@@ -58,7 +60,7 @@ final class PlaneHandlesTests: XCTestCase {
     }
     private let offModel = Ray(origin: SIMD3(100, 50, 100), direction: SIMD3(0, -1, 0))
 
-    private func point(_ vm: EditorViewModel) -> SIMD3<Double>? { vm.planePointHandle }
+    private func point(_ vm: EditorViewModel) -> SIMD3<Double>? { vm.planePointHandles.first?.position }
 
     private func faceNormal(_ vm: EditorViewModel) -> SIMD3<Double>? {
         for case let .face(_, normal) in vm.planePicks { return normal }
@@ -371,6 +373,266 @@ final class PlaneHandlesTests: XCTestCase {
         vm.cancelPlaneTool()
         vm.beginPlaneTool(.throughEdgeAtAngle)
         XCTAssertEqual(vm.planeAngleDegrees, EditorViewModel.defaultPlaneAngle)
+    }
+
+    // MARK: Through 3 Points
+
+    private func hints(_ vm: EditorViewModel) -> [SIMD3<Double>] {
+        vm.scene.pointMarkers.filter { $0.style == .hint }.map(\.position)
+    }
+
+    func testATapAwayFromSnapPointsLightsTheFaceAndShowsThem() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.threePoints)
+        let fills = vm.scene.profileFills.count
+        vm.handle(.tap(ray: down(42, 1.3)))
+        XCTAssertTrue(vm.planePicks.isEmpty, "a free spot on a face is no point")
+        XCTAssertEqual(hints(vm).count, 9, "4 corners, 4 edge middles, the centre")
+        XCTAssertEqual(vm.scene.profileFills.count, fills + 1)
+        XCTAssertNil(vm.notice)
+
+        vm.handle(.tap(ray: down(40.1, 0.1)))
+        assertClose(vm.planePointHandles.first?.position, SIMD3(40, 10, 0), "the centre")
+        XCTAssertTrue(hints(vm).isEmpty)
+        XCTAssertEqual(vm.scene.profileFills.count, fills)
+    }
+
+    func testEachOfThreePointsCanBeDraggedToASnapPoint() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.threePoints)
+        for ray in [down(45, 5), down(35, 5), down(35, -5)] { vm.handle(.tap(ray: ray)) }
+        XCTAssertEqual(vm.planePointHandles.map(\.index), [0, 1, 2])
+        XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.y), 1, accuracy: 1e-6)
+
+        XCTAssertTrue(vm.beginPlanePointDrag(index: 1))
+        vm.updatePlanePointDrag(ray: front(35.05, 0.05))
+        assertClose(vm.planePointHandles[1].position, SIMD3(35, 0, 5), "the corner below")
+        XCTAssertEqual(vm.scene.pointMarkers.filter { $0.style == .active }.count, 1)
+        XCTAssertFalse(hints(vm).isEmpty)
+        let tilted = try XCTUnwrap(vm.pendingPlanePreview).plane
+
+        // Between snap points: red, and back where it began when let go.
+        vm.updatePlanePointDrag(ray: front(42, 3))
+        XCTAssertEqual(vm.scene.pointMarkers.last { $0.style != .hint && $0.style != .picked }?.style, .invalid)
+        XCTAssertEqual(vm.pendingPlanePreview?.plane, tilted, "the plane waits")
+        vm.endPlanePointDrag()
+        assertClose(vm.planePointHandles[1].position, SIMD3(35, 10, 5))
+        XCTAssertTrue(hints(vm).isEmpty)
+
+        XCTAssertTrue(vm.beginPlanePointDrag(index: 1))
+        vm.updatePlanePointDrag(ray: front(35.05, 0.05))
+        vm.endPlanePointDrag()
+        assertClose(vm.planePointHandles[1].position, SIMD3(35, 0, 5))
+        assertClose(vm.planePointHandles[0].position, SIMD3(45, 10, 5), "the others stay")
+        assertClose(vm.planePointHandles[2].position, SIMD3(35, 10, -5))
+    }
+
+    func testTappingAGridPointAgainTakesItBackOnceAllAreIn() throws {
+        let vm = try makeViewModel()
+        vm.beginPlaneTool(.threePoints)
+        for ray in [down(20, 20), down(30, 20), down(20, 30)] { vm.handle(.tap(ray: ray)) }
+        XCTAssertNotNil(vm.pendingPlanePreview)
+
+        vm.handle(.tap(ray: down(25, 25)))
+        XCTAssertEqual(vm.planePicks.count, 3, "bare ground changes nothing")
+        XCTAssertNotNil(vm.notice)
+
+        vm.handle(.tap(ray: down(30.05, 20)))
+        XCTAssertEqual(vm.planePointHandles.count, 2)
+        assertClose(vm.planePointHandles.first?.position, SIMD3(20, 0, 20))
+        assertClose(vm.planePointHandles.last?.position, SIMD3(20, 0, 30))
+        XCTAssertNil(vm.pendingPlanePreview)
+    }
+
+    func testASketchCurveShowsItsOwnSnapPoints() throws {
+        let vm = try makeViewModel()
+        let sketch = Sketch(plane: .ground, entities: [.line(id: UUID(), a: SIMD2(-5, 30), b: SIMD2(5, 30))])
+        vm.session.perform(AddSketchCommand(sketch: sketch))
+        vm.beginPlaneTool(.threePoints)
+        vm.handle(.tap(ray: down(2, -30.05)))
+        XCTAssertTrue(vm.planePicks.isEmpty)
+        XCTAssertEqual(hints(vm).count, 3, "ends and middle")
+        vm.setItemHidden(.sketch(sketch.id), hidden: true)
+        XCTAssertTrue(hints(vm).isEmpty, "gone with the sketch")
+        vm.setItemHidden(.sketch(sketch.id), hidden: false)
+        vm.handle(.tap(ray: down(0.05, -30.05)))
+        assertClose(vm.planePointHandles.first?.position, SIMD3(0, 0, -30))
+    }
+
+    // MARK: On Curve at Point
+
+    func testThePointSlidesAlongItsCurveAndOntoAnother() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.onCurveAtPoint)
+        vm.handle(.tap(ray: edgeFromAbove))
+        assertClose(point(vm), SIMD3(41.3, 10, 5))
+        XCTAssertTrue(hints(vm).isEmpty, "only while dragging")
+        XCTAssertTrue(vm.beginPlanePointDrag())
+        XCTAssertEqual(hints(vm).count, 3)
+
+        vm.updatePlanePointDrag(ray: down(37.5, 5.05))
+        assertClose(point(vm), SIMD3(37.5, 10, 5))
+        vm.updatePlanePointDrag(ray: down(40.1, 5.05))
+        assertClose(point(vm), SIMD3(40, 10, 5), "the middle")
+        XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.x), 1, accuracy: 1e-6)
+
+        // Over a face, away from every curve: it keeps to its own.
+        vm.updatePlanePointDrag(ray: down(38, 2))
+        assertClose(point(vm), SIMD3(38, 10, 5))
+        XCTAssertEqual(vm.scene.pointMarkers.last?.style, .active, "never refused")
+
+        vm.updatePlanePointDrag(ray: down(45.02, -2))
+        assertClose(point(vm), SIMD3(45, 10, -2), "the edge round the corner")
+        XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.z), 1, accuracy: 1e-6)
+        vm.endPlanePointDrag()
+        assertClose(point(vm), SIMD3(45, 10, -2))
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.curve])
+        vm.commitPlane()
+        XCTAssertEqual(vm.session.document.planes.count, 1)
+    }
+
+    func testATapNearACurvesEndLandsOnIt() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.onCurveAtPoint)
+        vm.handle(.tap(ray: down(44.9, 4.97)))
+        assertClose(point(vm), SIMD3(45, 10, 5))
+        vm.handle(.tap(ray: down(44.9, 4.97)))
+        XCTAssertTrue(vm.planePicks.isEmpty, "the same spot again takes it back")
+    }
+
+    // MARK: Perpendicular to Edge at Point
+
+    func testOneTapOnAnEdgePutsThePlaneAcrossItThere() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+        XCTAssertFalse(vm.originTilesActive)
+        vm.handle(.tap(ray: edgeFromAbove))
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point])
+        assertClose(point(vm), SIMD3(41.3, 10, 5))
+        XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.x), 1, accuracy: 1e-6)
+        XCTAssertEqual(hints(vm).count, 3, "the edge's ends and middle")
+    }
+
+    /// Snap points reach 20 pt (0.2 mm here), edges 16.
+    func testATapJustOutOfAnEdgesReachDoesNotPutThePointOnIt() throws {
+        for (tap, place) in [(down(44.82, 1.7), "on the face"), (down(45.18, 1.7), "beside the box")] {
+            let vm = try makeViewModel()
+            try addBox(vm)
+            vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+            vm.handle(.tap(ray: tap))
+            XCTAssertEqual(vm.planePicks.map(\.kind), [], place)
+            vm.handle(.tap(ray: edgeFromAbove))
+            XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point], place)
+            assertClose(point(vm), SIMD3(41.3, 10, 5), place)
+        }
+    }
+
+    func testATapJustOutOfAnotherEdgesReachMovesNothing() throws {
+        for (tap, place) in [(down(44.82, 1.7), "on the face"), (down(45.18, 1.7), "beside the box")] {
+            let vm = try makeViewModel()
+            try addBox(vm)
+            vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+            vm.handle(.tap(ray: edgeFromAbove))
+            let picks = vm.planePicks
+            vm.handle(.tap(ray: tap))
+            XCTAssertEqual(vm.planePicks, picks, place)
+        }
+    }
+
+    func testThePointGoesToSnapPointsAndStraightEdgesOnly() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+        vm.handle(.tap(ray: edgeFromAbove))
+        let edge = vm.planePicks[0]
+        XCTAssertTrue(vm.beginPlanePointDrag())
+        vm.updatePlanePointDrag(ray: front(44.98, 3))
+        assertClose(point(vm), SIMD3(45, 3, 5), "along another edge")
+        vm.updatePlanePointDrag(ray: front(40.05, 5.05))
+        assertClose(point(vm), SIMD3(40, 5, 5), "a face's centre")
+        vm.updatePlanePointDrag(ray: front(42, 3))
+        XCTAssertEqual(vm.scene.pointMarkers.last?.style, .invalid)
+        assertClose(vm.scene.pointMarkers.last?.position, SIMD3(42, 3, 5), "red under the finger")
+        vm.endPlanePointDrag()
+        assertClose(point(vm), SIMD3(41.3, 10, 5))
+
+        XCTAssertTrue(vm.beginPlanePointDrag())
+        vm.updatePlanePointDrag(ray: offModel)
+        XCTAssertEqual(vm.scene.pointMarkers.last?.style, .invalid)
+        vm.updatePlanePointDrag(ray: front(44.98, 3))
+        vm.endPlanePointDrag()
+        assertClose(point(vm), SIMD3(45, 3, 5))
+        XCTAssertEqual(vm.planePicks[0], edge, "the edge stays")
+    }
+
+    func testATapAlongAnotherEdgeTakesItAndASnapPointOnlyMovesThePoint() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+        vm.handle(.tap(ray: edgeFromAbove))
+        let first = vm.planePicks[0]
+        vm.handle(.tap(ray: down(44.98, 0.05)))
+        XCTAssertEqual(vm.planePicks[0], first)
+        assertClose(point(vm), SIMD3(45, 10, 0), "the middle of the edge beside it")
+        vm.handle(.tap(ray: down(42, 1.3)))
+        assertClose(point(vm), SIMD3(45, 10, 0), "only shows the face's snap points")
+        XCTAssertGreaterThan(hints(vm).count, 3)
+
+        vm.handle(.tap(ray: down(44.98, -2)))
+        assertClose(point(vm), SIMD3(45, 10, -2))
+        XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.z), 1, accuracy: 1e-6)
+    }
+
+    func testTakingBackTheEdgeOrThePointLeavesTheOther() throws {
+        let vm = try makeViewModel()
+        try addBox(vm)
+        vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+        vm.handle(.tap(ray: edgeFromAbove))
+        vm.removePlanePicks(at: [0])
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.point])
+        XCTAssertNil(vm.pendingPlanePreview)
+        vm.handle(.tap(ray: front(44.98, 3)))
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point])
+        assertClose(point(vm), SIMD3(41.3, 10, 5), "the point is kept")
+        XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.y), 1, accuracy: 1e-6)
+
+        vm.removePlanePicks(at: [1])
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge])
+        vm.handle(.tap(ray: down(41.3, 4.97)))
+        assertClose(point(vm), SIMD3(41.3, 10, 5))
+        XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.y), 1, accuracy: 1e-6,
+                       "still across the picked edge")
+    }
+
+    /// The Y axis runs inside this box: a tap on the face in front of it
+    /// means the face, not the axis.
+    func testAnAxisHiddenInTheBodyTakesNeitherTheEdgeNorThePoint() throws {
+        let vm = try makeViewModel()
+        try addBox(vm, centre: SIMD3(0, 5, 0))
+        vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+        vm.handle(.tap(ray: down(1.3, 4.97)))
+        let picks = vm.planePicks
+        XCTAssertEqual(picks.map(\.kind), [.edge, .point])
+        vm.handle(.tap(ray: front(0.05, 3)))
+        XCTAssertEqual(vm.planePicks, picks)
+        XCTAssertTrue(vm.beginPlanePointDrag())
+        vm.updatePlanePointDrag(ray: front(0.05, 3))
+        XCTAssertEqual(vm.scene.pointMarkers.last?.style, .invalid)
+        vm.endPlanePointDrag()
+        XCTAssertEqual(vm.planePicks, picks)
+    }
+
+    func testAWorldAxisHasOnlyTheOriginToSnapTo() throws {
+        let vm = try makeViewModel()
+        vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+        vm.handle(.tap(ray: down(12, 0.02)))
+        XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point])
+        XCTAssertEqual(hints(vm), [.zero])
     }
 
     // MARK: Midplane

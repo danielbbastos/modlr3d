@@ -168,4 +168,25 @@ final class ConstructionPlaneKitTests: XCTestCase {
             construction: .twoPlanes, length: 10))
         XCTAssertEqual(AxisConstruction.allCases.count, 6)
     }
+
+    // MARK: Snap points along a curve
+
+    func testSnapPointsOfLinesCirclesAndOtherLoops() {
+        func close(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>], _ message: String) {
+            XCTAssertEqual(a.count, b.count, message)
+            for (p, q) in zip(a, b) { XCTAssertLessThan(simd_length(p - q), 1e-6, "\(message): \(a)") }
+        }
+        let line = [SIMD3<Double>(0, 0, 0), SIMD3(10, 0, 0)]
+        close(ConstructionPlaneKit.snapPoints(along: line), [line[0], SIMD3(5, 0, 0), line[1]], "ends and middle")
+        let circle = (0...64).map { i -> SIMD3<Double> in
+            let a = Double(i) / 64 * 2 * .pi
+            return SIMD3(3 * cos(a), 0, 3 * sin(a))
+        }
+        close(ConstructionPlaneKit.snapPoints(along: circle),
+              [SIMD3(3, 0, 0), SIMD3(0, 0, 3), SIMD3(-3, 0, 0), SIMD3(0, 0, -3)], "quarters")
+        let oblong = [SIMD3<Double>(0, 0, 0), SIMD3(9, 0, 0), SIMD3(9, 0, 2), SIMD3(0, 0, 2), SIMD3(0, 0, 0)]
+        close(ConstructionPlaneKit.snapPoints(along: oblong), [SIMD3(0, 0, 0)], "another loop: its start")
+        XCTAssertTrue(ConstructionPlaneKit.snapPoints(along: [SIMD3(1, 1, 1)]).isEmpty)
+        XCTAssertTrue(ConstructionPlaneKit.snapPoints(along: [SIMD3(1, 1, 1), SIMD3(1, 1, 1)]).isEmpty)
+    }
 }
