@@ -297,15 +297,16 @@ extension EditorViewModel {
     /// Where `ray` puts a point of these two tools, and what to light up
     /// there. A face that shows snap points takes only those, so a plane
     /// never rests on a spot that only looks right; Perpendicular to Edge at
-    /// Point also takes any place on a straight edge in view (`onEdges`).
-    func planeSpot(ray: Ray, reachPoints: Double, onEdges: Bool = true)
+    /// Point also takes any place on a straight edge in view, within
+    /// `edgeReach` (world units; as far as a snap point if nil).
+    func planeSpot(ray: Ray, reachPoints: Double, edgeReach: Double? = nil)
         -> (hit: PlanePointHit?, hint: PlaneHint?) {
         let hit = planePointHit(ray: ray, reachPoints: reachPoints)
         let face = hit?.host.map { PlaneHint.face($0) }
         if let hit, hit.snapped { return (hit, face) }
         let reach = reachPoints * worldPerPoint
-        if onEdges, planeConstruction == .perpendicularToEdgeAtPoint,
-           let line = constructionLineHit(.edge, ray: ray, tolerance: reach, includeWorldAxes: true,
+        if planeConstruction == .perpendicularToEdgeAtPoint,
+           let line = constructionLineHit(.edge, ray: ray, tolerance: edgeReach ?? reach, includeWorldAxes: true,
                                           hidden: .allHidden),
            case let .edge(start, end, at) = line.pick {
             let spot = snappedPlaneSpot(at, along: [start, end], of: line.source, reachPoints: reachPoints)
@@ -357,10 +358,10 @@ extension EditorViewModel {
 
     /// The spot a tap means; nil when it only lit something up, or missed.
     private func tappedPlaneSpot(ray: Ray) -> PlanePointHit? {
-        // A snap point reaches further than an edge does. With no edge picked,
-        // a tap in between must not put the point on an edge it didn't pick.
+        // Edges reach no further here than where a tap picks them, or the
+        // point would land on an edge the tap didn't take.
         let (hit, hint) = planeSpot(ray: ray, reachPoints: Self.planeTapSnapReach,
-                                    onEdges: planePickIndex(.edge) != nil)
+                                    edgeReach: constructionPickTolerance)
         if let hit { return hit }
         planeHint = hint
         guard hint == nil else { return nil }
@@ -368,9 +369,23 @@ extension EditorViewModel {
         if planeNextSlot == .point, let onGrid = translateSnapPoint(to: ray) {
             return PlanePointHit(point: onGrid, snapped: false, host: nil)
         }
+        // With none asked for, a point already on the grid can still be tapped.
+        if planeNextSlot == nil, let picked = pickedPlanePoint(under: ray) {
+            return PlanePointHit(point: picked, snapped: false, host: nil)
+        }
         showNotice(planeNextSlot == .edge ? ConstructionPickKind.edge.prompt
                                           : L("Tap a corner, the middle of an edge, or a sketch point"))
         return nil
+    }
+
+    /// The picked point nearest `ray`, within a tap's reach.
+    private func pickedPlanePoint(under ray: Ray) -> SIMD3<Double>? {
+        let origin = SIMD3<Double>(ray.origin), direction = simd_normalize(SIMD3<Double>(ray.direction))
+        func distance(_ p: SIMD3<Double>) -> Double {
+            simd_length(p - origin - direction * simd_dot(p - origin, direction))
+        }
+        return planePointHandles.map(\.position).min { distance($0) < distance($1) }
+            .flatMap { distance($0) <= constructionPickTolerance ? $0 : nil }
     }
 
     /// The first edge brings the spot it was tapped at. After that a tap

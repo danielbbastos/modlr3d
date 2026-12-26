@@ -429,6 +429,23 @@ final class PlaneHandlesTests: XCTestCase {
         assertClose(vm.planePointHandles[2].position, SIMD3(35, 10, -5))
     }
 
+    func testTappingAGridPointAgainTakesItBackOnceAllAreIn() throws {
+        let vm = try makeViewModel()
+        vm.beginPlaneTool(.threePoints)
+        for ray in [down(20, 20), down(30, 20), down(20, 30)] { vm.handle(.tap(ray: ray)) }
+        XCTAssertNotNil(vm.pendingPlanePreview)
+
+        vm.handle(.tap(ray: down(25, 25)))
+        XCTAssertEqual(vm.planePicks.count, 3, "bare ground changes nothing")
+        XCTAssertNotNil(vm.notice)
+
+        vm.handle(.tap(ray: down(30.05, 20)))
+        XCTAssertEqual(vm.planePointHandles.count, 2)
+        assertClose(vm.planePointHandles.first?.position, SIMD3(20, 0, 20))
+        assertClose(vm.planePointHandles.last?.position, SIMD3(20, 0, 30))
+        XCTAssertNil(vm.pendingPlanePreview)
+    }
+
     func testASketchCurveShowsItsOwnSnapPoints() throws {
         let vm = try makeViewModel()
         let sketch = Sketch(plane: .ground, entities: [.line(id: UUID(), a: SIMD2(-5, 30), b: SIMD2(5, 30))])
@@ -512,6 +529,18 @@ final class PlaneHandlesTests: XCTestCase {
             vm.handle(.tap(ray: edgeFromAbove))
             XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point], place)
             assertClose(point(vm), SIMD3(41.3, 10, 5), place)
+        }
+    }
+
+    func testATapJustOutOfAnotherEdgesReachMovesNothing() throws {
+        for (tap, place) in [(down(44.82, 1.7), "on the face"), (down(45.18, 1.7), "beside the box")] {
+            let vm = try makeViewModel()
+            try addBox(vm)
+            vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+            vm.handle(.tap(ray: edgeFromAbove))
+            let picks = vm.planePicks
+            vm.handle(.tap(ray: tap))
+            XCTAssertEqual(vm.planePicks, picks, place)
         }
     }
 
