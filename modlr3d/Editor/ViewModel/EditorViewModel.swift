@@ -1509,20 +1509,9 @@ final class EditorViewModel {
                 .map { SIMD3<Float>(Float($0.x), Float($0.y), Float($0.z)) }
             scene.sketchLines.append(SketchLineBatch(segments: segments, color: SIMD4(0.0, 0.52, 1.0, 0.85)))
         }
-        // Construction axes (spec §6.2): a dashed reference line, drawn in the
-        // same muted blue as the plane tiles so construction geometry reads as
-        // one family and stays distinct from sketch geometry.
-        let axisColor = SIMD4<Float>(0.45, 0.58, 0.80, 0.95)
-        for axis in session.document.axes where !axis.isHidden {
-            scene.sketchLines.append(SketchLineBatch(
-                segments: Self.axisSegments(axis), color: axisColor))
-        }
-        // Live preview of the axis being defined, in the accent colour.
-        if let pending = pendingAxisPreview {
-            scene.sketchLines.append(SketchLineBatch(
-                segments: Self.axisSegments(pending),
-                color: SIMD4(0.0, 0.52, 1.0, 0.95)))
-        }
+        // Construction axes (spec §6.2), and the one being placed, all alike.
+        scene.axes = (session.document.axes.filter { !$0.isHidden } + [pendingAxisPreview].compactMap { $0 })
+            .map(AxisDrawable.init)
 
         // Construct ▸ Plane preview, green so it reads apart from its picks
         // (highlighted in blue below).
@@ -5495,12 +5484,6 @@ final class EditorViewModel {
     /// Where each of `axisPicks` came from, in step with it.
     var axisPickSources: [ConstructionSource] = []
 
-    /// Perpendicular to Face at Point: the notable point its spot snapped to,
-    /// if any (then only that point is the same spot), and the same for the
-    /// tap being read.
-    var axisSnappedSpot: SIMD3<Double>?
-    var lastAxisSnappedSpot: SIMD3<Double>?
-
     /// How many mesh edge runs or chains the construction tools walked:
     /// once per chain near a tap, never once per facet.
     var constructionChainWalks = 0
@@ -5510,6 +5493,7 @@ final class EditorViewModel {
     var axisConstruction: AxisConstruction = .automatic {
         didSet {
             guard oldValue != axisConstruction else { return }
+            axisLengthOverride = nil
             clearAxisPicks()
         }
     }
@@ -5517,8 +5501,11 @@ final class EditorViewModel {
     /// The slot the next axis tap fills; nil when every slot is filled, and
     /// always for automatic, which takes whatever is tapped.
     var axisNextSlot: ConstructionPickKind? {
-        guard let slots = axisConstruction.slots else { return nil }
-        return axisPicks.count < slots.count ? slots[axisPicks.count] : nil
+        guard var open = axisConstruction.slots else { return nil }
+        for pick in axisPicks {
+            if let filled = open.firstIndex(of: pick.kind) { open.remove(at: filled) }
+        }
+        return open.first
     }
 
     /// Whether the origin tiles are drawn and can be picked: while the
@@ -5543,6 +5530,12 @@ final class EditorViewModel {
             slots = planeConstruction.slots
             filled = planePicks.count
         case .pickingAxisReferences:
+            if axisConstruction == .perpendicularToFaceAtPoint {
+                // Until the face is picked, and to switch an origin plane.
+                guard let face = axisPickIndex(.face) else { return true }
+                if case .originPlane = axisPickSources[face] { return true }
+                return false
+            }
             guard let axisSlots = axisConstruction.slots else { return false }
             slots = axisSlots
             filled = axisPicks.count
@@ -5552,30 +5545,21 @@ final class EditorViewModel {
         return filled < slots.count ? slots[filled] == .face : slots.contains(.face)
     }
 
-    /// Display extent of the axis being defined — the spec's Length parameter.
-    /// Never affects the math, only how long the drawn line is.
-    var axisLength: Double = 100 {
-        didSet { if oldValue != axisLength { recomputeAxisPreview() } }
+    /// The axis length typed or stepped in the options; nil uses the
+    /// suggested one. Never affects the math, only how long the line is.
+    var axisLengthOverride: Double? {
+        didSet { if oldValue != axisLengthOverride { recomputeAxisPreview() } }
     }
+
+    /// The length to suggest when the picks give none, scaled to the model.
+    var axisDisplayLength: Double = 100
 
     var pendingAxisPreview: ConstructionAxis?
 
-    /// Names the construction the current picks resolve to, for the bar.
+    /// Names the construction the current picks resolve to, for the bar;
+    /// for an explicit construction, what to do next.
     var axisConstructionLabel: String {
-        if axisConstruction != .automatic {
-            let needed = axisConstruction.pickCount
-            if axisPicks.count >= needed { return axisConstruction.title }
-            let what: String
-            switch axisConstruction {
-            case .twoPoints: what = L("Tap a point")
-            case .twoPlanes: what = L("Tap a flat face or plane")
-            case .cylinder: what = L("Tap a round face")
-            case .alongEdge: what = ConstructionPickKind.edge.prompt
-            case .perpendicularToFaceAtPoint: what = L("Tap a flat face where the axis goes")
-            case .automatic: what = ""
-            }
-            return needed > 1 ? L("\(what) (\(axisPicks.count + 1) of \(needed))") : what
-        }
+        if axisConstruction != .automatic { return axisToolPrompt }
         switch axisPicks.count {
         case 0: return L("Tap an edge or face")
         case 1:
@@ -5594,6 +5578,51 @@ final class EditorViewModel {
     }
 
     var canCommitAxis: Bool { pendingAxisPreview != nil }
+
+    /// What the bar says: what the next tap does, or, once every pick is
+    /// in, whether it worked and what can still be done.
+    var axisToolPrompt: String {
+        let needed = axisConstruction.pickCount
+        switch axisConstruction {
+        case .automatic:
+            switch axisPicks.count {
+            case 0: return L("Tap an edge or face")
+            case 1:
+                if case .planarFace = axisPicks[0] { return L("Tap another flat face for the line where they meet") }
+                return L("Tap it again to remove it")
+            default:
+                return pendingAxisPreview == nil ? L("These references don't define an axis")
+                                                 : L("Tap a pick again to remove it")
+            }
+        case .perpendicularToFaceAtPoint:
+            switch (axisPickIndex(.face), axisPickIndex(.point)) {
+            case (nil, nil): return L("Tap a flat face where the axis goes")
+            case (nil, _?): return L("Tap a flat face for the axis's direction")
+            case (_?, nil): return L("Tap where the axis goes")
+            case (_?, _?): return L("Drag the point, or tap a snap point")
+            }
+        default:
+            break
+        }
+        if let next = axisNextSlot {
+            let what: String
+            switch axisConstruction {
+            case .twoPoints: what = L("Tap a corner, the middle of an edge, or a sketch point")
+            case .twoPlanes: what = next.prompt
+            case .cylinder: what = L("Tap a round face")
+            default: what = next.prompt
+            }
+            return needed > 1 ? L("\(what) (\(axisPicks.count + 1) of \(needed))") : what
+        }
+        if axisConstruction == .twoPoints {
+            if case let .point(a)? = axisPicks.first, case let .point(b)? = axisPicks.last,
+               simd_length(a - b) < 1e-9 {
+                return L("The two points are in the same place")
+            }
+            return pendingAxisPreview == nil ? L("These points don't define an axis") : L("Drag a point to move it")
+        }
+        return pendingAxisPreview == nil ? L("These references don't define an axis") : axisConstruction.title
+    }
 
     // MARK: - Construction planes (spec §6.1)
 
@@ -5626,17 +5655,18 @@ final class EditorViewModel {
     /// not from a tap, so another edge brings its own.
     var planeFaceIsAutomatic = false
 
-    /// Plane Parallel to Face at Point: the reference face and the face
-    /// under the point, with the points on each the plane's point snaps to.
-    var planeReferenceHost: PlanePointHost?
-    var planePointHost: PlanePointHost?
+    /// A construction tool whose point takes any spot (Plane Parallel to
+    /// Face at Point): the picked face and the face under the point, with
+    /// the points on each the point snaps to.
+    var constructionFaceHost: ConstructionPointHost?
+    var constructionPointHost: ConstructionPointHost?
 
-    /// Plane Through 3 Points and Perpendicular to Edge at Point: the face,
+    /// A construction tool whose points take only snap points: the face,
     /// edge or curve last tapped or dragged over, with its snap points shown.
-    var planeHint: PlaneHint?
+    var constructionHint: ConstructionHint?
 
-    /// The point's drag, while one is on.
-    var planePointDrag: PlanePointDrag?
+    /// A construction point's drag, while one is on.
+    var constructionPointDrag: ConstructionPointDrag?
 
     /// Plane Through Edge at Angle's ring drag, and its pill as a field.
     var planeAngleDrag: RevolveRingDrag?

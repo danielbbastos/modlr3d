@@ -148,6 +148,26 @@ struct SketchLineBatch {
     var onTop = false
 }
 
+/// A construction axis between its two drawn ends: dots and dashes in turn,
+/// the same size on screen at any zoom, fading out at both ends, and fainter
+/// where something is in front of it (`vertex_axisLine`).
+nonisolated struct AxisDrawable: Equatable {
+    var start: SIMD3<Float>
+    var end: SIMD3<Float>
+
+    init(_ axis: ConstructionAxis) {
+        let ends = axis.endpoints
+        start = SIMD3<Float>(ends.start)
+        end = SIMD3<Float>(ends.end)
+    }
+
+    /// Every axis, being placed or finished: the construction planes' blue,
+    /// deep enough to show on a picked face as well as on the canvas.
+    static let color = SIMD4<Float>(0.24, 0.40, 0.74, 1)
+    /// What is left of it behind a surface or inside a solid.
+    static let hiddenOpacity: Float = 0.6
+}
+
 /// Translucent triangles filling closed sketch profiles.
 struct SketchFillBatch {
     /// Triangle list: 3 vertices per triangle, world space.
@@ -348,6 +368,8 @@ struct ViewportScene {
     var gizmo: GizmoState?
     /// Sketch overlay lines, drawn after the grid with edge depth bias.
     var sketchLines: [SketchLineBatch] = []
+    /// Construction axes, with the one being placed.
+    var axes: [AxisDrawable] = []
     /// Closed-profile fills, drawn between the grid and the sketch lines.
     var profileFills: [SketchFillBatch] = []
     /// Picked points and snap hints, drawn as dots.
@@ -409,6 +431,10 @@ struct ViewportScene {
         }
         for batch in profileFills {
             for point in batch.triangles { fold(point) }
+        }
+        for axis in axes {
+            fold(axis.start)
+            fold(axis.end)
         }
         return result
     }

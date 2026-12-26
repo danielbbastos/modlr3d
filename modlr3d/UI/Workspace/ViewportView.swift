@@ -187,8 +187,8 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     /// Plane Through Edge at Angle's ring, and the point of Plane Parallel to
     /// Face at Point with how far off its middle it was grabbed.
     private var planeAngleDragActive = false
-    private var planePointDragActive = false
-    private var planePointGrab = CGVector.zero
+    private var constructionPointDragActive = false
+    private var constructionPointGrab = CGVector.zero
     /// A drag turning Revolve's ring arrow.
     private var revolveDragActive = false
     /// A drag turning Sweep's twist arrow (its tangent is `revolveDragTangent`).
@@ -471,6 +471,22 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         return Double(dx * ux + dy * uy) * worldPerPoint
     }
 
+    /// Grabs the construction tool's picked point nearest `point`, if one is
+    /// within a finger of it.
+    private func beginConstructionDotDrag(at point: CGPoint) -> Bool {
+        let dots = viewModel.constructionPointHandles.compactMap { handle in
+            worldToScreenPoint(handle.position).map { (index: handle.index, at: $0) }
+        }
+        guard let dot = dots.min(by: {
+            hypot(point.x - $0.at.x, point.y - $0.at.y) < hypot(point.x - $1.at.x, point.y - $1.at.y)
+        }), hypot(point.x - dot.at.x, point.y - dot.at.y) <= Self.pointHandleTouchRadius,
+           viewModel.beginConstructionPointDrag(index: dot.index) else { return false }
+        constructionPointGrab = CGVector(dx: dot.at.x - point.x, dy: dot.at.y - point.y)
+        constructionPointDragActive = true
+        sceneDidChange()
+        return true
+    }
+
     /// The way a ring's arrow moves on screen as its angle grows (unit).
     private func ringTangentOnScreen(_ handle: RevolveHandleState) -> CGVector {
         let tip = handle.handlePoint + handle.tangent(atDegrees: handle.angle) * max(handle.radius * 0.05, 1e-6)
@@ -695,23 +711,16 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                 planeAngleDragActive = true
                 return true
             }
-            let dots = viewModel.planePointHandles.compactMap { handle in
-                worldToScreenPoint(handle.position).map { (index: handle.index, at: $0) }
-            }
-            if let dot = dots.min(by: {
-                hypot(point.x - $0.at.x, point.y - $0.at.y) < hypot(point.x - $1.at.x, point.y - $1.at.y)
-            }), hypot(point.x - dot.at.x, point.y - dot.at.y) <= Self.pointHandleTouchRadius,
-               viewModel.beginPlanePointDrag(index: dot.index) {
-                planePointGrab = CGVector(dx: dot.at.x - point.x, dy: dot.at.y - point.y)
-                planePointDragActive = true
-                sceneDidChange()
-                return true
-            }
+            if beginConstructionDotDrag(at: point) { return true }
             if viewModel.beginSectionDrag(ray: ray) {
                 sectionDragActive = true
                 return true
             }
             return false
+        }
+        // Construct ▸ Axis: the dot of a picked point; any other drag orbits.
+        if case .pickingAxisReferences = viewModel.mode, beginConstructionDotDrag(at: point) {
+            return true
         }
 
         // Section View active: a drag starting on the pull arrow moves the
@@ -958,9 +967,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
-        if planePointDragActive {
-            let dot = CGPoint(x: point.x + planePointGrab.dx, y: point.y + planePointGrab.dy)
-            viewModel.updatePlanePointDrag(ray: self.ray(at: dot) ?? ray)
+        if constructionPointDragActive {
+            let dot = CGPoint(x: point.x + constructionPointGrab.dx, y: point.y + constructionPointGrab.dy)
+            viewModel.updateConstructionPointDrag(ray: self.ray(at: dot) ?? ray)
             sceneDidChange()
             return
         }
@@ -1099,9 +1108,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
-        if planePointDragActive {
-            planePointDragActive = false
-            viewModel.endPlanePointDrag()
+        if constructionPointDragActive {
+            constructionPointDragActive = false
+            viewModel.endConstructionPointDrag()
             sceneDidChange()
             return
         }

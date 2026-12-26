@@ -121,6 +121,52 @@ final class ConstructionAxisDeriveTests: XCTestCase {
         XCTAssertEqual(end.y, 5, accuracy: 1e-9)
     }
 
+    /// Perpendicular to Face at Point: through the point along the face's
+    /// normal, whichever was picked first, and wherever the point is.
+    func testPerpendicularGoesThroughThePointAlongTheFaceNormal() throws {
+        let face = Pick.planarFace(origin: SIMD3(0, 0, 0), normal: SIMD3(0, 0, 1))
+        let point = Pick.point(SIMD3(3, 4, 9))
+        for picks in [[face, point], [point, face]] {
+            let axis = try XCTUnwrap(EditorViewModel.deriveAxis(
+                from: picks, construction: .perpendicularToFaceAtPoint, length: 10))
+            assertParallel(axis.direction, SIMD3(0, 0, 1))
+            XCTAssertEqual(axis.origin, SIMD3(3, 4, 9), "the point need not lie on the face")
+        }
+        XCTAssertNil(EditorViewModel.deriveAxis(from: [face], construction: .perpendicularToFaceAtPoint,
+                                                length: 10), "the point is needed too")
+    }
+
+    /// Through 2 Planes sits by its faces, not wherever the line passes
+    /// nearest the world origin.
+    func testTwoPlanesAreCentredNearTheirFaces() throws {
+        let axis = try XCTUnwrap(EditorViewModel.deriveAxis(from: [
+            .planarFace(origin: SIMD3(40, 10, 0), normal: SIMD3(0, 1, 0)),
+            .planarFace(origin: SIMD3(40, 5, 5), normal: SIMD3(0, 0, 1)),
+        ], construction: .twoPlanes, length: 10))
+        assertParallel(axis.direction, SIMD3(1, 0, 0))
+        XCTAssertEqual(simd_length(axis.origin - SIMD3(40, 10, 5)), 0, accuracy: 1e-9)
+    }
+
+    func testSuggestedLengths() {
+        let fallback = 77.0
+        func suggested(_ picks: [Pick], _ construction: AxisConstruction) -> Double {
+            EditorViewModel.suggestedAxisLength(picks: picks, construction: construction, fallback: fallback)
+        }
+        let edge = Pick.edge(start: .zero, end: SIMD3(0, 10, 0))
+        XCTAssertEqual(suggested([.point(.zero), .point(SIMD3(0, 0, 5))], .twoPoints), 6, accuracy: 1e-9)
+        XCTAssertEqual(suggested([.point(.zero), .point(.zero)], .twoPoints), fallback)
+        XCTAssertEqual(suggested([edge], .alongEdge), 11, accuracy: 1e-9)
+        XCTAssertEqual(suggested([edge], .automatic), 11, accuracy: 1e-9)
+        let round = Pick.cylindrical(origin: .zero, direction: SIMD3(0, 1, 0), length: 20)
+        XCTAssertEqual(suggested([round], .cylinder), 24, accuracy: 1e-9)
+        XCTAssertEqual(suggested([.cylindrical(origin: .zero, direction: SIMD3(0, 1, 0), length: 0)], .cylinder),
+                       fallback, "no length known")
+        XCTAssertEqual(suggested([.planarFace(origin: .zero, normal: SIMD3(0, 1, 0))], .automatic), fallback)
+        XCTAssertTrue(EditorViewModel.axisUsesEdgeLength(picks: [edge], construction: .automatic))
+        XCTAssertTrue(EditorViewModel.axisUsesEdgeLength(picks: [], construction: .alongEdge))
+        XCTAssertFalse(EditorViewModel.axisUsesEdgeLength(picks: [round], construction: .automatic))
+    }
+
     /// Round-trips through the document encoding used by `PersistedAxis`.
     func testAxisSurvivesACodableRoundTrip() throws {
         let axis = try XCTUnwrap(ConstructionAxis(

@@ -599,19 +599,18 @@ final class ConstructionPickingTests: XCTestCase {
 
     // MARK: Where the tapped spot counts
 
-    func testAFaceAtAPointMovesOnASecondSpotAndGoesOnTheSame() throws {
+    func testAFaceAtAPointTakesItsFaceBackOnAnotherSpotAndThenPlacesThePoint() throws {
         let vm = try makeViewModel()
         let box = try addBox(vm, centre: SIMD3(40, 5, 0))
         vm.beginAxisTool(.perpendicularToFaceAtPoint)
         vm.handle(.tap(ray: down(box.centre.x + 2, box.centre.z + 1.3)))
+        XCTAssertEqual(vm.axisPicks.map(\.kind), [.face, .point])
         let elsewhere = down(box.centre.x - 3, box.centre.z - 2.2)
         vm.handle(.tap(ray: elsewhere))
-        guard case let .planarFace(origin, _)? = vm.axisPicks.first else { return XCTFail("moved away") }
-        XCTAssertEqual(vm.axisPicks.count, 1)
-        XCTAssertEqual(origin.x, box.centre.x - 3, accuracy: 1e-3, "the axis moved to the new spot")
-        XCTAssertEqual(vm.pendingAxisPreview?.origin.x ?? 0, box.centre.x - 3, accuracy: 1e-3)
+        XCTAssertEqual(vm.axisPicks.map(\.kind), [.point], "a free spot on the picked face takes the face back")
         vm.handle(.tap(ray: elsewhere))
-        XCTAssertTrue(vm.axisPicks.isEmpty, "the same spot removes it")
+        XCTAssertEqual(vm.axisPicks.map(\.kind), [.face, .point], "then only the face is taken")
+        XCTAssertEqual(vm.pendingAxisPreview?.origin.x ?? 0, box.centre.x + 2, accuracy: 1e-3, "the point stays")
     }
 
     func testACurveAtAPointMovesFromWhereItIsNow() throws {
@@ -971,40 +970,22 @@ final class ConstructionPickingTests: XCTestCase {
         for i in 1...6 {
             vm.beginAxisTool(.perpendicularToFaceAtPoint)
             tap(0.03, SIMD3(-0.31, -0.83, -0.47))
-            XCTAssertEqual(vm.axisPicks.count, 1)
-            guard case let .planarFace(origin, _)? = vm.axisPicks.first else { return XCTFail("no pick") }
+            XCTAssertEqual(vm.axisPicks.map(\.kind), [.face, .point])
+            guard case let .point(origin)? = vm.axisPicks.last else { return XCTFail("no point") }
             XCTAssertLessThan(simd_length(origin - corner), 1e-3, "snapped to the corner")
             tap(0.03 + 0.011 * Double(i), SIMD3(-0.31 - 0.05 * Double(i), -0.83, 0.2))
-            XCTAssertTrue(vm.axisPicks.isEmpty, "angle \(i): the same corner removes it")
+            XCTAssertEqual(vm.axisPicks.map(\.kind), [.face], "angle \(i): the same corner takes the point back")
         }
     }
 
-    func testASnappedSpotIsForgottenWithItsPick() throws {
+    func testASelectedFaceStartsAtItsCentreAndATapThereTakesThePointBack() throws {
         let vm = try makeViewModel()
         let box = try addBox(vm, centre: SIMD3(40, 5, 0))
-        func snapToCorner() {
-            vm.beginAxisTool(.perpendicularToFaceAtPoint)
-            vm.handle(.tap(ray: down(box.max.x - 0.03, box.max.z - 0.03)))
-            XCTAssertNotNil(vm.axisSnappedSpot)
-        }
-        snapToCorner()
-        vm.clearAxisPicks()
-        XCTAssertNil(vm.axisSnappedSpot, "Clear")
-        snapToCorner()
-        vm.axisConstruction = .alongEdge
-        XCTAssertNil(vm.axisSnappedSpot, "another construction")
-        snapToCorner()
-        vm.cancelAxisTool()
-        XCTAssertNil(vm.axisSnappedSpot, "Cancel")
-
-        // A face selected first starts at its centre; a tap there removes it.
-        snapToCorner()
-        vm.cancelAxisTool()
         selectTopFace(vm, box)
         vm.beginAxisTool(.perpendicularToFaceAtPoint)
-        XCTAssertEqual(vm.axisPicks.count, 1, "seeded")
+        XCTAssertEqual(vm.axisPicks.map(\.kind), [.face, .point], "seeded")
         vm.handle(.tap(ray: down(box.centre.x + 0.02, box.centre.z + 0.01)))
-        XCTAssertTrue(vm.axisPicks.isEmpty)
+        XCTAssertEqual(vm.axisPicks.map(\.kind), [.face])
     }
 
     func testPositionOnARimSaysWhereItWasTapped() throws {

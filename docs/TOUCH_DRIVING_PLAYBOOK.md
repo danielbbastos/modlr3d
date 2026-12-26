@@ -136,6 +136,18 @@ beside one already picked, it applies the tool like any tap on empty space.
   you tapped.
 - The options list a plane's picks, each with an x that takes back only that
   one, and its drawn Size.
+- **Axis Through 2 Points** works like Plane Through 3 Points: only snap points
+  count, a tap elsewhere lights the face, edge or curve and shows its own, and
+  each dot can be dragged to another. The axis runs a little past both.
+- **Axis Perpendicular to Face at Point**: one tap on a flat face picks the
+  face and the spot. Drag the dot anywhere on the model, or tap a snap point;
+  the axis keeps its direction. A tap on another face turns the axis and leaves
+  the dot; a tap on the dot, or on the face, takes back that one alone.
+- **Axis Through 2 Planes** needs two flat faces that aren't parallel; a parallel
+  second one is refused with a notice and the first stays.
+- An axis is as long as what it came from plus a little, until you type or step
+  its Length. Along Edge has no Length.
+- Axes are drawn as dots and dashes, fainter where they are inside a solid.
 - **Other planes and axes** (Reference ▸ Plane, Axis): an edge pick takes a
   straight body edge, a sketch line or side, an existing axis, or a world
   axis; Plane on Curve also takes sketch arcs, circles, ellipses and splines.
@@ -143,8 +155,8 @@ beside one already picked, it applies the tool like any tap on empty space.
   still counts. Automatic axis reaches only 6 pt for a line, then takes the
   round face, then the flat face or construction plane; it never offers the
   origin tiles or world axes. Every pick is highlighted whole. Tapping it
-  again removes it, except where the spot matters (a plane or axis "at
-  Point"): there a tap elsewhere on it moves the point. A face, plane or edge
+  again removes it, except where the spot matters (a plane "at Point"): there a
+  tap elsewhere on it moves the point. A face, plane or edge
   selected before the tool starts fills its first slot; in the tools above
   that take their picks in either order it fills the slot of its kind, and
   the point or the face beside the edge comes with it, as with a tap.

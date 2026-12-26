@@ -427,6 +427,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
 
+        drawAxes(encoder: encoder)
+
         // 6. Translucent bodies (previews) last; in x-ray every body renders
         // here at a fixed low alpha (depth read, no write).
         for drawable in scene.bodies where drawable.isSeeThrough || mode == .xray {
@@ -481,6 +483,32 @@ final class Renderer: NSObject, MTKViewDelegate {
                 }
             }
         }
+    }
+
+    /// Construction axes: first what is hidden, faintly, then what is not.
+    private func drawAxes(encoder: MTLRenderCommandEncoder) {
+        guard !scene.axes.isEmpty else { return }
+        let ends = scene.axes.flatMap { [$0.start, $0.end] }
+        guard let buffer = ends.withUnsafeBytes({ raw in
+            context.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+        }) else { return }
+        encoder.setRenderPipelineState(context.pipelines.axisLine)
+        encoder.setVertexBuffer(buffer, offset: 0, index: Int(BufferIndexPositions.rawValue))
+        var body = BodyUniforms()
+        body.modelMatrix = matrix_identity_float4x4
+        body.baseColor = AxisDrawable.color
+        body.lineHalfWidthPx = viewHeightPoints > 0 ? Float(viewportSize.height) / viewHeightPoints : 2
+        func draw(_ depth: MTLDepthStencilState, opacity: Float) {
+            body.baseColor.w = AxisDrawable.color.w * opacity
+            encoder.setDepthStencilState(depth)
+            encoder.setVertexBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
+                                   index: Int(BufferIndexBodyUniforms.rawValue))
+            encoder.setFragmentBytes(&body, length: MemoryLayout<BodyUniforms>.stride,
+                                     index: Int(BufferIndexBodyUniforms.rawValue))
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: scene.axes.count * 6)
+        }
+        draw(context.pipelines.depthGreaterReadOnly, opacity: AxisDrawable.hiddenOpacity)
+        draw(context.pipelines.depthReadOnly, opacity: 1)
     }
 
     /// Picked points and snap hints as dots facing the camera. Those over

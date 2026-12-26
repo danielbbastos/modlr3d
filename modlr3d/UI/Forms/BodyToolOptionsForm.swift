@@ -157,15 +157,28 @@ struct BodyToolOptionsForm: View {
                 }
                 .accessibilityIdentifier("AxisConstructionMenu")
             }
-            OptionRow(L("Length")) {
-                OptionUnitWell(unit: unit.symbol) {
-                    TextField(unit.symbol, value: unit.binding(Binding(
-                        get: { viewModel.axisLength },
-                        set: { viewModel.axisLength = max(0.001, $0) })),
-                              format: .number.precision(.fractionLength(0...3)))
-                        .keyboardType(.decimalPad)
-                        .accessibilityIdentifier("AxisLengthField")
-                        .reportsNumberEntry()
+            ForEach(viewModel.axisSlotRows) { row in
+                OptionRow(row.title) {
+                    if let index = row.pickIndex {
+                        OptionChip(text: row.picked, clear: L("Remove"), identifier: "AxisPick-\(row.id)") {
+                            viewModel.removeAxisPicks(at: [index])
+                        }
+                    } else {
+                        Text(L("Not picked")).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("AxisPickEmpty-\(row.id)")
+                    }
+                }
+            }
+            if !viewModel.axisUsesOwnLength {
+                OptionRow(L("Length")) {
+                    OptionStepper(prefix: "AxisLength", decrease: L("Decrease length"),
+                                  increase: L("Increase length"),
+                                  step: { viewModel.stepAxisLength(up: $0) }) {
+                        ExpressionValueField(placeholder: unit.symbol, value: Binding(
+                            get: { viewModel.axisLength },
+                            set: { viewModel.setAxisLength($0) }),
+                                             clamp: nil, width: 64, identifier: "AxisLengthField")
+                    }
                 }
             }
         }
