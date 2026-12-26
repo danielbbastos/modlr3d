@@ -60,7 +60,7 @@ final class PlaneHandlesTests: XCTestCase {
     }
     private let offModel = Ray(origin: SIMD3(100, 50, 100), direction: SIMD3(0, -1, 0))
 
-    private func point(_ vm: EditorViewModel) -> SIMD3<Double>? { vm.planePointHandle }
+    private func point(_ vm: EditorViewModel) -> SIMD3<Double>? { vm.planePointHandles.first?.position }
 
     private func faceNormal(_ vm: EditorViewModel) -> SIMD3<Double>? {
         for case let .face(_, normal) in vm.planePicks { return normal }
@@ -499,6 +499,20 @@ final class PlaneHandlesTests: XCTestCase {
         assertClose(point(vm), SIMD3(41.3, 10, 5))
         XCTAssertEqual(abs(try XCTUnwrap(vm.pendingPlanePreview).plane.normal.x), 1, accuracy: 1e-6)
         XCTAssertEqual(hints(vm).count, 3, "the edge's ends and middle")
+    }
+
+    /// Snap points reach 20 pt (0.2 mm here), edges 16.
+    func testATapJustOutOfAnEdgesReachDoesNotPutThePointOnIt() throws {
+        for (tap, place) in [(down(44.82, 1.7), "on the face"), (down(45.18, 1.7), "beside the box")] {
+            let vm = try makeViewModel()
+            try addBox(vm)
+            vm.beginPlaneTool(.perpendicularToEdgeAtPoint)
+            vm.handle(.tap(ray: tap))
+            XCTAssertEqual(vm.planePicks.map(\.kind), [], place)
+            vm.handle(.tap(ray: edgeFromAbove))
+            XCTAssertEqual(vm.planePicks.map(\.kind), [.edge, .point], place)
+            assertClose(point(vm), SIMD3(41.3, 10, 5), place)
+        }
     }
 
     func testThePointGoesToSnapPointsAndStraightEdgesOnly() throws {

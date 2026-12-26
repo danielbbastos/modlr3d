@@ -117,11 +117,13 @@ beside one already picked, it applies the tool like any tap on empty space.
   first. Drag the ring arrow (5° steps) or tap its value and type (confirming
   applies it). Tapping another face the edge runs along keeps the angle.
 - **Plane Through 3 Points**: tap a snap point (corner, middle of an edge,
-  centre, sketch point) within 20 pt. A tap elsewhere on a face, edge or
-  sketch curve picks nothing: it lights it violet and shows its snap points.
-  Each white dot can then be dragged to another snap point; between them it
-  is red and goes back when let go. A face with no snap points to show takes
-  any spot, as does the ground grid.
+  centre, sketch point) within 20 pt. A tap elsewhere on a body picks
+  nothing: it lights the face under it violet and shows its snap points. Off
+  the bodies, a tap by an edge or on a sketch curve does the same for that
+  line. Each white dot can then be dragged to another snap point; between
+  them it is red and goes back when let go. A face with no snap points to
+  show takes any spot. So does the ground grid, but only for a tap while a
+  point is still missing: a dot can't be dragged onto it.
 - **Plane on Curve at Point**: one tap picks the curve and the spot. Drag the
   dot along it, or onto another curve; it stops at the ends and middle, or a
   circle's quarters. Position (%) is in the options.

@@ -297,14 +297,14 @@ extension EditorViewModel {
     /// Where `ray` puts a point of these two tools, and what to light up
     /// there. A face that shows snap points takes only those, so a plane
     /// never rests on a spot that only looks right; Perpendicular to Edge at
-    /// Point also takes any place on a straight edge in view.
-    func planeSpot(ray: Ray, reachPoints: Double)
+    /// Point also takes any place on a straight edge in view (`onEdges`).
+    func planeSpot(ray: Ray, reachPoints: Double, onEdges: Bool = true)
         -> (hit: PlanePointHit?, hint: PlaneHint?) {
         let hit = planePointHit(ray: ray, reachPoints: reachPoints)
         let face = hit?.host.map { PlaneHint.face($0) }
         if let hit, hit.snapped { return (hit, face) }
         let reach = reachPoints * worldPerPoint
-        if planeConstruction == .perpendicularToEdgeAtPoint,
+        if onEdges, planeConstruction == .perpendicularToEdgeAtPoint,
            let line = constructionLineHit(.edge, ray: ray, tolerance: reach, includeWorldAxes: true,
                                           hidden: .allHidden),
            case let .edge(start, end, at) = line.pick {
@@ -357,7 +357,10 @@ extension EditorViewModel {
 
     /// The spot a tap means; nil when it only lit something up, or missed.
     private func tappedPlaneSpot(ray: Ray) -> PlanePointHit? {
-        let (hit, hint) = planeSpot(ray: ray, reachPoints: Self.planeTapSnapReach)
+        // A snap point reaches further than an edge does. With no edge picked,
+        // a tap in between must not put the point on an edge it didn't pick.
+        let (hit, hint) = planeSpot(ray: ray, reachPoints: Self.planeTapSnapReach,
+                                    onEdges: planePickIndex(.edge) != nil)
         if let hit { return hit }
         planeHint = hint
         guard hint == nil else { return nil }
@@ -519,9 +522,6 @@ extension EditorViewModel {
             }
         }
     }
-
-    /// The only point, where the tool has one.
-    var planePointHandle: SIMD3<Double>? { planePointHandles.first?.position }
 
     func beginPlanePointDrag(index: Int? = nil) -> Bool {
         guard let handle = planePointHandles.first(where: { index == nil || $0.index == index }) else { return false }
