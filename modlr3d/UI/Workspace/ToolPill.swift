@@ -221,8 +221,14 @@ struct ToolPillContent {
             }
         case .pattern:
             content.glyph = .system(ToolGlyphs.pattern)
-            content.title = L("Pattern")
-            content.description = L("Set the pattern in the options, then Apply")
+            if let linear = vm.linearPattern {
+                content.title = LinearPatternText.title
+                setStatus(LinearPatternText.status(linear.status))
+                content.description = LinearPatternText.instruction
+            } else {
+                content.title = vm.patternState?.kind == .circular ? L("Pattern – Circular") : L("Pattern")
+                content.description = L("Set the pattern in the options, then Apply")
+            }
             content.cancelID = "PatternCancel"
             content.applyID = "PatternApply"
         case .move:

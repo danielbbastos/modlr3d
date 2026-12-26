@@ -562,7 +562,9 @@ extension EditorViewModel {
         case .pickingImprintSketch(let target):
             handleImprintTap(target: target, ray: ray)
         case .patterning:
-            break // parameters live in the pattern bar; Apply/Cancel there
+            // Linear: a tap adds or removes a body, empty space applies.
+            // Circular and sketch patterns keep their values in the options.
+            if patternState?.linear != nil { handleLinearPatternTap(ray: ray) }
         case .editingMoveStep, .editingMirrorStep:
             break // routed before the mixed pick (`routeTap`)
         case .rotatingAroundAxis:

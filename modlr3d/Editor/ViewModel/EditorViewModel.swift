@@ -672,6 +672,8 @@ final class EditorViewModel {
         // selection tint, so the preview reads as the result.
         let approxNeutralBodyID: BodyID? = approxSource?.source.id
             ?? (blendEditingFeature == nil ? approxBlendSource?.source.id : nil)
+        // Pattern – Linear lights the bodies it copies, not the selection.
+        let highlighted = isLinearPatternOpen ? Set(linearPattern?.sources ?? []) : selection
         var patches: [FacePatchDrawable] = []
         // Isolate (spec §16.2): a transient override hides everything outside
         // the isolated set without touching persisted visibility.
@@ -685,7 +687,7 @@ final class EditorViewModel {
             && !booleanHidden.contains(body.id)
             && (isolatedBodyIDs?.contains(body.id) ?? true) {
             var selectionState = SelectionStateNone.rawValue
-            if selection.contains(body.id), body.id != approxNeutralBodyID {
+            if highlighted.contains(body.id), body.id != approxNeutralBodyID {
                 selectionState = SelectionStateSelected.rawValue
             }
             // A face selection highlights just the face (bright blue overlay
@@ -1455,7 +1457,9 @@ final class EditorViewModel {
         // Pattern ghost preview (plan §B5): translucent body instances, or
         // accent-blue entity copies for sketch-profile patterns.
         if case .patterning = mode, let state = patternState {
-            if state.bodyID != nil, let body = patternSourceBody(state) {
+            if state.linear != nil {
+                appendLinearPatternGhosts(to: &scene)
+            } else if state.bodyID != nil, let body = patternSourceBody(state) {
                 for transform in patternTransforms(state).dropFirst() {
                     scene.bodies.append(BodyDrawable(
                         id: body.id,
@@ -3263,17 +3267,39 @@ final class EditorViewModel {
             var center: SIMD3<Double>
         }
 
-        var isSketchPattern: Bool { bodyID == nil }
+        var isSketchPattern: Bool { bodyID == nil && linear == nil }
+
+        /// Linear on bodies: the three-direction tool (`EditorViewModel+LinearPattern`).
+        var linear: LinearPatternState?
+        /// What it opened with, so an unchanged Apply on a step does nothing.
+        var linearOpened: LinearPatternState?
+        /// A reopened step's sources as they were before it.
+        var linearBefore: [BodyID: Body] = [:]
+        var linearDrag: LinearPatternDrag?
+        /// The badge value being typed.
+        var linearEditing: LinearPatternField?
     }
 
     var patternState: PatternState? {
-        didSet { fitCameraToPatternGhosts() }
+        didSet {
+            // The rail reads only this, so a drag never rebuilds it (#139).
+            let kind = patternState?.kind
+            if openPatternKind != kind { openPatternKind = kind }
+            fitCameraToPatternGhosts()
+        }
     }
 
-    /// True when the palette Pattern action applies: one body selected, or a
+    /// The kind of the open pattern tool, if any.
+    var openPatternKind: PatternState.Kind?
+
+    /// True when Pattern – Circular applies: one body selected, or a
     /// sketch profile armed in the extrude tool.
-    var canBeginPattern: Bool {
-        if selection.count == 1 { return true }
+    var canBeginPattern: Bool { canBeginPattern(.circular) }
+
+    /// Linear takes one or more bodies, Circular exactly one; either takes
+    /// an armed sketch profile.
+    func canBeginPattern(_ kind: PatternState.Kind) -> Bool {
+        if kind == .linear ? !selection.isEmpty : selection.count == 1 { return true }
         // The outline, not `toolContext`: the palette reads this, and must
         // not be rebuilt on every step of an arrow drag (#139).
         if case .extruding = mode, let outline = toolOutline, outline.kind == .extrude, outline.hasSketch {
@@ -7526,6 +7552,9 @@ final class EditorViewModel {
 
         /// True when this row edits a linear/circular pattern.
         var isPattern: Bool { patternSpec != nil }
+        /// The inline count / spacing / angle fields. Not for a step with
+        /// several directions: it opens in its tool instead.
+        var showsPatternFields: Bool { isPattern && patternSpec?.directions == nil }
         /// Total instance count (incl. original), or nil for non-pattern rows.
         var patternCount: Int? { patternSpec?.count }
         /// Adjacent-center spacing (linear patterns), or nil otherwise.
@@ -7683,7 +7712,7 @@ final class EditorViewModel {
         return nodes.enumerated().map { index, node in
             let error = session.lastEvalErrors[node.id]
             let patternSpec: PatternSpec?
-            if case let .pattern(_, spec) = node.kind { patternSpec = spec } else { patternSpec = nil }
+            if case let .pattern(_, spec, _) = node.kind { patternSpec = spec } else { patternSpec = nil }
             let opens = Self.reopensInTool(node.kind) && !node.suppressed && index < cut
                 && historyToolRefused != node.id
             return FeatureRow(

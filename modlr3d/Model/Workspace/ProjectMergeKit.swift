@@ -294,8 +294,8 @@ nonisolated enum ProjectMergeKit {
             case let .mirror(body, plane, keepOriginal):
                 return .mirror(body: remap(body), plane: remap(plane, translation: t),
                                keepOriginal: keepOriginal)
-            case let .pattern(body, spec):
-                return .pattern(body: remap(body), spec: spec)
+            case let .pattern(body, spec, extras):
+                return .pattern(body: remap(body), spec: spec, extraBodies: extras?.map(remap))
             case let .pushPull(face, distance, mode):
                 return .pushPull(face: remap(face, translation: t),
                                  distance: distance, mode: mode)

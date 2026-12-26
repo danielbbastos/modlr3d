@@ -119,7 +119,7 @@ struct HistoryRowFields: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
             }
 
-            if row.isPattern {
+            if row.showsPatternFields {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 4) {
                         Text("Count")
@@ -264,7 +264,7 @@ struct HistoryRowFields: View {
     private func commitCount() {
         // Accept plain integers and simple arithmetic; round to nearest int.
         guard let value = ExpressionEvaluator.evaluate(countText) else { return }
-        onEditPatternCount(Int(value.rounded()))
+        onEditPatternCount(PatternKit.quantity(value))
     }
 
     private func commitSpacing() {

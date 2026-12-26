@@ -1,0 +1,217 @@
+//
+//  LinearPatternState.swift
+//  modlr3d
+//
+//  The Linear Pattern tool's values and rules as a plain value: the source
+//  bodies and three directions (line, grid, block), each with its own axis,
+//  distance type, signed distance and quantity. No document, no view model,
+//  so every rule here is unit-tested on its own.
+//
+
+import Foundation
+import simd
+
+nonisolated struct LinearPatternState: Equatable, Sendable {
+    struct Direction: Equatable, Sendable {
+        /// Unit world direction the copies step along.
+        var axis: SIMD3<Double>
+        /// A construction axis chosen for this direction (its line is in
+        /// `axis`), or nil for a world axis or a recorded line.
+        var constructionAxisID: ConstructionAxisID?
+        var distanceType: PatternDirection.DistanceType = .spacing
+        /// Signed: negative steps the other way. Millimetres.
+        var distance: Double = 0
+        /// Instances along this direction, the original included.
+        var count: Int = 1
+
+        var isUsed: Bool { count > 1 }
+
+        var pattern: PatternDirection {
+            PatternDirection(axis: axis, distanceType: distanceType, distance: distance, count: count)
+        }
+    }
+
+    enum Status: Equatable {
+        case noBodies
+        case needsDistance
+        case needsQuantity
+        case ready(bodies: Int)
+    }
+
+    static let worldAxes: [SIMD3<Double>] = [SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)]
+
+    var sources: [BodyID]
+    /// Always three, in slot order.
+    var directions: [Direction]
+    /// The arrow lit blue: the one last dragged, tapped or typed.
+    var active: Int = 0
+
+    init(sources: [BodyID], directions: [Direction]) {
+        self.sources = sources
+        self.directions = directions
+    }
+
+    /// A fresh tool: every selected body, direction 1 along X at 3× Spacing
+    /// by `spacing`, Y and Z at 0 mm, 1×.
+    static func opening(sources: [BodyID], spacing: Double) -> LinearPatternState {
+        var dirs = worldAxes.map { Direction(axis: $0) }
+        dirs[0].distance = spacing
+        dirs[0].count = 3
+        var state = LinearPatternState(sources: sources, directions: dirs)
+        state.clampCounts()
+        return state
+    }
+
+    // MARK: Values
+
+    /// The largest quantity direction `index` may take within the limit.
+    func maxQuantity(_ index: Int) -> Int {
+        PatternKit.maxQuantity(forDirection: index, of: directions.map(\.pattern), bodyCount: max(1, sources.count))
+    }
+
+    mutating func setDistance(_ index: Int, _ value: Double) {
+        guard directions.indices.contains(index), value.isFinite else { return }
+        directions[index].distance = value
+        active = index
+    }
+
+    mutating func setCount(_ index: Int, _ value: Int) {
+        guard directions.indices.contains(index) else { return }
+        directions[index].count = min(max(1, value), maxQuantity(index))
+        active = index
+    }
+
+    /// Switching keeps the number and changes what it means.
+    mutating func setDistanceType(_ index: Int, _ type: PatternDirection.DistanceType) {
+        guard directions.indices.contains(index) else { return }
+        directions[index].distanceType = type
+        active = index
+    }
+
+    mutating func setAxis(_ index: Int, _ axis: SIMD3<Double>, constructionAxisID: ConstructionAxisID? = nil) {
+        guard directions.indices.contains(index), simd_length(axis) > 1e-12 else { return }
+        directions[index].axis = simd_normalize(axis)
+        directions[index].constructionAxisID = constructionAxisID
+        active = index
+    }
+
+    /// A drag starts on an arrow: it becomes active, and a direction at 1×
+    /// goes to 3× (fewer if the limit says so) so the drag shows copies.
+    /// `resting` is the distance that puts a used arrow where the unused one
+    /// rests, so the first copy starts under the finger.
+    mutating func beginDrag(_ index: Int, resting: Double) {
+        guard directions.indices.contains(index) else { return }
+        active = index
+        if directions[index].count == 1 {
+            directions[index].count = min(3, maxQuantity(index))
+            directions[index].distance = resting
+        }
+    }
+
+    /// Add `id` to the sources, or take it out if it is one.
+    mutating func toggleSource(_ id: BodyID) {
+        if let i = sources.firstIndex(of: id) {
+            sources.remove(at: i)
+        } else {
+            sources.append(id)
+            clampCounts()
+        }
+    }
+
+    /// Drop sources that no longer exist.
+    mutating func keepSources(where exists: (BodyID) -> Bool) {
+        sources.removeAll { !exists($0) }
+    }
+
+    /// Bring every quantity back within the limit, last directions first.
+    mutating func clampCounts() {
+        for i in directions.indices.reversed() {
+            directions[i].count = min(max(1, directions[i].count), maxQuantity(i))
+        }
+    }
+
+    var instanceCount: Int { PatternKit.saturatingProduct(directions.map { max(1, $0.count) }) }
+
+    /// Bodies the result has, originals included.
+    var totalBodies: Int { PatternKit.saturatingProduct([sources.count, instanceCount]) }
+
+    var status: Status {
+        if sources.isEmpty { return .noBodies }
+        if directions.contains(where: { $0.isUsed && abs($0.distance) < 1e-9 }) { return .needsDistance }
+        if !directions.contains(where: \.isUsed) { return .needsQuantity }
+        return .ready(bodies: totalBodies)
+    }
+
+    var canApply: Bool {
+        if case .ready = status { return true }
+        return false
+    }
+
+    // MARK: Spec
+
+    var spec: PatternSpec {
+        PatternSpec(kind: .linear, directions: directions.map(\.pattern))
+    }
+
+    /// The tool filled from a recorded linear step. A step with
+    /// `directions` fills the slots in order; an older one-direction step
+    /// lands in the X, Y or Z slot its line runs along (keeping its own
+    /// vector, so it is written back exactly), else slot 1.
+    static func from(spec: PatternSpec, sources: [BodyID]) -> LinearPatternState {
+        var dirs = worldAxes.map { Direction(axis: $0) }
+        if let recorded = spec.directions {
+            for (i, d) in recorded.prefix(3).enumerated() {
+                dirs[i] = Direction(axis: d.axis, distanceType: d.distanceType, distance: d.distance, count: d.count)
+            }
+        } else {
+            let unit = simd_length(spec.axis) > 1e-12 ? simd_normalize(spec.axis) : SIMD3(1, 0, 0)
+            let slot = worldAxes.firstIndex { abs(abs(simd_dot($0, unit)) - 1) < 1e-9 } ?? 0
+            dirs[slot] = Direction(axis: spec.axis, distanceType: .spacing, distance: spec.spacing, count: spec.count)
+        }
+        return LinearPatternState(sources: sources, directions: dirs)
+    }
+
+    // MARK: Arrows
+
+    /// Signed distance from the sources' centre to the arrow's middle along
+    /// its axis. An unused arrow rests at `rest`; a used one sits `margin`
+    /// past the first copy (Spacing) or the last (Total), the way the
+    /// distance's sign goes, so a drag moves it 1:1 without a jump.
+    func arrowOffset(_ index: Int, rest: Double, margin: Double) -> Double {
+        let d = directions[index]
+        guard d.isUsed else { return rest }
+        let sign: Double = d.distance < 0 ? -1 : 1
+        return d.distance + sign * margin
+    }
+
+    /// The way the arrow points: along the axis, or against it when the
+    /// distance is negative.
+    func arrowDirection(_ index: Int) -> SIMD3<Double> {
+        let d = directions[index]
+        return d.isUsed && d.distance < 0 ? -d.axis : d.axis
+    }
+
+    // MARK: Commit
+
+    /// Sources a history step can replay (`owned`) and the rest, which are
+    /// copied as plain geometry in the same undo. Order is kept.
+    static func partition(_ sources: [BodyID], isOwned: (BodyID) -> Bool) -> (owned: [BodyID], plain: [BodyID]) {
+        (sources.filter(isOwned), sources.filter { !isOwned($0) })
+    }
+}
+
+/// What the tool pill says for Linear Pattern.
+nonisolated enum LinearPatternText {
+    static func status(_ status: LinearPatternState.Status) -> BodyToolText.Status {
+        switch status {
+        case .noBodies: BodyToolText.Status(text: L("Tap a body to pattern"), isFailure: true)
+        case .needsDistance: BodyToolText.Status(text: L("Set a distance"), isFailure: true)
+        case .needsQuantity: BodyToolText.Status(text: L("Set a quantity of 2 or more"), isFailure: true)
+        case let .ready(n): BodyToolText.Status(text: LCount(n, one: "\(n) body", other: "\(n) bodies"),
+                                                isFailure: false)
+        }
+    }
+
+    static var title: String { L("Pattern – Linear") }
+    static var instruction: String { L("Drag an arrow to space the copies") }
+}

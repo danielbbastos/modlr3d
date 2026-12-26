@@ -667,7 +667,8 @@ nonisolated extension FeatureGraph {
     }
 
     /// Linear/circular body pattern. The source body (already in `state`) stays
-    /// PUT; the pattern only ADDS `count − 1` copies. Each copy reuses one of the
+    /// PUT; the pattern only ADDS `instanceCount − 1` copies of each source
+    /// (body, then `extraBodies`, in order). Each copy reuses one of the
     /// node's pre-allocated `outputBodyIDs` (the recording/edit layer owns id
     /// allocation — never mint here), carries the composed instance transform, and
     /// reuses the source's LOCAL mesh (the app's live pattern does the same:
@@ -676,55 +677,50 @@ nonisolated extension FeatureGraph {
     /// only the ids we have are emitted.
     func evalPattern(
         _ node: FeatureNode,
-        bodyRef: BodyRef,
+        bodyRefs: [BodyRef],
         spec: PatternSpec,
         into state: inout EvalState,
         next nextRevision: () -> UInt64
     ) {
-        guard let source = state.bodies[bodyRef.bodyID] else {
+        let sources = bodyRefs.compactMap { state.bodies[$0.bodyID] }
+        guard sources.count == bodyRefs.count, !sources.isEmpty else {
             state.errors[node.id] = .brokenRef("pattern body unresolved")
             return
         }
         // Instance transforms; element 0 is identity (the original / source body,
-        // which is NOT re-emitted). Matches EditorViewModel.patternTransforms.
-        let transforms: [Transform3D]
-        switch spec.kind {
-        case .linear:
-            transforms = PatternKit.linearTransforms(
-                direction: spec.axis, spacing: spec.spacing, count: max(1, spec.count))
-        case .circular:
-            transforms = PatternKit.circularTransforms(
-                center: spec.center, axis: spec.axis, count: max(1, spec.count),
-                totalAngle: spec.totalAngle, rotateInstances: spec.rotateInstances)
-        }
+        // which is NOT re-emitted). Same source as EditorViewModel.patternTransforms.
+        let transforms = PatternKit.transforms(for: spec)
 
-        let localMesh = source.euclidMesh()  // source stays put; copies reuse its local mesh
-        for i in 1..<transforms.count {
-            let idIndex = i - 1
-            guard idIndex < node.outputBodyIDs.count else { break } // never mint ids in eval
-            var copy = Body(
-                id: node.outputBodyIDs[idIndex],
-                name: node.name,
-                transform: Self.composePatternTransform(transforms[i], base: source.transform),
-                primitive: nil,
-                euclidMesh: localMesh,
-                revision: nextRevision())
-            // A pattern copy is the SAME body-local geometry at a different
-            // placement, and `brep` — like `render` — is body-local with the
-            // placement held in `transform`. So the copy shares the source's
-            // solid outright: no OCCT call, and no reason for patterning to be
-            // the step that costs a part its analytic geometry. (`BRepHandle`
-            // is a reference type and nothing mutates one in place; every
-            // kernel op returns a new handle.)
-            copy.brep = source.brep
-            let table = state.naming.faceTable(for: copy, createdBy: node.id, scheme: .generic)
-            state.put(copy, table: table)
-            // The copy IS the source solid (shared handle, placement in
-            // `transform`), so its element names are the source's, verbatim.
-            if copy.brep != nil,
-               let sourceNames = state.kernelNames[bodyRef.bodyID],
-               !sourceNames.isEmpty {
-                state.kernelNames[copy.id] = sourceNames
+        var idIndex = 0
+        for source in sources {
+            let localMesh = source.euclidMesh()  // source stays put; copies reuse its local mesh
+            for i in 1..<max(1, transforms.count) {
+                guard idIndex < node.outputBodyIDs.count else { return } // never mint ids in eval
+                var copy = Body(
+                    id: node.outputBodyIDs[idIndex],
+                    name: node.name,
+                    transform: Self.composePatternTransform(transforms[i], base: source.transform),
+                    primitive: nil,
+                    euclidMesh: localMesh,
+                    revision: nextRevision())
+                idIndex += 1
+                // A pattern copy is the SAME body-local geometry at a different
+                // placement, and `brep` — like `render` — is body-local with the
+                // placement held in `transform`. So the copy shares the source's
+                // solid outright: no OCCT call, and no reason for patterning to be
+                // the step that costs a part its analytic geometry. (`BRepHandle`
+                // is a reference type and nothing mutates one in place; every
+                // kernel op returns a new handle.)
+                copy.brep = source.brep
+                let table = state.naming.faceTable(for: copy, createdBy: node.id, scheme: .generic)
+                state.put(copy, table: table)
+                // The copy IS the source solid (shared handle, placement in
+                // `transform`), so its element names are the source's, verbatim.
+                if copy.brep != nil,
+                   let sourceNames = state.kernelNames[source.id],
+                   !sourceNames.isEmpty {
+                    state.kernelNames[copy.id] = sourceNames
+                }
             }
         }
     }

@@ -61,7 +61,10 @@ extension EditorViewModel {
                 return LCount(n, one: "1 body", other: "\(n) bodies")
             }
             return LCount(tools.count, one: "1 tool", other: "\(tools.count) tools")
-        case let .mirror(body, _, _), let .pattern(body, _), let .transform(body, _):
+        case let .pattern(_, _, extras?) where !extras.isEmpty:
+            let n = 1 + extras.count
+            return LCount(n, one: "1 body", other: "\(n) bodies")
+        case let .mirror(body, _, _), let .pattern(body, _, _), let .transform(body, _):
             return bodyName(body.bodyID) ?? L("1 body")
         case let .deleteBody(bodies):
             return LCount(bodies.count, one: "1 body", other: "\(bodies.count) bodies")
@@ -91,7 +94,7 @@ extension EditorViewModel {
         case let .draftFace(_, _, _, angle): return degrees(angle.value)
         case let .rotateFace(_, angle, _): return degrees(angle.value * 180 / .pi)
         case let .scaleFace(_, factor): return "×" + DisplayUnit.groupedNumber(factor.value, maxFractionDigits: 3)
-        case let .pattern(_, spec): return "×\(spec.count)"
+        case let .pattern(_, spec, _): return "×\(spec.instanceCount)"
         default: return nil
         }
     }

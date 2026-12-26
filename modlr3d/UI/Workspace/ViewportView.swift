@@ -195,6 +195,9 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
     private var sweepTwistDragActive = false
     /// A loft end's magnitude arrow is being dragged, along this screen direction.
     private var loftMagnitudeDragActive = false
+    private var linearPatternDragActive = false
+    /// Unit screen direction of the dragged pattern arrow's axis.
+    private var linearPatternDragAxis = CGVector(dx: 0, dy: -1)
     private var loftArrowDirection = CGVector(dx: 0, dy: -1)
     /// The ring's tangent at the grabbed arrow, on screen (unit): the
     /// edge-on fallback measures the drag along it.
@@ -260,6 +263,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             let eye = pose.position - pose.target
             viewModel.enterStandardPlaneView(facing: SIMD3(Double(eye.x), Double(eye.y), Double(eye.z)))
             cameraAnimator?.animate(to: pose, duration: 0.4)
+            return
+        }
+        // Pattern – Linear: tapping an arrow lights it, changing nothing.
+        if viewModel.isLinearPatternOpen, let index = linearPatternArrow(at: point) {
+            viewModel.activateLinearPatternArrow(index)
+            sceneDidChange()
             return
         }
         if viewModel.isPickingSymmetryAxis || viewModel.isPickingSketchMirrorAxis, let ray = ray(at: point) {
@@ -451,6 +460,28 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
         return hypot(point.x - handle.x, point.y - handle.y) <= Self.pullHandleTouchRadius
     }
 
+    /// The pattern arrow under `point`, nearest first, at the points
+    /// `PatternGizmoOverlay` draws them.
+    private func linearPatternArrow(at point: CGPoint) -> Int? {
+        PatternGizmoOverlay.arrowScreenPoints(viewModel, control: self)
+            .map { ($0.index, hypot(point.x - $0.point.x, point.y - $0.point.y)) }
+            .filter { $0.1 <= Self.pullHandleTouchRadius }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    /// The unit screen direction of a pattern direction's axis (not the
+    /// arrow's, which flips with the sign), for the head-on fallback.
+    private func linearPatternScreenAxis(_ index: Int) -> CGVector {
+        guard let centre = viewModel.linearPatternCentre,
+              let axis = viewModel.linearPattern?.directions[index].axis,
+              let a = worldToScreenPoint(centre),
+              let b = worldToScreenPoint(centre + axis * max(worldPerPoint * 40, 1e-3)) else {
+            return CGVector(dx: 0, dy: -1)
+        }
+        let dx = b.x - a.x, dy = b.y - a.y, len = hypot(dx, dy)
+        return len > 1e-3 ? CGVector(dx: dx / len, dy: dy / len) : CGVector(dx: 0, dy: -1)
+    }
+
     /// World-mm drag component along a size arrow's on-screen direction
     /// (blend or shell) — positive when dragging the way the arrow points.
     private func arrowDragDelta(to point: CGPoint) -> Double {
@@ -630,6 +661,17 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
                   viewModel.beginSweepTwistDrag(ray: ray) else { return false }
             revolveDragTangent = ringTangentOnScreen(handle)
             sweepTwistDragActive = true
+            return true
+        }
+        // Pattern – Linear: a drag starting on an arrow sets that direction's
+        // distance; any other orbits.
+        if viewModel.isLinearPatternOpen {
+            guard let index = linearPatternArrow(at: point), let centre = viewModel.linearPatternCentre,
+                  viewModel.beginLinearPatternDrag(
+                    index, ray: ray, unit: Double(gizmoWorldScale(at: SIMD3<Float>(centre)))) else { return false }
+            linearPatternDragAxis = linearPatternScreenAxis(index)
+            linearPatternDragActive = true
+            sceneDidChange()
             return true
         }
         // Loft: a drag starting on an end's arrow sets its magnitude; any
@@ -987,6 +1029,13 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if linearPatternDragActive {
+            let along = Double((point.x - dragStartPoint.x) * linearPatternDragAxis.dx
+                               + (point.y - dragStartPoint.y) * linearPatternDragAxis.dy) * worldPerPoint
+            viewModel.updateLinearPatternDrag(ray: ray, screenAlong: along)
+            sceneDidChange()
+            return
+        }
         if loftMagnitudeDragActive {
             let along = Double((point.x - dragStartPoint.x) * loftArrowDirection.dx
                                + (point.y - dragStartPoint.y) * loftArrowDirection.dy) * worldPerPoint
@@ -1120,6 +1169,12 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
             sceneDidChange()
             return
         }
+        if linearPatternDragActive {
+            linearPatternDragActive = false
+            viewModel.endLinearPatternDrag()
+            sceneDidChange()
+            return
+        }
         if loftMagnitudeDragActive {
             loftMagnitudeDragActive = false
             viewModel.endLoftMagnitudeDrag()
@@ -1173,6 +1228,7 @@ final class ViewportCoordinator: NSObject, ViewportGestureDelegate, ViewportCame
            let arrow = viewModel.pullArrowState,
            hitsPullArrowScreen(point: point, arrow: arrow) { return true }
         if viewModel.gizmoOrigin != nil, gizmoPart(at: point) != nil { return true }
+        if viewModel.isLinearPatternOpen, linearPatternArrow(at: point) != nil { return true }
         return false
     }
 

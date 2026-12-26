@@ -161,6 +161,28 @@ final class ProjectMergeTests: XCTestCase {
                        "the copy is the same solid as the original")
     }
 
+    func testPatternExtraBodiesAreRemapped() throws {
+        var guest = DesignDocument()
+        let fa = FeatureID(), fb = FeatureID(), a = BodyID(), b = BodyID()
+        guest.features.nodes = [
+            FeatureNode(id: fa, name: "A", kind: .primitive(spec: .box(width: 10, depth: 10, height: 10),
+                                                            placement: .identity), outputBodyIDs: [a]),
+            FeatureNode(id: fb, name: "B", kind: .primitive(spec: .box(width: 5, depth: 5, height: 5),
+                                                            placement: .identity), outputBodyIDs: [b]),
+            FeatureNode(id: FeatureID(), name: "Pattern", kind: .pattern(
+                body: BodyRef(producer: fa, bodyID: a), spec: PatternSpec(kind: .linear, count: 2, spacing: 30),
+                extraBodies: [BodyRef(producer: fb, bodyID: b)]), outputBodyIDs: [BodyID(), BodyID()]),
+        ]
+        let merged = ProjectMergeKit.insert(guest, into: DesignDocument()).document
+        guard case let .pattern(_, _, extras)? = merged.features.nodes.last?.kind,
+              let extra = extras?.first else { return XCTFail("pattern lost its extra body") }
+        XCTAssertEqual(extra.producer, merged.features.nodes[1].id)
+        XCTAssertEqual(extra.bodyID, merged.features.nodes[1].outputBodyIDs.first)
+        let result = evaluate(merged)
+        XCTAssertTrue(result.errors.isEmpty, "\(result.errors)")
+        XCTAssertEqual(result.bodies.count, 4)
+    }
+
     func testHostHistoryIsUntouched() {
         let host = boxProject(size: 10, name: "Host box")
         let merged = ProjectMergeKit.insert(drilledProject(), into: host).document

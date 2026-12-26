@@ -277,3 +277,222 @@ final class PatternTextTests: XCTestCase {
         )
     }
 }
+
+// MARK: - Linear pattern directions (line, grid, block)
+
+extension PatternTextTests {
+
+    private func dir(_ axis: SIMD3<Double>, _ distance: Double, _ count: Int,
+                     _ type: PatternDirection.DistanceType = .spacing) -> PatternDirection {
+        PatternDirection(axis: axis, distanceType: type, distance: distance, count: count)
+    }
+
+    func testSpacingAndTotalSteps() {
+        XCTAssertEqual(dir(SIMD3(1, 0, 0), 10, 4).step, 10)
+        XCTAssertEqual(dir(SIMD3(1, 0, 0), 30, 4, .total).step, 10, accuracy: 1e-12)
+        XCTAssertEqual(dir(SIMD3(1, 0, 0), -30, 4, .total).step, -10, accuracy: 1e-12)
+        XCTAssertEqual(dir(SIMD3(1, 0, 0), 30, 1, .total).step, 0, "one instance has no step")
+        XCTAssertEqual(dir(SIMD3(1, 0, 0), -7, 1).step, -7)
+        // Negative spacing steps the other way.
+        let spec = PatternSpec(kind: .linear, directions: [dir(SIMD3(0, 1, 0), -5, 3)])
+        let t = PatternKit.transforms(for: spec)
+        XCTAssertEqual(t.map(\.translation.y), [0, -5, -10])
+    }
+
+    func testDirectionsFillTheLegacyFieldsFromTheFirstThatRepeats() {
+        let spec = PatternSpec(kind: .linear, directions: [
+            dir(SIMD3(1, 0, 0), 9, 1), dir(SIMD3(0, 1, 0), 20, 3, .total), dir(SIMD3(0, 0, 1), 4, 1)])
+        XCTAssertEqual(spec.axis, SIMD3(0, 1, 0))
+        XCTAssertEqual(spec.count, 3)
+        XCTAssertEqual(spec.spacing, 10, accuracy: 1e-12)
+        XCTAssertEqual(spec.instanceCount, 3)
+        XCTAssertEqual(PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 9, 2), dir(SIMD3(0, 1, 0), 1, 3),
+                                                              dir(SIMD3(0, 0, 1), 1, 4)]).instanceCount, 24)
+        XCTAssertEqual(PatternSpec(kind: .circular, count: 6).instanceCount, 6)
+        XCTAssertEqual(PatternSpec(kind: .linear, count: 5, spacing: 2).instanceCount, 5)
+    }
+
+    func testThreeDirectionOrderIsFirstFastest() {
+        let spec = PatternSpec(kind: .linear, directions: [
+            dir(SIMD3(1, 0, 0), 10, 2), dir(SIMD3(0, 1, 0), 20, 3), dir(SIMD3(0, 0, 1), 30, 2)])
+        let t = PatternKit.transforms(for: spec)
+        XCTAssertEqual(t.count, 12)
+        XCTAssertEqual(t[0].translation, .zero)
+        XCTAssertEqual(t[1].translation, SIMD3(10, 0, 0))
+        XCTAssertEqual(t[2].translation, SIMD3(0, 20, 0))
+        XCTAssertEqual(t[5].translation, SIMD3(10, 40, 0))
+        XCTAssertEqual(t[6].translation, SIMD3(0, 0, 30))
+        XCTAssertEqual(t[11].translation, SIMD3(10, 40, 30))
+        XCTAssertEqual(PatternKit.gridKeys(for: spec)[5], SIMD3(1, 2, 0))
+    }
+
+    func testLegacySpecTransformsMatchTheOldCall() {
+        let spec = PatternSpec(kind: .linear, axis: SIMD3(0, 2, 0), count: 4, spacing: 3)
+        XCTAssertEqual(PatternKit.transforms(for: spec),
+                       PatternKit.linearTransforms(direction: SIMD3(0, 2, 0), spacing: 3, count: 4))
+    }
+
+    func testSillyStoredValuesDoNotCrash() {
+        let nan = Double.nan
+        let spec = PatternSpec(kind: .linear, directions: [
+            dir(SIMD3(nan, 0, 0), 10, 3), dir(.zero, 5, 2), dir(SIMD3(0, 0, 1), nan, -4)])
+        let t = PatternKit.transforms(for: spec)
+        XCTAssertEqual(t.count, 6)
+        XCTAssertTrue(t.allSatisfy { simd_length($0.translation) == 0 }, "no usable step: copies stay put")
+        XCTAssertEqual(PatternKit.transforms(for: PatternSpec(kind: .circular, count: 0, totalAngle: nan)).count, 1)
+        XCTAssertEqual(PatternKit.transforms(for: PatternSpec(kind: .linear, count: Int.max, spacing: 1)).count,
+                       PatternKit.maxPatternResult)
+    }
+
+    func testHugeCountsSaturateInsteadOfTrapping() {
+        let huge = 9_000_000_000_000
+        let dirs = [dir(SIMD3(1, 0, 0), 1, huge), dir(SIMD3(0, 1, 0), 1, huge), dir(SIMD3(0, 0, 1), 1, huge)]
+        let spec = PatternSpec(kind: .linear, directions: dirs)
+        XCTAssertEqual(spec.instanceCount, Int.max)
+        XCTAssertEqual(PatternKit.saturatingProduct([huge, huge, 3]), Int.max)
+        XCTAssertEqual(PatternKit.saturatingProduct([4, 5]), 20)
+        XCTAssertEqual(PatternKit.maxQuantity(forDirection: 0, of: dirs, bodyCount: huge), 1)
+        // A damaged file with three large counts still builds a bounded grid,
+        // and the keys stay in step with the transforms.
+        let big = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 1, 900),
+                                                         dir(SIMD3(0, 1, 0), 1, 900), dir(SIMD3(0, 0, 1), 1, 900)])
+        let t = PatternKit.transforms(for: big), keys = PatternKit.gridKeys(for: big)
+        XCTAssertLessThanOrEqual(t.count, PatternKit.maxPatternResult)
+        XCTAssertEqual(t.count, keys.count)
+        for (transform, key) in zip(t, keys) {
+            XCTAssertEqual(transform.translation, SIMD3(Double(key.x), Double(key.y), Double(key.z)))
+        }
+        XCTAssertEqual(PatternKit.transforms(for: spec).count, PatternKit.gridKeys(for: spec).count)
+    }
+
+    func testMaxQuantityKeepsTheResultWithinTheLimit() {
+        let dirs = [dir(SIMD3(1, 0, 0), 1, 5), dir(SIMD3(0, 1, 0), 1, 4), dir(SIMD3(0, 0, 1), 1, 1)]
+        XCTAssertEqual(PatternKit.maxQuantity(forDirection: 0, of: dirs, bodyCount: 1), 250)
+        XCTAssertEqual(PatternKit.maxQuantity(forDirection: 2, of: dirs, bodyCount: 2), 25)
+        XCTAssertEqual(PatternKit.maxQuantity(forDirection: 0, of: [dir(SIMD3(1, 0, 0), 1, 3)], bodyCount: 3), 333)
+        XCTAssertGreaterThanOrEqual(PatternKit.maxQuantity(forDirection: 0, of: dirs, bodyCount: 5000), 1)
+        XCTAssertEqual(AgentExec.maxPatternCount, PatternKit.maxPatternResult)
+    }
+
+    func testDefaultSpacingIsTidyAndClearsTheBody() {
+        XCTAssertEqual(PatternKit.defaultSpacing(extent: 50), 60, accuracy: 1e-9)
+        XCTAssertEqual(PatternKit.defaultSpacing(extent: 4.81 / 1.2), 4.9, accuracy: 1e-9)
+        XCTAssertEqual(PatternKit.defaultSpacing(extent: 121 / 1.2), 130, accuracy: 1e-9)
+        XCTAssertEqual(PatternKit.defaultSpacing(extent: 10), 12, accuracy: 1e-9)
+        for extent in [0.003, 0.9, 1, 7.7, 99, 1234.5] {
+            XCTAssertGreaterThan(PatternKit.defaultSpacing(extent: extent), extent)
+        }
+        for bad in [0, -3, .nan, .infinity] {
+            XCTAssertGreaterThan(PatternKit.defaultSpacing(extent: bad), 0)
+        }
+    }
+
+    func testATypedQuantityOfAnySizeIsBounded() {
+        XCTAssertEqual(PatternKit.quantity(4.6), 5)
+        XCTAssertEqual(PatternKit.quantity(-3), 1)
+        XCTAssertEqual(PatternKit.quantity(1e30), PatternKit.maxPatternResult)
+        XCTAssertEqual(PatternKit.quantity(.infinity), PatternKit.maxPatternResult)
+        XCTAssertEqual(PatternKit.quantity(-.infinity), 1)
+        XCTAssertEqual(PatternKit.quantity(.nan), 1)
+    }
+
+    // MARK: Stable copy identity
+
+    private func ids(_ n: Int) -> [BodyID] { (0..<n).map { _ in BodyID() } }
+
+    func testGrowingTheFirstDirectionOfAGridKeepsEverySurvivingID() {
+        let src = BodyID()
+        let old = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 10, 2), dir(SIMD3(0, 1, 0), 10, 2)])
+        let oldOut = ids(3)   // keys (1,0) (0,1) (1,1)
+        let new = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 10, 3), dir(SIMD3(0, 1, 0), 10, 2)])
+        let out = PatternKit.remappedOutputIDs(oldSpec: old, oldSources: [src], oldOutputs: oldOut,
+                                               newSpec: new, newSources: [src])
+        // New keys: (1,0) (2,0) (0,1) (1,1) (2,1)
+        XCTAssertEqual(out.count, 5)
+        XCTAssertEqual(out[0], oldOut[0]); XCTAssertEqual(out[2], oldOut[1]); XCTAssertEqual(out[3], oldOut[2])
+        XCTAssertFalse(Set(oldOut).contains(out[1])); XCTAssertFalse(Set(oldOut).contains(out[4]))
+        XCTAssertEqual(Set(out).count, 5)
+    }
+
+    func testShrinkingThenGrowingKeepsTheSurvivorsAndMintsTheRest() {
+        let src = BodyID()
+        let three = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 10, 4)])
+        let two = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 10, 2)])
+        let start = ids(3)
+        let shrunk = PatternKit.remappedOutputIDs(oldSpec: three, oldSources: [src], oldOutputs: start,
+                                                  newSpec: two, newSources: [src])
+        XCTAssertEqual(shrunk, [start[0]])
+        let grown = PatternKit.remappedOutputIDs(oldSpec: two, oldSources: [src], oldOutputs: shrunk,
+                                                 newSpec: three, newSources: [src])
+        XCTAssertEqual(grown.first, start[0])
+        XCTAssertEqual(grown.count, 3)
+        XCTAssertTrue(Set(grown.dropFirst()).isDisjoint(with: start))
+    }
+
+    func testAddingASecondDirectionKeepsTheFirstRow() {
+        let src = BodyID()
+        let line = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 10, 3)])
+        let grid = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 10, 3), dir(SIMD3(0, 0, 1), 10, 2)])
+        let start = ids(2)
+        let out = PatternKit.remappedOutputIDs(oldSpec: line, oldSources: [src], oldOutputs: start,
+                                               newSpec: grid, newSources: [src])
+        XCTAssertEqual(out.count, 5)
+        XCTAssertEqual(Array(out.prefix(2)), start)
+    }
+
+    func testRemovingASourceBodyDropsOnlyItsCopies() {
+        let a = BodyID(), b = BodyID()
+        let spec = PatternSpec(kind: .linear, directions: [dir(SIMD3(1, 0, 0), 10, 3)])
+        let start = ids(4)   // a: 0,1  b: 2,3
+        let out = PatternKit.remappedOutputIDs(oldSpec: spec, oldSources: [a, b], oldOutputs: start,
+                                               newSpec: spec, newSources: [b])
+        XCTAssertEqual(out, [start[2], start[3]])
+    }
+
+    func testAnOlderYOnlyStepReRecordedAsThreeDirectionsKeepsItsIDs() {
+        let src = BodyID()
+        let old = PatternSpec(kind: .linear, axis: SIMD3(0, 1, 0), count: 4, spacing: 5)
+        let new = PatternSpec(kind: .linear, directions: [
+            dir(SIMD3(1, 0, 0), 5, 1), dir(SIMD3(0, 1, 0), 5, 4), dir(SIMD3(0, 0, 1), 5, 1)])
+        let start = ids(3)
+        let out = PatternKit.remappedOutputIDs(oldSpec: old, oldSources: [src], oldOutputs: start,
+                                               newSpec: new, newSources: [src])
+        XCTAssertEqual(out, start)
+    }
+
+    func testCircularKeepsItsTailBehaviour() {
+        let src = BodyID()
+        let start = ids(3)
+        let out = PatternKit.remappedOutputIDs(
+            oldSpec: PatternSpec(kind: .circular, count: 4), oldSources: [src], oldOutputs: start,
+            newSpec: PatternSpec(kind: .circular, count: 6), newSources: [src])
+        XCTAssertEqual(Array(out.prefix(3)), start)
+        XCTAssertEqual(out.count, 5)
+    }
+
+    // MARK: Codable
+
+    func testOldJSONDecodesWithoutDirections() throws {
+        let json = #"{"kind":"linear","axis":[1,0,0],"count":3,"spacing":10,"totalAngle":6.28,"rotateInstances":true}"#
+        let spec = try JSONDecoder().decode(PatternSpec.self, from: Data(json.utf8))
+        XCTAssertNil(spec.directions)
+        XCTAssertEqual(spec.instanceCount, 3)
+        let encoded = String(decoding: try JSONEncoder().encode(spec), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("directions"), "an old spec writes no directions key")
+    }
+
+    func testDirectionsRoundTrip() throws {
+        let spec = PatternSpec(kind: .linear, directions: [
+            dir(SIMD3(1, 0, 0), 30, 4, .total), dir(SIMD3(0, 0, 1), -6, 2)])
+        let back = try JSONDecoder().decode(PatternSpec.self, from: JSONEncoder().encode(spec))
+        XCTAssertEqual(back, spec)
+        let extra = BodyRef(producer: FeatureID(), bodyID: BodyID())
+        let kind = FeatureKind.pattern(body: BodyRef(producer: FeatureID(), bodyID: BodyID()), spec: spec,
+                                       extraBodies: [extra])
+        guard case let .pattern(_, backSpec, extras) = try JSONDecoder().decode(FeatureKind.self, from: JSONEncoder().encode(kind)) else {
+            return XCTFail("expected a pattern")
+        }
+        XCTAssertEqual(backSpec, spec)
+        XCTAssertEqual(extras, [extra])
+    }
+}

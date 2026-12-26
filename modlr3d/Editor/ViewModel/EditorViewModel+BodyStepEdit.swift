@@ -261,7 +261,11 @@ extension EditorViewModel {
     /// counted from its operand too (a transform keeps the operand's id, so
     /// its own output id is never used).
     private func bodyHistoryStepEdit(_ id: FeatureID, before: EvalState, operand: BodyID) -> HistoryStepEdit {
-        let affected = Self.stepAffectedBodies(id, in: session.document.features, seeds: [operand])
+        bodyHistoryStepEdit(id, before: before, operands: [operand])
+    }
+
+    func bodyHistoryStepEdit(_ id: FeatureID, before: EvalState, operands: [BodyID]) -> HistoryStepEdit {
+        let affected = Self.stepAffectedBodies(id, in: session.document.features, seeds: Set(operands))
         return HistoryStepEdit(
             featureID: id, before: before,
             // Placeholder: a transform, mirror or pattern records no boolean.
@@ -322,9 +326,14 @@ extension EditorViewModel {
     /// recorded.
     @discardableResult
     func beginPatternStepEdit(_ id: FeatureID) -> Bool {
-        guard case let .pattern(ref, spec)? = session.document.features.node(id)?.kind else { return false }
+        guard case let .pattern(ref, spec, extras)? = session.document.features.node(id)?.kind else { return false }
         if bodyStepEdit?.edit.featureID == id { return true }
-        guard let before = stepEditBefore(id), let source = before.bodies[ref.bodyID] else { return false }
+        guard let before = stepEditBefore(id) else { return false }
+        // A linear step opens in Pattern – Linear's three arrows.
+        if spec.kind == .linear {
+            return beginLinearPatternStepEdit(id, refs: [ref] + (extras ?? []), spec: spec, before: before)
+        }
+        guard let source = before.bodies[ref.bodyID] else { return false }
         closeForStepEdit()
         var state = PatternState()
         state.kind = spec.kind == .linear ? .linear : .circular
@@ -591,7 +600,7 @@ extension EditorViewModel {
     /// those left alone exactly as recorded.
     func commitPatternStepEdit(_ state: PatternState) {
         guard let step = bodyStepEdit, case let .pattern(opened) = step.kind,
-              case let .pattern(_, recorded)? = session.document.features.node(step.edit.featureID)?.kind else {
+              case let .pattern(_, recorded, _)? = session.document.features.node(step.edit.featureID)?.kind else {
             cancelPattern()
             return
         }

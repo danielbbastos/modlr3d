@@ -101,8 +101,21 @@ final class CommandAvailabilityTests: XCTestCase {
         XCTAssertNil(blocker("model.move") { $0.hasModelSketchSelection = true })
         XCTAssertEqual(blocker("transform.scaleUniform")?.code, "needs_selection")
         XCTAssertNil(blocker("transform.scaleUniform") { $0.selectionCount = 1 })
-        XCTAssertEqual(blocker("transform.pattern")?.code, "needs_one_body_selected")
-        XCTAssertNil(blocker("transform.pattern") { $0.canBeginPattern = true })
+        XCTAssertEqual(blocker("transform.patternCircular")?.code, "needs_one_body_selected")
+        XCTAssertNil(blocker("transform.patternCircular") { $0.canBeginPattern = true })
+        XCTAssertEqual(blocker("transform.patternLinear")?.code, "needs_body_selected")
+        XCTAssertNil(blocker("transform.patternLinear") { $0.canBeginLinearPattern = true })
+        // The old id still answers, as Linear.
+        XCTAssertNil(blocker("transform.pattern") { $0.canBeginLinearPattern = true })
+    }
+
+    /// The old Pattern id runs as Linear but is not listed or searched twice.
+    func testOldPatternIDIsAnUnlistedAliasForLinear() {
+        XCTAssertEqual(CommandRegistry.command(inCatalog: "transform.pattern")?.id, "transform.patternLinear")
+        XCTAssertFalse(CommandRegistry.all.contains { $0.id == "transform.pattern" })
+        XCTAssertEqual(CommandRegistry.launchableCommands.filter { $0.id.hasPrefix("transform.pattern") }.map(\.id).sorted(),
+                       ["transform.patternCircular", "transform.patternLinear"])
+        XCTAssertEqual(CommandRegistry.command(inCatalog: "transform.patternCircular")?.title, "Pattern – Circular")
     }
 
     func testEditCommands() {
@@ -149,7 +162,7 @@ final class CommandAvailabilityTests: XCTestCase {
             "model.fillet", "model.chamfer", "model.shell", "model.deleteFace", "model.replaceFace", "model.imprint",
             "model.offsetFace",
             "bool.union", "bool.subtract", "bool.intersect",
-            "model.move", "transform.scaleUniform", "transform.pattern",
+            "model.move", "transform.scaleUniform", "transform.patternLinear", "transform.patternCircular",
             "edit.undo", "edit.redo", "edit.delete", "edit.cut", "edit.copy", "edit.paste",
             "view.accuracyReport", "view.deviationPreview",
             "view.editSection", "view.section2D", "view.sectionOnly", "view.sectionFlip",

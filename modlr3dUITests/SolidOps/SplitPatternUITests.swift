@@ -31,7 +31,7 @@ final class SplitPatternUITests: XCTestCase {
         let app = launchSeeded()
 
         // Seeded box is selected: Pattern opens the bar (Linear, X, count 3).
-        tapPaletteTool(app, group: "Transform", id: "PatternButton")
+        tapPaletteTool(app, group: "Transform", id: "PatternLinearButton")
         let apply = app.buttons["PatternApply"]
         XCTAssertTrue(apply.waitForExistence(timeout: 3),
                       "Pattern action should open the pattern bar")

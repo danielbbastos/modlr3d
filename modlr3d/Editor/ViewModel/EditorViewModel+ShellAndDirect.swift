@@ -1188,7 +1188,8 @@ extension EditorViewModel {
     /// Keep every ghost instance in frame while the pattern bar is up —
     /// param changes can push instances far outside the current view.
     func fitCameraToPatternGhosts() {
-        guard case .patterning = mode, let state = patternState,
+        // Linear never moves the camera by itself.
+        guard case .patterning = mode, let state = patternState, state.linear == nil,
               let body = patternSourceBody(state)
         else { return }
         let aabb = body.render.localAABB
@@ -1214,7 +1215,7 @@ extension EditorViewModel {
     /// "Pattern" in the palette: opens the pattern bar for the selected body,
     /// or — while a profile fill is armed for extrude — for the profile's
     /// sketch entities (patterned in-plane, spec §1.11).
-    func beginPattern() {
+    func beginPattern(_ kind: PatternState.Kind = .linear) {
         // Read first: closing the picks closes a step open from History.
         let armed: ToolContext? = if case .extruding = mode { toolContext } else { nil }
         cancelTransientPicks()
@@ -1226,10 +1227,15 @@ extension EditorViewModel {
             guard !ids.isEmpty else { return }
             cancelTool()
             var state = PatternState()
+            state.kind = kind
             state.sketchID = sketchID
             state.entityIDs = ids
             patternState = state
             mode = .patterning
+            return
+        }
+        if kind == .linear {
+            beginLinearPattern()
             return
         }
         guard selection.count == 1, let id = selection.first,
@@ -1237,6 +1243,7 @@ extension EditorViewModel {
         else { return }
         cancelTool()
         var state = PatternState()
+        state.kind = kind
         state.bodyID = id
         patternState = state
         mode = .patterning
@@ -1276,23 +1283,9 @@ extension EditorViewModel {
     /// 3D instance transforms for the current parameters; the first is always
     /// identity (the original).
     func patternTransforms(_ state: PatternState) -> [Transform3D] {
-        let line = patternAxisLine(state)
-        switch state.kind {
-        case .linear:
-            return PatternKit.linearTransforms(
-                direction: line.direction,
-                spacing: state.spacing,
-                count: max(1, state.count)
-            )
-        case .circular:
-            return PatternKit.circularTransforms(
-                center: line.center,
-                axis: line.direction,
-                count: max(1, state.count),
-                totalAngle: state.totalAngle * .pi / 180,
-                rotateInstances: state.rotateInstances
-            )
-        }
+        // Same source as the replay (`evalPattern`), so live and rebuilt
+        // copies cannot disagree.
+        PatternKit.transforms(for: patternSpec(from: state))
     }
 
     /// Sketch-space instance transforms (spec §1.11); circular patterns spin
@@ -1319,6 +1312,10 @@ extension EditorViewModel {
     /// instances (bodies, or transformed sketch entities).
     func commitPattern() {
         guard case .patterning = mode, let state = patternState else { return }
+        if state.linear != nil {
+            commitLinearPattern()
+            return
+        }
         guard state.count >= 2 else {
             errorMessage = L("Pattern needs a quantity of at least 2.")
             return

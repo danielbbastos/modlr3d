@@ -54,7 +54,8 @@ extension CommandRegistry {
         "bool.union", "bool.subtract", "bool.intersect",
 
         // Transform.
-        "model.move", "transform.scaleUniform", "transform.pattern", "transform.mirror",
+        "model.move", "transform.scaleUniform", "transform.patternLinear", "transform.patternCircular",
+        "transform.mirror",
 
         // Direct modeling — the face tools shipped 2026-08-29.
         "model.deleteFace", "model.replaceFace", "model.imprint", "model.offsetFace",
@@ -220,9 +221,13 @@ extension EditorViewModel {
             guard !selection.isEmpty else { return false }
             beginScaleTool()
             return true
-        case "transform.pattern":
-            guard canBeginPattern else { return false }
-            beginPattern()
+        case "transform.patternLinear":
+            guard canBeginPattern(.linear) else { return false }
+            beginPattern(.linear)
+            return true
+        case "transform.patternCircular":
+            guard canBeginPattern(.circular) else { return false }
+            beginPattern(.circular)
             return true
         case "transform.mirror":
             // Mirror Bodies: pick the face or plane to mirror across.
@@ -368,6 +373,11 @@ extension CommandRegistry {
     /// `command(id:)` is an instance method; the dispatcher only needs the
     /// catalog, so this avoids threading a registry through just to read it.
     nonisolated static func command(inCatalog id: String) -> AppCommand? {
-        all.first { $0.id == id }
+        let id = aliases[id] ?? id
+        return all.first { $0.id == id }
     }
+
+    /// Older ids that still run when called by id (an assistant may use
+    /// them), never listed or searched twice.
+    nonisolated static let aliases: [String: String] = ["transform.pattern": "transform.patternLinear"]
 }

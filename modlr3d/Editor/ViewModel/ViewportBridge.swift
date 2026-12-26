@@ -70,6 +70,9 @@ struct BodyDrawable: Identifiable {
     /// sticks out of the preview (the corner a fillet removes), never
     /// flickering across the faces the two share.
     var isGhost: Bool = false
+    /// False for a preview copy that must never read as a tap on its source
+    /// (the Linear Pattern copies share their source's id).
+    var isPickable: Bool = true
     /// Optional appearance override; when set its baseColor/metallic/roughness
     /// replace `baseColor` and the default shading response.
     var material: BodyMaterial?

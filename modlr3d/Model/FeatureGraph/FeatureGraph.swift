@@ -28,6 +28,33 @@ import Euclid
 
 // MARK: - Placeholder value types (tranche-2 payloads)
 
+/// One direction of a linear body pattern: copies step along `axis`
+/// (world, normalised on use). `distance` is signed — negative steps the
+/// other way. Spacing: `distance` is between neighbours; Total: it is first
+/// to last centre, split over `count − 1` steps.
+nonisolated struct PatternDirection: Codable, Hashable, Sendable {
+    enum DistanceType: String, Codable, Hashable, Sendable { case spacing, total }
+    var axis: SIMD3<Double>
+    var distanceType: DistanceType
+    var distance: Double
+    var count: Int                // instances along this direction incl. the original
+
+    init(axis: SIMD3<Double>, distanceType: DistanceType = .spacing, distance: Double, count: Int) {
+        self.axis = axis
+        self.distanceType = distanceType
+        self.distance = distance
+        self.count = count
+    }
+
+    /// Centre-to-centre step between neighbours.
+    var step: Double {
+        switch distanceType {
+        case .spacing: return distance
+        case .total: return count < 2 ? 0 : distance / Double(count - 1)
+        }
+    }
+}
+
 /// Linear/circular 3D body-pattern descriptor (tranche 4). `count` is the TOTAL
 /// number of instances including the original, so a pattern EMITS `count − 1`
 /// copies; `axis` is the linear direction or the circular rotation axis (world);
@@ -45,6 +72,11 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
     var spacing: Double           // linear: adjacent-center distance
     var totalAngle: Double        // circular: first->last sweep in RADIANS
     var rotateInstances: Bool
+    /// Linear only: up to three directions (line, grid, block). Nil for
+    /// circular, older documents and old-style agent calls, which use
+    /// `axis` / `spacing` / `count`. When set, those mirror the first
+    /// direction that repeats so they always read sensibly.
+    var directions: [PatternDirection]?
 
     init(
         kind: Kind = .linear,
@@ -53,7 +85,8 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         count: Int = 1,
         spacing: Double = 0,
         totalAngle: Double = 2 * .pi,
-        rotateInstances: Bool = true
+        rotateInstances: Bool = true,
+        directions: [PatternDirection]? = nil
     ) {
         self.kind = kind
         self.axis = axis
@@ -62,10 +95,49 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         self.spacing = spacing
         self.totalAngle = totalAngle
         self.rotateInstances = rotateInstances
+        self.directions = nil
+        if let directions { setDirections(directions) }
+    }
+
+    /// Store `directions` and refill the legacy fields from the first one
+    /// that repeats (else the first).
+    mutating func setDirections(_ directions: [PatternDirection]) {
+        self.directions = directions
+        guard let lead = directions.first(where: { $0.count > 1 }) ?? directions.first else { return }
+        axis = lead.axis
+        spacing = lead.step
+        count = lead.count
+    }
+
+    /// The linear directions to build: `directions`, else one from the
+    /// legacy fields.
+    var linearDirections: [PatternDirection] {
+        if let directions { return directions }
+        return [PatternDirection(axis: axis, distanceType: .spacing, distance: spacing, count: count)]
+    }
+
+    /// Total positions including the original (grid size for linear).
+    var instanceCount: Int {
+        switch kind {
+        case .circular: return max(1, count)
+        case .linear: return PatternKit.saturatingProduct(linearDirections.map { max(1, $0.count) })
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, axis, center, count, spacing, totalAngle, rotateInstances
+        case kind, axis, center, count, spacing, totalAngle, rotateInstances, directions
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(axis, forKey: .axis)
+        try c.encode(center, forKey: .center)
+        try c.encode(count, forKey: .count)
+        try c.encode(spacing, forKey: .spacing)
+        try c.encode(totalAngle, forKey: .totalAngle)
+        try c.encode(rotateInstances, forKey: .rotateInstances)
+        try c.encodeIfPresent(directions, forKey: .directions)
     }
 
     /// Hand-written because a synthesized `init(from:)` ignores property
@@ -80,6 +152,7 @@ nonisolated struct PatternSpec: Codable, Hashable, Sendable {
         spacing = try c.decode(Double.self, forKey: .spacing)
         totalAngle = try c.decode(Double.self, forKey: .totalAngle)
         rotateInstances = try c.decode(Bool.self, forKey: .rotateInstances)
+        directions = try c.decodeIfPresent([PatternDirection].self, forKey: .directions)
     }
 }
 
@@ -235,7 +308,9 @@ nonisolated enum FeatureKind: Codable, Sendable {
     case boolean(kind: BooleanKind, target: BodyRef, tools: [BodyRef], design: BooleanDesign? = nil)
     case transform(body: BodyRef, delta: Transform3D)
     case mirror(body: BodyRef, plane: PlaneRef, keepOriginal: Bool)
-    case pattern(body: BodyRef, spec: PatternSpec)
+    /// `extraBodies` are further sources patterned alongside `body` (nil on
+    /// single-body patterns and documents written before it existed).
+    case pattern(body: BodyRef, spec: PatternSpec, extraBodies: [BodyRef]? = nil)
     case pushPull(face: FaceRef, distance: Expr, mode: PushPullMode)
     /// Spec §5 (face move): translate the referenced planar face by `delta`,
     /// deforming the solid (a lateral move shears it). `delta` is stored in the
@@ -434,7 +509,9 @@ nonisolated extension FeatureNode {
             return ids
         case let .boolean(_, target, tools, design):
             return ([target] + (design?.extraTargets ?? []) + tools).map(\.bodyID)
-        case let .transform(body, _), let .mirror(body, _, _), let .pattern(body, _),
+        case let .pattern(body, _, extras):
+            return ([body] + (extras ?? [])).map(\.bodyID)
+        case let .transform(body, _), let .mirror(body, _, _),
              let .chamfer(body, _, _), let .fillet(body, _, _), let .shell(body, _, _, _),
              let .deleteFace(body, _), let .imprint(body, _), let .offsetFace(body, _, _),
              let .blendRadius(body, _, _):
@@ -768,8 +845,8 @@ nonisolated extension FeatureGraph {
             evalMirror(
                 node, bodyRef: body, planeRef: plane, keepOriginal: keepOriginal,
                 into: &state, next: nextRevision)
-        case let .pattern(body, spec):
-            evalPattern(node, bodyRef: body, spec: spec, into: &state, next: nextRevision)
+        case let .pattern(body, spec, extras):
+            evalPattern(node, bodyRefs: [body] + (extras ?? []), spec: spec, into: &state, next: nextRevision)
         case let .chamfer(body, edges, setback):
             evalEdgeBlend(
                 node, bodyRef: body, edgeRefs: edges, amount: setback.value,

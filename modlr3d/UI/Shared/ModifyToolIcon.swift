@@ -6,6 +6,7 @@ enum ModifyToolIconKind: CaseIterable, Hashable {
     case extrude, offsetFace, revolve, sweep, loft
     case chamfer, fillet, shell, replaceFace, deleteFace, imprintEdge
     case union, subtract, intersect
+    case patternLinear, patternCircular
 
     init(_ boolean: BooleanKind) {
         switch boolean {
@@ -63,6 +64,14 @@ extension ReferenceIconScene {
                 .badge(P(1, 0, 1.02), radius: 6.2),
             ])
         case .imprintEdge: imprintEdge
+        case .patternLinear:
+            cubes(scale: 17, side: 0.56, height: 0.56,
+                  at: (0..<3).map { SIMD2(0.28 + 0.78 * Double($0), 0.48) })
+        case .patternCircular:
+            cubes(scale: 12.6, side: 0.62, height: 0.55, at: [225.0, 135, 315, 45].map { degrees in
+                let a = degrees * .pi / 180
+                return SIMD2(0.5 + 0.9 * cos(a), 0.5 + 0.9 * sin(a))
+            }, original: 3)
         case .union:
             coins([.wall(Coins.union, 0...Coins.height), .face(Coins.level(Coins.union), .ink)])
         case .subtract: subtract
@@ -78,6 +87,24 @@ extension ReferenceIconScene {
     }
 
     // MARK: Glyphs
+
+    /// Cubes centred on `centers` (back to front): the `original` one gray,
+    /// the copies with ink tops. Centred in the glyph.
+    private static func cubes(scale: Double, side: Double, height: Double,
+                              at centers: [SIMD2<Double>], original: Int = 0) -> ReferenceIconScene {
+        let h = side / 2
+        var parts: [Part] = []
+        for (i, c) in centers.enumerated() {
+            parts.append(.box(min: P(c.x - h, c.y - h, 0), max: P(c.x + h, c.y + h, height)))
+            if i != original {
+                parts.append(.face([P(c.x - h, c.y - h, height), P(c.x + h, c.y - h, height),
+                                    P(c.x + h, c.y + h, height), P(c.x - h, c.y + h, height)], .ink))
+            }
+        }
+        let xs = centers.map(\.x), ys = centers.map(\.y)
+        let mid = P((xs.min()! + xs.max()!) / 2, (ys.min()! + ys.max()!) / 2, height / 2)
+        return ReferenceIconScene(scale: scale, at: CGPoint(x: 22, y: 22), center: mid, parts: parts)
+    }
 
     /// A thick ring around its axis, clear of it, with the near quarter open
     /// so the revolved profile shows on both cuts.

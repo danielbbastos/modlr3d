@@ -190,6 +190,34 @@ final class RebuildPlannerTests: XCTestCase {
         XCTAssertEqual(s.doc.bodies.map(\.name).sorted(), ["Body 1", "Body 2", "Body 3", "Body 4"])
     }
 
+    /// A pattern's extra source is a real dependency: editing its producer
+    /// rebuilds that source's copies, and suppressing it breaks the step.
+    func testPatternExtraBodyIsADependency() throws {
+        let f = Fixture(), s = MiniSession()
+        let patternID = FeatureID()
+        let copies = [BodyID(), BodyID()]   // one copy of A, then one of B
+        func graph(distanceB: Double, suppressB: Bool = false) -> FeatureGraph {
+            var g = f.graph(distanceB: distanceB)
+            if suppressB, let i = g.index(of: f.nodeB) { g.nodes[i].suppressed = true }
+            g.nodes.append(FeatureNode(id: patternID, name: "Pattern", kind: .pattern(
+                body: BodyRef(producer: f.nodeA, bodyID: f.bodyA),
+                spec: PatternSpec(kind: .linear, directions: [PatternDirection(axis: SIMD3(1, 0, 0), distance: 40, count: 2)]),
+                extraBodies: [BodyRef(producer: f.nodeB, bodyID: f.bodyB)]), outputBodyIDs: copies))
+            return g
+        }
+        s.rebuild(graph(distanceB: 10), sketches: f.sketches)
+        XCTAssertEqual(s.doc.bodies.count, 4)
+        let before = try XCTUnwrap(s.doc.body(with: copies[1]))
+        let plan = s.rebuild(graph(distanceB: 20), sketches: f.sketches)
+        let replaced = Set(plan.commands.compactMap { ($0 as? ReplaceBodyCommand)?.after.id })
+        XCTAssertTrue(replaced.contains(copies[1]), "B's copy follows B's edit")
+        let after = try XCTUnwrap(s.doc.body(with: copies[1]))
+        XCTAssertGreaterThan(MeasureKit.volume(of: after), MeasureKit.volume(of: before))
+
+        let broken = s.rebuild(graph(distanceB: 20, suppressB: true), sketches: f.sketches)
+        guard case .brokenRef? = broken.errors[patternID] else { return XCTFail("\(broken.errors)") }
+    }
+
     func testReplacePreservesUserMetadata() throws {
         let f = Fixture(), s = MiniSession()
         s.rebuild(f.graph(), sketches: f.sketches)

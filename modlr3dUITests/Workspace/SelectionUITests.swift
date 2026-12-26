@@ -85,7 +85,7 @@ final class SelectionUITests: XCTestCase {
         let window = app.windows.firstMatch
 
         // Fastest multi-body setup: pattern the seeded box (Linear, X, 3).
-        tapPaletteTool(app, group: "Transform", id: "PatternButton")
+        tapPaletteTool(app, group: "Transform", id: "PatternLinearButton")
         let apply = app.buttons["PatternApply"]
         XCTAssertTrue(apply.waitForExistence(timeout: 3),
                       "Pattern should open the pattern bar")
