@@ -19,11 +19,17 @@ enum ReferenceToolIconKind: Hashable {
 /// erased, so the button's plain or amber background shows through them.
 struct ReferenceToolIcon: View {
     let kind: ReferenceToolIconKind
+
+    var body: some View { ReferenceSceneView(scene: .scene(for: kind)) }
+}
+
+/// Draws a scene in the current light or dark tones.
+struct ReferenceSceneView: View {
+    let scene: ReferenceIconScene
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Canvas { ctx, size in
-            let scene = ReferenceIconScene.scene(for: kind)
             ReferenceIconPainter(ctx: ctx, size: size, scene: scene, dark: colorScheme == .dark).draw()
         }
     }
@@ -35,6 +41,9 @@ struct ReferenceIconScene {
     typealias P = SIMD3<Double>
 
     enum Face { case top, left, right }
+
+    /// What a loose face is filled with; `corner` sits between left and right.
+    enum Tone { case top, left, right, corner, ink }
 
     enum Part {
         /// `reference` outlines the face the construction starts from.
@@ -53,6 +62,16 @@ struct ReferenceIconScene {
         case arc([P])
         case guide([P])
         case dot(P, radius: Double = 2.8)
+        /// A flat face.
+        case face([P], Tone, gap: Double = 0.9)
+        /// A flat ink face with a hole: its outline, then the hole's.
+        case rim([[P]])
+        /// The curved side of an upright solid on a counterclockwise footprint.
+        case wall([SIMD2<Double>], ClosedRange<Double>)
+        /// A round bar along a path, open at both ends.
+        case tube([P], radius: Double)
+        /// An ink line; `gap` clears a band around it first.
+        case line([P], width: Double, gap: Double = 0, dash: [CGFloat] = [])
         /// A four-pointed star, placed in glyph points.
         case spark(CGPoint, radius: Double)
     }
@@ -210,12 +229,12 @@ struct ReferenceIconScene {
 
     // MARK: Shapes
 
-    private static func level(_ z: Double, x: ClosedRange<Double>, y: ClosedRange<Double>) -> [P] {
+    static func level(_ z: Double, x: ClosedRange<Double>, y: ClosedRange<Double>) -> [P] {
         [P(x.lowerBound, y.lowerBound, z), P(x.upperBound, y.lowerBound, z),
          P(x.upperBound, y.upperBound, z), P(x.lowerBound, y.upperBound, z)]
     }
 
-    private static func upright(x: Double, y: ClosedRange<Double>, z: ClosedRange<Double>) -> [P] {
+    static func upright(x: Double, y: ClosedRange<Double>, z: ClosedRange<Double>) -> [P] {
         [P(x, y.lowerBound, z.lowerBound), P(x, y.upperBound, z.lowerBound),
          P(x, y.upperBound, z.upperBound), P(x, y.lowerBound, z.upperBound)]
     }
@@ -249,6 +268,16 @@ private struct ReferenceIconPainter {
 
     private var ink: Color { dark ? Self.gray(0xF5F6F8) : Self.gray(0x14171D) }
     private var curveGray: Color { dark ? Self.gray(0xA4AAB6) : Self.gray(0x8B919D) }
+
+    private func color(_ tone: ReferenceIconScene.Tone) -> Color {
+        switch tone {
+        case .top: self.tone(.top)
+        case .left: self.tone(.left)
+        case .right: self.tone(.right)
+        case .corner: dark ? Self.gray(0x50555E) : Self.gray(0xA4AAB6)
+        case .ink: ink
+        }
+    }
 
     private func tone(_ face: ReferenceIconScene.Face) -> Color {
         switch face {
@@ -383,6 +412,30 @@ private struct ReferenceIconPainter {
             var clear = ctx; clear.blendMode = .destinationOut
             clear.fill(circle, with: .color(.black))
             stroke(circle, ink, 1.9)
+        case let .face(points, tone, gap):
+            fill(path(points, closed: true), color(tone), gap: gap)
+        case let .rim(loops):
+            var ring = Path()
+            for loop in loops { ring.addPath(path(loop, closed: true)) }
+            ctx.fill(ring, with: .color(ink), style: FillStyle(eoFill: true))
+            erase(around: ring, 0.9)
+        case let .wall(footprint, z):
+            // One path for every strip that faces the viewer, so no seams show.
+            var side = Path()
+            for (a, b) in zip(footprint, footprint.dropFirst() + footprint.prefix(1))
+            where (b.y - a.y) + (a.x - b.x) > 1e-6 {
+                side.addPath(path([SIMD3(a.x, a.y, z.lowerBound), SIMD3(b.x, b.y, z.lowerBound),
+                                   SIMD3(b.x, b.y, z.upperBound), SIMD3(a.x, a.y, z.upperBound)], closed: true))
+            }
+            ctx.fill(side, with: .color(tone(.left)))
+        case let .tube(points, radius):
+            // A sphere is √1.5 wider here than its radius along an axis.
+            ctx.stroke(path(points), with: .color(tone(.left)),
+                       style: StrokeStyle(lineWidth: 2 * radius * 1.2247 * scene.scale * s, lineJoin: .round))
+        case let .line(points, width, gap, dash):
+            let line = path(points)
+            if gap > 0 { erase(around: line, gap) }
+            stroke(line, ink, width, dash: dash)
         case let .spark(c, r):
             // Four points joined by curves that pinch toward the middle.
             let q = r * 0.1

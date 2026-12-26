@@ -1,0 +1,229 @@
+import SwiftUI
+import simd
+
+/// Which Modify tool glyph to draw.
+enum ModifyToolIconKind: CaseIterable, Hashable {
+    case extrude, offsetFace, revolve, sweep, loft
+    case chamfer, fillet, shell, replaceFace, deleteFace, imprintEdge
+    case union, subtract, intersect
+
+    init(_ boolean: BooleanKind) {
+        switch boolean {
+        case .union: self = .union
+        case .subtract: self = .subtract
+        case .intersect: self = .intersect
+        }
+    }
+}
+
+/// A Modify tool drawn in the look of `ReferenceToolIcon`: gray shaded
+/// solids, with what the tool picks or makes in the ink color.
+struct ModifyToolIcon: View {
+    let kind: ModifyToolIconKind
+
+    var body: some View { ReferenceSceneView(scene: .scene(for: kind)) }
+}
+
+extension ReferenceIconScene {
+    static func scene(for kind: ModifyToolIconKind) -> ReferenceIconScene {
+        switch kind {
+        case .extrude:
+            // The whole base rises: its two near edges are dashed.
+            modify(16.98, 22, 23.02, [
+                .box(min: P(0, 0, 0), max: P(1, 1, 0.8)),
+                .line([P(0, 1, 0), P(1, 1, 0), P(1, 0, 0)], width: 1.7, gap: 3.6, dash: [2.6, 2.6]),
+                .arrow(P(0.5, 0.5, 0.8), P(0.5, 0.5, 1.62)),
+            ])
+        case .offsetFace:
+            modify(17, 20.16, 22.85, [
+                .box(min: P(0, 0, 0), max: P(0.8, 1, 1)),
+                .face(upright(x: 0.8, y: 0...1, z: 0...1), .ink),
+                .arrow(P(0.94, 0.5, 0.5), P(1.75, 0.5, 0.5)),
+            ])
+        case .revolve: revolve
+        case .sweep: sweep
+        case .loft: loft
+        case .chamfer:
+            edgeCut(size: 0.46, profile: [SIMD2(0.54, 1), SIMD2(1, 0.54)])
+        case .fillet:
+            edgeCut(size: 0.62, profile: steps(12, from: 0, to: .pi / 2).map { a -> SIMD2<Double> in
+                SIMD2(0.38 + 0.62 * sin(a), 0.38 + 0.62 * cos(a))
+            })
+        case .shell: shell
+        case .replaceFace:
+            modify(14.92, 22, 25.08, [
+                .box(min: P(0, 0, 0), max: P(1, 1, 0.42), reference: .top),
+                .arrow(P(0.5, 0.5, 0.42), P(0.5, 0.5, 1.12)),
+                .plane(wave(y: -0.06) + wave(y: 1.06).reversed()),
+            ])
+        case .deleteFace:
+            // The cross's arms run along the face's edges.
+            modify(17, 22, 20.81, [
+                .box(min: P(0, 0, 0), max: P(1, 1, 0.86), reference: .top),
+                .line([P(0.5, 0.2, 0.86), P(0.5, 0.8, 0.86)], width: 2.7),
+                .line([P(0.2, 0.5, 0.86), P(0.8, 0.5, 0.86)], width: 2.7),
+            ])
+        case .imprintEdge: imprintEdge
+        case .union:
+            coins([.wall(Coins.union, 0...Coins.height), .face(Coins.level(Coins.union), .ink)])
+        case .subtract: subtract
+        case .intersect:
+            coins([.wall(Coins.union, 0...Coins.height), .face(Coins.level(Coins.union), .top),
+                   .face(Coins.level(Coins.shared), .ink, gap: 1.6)])
+        }
+    }
+
+    /// A scene placed by where the world's origin lands in the glyph.
+    private static func modify(_ scale: Double, _ x: Double, _ y: Double, _ parts: [Part]) -> ReferenceIconScene {
+        ReferenceIconScene(scale: scale, at: CGPoint(x: x, y: y), center: P(0, 0, 0), parts: parts)
+    }
+
+    // MARK: Glyphs
+
+    /// A thick ring around its axis, clear of it, with the near quarter open
+    /// so the revolved profile shows on both cuts.
+    private static var revolve: ReferenceIconScene {
+        let outer = 0.86, hole = 0.34, height = 0.74
+        func ring(_ radius: Double, _ z: Double, _ from: Double, _ to: Double) -> [P] {
+            circle(radius, z, from: from, to: to)
+        }
+        return modify(16.61, 22, 21.92, [
+            .face(ring(hole, 0, 90, 360) + ring(hole, height, 360, 90), .right, gap: 0),
+            .face(ring(outer, 0, -45, 0) + ring(outer, height, 0, -45), .right),
+            .face(ring(outer, 0, 90, 135) + ring(outer, height, 135, 90), .left),
+            .face([P(0.5 + hole, 0.5, 0), P(0.5 + outer, 0.5, 0),
+                    P(0.5 + outer, 0.5, height), P(0.5 + hole, 0.5, height)], .ink),
+            .face(upright(x: 0.5, y: (0.5 + hole)...(0.5 + outer), z: 0...height), .ink),
+            .face(ring(outer, height, 90, 360) + ring(hole, height, 360, 90), .top),
+            .axis(P(0.5, 0.5, -0.1), P(0.5, 0.5, 1.42)),
+        ])
+    }
+
+    /// A pipe that turns from upright to level, its profile on the near end.
+    private static var sweep: ReferenceIconScene {
+        let radius = 0.3, bend = 0.62, top = 1.3, end = 1.15
+        let turn = steps(12, from: 0, to: .pi / 2).map { a -> P in
+            P(bend - bend * cos(a), 0.5, bend - bend * sin(a))
+        }
+        let cap = steps(36, from: 0, to: 2 * .pi).map { a -> P in
+            P(end, 0.5 + radius * cos(a), radius * sin(a))
+        }
+        return modify(14.86, 21.83, 22.76, [
+            .tube([P(0, 0.5, top)] + turn + [P(end, 0.5, 0)], radius: radius),
+            .face(circle(radius, top, x: 0), .top),
+            .face(cap, .ink),
+        ])
+    }
+
+    /// A square profile blended up into a round one.
+    private static var loft: ReferenceIconScene {
+        let low = -0.12, high = 1.12, base = 0.1, top = 1.12, radius = 0.36
+        let near = P(high, high, base)
+        func arc(_ from: Double, _ to: Double) -> [P] { circle(radius, top, from: from, to: to) }
+        return modify(14.03, 22, 19.58, [
+            .plane(level(0, x: (low - 0.1)...(high + 0.1), y: (low - 0.1)...(high + 0.1))),
+            .face([P(low, high, base), near] + arc(90, 150), .left),
+            .face([near, P(high, low, base)] + arc(-60, 0), .right),
+            .face([near] + arc(0, 90), .corner),
+            .face(arc(0, 360), .ink),
+        ])
+    }
+
+    /// A block whose top right edge is cut back by `size`. `profile` is the
+    /// cut as (x, z), from the top face down to the right one.
+    private static func edgeCut(size: Double, profile: [SIMD2<Double>]) -> ReferenceIconScene {
+        let near = profile.map { P($0.x, 1, $0.y) }, far = profile.map { P($0.x, 0, $0.y) }
+        return modify(17, 22, 22, [
+            .face([P(0, 1, 0), P(1, 1, 0)] + near.reversed() + [P(0, 1, 1)], .left),
+            .face(upright(x: 1, y: 0...1, z: 0...(1 - size)), .right),
+            .face(level(1, x: 0...(1 - size), y: 0...1), .top),
+            .face(far + near.reversed(), .ink),
+        ])
+    }
+
+    /// An open box with its rim in ink. Only the two far inside walls show,
+    /// each cut to a triangle by the opening's near edges.
+    private static var shell: ReferenceIconScene {
+        let height = 0.9, wall = 0.17, inner = 1 - wall
+        let back = P(wall, wall, height), front = P(inner, inner, height)
+        return modify(17, 22, 21.15, [
+            .box(min: P(0, 0, 0), max: P(1, 1, height)),
+            .face([back, P(wall, inner, height), front], .right),
+            .face([back, P(inner, wall, height), front], .left),
+            .rim([level(height, x: 0...1, y: 0...1), level(height, x: wall...inner, y: wall...inner)]),
+        ])
+    }
+
+    private static func wave(y: Double) -> [P] {
+        steps(20, from: 0, to: 1).map { t -> P in
+            P(-0.06 + 1.12 * t, y, 1.3 + 0.17 * sin(t * 2 * .pi))
+        }
+    }
+
+    /// A round profile dropped onto a face, where it leaves a thin edge.
+    private static var imprintEdge: ReferenceIconScene {
+        let radius = 0.32, face = 0.4, profile = 1.3, side = radius * 0.5.squareRoot()
+        func drop(_ x: Double, _ y: Double) -> Part { .guide([P(x, y, face), P(x, y, profile)]) }
+        return modify(17, 22, 22.22, [
+            .box(min: P(0, 0, 0), max: P(1, 1, face)),
+            .line(circle(radius, face), width: 1.1, gap: 2.8),
+            drop(0.5 - side, 0.5 + side), drop(0.5 + side, 0.5 - side),
+            .plane(circle(radius, profile)),
+        ])
+    }
+
+    private static var subtract: ReferenceIconScene {
+        let side = Coins.radius * 0.5.squareRoot(), cutter = Coins.right
+        return coins([
+            .wall(Coins.cut, 0...Coins.height),
+            .face(Coins.level(Coins.cut), .ink),
+            .guide(Coins.level(Coins.cutterOutside)),
+            .guide([P(cutter.x + side, cutter.y - side, Coins.height), P(cutter.x + side, cutter.y - side, 0)]),
+            .guide(circle(Coins.radius, 0, x: cutter.x, y: cutter.y, from: -45, to: 78)),
+        ])
+    }
+
+    private static func coins(_ parts: [Part]) -> ReferenceIconScene { modify(14.68, 22, 18.77, parts) }
+
+    /// `count` even steps from one value to another, both included.
+    private static func steps(_ count: Int, from: Double, to: Double) -> [Double] {
+        let step = (to - from) / Double(count)
+        return (0...count).map { from + step * Double($0) }
+    }
+
+    /// A level circle, or part of one, counted in degrees from x toward y.
+    private static func circle(_ radius: Double, _ z: Double, x: Double = 0.5, y: Double = 0.5,
+                               from: Double = 0, to: Double = 360) -> [P] {
+        steps(40, from: from * .pi / 180, to: to * .pi / 180).map { a -> P in
+            P(x + radius * cos(a), y + radius * sin(a), z)
+        }
+    }
+
+    /// Two thick coins that overlap side by side: the three booleans share
+    /// them. Footprints run counterclockwise with x right and y up.
+    private enum Coins {
+        static let radius = 0.62, height = 0.56, shift = 0.25
+        static let left = SIMD2(0.5 - shift, 0.5 + shift), right = SIMD2(0.5 + shift, 0.5 - shift)
+        /// Direction from the left coin to the right one, and the half angle
+        /// each coin's rim spends inside the other.
+        private static let toRight = -Double.pi / 4
+        private static let half = acos(shift * 2.0.squareRoot() / radius)
+
+        private static func arc(_ c: SIMD2<Double>, _ from: Double, _ to: Double) -> [SIMD2<Double>] {
+            steps(36, from: from, to: to).map { a -> SIMD2<Double> in
+                SIMD2(c.x + radius * cos(a), c.y + radius * sin(a))
+            }
+        }
+
+        private static let leftOutside = arc(left, toRight + half, toRight + 2 * .pi - half)
+        private static let leftInside = arc(left, toRight - half, toRight + half)
+        static let cutterOutside = arc(right, toRight + .pi + half, toRight + 3 * .pi - half)
+        private static let rightInside = arc(right, toRight + .pi - half, toRight + .pi + half)
+
+        static let union = leftOutside + cutterOutside
+        static let cut = leftOutside + rightInside.reversed()
+        static let shared = leftInside + rightInside
+
+        static func level(_ footprint: [SIMD2<Double>]) -> [P] { footprint.map { P($0.x, $0.y, height) } }
+    }
+}

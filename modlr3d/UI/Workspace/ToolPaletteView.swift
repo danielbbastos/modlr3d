@@ -62,6 +62,8 @@ private struct ToolItem: Identifiable {
     var iconKind: SketchToolIconKind? = nil
     /// Draws a Reference glyph (`ReferenceToolIcon`) instead of `icon`.
     var referenceIcon: ReferenceToolIconKind? = nil
+    /// Draws a Modify glyph (`ModifyToolIcon`) instead of `icon`.
+    var modifyIcon: ModifyToolIconKind? = nil
     /// Opens (or toggles) a column itself, so a tap must not close it first.
     var keepsColumn = false
     /// Its rows are listed below it: lit, but not an armed tool.
@@ -411,14 +413,15 @@ struct ToolPaletteView: View {
             id: "Extrude", label: L("Extrude"), icon: ToolGlyphs.extrude,
             // A step being edited stays the tool it was recorded with.
             enabled: !outline.editsStep, active: extrudeActive, accessibilityID: "ExtrudeButton",
-            run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { back() } })
+            run: { if outline.offsetFace { viewModel.setFaceExtrudes(true) } else { back() } },
+            modifyIcon: .extrude)
         let offsetFace = ToolItem(
             id: "OffsetFace", label: L("Offset Face"), icon: ToolGlyphs.offsetFaceSymbol,
             enabled: ToolRailRules.offsetFaceEnabled(offsetFace: outline.offsetFace,
                                                     canOffsetFace: outline.canOffsetFace),
             active: outline.offsetFace && !picking, accessibilityID: "OffsetFaceButton",
             run: { if !outline.offsetFace { viewModel.setFaceExtrudes(false) } },
-            iconKind: .offsetFace)
+            modifyIcon: .offsetFace)
 
         // Tapping the lit row goes back to the plain extrude (from its pick
         // or from the built tool); another row switches through it.
@@ -429,7 +432,7 @@ struct ToolPaletteView: View {
             run: {
                 if revolveActive { back() }
                 else if canSwitchOne { back(); viewModel.beginRevolveAxisPick() }
-            })
+            }, modifyIcon: .revolve)
         let sweepActive = outline.kind == .sweep || isPickingSweepPath
         let sweep = ToolItem(
             id: "Sweep", label: L("Sweep"), icon: ToolGlyphs.sweep,
@@ -437,7 +440,7 @@ struct ToolPaletteView: View {
             run: {
                 if sweepActive { back() }
                 else if canSwitchOne { back(); viewModel.beginSweepPathPick() }
-            })
+            }, modifyIcon: .sweep)
         let loftActive = outline.kind == .loft || isPickingLoftProfiles
         // A flat face selected starts a loft from that face.
         let loftFromFace = viewModel.canStartLoftFromFace
@@ -448,7 +451,7 @@ struct ToolPaletteView: View {
                 if loftActive { back() }
                 else if canSwitch { back(); viewModel.beginLoftProfilePick() }
                 else if loftFromFace { viewModel.beginLoftProfilePick() }
-            })
+            }, modifyIcon: .loft)
 
         // Chamfer … Intersect: end the armed tool, then begin theirs exactly
         // as the main flyout does.
@@ -468,14 +471,14 @@ struct ToolPaletteView: View {
     /// edit tools with the armed one lit (tapping it cancels it).
     private var bodyToolSubmenuEntries: [PaletteEntry] {
         let profileTools = [
-            modifyItem(L("Extrude"), ToolGlyphs.extrude, .extrude, "ExtrudeButton"),
-            modifyItem(L("Revolve"), ToolGlyphs.revolve, .revolve, "RevolveButton"),
-            modifyItem(L("Sweep"), ToolGlyphs.sweep, .sweep, "SweepButton"),
-            modifyItem(L("Loft"), ToolGlyphs.loft, .loft, "LoftButton"),
+            modifyItem(L("Extrude"), ToolGlyphs.extrude, .extrude, "ExtrudeButton", glyph: .extrude),
+            modifyItem(L("Revolve"), ToolGlyphs.revolve, .revolve, "RevolveButton", glyph: .revolve),
+            modifyItem(L("Sweep"), ToolGlyphs.sweep, .sweep, "SweepButton", glyph: .sweep),
+            modifyItem(L("Loft"), ToolGlyphs.loft, .loft, "LoftButton", glyph: .loft),
         ]
         let offsetFace = ToolItem(
             id: "OffsetFace", label: L("Offset Face"), icon: ToolGlyphs.offsetFaceSymbol,
-            enabled: false, accessibilityID: "OffsetFaceButton", iconKind: .offsetFace)
+            enabled: false, accessibilityID: "OffsetFaceButton", modifyIcon: .offsetFace)
         // Leave the armed tool before beginning another one.
         // One boolean to another keeps the picks (`armBoolean` reads them).
         let booleanIDs: Set<String> = viewModel.mode.booleanToolKind == nil
@@ -674,12 +677,12 @@ struct ToolPaletteView: View {
 
     private var modifyGroup: ToolGroup {
         ToolGroup(id: "Modify", label: L("Modify"), icon: "cube", items: [
-            modifyItem(L("Extrude"), ToolGlyphs.extrude, .extrude, "ExtrudeButton"),
+            modifyItem(L("Extrude"), ToolGlyphs.extrude, .extrude, "ExtrudeButton", glyph: .extrude),
             // Offset Face lives in the Modify submenu only: it needs a face
             // already picked, which this flyout never has.
-            modifyItem(L("Revolve"), ToolGlyphs.revolve, .revolve, "RevolveButton"),
-            modifyItem(L("Sweep"), ToolGlyphs.sweep, .sweep, "SweepButton"),
-            modifyItem(L("Loft"), ToolGlyphs.loft, .loft, "LoftButton"),
+            modifyItem(L("Revolve"), ToolGlyphs.revolve, .revolve, "RevolveButton", glyph: .revolve),
+            modifyItem(L("Sweep"), ToolGlyphs.sweep, .sweep, "SweepButton", glyph: .sweep),
+            modifyItem(L("Loft"), ToolGlyphs.loft, .loft, "LoftButton", glyph: .loft),
         ] + modifyEditItems, iconKind: .railModify)
     }
 
@@ -687,29 +690,29 @@ struct ToolPaletteView: View {
     /// sit in the main flyout and, after a cancel, in the submenu.
     private var modifyEditItems: [ToolItem] {
         [
-            toggleItem(L("Chamfer"), ToolGlyphs.chamfer, "ChamferButton",
+            toggleItem(L("Chamfer"), ToolGlyphs.chamfer, "ChamferButton", glyph: .chamfer,
                        active: isMode { if case .pickingBlendEdges(.chamfer) = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginBlend(.chamfer) }, cancel: { viewModel.cancelBlend() }),
-            toggleItem(L("Fillet"), ToolGlyphs.fillet, "FilletButton",
+            toggleItem(L("Fillet"), ToolGlyphs.fillet, "FilletButton", glyph: .fillet,
                        active: isMode { if case .pickingBlendEdges(.fillet) = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginBlend(.fillet) }, cancel: { viewModel.cancelBlend() }),
-            toggleItem(L("Shell"), ToolGlyphs.shell, "ShellButton",
+            toggleItem(L("Shell"), ToolGlyphs.shell, "ShellButton", glyph: .shell,
                        active: isMode { if case .pickingShellFaces = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginShell() }, cancel: { viewModel.cancelShell() }),
-            toggleItem(L("Replace Face"), ToolGlyphs.replaceFace, "ReplaceFaceButton",
+            toggleItem(L("Replace Face"), ToolGlyphs.replaceFace, "ReplaceFaceButton", glyph: .replaceFace,
                        active: isMode { if case .pickingReplaceFace = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginReplaceFace() },
                        cancel: { viewModel.cancelReplaceFace() }),
-            toggleItem(L("Delete Face"), ToolGlyphs.deleteFace, "DeleteFaceButton",
+            toggleItem(L("Delete Face"), ToolGlyphs.deleteFace, "DeleteFaceButton", glyph: .deleteFace,
                        active: isMode { if case .pickingDeleteFaces = $0 { return true }; return false },
                        enabled: !viewModel.session.document.bodies.isEmpty,
                        begin: { viewModel.beginDeleteFace() },
                        cancel: { viewModel.cancelDeleteFace() }),
-            toggleItem(L("Imprint Edge"), ToolGlyphs.imprint, "ImprintButton",
+            toggleItem(L("Imprint Edge"), ToolGlyphs.imprint, "ImprintButton", glyph: .imprintEdge,
                        active: isMode { if case .pickingImprintSketch = $0 { return true }; return false },
                        enabled: viewModel.selection.count == 1,
                        begin: { viewModel.beginImprint() },
@@ -943,7 +946,8 @@ struct ToolPaletteView: View {
                         }, iconKind: kind, keepsColumn: column != nil)
     }
 
-    private func modifyItem(_ label: String, _ icon: String, _ tool: CreateTool, _ axid: String) -> ToolItem {
+    private func modifyItem(_ label: String, _ icon: String, _ tool: CreateTool, _ axid: String,
+                            glyph: ModifyToolIconKind) -> ToolItem {
         // Faces picked on several bodies loft at once.
         let fromFaces = tool == .loft && viewModel.canStartLoftFromPickedFaces
         let active = viewModel.pendingCreateTool == tool
@@ -954,7 +958,7 @@ struct ToolPaletteView: View {
                             if fromFaces { viewModel.beginLoftProfilePick() }
                             else if active { viewModel.cancelCreate() }
                             else { viewModel.beginCreate(tool) }
-                        })
+                        }, modifyIcon: glyph)
     }
 
     private func booleanItem(_ label: String, _ icon: String, _ kind: BooleanKind) -> ToolItem {
@@ -962,15 +966,16 @@ struct ToolPaletteView: View {
         return ToolItem(id: label, label: label, icon: icon,
                         enabled: viewModel.visibleBodyCount >= 2 || isArming,
                         active: isArming,
-                        run: { isArming ? viewModel.cancelBooleanPicking() : viewModel.armBoolean(kind) })
+                        run: { isArming ? viewModel.cancelBooleanPicking() : viewModel.armBoolean(kind) },
+                        modifyIcon: ModifyToolIconKind(kind))
     }
 
-    private func toggleItem(_ label: String, _ icon: String, _ axid: String,
+    private func toggleItem(_ label: String, _ icon: String, _ axid: String, glyph: ModifyToolIconKind? = nil,
                             active: Bool, enabled: Bool,
                             begin: @escaping () -> Void, cancel: @escaping () -> Void) -> ToolItem {
         ToolItem(id: label, label: label, icon: icon,
                  enabled: enabled || active, active: active,
-                 accessibilityID: axid, run: { active ? cancel() : begin() })
+                 accessibilityID: axid, run: { active ? cancel() : begin() }, modifyIcon: glyph)
     }
 
     private func isMode(_ predicate: (EditorMode) -> Bool) -> Bool { predicate(viewModel.mode) }
@@ -1329,6 +1334,8 @@ struct ToolPaletteView: View {
                       label: item.label, active: active)
         } else if let kind = item.referenceIcon {
             glyphCell(ReferenceToolIcon(kind: kind), label: item.label, active: active)
+        } else if let kind = item.modifyIcon {
+            glyphCell(ModifyToolIcon(kind: kind), label: item.label, active: active)
         } else {
             paletteIcon(item.icon, label: item.label)
                 .modifier(SelectedToolStyle(active: active))

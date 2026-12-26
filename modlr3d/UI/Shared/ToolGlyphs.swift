@@ -2,9 +2,10 @@
 //  ToolGlyphs.swift
 //  modlr3d
 //
-//  The one list of tool icons. The palette's buttons, the tool pill and the
-//  History rows all read their symbols from here, so a step in History shows
-//  the icon of the button that made it and the three can never drift apart.
+//  The one list of tool symbols. The tool pill, the History rows and the
+//  palette's Transform buttons read theirs from here, so a step in History
+//  shows the icon its tool's pill did. The palette draws the Modify tools as
+//  `ModifyToolIcon` instead.
 //
 
 import Foundation
@@ -52,7 +53,7 @@ nonisolated enum ToolGlyphs {
         }
     }
 
-    /// The icon of the tool button that makes a step of `kind`.
+    /// The symbol of the tool that makes a step of `kind`, as its pill shows it.
     static func glyph(for kind: FeatureKind) -> ToolGlyph {
         switch kind {
         case .extrude, .draftExtrude: return .system(extrude)
